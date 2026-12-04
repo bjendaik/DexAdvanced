@@ -57,11 +57,21 @@ jobs:
           fi
           sdk_archive="$(mktemp)"
           trap 'rm -f "$sdk_archive"' EXIT
-          printf '%s' "$SPEN_SDK" | base64 --decode > "$sdk_archive"
+          if ! printf '%s' "$SPEN_SDK" | tr -d '[:space:]' | base64 --decode > "$sdk_archive"; then
+            echo "::error::SPEN_SDK_BASE64 is not valid Base64. Copy the entire contents of SPEN_SDK_BASE64.txt into the repository secret."
+            exit 1
+          fi
+          if ! unzip -tq "$sdk_archive" > /dev/null 2>&1; then
+            echo "::error::SPEN_SDK_BASE64 does not decode to a complete SDK ZIP. Replace the secret with the entire Base64 value."
+            exit 1
+          fi
           mkdir -p feature-spen/libs
           for jar in sdk-v1.0.0.jar spenremote-v1.0.1.jar; do
-            unzip -p "$sdk_archive" "$jar" > "feature-spen/libs/$jar"
-            unzip -tq "feature-spen/libs/$jar"
+            if ! unzip -p "$sdk_archive" "$jar" > "feature-spen/libs/$jar" ||
+               ! unzip -tq "feature-spen/libs/$jar"; then
+              echo "::error::The SDK ZIP must contain the original $jar at the archive root."
+              exit 1
+            fi
           done
 
       - name: Set up JDK 17
