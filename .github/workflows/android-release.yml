@@ -81,13 +81,11 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Install Android SDK packages
-        env:
-          SDK_PACKAGES: ${{ inputs.sdk_packages }}
-        run: |
-          read -r -a packages <<< "$SDK_PACKAGES"
-          sdkmanager --licenses < <(yes) > /dev/null
-          sdkmanager --install "${packages[@]}"
+      - name: Set up Android SDK and install packages
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: ${{ inputs.sdk_packages }}
+          log-accepted-android-sdk-licenses: 'false'
 
       - name: Test and build the release APK
         env:
