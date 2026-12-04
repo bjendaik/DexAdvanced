@@ -41,6 +41,13 @@ public final class DexWebPanel {
     private final Activity host;
     private final SharedPreferences preferences;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable renderVisibleSession = () -> {
+        if (visible()) renderAfterInteraction();
+    };
+    private final Runnable sessionChanged = () -> {
+        handler.removeCallbacks(renderVisibleSession);
+        handler.post(renderVisibleSession);
+    };
     private final Runnable update = new Runnable() {
         @Override public void run() {
             if (!visible()) return;
@@ -56,7 +63,8 @@ public final class DexWebPanel {
     };
     private Bundle draft;
     private ScrollView page;
-    private boolean resumed;
+    private boolean started;
+    private boolean attached;
     private Spinner network;
     private Spinner mode;
     private Spinner resolution;
@@ -123,6 +131,7 @@ public final class DexWebPanel {
             }
         });
         directAccess = PhoneUi.toggle(session, R.string.dexweb_direct_access, draft.getBoolean(DexService.DIRECT_ACCESS));
+        directAccess.setOnCheckedChangeListener((button, checked) -> redraw());
         start = PhoneUi.button(session, "Mở phiên", true, this::toggleSession);
         sessionState = PhoneUi.text(session, "", 15);
         address = PhoneUi.text(session, "", 17);
@@ -144,12 +153,14 @@ public final class DexWebPanel {
         scroll.post(() -> scroll.scrollTo(0, restoredScroll));
         scroll.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View view) {
-                if (page == view) updateVisibility();
+                if (page != view) return;
+                attached = true;
+                updateVisibility();
             }
             @Override public void onViewDetachedFromWindow(View view) {
-                if (page == view) {
-                    handler.removeCallbacks(update);
-                }
+                if (page != view) return;
+                attached = false;
+                stopUpdates();
             }
         });
         renderSession();
@@ -170,27 +181,35 @@ public final class DexWebPanel {
     public void releaseView(View view) {
         if (page == null || page != view) return;
         draft = saveState();
+        attached = false;
         page = null;
         pairing.removeAllViews();
-        handler.removeCallbacks(update);
+        stopUpdates();
     }
 
-    public void setHostResumed(boolean resumed) {
-        this.resumed = resumed;
+    public void setHostStarted(boolean started) {
+        this.started = started;
         updateVisibility();
     }
 
     private boolean visible() {
-        return resumed && page != null && page.isAttachedToWindow();
+        return started && attached && page != null;
+    }
+
+    private void stopUpdates() {
+        DexService.removeObserver(sessionChanged);
+        handler.removeCallbacks(update);
+        handler.removeCallbacks(renderVisibleSession);
     }
 
     private void updateVisibility() {
-        handler.removeCallbacks(update);
+        stopUpdates();
         if (!visible()) return;
+        DexService.addObserver(sessionChanged);
         ShellAccess.connect(host.getApplicationContext());
         refreshNetwork();
         refreshAfter = SystemClock.uptimeMillis() + 5000;
-        update.run();
+        handler.post(update);
     }
 
     private Spinner selector(LinearLayout card, String title) {
@@ -209,7 +228,10 @@ public final class DexWebPanel {
     }
 
     private void updateResolutionVisibility() {
-        resolutionRow.setVisibility(mode.getSelectedItem() == Mode.VIRTUAL ? View.VISIBLE : View.GONE);
+        int visibility = mode.getSelectedItem() == Mode.VIRTUAL ? View.VISIBLE : View.GONE;
+        if (resolutionRow.getVisibility() == visibility) return;
+        resolutionRow.setVisibility(visibility);
+        redraw();
     }
 
     private void refreshNetwork() {
@@ -228,6 +250,7 @@ public final class DexWebPanel {
             setOptions(network, addresses);
             if (!addresses.isEmpty()) network.setSelection(selected);
             shownNetworks = addresses;
+            redraw();
         } catch (Exception e) {
             Journal.add("Đọc interface: " + ShellDisplay.describe(e));
         }
@@ -237,6 +260,7 @@ public final class DexWebPanel {
         DexService service = DexService.current;
         if (service != null) service.finish("Người dùng dừng phiên.");
         else startSession();
+        renderAfterInteraction();
     }
 
     private void startSession() {
@@ -258,7 +282,17 @@ public final class DexWebPanel {
         host.startForegroundService(new Intent(host, DexService.class).putExtra(DexService.NETWORK, selectedNetwork.authority())
                 .putExtra(DexService.VIRTUAL_WIDTH, useVirtual ? selected.width : 0)
                 .putExtra(DexService.DIRECT_ACCESS, directAccess.isChecked()));
+    }
+
+    private void renderAfterInteraction() {
         renderSession();
+        redraw();
+    }
+
+    private void redraw() {
+        if (page == null) return;
+        page.requestLayout();
+        page.postInvalidateOnAnimation();
     }
 
     private void renderSession() {
@@ -268,9 +302,12 @@ public final class DexWebPanel {
         PhoneUi.setText(shellStatus, ShellAccess.status);
         DexService active = DexService.current;
         boolean hasSession = active != null;
-        boolean launching = SystemClock.uptimeMillis() < launchingUntil;
-        PhoneUi.setText(start, hasSession ? "Dừng phiên" : "Mở phiên");
-        start.setEnabled(hasSession || (!launching && shellReady));
+        boolean stopping = hasSession && !active.canShare();
+        boolean launching = !hasSession && SystemClock.uptimeMillis() < launchingUntil;
+        String action = stopping ? "Đang dừng phiên…" : hasSession ? "Dừng phiên"
+                : launching ? "Đang mở phiên…" : "Mở phiên";
+        PhoneUi.setText(start, action);
+        start.setEnabled(!stopping && (hasSession || (!launching && shellReady)));
         mode.setEnabled(!hasSession && !launching);
         resolution.setEnabled(mode.isEnabled());
         directAccess.setEnabled(mode.isEnabled());
@@ -300,14 +337,14 @@ public final class DexWebPanel {
             PhoneUi.text(pairing, request.address() + " · Mã " + request.code() + "\nĐối chiếu mã trên Chrome.", 16);
             PhoneUi.button(pairing, "Cho phép " + request.code(), () -> {
                 if (!server.approve(request.code())) toast("Yêu cầu đã hết hạn hoặc phiên đang bận.");
-                renderSession();
+                renderAfterInteraction();
             });
-            PhoneUi.button(pairing, "Từ chối", () -> { server.deny(request.code()); renderSession(); });
+            PhoneUi.button(pairing, "Từ chối", () -> { server.deny(request.code()); renderAfterInteraction(); });
         }
         if (!devices.isEmpty()) PhoneUi.heading(pairing, "Thiết bị được phép", 16);
         for (LanServer.Device device : devices) {
             PhoneUi.button(pairing, "Thu hồi " + device.address() + " · " + device.id(),
-                    () -> { server.revoke(device.id()); renderSession(); });
+                    () -> { server.revoke(device.id()); renderAfterInteraction(); });
         }
     }
 

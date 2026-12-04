@@ -185,6 +185,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
         updateDisplays()
         shizukuStatus = ShizukuAccess.status()
         displayPanel.setHostStarted(true)
+        dexWebPanel?.setHostStarted(true)
         displayModule.start(this)
     }
 
@@ -193,13 +194,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
         shizukuStatus = ShizukuAccess.status()
         notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled()
         appUpdates.checkOnResume()
-        dexWebPanel?.setHostResumed(true)
         updateChargingAutomation()
-    }
-
-    override fun onPause() {
-        dexWebPanel?.setHostResumed(false)
-        super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -209,6 +204,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     }
 
     override fun onStop() {
+        dexWebPanel?.setHostStarted(false)
         displayPanel.setHostStarted(false)
         displays.unregisterDisplayListener(this)
         unregisterReceiver(batteryListener)

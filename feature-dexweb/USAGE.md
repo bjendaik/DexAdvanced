@@ -10,7 +10,7 @@ DeX Web 0.1.8 tích hợp trong DeX Advanced để dùng Samsung Wireless DeX tr
 4. Mở URL cổng **8080** trong Chrome. Với chế độ mặc định, chọn **Yêu cầu ghép nối** và duyệt mã trùng khớp trên điện thoại. Để vào ngay, bật **Kết nối ngay** trước khi mở phiên, rồi mở địa chỉ `http://IP:8080` hiển thị trên điện thoại.
 5. Bấm vào video để dùng chuột và bàn phím. Bấm **Ngắt kết nối** trên Chrome để rời tab và giữ phiên chạy trên điện thoại. Nút **Mở phiên** đổi thành **Dừng phiên** khi server chạy. Bạn cũng có thể dừng từ thông báo.
 
-Khi đổi mục trong ứng dụng hoặc tắt màn hình điện thoại, DeX Web giữ phiên và tiếp tục gửi khung hình từ màn hình phụ nếu firmware vẫn cung cấp luồng. Mở khóa điện thoại để cấp quyền cho trình duyệt mới, điều khiển chuột hoặc bàn phím và truyền tệp. Bấm thông báo phiên để quay lại mục **DeX Web**.
+Khi đổi mục trong ứng dụng hoặc tắt màn hình điện thoại, DeX Web giữ phiên nếu firmware vẫn cung cấp màn hình phụ. Trình duyệt đã được cấp quyền có thể xem hình và gửi chuột, bàn phím tới màn hình DeX đang phát. Mở khóa điện thoại để cấp quyền cho trình duyệt mới hoặc truyền tệp. Bấm thông báo phiên để quay lại mục **DeX Web**.
 
 **Virtual display (30 FPS)** tạo màn hình Android phụ với một trong các độ phân giải 1280×720, 1600×900, 1920×1080 hoặc 2560×1440. Mặc định là 1920×1080. Chế độ này dùng 240 DPI, H.264 6 Mbps và giới hạn 30 FPS. Độ phân giải khả dụng phụ thuộc encoder phần cứng. Dừng phiên để đổi chế độ hoặc độ phân giải.
 

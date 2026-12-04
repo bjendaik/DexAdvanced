@@ -48,7 +48,7 @@ final class ShellAccess {
         if (binding && now - bindingSince < 8000) return;
         if (args == null) {
             args = ShizukuAccess.INSTANCE.service(new ComponentName(context, ShellDisplay.class),
-                    "display_shell", 7);
+                    "display_shell", 8);
         }
         status = "Đang mở Shizuku UserService.";
         try {

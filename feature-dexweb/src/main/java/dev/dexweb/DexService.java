@@ -6,10 +6,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
-import android.content.BroadcastReceiver;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Bundle;
@@ -25,6 +22,8 @@ import java.io.EOFException;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.TimeUnit;
 
 public final class DexService extends Service implements LanServer.Desktop {
@@ -36,15 +35,11 @@ public final class DexService extends Service implements LanServer.Desktop {
     static final String STOP = "dev.dexweb.STOP";
     static volatile DexService current;
     static volatile String lastFailure = "";
+    private static final Set<Runnable> observers = new CopyOnWriteArraySet<>();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final IBinder lifetime = new Binder();
     private final Object resources = new Object();
     private final IBinder.DeathRecipient disconnected = () -> failCapture("Shizuku UserService đã ngắt.");
-    private final BroadcastReceiver screenOff = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) {
-            if (shell != null && live) new Thread(DexService.this::releaseInput, "dex-web-release-input").start();
-        }
-    };
     private volatile boolean live = true;
     private volatile LanServer server;
     private volatile ParcelFileDescriptor reader;
@@ -52,10 +47,12 @@ public final class DexService extends Service implements LanServer.Desktop {
     private volatile String descriptor = "Đang mở display.";
     private PowerManager.WakeLock wakeLock;
 
-    @Override public void onCreate() {
-        super.onCreate();
-        if (!DexWeb.isSupported()) return;
-        registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED);
+    static void addObserver(Runnable observer) { observers.add(observer); }
+
+    static void removeObserver(Runnable observer) { observers.remove(observer); }
+
+    private static void notifyObservers() {
+        for (Runnable observer : observers) observer.run();
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
@@ -67,6 +64,7 @@ public final class DexService extends Service implements LanServer.Desktop {
         if (current == this) return START_NOT_STICKY;
         current = this;
         lastFailure = "";
+        notifyObservers();
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL_ID, "DeX Web", NotificationManager.IMPORTANCE_LOW));
         startForeground(NOTIFICATION_ID, notification("Đang mở display phụ…"));
@@ -127,6 +125,7 @@ public final class DexService extends Service implements LanServer.Desktop {
                 Journal.add("HTTP lắng nghe tại " + network.url() + " · đang khởi tạo display.");
                 getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification(network.url()));
             }
+            notifyObservers();
             access.asBinder().linkToDeath(disconnected, 0);
             linked = true;
             shell = access;
@@ -155,6 +154,7 @@ public final class DexService extends Service implements LanServer.Desktop {
                 descriptor = "Đang mở phiên Wireless DeX";
                 Journal.add("Wireless DeX RTSP PLAY · H.264 RTP/MPEG-TS · " + detail);
             }
+            notifyObservers();
             readFrames(pipe[0], Objects.requireNonNull(server));
             if (live) failCapture("Luồng video đã kết thúc.");
         } catch (EOFException e) {
@@ -189,6 +189,7 @@ public final class DexService extends Service implements LanServer.Desktop {
                         } else {
                             descriptor = "Phiên DeX đang chạy";
                             destination.config(codec, packet);
+                            notifyObservers();
                         }
                     }
                     case Wire.VIDEO, Wire.KEYFRAME -> destination.video(packet, kind == Wire.KEYFRAME);
@@ -221,6 +222,7 @@ public final class DexService extends Service implements LanServer.Desktop {
         }
         if (active != null && canShare()) {
             active.captureFailed();
+            notifyObservers();
             main.postDelayed(() -> finish("Đã đóng trang trạng thái."), 90_000);
         } else {
             finish("Đã đóng server sau lỗi khởi tạo.");
@@ -234,6 +236,7 @@ public final class DexService extends Service implements LanServer.Desktop {
             Journal.add(reason);
             closeResources();
         }
+        notifyObservers();
         stopSelf();
     }
 
@@ -251,8 +254,8 @@ public final class DexService extends Service implements LanServer.Desktop {
             closeResources();
         }
         if (current == this) current = null;
+        notifyObservers();
         main.removeCallbacksAndMessages(null);
-        if (DexWeb.isSupported()) unregisterReceiver(screenOff);
         stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }
@@ -271,7 +274,7 @@ public final class DexService extends Service implements LanServer.Desktop {
     @Override public void input(Bundle event) {
         try {
             IShellDisplay access = shell;
-            if (access != null && lastFailure.isEmpty() && canAuthorize()) access.input(event);
+            if (access != null && lastFailure.isEmpty() && canShare()) access.input(event);
         } catch (Exception e) {
             failCapture("Đã dừng sau lỗi input: " + ShellDisplay.describe(e));
         }

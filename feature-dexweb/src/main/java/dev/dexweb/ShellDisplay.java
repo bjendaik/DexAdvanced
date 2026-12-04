@@ -7,7 +7,6 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
 import android.os.Process;
-import android.view.Display;
 import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructPollfd;
@@ -97,10 +96,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
 
     @Override public synchronized void input(Bundle event) {
         asShell(() -> {
-            if (session != null && DexWeb.isPhoneUnlocked(context)) {
-                PlatformDisplays.Info current = session.activeDisplay();
-                if (current != null && current.state() == Display.STATE_ON) session.input.accept(event);
-            }
+            if (session != null && session.active()) session.input.accept(event);
             return null;
         });
     }
@@ -185,18 +181,14 @@ public final class ShellDisplay extends IShellDisplay.Stub {
         }
 
         boolean active() throws Exception {
-            return activeDisplay() != null;
-        }
-
-        PlatformDisplays.Info activeDisplay() throws Exception {
-            if (stopped) return null;
+            if (stopped) return false;
             if (nativeDex != null) nativeDex.checkActive();
             PlatformDisplays.Info current = displays.get(source.id());
             if (!source.sameTarget(current)) {
                 throw new IllegalStateException("Display đích đã đổi. Trước: " + describeDisplay(source)
                         + ". Hiện tại: " + describeDisplay(current));
             }
-            return current;
+            return true;
         }
 
         void requestKeyframe() throws Exception {
