@@ -1,0 +1,84 @@
+name: Import DeX Advanced source
+
+on:
+  push:
+    paths:
+      - DeXAdvanced-0.4.10-source.zip
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dexadvanced-import-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  import:
+    if: ${{ github.ref_type == 'branch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Extract the Android project
+        env:
+          SOURCE_ZIP: DeXAdvanced-0.4.10-source.zip
+        run: |
+          python3 - "$SOURCE_ZIP" <<'PY'
+          import shutil
+          import stat
+          import sys
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          archive_path = Path(sys.argv[1])
+          project = Path("DeXAdvanced")
+          if not archive_path.is_file():
+              sys.exit(f"Upload {archive_path.name} to the repository root first.")
+
+          with ZipFile(archive_path) as archive:
+              sources = {}
+              for entry in archive.infolist():
+                  parts = entry.filename.split("/")
+                  if (
+                      len(parts) < 2
+                      or parts[0] != project.name
+                      or any(part in ("", ".", "..") for part in parts)
+                      or "\\" in entry.filename
+                      or (any(part.startswith(".") for part in parts[1:])
+                          and parts != [project.name, ".gitignore"])
+                      or stat.S_IFMT(entry.external_attr >> 16) not in (0, stat.S_IFREG)
+                  ):
+                      sys.exit(f"Unexpected archive entry: {entry.filename}")
+                  destination = Path(*parts)
+                  if destination in sources or any(
+                      item.is_symlink() for item in (destination, *destination.parents)
+                  ):
+                      sys.exit(f"Unsafe import destination: {destination}")
+                  sources[destination] = entry
+
+              if project / "settings.gradle.kts" not in sources or project / "gradlew" not in sources:
+                  sys.exit("The archive does not contain the DeX Advanced Gradle project.")
+              bad_file = archive.testzip()
+              if bad_file is not None:
+                  sys.exit(f"Corrupt archive entry: {bad_file}")
+
+              for destination, entry in sources.items():
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  with archive.open(entry) as source, destination.open("wb") as target:
+                      shutil.copyfileobj(source, target)
+                  destination.chmod(0o755 if destination == project / "gradlew" else 0o644)
+          PY
+
+      - name: Commit the extracted files
+        run: |
+          git add -- DeXAdvanced/
+          if git diff --cached --quiet; then
+            echo "The source files are already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Import DeX Advanced 0.4.10 source"
+          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
