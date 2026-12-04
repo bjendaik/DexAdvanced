@@ -1,8 +1,0 @@
-.gradle/
-.idea/
-.kotlin/
-**/.cxx/
-**/build/
-feature-spen/libs/*.jar
-local.properties
-*.iml
