@@ -1,6 +1,6 @@
 # DeX Advanced
 
-Dự án Android dùng package `com.dexadvanced.app`, Android 12 trở lên và hai ABI `arm64-v8a`, `x86_64`. Ứng dụng tích hợp DeX Auto Hz, S Pen Air Mouse và Bảo vệ pin vào một APK.
+Dự án Android dùng package `com.dexadvanced.app`, Android 12 trở lên và hai ABI `arm64-v8a`, `x86_64`. Ứng dụng tích hợp DeX Auto Hz, S Pen Air Mouse, Bảo vệ pin và DeX Web vào một APK.
 
 ## Phát hành tự động trên GitHub
 
@@ -25,6 +25,7 @@ Chép `.github/workflows/android-release.yml`, `.github/workflows/publish-apk.ym
 | DeX Auto Hz | `SDA-1.10.3-source.zip` do người dùng cung cấp | Giữ mã Java, AIDL, JNI, widget và dịch vụ nền trong `:feature-display`. Trang **Màn hình** dùng lại bộ điều khiển gốc. |
 | S Pen Air Mouse | `S-Pen-Air-Mouse-DeX-1.3.7-Chuyen-Du-An.zip` do người dùng cung cấp, trùng mã nguồn với [bjendaik/S-Pen-Air-Mouse-Dex @ 1c2bf04](https://github.com/bjendaik/S-Pen-Air-Mouse-Dex/tree/1c2bf0455f28de50ddaead3303c0b1de1269881c) | Giữ mã Kotlin, AIDL, JNI, cấu hình và bài kiểm thử trong `:feature-spen`. Đóng gói hai JAR Samsung từ ZIP. |
 | Bảo vệ pin | `SamsungChargingDisplayTest.zip` v0.6 do người dùng cung cấp | Dùng bộ điều khiển Bảo vệ pin Tối đa cùng mã đọc BatteryManager, widget, overlay, thông báo và phần chẩn đoán gốc. |
+| DeX Web | `DeX-Web-0.1.8-DexAdvanced.zip` do người dùng cung cấp | Mở từ **Tổng quan → Mở DeX Web** trên Android 14 trở lên. Hỗ trợ Wireless DeX hoặc virtual display qua Chrome, chuột, bàn phím và truyền tệp trong mạng LAN. [Hướng dẫn DeX Web](feature-dexweb/USAGE.md) |
 
 ### DeX Auto Hz 1.10.3
 
@@ -57,9 +58,10 @@ Chép `.github/workflows/android-release.yml`, `.github/workflows/publish-apk.ym
 - `:app` chứa Activity chính và tối đa năm trang với menu Compose Material 3. Menu tự đổi sang bên trái từ 840dp. Mỗi cửa sổ giữ trang và vị trí cuộn riêng. Hồ sơ, hoạt động nền và quyền Shizuku được dùng chung.
 - Giao diện dùng màu xanh dương với chế độ Sáng, Tối hoặc Theo hệ thống. Cấu hình AMOLED từ bản cũ chuyển sang Tối khi cập nhật hoặc nhập bản sao lưu.
 - Trang **Màn hình** xếp **Thiết bị hiển thị** và **Nhịp vẽ ứng dụng** cạnh nhau từ 560dp chiều rộng nội dung sau khi trừ menu và lề. Khi cửa sổ hẹp hơn, hai khối xếp dọc trong cùng vùng cuộn.
-- `:core-shizuku` quản lý một provider. Thao tác cấp quyền nằm trong **Cài đặt → Shizuku**. Hai tính năng dùng UserService riêng để giữ cơ chế nền sẵn có.
+- `:core-shizuku` quản lý một provider. Thao tác cấp quyền nằm trong **Cài đặt → Shizuku**. Các module dùng UserService riêng để giữ cơ chế nền sẵn có.
 - `:feature-display` và `:feature-spen` giữ giao diện điều khiển Android View gốc trong vùng nội dung Compose. Namespace nguồn được giữ cho AIDL và JNI.
 - `:feature-bypass` giữ giao diện Compose và bộ điều khiển sạc. `:charging-data` giữ số đọc BatteryManager. `:charging-presentation` giữ widget, overlay và thông báo.
+- `:feature-dexweb` đóng gói giao diện quản lý phiên, dịch vụ nền, màn hình ảo và tài nguyên trang web. [Hướng dẫn kiểm thử kết nối](feature-dexweb/USAGE.md)
 - Trang **S Pen → Kết nối** cho phép bật Air Mouse hoặc tự chạy khi rút bút. Phiên đã bắt đầu chạy trong dịch vụ nền khi chuyển trang hoặc thu nhỏ.
 
 1. Cài JDK 17, Android SDK Platform 35 và 36, Build Tools 35.0.0 và NDK 27.2.12479018. Đặt `ANDROID_HOME` hoặc `sdk.dir` trong `local.properties`.

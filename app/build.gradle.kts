@@ -13,8 +13,8 @@ android {
         applicationId = "com.dexadvanced.app"
         minSdk = 31
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.4.11"
+        versionCode = 16
+        versionName = "0.4.12"
         ndk.abiFilters += listOf("arm64-v8a", "x86_64")
     }
 
@@ -33,6 +33,7 @@ android {
 
 dependencies {
     implementation(project(":core-shizuku"))
+    implementation(project(":feature-dexweb"))
     implementation(project(":feature-display"))
     implementation(project(":feature-bypass"))
     implementation(project(":feature-spen"))

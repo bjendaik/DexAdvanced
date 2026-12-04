@@ -1,0 +1,280 @@
+package dev.dexweb;
+
+import android.app.KeyguardManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Binder;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.IBinder;
+import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
+
+import java.io.BufferedInputStream;
+import java.io.DataInputStream;
+import java.io.EOFException;
+import java.net.SocketException;
+import java.nio.charset.StandardCharsets;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+
+public final class DexService extends Service implements LanServer.Desktop {
+    private static final int NOTIFICATION_ID = 0x445857;
+    private static final String CHANNEL_ID = "dex_web_session";
+    static final String DIRECT_ACCESS = "directAccess";
+    static final String VIRTUAL_WIDTH = "virtualWidth";
+    static final String NETWORK = "network";
+    static final String STOP = "dev.dexweb.STOP";
+    static volatile DexService current;
+    static volatile String lastFailure = "";
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final IBinder lifetime = new Binder();
+    private final Object resources = new Object();
+    private final IBinder.DeathRecipient disconnected = () -> failCapture("Shizuku UserService đã ngắt.");
+    private final BroadcastReceiver screenOff = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            finish("Đã tắt phiên khi màn hình điện thoại tắt.");
+        }
+    };
+    private volatile boolean live = true;
+    private volatile LanServer server;
+    private volatile ParcelFileDescriptor reader;
+    private volatile IShellDisplay shell;
+    private volatile String descriptor = "Đang mở display.";
+    private PowerManager power;
+    private KeyguardManager keyguard;
+
+    @Override public void onCreate() {
+        super.onCreate();
+        if (!DexWeb.isSupported()) return;
+        power = getSystemService(PowerManager.class);
+        keyguard = getSystemService(KeyguardManager.class);
+        registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED);
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int id) {
+        if (!DexWeb.isSupported()) { stopSelf(); return START_NOT_STICKY; }
+        if (intent == null || STOP.equals(intent.getAction())) {
+            finish("Người dùng dừng phiên.");
+            return START_NOT_STICKY;
+        }
+        if (current == this) return START_NOT_STICKY;
+        current = this;
+        lastFailure = "";
+        getSystemService(NotificationManager.class).createNotificationChannel(
+                new NotificationChannel(CHANNEL_ID, "DeX Web", NotificationManager.IMPORTANCE_LOW));
+        startForeground(NOTIFICATION_ID, notification("Đang mở display phụ…"));
+        String address = intent.getStringExtra(NETWORK);
+        if (address == null) {
+            finish("Thiếu cấu hình phiên.");
+        } else {
+            int virtualWidth = intent.getIntExtra(VIRTUAL_WIDTH, 0);
+            boolean directAccess = intent.getBooleanExtra(DIRECT_ACCESS, false);
+            new Thread(() -> run(address, virtualWidth, directAccess), "dex-web-session").start();
+        }
+        return START_NOT_STICKY;
+    }
+
+    private Notification notification(String text) {
+        PendingIntent open = PendingIntent.getActivity(this, 1, new Intent(this, MainActivity.class),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent stop = PendingIntent.getService(this, 2, new Intent(this, DexService.class).setAction(STOP),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return new Notification.Builder(this, CHANNEL_ID).setSmallIcon(R.drawable.dexweb_ic_session)
+                .setContentTitle("DeX Web").setContentText(text).setContentIntent(open).setOngoing(true)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .addAction(new Notification.Action.Builder(null, "Dừng server", stop).build()).build();
+    }
+
+    private void run(String address, int virtualWidth, boolean directAccess) {
+        boolean useVirtual = virtualWidth != 0;
+        IShellDisplay access = ShellAccess.ready();
+        boolean linked = false;
+        boolean started = false;
+        try {
+            if (access == null || !canShare()) throw new IllegalStateException("Shizuku chưa sẵn sàng hoặc điện thoại đang khóa.");
+            NetworkChoice network = NetworkChoice.available().stream()
+                    .filter(item -> item.authority().equals(address)).findFirst()
+                    .orElseThrow(() -> new SocketException("Địa chỉ đã chọn không còn trên điện thoại."));
+            synchronized (resources) {
+                if (!canShare()) return;
+                server = new LanServer(network, getAssets(), this, directAccess, new PhoneFileStorage(this));
+                Journal.add("HTTP lắng nghe tại " + network.url() + " · đang khởi tạo display.");
+                getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification(network.url()));
+            }
+            access.asBinder().linkToDeath(disconnected, 0);
+            linked = true;
+            shell = access;
+
+            ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createReliablePipe();
+            Bundle opened;
+            try (ParcelFileDescriptor output = pipe[1]) {
+                synchronized (resources) {
+                    if (!live) {
+                        pipe[0].close();
+                        return;
+                    }
+                    reader = pipe[0];
+                }
+                String mode = useVirtual ? "virtual display " + VirtualResolution.fromWidth(virtualWidth) + " · 30 FPS" : "Samsung Wireless DeX";
+                Journal.add("Khởi động " + mode + " · " + Build.MODEL + " · Android "
+                        + Build.VERSION.RELEASE + " · " + Build.DISPLAY);
+                opened = access.start(output, lifetime, virtualWidth);
+                started = true;
+            }
+            String detail = opened.getString("displayLabel", "");
+            if (useVirtual) {
+                descriptor = "Đang mở phiên virtual display";
+                Journal.add(descriptor + " · H.264 " + opened.getString("encoder", "") + " · " + detail);
+            } else {
+                descriptor = "Đang mở phiên Wireless DeX";
+                Journal.add("Wireless DeX RTSP PLAY · H.264 RTP/MPEG-TS · " + detail);
+            }
+            readFrames(pipe[0], Objects.requireNonNull(server));
+            if (canShare()) failCapture("Luồng video đã kết thúc.");
+            else if (live) finish("Đã dừng khi điện thoại tắt màn hình hoặc khóa.");
+        } catch (EOFException e) {
+            if (live) failCapture("Shizuku UserService đã đóng luồng video.");
+        } catch (Exception e) {
+            if (live) failCapture(ShellDisplay.describe(e));
+        } finally {
+            if (started) {
+                try { access.stop(); } catch (Exception ignored) { }
+            }
+            if (linked) access.asBinder().unlinkToDeath(disconnected, 0);
+        }
+    }
+
+    private void readFrames(ParcelFileDescriptor pipe, LanServer destination) throws Exception {
+        String codec = null;
+        long lastLogged = 0;
+        try (DataInputStream input = new DataInputStream(new BufferedInputStream(new ParcelFileDescriptor.AutoCloseInputStream(pipe)))) {
+            while (canShare()) {
+                int kind = input.readUnsignedByte();
+                int length = input.readInt();
+                if (length <= 0 || length > Wire.MAX_PACKET) throw new IllegalStateException("Gói video không hợp lệ.");
+                byte[] packet = new byte[length];
+                input.readFully(packet);
+                if (!canShare()) break;
+                switch (kind) {
+                    case Wire.CONFIG -> {
+                        if (codec == null) {
+                            codec = new String(packet, StandardCharsets.US_ASCII);
+                            if (!codec.matches("avc1\\.[0-9A-F]{6}")) throw new IllegalStateException("Codec invalid.");
+                            Journal.add("Đã nhận cấu hình H.264 " + codec);
+                        } else {
+                            descriptor = "Phiên DeX đang chạy";
+                            destination.config(codec, packet);
+                        }
+                    }
+                    case Wire.VIDEO, Wire.KEYFRAME -> destination.video(packet, kind == Wire.KEYFRAME);
+                    case Wire.STATS -> {
+                        long now = System.nanoTime();
+                        if (now - lastLogged >= TimeUnit.SECONDS.toNanos(8)) {
+                            Journal.add(new String(packet, StandardCharsets.UTF_8));
+                            lastLogged = now;
+                        }
+                    }
+                    case Wire.ERROR -> throw new IllegalStateException(new String(packet, StandardCharsets.UTF_8));
+                    default -> throw new IllegalStateException("Loại gói video không hợp lệ.");
+                }
+            }
+        }
+    }
+
+    private void failCapture(String reason) {
+        LanServer active;
+        synchronized (resources) {
+            if (!live || !lastFailure.isEmpty()) return;
+            lastFailure = reason;
+            descriptor = "Phiên DeX đã dừng. " + reason;
+            Journal.add(reason);
+            active = server;
+            if (reader != null) {
+                try { reader.close(); } catch (Exception ignored) { }
+            }
+        }
+        if (active != null && canShare()) {
+            active.captureFailed();
+            main.postDelayed(() -> finish("Đã đóng trang trạng thái."), 90_000);
+        } else {
+            finish("Đã đóng server sau lỗi khởi tạo.");
+        }
+    }
+
+    void finish(String reason) {
+        synchronized (resources) {
+            if (!live) return;
+            live = false;
+            Journal.add(reason);
+            closeResources();
+        }
+        stopSelf();
+    }
+
+    private void closeResources() {
+        if (server != null) server.close();
+        if (reader != null) {
+            try { reader.close(); } catch (Exception ignored) { }
+        }
+    }
+
+    @Override public void onDestroy() {
+        synchronized (resources) {
+            live = false;
+            closeResources();
+        }
+        if (current == this) current = null;
+        main.removeCallbacksAndMessages(null);
+        if (DexWeb.isSupported()) unregisterReceiver(screenOff);
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        super.onDestroy();
+    }
+
+    LanServer server() { return server; }
+    @Override public String descriptor() { return descriptor; }
+
+    @Override public boolean canShare() {
+        return live && power.isInteractive() && !keyguard.isKeyguardLocked() && !keyguard.isDeviceLocked();
+    }
+
+    @Override public void input(Bundle event) {
+        try {
+            IShellDisplay access = shell;
+            if (access != null && canShare() && lastFailure.isEmpty()) access.input(event);
+        } catch (Exception e) {
+            failCapture("Đã dừng sau lỗi input: " + ShellDisplay.describe(e));
+        }
+    }
+
+    @Override public void releaseInput() {
+        try {
+            IShellDisplay access = shell;
+            if (access != null) access.releaseInput();
+        } catch (Exception e) {
+            Journal.add("Nhả input: " + ShellDisplay.describe(e));
+        }
+    }
+
+    @Override public void keyframe() {
+        new Thread(() -> {
+            try {
+                IShellDisplay access = shell;
+                if (access != null && live) access.requestKeyframe();
+            } catch (Exception e) {
+                Journal.add("Yêu cầu keyframe: " + ShellDisplay.describe(e));
+            }
+        }, "dex-keyframe").start();
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+}

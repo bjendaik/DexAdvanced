@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>DeX Web</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/files.js" defer></script>
+  <script src="/screen.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="mark" aria-hidden="true">▱</span><h1>DeX Web</h1></div>
+    <div class="actions">
+      <button id="connect" type="button">Kết nối</button>
+      <button id="fullscreen" type="button" disabled>Toàn màn hình</button>
+    </div>
+  </header>
+  <main>
+    <section id="stage" aria-label="Display từ điện thoại">
+      <video id="display" aria-label="Bấm để gửi chuột và bàn phím tới desktop" tabindex="0" muted autoplay playsinline></video>
+      <div id="welcome">
+        <h2 id="notice" aria-live="polite">Đang kết nối với điện thoại</h2>
+        <p id="hint">Đợi vài giây để mở phiên.</p>
+        <button id="pair" type="button" hidden>Yêu cầu ghép nối</button>
+        <output id="code" hidden></output>
+      </div>
+    </section>
+    <footer>
+      <span id="state" role="status">Chưa kết nối</span>
+    </footer>
+    <details id="files" hidden>
+      <summary>Truyền file</summary>
+      <div id="file-drop">
+        <span>Thả file từ máy tính vào đây</span>
+        <button id="file-choose" type="button">Chọn file</button>
+        <input id="file-picker" type="file" hidden>
+      </div>
+      <p id="upload-status" role="status"></p>
+      <button id="file-cancel" type="button" hidden>Hủy gửi</button>
+      <div id="file-incoming" hidden>
+        <span id="download-name"></span>
+        <a id="file-download" draggable="true">Tải xuống hoặc kéo ra thư mục</a>
+        <button id="file-decline" type="button">Từ chối</button>
+      </div>
+    </details>
+  </main>
+</body>
+</html>

@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +44,7 @@ import com.chargingdisplay.test.BatteryProtectionStatus
 import com.chargingdisplay.test.LogEntry
 import com.dexadvanced.shizuku.ShizukuStatus
 import com.nhb.sda.DisplayModule
+import dev.dexweb.DexWeb
 import java.util.Locale
 import vn.spenairmouse.dex.SpenStatus
 
@@ -106,6 +108,14 @@ fun OverviewPage(
             },
             second = shizukuPanel,
         )
+        if (DexWeb.isSupported()) {
+            val context = LocalContext.current
+            Panel("DeX Web") {
+                OutlinedButton(onClick = { DexWeb.open(context) }) {
+                    Text("Mở DeX Web")
+                }
+            }
+        }
     }
 }
 
