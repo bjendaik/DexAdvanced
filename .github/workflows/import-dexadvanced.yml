@@ -3,7 +3,7 @@ name: Import DeX Advanced source
 on:
   push:
     paths:
-      - DeXAdvanced-0.4.10-source.zip
+      - source.zip
   workflow_dispatch:
 
 permissions:
@@ -23,7 +23,7 @@ jobs:
 
       - name: Extract the Android project
         env:
-          SOURCE_ZIP: DeXAdvanced-0.4.10-source.zip
+          SOURCE_ZIP: source.zip
         run: |
           python3 - "$SOURCE_ZIP" <<'PY'
           import shutil
@@ -33,7 +33,7 @@ jobs:
           from zipfile import ZipFile
 
           archive_path = Path(sys.argv[1])
-          project = Path("DeXAdvanced")
+          project = Path("")
           if not archive_path.is_file():
               sys.exit(f"Upload {archive_path.name} to the repository root first.")
 
@@ -73,7 +73,7 @@ jobs:
 
       - name: Commit the extracted files
         run: |
-          git add -- DeXAdvanced/
+          git add -- /
           if git diff --cached --quiet; then
             echo "The source files are already up to date."
             exit 0
