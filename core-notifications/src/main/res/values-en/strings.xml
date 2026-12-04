@@ -1,0 +1,4 @@
+<resources>
+    <string name="dex_activity_channel">DeX Advanced activity</string>
+    <string name="dex_activity_background">Background service is running</string>
+</resources>

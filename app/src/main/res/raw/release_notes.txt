@@ -1,5 +1,5 @@
-0.4.17
-- Bỏ truyền âm thanh và quyền thu âm khỏi DeX Web.
-- Virtual Display hỗ trợ chọn độ phân giải từ 720p đến 4K, với 16:9, 16:10 và 9 tỷ lệ khác.
-- Cập nhật phần mềm tải APK trước và chờ bạn bấm Cài đặt.
-- Thêm lựa chọn Tiếng Việt và English trong Cài đặt, áp dụng cho cả DeX Web trên Chrome.
+0.4.18
+- Virtual Display giữ 16:10, 16:9 và 21:9. Ô tỷ lệ và độ phân giải nằm cùng hàng.
+- Các lựa chọn DeX Web cập nhật ngay trên trang. Tổng quan có thêm trạng thái và nút mở DeX Web.
+- Gộp trạng thái các module, xác nhận màn hình và báo bản cập nhật vào một thông báo DeX Advanced.
+- Bỏ thông báo chờ màn hình khi chưa kết nối màn hình ngoài.

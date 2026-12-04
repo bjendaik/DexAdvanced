@@ -12,19 +12,19 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.view.View;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 public final class DexWebPanel {
     private static final String SAVED_WIDTH = "virtual_width";
@@ -59,11 +59,15 @@ public final class DexWebPanel {
     private ScrollView page;
     private boolean started;
     private boolean attached;
-    private Spinner network;
-    private Spinner mode;
-    private Spinner ratio;
-    private Spinner resolution;
-    private VirtualResolution.Ratio shownRatio;
+    private Button network;
+    private Button mode;
+    private Button ratio;
+    private Button resolution;
+    private PopupMenu choiceMenu;
+    private int selectedMode;
+    private NetworkChoice selectedNetwork;
+    private VirtualResolution selectedResolution;
+    private VirtualResolution.Ratio selectedRatio;
     private LinearLayout resolutionRow;
     private Button start;
     private Switch directAccess;
@@ -93,43 +97,52 @@ public final class DexWebPanel {
         page = scroll;
         shownUrl = "";
         shownPairing = null;
-        shownNetworks = null;
+        shownNetworks = List.of();
+        selectedNetwork = null;
         PhoneUi.hero(root, icon, "DeX Web", host.getString(R.string.web_subtitle));
 
         LinearLayout session = PhoneUi.card(root, host.getString(R.string.web_session));
         shellStatus = PhoneUi.text(session, "", 14);
-        network = selector(session, host.getString(R.string.web_server_address));
+        network = selector(session, host.getString(R.string.web_server_address), () ->
+                showChoices(network, shownNetworks, selectedNetwork, value -> {
+                    if (shownNetworks.contains(value)) {
+                        selectedNetwork = value;
+                        renderChoices();
+                    }
+                }));
         PhoneUi.text(session, host.getString(R.string.web_server_hint), 14);
-        mode = selector(session, host.getString(R.string.web_display_mode));
-        setOptions(mode, List.of(host.getString(R.string.web_wireless), host.getString(R.string.web_virtual_mode)));
-        resolutionRow = PhoneUi.column(session.getContext());
-        session.addView(resolutionRow);
-        ratio = selector(resolutionRow, host.getString(R.string.web_virtual_ratio));
-        setOptions(ratio, List.of(VirtualResolution.Ratio.values()));
-        resolution = selector(resolutionRow, host.getString(R.string.web_virtual_resolution));
-        boolean virtual = draft.getBoolean("virtual_mode", preferences.getBoolean("virtual_mode", false));
-        mode.setSelection(virtual ? VIRTUAL_MODE : WIRELESS_MODE);
-        VirtualResolution selected = VirtualResolution.restore(
+        List<String> modes = List.of(host.getString(R.string.web_wireless), host.getString(R.string.web_virtual_mode));
+        selectedMode = draft.getBoolean("virtual_mode", preferences.getBoolean("virtual_mode", false))
+                ? VIRTUAL_MODE : WIRELESS_MODE;
+        mode = selector(session, host.getString(R.string.web_display_mode), () ->
+                showChoices(mode, modes, modes.get(selectedMode), value -> {
+                    selectedMode = modes.indexOf(value);
+                    renderChoices();
+                }));
+
+        Context rowContext = session.getContext();
+        resolutionRow = new LinearLayout(rowContext);
+        resolutionRow.setOrientation(LinearLayout.HORIZONTAL);
+        session.addView(resolutionRow, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout ratioColumn = PhoneUi.column(rowContext);
+        LinearLayout resolutionColumn = PhoneUi.column(rowContext);
+        var ratioLayout = new LinearLayout.LayoutParams(0, -2, 1f);
+        ratioLayout.setMarginEnd(PhoneUi.dp(rowContext, 10));
+        resolutionRow.addView(ratioColumn, ratioLayout);
+        resolutionRow.addView(resolutionColumn, new LinearLayout.LayoutParams(0, -2, 1.6f));
+
+        selectedResolution = VirtualResolution.restore(
                 draft.getInt(SAVED_WIDTH, preferences.getInt(SAVED_WIDTH, VirtualResolution.DEFAULT.width())),
                 draft.getInt(SAVED_HEIGHT, preferences.getInt(SAVED_HEIGHT, 0)));
-        VirtualResolution.Ratio initialRatio = Objects.requireNonNull(selected.ratio());
-        ratio.setSelection(initialRatio.ordinal());
-        showResolutions(initialRatio, selected.height());
-        ratio.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                updateResolutionChoices();
-            }
-            @Override public void onNothingSelected(AdapterView<?> parent) {}
-        });
-        updateResolutionVisibility();
-        mode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                updateResolutionVisibility();
-            }
-            @Override public void onNothingSelected(AdapterView<?> parent) {
-                updateResolutionVisibility();
-            }
-        });
+        selectedRatio = Objects.requireNonNull(selectedResolution.ratio());
+        ratio = selector(ratioColumn, host.getString(R.string.web_virtual_ratio), () ->
+                showChoices(ratio, List.of(VirtualResolution.Ratio.values()), selectedRatio, this::selectRatio));
+        resolution = selector(resolutionColumn, host.getString(R.string.web_virtual_resolution), () ->
+                showChoices(resolution, selectedRatio.resolutions, selectedResolution, value -> {
+                    selectedResolution = value;
+                    renderChoices();
+                }));
+        renderChoices();
         directAccess = PhoneUi.toggle(session, R.string.dexweb_direct_access, draft.getBoolean(DexService.DIRECT_ACCESS));
         directAccess.setOnCheckedChangeListener((button, checked) -> redraw());
         Switch autoReceive = PhoneUi.toggle(session, R.string.dexweb_auto_receive_files,
@@ -179,12 +192,10 @@ public final class DexWebPanel {
         Bundle state = new Bundle(draft);
         if (page == null) return state;
         state.putInt("scroll", page.getScrollY());
-        state.putBoolean("virtual_mode", mode.getSelectedItemPosition() == VIRTUAL_MODE);
-        if (resolution.getSelectedItem() instanceof VirtualResolution selected) {
-            state.putInt(SAVED_WIDTH, selected.width());
-            state.putInt(SAVED_HEIGHT, selected.height());
-        }
-        if (network.getSelectedItem() instanceof NetworkChoice selected) state.putString("network", selected.authority());
+        state.putBoolean("virtual_mode", selectedMode == VIRTUAL_MODE);
+        state.putInt(SAVED_WIDTH, selectedResolution.width());
+        state.putInt(SAVED_HEIGHT, selectedResolution.height());
+        if (selectedNetwork != null) state.putString("network", selectedNetwork.authority());
         state.putBoolean(DexService.DIRECT_ACCESS, directAccess.isChecked());
         return state;
     }
@@ -192,6 +203,7 @@ public final class DexWebPanel {
     public void releaseView(View view) {
         if (page == null || page != view) return;
         draft = saveState();
+        if (choiceMenu != null) choiceMenu.dismiss();
         attached = false;
         page = null;
         pairing.removeAllViews();
@@ -223,65 +235,65 @@ public final class DexWebPanel {
         handler.post(update);
     }
 
-    private Spinner selector(LinearLayout card, String title) {
-        TextView label = PhoneUi.text(card, title, 15);
-        Spinner spinner = new Spinner(card.getContext(), Spinner.MODE_DROPDOWN);
-        spinner.setId(View.generateViewId());
-        label.setLabelFor(spinner.getId());
-        card.addView(spinner, new LinearLayout.LayoutParams(-1, PhoneUi.dp(card.getContext(), 48)));
-        return spinner;
+    private Button selector(LinearLayout card, String title, Runnable openChoices) {
+        TextView label = PhoneUi.text(card, title, 14);
+        Button button = PhoneUi.button(card, "", openChoices);
+        button.setId(View.generateViewId());
+        button.setSingleLine(true);
+        button.setEllipsize(TextUtils.TruncateAt.END);
+        label.setLabelFor(button.getId());
+        return button;
     }
 
-    private <T> void setOptions(Spinner spinner, List<T> options) {
-        ArrayAdapter<T> adapter = new ArrayAdapter<>(spinner.getContext(), android.R.layout.simple_spinner_item, options);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(adapter);
-    }
-
-    private void updateResolutionVisibility() {
-        int visibility = mode.getSelectedItemPosition() == VIRTUAL_MODE ? View.VISIBLE : View.GONE;
-        if (resolutionRow.getVisibility() == visibility) return;
-        resolutionRow.setVisibility(visibility);
-        redraw();
-    }
-
-    private void updateResolutionChoices() {
-        if (!(ratio.getSelectedItem() instanceof VirtualResolution.Ratio selected) || selected == shownRatio) return;
-        int previousHeight = resolution.getSelectedItem() instanceof VirtualResolution previous
-                ? previous.height() : VirtualResolution.DEFAULT.height();
-        showResolutions(selected, previousHeight);
-        redraw();
-    }
-
-    private void showResolutions(VirtualResolution.Ratio selected, int preferredHeight) {
-        List<VirtualResolution> options = selected.resolutions;
-        int nearest = 0;
-        for (int i = 1; i < options.size(); i++) {
-            if (Math.abs(options.get(i).height() - preferredHeight)
-                    < Math.abs(options.get(nearest).height() - preferredHeight)) nearest = i;
+    private <T> void showChoices(View anchor, List<T> options, T selection, Consumer<T> choose) {
+        if (choiceMenu != null) choiceMenu.dismiss();
+        PopupMenu menu = new PopupMenu(anchor.getContext(), anchor);
+        for (int i = 0; i < options.size(); i++) {
+            T option = options.get(i);
+            menu.getMenu().add(0, i, i, option.toString()).setCheckable(true).setChecked(option.equals(selection));
         }
-        shownRatio = selected;
-        setOptions(resolution, options);
-        resolution.setSelection(nearest);
+        menu.setOnMenuItemClickListener(item -> {
+            choose.accept(options.get(item.getItemId()));
+            return true;
+        });
+        menu.setOnDismissListener(popup -> {
+            if (choiceMenu == popup) choiceMenu = null;
+        });
+        choiceMenu = menu;
+        menu.show();
+    }
+
+    private void selectRatio(VirtualResolution.Ratio value) {
+        int previousHeight = selectedResolution.height();
+        selectedRatio = value;
+        selectedResolution = value.resolutions.get(0);
+        for (VirtualResolution option : value.resolutions) {
+            if (Math.abs(option.height() - previousHeight) < Math.abs(selectedResolution.height() - previousHeight)) {
+                selectedResolution = option;
+            }
+        }
+        renderChoices();
+    }
+
+    private void renderChoices() {
+        PhoneUi.setText(network, selectedNetwork == null ? host.getString(R.string.web_no_address) : selectedNetwork.toString());
+        network.setEnabled(!shownNetworks.isEmpty());
+        PhoneUi.setText(mode, host.getString(selectedMode == VIRTUAL_MODE ? R.string.web_virtual_mode : R.string.web_wireless));
+        resolutionRow.setVisibility(selectedMode == VIRTUAL_MODE ? View.VISIBLE : View.GONE);
+        PhoneUi.setText(ratio, selectedRatio.toString());
+        PhoneUi.setText(resolution, selectedResolution.toString());
+        redraw();
     }
 
     private void refreshNetwork() {
         try {
             List<NetworkChoice> addresses = NetworkChoice.available();
             if (addresses.equals(shownNetworks)) return;
-            String authority = network.getSelectedItem() instanceof NetworkChoice old
-                    ? old.authority() : draft.getString("network", "");
-            int selected = 0;
-            for (int i = 0; i < addresses.size(); i++) {
-                if (addresses.get(i).authority().equals(authority)) {
-                    selected = i;
-                    break;
-                }
-            }
-            setOptions(network, addresses);
-            if (!addresses.isEmpty()) network.setSelection(selected);
+            String authority = selectedNetwork != null ? selectedNetwork.authority() : draft.getString("network", "");
+            selectedNetwork = addresses.stream().filter(item -> item.authority().equals(authority)).findFirst()
+                    .orElse(addresses.isEmpty() ? null : addresses.get(0));
             shownNetworks = addresses;
-            redraw();
+            renderChoices();
         } catch (Exception e) {
             Journal.add("Đọc interface: " + ShellDisplay.describe(e));
         }
@@ -297,7 +309,7 @@ public final class DexWebPanel {
     private void startSession() {
         if (ShellAccess.ready() == null) { toast(ShellAccess.status); return; }
         refreshNetwork();
-        if (!(network.getSelectedItem() instanceof NetworkChoice selectedNetwork)) {
+        if (selectedNetwork == null) {
             toast(host.getString(R.string.web_network_missing));
             return;
         }
@@ -305,9 +317,8 @@ public final class DexWebPanel {
             host.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 22);
             return;
         }
-        boolean useVirtual = mode.getSelectedItemPosition() == VIRTUAL_MODE;
-        updateResolutionChoices();
-        VirtualResolution selected = (VirtualResolution) resolution.getSelectedItem();
+        boolean useVirtual = selectedMode == VIRTUAL_MODE;
+        VirtualResolution selected = selectedResolution;
         preferences.edit().putBoolean("virtual_mode", useVirtual)
                 .putInt(SAVED_WIDTH, selected.width()).putInt(SAVED_HEIGHT, selected.height()).apply();
         launchingUntil = SystemClock.uptimeMillis() + 1200;

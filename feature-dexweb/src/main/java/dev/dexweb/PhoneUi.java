@@ -50,17 +50,16 @@ final class PhoneUi {
         ScrollView scroll = new ScrollView(context);
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
-        FrameLayout frame = new FrameLayout(context);
         LinearLayout content = column(context);
+        FrameLayout frame = new FrameLayout(context) {
+            @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int width = MeasureSpec.getSize(widthMeasureSpec);
+                content.getLayoutParams().width = width > 0 ? Math.min(width, dp(context, 780)) : -1;
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            }
+        };
         content.setPadding(dp(context, 20), dp(context, 18), dp(context, 20), dp(context, 28));
         frame.addView(content, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
-        frame.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
-            int width = Math.min(r - l, dp(context, 780));
-            if (width == content.getLayoutParams().width || r - l == oldR - oldL) return;
-            var params = content.getLayoutParams();
-            params.width = width;
-            content.setLayoutParams(params);
-        });
         scroll.addView(frame);
         return new Layout(scroll, content);
     }

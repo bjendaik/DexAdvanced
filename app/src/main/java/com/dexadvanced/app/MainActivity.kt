@@ -247,7 +247,10 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     }
 
     private fun destination(intent: Intent): Destination? = when {
-        intent.getBooleanExtra(ReleaseUpdates.OPEN_SETTINGS, false) -> Destination.SETTINGS
+        intent.getBooleanExtra(ReleaseUpdates.OPEN_SETTINGS, false) -> {
+            ReleaseUpdates.dismissNotice(this)
+            Destination.SETTINGS
+        }
         intent.getBooleanExtra(DisplayModule.OPEN_DISPLAY, false) -> Destination.DISPLAY
         spenHardwareAvailable && intent.getBooleanExtra(OPEN_SPEN, false) -> Destination.SPEN
         DexWeb.isSupported() && intent.getBooleanExtra(DexWeb.OPEN_PAGE, false) -> Destination.DEX_WEB

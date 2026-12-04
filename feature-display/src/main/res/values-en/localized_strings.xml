@@ -30,7 +30,6 @@
     <string name="display_wireless_limit">\nAndroid reports the virtual refresh rate. The TV refresh rate is unknown.</string>
     <string name="display_android_source">\nRefresh rate source · Android Display</string>
     <string name="display_android_reported">\nAndroid reports · </string>
-    <string name="display_waiting_for_display">Waiting for the matching display to reapply </string>
     <string name="display_miracast_limited">Android exposes only Miracast modes. Resolution and refresh rate controls are unavailable.</string>
     <string name="display_wired_required">Connect a wired display and turn on Samsung High Refresh</string>
     <string name="display_reading_modes">Reading display modes…</string>
@@ -39,4 +38,7 @@
     <string name="display_confirming">Confirming…</string>
     <string name="display_keep_hint">Select Keep changes to save the selected settings.</string>
     <string name="display_revert_countdown">%1$s\nReverting in %2$d seconds.</string>
+    <string name="display_trial_title">Keep the new display mode?</string>
+    <string name="display_trial_notice">Reverting after %1$d seconds.</string>
+    <string name="display_trial_open">Open confirmation</string>
 </resources>

@@ -1,8 +1,6 @@
 package com.nhb.sda;
 
 import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
@@ -14,18 +12,16 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
-import androidx.core.app.NotificationCompat;
-import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
+
+import com.dexadvanced.notifications.ActivityNotifications;
+import com.dexadvanced.notifications.ActivityNotifications.Slot;
 
 public final class FloatingWidgetService extends Service implements DisplayManager.DisplayListener {
     static volatile boolean running;
     static final String RELOAD = "com.nhb.sda.RELOAD";
     static final String RESTORE = "com.nhb.sda.RESTORE";
     static final String MANUAL = "com.nhb.sda.MANUAL_TRIAL";
-    private static final int ID = 100;
-    private static final String CHANNEL = "dex_monitor";
-    private static final String TRIAL_CHANNEL = "dex_trial";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private DexApplication app;
     private String notifiedToken = "";
@@ -37,6 +33,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
     private boolean profileApplying;
     private final Runnable onShizuku = this::update;
     private final Runnable refresh = () -> app.shizuku.refresh();
+    private final Runnable expireTrial = () -> ActivityNotifications.setNotice(this, Slot.DISPLAY_TRIAL, null);
 
     static boolean start(Context context) { return start(context, RELOAD); }
 
@@ -53,12 +50,8 @@ public final class FloatingWidgetService extends Service implements DisplayManag
     @Override public void onCreate() {
         super.onCreate();
         app = DexApplication.from(this);
-        NotificationManager notifications = getSystemService(NotificationManager.class);
-        notifications.createNotificationChannel(new NotificationChannel(CHANNEL, "Tự động hóa DeX", NotificationManager.IMPORTANCE_LOW));
-        notifications.createNotificationChannel(new NotificationChannel(TRIAL_CHANNEL, "Xác nhận chế độ màn hình", NotificationManager.IMPORTANCE_HIGH));
-        ServiceCompat.startForeground(this, ID, notification("Đang theo dõi màn hình", CHANNEL,
-                activity("")), android.os.Build.VERSION.SDK_INT >= 34
-                        ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0);
+        ActivityNotifications.start(this, Slot.DISPLAY, null, android.os.Build.VERSION.SDK_INT >= 34
+                ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0);
         running = true;
         app.shizuku.add(onShizuku);
         getSystemService(DisplayManager.class).registerDisplayListener(this, handler);
@@ -85,25 +78,23 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         return DisplayModule.openPanel(this, token.isEmpty() ? 51 : 52);
     }
 
-    private Notification notification(String message, String channel, PendingIntent open) {
-        return new NotificationCompat.Builder(this, channel).setSmallIcon(R.drawable.ic_dex)
-                .setContentTitle(getString(R.string.display_feature_name)).setContentText(message)
-                .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(CHANNEL.equals(channel)).build();
-    }
-
     private void update() {
         TelemetryWidget.updateAll(this);
         Bundle state = app.shizuku.snapshot();
         String token = state.getString("token", "");
-        NotificationManager notificationManager = getSystemService(NotificationManager.class);
         if (!token.equals(notifiedToken)) {
-            if (token.isEmpty()) notificationManager.cancel(ID + 1);
-            else notificationManager.notify(ID + 1, new NotificationCompat.Builder(this, TRIAL_CHANNEL)
-                    .setSmallIcon(R.drawable.ic_dex).setContentTitle("Giữ chế độ màn hình mới?")
-                    .setContentText("Mở xác nhận. Tự khôi phục sau "
-                            + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.")
-                    .setTimeoutAfter(Math.max(1, state.getLong("deadline") - SystemClock.elapsedRealtime()))
-                    .setContentIntent(activity(token)).build());
+            handler.removeCallbacks(expireTrial);
+            long remaining = state.getLong("deadline") - SystemClock.elapsedRealtime();
+            if (token.isEmpty() || remaining <= 0) {
+                ActivityNotifications.setNotice(this, Slot.DISPLAY_TRIAL, null);
+            } else {
+                PendingIntent open = activity(token);
+                ActivityNotifications.setNotice(this, Slot.DISPLAY_TRIAL, new ActivityNotifications.Entry(
+                        getString(R.string.display_trial_title),
+                        getString(R.string.display_trial_notice, DisplaySafetyManager.TIMEOUT_MS / 1000),
+                        open, new Notification.Action.Builder(null, getString(R.string.display_trial_open), open).build()));
+                handler.postDelayed(expireTrial, remaining);
+            }
             notifiedToken = token;
         }
 
@@ -118,8 +109,11 @@ public final class FloatingWidgetService extends Service implements DisplayManag
             if (!saved.equals(app.profiles.mode(target))) app.profiles.saveMode(target, state.getString("name"), saved);
         }
         reapplySavedProfile(state);
-        notificationManager.notify(ID, notification(profileMessage.isEmpty() ? app.shizuku.label() : profileMessage,
-                CHANNEL, activity("")));
+        boolean hasScreen = RefreshRateMonitor.screens(state).stream().anyMatch(RefreshRateMonitor::external);
+        ActivityNotifications.update(this, Slot.DISPLAY, hasScreen
+                ? new ActivityNotifications.Entry(getString(R.string.display_feature_name),
+                        profileMessage.isEmpty() ? app.shizuku.label() : profileMessage, activity(""))
+                : null);
         if (token.isEmpty() && !state.getBoolean("recovering") && app.shizuku.connected()) {
             handler.postDelayed(refresh, 3000);
         }
@@ -142,13 +136,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
             attemptedMode = "";
             applyAttempts = 0;
             retryProfileAt = 0;
-            String standby = state.getString("standbyTarget", "");
-            var prepared = app.profiles.prepared();
-            ModeSpec mode = app.profiles.mode(standby);
-            if (mode == null && prepared != null) mode = prepared.mode();
-            profileMessage = mode == null || !app.shizuku.connected() || !wired.isEmpty() ? ""
-                    : "Đang chờ màn hình · " + mode.width() + " × " + mode.height()
-                            + " · " + RefreshRateMonitor.hz(mode.hz()) + " Hz";
+            profileMessage = "";
             return;
         }
         var screen = wired.get(0);
@@ -208,6 +196,8 @@ public final class FloatingWidgetService extends Service implements DisplayManag
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public void onDestroy() {
+        ActivityNotifications.setNotice(this, Slot.DISPLAY_TRIAL, null);
+        ActivityNotifications.stop(this, Slot.DISPLAY);
         running = false;
         handler.removeCallbacksAndMessages(null);
         getSystemService(DisplayManager.class).unregisterDisplayListener(this);

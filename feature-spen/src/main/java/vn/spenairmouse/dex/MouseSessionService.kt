@@ -4,8 +4,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.KeyguardManager
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
@@ -29,6 +27,8 @@ import android.view.Surface
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import com.dexadvanced.notifications.ActivityNotifications
+import com.dexadvanced.notifications.ActivityNotifications.Slot
 import com.dexadvanced.shizuku.ShizukuAccess
 import com.dexadvanced.shizuku.ShizukuStatus
 
@@ -179,7 +179,7 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
             ACTION_SCROLL -> setScroll(!SessionState.scroll)
             ACTION_START, ACTION_WATCH, null -> {
                 try {
-                    startForeground(1, notification())
+                    ActivityNotifications.start(this, Slot.SPEN, notification(), 0)
                     if (settings.autoPenSession && SpenSource.packaged()) startWatchingPen()
                     if (intent?.action == ACTION_START && !SessionState.running) {
                         startSession(Backend.valueOf(intent.getStringExtra(EXTRA_BACKEND) ?: Backend.AUTO.name))
@@ -746,7 +746,7 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
         setDrag(false)
         resetInputGesture()
         SessionState.scroll = active
-        getSystemService(NotificationManager::class.java).notify(1, notification())
+        ActivityNotifications.update(this, Slot.SPEN, notification())
     }
 
     internal fun calibrate() {
@@ -941,17 +941,15 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
         input.unregisterInputDeviceListener(this)
         displayManager.unregisterDisplayListener(this)
         output.shutdown()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        ActivityNotifications.stop(this, Slot.SPEN)
         super.onDestroy()
     }
 
     private fun refreshNotification() {
-        if (instance === this) getSystemService(NotificationManager::class.java).notify(1, notification())
+        if (instance === this) ActivityNotifications.update(this, Slot.SPEN, notification())
     }
 
-    private fun notification(): Notification {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("session", "Phiên chuột S Pen", NotificationManager.IMPORTANCE_LOW))
+    private fun notification(): ActivityNotifications.Entry {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val open = packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
             launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(SpenPanelActivity.OPEN_SPEN, true)
@@ -959,20 +957,17 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
         }
         val stop = PendingIntent.getService(this, 1, Intent(this, javaClass).setAction(ACTION_STOP), flags)
         val scroll = PendingIntent.getService(this, 2, Intent(this, javaClass).setAction(ACTION_SCROLL), flags)
-        val builder = Notification.Builder(this, "session")
-            .setSmallIcon(R.drawable.ic_pointer)
-            .setContentTitle(getString(R.string.spen_feature_name))
-            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+        val name = getString(R.string.spen_feature_name)
         if (!SessionState.running) {
             val disable = PendingIntent.getService(this, 4, Intent(this, javaClass).setAction(ACTION_DISABLE_AUTO), flags)
-            return builder.setContentText(SessionState.autoPenStatus)
-                .addAction(Notification.Action.Builder(null, "Tắt tự động", disable).build())
-                .build()
+            return ActivityNotifications.Entry(name, SessionState.autoPenStatus, open,
+                Notification.Action.Builder(null, getString(R.string.spen_disable_auto), disable).build())
         }
-        return builder.setContentText(if (SessionState.scroll) "Chế độ cuộn đang bật" else "Đang duy trì phiên đọc S Pen")
-            .addAction(Notification.Action.Builder(null, if (SessionState.scroll) "Rê chuột" else "Cuộn", scroll).build())
-            .addAction(Notification.Action.Builder(null, "Dừng", stop).build())
-            .build()
+        val detail = getString(if (SessionState.scroll) R.string.spen_scroll_active else R.string.spen_session_active)
+        val toggle = getString(if (SessionState.scroll) R.string.spen_pointer_mode else R.string.spen_scroll_mode)
+        return ActivityNotifications.Entry(name, detail, open,
+            Notification.Action.Builder(null, toggle, scroll).build(),
+            Notification.Action.Builder(null, getString(R.string.spen_disable), stop).build())
     }
 
     private inline fun call(action: () -> String?): String? = try {

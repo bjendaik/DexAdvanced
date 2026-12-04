@@ -1,5 +1,5 @@
-0.4.17
-- Removed audio streaming and recording permission from DeX Web.
-- Virtual Display supports resolutions from 720p to 4K, with 16:9, 16:10 and nine other aspect ratios.
-- Software Update downloads the APK and waits for you to select Install.
-- Added Vietnamese and English in Settings, including DeX Web in Chrome.
+0.4.18
+- Virtual Display offers 16:10, 16:9 and 21:9. Aspect ratio and resolution share a row.
+- DeX Web selections update in place. Overview shows DeX Web session status and a shortcut.
+- Module status, display confirmations and software updates share one DeX Advanced notification.
+- Removed the waiting-for-display message when no external display is connected.

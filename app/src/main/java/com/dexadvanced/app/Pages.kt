@@ -28,6 +28,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,7 @@ import com.chargingdisplay.test.BatteryProtectionStatus
 import com.chargingdisplay.test.LogEntry
 import com.dexadvanced.shizuku.ShizukuStatus
 import com.nhb.sda.DisplayModule
+import dev.dexweb.DexWeb
 import java.util.Locale
 import vn.spenairmouse.dex.SpenStatus
 
@@ -59,7 +61,8 @@ fun OverviewPage(
     shizuku: ShizukuStatus,
     onToggleDisplay: () -> Unit,
     onToggleSpen: () -> Unit,
-    onToggleProtection: () -> Unit
+    onToggleProtection: () -> Unit,
+    onOpenDexWeb: () -> Unit,
 ) {
     val context = LocalContext.current
     val unknown = stringResource(R.string.unknown_status)
@@ -112,6 +115,18 @@ fun OverviewPage(
             },
             second = shizukuPanel,
         )
+        if (DexWeb.isSupported()) {
+            var status by remember(context) { mutableStateOf(DexWeb.sessionStatus(context)) }
+            DisposableEffect(context) {
+                val observer = DexWeb.observeSession { status = DexWeb.sessionStatus(context) }
+                status = DexWeb.sessionStatus(context)
+                onDispose { observer.close() }
+            }
+            Panel(stringResource(R.string.nav_dex_web)) {
+                Text(status)
+                OutlinedButton(onOpenDexWeb) { Text(stringResource(R.string.open_dex_web)) }
+            }
+        }
     }
 }
 

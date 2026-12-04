@@ -7,8 +7,10 @@
     <string name="web_server_address">Server address</string>
     <string name="web_server_hint">HTTP port 8080. Use on a trusted private network.</string>
     <string name="web_display_mode">Display mode</string>
-    <string name="web_virtual_ratio">Virtual display aspect ratio</string>
-    <string name="web_virtual_resolution">Virtual display resolution</string>
+    <string name="web_virtual_ratio">Aspect ratio</string>
+    <string name="web_virtual_resolution">Resolution</string>
+    <string name="web_no_address">No address</string>
+    <string name="web_inactive">No active session</string>
     <string name="web_open">Start session</string>
     <string name="web_copy_link">Copy link</string>
     <string name="web_transfer">File transfer</string>

@@ -1,0 +1,5 @@
+<resources>
+    <string name="dex_activity_title" translatable="false">DeX Advanced</string>
+    <string name="dex_activity_channel">Hoạt động DeX Advanced</string>
+    <string name="dex_activity_background">Dịch vụ nền đang chạy</string>
+</resources>

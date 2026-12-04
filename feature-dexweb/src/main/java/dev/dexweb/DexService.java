@@ -2,10 +2,11 @@ package dev.dexweb;
 
 import android.annotation.SuppressLint;
 import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+
+import com.dexadvanced.notifications.ActivityNotifications;
+import com.dexadvanced.notifications.ActivityNotifications.Slot;
 import android.content.Intent;
 import android.os.Binder;
 import android.os.Build;
@@ -28,7 +29,6 @@ import java.util.concurrent.TimeUnit;
 
 public final class DexService extends Service implements LanServer.Desktop {
     private static final int NOTIFICATION_ID = 0x445857;
-    private static final String CHANNEL_ID = "dex_web_session";
     private static final long IDLE_TIMEOUT_MS = 60_000;
     static final String DIRECT_ACCESS = "directAccess";
     static final String VIRTUAL_WIDTH = "virtualWidth";
@@ -76,9 +76,7 @@ public final class DexService extends Service implements LanServer.Desktop {
         current = this;
         lastFailure = "";
         notifyObservers();
-        getSystemService(NotificationManager.class).createNotificationChannel(
-                new NotificationChannel(CHANNEL_ID, "DeX Web", NotificationManager.IMPORTANCE_LOW));
-        startForeground(NOTIFICATION_ID, notification(getString(R.string.web_open_display)));
+        ActivityNotifications.start(this, Slot.WEB, notification(getString(R.string.web_open_display)), 0);
         String address = intent.getStringExtra(NETWORK);
         if (address == null) {
             finish(getString(R.string.web_no_config));
@@ -109,16 +107,14 @@ public final class DexService extends Service implements LanServer.Desktop {
         wakeLock = null;
     }
 
-    private Notification notification(String text) {
+    private ActivityNotifications.Entry notification(String text) {
         Intent panel = DexWeb.panelIntent(this);
         PendingIntent open = panel == null ? null : PendingIntent.getActivity(this, NOTIFICATION_ID, panel,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop = PendingIntent.getService(this, 2, new Intent(this, DexService.class).setAction(STOP),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this, CHANNEL_ID).setSmallIcon(R.drawable.dexweb_ic_session)
-                .setContentTitle("DeX Web").setContentText(text).setContentIntent(open).setOngoing(true)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .addAction(new Notification.Action.Builder(null, "Dừng server", stop).build()).build();
+        return new ActivityNotifications.Entry("DeX Web", text, open,
+                new Notification.Action.Builder(null, getString(R.string.web_stop), stop).build());
     }
 
     private void run(String address, int virtualWidth, int virtualHeight, boolean directAccess) {
@@ -137,7 +133,7 @@ public final class DexService extends Service implements LanServer.Desktop {
                         getSharedPreferences(DexWeb.PREFERENCES, MODE_PRIVATE));
                 main.postDelayed(stopIdle, IDLE_TIMEOUT_MS);
                 Journal.add("HTTP lắng nghe tại " + network.url() + " · đang khởi tạo display.");
-                getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification(network.url()));
+                ActivityNotifications.update(this, Slot.WEB, notification(network.url()));
             }
             notifyObservers();
             access.asBinder().linkToDeath(disconnected, 0);
@@ -272,7 +268,7 @@ public final class DexService extends Service implements LanServer.Desktop {
         if (current == this) current = null;
         notifyObservers();
         main.removeCallbacksAndMessages(null);
-        stopForeground(STOP_FOREGROUND_REMOVE);
+        ActivityNotifications.stop(this, Slot.WEB);
         super.onDestroy();
     }
 

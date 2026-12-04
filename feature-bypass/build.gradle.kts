@@ -36,6 +36,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core-notifications"))
     implementation(project(":charging-data"))
     implementation(project(":charging-presentation"))
     implementation(project(":core-shizuku"))

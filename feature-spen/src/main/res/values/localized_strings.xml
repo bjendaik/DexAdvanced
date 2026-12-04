@@ -23,4 +23,9 @@
     <string name="spen_framework_subscribing">Đã yêu cầu đăng ký %1$s. Chờ dữ liệu thực tế.</string>
     <string name="spen_framework_button">nút bấm</string>
     <string name="spen_framework_motion">chuyển động</string>
+    <string name="spen_disable_auto">Tắt tự động</string>
+    <string name="spen_scroll_active">Chế độ cuộn đang bật</string>
+    <string name="spen_session_active">Đang duy trì phiên đọc S Pen</string>
+    <string name="spen_pointer_mode">Rê chuột</string>
+    <string name="spen_scroll_mode">Cuộn</string>
 </resources>

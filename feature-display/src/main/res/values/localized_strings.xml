@@ -30,7 +30,6 @@
     <string name="display_wireless_limit">\nAndroid báo cáo Hz ảo; Hz vật lý của TV chưa biết.</string>
     <string name="display_android_source">\nNguồn Hz · Android Display</string>
     <string name="display_android_reported">\nAndroid báo · </string>
-    <string name="display_waiting_for_display">Đang chờ đúng màn hình để áp lại </string>
     <string name="display_miracast_limited">Android chỉ cung cấp mode Miracast. Đổi độ phân giải và Hz chưa khả dụng.</string>
     <string name="display_wired_required">Cần kết nối một màn hình có dây và bật Samsung High Refresh</string>
     <string name="display_reading_modes">Đang đọc chế độ màn hình…</string>
@@ -39,4 +38,7 @@
     <string name="display_confirming">Đang xử lý xác nhận…</string>
     <string name="display_keep_hint">Giữ thay đổi để lưu cấu hình đã chọn.</string>
     <string name="display_revert_countdown">%1$s\nTự khôi phục sau %2$d giây.</string>
+    <string name="display_trial_title">Giữ chế độ màn hình mới?</string>
+    <string name="display_trial_notice">Tự khôi phục sau %1$d giây.</string>
+    <string name="display_trial_open">Mở xác nhận</string>
 </resources>

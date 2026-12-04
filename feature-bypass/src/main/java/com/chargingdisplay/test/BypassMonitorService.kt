@@ -2,10 +2,10 @@ package com.chargingdisplay.test
 
 import android.app.Activity
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import com.dexadvanced.notifications.ActivityNotifications
+import com.dexadvanced.notifications.ActivityNotifications.Slot
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -17,7 +17,6 @@ import android.os.Process
 import android.os.UserHandle
 import com.chargingdisplay.display.ChargingWidget
 import com.chargingdisplay.display.Evidence
-import com.chargingdisplay.display.R as DisplayResources
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -90,7 +89,7 @@ class BypassMonitorService : Service() {
             val detail = if (wiredSession) getString(R.string.charge_wired_disconnected) else getString(R.string.charge_stopping)
             control.publish(true, true, ProtectionReport(Evidence.INFO, detail))
             finished = control.restore()
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            ActivityNotifications.stop(this, Slot.BYPASS)
             stopSelf()
             return
         }
@@ -126,27 +125,19 @@ class BypassMonitorService : Service() {
     }
 
     private fun startMonitoring() {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.charge_module_name), NotificationManager.IMPORTANCE_LOW))
         val launch = ChargingWidget.openPanel(this, NOTIFICATION_ID)
         val stop = PendingIntent.getService(this, 0, Intent(this, BypassMonitorService::class.java).setAction(STOP),
             PendingIntent.FLAG_IMMUTABLE)
-        val notification = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(DisplayResources.drawable.ic_test_notification)
-            .setContentTitle(getString(R.string.charge_module_name))
-            .setContentText(if (armed) getString(R.string.charge_notification_limit, threshold) else getString(R.string.charge_restoring_settings))
-            .setContentIntent(launch)
-            .setOngoing(true)
-            .setShowWhen(false)
-            .setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, getString(R.string.charge_restore_stop), stop).build())
-            .build()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else startForeground(NOTIFICATION_ID, notification)
+        val detail = if (armed) getString(R.string.charge_notification_limit, threshold)
+            else getString(R.string.charge_restoring_settings)
+        val notification = ActivityNotifications.Entry(getString(R.string.charge_module_name), detail, launch,
+            Notification.Action.Builder(null, getString(R.string.charge_restore_stop), stop).build())
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        ActivityNotifications.start(this, Slot.BYPASS, notification, type)
     }
 
     override fun onDestroy() {
+        ActivityNotifications.stop(this, Slot.BYPASS)
         armed = false
         changes.close()
         scope.cancel()
@@ -168,7 +159,6 @@ class BypassMonitorService : Service() {
     }
 
     companion object {
-        private const val CHANNEL = "usb-bypass-monitor"
         private const val NOTIFICATION_ID = 212
         private const val START = "com.chargingdisplay.test.START_BATTERY_PROTECTION"
         private const val STOP = "com.chargingdisplay.test.STOP_USB_BYPASS"

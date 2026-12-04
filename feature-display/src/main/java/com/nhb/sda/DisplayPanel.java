@@ -359,6 +359,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void renderPacing(Bundle state) {
+        pacingStatus.setVisibility(selected == null ? View.GONE : View.VISIBLE);
         String screen = screenKey();
         if (!screen.equals(pacingScreen)) {
             pacingScreen = screen;
@@ -374,15 +375,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             pacingKey = null;
             if (!pacingChoices.isEmpty()) setPacingChoices(List.of(), null, null);
             setPacingEnabled(state);
-            String standby = state.getString("standbyTarget", "");
-            ModeSpec awaiting = app.profiles.mode(standby);
-            var prepared = app.profiles.prepared();
-            if (awaiting == null && prepared != null) awaiting = prepared.mode();
-            if (selected == null && awaiting != null) {
-                pacingStatus.setText((host.getString(R.string.display_waiting_for_display) + " ")
-                        + awaiting.width() + " × " + awaiting.height() + " · "
-                        + RefreshRateMonitor.hz(awaiting.hz()) + " Hz");
-            } else if (selected != null && selected.getInt("type") == DisplayDetectionManager.WIFI) {
+            if (selected != null && selected.getInt("type") == DisplayDetectionManager.WIFI) {
                 pacingStatus.setText(host.getString(R.string.display_miracast_limited));
             } else pacingStatus.setText(host.getString(R.string.display_wired_required));
         } else if (windowChanging(state)) {
@@ -490,6 +483,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         if (pacingBusy || selected == null) return;
         String target = selected.getString("identity", "");
         if (target.isEmpty()) return;
+        pacingStatus.setVisibility(selected == null ? View.GONE : View.VISIBLE);
         String screen = screenKey();
         pacingBusy = true;
         setPacingEnabled(app.shizuku.snapshot());

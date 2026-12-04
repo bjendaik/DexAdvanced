@@ -23,4 +23,9 @@
     <string name="spen_framework_subscribing">Subscribed to %1$s. Waiting for data.</string>
     <string name="spen_framework_button">button inputs</string>
     <string name="spen_framework_motion">motion inputs</string>
+    <string name="spen_disable_auto">Turn off automatic start</string>
+    <string name="spen_scroll_active">Scroll mode is on</string>
+    <string name="spen_session_active">S Pen session is active</string>
+    <string name="spen_pointer_mode">Pointer mode</string>
+    <string name="spen_scroll_mode">Scroll mode</string>
 </resources>

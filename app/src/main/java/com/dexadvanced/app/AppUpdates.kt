@@ -1,8 +1,6 @@
 package com.dexadvanced.app
 
-import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
+import android.app.Notification
 import android.app.PendingIntent
 import android.app.job.JobInfo
 import android.app.job.JobParameters
@@ -13,16 +11,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import com.dexadvanced.notifications.ActivityNotifications
+import com.dexadvanced.notifications.ActivityNotifications.Slot
 import java.io.File
 import java.io.IOException
 import java.net.URL
@@ -85,6 +83,7 @@ internal class AppUpdates(private val host: ComponentActivity, private val reque
 
     fun update() {
         if (state.busy) return
+        ReleaseUpdates.dismissNotice(host)
         task?.cancel()
         val apk = pendingApk?.takeIf { it.isFile }
         if (apk != null) {
@@ -180,7 +179,6 @@ private class InvalidUpdate(message: String) : IOException(message)
 internal object ReleaseUpdates {
     const val OPEN_SETTINGS = "com.dexadvanced.app.OPEN_UPDATES"
     private const val REPOSITORY = "bjendaik/DexAdvanced"
-    private const val CHANNEL_ID = "software_updates"
     private const val NOTIFICATION_ID = 0x445855
     private const val CHECK_JOB_ID = 0x44554A
     private const val MAX_APK_BYTES = 128L * 1024L * 1024L
@@ -271,6 +269,7 @@ internal object ReleaseUpdates {
         currentCoroutineContext().ensureActive()
         prefs(context).edit().putLong("checked", System.currentTimeMillis())
             .putString("available", release?.version).putString("available_notes", release?.notes).apply()
+        if (release == null) ActivityNotifications.setNotice(context, Slot.UPDATE, null)
         release?.copy(notes = localizedNotes(context, release.notes))
     }
 
@@ -376,26 +375,22 @@ internal object ReleaseUpdates {
     }
 
     fun notify(context: Context, version: String) {
-        val preferences = prefs(context)
-        if (preferences.getString("notified", null) == version) return
-        if (Build.VERSION.SDK_INT >= 33 &&
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val manager = context.getSystemService(NotificationManager::class.java)
-        if (!manager.areNotificationsEnabled()) return
-        manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, AppLanguage.localized(context).getString(R.string.software_update), NotificationManager.IMPORTANCE_DEFAULT))
-        if (manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return
+        if (prefs(context).getString("seen_update", null) == version || !ActivityNotifications.enabled(context)) return
         val open = Intent(context, MainActivity::class.java).putExtra(OPEN_SETTINGS, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val action = PendingIntent.getActivity(context, NOTIFICATION_ID, open,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        manager.notify(NOTIFICATION_ID, NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_dex_advanced)
-            .setContentTitle(AppLanguage.localized(context).getString(R.string.update_notification_title, version))
-            .setContentText(AppLanguage.localized(context).getString(R.string.update_notification_body))
-            .setContentIntent(action)
-            .setAutoCancel(true)
-            .build())
-        preferences.edit().putString("notified", version).apply()
+        val strings = AppLanguage.localized(context)
+        ActivityNotifications.setNotice(context, Slot.UPDATE, ActivityNotifications.Entry(
+            strings.getString(R.string.update_notification_title, version),
+            strings.getString(R.string.update_notification_body),
+            action, Notification.Action.Builder(null, strings.getString(R.string.software_update), action).build(),
+        ))
+    }
+
+    fun dismissNotice(context: Context) {
+        cachedVersion(context)?.let { prefs(context).edit().putString("seen_update", it).apply() }
+        ActivityNotifications.setNotice(context, Slot.UPDATE, null)
     }
 }
 

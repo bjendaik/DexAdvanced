@@ -37,6 +37,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core-notifications"))
     api("androidx.activity:activity:1.10.1")
     implementation(project(":core-shizuku"))
     if (hasSamsungSdk) implementation(samsungJars)

@@ -15,37 +15,9 @@ record VirtualResolution(int width, int height) {
                 new VirtualResolution(1680, 1050), new VirtualResolution(1920, 1200),
                 new VirtualResolution(2560, 1600), new VirtualResolution(2880, 1800),
                 new VirtualResolution(3200, 2000), new VirtualResolution(3840, 2400)),
-        CLASSIC("4:3",
-                new VirtualResolution(960, 720), new VirtualResolution(1024, 768),
-                new VirtualResolution(1280, 960), new VirtualResolution(1440, 1080),
-                new VirtualResolution(1600, 1200), new VirtualResolution(1920, 1440),
-                new VirtualResolution(2048, 1536), new VirtualResolution(2880, 2160)),
-        PHOTO("3:2",
-                new VirtualResolution(1080, 720), new VirtualResolution(1440, 960),
-                new VirtualResolution(1620, 1080), new VirtualResolution(1920, 1280),
-                new VirtualResolution(2160, 1440), new VirtualResolution(2880, 1920),
-                new VirtualResolution(3240, 2160)),
-        NEAR_SQUARE("5:4",
-                new VirtualResolution(900, 720), new VirtualResolution(1280, 1024),
-                new VirtualResolution(1600, 1280), new VirtualResolution(1800, 1440),
-                new VirtualResolution(2700, 2160)),
-        SQUARE("1:1",
-                new VirtualResolution(720, 720), new VirtualResolution(1080, 1080),
-                new VirtualResolution(1440, 1440), new VirtualResolution(2160, 2160)),
-        DCI("17:9 (DCI)",
-                new VirtualResolution(1360, 720), new VirtualResolution(2048, 1080),
-                new VirtualResolution(4096, 2160)),
-        DOUBLE_WIDE("2:1",
-                new VirtualResolution(1440, 720), new VirtualResolution(1920, 960),
-                new VirtualResolution(2160, 1080), new VirtualResolution(2880, 1440),
-                new VirtualResolution(3840, 1920)),
         ULTRAWIDE("21:9",
                 new VirtualResolution(1680, 720), new VirtualResolution(2560, 1080),
-                new VirtualResolution(3440, 1440), new VirtualResolution(3840, 1600)),
-        SUPER_WIDE("32:9",
-                new VirtualResolution(2560, 720), new VirtualResolution(3840, 1080)),
-        SUPER_WIDE_TALL("32:10",
-                new VirtualResolution(2560, 800), new VirtualResolution(3840, 1200));
+                new VirtualResolution(3440, 1440), new VirtualResolution(3840, 1600));
 
         private final String label;
         final List<VirtualResolution> resolutions;
@@ -89,7 +61,6 @@ record VirtualResolution(int width, int height) {
         String size = width + " × " + height;
         if (width == 3840 && height == 2160) return size + " (4K UHD)";
         if (width == 3840 && height == 2400) return size + " (4K+)";
-        if (width == 4096 && height == 2160) return size + " (4K DCI)";
         return size;
     }
 }

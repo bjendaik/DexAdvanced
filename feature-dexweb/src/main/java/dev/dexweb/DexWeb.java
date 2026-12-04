@@ -4,6 +4,8 @@ import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 
 import androidx.annotation.ChecksSdkIntAtLeast;
@@ -20,6 +22,25 @@ public final class DexWeb {
     @ChecksSdkIntAtLeast(api = 34)
     public static boolean isSupported() {
         return Build.VERSION.SDK_INT >= 34;
+    }
+
+    public static String sessionStatus(Context context) {
+        DexService active = DexService.current;
+        if (active != null) {
+            return active.canShare() ? active.descriptor() : context.getString(R.string.web_stopping);
+        }
+        String failure = DexService.lastFailure;
+        return failure.isEmpty() ? context.getString(R.string.web_inactive) : failure;
+    }
+
+    public static AutoCloseable observeSession(Runnable changed) {
+        Handler main = new Handler(Looper.getMainLooper());
+        Runnable observer = () -> main.post(changed);
+        DexService.addObserver(observer);
+        return () -> {
+            DexService.removeObserver(observer);
+            main.removeCallbacks(changed);
+        };
     }
 
     static Intent panelIntent(Context context) {
