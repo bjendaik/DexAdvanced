@@ -27,16 +27,10 @@ import java.util.List;
 import java.util.Objects;
 
 public final class DexWebPanel {
-    private enum Mode {
-        WIRELESS("Wireless DeX nội bộ"),
-        VIRTUAL("Virtual display (30 FPS)");
-
-        final String label;
-
-        Mode(String label) { this.label = label; }
-
-        @Override public String toString() { return label; }
-    }
+    private static final String SAVED_WIDTH = "virtual_width";
+    private static final String SAVED_HEIGHT = "virtual_height";
+    private static final int WIRELESS_MODE = 0;
+    private static final int VIRTUAL_MODE = 1;
 
     private final Activity host;
     private final SharedPreferences preferences;
@@ -67,11 +61,12 @@ public final class DexWebPanel {
     private boolean attached;
     private Spinner network;
     private Spinner mode;
+    private Spinner ratio;
     private Spinner resolution;
+    private VirtualResolution.Ratio shownRatio;
     private LinearLayout resolutionRow;
     private Button start;
     private Switch directAccess;
-    private Switch browserAudio;
     private Button copyLink;
     private Button files;
     private TextView shellStatus;
@@ -99,29 +94,33 @@ public final class DexWebPanel {
         shownUrl = "";
         shownPairing = null;
         shownNetworks = null;
-        PhoneUi.hero(root, icon, "DeX Web", "Wireless DeX và màn hình ảo qua Chrome");
+        PhoneUi.hero(root, icon, "DeX Web", host.getString(R.string.web_subtitle));
 
-        LinearLayout session = PhoneUi.card(root, "Phiên DeX Web");
+        LinearLayout session = PhoneUi.card(root, host.getString(R.string.web_session));
         shellStatus = PhoneUi.text(session, "", 14);
-        network = selector(session, "Địa chỉ máy chủ");
-        PhoneUi.text(session, "HTTP cổng 8080. Dùng trên mạng riêng đáng tin cậy.", 14);
-        mode = selector(session, "Chế độ hiển thị");
-        setOptions(mode, List.of(Mode.values()));
+        network = selector(session, host.getString(R.string.web_server_address));
+        PhoneUi.text(session, host.getString(R.string.web_server_hint), 14);
+        mode = selector(session, host.getString(R.string.web_display_mode));
+        setOptions(mode, List.of(host.getString(R.string.web_wireless), host.getString(R.string.web_virtual_mode)));
         resolutionRow = PhoneUi.column(session.getContext());
         session.addView(resolutionRow);
-        resolution = selector(resolutionRow, "Độ phân giải virtual display");
-        setOptions(resolution, List.of(VirtualResolution.values()));
+        ratio = selector(resolutionRow, host.getString(R.string.web_virtual_ratio));
+        setOptions(ratio, List.of(VirtualResolution.Ratio.values()));
+        resolution = selector(resolutionRow, host.getString(R.string.web_virtual_resolution));
         boolean virtual = draft.getBoolean("virtual_mode", preferences.getBoolean("virtual_mode", false));
-        mode.setSelection(virtual ? Mode.VIRTUAL.ordinal() : Mode.WIRELESS.ordinal());
-        int savedWidth = draft.getInt("virtual_width",
-                preferences.getInt("virtual_width", VirtualResolution.FULL_HD.width));
-        VirtualResolution selected;
-        try {
-            selected = VirtualResolution.fromWidth(savedWidth);
-        } catch (IllegalArgumentException e) {
-            selected = VirtualResolution.FULL_HD;
-        }
-        resolution.setSelection(selected.ordinal());
+        mode.setSelection(virtual ? VIRTUAL_MODE : WIRELESS_MODE);
+        VirtualResolution selected = VirtualResolution.restore(
+                draft.getInt(SAVED_WIDTH, preferences.getInt(SAVED_WIDTH, VirtualResolution.DEFAULT.width())),
+                draft.getInt(SAVED_HEIGHT, preferences.getInt(SAVED_HEIGHT, 0)));
+        VirtualResolution.Ratio initialRatio = Objects.requireNonNull(selected.ratio());
+        ratio.setSelection(initialRatio.ordinal());
+        showResolutions(initialRatio, selected.height());
+        ratio.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                updateResolutionChoices();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
         updateResolutionVisibility();
         mode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
@@ -133,12 +132,6 @@ public final class DexWebPanel {
         });
         directAccess = PhoneUi.toggle(session, R.string.dexweb_direct_access, draft.getBoolean(DexService.DIRECT_ACCESS));
         directAccess.setOnCheckedChangeListener((button, checked) -> redraw());
-        browserAudio = PhoneUi.toggle(session, R.string.dexweb_browser_audio,
-                preferences.getBoolean("browser_audio", false));
-        browserAudio.setOnCheckedChangeListener((button, checked) -> {
-            preferences.edit().putBoolean("browser_audio", checked).apply();
-            redraw();
-        });
         Switch autoReceive = PhoneUi.toggle(session, R.string.dexweb_auto_receive_files,
                 preferences.getBoolean(DexWeb.AUTO_RECEIVE_FILES, false));
         autoReceive.setOnCheckedChangeListener((button, checked) -> {
@@ -147,19 +140,19 @@ public final class DexWebPanel {
             if (checked && active != null && active.server() != null) active.server().approvePendingUpload();
             renderAfterInteraction();
         });
-        start = PhoneUi.button(session, "Mở phiên", true, this::toggleSession);
+        start = PhoneUi.button(session, host.getString(R.string.web_open), true, this::toggleSession);
         sessionState = PhoneUi.text(session, "", 15);
         address = PhoneUi.text(session, "", 17);
         address.setTextIsSelectable(true);
         address.setVisibility(View.GONE);
-        copyLink = PhoneUi.button(session, "Sao chép link", () -> {
+        copyLink = PhoneUi.button(session, host.getString(R.string.web_copy_link), () -> {
             if (!shownUrl.isEmpty()) {
                 host.getSystemService(ClipboardManager.class)
                         .setPrimaryClip(ClipData.newPlainText("DeX Web", shownUrl));
             }
         });
         copyLink.setVisibility(View.GONE);
-        files = PhoneUi.button(session, "Truyền file", () ->
+        files = PhoneUi.button(session, host.getString(R.string.web_transfer), () ->
                 host.startActivity(new Intent(host, FileTransferActivity.class).putExtra(DexWeb.DARK_THEME, dark)));
         files.setVisibility(View.GONE);
         pairing = PhoneUi.column(session.getContext());
@@ -186,8 +179,11 @@ public final class DexWebPanel {
         Bundle state = new Bundle(draft);
         if (page == null) return state;
         state.putInt("scroll", page.getScrollY());
-        state.putBoolean("virtual_mode", mode.getSelectedItem() == Mode.VIRTUAL);
-        if (resolution.getSelectedItem() instanceof VirtualResolution selected) state.putInt("virtual_width", selected.width);
+        state.putBoolean("virtual_mode", mode.getSelectedItemPosition() == VIRTUAL_MODE);
+        if (resolution.getSelectedItem() instanceof VirtualResolution selected) {
+            state.putInt(SAVED_WIDTH, selected.width());
+            state.putInt(SAVED_HEIGHT, selected.height());
+        }
         if (network.getSelectedItem() instanceof NetworkChoice selected) state.putString("network", selected.authority());
         state.putBoolean(DexService.DIRECT_ACCESS, directAccess.isChecked());
         return state;
@@ -243,10 +239,30 @@ public final class DexWebPanel {
     }
 
     private void updateResolutionVisibility() {
-        int visibility = mode.getSelectedItem() == Mode.VIRTUAL ? View.VISIBLE : View.GONE;
+        int visibility = mode.getSelectedItemPosition() == VIRTUAL_MODE ? View.VISIBLE : View.GONE;
         if (resolutionRow.getVisibility() == visibility) return;
         resolutionRow.setVisibility(visibility);
         redraw();
+    }
+
+    private void updateResolutionChoices() {
+        if (!(ratio.getSelectedItem() instanceof VirtualResolution.Ratio selected) || selected == shownRatio) return;
+        int previousHeight = resolution.getSelectedItem() instanceof VirtualResolution previous
+                ? previous.height() : VirtualResolution.DEFAULT.height();
+        showResolutions(selected, previousHeight);
+        redraw();
+    }
+
+    private void showResolutions(VirtualResolution.Ratio selected, int preferredHeight) {
+        List<VirtualResolution> options = selected.resolutions;
+        int nearest = 0;
+        for (int i = 1; i < options.size(); i++) {
+            if (Math.abs(options.get(i).height() - preferredHeight)
+                    < Math.abs(options.get(nearest).height() - preferredHeight)) nearest = i;
+        }
+        shownRatio = selected;
+        setOptions(resolution, options);
+        resolution.setSelection(nearest);
     }
 
     private void refreshNetwork() {
@@ -273,7 +289,7 @@ public final class DexWebPanel {
 
     private void toggleSession() {
         DexService service = DexService.current;
-        if (service != null) service.finish("Người dùng dừng phiên.");
+        if (service != null) service.finish(host.getString(R.string.web_stop_requested));
         else startSession();
         renderAfterInteraction();
     }
@@ -282,24 +298,23 @@ public final class DexWebPanel {
         if (ShellAccess.ready() == null) { toast(ShellAccess.status); return; }
         refreshNetwork();
         if (!(network.getSelectedItem() instanceof NetworkChoice selectedNetwork)) {
-            toast("Không thấy địa chỉ LAN IPv4 riêng. Hãy kết nối Wi-Fi hoặc bật hotspot.");
+            toast(host.getString(R.string.web_network_missing));
             return;
         }
         if (host.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             host.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 22);
             return;
         }
-        boolean useVirtual = mode.getSelectedItem() == Mode.VIRTUAL;
+        boolean useVirtual = mode.getSelectedItemPosition() == VIRTUAL_MODE;
+        updateResolutionChoices();
         VirtualResolution selected = (VirtualResolution) resolution.getSelectedItem();
         preferences.edit().putBoolean("virtual_mode", useVirtual)
-                .putInt("virtual_width", selected.width).apply();
+                .putInt(SAVED_WIDTH, selected.width()).putInt(SAVED_HEIGHT, selected.height()).apply();
         launchingUntil = SystemClock.uptimeMillis() + 1200;
-        Intent session = new Intent(host, DexService.class).putExtra(DexService.NETWORK, selectedNetwork.authority())
-                .putExtra(DexService.VIRTUAL_WIDTH, useVirtual ? selected.width : 0)
-                .putExtra(DexService.DIRECT_ACCESS, directAccess.isChecked());
-        if (browserAudio.isChecked()) {
-            host.startActivity(new Intent(host, AudioConsentActivity.class).putExtra(AudioConsentActivity.SESSION, session));
-        } else host.startForegroundService(session);
+        host.startForegroundService(new Intent(host, DexService.class).putExtra(DexService.NETWORK, selectedNetwork.authority())
+                .putExtra(DexService.VIRTUAL_WIDTH, useVirtual ? selected.width() : 0)
+                .putExtra(DexService.VIRTUAL_HEIGHT, useVirtual ? selected.height() : 0)
+                .putExtra(DexService.DIRECT_ACCESS, directAccess.isChecked()));
     }
 
     private void renderAfterInteraction() {
@@ -322,21 +337,21 @@ public final class DexWebPanel {
         boolean hasSession = active != null;
         boolean stopping = hasSession && !active.canShare();
         boolean launching = !hasSession && SystemClock.uptimeMillis() < launchingUntil;
-        String action = stopping ? "Đang dừng phiên…" : hasSession ? "Dừng phiên"
-                : launching ? "Đang mở phiên…" : "Mở phiên";
+        String action = stopping ? host.getString(R.string.web_stopping) : hasSession ? host.getString(R.string.web_stop)
+                : launching ? host.getString(R.string.web_opening) : host.getString(R.string.web_open);
         PhoneUi.setText(start, action);
         start.setEnabled(!stopping && (hasSession || (!launching && shellReady)));
         mode.setEnabled(!hasSession && !launching);
+        ratio.setEnabled(mode.isEnabled());
         resolution.setEnabled(mode.isEnabled());
         directAccess.setEnabled(mode.isEnabled());
-        browserAudio.setEnabled(mode.isEnabled());
         String detail = hasSession ? active.descriptor() : DexService.lastFailure;
         PhoneUi.setText(sessionState, detail);
         sessionState.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
         LanServer server = hasSession ? active.server() : null;
         if (server != null) directAccess.setChecked(server.directAccessEnabled());
         files.setVisibility(server == null ? View.GONE : View.VISIBLE);
-        PhoneUi.setText(files, server != null && server.incomingFile() != null ? "Truyền file · Có file chờ" : "Truyền file");
+        PhoneUi.setText(files, server != null && server.incomingFile() != null ? host.getString(R.string.web_transfer_pending) : host.getString(R.string.web_transfer));
         String url = server == null ? "" : server.accessUrl();
         if (!shownUrl.equals(url)) {
             shownUrl = url;
@@ -351,18 +366,18 @@ public final class DexWebPanel {
         shownPairing = pairingState;
         pairing.removeAllViews();
         if (server == null || (request == null && devices.isEmpty())) return;
-        PhoneUi.heading(pairing, "Ghép nối", 16);
+        PhoneUi.heading(pairing, host.getString(R.string.web_pair), 16);
         if (request != null) {
-            PhoneUi.text(pairing, request.address() + " · Mã " + request.code() + "\nĐối chiếu mã trên Chrome.", 16);
-            PhoneUi.button(pairing, "Cho phép " + request.code(), () -> {
-                if (!server.approve(request.code())) toast("Yêu cầu đã hết hạn hoặc phiên đang bận.");
+            PhoneUi.text(pairing, host.getString(R.string.web_pair_code, request.address(), request.code()), 16);
+            PhoneUi.button(pairing, host.getString(R.string.web_allow, request.code()), () -> {
+                if (!server.approve(request.code())) toast(host.getString(R.string.web_pair_expired));
                 renderAfterInteraction();
             });
-            PhoneUi.button(pairing, "Từ chối", () -> { server.deny(request.code()); renderAfterInteraction(); });
+            PhoneUi.button(pairing, host.getString(R.string.web_deny), () -> { server.deny(request.code()); renderAfterInteraction(); });
         }
-        if (!devices.isEmpty()) PhoneUi.heading(pairing, "Thiết bị được phép", 16);
+        if (!devices.isEmpty()) PhoneUi.heading(pairing, host.getString(R.string.web_trusted_devices), 16);
         for (LanServer.Device device : devices) {
-            PhoneUi.button(pairing, "Thu hồi " + device.address() + " · " + device.id(),
+            PhoneUi.button(pairing, host.getString(R.string.web_revoke, device.address(), device.id()),
                     () -> { server.revoke(device.id()); renderAfterInteraction(); });
         }
     }

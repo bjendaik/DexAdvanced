@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dexweb_title">DeX Web</string>
+    <string name="dexweb_direct_access">Connect immediately</string>
+    <string name="dexweb_auto_receive_files">Automatically receive files</string>
+</resources>

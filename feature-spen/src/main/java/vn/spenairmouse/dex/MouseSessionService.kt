@@ -41,8 +41,8 @@ internal enum class Backend(val title: String) {
     }
 }
 
-internal fun shellAvailability(): String? =
-    ShizukuAccess.status().takeUnless { it == ShizukuStatus.READY }?.label
+internal fun shellAvailability(context: Context): String? =
+    ShizukuAccess.status().takeUnless { it == ShizukuStatus.READY }?.getLabel(context)
 
 class MouseSessionService : Service(), DisplayManager.DisplayListener, InputManager.InputDeviceListener,
     SharedPreferences.OnSharedPreferenceChangeListener {
@@ -163,7 +163,7 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
                 else -> Unit
             }
         }
-        pen = SpenSource(main, ::penStatus, ::onPenConnectionLost, ::onMotion, ::onButton, ::onPenPowerModeChanged) {
+        pen = SpenSource(this, main, ::penStatus, ::onPenConnectionLost, ::onMotion, ::onButton, ::onPenPowerModeChanged) {
             (penHost as? PenConnectionActivity)?.penSubscribed()
         }
     }
@@ -237,7 +237,7 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
     private fun startAutomaticSessionIfReady() {
         if (instance !== this || !SessionState.watchingPen || !settings.autoPenSession || !autoStartPending ||
             SessionState.running) return
-        val problem = shellAvailability()
+        val problem = shellAvailability(this)
         if (problem != null) {
             autoPenStatus(problem)
             return
@@ -275,7 +275,7 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
         }.getOrDefault("không đọc được")
         SessionState.log("${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · Samsung $samsungVersion")
         SessionState.log("Màn hình: ${visibleDisplays().joinToString { "#${it.displayId} ${it.name}" }}")
-        val problem = shellAvailability()
+        val problem = shellAvailability(this)
         if (problem != null) {
             if (automatic) {
                 endSession()
@@ -924,7 +924,7 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
         SessionState.pointerScale = 1f
         SessionState.displayInches = null
         SessionState.backend = "Phiên đã dừng"
-        SessionState.pen = "Đã ngừng đọc S Pen"
+        SessionState.pen = getString(R.string.spen_read_stopped)
         SessionState.routing = "Phiên định tuyến đã dừng"
         SessionState.log("Đã dừng phiên và yêu cầu đóng chuột ảo.")
         refreshNotification()

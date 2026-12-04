@@ -13,6 +13,7 @@ import java.lang.reflect.Proxy
  * can test Android input independently. No events are produced if the Samsung SDK is absent.
  */
 internal class SpenSource(
+    private val context: Context,
     private val main: Handler,
     private val status: (String) -> Unit,
     private val disconnected: (retryable: Boolean) -> Unit,
@@ -36,7 +37,7 @@ internal class SpenSource(
     private var attempt = 0
     private var failed = false
     private val timedOut = Runnable {
-        reportDisconnection("S Pen Framework không phản hồi sau 8 giây. Kiểm tra kết nối Air Actions.", retryable = true)
+        reportDisconnection(context.getString(R.string.spen_framework_timeout), retryable = true)
     }
 
     fun start(activity: Activity) {
@@ -51,7 +52,7 @@ internal class SpenSource(
             val hasMotion = enabled.invoke(remote, sdkClass.getField("FEATURE_TYPE_AIR_MOTION").getInt(null)) == true
             val hasButton = enabled.invoke(remote, sdkClass.getField("FEATURE_TYPE_BUTTON").getInt(null)) == true
             if (!hasMotion && !hasButton) {
-                reportDisconnection("Samsung báo thiết bị thiếu hỗ trợ Air Motion và nút S Pen.", retryable = false)
+                reportDisconnection(context.getString(R.string.spen_framework_unsupported), retryable = false)
                 return
             }
             val stateType = type("SpenRemote\$ConnectionStateChangeListener")
@@ -61,7 +62,7 @@ internal class SpenSource(
                 .invoke(remote, listener(stateType) { _, args ->
                     if (args.firstOrNull() is Int && args.firstOrNull() != connectedState) main.post {
                         if (current == attempt && manager != null) {
-                            reportDisconnection("Samsung báo S Pen Framework đã ngắt.", retryable = true)
+                            reportDisconnection(context.getString(R.string.spen_framework_disconnected), retryable = true)
                         }
                     }
                 })
@@ -79,14 +80,14 @@ internal class SpenSource(
                             type("SpenRemote\$Error").getField("UNSUPPORTED_DEVICE").getInt(null)
                         }.getOrNull()
                         reportDisconnection(
-                            "S Pen Framework từ chối kết nối (mã ${errorName(cause)}). Kiểm tra Air Actions.",
+                            context.getString(R.string.spen_framework_rejected, errorName(cause)),
                             retryable = cause == null || cause != unsupported
                         )
                     }
                 }
             }
             val version = sdkClass.getMethod("getVersionName").invoke(remote)
-            status("Đang kết nối S Pen Framework · SDK $version…")
+            status(context.getString(R.string.spen_framework_connecting, version))
             main.postDelayed(timedOut, 8000)
             sdkClass.getMethod("connect", Context::class.java, callbackClass)
                 .invoke(remote, activity, callback)
@@ -102,14 +103,14 @@ internal class SpenSource(
         val received = mutableListOf<String>()
         val failures = mutableListOf<String>()
         if (hasButton) hasButtonListener =
-            register(unitManager, "BUTTON", "nút bấm", current, received, failures) != null
-        if (hasMotion) motionUnit = register(unitManager, "AIR_MOTION", "chuyển động", current, received, failures)
+            register(unitManager, "BUTTON", context.getString(R.string.spen_framework_button), current, received, failures) != null
+        if (hasMotion) motionUnit = register(unitManager, "AIR_MOTION", context.getString(R.string.spen_framework_motion), current, received, failures)
         if (received.isEmpty()) {
-            reportDisconnection("SDK kết nối nhưng chưa đọc được S Pen. ${failures.joinToString()}", retryable = true)
+            reportDisconnection(context.getString(R.string.spen_framework_no_data, failures.joinToString()), retryable = true)
             return
         }
         val extra = if (failures.isEmpty()) "" else " Lỗi: ${failures.joinToString()}."
-        status("Đã yêu cầu đăng ký ${received.joinToString(" và ")}. Chờ dữ liệu thực tế.$extra")
+        status(context.getString(R.string.spen_framework_subscribing, received.joinToString()) + extra)
         armIdleCheck()
         subscribed()
     }
@@ -150,7 +151,7 @@ internal class SpenSource(
         val activeManager = manager ?: return false
         if (unit == null) {
             val failures = mutableListOf<String>()
-            motionUnit = register(activeManager, "AIR_MOTION", "chuyển động", attempt, mutableListOf(), failures)
+            motionUnit = register(activeManager, "AIR_MOTION", context.getString(R.string.spen_framework_motion), attempt, mutableListOf(), failures)
             if (motionUnit == null) {
                 SessionState.log("Không bật lại được cảm biến S Pen. ${failures.joinToString()}")
                 return false

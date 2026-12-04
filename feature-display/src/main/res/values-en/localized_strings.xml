@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="display_title">Display</string>
+    <string name="display_android_rates">Refresh rates reported by Android</string>
+    <string name="display_device">Display device</string>
+    <string name="display_choose">Choose display</string>
+    <string name="display_measured_pacing">Measured frame rate</string>
+    <string name="display_signal_missing">Display signal refresh rate · —</string>
+    <string name="display_signal_prefix">Display signal refresh rate · </string>
+    <string name="display_app_pacing">App frame pacing</string>
+    <string name="display_high_refresh_on">Turn on Samsung High Refresh</string>
+    <string name="display_high_refresh_off">Turn off Samsung High Refresh</string>
+    <string name="display_resolution">Resolution</string>
+    <string name="display_refresh_rate">Refresh rate</string>
+    <string name="display_apply">Apply</string>
+    <string name="display_cancel">Cancel</string>
+    <string name="display_keep">Keep changes</string>
+    <string name="display_no_pacing">No frame pacing data</string>
+    <string name="display_restore_phone">Restore Android defaults for the phone display</string>
+    <string name="display_auto_apply">Reapply settings when the matching DeX display connects</string>
+    <string name="display_background_running">Background service is running</string>
+    <string name="display_background_stopped">Background service has stopped</string>
+    <string name="display_phone_screen">Phone display</string>
+    <string name="display_phone">Phone</string>
+    <string name="display_samsung_mode">\nMode reported by Samsung · </string>
+    <string name="display_external_missing">External display could not be identified.</string>
+    <string name="display_virtual_mode">Virtual mode </string>
+    <string name="display_physical_mode">Display mode </string>
+    <string name="display_max_at_resolution">\nMaximum at the current resolution </string>
+    <string name="display_wireless_limit">\nAndroid reports the virtual refresh rate. The TV refresh rate is unknown.</string>
+    <string name="display_android_source">\nRefresh rate source · Android Display</string>
+    <string name="display_android_reported">\nAndroid reports · </string>
+    <string name="display_waiting_for_display">Waiting for the matching display to reapply </string>
+    <string name="display_miracast_limited">Android exposes only Miracast modes. Resolution and refresh rate controls are unavailable.</string>
+    <string name="display_wired_required">Connect a wired display and turn on Samsung High Refresh</string>
+    <string name="display_reading_modes">Reading display modes…</string>
+    <string name="display_applying_phone">Applying phone display mode…</string>
+    <string name="display_reconnecting">Reconnecting and applying display mode…</string>
+    <string name="display_confirming">Confirming…</string>
+    <string name="display_keep_hint">Select Keep changes to save the selected settings.</string>
+    <string name="display_revert_countdown">%1$s\nReverting in %2$d seconds.</string>
+</resources>

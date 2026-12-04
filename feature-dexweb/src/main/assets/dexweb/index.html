@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>DeX Web</title>
   <link rel="stylesheet" href="/style.css">
+  <script src="/locale.js" defer></script>
   <script src="/files.js" defer></script>
   <script src="/screen.js" defer></script>
 </head>
@@ -13,37 +14,36 @@
   <header>
     <div class="brand"><span class="mark" aria-hidden="true">▱</span><h1>DeX Web</h1></div>
     <div class="actions">
-      <button id="connect" type="button">Kết nối</button>
-      <button id="sound" type="button" hidden>Bật tiếng</button>
-      <button id="fullscreen" type="button" disabled>Toàn màn hình</button>
+      <button id="connect" type="button" data-en="Connect">Kết nối</button>
+      <button id="fullscreen" type="button" disabled data-en="Fullscreen">Toàn màn hình</button>
     </div>
   </header>
   <main>
-    <section id="stage" aria-label="Display từ điện thoại">
-      <video id="display" aria-label="Bấm để gửi chuột và bàn phím tới desktop" tabindex="0" muted autoplay playsinline></video>
+    <section id="stage" aria-label="Display từ điện thoại" data-en-label="Display from the phone">
+      <video id="display" aria-label="Bấm để gửi chuột và bàn phím tới desktop" data-en-label="Click to control the desktop with your mouse and keyboard" tabindex="0" muted autoplay playsinline></video>
       <div id="welcome">
-        <h2 id="notice" aria-live="polite">Đang kết nối với điện thoại</h2>
-        <p id="hint">Đợi vài giây để mở phiên.</p>
-        <button id="pair" type="button" hidden>Yêu cầu ghép nối</button>
+        <h2 id="notice" aria-live="polite" data-en="Connecting to the phone">Đang kết nối với điện thoại</h2>
+        <p id="hint" data-en="Wait a few seconds for the session to start.">Đợi vài giây để mở phiên.</p>
+        <button id="pair" type="button" hidden data-en="Request pairing">Yêu cầu ghép nối</button>
         <output id="code" hidden></output>
       </div>
     </section>
     <footer>
-      <span id="state" role="status">Chưa kết nối</span>
+      <span id="state" role="status" data-en="Not connected">Chưa kết nối</span>
     </footer>
     <details id="files" hidden>
-      <summary>Truyền file</summary>
+      <summary data-en="File transfer">Truyền file</summary>
       <div id="file-drop">
-        <span>Thả file từ máy tính vào đây</span>
-        <button id="file-choose" type="button">Chọn file</button>
+        <span data-en="Drop a file from your computer here">Thả file từ máy tính vào đây</span>
+        <button id="file-choose" type="button" data-en="Choose file">Chọn file</button>
         <input id="file-picker" type="file" hidden>
       </div>
       <p id="upload-status" role="status"></p>
-      <button id="file-cancel" type="button" hidden>Hủy gửi</button>
+      <button id="file-cancel" type="button" hidden data-en="Cancel upload">Hủy gửi</button>
       <div id="file-incoming" hidden>
         <span id="download-name"></span>
-        <a id="file-download" draggable="true">Tải xuống hoặc kéo ra thư mục</a>
-        <button id="file-decline" type="button">Từ chối</button>
+        <a id="file-download" draggable="true" data-en="Download or drag to a folder">Tải xuống hoặc kéo ra thư mục</a>
+        <button id="file-decline" type="button" data-en="Decline">Từ chối</button>
       </div>
     </details>
   </main>

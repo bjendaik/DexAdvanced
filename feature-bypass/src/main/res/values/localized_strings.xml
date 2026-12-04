@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="charge_limit">Giới hạn sạc</string>
+    <string name="charge_threshold">Ngưỡng sạc · %1$d%%</string>
+    <string name="charge_threshold_control">Ngưỡng giới hạn sạc</string>
+    <string name="charge_limit_hint">Áp dụng khi cắm cáp USB và khôi phục cài đặt trước đó khi rút cáp.</string>
+    <string name="charge_limit_auto">Tự bật khi cắm màn hình có dây</string>
+    <string name="charge_limit_restoring">Đang khôi phục…</string>
+    <string name="charge_limit_stop">Dừng và khôi phục</string>
+    <string name="charge_limit_restore">Khôi phục cấu hình sạc</string>
+    <string name="charge_limit_enable">Bật Bảo vệ pin</string>
+    <string name="battery_power">Công suất pin (ước tính)</string>
+    <string name="battery_power_level">Mức pin · %1$s</string>
+    <string name="battery_power_temp">Nhiệt độ · %1$s</string>
+    <string name="charge_limit_inactive">Đang tắt</string>
+    <string name="charge_previous_pending">Phiên trước còn cấu hình cần hoàn nguyên. Khởi động Shizuku rồi chọn Khôi phục.</string>
+    <string name="charge_module_name">Bảo vệ pin</string>
+    <string name="charge_wired_disconnected">Màn hình đã ngắt. Đang khôi phục cài đặt sạc…</string>
+    <string name="charge_stopping">Đang dừng và hoàn nguyên…</string>
+    <string name="charge_wait_cable">Đang chờ cắm cáp sạc USB.</string>
+    <string name="charge_shizuku_disconnected">Shizuku đang ngắt. Kiểm tra trong Cài đặt → Shizuku.</string>
+    <string name="charge_wired_unknown">Chưa xác định được kết nối màn hình có dây.</string>
+    <string name="charge_restore_stop">Dừng và hoàn nguyên</string>
+    <string name="charge_restoring_settings">Đang hoàn nguyên cấu hình sạc.</string>
+    <string name="charge_stop_checking">Phiên đã dừng. Đang kiểm tra hoàn nguyên…</string>
+    <string name="charge_device_required">Phép thử dành cho tài khoản Android chính trên thiết bị Samsung.</string>
+    <string name="charge_check_permission">Kiểm tra quyền và trạng thái ADB shell trong Cài đặt → Shizuku.</string>
+    <string name="charge_notification_limit">Giới hạn %1$d%% · Hoàn nguyên khi rút cáp.</string>
+    <string name="charge_enabling">Đang bật Bảo vệ pin ở %1$d%%…</string>
+    <string name="charge_applied">Đã đọc lại Bảo vệ pin Tối đa ở %1$d%%.</string>
+    <string name="charge_stopped">Đã dừng Bảo vệ pin.</string>
+</resources>

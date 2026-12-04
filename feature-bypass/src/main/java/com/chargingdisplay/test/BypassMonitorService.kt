@@ -76,7 +76,7 @@ class BypassMonitorService : Service() {
             }
             changes.trySend(Unit)
         } catch (error: Exception) {
-            TestState.record("Bảo vệ pin", Evidence.ERROR, "Khởi chạy phiên sạc · ${error.message.orEmpty()}")
+            TestState.record(getString(R.string.charge_module_name), Evidence.ERROR, "Khởi chạy phiên sạc · ${error.message.orEmpty()}")
             stopSelf(startId)
         }
         return START_NOT_STICKY
@@ -87,7 +87,7 @@ class BypassMonitorService : Service() {
         val initialBattery = BypassBattery.read(this)
         if (wiredSessionEnded(wiredSession, feature.wiredDisplay.value)) armed = false
         if (!armed) {
-            val detail = if (wiredSession) "Màn hình đã ngắt. Đang khôi phục cài đặt sạc…" else "Đang dừng và hoàn nguyên…"
+            val detail = if (wiredSession) getString(R.string.charge_wired_disconnected) else getString(R.string.charge_stopping)
             control.publish(true, true, ProtectionReport(Evidence.INFO, detail))
             finished = control.restore()
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -112,11 +112,11 @@ class BypassMonitorService : Service() {
         if (!armed) return // A stop event will perform the final restore.
 
         val report = when {
-            !battery.wired -> ProtectionReport(Evidence.INFO, "Đang chờ cắm cáp sạc USB.")
+            !battery.wired -> ProtectionReport(Evidence.INFO, getString(R.string.charge_wait_cable))
             ShizukuAccess.status() != ShizukuStatus.READY -> ProtectionReport(Evidence.UNVERIFIED,
-                "Shizuku đang ngắt. Kiểm tra trong Cài đặt → Shizuku.")
+                getString(R.string.charge_shizuku_disconnected))
             wiredSession && feature.wiredDisplay.value != true -> ProtectionReport(Evidence.UNVERIFIED,
-                "Chưa xác định được kết nối màn hình có dây.")
+                getString(R.string.charge_wired_unknown))
             else -> cableReport ?: control.request(threshold) {
                 armed && !restoreBeforeRequest && BypassBattery.read(this).wired &&
                     (!wiredSession || feature.wiredDisplay.value == true)
@@ -127,19 +127,19 @@ class BypassMonitorService : Service() {
 
     private fun startMonitoring() {
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Bảo vệ pin", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.charge_module_name), NotificationManager.IMPORTANCE_LOW))
         val launch = ChargingWidget.openPanel(this, NOTIFICATION_ID)
         val stop = PendingIntent.getService(this, 0, Intent(this, BypassMonitorService::class.java).setAction(STOP),
             PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(DisplayResources.drawable.ic_test_notification)
-            .setContentTitle("Bảo vệ pin")
-            .setContentText(if (armed) "Giới hạn $threshold% · Hoàn nguyên khi rút cáp." else "Đang hoàn nguyên cấu hình sạc.")
+            .setContentTitle(getString(R.string.charge_module_name))
+            .setContentText(if (armed) getString(R.string.charge_notification_limit, threshold) else getString(R.string.charge_restoring_settings))
             .setContentIntent(launch)
             .setOngoing(true)
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, "Dừng và hoàn nguyên", stop).build())
+            .addAction(Notification.Action.Builder(null, getString(R.string.charge_restore_stop), stop).build())
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -159,7 +159,7 @@ class BypassMonitorService : Service() {
         if (outcome != null) owner.publish(false, false, outcome)
         else {
             // If Android stops the service but the process remains alive, attempt the same rollback.
-            owner.publish(true, true, ProtectionReport(Evidence.INFO, "Phiên đã dừng. Đang kiểm tra hoàn nguyên…"))
+            owner.publish(true, true, ProtectionReport(Evidence.INFO, getString(R.string.charge_stop_checking)))
             CoroutineScope(Dispatchers.Main.immediate).launch {
                 owner.publish(false, false, owner.restore())
             }
@@ -193,18 +193,18 @@ class BypassMonitorService : Service() {
             if (!running) {
                 if (!isSupportedDevice()) {
                     control.publish(false, false, ProtectionReport(Evidence.UNSUPPORTED,
-                        "Phép thử dành cho tài khoản Android chính trên thiết bị Samsung."))
+                        context.getString(R.string.charge_device_required)))
                     return
                 }
                 if (ShizukuChecks.status() != 2000) {
                     control.publish(false, false, ProtectionReport(Evidence.DENIED,
-                        "Kiểm tra quyền và trạng thái ADB shell trong Cài đặt → Shizuku."))
+                        context.getString(R.string.charge_check_permission)))
                     return
                 }
             }
             try {
                 if (running) context.startService(intent) else context.startForegroundService(intent)
-                val detail = if (limit != null) "Đang bật Bảo vệ pin ở $limit%…" else "Đang dừng và hoàn nguyên…"
+                val detail = if (limit != null) context.getString(R.string.charge_enabling, limit) else context.getString(R.string.charge_stopping)
                 control.publish(true, !enable, ProtectionReport(Evidence.INFO, detail), requestedLimit = limit ?: status.requestedLimit)
             } catch (error: Exception) {
                 control.publish(running, false, ProtectionReport(Evidence.ERROR, error.message.orEmpty()))

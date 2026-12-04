@@ -142,41 +142,41 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         var iconLayout = new LinearLayout.LayoutParams(Ui.dp(panelContext, 48), Ui.dp(panelContext, 48));
         iconLayout.setMarginEnd(Ui.dp(panelContext, 14));
         heading.addView(icon, iconLayout);
-        var title = Ui.heading(heading, "Màn hình", 26);
+        var title = Ui.heading(heading, host.getString(R.string.display_title), 26);
         title.setTextColor(dark ? Color.WHITE : Color.BLACK);
         title.setAccessibilityHeading(true);
         root.addView(heading);
         Ui.space(root, 12);
         connection = Ui.text(root, "", 14);
         Ui.space(root, 12);
-        Ui.text(root, "Tần số Android báo cáo", 13);
+        Ui.text(root, host.getString(R.string.display_android_rates), 13);
         androidRates = Ui.text(root, "", 14);
         Ui.space(root, 16);
 
         var columns = new DisplayColumns(panelContext);
         root.addView(columns);
         LinearLayout card = Ui.card(columns.left, surface);
-        Ui.heading(card, "Thiết bị hiển thị", 20);
-        displays = spinner(card, "Chọn màn hình", this::selectDisplay);
-        Ui.text(card, "Nhịp khung hình đo được", 13);
+        Ui.heading(card, host.getString(R.string.display_device), 20);
+        displays = spinner(card, host.getString(R.string.display_choose), this::selectDisplay);
+        Ui.text(card, host.getString(R.string.display_measured_pacing), 13);
         externalHz = Ui.heading(card, "— fps", 34);
         frameProbe = new FrameProbe(panelContext, fps -> {
             localFps = fps;
             localFpsAt = android.os.SystemClock.elapsedRealtime();
         });
         card.addView(frameProbe, new LinearLayout.LayoutParams(Ui.dp(panelContext, 4), Ui.dp(panelContext, 4)));
-        signalHz = Ui.text(card, "Hz tín hiệu màn hình · —", 14);
+        signalHz = Ui.text(card, host.getString(R.string.display_signal_missing), 14);
         externalInfo = Ui.text(card, "", 14);
         hardwareInfo = Ui.text(card, "", 14);
 
         card = Ui.card(columns.right, surface);
-        Ui.heading(card, "Nhịp vẽ ứng dụng", 20);
-        samsungRefresh = Ui.button(card, "Bật Samsung High Refresh", accent, this::samsungHighRefresh);
+        Ui.heading(card, host.getString(R.string.display_app_pacing), 20);
+        samsungRefresh = Ui.button(card, host.getString(R.string.display_high_refresh_on), accent, this::samsungHighRefresh);
         status = Ui.text(card, "", 14);
         Ui.space(card, 12);
-        pacingSize = spinner(card, "Độ phân giải", this::updatePacingRates);
-        pacingRate = spinner(card, "Tần số", () -> setPacingEnabled(app.shizuku.snapshot()));
-        pacingApply = Ui.button(card, "Áp dụng", accent, () -> {
+        pacingSize = spinner(card, host.getString(R.string.display_resolution), this::updatePacingRates);
+        pacingRate = spinner(card, host.getString(R.string.display_refresh_rate), () -> setPacingEnabled(app.shizuku.snapshot()));
+        pacingApply = Ui.button(card, host.getString(R.string.display_apply), accent, () -> {
             ModeSpec choice = selectedPacing();
             if (choice != null && pacingApply.isEnabled()) requestPacing(choice.encode());
         });
@@ -186,13 +186,13 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         confirmationTime = Ui.text(confirmation, "", 14);
         LinearLayout answers = new LinearLayout(panelContext);
         confirmation.addView(answers);
-        cancelMode = Ui.button(answers, "Hủy", accent, () -> finishMode(false));
-        keepMode = Ui.button(answers, "Giữ thay đổi", accent, () -> finishMode(true));
+        cancelMode = Ui.button(answers, host.getString(R.string.display_cancel), accent, () -> finishMode(false));
+        keepMode = Ui.button(answers, host.getString(R.string.display_keep), accent, () -> finishMode(true));
         cancelMode.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         keepMode.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        pacingStatus = Ui.text(card, "Chưa có dữ liệu nhịp vẽ", 14);
-        phoneDefault = Ui.button(card, "Trả màn hình điện thoại về Android", accent, () -> requestPacing(""));
-        autoApply = Ui.toggle(card, "Áp lại cấu hình khi kết nối đúng màn hình DeX", module.autoApply(), enabled -> {
+        pacingStatus = Ui.text(card, host.getString(R.string.display_no_pacing), 14);
+        phoneDefault = Ui.button(card, host.getString(R.string.display_restore_phone), accent, () -> requestPacing(""));
+        autoApply = Ui.toggle(card, host.getString(R.string.display_auto_apply), module.autoApply(), enabled -> {
             if (enabled != module.autoApply()) module.setAutoApply(enabled);
         });
         ScrollView next = Ui.scroll(panelContext, root);
@@ -236,7 +236,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private void render() {
         if (host.isFinishing() || host.isDestroyed() || connection == null) return;
         Bundle state = app.shizuku.snapshot();
-        connection.setText(FloatingWidgetService.running ? "Nền đang chạy" : "Nền đã dừng");
+        connection.setText(FloatingWidgetService.running ? host.getString(R.string.display_background_running) : host.getString(R.string.display_background_stopped));
         autoApply.setChecked(module.autoApply());
         available = new ArrayList<>();
         for (Bundle screen : RefreshRateMonitor.screens(state)) {
@@ -248,7 +248,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                     && screen.getInt("type") == DisplayDetectionManager.INTERNAL && !physical.isEmpty()) {
                 Bundle phone = new Bundle(screen);
                 phone.putString("identity", "phone:" + physical);
-                phone.putString("name", "Màn hình điện thoại");
+                phone.putString("name", host.getString(R.string.display_phone_screen));
                 available.add(phone);
             }
         }
@@ -275,14 +275,14 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             float rate = RefreshRateMonitor.reported(display);
             if (Float.isFinite(rate)) {
                 String name = display.getDisplayId() == Display.DEFAULT_DISPLAY
-                        ? "Điện thoại" : display.getName();
+                        ? host.getString(R.string.display_phone) : display.getName();
                 rates.add(name + " · #" + display.getDisplayId() + " · " + RefreshRateMonitor.hz(rate) + " Hz");
             }
         }
         androidRates.setText(String.join("\n", rates));
         String message = state.getString("message", "");
         String samsungMode = state.getString("samsungMode", "");
-        if (!samsungMode.isEmpty()) message += "\nMode Samsung đang báo · " + samsungMode;
+        if (!samsungMode.isEmpty()) message += (host.getString(R.string.display_samsung_mode) + " ") + samsungMode;
         status.setText(message);
         renderConfirmation();
     }
@@ -305,12 +305,12 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private void renderExternal() {
         if (selected == null) {
-            signalHz.setText("Hz tín hiệu màn hình · —");
-            externalInfo.setText("Chưa xác định được màn hình ngoài.");
+            signalHz.setText(host.getString(R.string.display_signal_missing));
+            externalInfo.setText(host.getString(R.string.display_external_missing));
         } else {
             String androidHz = RefreshRateMonitor.hz(selected.getFloat("reported")) + " Hz";
             ModeSpec composer = ModeSpec.parse(selected.getString("composerTiming", ""));
-            signalHz.setText("Hz tín hiệu màn hình · " + (composer == null
+            signalHz.setText((host.getString(R.string.display_signal_prefix) + " ") + (composer == null
                     ? androidHz : RefreshRateMonitor.hz(composer.hz()) + " Hz"));
             var active = RefreshRateMonitor.active(selected);
             double max = active == null ? 0 : Arrays.stream(RefreshRateMonitor.modes(selected))
@@ -318,16 +318,16 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                     .mapToDouble(Display.Mode::getRefreshRate).max().orElse(active.getRefreshRate());
             boolean wireless = selected.getInt("type") == DisplayDetectionManager.WIFI;
             externalInfo.setText(selected.getString("transport") + "\n"
-                    + (wireless ? "Mode ảo " : "Mode màn hình ") + RefreshRateMonitor.resolution(RefreshRateMonitor.active(selected))
+                    + (wireless ? (host.getString(R.string.display_virtual_mode) + " ") : (host.getString(R.string.display_physical_mode) + " ")) + RefreshRateMonitor.resolution(RefreshRateMonitor.active(selected))
                     + " · Logic " + selected.getInt("width") + " × " + selected.getInt("height")
-                    + "\nTối đa ở độ phân giải hiện tại " + RefreshRateMonitor.hz((float) max) + " Hz"
-                    + (wireless ? "\nAndroid báo cáo Hz ảo; Hz vật lý của TV chưa biết." : composer == null ? "\nNguồn Hz · Android Display"
+                    + (host.getString(R.string.display_max_at_resolution) + " ") + RefreshRateMonitor.hz((float) max) + " Hz"
+                    + (wireless ? host.getString(R.string.display_wireless_limit) : composer == null ? host.getString(R.string.display_android_source)
                             : "\nQualcomm · " + composer.width() + " × " + composer.height()
-                                    + "\nAndroid báo · " + androidHz));
+                                    + (host.getString(R.string.display_android_reported) + " ") + androidHz));
         }
         var state = app.shizuku.snapshot();
         boolean samsungSession = state.getBoolean("samsungSession");
-        samsungRefresh.setText(samsungSession ? "Tắt Samsung High Refresh" : "Bật Samsung High Refresh");
+        samsungRefresh.setText(samsungSession ? host.getString(R.string.display_high_refresh_off) : host.getString(R.string.display_high_refresh_on));
         samsungRefresh.setEnabled(module.canToggle(selected));
         int candidate = selected == null ? -1 : selected.getInt("id");
         Display current = host.getDisplay();
@@ -379,12 +379,12 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             var prepared = app.profiles.prepared();
             if (awaiting == null && prepared != null) awaiting = prepared.mode();
             if (selected == null && awaiting != null) {
-                pacingStatus.setText("Đang chờ đúng màn hình để áp lại "
+                pacingStatus.setText((host.getString(R.string.display_waiting_for_display) + " ")
                         + awaiting.width() + " × " + awaiting.height() + " · "
                         + RefreshRateMonitor.hz(awaiting.hz()) + " Hz");
             } else if (selected != null && selected.getInt("type") == DisplayDetectionManager.WIFI) {
-                pacingStatus.setText("Android chỉ cung cấp mode Miracast. Đổi độ phân giải và Hz chưa khả dụng.");
-            } else pacingStatus.setText("Cần kết nối một màn hình có dây và bật Samsung High Refresh");
+                pacingStatus.setText(host.getString(R.string.display_miracast_limited));
+            } else pacingStatus.setText(host.getString(R.string.display_wired_required));
         } else if (windowChanging(state)) {
             pacingKey = null;
             setPacingEnabled(state);
@@ -463,7 +463,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         pacingKey = key;
         pacingBusy = true;
         setPacingEnabled(app.shizuku.snapshot());
-        pacingStatus.setText("Đang đọc chế độ màn hình…");
+        pacingStatus.setText(host.getString(R.string.display_reading_modes));
         app.shizuku.submit(api -> api.appPacing(target, null, false, ""), result -> {
             pacingBusy = false;
             if (host.isDestroyed() || !visible) {
@@ -494,8 +494,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         pacingBusy = true;
         setPacingEnabled(app.shizuku.snapshot());
         if (!timing.isEmpty()) {
-            pacingStatus.setText(target.startsWith("phone:") ? "Đang áp dụng mode điện thoại…"
-                    : "Đang kết nối lại và áp dụng mode…");
+            pacingStatus.setText(target.startsWith("phone:") ? host.getString(R.string.display_applying_phone)
+                    : host.getString(R.string.display_reconnecting));
             FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
         }
         String savedPhone = app.profiles.savedPhoneTiming(app.shizuku.snapshot());
@@ -538,9 +538,9 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         confirmation.setVisibility(View.VISIBLE);
         keepMode.setEnabled(trial.canAnswer(now));
         cancelMode.setEnabled(trial.canAnswer(now));
-        String mode = trial.answering() ? "Đang xử lý xác nhận…"
-                : trial.verified() ? trial.mode() : "Giữ thay đổi để lưu cấu hình đã chọn.";
-        confirmationTime.setText(mode + "\nTự khôi phục sau " + (left + 999) / 1000 + " giây.");
+        String mode = trial.answering() ? host.getString(R.string.display_confirming)
+                : trial.verified() ? trial.mode() : host.getString(R.string.display_keep_hint);
+        confirmationTime.setText(host.getString(R.string.display_revert_countdown, mode, (left + 999) / 1000));
         if (visible) handler.postDelayed(updateConfirmation, Math.min(left, 250));
     }
 

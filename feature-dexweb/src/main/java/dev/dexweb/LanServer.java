@@ -2,7 +2,7 @@ package dev.dexweb;
 
 import android.annotation.TargetApi;
 import android.content.SharedPreferences;
-import android.content.res.AssetManager;
+import android.content.Context;
 import android.os.Bundle;
 import android.util.Base64;
 
@@ -56,10 +56,12 @@ final class LanServer implements AutoCloseable {
     private static final int MAX_QUEUE_BYTES = 8 * 1024 * 1024;
     private static final String WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     private static final Map<String, String> ASSETS = Map.of("/", "index.html", "/style.css", "style.css",
-            "/screen.js", "screen.js", "/files.js", "files.js");
+            "/screen.js", "screen.js", "/files.js", "files.js", "/locale.js", "locale.js");
     private static final Map<String, String> TYPES = Map.of("/", "text/html; charset=utf-8", "/style.css", "text/css; charset=utf-8",
-            "/screen.js", "text/javascript; charset=utf-8", "/files.js", "text/javascript; charset=utf-8");
+            "/screen.js", "text/javascript; charset=utf-8", "/files.js", "text/javascript; charset=utf-8",
+            "/locale.js", "text/javascript; charset=utf-8");
 
+    private final Context context;
     private final NetworkChoice network;
     private final Desktop desktop;
     private final SharedPreferences preferences;
@@ -82,13 +84,13 @@ final class LanServer implements AutoCloseable {
     private String codec;
     private byte[] init;
     private volatile boolean captureFailed;
-    private boolean audioActive;
     private final boolean directAccess;
     private final Set<String> revokedAddresses = new HashSet<>();
 
-    LanServer(NetworkChoice network, AssetManager manager, Desktop desktop, boolean directAccess,
+    LanServer(NetworkChoice network, Context context, Desktop desktop, boolean directAccess,
               FileTransfers.Storage storage, SharedPreferences preferences) throws IOException {
         this.network = network;
+        this.context = context;
         this.desktop = desktop;
         this.preferences = preferences;
         trustedKey = "paired_browsers/" + network.authority();
@@ -97,7 +99,7 @@ final class LanServer implements AutoCloseable {
         files = new FileTransfers(storage);
         try {
             for (var asset : ASSETS.entrySet()) {
-                try (var stream = manager.open("dexweb/" + asset.getValue())) { assets.put(asset.getKey(), stream.readAllBytes()); }
+                try (var stream = context.getAssets().open("dexweb/" + asset.getValue())) { assets.put(asset.getKey(), stream.readAllBytes()); }
             }
             listener.setReuseAddress(true);
             listener.bind(new InetSocketAddress(network.address(), NetworkChoice.PORT), 16);
@@ -106,6 +108,15 @@ final class LanServer implements AutoCloseable {
             throw e;
         }
         new Thread(this::accept, "dex-web-http").start();
+    }
+
+    private byte[] asset(String path) {
+        byte[] data = assets.get(path);
+        if ("/".equals(path) && "en".equals(context.getResources().getConfiguration().getLocales().get(0).getLanguage())) {
+            return new String(data, StandardCharsets.UTF_8).replace("<html lang=\"vi\">", "<html lang=\"en\">")
+                    .getBytes(StandardCharsets.UTF_8);
+        }
+        return data;
     }
 
     private void accept() {
@@ -175,7 +186,7 @@ final class LanServer implements AutoCloseable {
                 peers.add(peer);
                 peer.run();
             } else if (assets.containsKey(path)) {
-                http(output, "200 OK", TYPES.get(path), assets.get(path));
+                http(output, "200 OK", TYPES.get(path), asset(path));
             } else {
                 http(output, "404 Not Found", null, null);
             }
@@ -278,18 +289,18 @@ final class LanServer implements AutoCloseable {
             http(output, "409 Conflict", null, null);
             return;
         }
-        fileStatus = "Đang nhận " + offer.name() + "…";
+        fileStatus = context.getString(R.string.web_receive_in_progress, offer.name());
         try {
             files.storage.save(offer.name(), offer.size(), input, () -> canUpload(peer) && files.uploadActive(offer));
         } catch (IOException | RuntimeException error) {
-            fileStatus = "Không lưu được " + offer.name() + ".";
+            fileStatus = context.getString(R.string.web_receive_failed, offer.name());
             Journal.add("Nhận file: " + error.getMessage());
             http(output, "500 Internal Server Error", null, null);
             return;
         } finally {
             files.finishUpload(offer);
         }
-        fileStatus = "Đã lưu " + offer.name() + " vào Download/DeX Web.";
+        fileStatus = context.getString(R.string.web_saved_file, offer.name());
         http(output, "200 OK", null, null);
     }
 
@@ -514,7 +525,6 @@ final class LanServer implements AutoCloseable {
         controller = peer;
         peer.permission = permission;
         peer.text("ready", permission.token, desktop.descriptor());
-        if (audioActive) peer.text("audio-active", "", "");
         if (init != null) sendConfig(peer);
         desktop.keyframe();
         desktop.controllerChanged(true);
@@ -545,11 +555,11 @@ final class LanServer implements AutoCloseable {
         if (peer != controller) {
             if (type.equals("hello") && peer != waiting) {
                 if (controller != null) {
-                    peer.text("error", "Đã có trình duyệt điều khiển.", "");
+                    peer.text("error", context.getString(R.string.web_browser_busy), "");
                     return;
                 }
                 if (revokedAddresses.contains(peer.address)) {
-                    peer.text("error", "Điện thoại đã thu hồi quyền của thiết bị này trong phiên.", "");
+                    peer.text("error", context.getString(R.string.web_browser_revoked), "");
                     return;
                 }
                 byte[] credential = json.optString("token").getBytes(StandardCharsets.US_ASCII);
@@ -563,13 +573,13 @@ final class LanServer implements AutoCloseable {
                 } else if (!desktop.canAuthorize()) {
                     peer.text("error", "Hãy mở khóa điện thoại trước khi kết nối một trình duyệt mới.", "");
                 } else if (!authorize(peer, false)) {
-                    peer.text("error", "Không thể mở phiên. Kiểm tra danh sách thiết bị trên điện thoại.", "");
+                    peer.text("error", context.getString(R.string.web_session_unavailable), "");
                 }
                 return;
             }
             if (!directAccess && type.equals("pair") && peer != waiting) {
                 if (controller != null || waiting != null || now() < nextPair || allowed.size() >= 8) {
-                    peer.text("error", "Đang bận hoặc danh sách đã đầy. Thử lại sau hoặc thu hồi một thiết bị.", "");
+                    peer.text("error", context.getString(R.string.web_device_limit), "");
                     return;
                 }
                 nextPair = now() + 3000;
@@ -677,16 +687,6 @@ final class LanServer implements AutoCloseable {
         if (controller.started && !controller.enqueue(new Message(2, fragment))) {
             Journal.add("Đã ngắt trình duyệt vì hàng đợi video đầy hoặc socket đã đóng.");
         }
-    }
-
-    synchronized void setAudioActive(boolean active) {
-        audioActive = active;
-        if (controller != null && !closed) controller.text(active ? "audio-active" : "audio-off", "", "");
-    }
-
-    synchronized void audio(byte[] pcm) {
-        if (!audioActive || closed || captureFailed || controller == null || !controller.started || !desktop.canShare()) return;
-        controller.enqueue(new Message(2, pcm));
     }
 
     @Override public void close() {

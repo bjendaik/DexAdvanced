@@ -82,18 +82,18 @@ abstract class SpenPanelActivity : PanelActivity() {
         hero.addView(icon, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(14) })
         val title = column()
         title.addView(label(getString(R.string.spen_feature_name), 26, true))
-        title.addView(label("Chuột không dây cho Galaxy và DeX", 14, muted = true))
+        title.addView(label(getString(R.string.spen_subtitle), 14, muted = true))
         hero.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         content.addView(hero, item(bottom = 18))
 
-        val session = card(content, "Kết nối")
+        val session = card(content, getString(R.string.spen_connection))
         penStatus = label("", 14)
         session.addView(penStatus, item(top = 8, bottom = 8))
-        start = action("Bật Air Mouse", primary = true) {
+        start = action(getString(R.string.spen_enable), primary = true) {
             toggleSpenSession()
         }
         session.addView(start, item(top = 4))
-        autoPen = toggle("Tự chạy khi rút S Pen, dừng khi cắm", settings.autoPenSession) { enabled ->
+        autoPen = toggle(getString(R.string.spen_auto), settings.autoPenSession) { enabled ->
             if (!rendering) {
                 settings.prefs.edit().putBoolean("autoPenSession", enabled).apply()
                 if (enabled) prepareSession(automatic = true)
@@ -103,7 +103,7 @@ abstract class SpenPanelActivity : PanelActivity() {
         session.addView(autoPen, item(top = 6))
         autoPenStatus = label("", 14, muted = true)
         session.addView(autoPenStatus, item(top = 4))
-        val controls = card(content, "Độ nhạy")
+        val controls = card(content, getString(R.string.spen_sensitivity))
         sensitivitySlider(controls)
 
         renderState()
@@ -173,7 +173,7 @@ abstract class SpenPanelActivity : PanelActivity() {
         if (Build.VERSION.SDK_INT >= 31 &&
             checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
         ) {
-            SessionState.pen = "Cần quyền Thiết bị ở gần để đọc S Pen."
+            SessionState.pen = getString(R.string.spen_nearby)
             renderState()
             return
         }
@@ -185,7 +185,7 @@ abstract class SpenPanelActivity : PanelActivity() {
                     .putExtra(MouseSessionService.EXTRA_BACKEND, selected.name)
             )
         } catch (failure: Exception) {
-            SessionState.backend = "Không thể khởi động phiên: ${failure.message}"
+            SessionState.backend = getString(R.string.spen_start_failed, failure.message.orEmpty())
         }
         renderState()
     }
@@ -194,17 +194,17 @@ abstract class SpenPanelActivity : PanelActivity() {
         if (page == null || !::start.isInitialized) return
         rendering = true
         syncInputs.forEach { it() }
-        start.text = if (SessionState.running) "Dừng Air Mouse" else "Bật Air Mouse"
+        start.text = if (SessionState.running) getString(R.string.spen_disable) else getString(R.string.spen_enable)
         autoPen.isEnabled = SpenSource.packaged()
         autoPen.isChecked = settings.autoPenSession
         autoPenStatus.visibility = if (settings.autoPenSession) View.VISIBLE else View.GONE
         autoPenStatus.setIfChanged(if (!hasPenPermission()) {
-            "Cấp quyền Thiết bị ở gần để tự động chạy khi rút bút."
+            getString(R.string.spen_auto_nearby)
         } else SessionState.autoPenStatus)
         penStatus.setIfChanged(when {
-            !SpenSource.packaged() -> "Thiếu Samsung S Pen Remote SDK"
-            SessionState.penPowerMode == PenPowerMode.LIGHT_STANDBY -> "Đang chờ nhẹ. Rê bút hoặc bấm nút để tiếp tục."
-            SessionState.penPowerMode == PenPowerMode.DEEP_STANDBY -> "Đang chờ sâu. Bấm nút bút một lần để tiếp tục."
+            !SpenSource.packaged() -> getString(R.string.spen_panel_missing_sdk)
+            SessionState.penPowerMode == PenPowerMode.LIGHT_STANDBY -> getString(R.string.spen_light_standby)
+            SessionState.penPowerMode == PenPowerMode.DEEP_STANDBY -> getString(R.string.spen_deep_standby)
             else -> SessionState.pen
         })
         rendering = false
@@ -214,7 +214,7 @@ abstract class SpenPanelActivity : PanelActivity() {
         val name = label("", 14, true)
         section.addView(name, item(top = 10))
         val slider = SeekBar(panelContext).apply {
-            contentDescription = "Độ nhạy"
+            contentDescription = getString(R.string.spen_sensitivity)
             min = SPEN_SENSITIVITY_RANGE.first
             max = SPEN_SENSITIVITY_RANGE.last
             progress = settings.sensitivityPercent
@@ -223,7 +223,7 @@ abstract class SpenPanelActivity : PanelActivity() {
         val format = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }
         fun showMultiplier(percent: Int) {
             val multiplier = "×${format.format(percent / 100.0)}"
-            name.text = "Độ nhạy  $multiplier"
+            name.text = getString(R.string.spen_sensitivity_value, multiplier)
             slider.stateDescription = multiplier
         }
         showMultiplier(slider.progress)

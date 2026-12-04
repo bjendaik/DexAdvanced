@@ -1,5 +1,6 @@
 package com.dexadvanced.app
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,49 +61,52 @@ fun OverviewPage(
     onToggleSpen: () -> Unit,
     onToggleProtection: () -> Unit
 ) {
+    val context = LocalContext.current
+    val unknown = stringResource(R.string.unknown_status)
     Page(Destination.OVERVIEW) {
         PairedPanels(
             first = {
-                Panel("Màn hình") {
-                    StatusLine("Điện thoại", displays.phone?.refreshLabel ?: "Không xác định")
-                    if (displays.external.isEmpty()) StatusLine("Màn hình ngoài", "Không xác định")
+                Panel(stringResource(R.string.nav_display)) {
+                    StatusLine(stringResource(R.string.phone_display), displays.phone?.refreshLabel ?: stringResource(R.string.unknown_status))
+                    if (displays.external.isEmpty()) StatusLine(stringResource(R.string.external_display), stringResource(R.string.unknown_status))
                     displays.external.forEach { external ->
-                        StatusLine("${external.name} · #${external.id}", "${external.resolution} · ${external.refreshLabel} (Android)")
+                        val refresh = external.refreshLabel ?: unknown
+                        StatusLine("${external.name} · #${external.id}", "${external.resolution} · $refresh (Android)")
                         displayControls?.signal()?.takeIf { it.displayId() == external.id }?.let { signal ->
                             val rate = String.format(Locale.getDefault(), "%.2f Hz", signal.rate())
-                            StatusLine("Tín hiệu Qualcomm", "${signal.width()} × ${signal.height()} · $rate")
+                            StatusLine(stringResource(R.string.qualcomm_signal), "${signal.width()} × ${signal.height()} · $rate")
                         }
                     }
                     if (displayControls?.canToggle() == true) {
                         OutlinedButton(onToggleDisplay) {
-                            Text(if (displayControls.highRefreshOn()) "Tắt Samsung High Refresh" else "Bật Samsung High Refresh")
+                            Text(if (displayControls.highRefreshOn()) stringResource(R.string.high_refresh_off) else stringResource(R.string.high_refresh_on))
                         }
                     }
                 }
             },
             second = {
-                Panel("Pin và sạc") {
-                    StatusLine("Mức pin", battery.percentLabel)
-                    StatusLine("Trạng thái sạc", battery.state)
-                    StatusLine("Bảo vệ pin", protection.sessionLabel())
-                    protection.appliedLimit?.let { StatusLine("Ngưỡng đã đọc lại", "$it%") }
+                Panel(stringResource(R.string.battery_charging)) {
+                    StatusLine(stringResource(R.string.battery_level), battery.percentLabel ?: unknown)
+                    StatusLine(stringResource(R.string.charging_status), stringResource(battery.state))
+                    StatusLine(stringResource(R.string.nav_charging), protection.sessionLabel())
+                    protection.appliedLimit?.let { StatusLine(stringResource(R.string.verified_limit), "$it%") }
                     OutlinedButton(onToggleProtection, enabled = !protection.stopping) {
-                        Text(if (protection.running || protection.restorePending) "Khôi phục cấu hình sạc" else "Bật Bảo vệ pin")
+                        Text(if (protection.running || protection.restorePending) stringResource(R.string.restore_charging) else stringResource(R.string.enable_protection))
                     }
                 }
             }
         )
         val shizukuPanel: @Composable () -> Unit = {
-            Panel("Shizuku") { Text(shizuku.label) }
+            Panel("Shizuku") { Text(shizuku.getLabel(context)) }
         }
         if (pen == null) shizukuPanel()
         else PairedPanels(
             first = {
                 Panel("S Pen Air Mouse") {
-                    StatusLine("Phiên điều khiển", pen.sessionLabel())
-                    StatusLine("S Pen", pen.connectionLabel())
+                    StatusLine(stringResource(R.string.pointer_session), pen.sessionLabel())
+                    StatusLine(stringResource(R.string.nav_spen), pen.connectionLabel())
                     Button(onToggleSpen, enabled = pen.sdkAvailable || pen.sessionRunning) {
-                        Text(if (pen.sessionRunning) "Dừng Air Mouse" else "Bật Air Mouse")
+                        Text(if (pen.sessionRunning) stringResource(R.string.stop_air_mouse) else stringResource(R.string.start_air_mouse))
                     }
                 }
             },
@@ -112,7 +116,7 @@ fun OverviewPage(
 }
 
 @Composable
-fun SettingsPage(
+internal fun SettingsPage(
     appearance: Appearance,
     shizuku: ShizukuStatus,
     notificationsEnabled: Boolean,
@@ -120,6 +124,7 @@ fun SettingsPage(
     activityLog: List<String>,
     chargingLog: List<LogEntry>,
     onAppearance: (Appearance) -> Unit,
+    onLanguage: (AppLanguage) -> Unit,
     onShizuku: () -> Unit,
     onRevokeShizuku: () -> Unit,
     onNotificationSettings: () -> Unit,
@@ -132,75 +137,81 @@ fun SettingsPage(
     val context = LocalContext.current
     val installedNotes = remember(context) { ReleaseUpdates.installedNotes(context) }
     Page(Destination.SETTINGS) {
-        Panel("Cập nhật phần mềm") {
-            StatusLine("Phiên bản hiện tại", BuildConfig.VERSION_NAME)
+        Panel(stringResource(R.string.app_language)) {
+            val selected = AppLanguage.current(context)
+            Choices(AppLanguage.entries, selected, AppLanguage::nativeName) {
+                if (it != selected) onLanguage(it)
+            }
+        }
+        Panel(stringResource(R.string.software_update)) {
+            StatusLine(stringResource(R.string.current_version), BuildConfig.VERSION_NAME)
             if (updateState.message.isNotEmpty()) Text(updateState.message)
             val notes = updateState.notes.ifBlank { installedNotes }
             if (notes.isNotEmpty()) {
-                val title = if (updateState.notes.isNotBlank()) "Thay đổi của bản mới" else "Thay đổi trong bản đang dùng"
+                val title = if (updateState.notes.isNotBlank()) stringResource(R.string.new_release_notes) else stringResource(R.string.installed_release_notes)
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 Text(notes, style = MaterialTheme.typography.bodySmall)
             }
             OutlinedButton(onSoftwareUpdate, enabled = !updateState.busy) {
                 Text(when {
-                    updateState.readyToInstall -> "Tiếp tục cài đặt"
-                    updateState.availableVersion != null -> "Tải và cài đặt"
-                    else -> "Cập nhật"
+                    updateState.readyToInstall -> stringResource(R.string.update_install)
+                    updateState.availableVersion != null -> stringResource(R.string.update_download)
+                    else -> stringResource(R.string.update_check)
                 })
             }
         }
         Panel("Shizuku") {
-            Text(shizuku.label)
+            Text(shizuku.getLabel(context))
             if (shizuku == ShizukuStatus.READY) {
-                Text("Trong Shizuku, mở Quản lí ứng dụng rồi tắt DeX Advanced.",
+                Text(stringResource(R.string.revoke_shizuku_hint),
                     style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onRevokeShizuku) { Text("Thu hồi quyền trong Shizuku") }
+                OutlinedButton(onRevokeShizuku) { Text(stringResource(R.string.revoke_shizuku)) }
             } else {
-                OutlinedButton(onShizuku) { Text("Quản lý quyền Shizuku") }
+                OutlinedButton(onShizuku) { Text(stringResource(R.string.manage_shizuku)) }
             }
         }
-        Panel("Thông báo") {
-            Text(if (notificationsEnabled) "Android cho phép thông báo" else "Thông báo đã tắt trong Android")
-            OutlinedButton(onNotificationSettings) { Text("Bật hoặc tắt thông báo trong Android") }
+        Panel(stringResource(R.string.notifications)) {
+            Text(if (notificationsEnabled) stringResource(R.string.notifications_on) else stringResource(R.string.notifications_off))
+            OutlinedButton(onNotificationSettings) { Text(stringResource(R.string.notifications_settings)) }
         }
         PairedPanels(
             first = {
-                Panel("Giao diện") {
-                    Choices(AppTheme.entries, appearance.theme, AppTheme::label) {
+                Panel(stringResource(R.string.appearance)) {
+                    Choices(AppTheme.entries, appearance.theme, { stringResource(it.labelRes) }) {
                         onAppearance(appearance.copy(theme = it))
                     }
                 }
             },
             second = {
-                Panel("Vị trí menu") {
-                    Choices(MenuPosition.entries, appearance.menu, MenuPosition::label) {
+                Panel(stringResource(R.string.menu_position)) {
+                    Choices(MenuPosition.entries, appearance.menu, { stringResource(it.labelRes) }) {
                         onAppearance(appearance.copy(menu = it))
                     }
                 }
             }
         )
-        Panel("Sao lưu và khôi phục") {
-            Text("Lưu giao diện, hồ sơ màn hình và cài đặt các module vào một tệp JSON.")
-            OutlinedButton(onExport) { Text("Sao lưu cấu hình") }
-            OutlinedButton(onImport) { Text("Khôi phục cấu hình") }
+        Panel(stringResource(R.string.backup_restore)) {
+            Text(stringResource(R.string.backup_hint))
+            OutlinedButton(onExport) { Text(stringResource(R.string.backup_export)) }
+            OutlinedButton(onImport) { Text(stringResource(R.string.backup_import)) }
         }
-        Panel("Nhật ký hoạt động") {
-            TextButton({ showLog = !showLog }) { Text(if (showLog) "Ẩn nhật ký" else "Xem nhật ký") }
+        Panel(stringResource(R.string.activity_log)) {
+            TextButton({ showLog = !showLog }) { Text(if (showLog) stringResource(R.string.hide_log) else stringResource(R.string.show_log)) }
             if (showLog) {
                 val displayEvents = display?.events().orEmpty()
                 if (displayEvents.isEmpty() && activityLog.isEmpty() && chargingLog.isEmpty()) {
-                    Text("Chưa có hoạt động trong tiến trình hiện tại.")
+                    Text(stringResource(R.string.empty_log))
                 }
                 if (displayEvents.isNotEmpty()) {
-                    Text("Màn hình", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.nav_display), style = MaterialTheme.typography.labelLarge)
                     displayEvents.asReversed().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
                 if (activityLog.isNotEmpty()) {
-                    Text("S Pen", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.nav_spen), style = MaterialTheme.typography.labelLarge)
                     activityLog.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
                 if (chargingLog.isNotEmpty()) {
-                    Text("Bảo vệ pin", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.nav_charging), style = MaterialTheme.typography.labelLarge)
                     chargingLog.takeLast(30).asReversed().forEach {
                         Text(it.toString(), style = MaterialTheme.typography.bodySmall)
                     }
@@ -210,22 +221,25 @@ fun SettingsPage(
     }
 }
 
+@Composable
 private fun BatteryProtectionStatus.sessionLabel(): String = when {
-    stopping -> "Đang hoàn nguyên"
-    running -> requestedLimit?.let { "Đang theo dõi · $it%" } ?: "Đang theo dõi"
-    restorePending -> "Còn cấu hình cần hoàn nguyên"
-    else -> "Chưa bật theo dõi"
+    stopping -> stringResource(R.string.charging_restoring)
+    running -> requestedLimit?.let { stringResource(R.string.charging_monitoring_limit, it) } ?: stringResource(R.string.charging_monitoring)
+    restorePending -> stringResource(R.string.charging_restore_pending)
+    else -> stringResource(R.string.charging_monitoring_off)
 }
 
+@Composable
 private fun SpenStatus.sessionLabel() = when {
-    !sdkAvailable -> "Thiếu Samsung S Pen Remote SDK"
-    pointerReady -> "Chuột hệ thống đã được tạo"
-    sessionRunning -> "Đang thiết lập phiên điều khiển"
-    else -> "Đã tắt"
+    !sdkAvailable -> stringResource(R.string.pen_missing_sdk)
+    pointerReady -> stringResource(R.string.pen_ready)
+    sessionRunning -> stringResource(R.string.pen_starting)
+    else -> stringResource(R.string.pen_off)
 }
 
+@Composable
 private fun SpenStatus.connectionLabel() =
-    if (sdkAvailable) connectionMessage else "Không hỗ trợ trong bản build hiện tại"
+    if (sdkAvailable) connectionMessage else stringResource(R.string.pen_unsupported)
 
 @Composable
 private fun StatusLine(label: String, value: String) {
@@ -265,7 +279,7 @@ internal fun PageHeading(destination: Destination) {
             Icon(painterResource(destination.icon), contentDescription = null,
                 modifier = Modifier.size(26.dp), tint = MaterialTheme.colorScheme.onPrimary)
         }
-        Text(destination.label, color = MaterialTheme.colorScheme.onBackground,
+        Text(stringResource(destination.labelRes), color = MaterialTheme.colorScheme.onBackground,
             style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp),
             fontWeight = FontWeight.Bold)
     }
@@ -302,7 +316,7 @@ private fun PairedPanels(first: @Composable () -> Unit, second: @Composable () -
 }
 
 @Composable
-private fun <T> Choices(values: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+private fun <T> Choices(values: List<T>, selected: T, label: @Composable (T) -> String, onSelect: (T) -> Unit) {
     Column(Modifier.selectableGroup()) {
         values.forEach { choice ->
             Row(

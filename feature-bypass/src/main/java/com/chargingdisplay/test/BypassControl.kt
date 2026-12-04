@@ -17,7 +17,7 @@ data class BatteryProtectionStatus(
     val running: Boolean = false,
     val stopping: Boolean = false,
     val restorePending: Boolean = false,
-    val detail: String = "Đang tắt",
+    val detail: String = "",
     val battery: String = "",
     val requestedLimit: Int? = null,
     val appliedLimit: Int? = null,
@@ -30,7 +30,7 @@ internal class BypassControl(context: Context) {
     private val restorePassThrough: Boolean get() = journal.getBoolean(RESTORE, false)
     val restorePending: Boolean get() = restorePassThrough || readProtectionJournal().isNotEmpty()
     private val _state = MutableStateFlow(BatteryProtectionStatus(restorePending = restorePending,
-        detail = if (restorePending) "Phiên trước còn cấu hình cần hoàn nguyên. Khởi động Shizuku rồi chọn Khôi phục." else "Đang tắt"))
+        detail = if (restorePending) context.getString(R.string.charge_previous_pending) else context.getString(R.string.charge_limit_inactive)))
     val state = _state.asStateFlow()
 
     private val protectionLease = BatteryProtectionLease(::readProtectionJournal, ::saveProtectionJournal)
@@ -49,7 +49,7 @@ internal class BypassControl(context: Context) {
     suspend fun request(limit: Int, stillEligible: () -> Boolean): ProtectionReport = transaction.withLock {
         callShell("Áp dụng Bảo vệ pin") { shell ->
             if (!stillEligible()) {
-                ProtectionReport(Evidence.INFO, "Đang chờ cắm cáp sạc USB.")
+                ProtectionReport(Evidence.INFO, context.getString(R.string.charge_wait_cable))
             } else {
                 withContext(NonCancellable + Dispatchers.IO) {
                     protectionLease.enable(shell, limit)
@@ -60,7 +60,7 @@ internal class BypassControl(context: Context) {
 
     @SuppressLint("UseKtx") // Check that clearing the completed recovery was persisted.
     suspend fun restore(): ProtectionReport = transaction.withLock {
-        if (!restorePending) return@withLock ProtectionReport(Evidence.INFO, "Đã dừng Bảo vệ pin.")
+        if (!restorePending) return@withLock ProtectionReport(Evidence.INFO, context.getString(R.string.charge_stopped))
         callShell("Hoàn nguyên cấu hình sạc") { shell ->
             withContext(NonCancellable + Dispatchers.IO) {
                 val details = buildList {

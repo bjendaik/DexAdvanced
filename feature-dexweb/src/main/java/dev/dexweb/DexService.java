@@ -7,7 +7,6 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
-import android.content.pm.ServiceInfo;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Bundle;
@@ -31,11 +30,10 @@ public final class DexService extends Service implements LanServer.Desktop {
     private static final int NOTIFICATION_ID = 0x445857;
     private static final String CHANNEL_ID = "dex_web_session";
     private static final long IDLE_TIMEOUT_MS = 60_000;
-    private static final String IDLE_STOP_REASON = "Đã tự dừng sau 60 giây không có trình duyệt kết nối.";
     static final String DIRECT_ACCESS = "directAccess";
     static final String VIRTUAL_WIDTH = "virtualWidth";
+    static final String VIRTUAL_HEIGHT = "virtualHeight";
     static final String NETWORK = "network";
-    static final String AUDIO_CONSENT = "audioConsent";
     static final String STOP = "dev.dexweb.STOP";
     static volatile DexService current;
     static volatile String lastFailure = "";
@@ -43,20 +41,19 @@ public final class DexService extends Service implements LanServer.Desktop {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final IBinder lifetime = new Binder();
     private final Object resources = new Object();
-    private final IBinder.DeathRecipient disconnected = () -> failCapture("Shizuku UserService đã ngắt.");
+    private final IBinder.DeathRecipient disconnected = () -> failCapture(getString(R.string.web_shizuku_disconnected));
     private volatile boolean live = true;
     private volatile LanServer server;
     private volatile ParcelFileDescriptor reader;
     private volatile IShellDisplay shell;
-    private volatile String descriptor = "Đang mở display.";
-    private volatile String audioStatus = "";
-    private PlaybackAudio playbackAudio;
+    private volatile String descriptor = "";
     private PowerManager.WakeLock wakeLock;
     private final Runnable stopIdle = () -> {
         LanServer active = server;
         if (live && active != null && active.closeIfIdle(IDLE_TIMEOUT_MS)) {
-            if (lastFailure.isEmpty()) lastFailure = IDLE_STOP_REASON;
-            finish(IDLE_STOP_REASON);
+            String reason = getString(R.string.web_idle_stop);
+            if (lastFailure.isEmpty()) lastFailure = reason;
+            finish(reason);
         }
     };
 
@@ -71,48 +68,34 @@ public final class DexService extends Service implements LanServer.Desktop {
     @Override public int onStartCommand(Intent intent, int flags, int id) {
         if (!DexWeb.isSupported()) { stopSelf(); return START_NOT_STICKY; }
         if (intent == null || STOP.equals(intent.getAction())) {
-            finish("Người dùng dừng phiên.");
+            finish(getString(R.string.web_stop_requested));
             return START_NOT_STICKY;
         }
         if (current == this) return START_NOT_STICKY;
+        descriptor = getString(R.string.web_open_display);
         current = this;
         lastFailure = "";
         notifyObservers();
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL_ID, "DeX Web", NotificationManager.IMPORTANCE_LOW));
-        Intent audioConsent = startSessionForeground(intent.getParcelableExtra(AUDIO_CONSENT, Intent.class));
+        startForeground(NOTIFICATION_ID, notification(getString(R.string.web_open_display)));
         String address = intent.getStringExtra(NETWORK);
         if (address == null) {
-            finish("Thiếu cấu hình phiên.");
+            finish(getString(R.string.web_no_config));
         } else if (!DexWeb.isPhoneUnlocked(this)) {
-            failCapture("Mở khóa điện thoại trước khi bắt đầu phiên DeX Web.");
+            failCapture(getString(R.string.web_unlock_required));
         } else {
             int virtualWidth = intent.getIntExtra(VIRTUAL_WIDTH, 0);
+            int virtualHeight = intent.getIntExtra(VIRTUAL_HEIGHT, 0);
             boolean directAccess = intent.getBooleanExtra(DIRECT_ACCESS, false);
             try {
                 acquireWakeLock();
-                new Thread(() -> run(address, virtualWidth, directAccess, audioConsent), "dex-web-session").start();
+                new Thread(() -> run(address, virtualWidth, virtualHeight, directAccess), "dex-web-session").start();
             } catch (RuntimeException error) {
                 failCapture(ShellDisplay.describe(error));
             }
         }
         return START_NOT_STICKY;
-    }
-
-    private Intent startSessionForeground(Intent audioConsent) {
-        int displayType = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;
-        Notification opening = notification("Đang mở display phụ…");
-        if (audioConsent != null) {
-            try {
-                startForeground(NOTIFICATION_ID, opening, displayType | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
-                return audioConsent;
-            } catch (SecurityException error) {
-                audioStatus = "Android chưa cấp quyền thu âm thanh media.";
-                Journal.add(ShellDisplay.describe(error));
-            }
-        }
-        startForeground(NOTIFICATION_ID, opening, displayType);
-        return null;
     }
 
     @SuppressLint("WakelockTimeout") // The user controls session duration. Every stop and capture failure releases the lock.
@@ -138,25 +121,24 @@ public final class DexService extends Service implements LanServer.Desktop {
                 .addAction(new Notification.Action.Builder(null, "Dừng server", stop).build()).build();
     }
 
-    private void run(String address, int virtualWidth, boolean directAccess, Intent audioConsent) {
-        boolean useVirtual = virtualWidth != 0;
+    private void run(String address, int virtualWidth, int virtualHeight, boolean directAccess) {
+        boolean useVirtual = virtualWidth != 0 || virtualHeight != 0;
         IShellDisplay access = ShellAccess.ready();
         boolean linked = false;
         boolean started = false;
         try {
-            if (access == null) throw new IllegalStateException("Shizuku chưa sẵn sàng.");
+            if (access == null) throw new IllegalStateException(getString(R.string.web_shizuku_not_ready));
             NetworkChoice network = NetworkChoice.available().stream()
                     .filter(item -> item.authority().equals(address)).findFirst()
-                    .orElseThrow(() -> new SocketException("Địa chỉ đã chọn không còn trên điện thoại."));
+                    .orElseThrow(() -> new SocketException(getString(R.string.web_address_lost)));
             synchronized (resources) {
                 if (!canShare()) return;
-                server = new LanServer(network, getAssets(), this, directAccess, new PhoneFileStorage(this),
+                server = new LanServer(network, this, this, directAccess, new PhoneFileStorage(this),
                         getSharedPreferences(DexWeb.PREFERENCES, MODE_PRIVATE));
                 main.postDelayed(stopIdle, IDLE_TIMEOUT_MS);
                 Journal.add("HTTP lắng nghe tại " + network.url() + " · đang khởi tạo display.");
                 getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification(network.url()));
             }
-            if (audioConsent != null) startAudio(audioConsent);
             notifyObservers();
             access.asBinder().linkToDeath(disconnected, 0);
             linked = true;
@@ -172,25 +154,26 @@ public final class DexService extends Service implements LanServer.Desktop {
                     }
                     reader = pipe[0];
                 }
-                String mode = useVirtual ? "virtual display " + VirtualResolution.fromWidth(virtualWidth) + " · 30 FPS" : "Samsung Wireless DeX";
+                String mode = useVirtual ? "virtual display " + virtualWidth + " × " + virtualHeight + " · 30 FPS"
+                        : "Samsung Wireless DeX";
                 Journal.add("Khởi động " + mode + " · " + Build.MODEL + " · Android "
                         + Build.VERSION.RELEASE + " · " + Build.DISPLAY);
-                opened = access.start(output, lifetime, virtualWidth);
+                opened = access.start(output, lifetime, virtualWidth, virtualHeight);
                 started = true;
             }
             String detail = opened.getString("displayLabel", "");
             if (useVirtual) {
-                descriptor = "Đang mở phiên virtual display";
+                descriptor = getString(R.string.web_open_virtual);
                 Journal.add(descriptor + " · H.264 " + opened.getString("encoder", "") + " · " + detail);
             } else {
-                descriptor = "Đang mở phiên Wireless DeX";
+                descriptor = getString(R.string.web_open_wireless);
                 Journal.add("Wireless DeX RTSP PLAY · H.264 RTP/MPEG-TS · " + detail);
             }
             notifyObservers();
             readFrames(pipe[0], Objects.requireNonNull(server));
-            if (live) failCapture("Luồng video đã kết thúc.");
+            if (live) failCapture(getString(R.string.web_video_ended));
         } catch (EOFException e) {
-            if (live) failCapture("Shizuku UserService đã đóng luồng video.");
+            if (live) failCapture(getString(R.string.web_video_service_ended));
         } catch (Exception e) {
             if (live) failCapture(ShellDisplay.describe(e));
         } finally {
@@ -199,33 +182,6 @@ public final class DexService extends Service implements LanServer.Desktop {
             }
             if (linked) access.asBinder().unlinkToDeath(disconnected, 0);
         }
-    }
-
-    private void startAudio(Intent consent) {
-        synchronized (resources) {
-            if (!live || server == null) return;
-            LanServer destination = server;
-            try {
-                playbackAudio = new PlaybackAudio(this, consent, destination::audio, () -> {
-                    destination.setAudioActive(false);
-                    audioStatus = "Âm thanh trình duyệt đã dừng.";
-                    notifyObservers();
-                });
-                audioStatus = "Âm thanh media đã bật.";
-                destination.setAudioActive(true);
-                playbackAudio.start();
-            } catch (RuntimeException error) {
-                closeAudio();
-                destination.setAudioActive(false);
-                audioStatus = "Android chưa thu được âm thanh media.";
-                Journal.add(ShellDisplay.describe(error));
-            }
-        }
-    }
-
-    private void closeAudio() {
-        if (playbackAudio != null) playbackAudio.close();
-        playbackAudio = null;
     }
 
     private void readFrames(ParcelFileDescriptor pipe, LanServer destination) throws Exception {
@@ -246,7 +202,7 @@ public final class DexService extends Service implements LanServer.Desktop {
                             if (!codec.matches("avc1\\.[0-9A-F]{6}")) throw new IllegalStateException("Codec invalid.");
                             Journal.add("Đã nhận cấu hình H.264 " + codec);
                         } else {
-                            descriptor = "Phiên DeX đang chạy";
+                            descriptor = getString(R.string.web_running);
                             destination.config(codec, packet);
                             notifyObservers();
                         }
@@ -271,10 +227,9 @@ public final class DexService extends Service implements LanServer.Desktop {
         synchronized (resources) {
             if (!live || !lastFailure.isEmpty()) return;
             lastFailure = reason;
-            descriptor = "Phiên DeX đã dừng. " + reason;
+            descriptor = getString(R.string.web_stopped_reason, reason);
             Journal.add(reason);
             active = server;
-            closeAudio();
             releaseWakeLock();
             if (reader != null) {
                 try { reader.close(); } catch (Exception ignored) { }
@@ -302,7 +257,6 @@ public final class DexService extends Service implements LanServer.Desktop {
     }
 
     private void closeResources() {
-        closeAudio();
         releaseWakeLock();
         if (server != null) server.close();
         if (reader != null) {
@@ -323,9 +277,7 @@ public final class DexService extends Service implements LanServer.Desktop {
     }
 
     LanServer server() { return server; }
-    @Override public String descriptor() {
-        return audioStatus.isEmpty() ? descriptor : descriptor + "\n" + audioStatus;
-    }
+    @Override public String descriptor() { return descriptor; }
 
     @Override public boolean canShare() {
         return live;

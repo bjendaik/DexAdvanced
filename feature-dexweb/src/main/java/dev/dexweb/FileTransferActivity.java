@@ -42,13 +42,13 @@ public final class FileTransferActivity extends Activity {
         super.onCreate(state);
         if (!DexWeb.isSupported()) { finish(); return; }
         LinearLayout root = PhoneUi.page(this, dark);
-        PhoneUi.hero(root, R.drawable.dexweb_ic_session, "Truyền file", "DeX Web");
-        LinearLayout outgoing = PhoneUi.card(root, "Gửi tệp");
-        dropTarget = PhoneUi.text(outgoing, "Thả file từ ứng dụng Android vào đây", 16);
+        PhoneUi.hero(root, R.drawable.dexweb_ic_session, getString(R.string.web_transfer), "DeX Web");
+        LinearLayout outgoing = PhoneUi.card(root, getString(R.string.web_send_file));
+        dropTarget = PhoneUi.text(outgoing, getString(R.string.web_phone_drop), 16);
         dropTarget.setPadding(PhoneUi.dp(this, 16), PhoneUi.dp(this, 24), PhoneUi.dp(this, 16), PhoneUi.dp(this, 24));
         colorDrop(false);
         dropTarget.setOnDragListener(this::handleDrag);
-        pick = PhoneUi.button(outgoing, "Chọn file để gửi", this::chooseFile);
+        pick = PhoneUi.button(outgoing, getString(R.string.web_pick_file), this::chooseFile);
         status = PhoneUi.text(outgoing, "", 14);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         inbox = new LinearLayout(this);
@@ -56,7 +56,7 @@ public final class FileTransferActivity extends Activity {
         root.addView(inbox);
         receivedStatus = PhoneUi.text(root, "", 14);
         receivedStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        PhoneUi.button(root, "Quay lại", this::finish);
+        PhoneUi.button(root, getString(R.string.web_back), this::finish);
     }
 
     @Override public void onResume() {
@@ -85,16 +85,16 @@ public final class FileTransferActivity extends Activity {
         shownOffer = id;
         inbox.removeAllViews();
         if (offer == null) return;
-        LinearLayout incoming = PhoneUi.card(inbox, "File từ Chrome");
+        LinearLayout incoming = PhoneUi.card(inbox, getString(R.string.web_chrome_file));
         PhoneUi.text(incoming, offer.name() + " · " + Formatter.formatFileSize(this, offer.size()), 16);
-        PhoneUi.button(incoming, "Lưu vào Tải về", () -> {
+        PhoneUi.button(incoming, getString(R.string.web_save_download), () -> {
             server.answerFile(offer.id(), true);
-            status.setText("Chrome đang được phép gửi file.");
+            status.setText(getString(R.string.web_chrome_can_send));
             render();
         });
-        PhoneUi.button(incoming, "Từ chối", () -> {
+        PhoneUi.button(incoming, getString(R.string.web_deny), () -> {
             server.answerFile(offer.id(), false);
-            status.setText("Đã từ chối file.");
+            status.setText(getString(R.string.web_file_declined));
             render();
         });
     }
@@ -117,7 +117,7 @@ public final class FileTransferActivity extends Activity {
             case DragEvent.ACTION_DROP -> {
                 ClipData data = event.getClipData();
                 if (data == null || data.getItemCount() != 1 || !contentUri(data.getItemAt(0).getUri())) {
-                    status.setText("Mỗi lượt chỉ thả một file từ ứng dụng Android.");
+                    status.setText(getString(R.string.web_single_phone_file));
                     return false;
                 }
                 var access = requestDragAndDropPermissions(event);
@@ -146,9 +146,9 @@ public final class FileTransferActivity extends Activity {
 
     private void confirmSend(Uri uri, DragAndDropPermissions permission) {
         new AlertDialog.Builder(this)
-                .setMessage("Gửi file đã chọn cho Chrome đang kết nối?")
-                .setPositiveButton("Gửi", (dialog, which) -> sendFile(uri, permission))
-                .setNegativeButton("Hủy", (dialog, which) -> release(permission))
+                .setMessage(getString(R.string.web_confirm_send))
+                .setPositiveButton(getString(R.string.web_send), (dialog, which) -> sendFile(uri, permission))
+                .setNegativeButton(getString(R.string.web_cancel), (dialog, which) -> release(permission))
                 .setOnCancelListener(dialog -> release(permission))
                 .show();
     }
@@ -157,11 +157,11 @@ public final class FileTransferActivity extends Activity {
         LanServer server = server();
         if (sending || server == null || !server.hasFilePeer()) {
             release(permission);
-            status.setText("Chrome chưa sẵn sàng nhận file.");
+            status.setText(getString(R.string.web_chrome_not_ready));
             return;
         }
         sending = true;
-        status.setText("Đang chuẩn bị file…");
+        status.setText(getString(R.string.web_preparing_file));
         render();
         new Thread(() -> {
             String result;
@@ -172,17 +172,17 @@ public final class FileTransferActivity extends Activity {
                     if (row != null && row.moveToFirst()) {
                         if (!row.isNull(0)) name = row.getString(0);
                         if (!row.isNull(1) && row.getLong(1) > FileTransfers.MAX_BYTES) {
-                            throw new IOException("File vượt quá 256 MB.");
+                            throw new IOException(getString(R.string.web_file_too_big));
                         }
                     }
                 }
                 try (var input = getContentResolver().openInputStream(uri)) {
-                    if (input == null) throw new IOException("Không đọc được file đã chọn.");
+                    if (input == null) throw new IOException(getString(R.string.web_cannot_read_file));
                     server.offerFile(name, input);
                 }
-                result = "Chrome đã nhận lời mời tải file.";
+                result = getString(R.string.web_download_offer_sent);
             } catch (Exception error) {
-                result = "Gửi file thất bại. " + error.getMessage();
+                result = getString(R.string.web_send_failed, error.getMessage());
             } finally {
                 release(permission);
             }

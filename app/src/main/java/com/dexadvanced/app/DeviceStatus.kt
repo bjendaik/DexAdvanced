@@ -16,7 +16,6 @@ data class ScreenStatus(
 ) {
     val resolution get() = "$width × $height"
     val refreshLabel get() = refreshRate?.let { String.format(Locale.getDefault(), "%.2f Hz", it) }
-        ?: "Không xác định"
 }
 
 data class DisplayStatus(val phone: ScreenStatus?, val external: List<ScreenStatus>) {
@@ -38,8 +37,8 @@ data class DisplayStatus(val phone: ScreenStatus?, val external: List<ScreenStat
     }
 }
 
-data class BatteryStatus(val percent: Int? = null, val state: String = "Không xác định") {
-    val percentLabel get() = percent?.let { "$it%" } ?: "Không xác định"
+data class BatteryStatus(val percent: Int? = null, val state: Int = R.string.unknown_status) {
+    val percentLabel get() = percent?.let { "$it%" }
 
     companion object {
         fun read(intent: Intent): BatteryStatus {
@@ -47,11 +46,11 @@ data class BatteryStatus(val percent: Int? = null, val state: String = "Không x
             val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
             val percent = if (scale > 0 && level in 0..scale) (100.0 * level / scale).toInt() else null
             val state = when (intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)) {
-                BatteryManager.BATTERY_STATUS_CHARGING -> "Đang sạc"
-                BatteryManager.BATTERY_STATUS_DISCHARGING -> "Đang dùng pin"
-                BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Không sạc"
-                BatteryManager.BATTERY_STATUS_FULL -> "Đã đầy"
-                else -> "Không xác định"
+                BatteryManager.BATTERY_STATUS_CHARGING -> R.string.battery_state_charging
+                BatteryManager.BATTERY_STATUS_DISCHARGING -> R.string.battery_state_discharging
+                BatteryManager.BATTERY_STATUS_NOT_CHARGING -> R.string.battery_state_not_charging
+                BatteryManager.BATTERY_STATUS_FULL -> R.string.battery_state_full
+                else -> R.string.unknown_status
             }
             return BatteryStatus(percent, state)
         }

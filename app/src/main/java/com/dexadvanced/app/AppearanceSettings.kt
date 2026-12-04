@@ -5,9 +5,9 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import org.json.JSONObject
 
-enum class MenuPosition(val label: String) { AUTO("Tự động"), BOTTOM("Menu dưới"), LEFT("Menu trái") }
-enum class AppTheme(val label: String) {
-    SYSTEM("Theo hệ thống"), LIGHT("Sáng"), DARK("Tối");
+enum class MenuPosition(val labelRes: Int) { AUTO(R.string.menu_auto), BOTTOM(R.string.menu_bottom), LEFT(R.string.menu_left) }
+enum class AppTheme(val labelRes: Int) {
+    SYSTEM(R.string.theme_system), LIGHT(R.string.theme_light), DARK(R.string.theme_dark);
 
     companion object {
         fun fromStorage(name: String?): AppTheme? =

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spen_subtitle">Chuột không dây cho Galaxy và DeX</string>
+    <string name="spen_connection">Kết nối</string>
+    <string name="spen_enable">Bật Air Mouse</string>
+    <string name="spen_disable">Dừng Air Mouse</string>
+    <string name="spen_auto">Tự chạy khi rút S Pen, dừng khi cắm</string>
+    <string name="spen_sensitivity">Độ nhạy</string>
+    <string name="spen_sensitivity_value">Độ nhạy  %1$s</string>
+    <string name="spen_nearby">Cần quyền Thiết bị ở gần để đọc S Pen.</string>
+    <string name="spen_auto_nearby">Cấp quyền Thiết bị ở gần để tự động chạy khi rút bút.</string>
+    <string name="spen_start_failed">Không thể khởi động phiên: %1$s</string>
+    <string name="spen_light_standby">Đang chờ nhẹ. Rê bút hoặc bấm nút để tiếp tục.</string>
+    <string name="spen_deep_standby">Đang chờ sâu. Bấm nút bút một lần để tiếp tục.</string>
+    <string name="spen_panel_missing_sdk">Thiếu Samsung S Pen Remote SDK</string>
+    <string name="spen_read_stopped">Đã ngừng đọc S Pen</string>
+    <string name="spen_framework_timeout">S Pen Framework không phản hồi sau 8 giây. Kiểm tra kết nối Air Actions.</string>
+    <string name="spen_framework_unsupported">Samsung báo thiết bị thiếu hỗ trợ Air Motion và nút S Pen.</string>
+    <string name="spen_framework_disconnected">Samsung báo S Pen Framework đã ngắt.</string>
+    <string name="spen_framework_rejected">S Pen Framework từ chối kết nối (mã %1$s). Kiểm tra Air Actions.</string>
+    <string name="spen_framework_connecting">Đang kết nối S Pen Framework · SDK %1$s…</string>
+    <string name="spen_framework_no_data">SDK kết nối nhưng chưa đọc được S Pen. %1$s</string>
+    <string name="spen_framework_subscribing">Đã yêu cầu đăng ký %1$s. Chờ dữ liệu thực tế.</string>
+    <string name="spen_framework_button">nút bấm</string>
+    <string name="spen_framework_motion">chuyển động</string>
+</resources>

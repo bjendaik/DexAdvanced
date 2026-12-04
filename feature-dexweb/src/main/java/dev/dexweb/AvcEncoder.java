@@ -50,7 +50,8 @@ final class AvcEncoder implements AutoCloseable {
                 if (attempt != null) attempt.release();
             }
         }
-        if (chosen == null) throw new IllegalStateException("Không có encoder H.264 phần cứng phù hợp: " + failures);
+        if (chosen == null) throw new IllegalStateException("Không có encoder H.264 phần cứng cho "
+                + w + " × " + h + " ở " + fps + " FPS. " + failures);
         codec = chosen;
         surface = input;
     }

@@ -1,8 +1,10 @@
 package com.dexadvanced.app
 
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.view.View
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -56,13 +58,13 @@ import com.nhb.sda.DisplayModule
 import dev.dexweb.DexWeb
 import vn.spenairmouse.dex.SpenStatus
 
-enum class Destination(val label: String, @DrawableRes val icon: Int) {
-    OVERVIEW("Tổng quan", R.drawable.ic_dashboard),
-    DISPLAY("Màn hình", R.drawable.ic_display),
-    SPEN("S Pen", R.drawable.ic_pen),
-    DEX_WEB("DeX Web", R.drawable.ic_dex_web),
-    CHARGING("Bảo vệ pin", R.drawable.ic_battery),
-    SETTINGS("Cài đặt", R.drawable.ic_settings)
+enum class Destination(@StringRes val labelRes: Int, @DrawableRes val icon: Int) {
+    OVERVIEW(R.string.nav_overview, R.drawable.ic_dashboard),
+    DISPLAY(R.string.nav_display, R.drawable.ic_display),
+    SPEN(R.string.nav_spen, R.drawable.ic_pen),
+    DEX_WEB(R.string.nav_dex_web, R.drawable.ic_dex_web),
+    CHARGING(R.string.nav_charging, R.drawable.ic_battery),
+    SETTINGS(R.string.nav_settings, R.drawable.ic_settings)
 }
 
 fun dexColors(dark: Boolean): ColorScheme {
@@ -88,7 +90,7 @@ fun dexColors(dark: Boolean): ColorScheme {
 }
 
 @Composable
-fun DexApp(
+internal fun DexApp(
     appearance: Appearance,
     dark: Boolean,
     colors: ColorScheme,
@@ -111,6 +113,7 @@ fun DexApp(
     onRevokeShizuku: () -> Unit,
     onNotificationSettings: () -> Unit,
     onAppearance: (Appearance) -> Unit,
+    onLanguage: (AppLanguage) -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
     updateState: UpdateState,
@@ -183,7 +186,7 @@ fun DexApp(
                                 Destination.CHARGING -> chargingContent()
                                 Destination.SETTINGS -> SettingsPage(
                                     appearance, shizuku, notificationsEnabled, displayControls,
-                                    activityLog, chargingLog, onAppearance, onShizuku, onRevokeShizuku,
+                                    activityLog, chargingLog, onAppearance, onLanguage, onShizuku, onRevokeShizuku,
                                     onNotificationSettings, onExport, onImport, updateState, onSoftwareUpdate
                                 )
                             }
@@ -198,7 +201,7 @@ fun DexApp(
                                 onClick = { savedPage = item },
                                 icon = { DestinationIcon(item) },
                                 label = {
-                                    Text(item.label, color = MaterialTheme.colorScheme.onBackground,
+                                    Text(stringResource(item.labelRes), color = MaterialTheme.colorScheme.onBackground,
                                         fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             )
@@ -222,7 +225,7 @@ private fun Sidebar(
     if (collapsed) {
         NavigationRail(
             windowInsets = WindowInsets(0, 0, 0, 0),
-            header = { if (canExpand) MenuButton("Mở rộng menu", onToggle) },
+            header = { if (canExpand) MenuButton(stringResource(R.string.expand_menu), onToggle) },
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         ) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -230,7 +233,7 @@ private fun Sidebar(
                     NavigationRailItem(
                         selected = item == selected,
                         onClick = { onSelect(item) },
-                        icon = { DestinationIcon(item, item.label) }
+                        icon = { DestinationIcon(item, stringResource(item.labelRes)) }
                     )
                 }
             }
@@ -244,12 +247,12 @@ private fun Sidebar(
                 Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                MenuButton("Thu gọn menu", onToggle)
+                MenuButton(stringResource(R.string.collapse_menu), onToggle)
                 Text("DeX Advanced", Modifier.padding(start = 10.dp, top = 12.dp, bottom = 23.dp),
                     style = MaterialTheme.typography.titleLarge)
                 destinations.forEach { item ->
                     NavigationDrawerItem(
-                        label = { Text(item.label, color = MaterialTheme.colorScheme.onBackground) },
+                        label = { Text(stringResource(item.labelRes), color = MaterialTheme.colorScheme.onBackground) },
                         selected = item == selected,
                         onClick = { onSelect(item) },
                         icon = { DestinationIcon(item) }

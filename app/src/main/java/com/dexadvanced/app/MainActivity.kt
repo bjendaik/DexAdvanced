@@ -46,6 +46,10 @@ import vn.spenairmouse.dex.SpenPanelActivity
 import vn.spenairmouse.dex.SpenStatus
 
 class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.localized(newBase))
+    }
+
     private val appearanceSettings by lazy { AppearanceSettings(applicationContext) }
     private val spenConfiguration by lazy { SpenConfiguration(applicationContext) }
     private val displayModule by lazy { DisplayModule.from(this) }
@@ -89,7 +93,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        appUpdates.restore(savedInstanceState?.getString("updateApk"))
+        appUpdates.restore()
         ReleaseUpdates.schedule(this)
         if (DexWeb.isSupported()) dexWebPanel = DexWebPanel(this, savedInstanceState?.getBundle("dexWeb"))
         appearance = appearanceSettings.load()
@@ -152,6 +156,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
                 onRevokeShizuku = { showShizukuLaunchResult(ShizukuAccess.openManager(this)) },
                 onNotificationSettings = ::openNotificationSettings,
                 onAppearance = appearanceSettings::save,
+                onLanguage = { it.apply(this) },
                 onExport = { exportConfig.launch("DeXAdvanced-settings.json") },
                 onImport = { importConfig.launch(arrayOf("application/json", "text/plain")) },
                 updateState = appUpdates.state,
@@ -200,7 +205,6 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         dexWebPanel?.let { outState.putBundle("dexWeb", it.saveState()) }
-        outState.putString("updateApk", appUpdates.savedApkName)
     }
 
     override fun onStop() {
@@ -258,8 +262,8 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
 
     private fun showShizukuLaunchResult(result: ShizukuRequest) {
         val message = when (result) {
-            ShizukuRequest.MANAGER_MISSING -> "Cài Shizuku từ shizuku.rikka.app/download."
-            ShizukuRequest.FAILED -> "Không mở được Shizuku."
+            ShizukuRequest.MANAGER_MISSING -> getString(R.string.shizuku_install)
+            ShizukuRequest.FAILED -> getString(R.string.shizuku_open_failed)
             else -> null
         }
         if (message != null) Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -288,7 +292,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
                 }
             }
         }
-        showResult(result, "Đã sao lưu cấu hình")
+        showResult(result, getString(R.string.backup_saved))
     }
 
     private fun readConfig(uri: Uri) = lifecycleScope.launch {
@@ -297,12 +301,12 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
                 val json = requireNotNull(contentResolver.openInputStream(uri)).bufferedReader().use { reader ->
                     val data = CharArray(MAX_BACKUP_SIZE + 1)
                     val count = reader.readUpTo(data)
-                    require(count in 1..MAX_BACKUP_SIZE) { "Tệp sao lưu trống hoặc vượt giới hạn kích thước." }
+                    require(count in 1..MAX_BACKUP_SIZE) { getString(R.string.backup_invalid_size) }
                     String(data, 0, count)
                 }
                 JSONObject(json)
             }
-            require(backup.getInt("version") == 1) { "Phiên bản sao lưu chưa được hỗ trợ." }
+            require(backup.getInt("version") == 1) { getString(R.string.backup_unsupported) }
             val restored = Appearance.read(backup.getJSONObject("appearance"))
             val spenRestore = if (spenHardwareAvailable && backup.has("spen")) {
                 spenConfiguration.prepareRestore(backup.getJSONObject("spen"))
@@ -320,7 +324,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
             resumeSpenWatcherIfConfigured()
             updateChargingAutomation()
         }
-        showResult(result, "Đã khôi phục cấu hình")
+        showResult(result, getString(R.string.backup_restored))
     }
 
     private fun java.io.Reader.readUpTo(data: CharArray): Int {
@@ -334,7 +338,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     }
 
     private fun showResult(result: Result<Unit>, success: String) {
-        val message = result.exceptionOrNull()?.let { "Không thể xử lý tệp cấu hình. ${it.localizedMessage.orEmpty()}" }
+        val message = result.exceptionOrNull()?.let { getString(R.string.backup_failed, it.localizedMessage.orEmpty()) }
             ?: success
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }

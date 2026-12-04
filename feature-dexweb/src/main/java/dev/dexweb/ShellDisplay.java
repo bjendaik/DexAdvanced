@@ -48,16 +48,17 @@ public final class ShellDisplay extends IShellDisplay.Stub {
         if (displays == null) displays = new PlatformDisplays();
     }
 
-    @Override public synchronized Bundle start(ParcelFileDescriptor output, IBinder lifetime, int virtualWidth) {
+    @Override public synchronized Bundle start(ParcelFileDescriptor output, IBinder lifetime, int virtualWidth,
+                                               int virtualHeight) {
         try {
-            return asShell(() -> open(output, lifetime, virtualWidth));
+            return asShell(() -> open(output, lifetime, virtualWidth, virtualHeight));
         } catch (RuntimeException error) {
             try { output.close(); } catch (Exception ignored) { }
             throw error;
         }
     }
 
-    private Bundle open(ParcelFileDescriptor output, IBinder lifetime, int virtualWidth) throws Exception {
+    private Bundle open(ParcelFileDescriptor output, IBinder lifetime, int virtualWidth, int virtualHeight) throws Exception {
         if (session != null) throw new IllegalStateException("Phiên cũ vẫn đang đóng.");
         if (!initiallyUnlocked()) throw new IllegalStateException("Điện thoại cần được mở khóa.");
         NativeDex nativeDex = null;
@@ -65,8 +66,8 @@ public final class ShellDisplay extends IShellDisplay.Stub {
         try {
             Wire.Guard allowed = () -> pipeOpen(output);
             PlatformDisplays.Info source;
-            if (virtualWidth != 0) {
-                virtual = new VirtualCapture(context, VirtualResolution.fromWidth(virtualWidth));
+            if (virtualWidth != 0 || virtualHeight != 0) {
+                virtual = new VirtualCapture(context, VirtualResolution.requireSupported(virtualWidth, virtualHeight));
                 source = virtual.awaitDisplay(displays, allowed);
             } else {
                 nativeDex = new NativeDex();

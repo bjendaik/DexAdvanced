@@ -178,8 +178,16 @@ jobs:
         run: |
           notes=(--generate-notes)
           source_notes=app/src/main/res/raw/release_notes.txt
+          english_notes=app/src/main/res/raw-en/release_notes.txt
           if [[ -f "$source_notes" && "$(head -n 1 "$source_notes")" == "$VERSION" ]]; then
-            sed '1d' "$source_notes" > "$RUNNER_TEMP/release-notes.md"
+            {
+              printf '## Tiếng Việt\n\n'
+              sed '1d' "$source_notes"
+              if [[ -f "$english_notes" && "$(head -n 1 "$english_notes")" == "$VERSION" ]]; then
+                printf '\n## English\n\n'
+                sed '1d' "$english_notes"
+              fi
+            } > "$RUNNER_TEMP/release-notes.md"
             notes=(--notes-file "$RUNNER_TEMP/release-notes.md")
           fi
           gh release create "$VERSION" "dist/$APK_ASSET" --repo "$GITHUB_REPOSITORY" \

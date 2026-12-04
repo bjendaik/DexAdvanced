@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="charge_limit">Charge limit</string>
+    <string name="charge_threshold">Charge limit · %1$d%%</string>
+    <string name="charge_threshold_control">Charge limit threshold</string>
+    <string name="charge_limit_hint">Applies when the USB cable is plugged in and restores the previous settings when it is unplugged.</string>
+    <string name="charge_limit_auto">Turn on automatically with a wired display</string>
+    <string name="charge_limit_restoring">Restoring…</string>
+    <string name="charge_limit_stop">Stop and restore</string>
+    <string name="charge_limit_restore">Restore charging settings</string>
+    <string name="charge_limit_enable">Turn on battery protection</string>
+    <string name="battery_power">Battery power (estimated)</string>
+    <string name="battery_power_level">Battery level · %1$s</string>
+    <string name="battery_power_temp">Temperature · %1$s</string>
+    <string name="charge_limit_inactive">Off</string>
+    <string name="charge_previous_pending">The previous session still needs to be restored. Start Shizuku, then select Restore.</string>
+    <string name="charge_module_name">Battery protection</string>
+    <string name="charge_wired_disconnected">Display disconnected. Restoring charging settings…</string>
+    <string name="charge_stopping">Stopping and restoring…</string>
+    <string name="charge_wait_cable">Waiting for a USB charging cable.</string>
+    <string name="charge_shizuku_disconnected">Shizuku is disconnected. Check Settings → Shizuku.</string>
+    <string name="charge_wired_unknown">Wired display connection is unknown.</string>
+    <string name="charge_restore_stop">Stop and restore</string>
+    <string name="charge_restoring_settings">Restoring charging settings.</string>
+    <string name="charge_stop_checking">Session stopped. Checking restoration…</string>
+    <string name="charge_device_required">The primary Android profile on a Samsung device is required.</string>
+    <string name="charge_check_permission">Check Shizuku permission and ADB shell status in Settings → Shizuku.</string>
+    <string name="charge_notification_limit">Limit %1$d%% · Restores settings when unplugged.</string>
+    <string name="charge_enabling">Turning on battery protection at %1$d%%…</string>
+    <string name="charge_applied">Confirmed Maximum battery protection at %1$d%%.</string>
+    <string name="charge_stopped">Battery protection stopped.</string>
+</resources>

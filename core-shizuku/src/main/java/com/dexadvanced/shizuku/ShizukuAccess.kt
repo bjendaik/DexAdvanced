@@ -1,6 +1,7 @@
 package com.dexadvanced.shizuku
 
 import android.app.Activity
+import android.content.Context
 import android.content.ComponentName
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
@@ -11,13 +12,15 @@ import android.util.Log
 import java.util.function.Consumer
 import rikka.shizuku.Shizuku
 
-enum class ShizukuStatus(val label: String) {
-    DISCONNECTED("Chưa kết nối Shizuku"),
-    UNSUPPORTED_VERSION("Cần Shizuku 13 trở lên"),
-    PERMISSION_NEEDED("Chưa được cấp quyền Shizuku"),
-    UNSUPPORTED_UID("Shizuku cần chạy bằng ADB shell (UID 2000)"),
-    READY("Đã cấp quyền Shizuku · ADB shell"),
-    UNAVAILABLE("Không xác định được trạng thái Shizuku")
+enum class ShizukuStatus(val label: String, val labelRes: Int) {
+    DISCONNECTED("Chưa kết nối Shizuku", R.string.shizuku_disconnected),
+    UNSUPPORTED_VERSION("Cần Shizuku 13 trở lên", R.string.shizuku_version),
+    PERMISSION_NEEDED("Chưa được cấp quyền Shizuku", R.string.shizuku_access_needed),
+    UNSUPPORTED_UID("Shizuku cần chạy bằng ADB shell (UID 2000)", R.string.shizuku_shell_required),
+    READY("Đã cấp quyền Shizuku · ADB shell", R.string.shizuku_ready),
+    UNAVAILABLE("Không xác định được trạng thái Shizuku", R.string.shizuku_unavailable);
+
+    fun getLabel(context: Context): String = context.getString(labelRes)
 }
 
 enum class ShizukuRequest {

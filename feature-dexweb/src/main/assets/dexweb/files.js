@@ -63,22 +63,22 @@ const dexFiles = (() => {
   function offer(files) {
     if (!token || file) return;
     if (files.length !== 1) {
-      showUpload('Mỗi lượt chỉ gửi một file.');
+      showUpload(dexText("Mỗi lượt chỉ gửi một file.", "Send one file at a time."));
       return;
     }
     const selected = files[0];
     if (selected.size > maxSize) {
-      showUpload('File vượt quá 256 MB.');
+      showUpload(dexText("File vượt quá 256 MB.", "The file exceeds 256 MB."));
       return;
     }
     file = selected;
     choose.disabled = true;
     cancel.hidden = false;
-    showUpload('Chờ xác nhận trong mục Truyền file trên điện thoại.');
+    showUpload(dexText("Chờ xác nhận trong mục Truyền file trên điện thoại.", "Waiting for approval in File transfer on the phone."));
     send({type: 'file-upload-offer', name: selected.name, size: selected.size, request: ++uploadSequence});
     approvalTimeout = setTimeout(() => {
       send({type: 'file-upload-cancel', id: uploadId || ''});
-      clearUpload('Điện thoại chưa xác nhận. Hãy gửi lại.');
+      clearUpload(dexText("Điện thoại chưa xác nhận. Hãy gửi lại.", "The phone did not approve the file. Try sending it again."));
     }, 120_000);
   }
 
@@ -94,10 +94,10 @@ const dexFiles = (() => {
         signal: active.signal,
       });
       if (outgoingRequest === active) {
-        clearUpload(response.ok ? 'Đã lưu vào Download/DeX Web trên điện thoại.' : 'Gửi file thất bại.');
+        clearUpload(response.ok ? dexText("Đã lưu vào Download/DeX Web trên điện thoại.", "Saved to Download/DeX Web on the phone.") : dexText("Gửi file thất bại.", "File transfer failed."));
       }
     } catch (error) {
-      if (outgoingRequest === active) clearUpload('Đã ngắt hoặc hủy lượt gửi.');
+      if (outgoingRequest === active) clearUpload(dexText("Đã ngắt hoặc hủy lượt gửi.", "The transfer was interrupted or canceled."));
     }
   }
 
@@ -123,7 +123,7 @@ const dexFiles = (() => {
       if (token === session && received === data) {
         send({type: 'file-download-decline', id: data.id});
         clearDownload();
-        showUpload('Không mở được lượt tải file.');
+        showUpload(dexText("Không mở được lượt tải file.", "Could not start the file transfer."));
       }
     }
   }
@@ -136,12 +136,12 @@ const dexFiles = (() => {
         break;
       case 'file-upload-approved':
         if (file && uploadId === data.id) {
-          showUpload('Đang gửi file…');
+          showUpload(dexText("Đang gửi file…", "Sending file…"));
           upload(data.id);
         }
         break;
       case 'file-upload-rejected':
-        if (uploadId === data.id) clearUpload('Điện thoại đã từ chối file.');
+        if (uploadId === data.id) clearUpload(dexText("Điện thoại đã từ chối file.", "The phone declined the file."));
         break;
       case 'file-download-offer':
         offerDownload(data);
@@ -160,7 +160,7 @@ const dexFiles = (() => {
   cancel.addEventListener('click', () => {
     if (token) send({type: 'file-upload-cancel', id: uploadId || ''});
     outgoingRequest?.abort();
-    clearUpload('Đã hủy lượt gửi.');
+    clearUpload(dexText("Đã hủy lượt gửi.", "Transfer canceled."));
   });
   for (const event of ['dragenter', 'dragover']) {
     drop.addEventListener(event, (e) => {

@@ -36,7 +36,7 @@ final class ShellAccess {
         if (access != ShizukuStatus.READY) {
             remote = null;
             binding = false;
-            status = access.getLabel() + "\nQuản lý quyền trong Cài đặt → Shizuku.";
+            status = access.getLabel(context) + "\n" + context.getString(R.string.web_manage_shizuku);
             return;
         }
         bind(context);
@@ -48,9 +48,9 @@ final class ShellAccess {
         if (binding && now - bindingSince < 8000) return;
         if (args == null) {
             args = ShizukuAccess.INSTANCE.service(new ComponentName(context, ShellDisplay.class),
-                    "display_shell", 8);
+                    "display_shell", 9);
         }
-        status = "Đang mở Shizuku UserService.";
+        status = context.getString(R.string.web_bind_shizuku);
         try {
             binding = true;
             bindingSince = now;

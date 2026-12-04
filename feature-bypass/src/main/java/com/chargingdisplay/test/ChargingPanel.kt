@@ -1,5 +1,6 @@
 package com.chargingdisplay.test
 
+import androidx.compose.ui.res.stringResource
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,14 +98,15 @@ class ChargingPanel(private val host: ComponentActivity) {
         val editable = !status.running && !status.stopping && !status.restorePending
         var threshold by remember(settings.threshold) { mutableIntStateOf(settings.threshold) }
         val limits = BatteryProtectionLease.LIMITS
+        val thresholdLabel = stringResource(R.string.charge_threshold_control)
         Card(
             modifier = modifier.fillMaxWidth(),
             shape = RoundedCornerShape(25.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
             Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("Giới hạn sạc", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("Ngưỡng sạc · ${status.requestedLimit ?: threshold}%")
+                Text(stringResource(R.string.charge_limit), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.charge_threshold, status.requestedLimit ?: threshold))
                 Slider(
                     value = (status.requestedLimit ?: threshold).toFloat(),
                     onValueChange = { threshold = it.roundToInt() },
@@ -114,9 +116,9 @@ class ChargingPanel(private val host: ComponentActivity) {
                         feature.applySettings(feature.settings.value.copy(threshold = threshold))
                     },
                     enabled = editable,
-                    modifier = Modifier.semantics { contentDescription = "Ngưỡng giới hạn sạc" },
+                    modifier = Modifier.semantics { contentDescription = thresholdLabel },
                 )
-                Text("Áp dụng khi cắm cáp USB và khôi phục cài đặt trước đó khi rút cáp.",
+                Text(stringResource(R.string.charge_limit_hint),
                     style = MaterialTheme.typography.bodySmall)
                 Row(
                     Modifier.fillMaxWidth().toggleable(settings.autoWithWiredDisplay, role = Role.Switch,
@@ -124,16 +126,20 @@ class ChargingPanel(private val host: ComponentActivity) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Tự bật khi cắm màn hình có dây", Modifier.weight(1f))
+                    Text(stringResource(R.string.charge_limit_auto), Modifier.weight(1f))
                     Switch(checked = settings.autoWithWiredDisplay, onCheckedChange = null)
                 }
-                Text(status.detail)
+                Text(when {
+                    status.appliedLimit != null -> stringResource(R.string.charge_applied, status.appliedLimit)
+                    status.detail.isEmpty() -> stringResource(R.string.charge_limit_inactive)
+                    else -> status.detail
+                })
                 OutlinedButton({ feature.toggleProtection(host) }, Modifier.fillMaxWidth(), enabled = !status.stopping) {
                     Text(when {
-                        status.stopping -> "Đang khôi phục…"
-                        status.running -> "Dừng và khôi phục"
-                        status.restorePending -> "Khôi phục cấu hình sạc"
-                        else -> "Bật Bảo vệ pin"
+                        status.stopping -> stringResource(R.string.charge_limit_restoring)
+                        status.running -> stringResource(R.string.charge_limit_stop)
+                        status.restorePending -> stringResource(R.string.charge_limit_restore)
+                        else -> stringResource(R.string.charge_limit_enable)
                     })
                 }
             }
@@ -152,12 +158,12 @@ private fun PowerCard(sample: ChargingSample?, modifier: Modifier = Modifier) {
         shape = RoundedCornerShape(25.dp),
     ) {
         Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Công suất pin (ước tính)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.battery_power), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(sample?.wattText ?: "— W", style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.ExtraBold)
             val capacity = sample?.batteryPercent?.let { "$it%" } ?: "—"
             val temperature = sample?.temperatureC?.let { String.format(Locale.getDefault(), "%.1f °C", it) } ?: "—"
-            Text("Mức pin · $capacity")
-            Text("Nhiệt độ · $temperature")
+            Text(stringResource(R.string.battery_power_level, capacity))
+            Text(stringResource(R.string.battery_power_temp, temperature))
         }
     }
 }

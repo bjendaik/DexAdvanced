@@ -5,7 +5,7 @@ import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
 
 interface IShellDisplay {
-    Bundle start(in ParcelFileDescriptor output, IBinder lifetime, int virtualWidth) = 2;
+    Bundle start(in ParcelFileDescriptor output, IBinder lifetime, int virtualWidth, int virtualHeight) = 2;
     void input(in Bundle event) = 3;
     void releaseInput() = 4;
     void requestKeyframe() = 5;

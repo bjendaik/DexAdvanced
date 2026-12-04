@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spen_subtitle">Wireless mouse for Galaxy and DeX</string>
+    <string name="spen_connection">Connection</string>
+    <string name="spen_enable">Start Air Mouse</string>
+    <string name="spen_disable">Stop Air Mouse</string>
+    <string name="spen_auto">Start when S Pen is removed, stop when inserted</string>
+    <string name="spen_sensitivity">Sensitivity</string>
+    <string name="spen_sensitivity_value">Sensitivity  %1$s</string>
+    <string name="spen_nearby">Nearby devices permission is required to read the S Pen.</string>
+    <string name="spen_auto_nearby">Grant Nearby devices permission to start automatically when the pen is removed.</string>
+    <string name="spen_start_failed">Could not start the session. %1$s</string>
+    <string name="spen_light_standby">Light standby. Move the pen or press the button to resume.</string>
+    <string name="spen_deep_standby">Deep standby. Press the pen button once to resume.</string>
+    <string name="spen_panel_missing_sdk">Samsung S Pen Remote SDK is missing</string>
+    <string name="spen_read_stopped">S Pen reading stopped</string>
+    <string name="spen_framework_timeout">S Pen Framework did not respond within 8 seconds. Check the Air Actions connection.</string>
+    <string name="spen_framework_unsupported">Samsung reports that this device does not support Air Motion or the S Pen button.</string>
+    <string name="spen_framework_disconnected">Samsung reports that S Pen Framework disconnected.</string>
+    <string name="spen_framework_rejected">S Pen Framework refused the connection (code %1$s). Check Air Actions.</string>
+    <string name="spen_framework_connecting">Connecting to S Pen Framework · SDK %1$s…</string>
+    <string name="spen_framework_no_data">The SDK connected but could not read the S Pen. %1$s</string>
+    <string name="spen_framework_subscribing">Subscribed to %1$s. Waiting for data.</string>
+    <string name="spen_framework_button">button inputs</string>
+    <string name="spen_framework_motion">motion inputs</string>
+</resources>

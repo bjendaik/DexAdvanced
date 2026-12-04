@@ -9,7 +9,6 @@ const hint = byId('hint');
 const code = byId('code');
 const pair = byId('pair');
 const connect = byId('connect');
-const sound = byId('sound');
 const fullscreen = byId('fullscreen');
 const state = byId('state');
 const tokenKey = 'dex-web-session';
@@ -35,47 +34,6 @@ let mouseButtons = 0;
 let pendingMove;
 let moveTimer = 0;
 let hasFrame = false;
-let audioContext;
-let audioAvailable = false;
-let soundEnabled = false;
-let audioTime = 0;
-const scheduledAudio = new Set();
-
-function resetAudio() {
-  audioTime = 0;
-  for (const node of scheduledAudio) node.stop();
-  scheduledAudio.clear();
-}
-
-function setAudioAvailable(available) {
-  audioAvailable = available;
-  sound.hidden = !available;
-  sound.textContent = soundEnabled ? 'Tắt tiếng' : 'Bật tiếng';
-  if (!available) resetAudio();
-}
-
-function audioFrame(packet) {
-  if (!audioAvailable || !soundEnabled || audioContext?.state !== 'running') return;
-  const rate = 48000;
-  const bytes = new DataView(packet);
-  const frames = (bytes.byteLength - 4) / 4;
-  if (!Number.isInteger(frames) || frames <= 0 || frames > rate / 10) return;
-  const now = audioContext.currentTime;
-  if (audioTime - now > 0.35) return;
-  const audio = audioContext.createBuffer(2, frames, rate);
-  for (let channel = 0; channel < 2; channel++) {
-    const output = audio.getChannelData(channel);
-    for (let i = 0; i < frames; i++) output[i] = bytes.getInt16(4 + i * 4 + channel * 2, true) / 32768;
-  }
-  const node = audioContext.createBufferSource();
-  node.buffer = audio;
-  node.connect(audioContext.destination);
-  node.onended = () => scheduledAudio.delete(node);
-  scheduledAudio.add(node);
-  if (audioTime <= now) audioTime = now + 0.10;
-  node.start(audioTime);
-  audioTime += audio.duration;
-}
 
 function show(title, description) {
   welcome.hidden = false;
@@ -112,7 +70,7 @@ function cleanVideo() {
 function failVideo(message) {
   if (!media && !paired) return;
   cleanVideo();
-  show('Không phát được video', message);
+  show(dexText("Không phát được video", "Could not play the video"), message);
   stopConnecting();
 }
 
@@ -120,7 +78,7 @@ function openVideo(codec) {
   cleanVideo();
   const format = `video/mp4; codecs="${codec}"`;
   if (!window.MediaSource?.isTypeSupported(format)) {
-    failVideo('Chrome này không hỗ trợ H.264 qua Media Source Extensions.');
+    failVideo(dexText("Chrome này không hỗ trợ H.264 qua Media Source Extensions.", "This browser does not support H.264 through Media Source Extensions."));
     return;
   }
   const activeMedia = new MediaSource();
@@ -131,7 +89,7 @@ function openVideo(codec) {
     try {
       source = media.addSourceBuffer(format);
       source.addEventListener('updateend', append);
-      source.addEventListener('error', () => failVideo('Chrome đã từ chối fragment H.264.'));
+      source.addEventListener('error', () => failVideo(dexText("Chrome đã từ chối fragment H.264.", "Chrome rejected an H.264 fragment.")));
       append();
     } catch (error) {
       failVideo(error.message);
@@ -172,7 +130,7 @@ function frame(data) {
   if (!media) return;
   queuedBytes += data.byteLength;
   if (queuedBytes > 8 * 1024 * 1024 || chunks.length >= 120) {
-    failVideo('Bộ đệm đầy. Kết nối lại hoặc giảm độ phân giải, bitrate, FPS.');
+    failVideo(dexText("Bộ đệm đầy. Kết nối lại hoặc giảm độ phân giải, bitrate, FPS.", "Video buffer is full. Reconnect or lower the resolution, bitrate, or frame rate."));
     return;
   }
   chunks.push(data);
@@ -194,8 +152,8 @@ function onText(data) {
   switch (data.type) {
     case 'starting':
       starting = true;
-      show('Điện thoại đang mở DeX', 'Đã kết nối tới máy chủ. Đang đợi video từ điện thoại.');
-      state.textContent = 'Đang khởi tạo';
+      show(dexText("Điện thoại đang mở DeX", "The phone is starting DeX"), dexText("Đã kết nối tới máy chủ. Đang đợi video từ điện thoại.", "Connected to the server. Waiting for video from the phone."));
+      state.textContent = dexText("Đang khởi tạo", "Starting");
       break;
     case 'capture-failed':
       dexFiles.reset();
@@ -203,47 +161,41 @@ function onText(data) {
       closeSocket();
       paired = false;
       cleanVideo();
-      show('Phiên DeX đã dừng', 'Xem trạng thái trên điện thoại và bấm Dừng phiên trước khi thử lại.');
-      state.textContent = 'Lỗi phiên DeX';
+      show(dexText("Phiên DeX đã dừng", "DeX session stopped"), dexText("Xem trạng thái trên điện thoại và bấm Dừng phiên trước khi thử lại.", "Check the status on the phone and select Stop session before retrying."));
+      state.textContent = dexText("Lỗi phiên DeX", "DeX session error");
       break;
     case 'pair-required':
       starting = false;
       saveToken('');
-      show('Ghép nối trình duyệt', 'Mở DeX Web trên điện thoại để duyệt mã ghép nối.');
+      show(dexText("Ghép nối trình duyệt", "Pair this browser"), dexText("Mở DeX Web trên điện thoại để duyệt mã ghép nối.", "Open DeX Web on the phone to approve the pairing code."));
       pair.hidden = false;
       pair.disabled = false;
-      state.textContent = 'Cần ghép nối';
-      connect.textContent = 'Ngắt kết nối';
+      state.textContent = dexText("Cần ghép nối", "Pairing required");
+      connect.textContent = dexText("Ngắt kết nối", "Disconnect");
       connect.disabled = false;
       break;
     case 'pair-code':
-      show('Xác nhận trên điện thoại', 'Chọn Cho phép nếu mã trên điện thoại trùng với mã này.');
+      show(dexText("Xác nhận trên điện thoại", "Confirm on the phone"), dexText("Chọn Cho phép nếu mã trên điện thoại trùng với mã này.", "Select Allow if the code on the phone matches this code."));
       code.hidden = false;
       code.textContent = data.value;
-      state.textContent = 'Đang chờ phê duyệt';
+      state.textContent = dexText("Đang chờ phê duyệt", "Waiting for approval");
       break;
     case 'ready':
       starting = false;
       paired = true;
-      connect.textContent = 'Ngắt kết nối';
+      connect.textContent = dexText("Ngắt kết nối", "Disconnect");
       connect.disabled = false;
       saveToken(data.value);
       dexFiles.connect(data.value, send);
       state.textContent = data.description;
-      show('Đang đợi video', 'Điện thoại đang gửi khung hình H.264 đầu tiên.');
+      show(dexText("Đang đợi video", "Waiting for video"), dexText("Điện thoại đang gửi khung hình H.264 đầu tiên.", "The phone is sending the first H.264 frame."));
       break;
     case 'video':
       openVideo(data.value);
       break;
-    case 'audio-active':
-      setAudioAvailable(true);
-      break;
-    case 'audio-off':
-      setAudioAvailable(false);
-      break;
     case 'error':
-      show('Chưa kết nối', data.value);
-      connect.textContent = 'Ngắt kết nối';
+      show(dexText("Chưa kết nối", "Not connected"), data.value);
+      connect.textContent = dexText("Ngắt kết nối", "Disconnect");
       connect.disabled = false;
       break;
   }
@@ -276,16 +228,16 @@ function stopConnecting() {
   retryTimer = 0;
   if (ws && ws.readyState < WebSocket.CLOSING) closeSocket();
   else {
-    connect.textContent = 'Kết nối';
+    connect.textContent = dexText("Kết nối", "Connect");
     connect.disabled = false;
-    show('Đã ngắt kết nối', 'Chọn Kết nối để mở lại.');
+    show(dexText("Đã ngắt kết nối", "Disconnected"), dexText("Chọn Kết nối để mở lại.", "Select Connect to try again."));
   }
 }
 
 function openSocket() {
   retryTimer = 0;
   if (ws?.readyState === WebSocket.OPEN || ws?.readyState === WebSocket.CONNECTING) return;
-  show('Đang kết nối với điện thoại', 'Điện thoại phải đang mở khóa và cùng mạng.');
+  show(dexText("Đang kết nối với điện thoại", "Connecting to the phone"), dexText("Điện thoại phải đang mở khóa và cùng mạng.", "The phone must be unlocked and on the same network."));
   paired = false;
   starting = false;
   connect.disabled = true;
@@ -302,30 +254,25 @@ function openSocket() {
   active.addEventListener('message', (event) => {
     if (ws !== active) return;
     if (typeof event.data === 'string') onText(JSON.parse(event.data));
-    else if (paired) {
-      if (event.data.byteLength >= 4 && new DataView(event.data).getUint32(0) === 0x44584131) {
-        audioFrame(event.data);
-      } else frame(event.data);
-    }
+    else if (paired) frame(event.data);
   });
   active.addEventListener('close', () => {
     if (ws !== active) return;
     clearInterval(heartbeat);
     ws = undefined;
-    setAudioAvailable(false);
     dexFiles.reset();
     paired = false;
     resetInput();
     cleanVideo();
-    connect.textContent = 'Kết nối';
+    connect.textContent = dexText("Kết nối", "Connect");
     connect.disabled = false;
-    state.textContent = 'Đã ngắt kết nối';
+    state.textContent = dexText("Đã ngắt kết nối", "Disconnected");
     if (reconnect && browserToken) {
-      show('Đang chờ phiên DeX Web', 'Mở phiên trên điện thoại. Tab này sẽ tự kết nối lại.');
-      connect.textContent = 'Dừng tự kết nối';
+      show(dexText("Đang chờ phiên DeX Web", "Waiting for a DeX Web session"), dexText("Mở phiên trên điện thoại. Tab này sẽ tự kết nối lại.", "Start a session on the phone. This tab will reconnect automatically."));
+      connect.textContent = dexText("Dừng tự kết nối", "Stop reconnecting");
       retryTimer = setTimeout(openSocket, 3000);
-    } else if (!['Không phát được video', 'Phiên DeX đã dừng'].includes(notice.textContent)) {
-      show('Đã ngắt kết nối', 'Chọn Kết nối để quay lại phiên đang chạy trên điện thoại.');
+    } else if (![dexText("Không phát được video", "Could not play the video"), dexText("Phiên DeX đã dừng", "DeX session stopped")].includes(notice.textContent)) {
+      show(dexText("Đã ngắt kết nối", "Disconnected"), dexText("Chọn Kết nối để quay lại phiên đang chạy trên điện thoại.", "Select Connect to return to the session on the phone."));
     }
   });
 }
@@ -391,7 +338,7 @@ video.addEventListener('contextmenu', (event) => event.preventDefault());
 video.addEventListener('auxclick', (event) => event.preventDefault());
 video.addEventListener('loadeddata', receivedFrame);
 video.addEventListener('playing', receivedFrame);
-video.addEventListener('error', () => failVideo(video.error?.message || 'Lỗi bộ giải mã video.'));
+video.addEventListener('error', () => failVideo(video.error?.message || dexText("Lỗi bộ giải mã video.", "Video decoder error.")));
 for (const [name, type] of [['keydown', 'kd'], ['keyup', 'ku']]) {
   video.addEventListener(name, (event) => {
     if (!hasFrame || !paired || !event.code) return;
@@ -413,22 +360,6 @@ connect.addEventListener('click', () => {
   } else {
     reconnect = true;
     openSocket();
-  }
-});
-sound.addEventListener('click', async () => {
-  if (soundEnabled) {
-    soundEnabled = false;
-    resetAudio();
-    sound.textContent = 'Bật tiếng';
-    return;
-  }
-  try {
-    audioContext ||= new AudioContext();
-    await audioContext.resume();
-    soundEnabled = true;
-    sound.textContent = 'Tắt tiếng';
-  } catch (_) {
-    state.textContent = 'Trình duyệt chưa cho phép phát âm thanh.';
   }
 });
 fullscreen.addEventListener('click', async () => {
