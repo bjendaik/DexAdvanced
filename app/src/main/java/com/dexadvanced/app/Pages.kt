@@ -139,7 +139,7 @@ internal fun SettingsPage(
     Page(Destination.SETTINGS) {
         Panel(stringResource(R.string.app_language)) {
             val selected = AppLanguage.current(context)
-            Choices(AppLanguage.entries, selected, AppLanguage::nativeName) {
+            Choices(AppLanguage.entries, selected, { it.nativeName }) {
                 if (it != selected) onLanguage(it)
             }
         }
