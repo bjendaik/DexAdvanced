@@ -12,6 +12,8 @@ import androidx.annotation.ChecksSdkIntAtLeast;
 public final class DexWeb {
     public static final String OPEN_PAGE = "com.dexadvanced.app.OPEN_DEX_WEB";
     static final String DARK_THEME = "dev.dexweb.DARK_THEME";
+    static final String PREFERENCES = "dev.dexweb.MainActivity";
+    static final String AUTO_RECEIVE_FILES = "auto_receive_files";
 
     private DexWeb() {}
 

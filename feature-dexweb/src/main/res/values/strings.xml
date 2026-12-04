@@ -1,4 +1,5 @@
 <resources>
     <string name="dexweb_title">DeX Web</string>
     <string name="dexweb_direct_access">Kết nối ngay</string>
+    <string name="dexweb_auto_receive_files">Tự động nhận tệp</string>
 </resources>

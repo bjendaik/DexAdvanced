@@ -1,6 +1,7 @@
 package dev.dexweb;
 
 import android.annotation.TargetApi;
+import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 import android.os.Bundle;
 import android.util.Base64;
@@ -40,6 +41,7 @@ final class LanServer implements AutoCloseable {
     interface Desktop {
         boolean canShare();
         boolean canAuthorize();
+        void controllerChanged(boolean connected);
         void input(Bundle event);
         void releaseInput();
         void keyframe();
@@ -48,7 +50,7 @@ final class LanServer implements AutoCloseable {
 
     record Request(String code, String address, long deadline) {}
     record Device(String id, String address) {}
-    private record Permission(String token, Device device) {}
+    private record Permission(String token, Device device, boolean remembered) {}
     private record Message(int opcode, byte[] data) {}
     private static final int MAX_TEXT = 2048;
     private static final int MAX_QUEUE_BYTES = 8 * 1024 * 1024;
@@ -60,6 +62,8 @@ final class LanServer implements AutoCloseable {
 
     private final NetworkChoice network;
     private final Desktop desktop;
+    private final SharedPreferences preferences;
+    private final String trustedKey;
     private final FileTransfers files;
     private volatile String fileStatus = "";
     private final Map<String, byte[]> assets = new HashMap<>();
@@ -70,6 +74,7 @@ final class LanServer implements AutoCloseable {
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Permission> allowed = new HashMap<>();
     private Peer controller;
+    private long uncontrolledSince = now();
     private Peer waiting;
     private Request pending;
     private long nextPair;
@@ -80,9 +85,13 @@ final class LanServer implements AutoCloseable {
     private final boolean directAccess;
     private final Set<String> revokedAddresses = new HashSet<>();
 
-    LanServer(NetworkChoice network, AssetManager manager, Desktop desktop, boolean directAccess, FileTransfers.Storage storage) throws IOException {
+    LanServer(NetworkChoice network, AssetManager manager, Desktop desktop, boolean directAccess,
+              FileTransfers.Storage storage, SharedPreferences preferences) throws IOException {
         this.network = network;
         this.desktop = desktop;
+        this.preferences = preferences;
+        trustedKey = "paired_browsers/" + network.authority();
+        restorePermissions();
         this.directAccess = directAccess;
         files = new FileTransfers(storage);
         try {
@@ -199,7 +208,7 @@ final class LanServer implements AutoCloseable {
             return;
         }
         String credential = post ? bearer(headers.get("authorization")) : fileCookie(headers.get("cookie"));
-        Peer peer = authorizeFile(socket, credential);
+        Peer peer = authorizeFile(socket, credential, upload);
         if (peer == null) {
             http(output, "403 Forbidden", null, null);
             return;
@@ -232,9 +241,9 @@ final class LanServer implements AutoCloseable {
         return "";
     }
 
-    private synchronized Peer authorizeFile(Socket socket, String token) {
+    private synchronized Peer authorizeFile(Socket socket, String token, boolean upload) {
         Peer peer = controller;
-        if (!fileActive(peer) || !peer.address.equals(socket.getInetAddress().getHostAddress())
+        if (!(upload ? canUpload(peer) : fileActive(peer)) || !peer.address.equals(socket.getInetAddress().getHostAddress())
                 || !MessageDigest.isEqual(peer.permission.token.getBytes(StandardCharsets.US_ASCII),
                         token.getBytes(StandardCharsets.US_ASCII))) return null;
         peer.fileSockets.add(socket);
@@ -242,8 +251,20 @@ final class LanServer implements AutoCloseable {
     }
 
     private synchronized boolean fileActive(Peer peer) {
+        return validFilePeer(peer) && desktop.canAuthorize();
+    }
+
+    private synchronized boolean canUpload(Peer peer) {
+        return validFilePeer(peer) && (autoReceiveFiles() || desktop.canAuthorize());
+    }
+
+    private boolean validFilePeer(Peer peer) {
         return peer != null && controller == peer && !peer.socket.isClosed()
-                && allowed.containsKey(peer.permission.device.id) && !closed && !captureFailed && desktop.canAuthorize();
+                && allowed.containsKey(peer.permission.device.id) && !closed && !captureFailed && desktop.canShare();
+    }
+
+    private boolean autoReceiveFiles() {
+        return preferences.getBoolean(DexWeb.AUTO_RECEIVE_FILES, false);
     }
 
     private void receiveFile(Peer peer, String id, String length, InputStream input, DataOutputStream output) throws IOException {
@@ -258,7 +279,7 @@ final class LanServer implements AutoCloseable {
         }
         fileStatus = "Đang nhận " + offer.name() + "…";
         try {
-            files.storage.save(offer.name(), offer.size(), input, () -> fileActive(peer) && files.uploadActive(offer));
+            files.storage.save(offer.name(), offer.size(), input, () -> canUpload(peer) && files.uploadActive(offer));
         } catch (IOException | RuntimeException error) {
             fileStatus = "Không lưu được " + offer.name() + ".";
             Journal.add("Nhận file: " + error.getMessage());
@@ -301,10 +322,16 @@ final class LanServer implements AutoCloseable {
     synchronized boolean hasFilePeer() { return fileActive(controller); }
 
     synchronized void answerFile(String id, boolean accept) {
+        if (!canUpload(controller)) return;
         FileTransfers.Offer offer = files.respond(id, accept);
-        if (offer != null && fileActive(controller) && controller.permission.device.id.equals(offer.owner())) {
+        if (offer != null && controller.permission.device.id.equals(offer.owner())) {
             controller.file(accept ? "file-upload-approved" : "file-upload-rejected", offer);
         }
+    }
+
+    synchronized void approvePendingUpload() {
+        FileTransfers.Offer offer = files.incoming();
+        if (autoReceiveFiles() && offer != null) answerFile(offer.id(), true);
     }
 
     void offerFile(String name, InputStream input) throws IOException {
@@ -403,18 +430,19 @@ final class LanServer implements AutoCloseable {
         Peer approved = waiting;
         waiting = null;
         pending = null;
-        return authorize(approved);
+        return authorize(approved, true);
     }
 
-    private boolean authorize(Peer peer) {
+    private boolean authorize(Peer peer, boolean remember) {
         if (!desktop.canAuthorize() || allowed.size() >= 8) return false;
         Device device = new Device(randomId(6), peer.address);
-        Permission permission = new Permission(randomId(32), device);
+        Permission permission = new Permission(randomId(32), device, remember);
         allowed.put(device.id, permission);
         if (!attach(peer, permission)) {
             allowed.remove(device.id);
             return false;
         }
+        if (remember) savePermissions();
         Journal.add("Đã ghép nối trình duyệt " + device.id + " tại " + device.address);
         return true;
     }
@@ -422,6 +450,26 @@ final class LanServer implements AutoCloseable {
     boolean directAccessEnabled() { return directAccess; }
 
     String accessUrl() { return network.url(); }
+
+    private void restorePermissions() {
+        for (String entry : preferences.getStringSet(trustedKey, Set.of())) {
+            String[] parts = entry.split(" ", -1);
+            if (parts.length != 3 || !parts[0].matches("[A-Za-z0-9_-]{8}")
+                    || !parts[1].matches("[0-9.]+") || !parts[2].matches("[A-Za-z0-9_-]{43}")) continue;
+            if (allowed.size() >= 8) break;
+            Device device = new Device(parts[0], parts[1]);
+            allowed.put(device.id, new Permission(parts[2], device, true));
+        }
+    }
+
+    private void savePermissions() {
+        Set<String> remembered = new HashSet<>();
+        for (Permission permission : allowed.values()) {
+            if (!permission.remembered) continue;
+            remembered.add(permission.device.id + " " + permission.device.address + " " + permission.token);
+        }
+        preferences.edit().putStringSet(trustedKey, remembered).apply();
+    }
 
     synchronized void deny(String code) {
         if (pending != null && pending.code.equals(code)) {
@@ -439,6 +487,7 @@ final class LanServer implements AutoCloseable {
                 allowed.values().removeIf(other -> other.device.address.equals(permission.device.address));
             }
             if (controller != null && !allowed.containsKey(controller.permission.device.id)) controller.close();
+            savePermissions();
             Journal.add("Đã thu hồi trình duyệt " + id);
         }
     }
@@ -466,6 +515,7 @@ final class LanServer implements AutoCloseable {
         peer.text("ready", permission.token, desktop.descriptor());
         if (init != null) sendConfig(peer);
         desktop.keyframe();
+        desktop.controllerChanged(true);
         return true;
     }
 
@@ -510,7 +560,7 @@ final class LanServer implements AutoCloseable {
                     peer.text("pair-required", "", "");
                 } else if (!desktop.canAuthorize()) {
                     peer.text("error", "Hãy mở khóa điện thoại trước khi kết nối một trình duyệt mới.", "");
-                } else if (!authorize(peer)) {
+                } else if (!authorize(peer, false)) {
                     peer.text("error", "Không thể mở phiên. Kiểm tra danh sách thiết bị trên điện thoại.", "");
                 }
                 return;
@@ -535,12 +585,17 @@ final class LanServer implements AutoCloseable {
         String owner = peer.permission.device.id;
         if (type.equals("file-upload-offer")) {
             int request = json.optInt("request", 0);
+            if (!canUpload(peer)) {
+                peer.text("file-error", "Mở khóa điện thoại hoặc bật Tự động nhận tệp.", Integer.toString(request));
+                return;
+            }
             var offer = files.addIncoming(randomId(16), owner, json.optString("name"), json.optLong("size", -1));
             if (offer == null) {
                 peer.text("file-error", "Mỗi lượt nhận một file, tối đa 256 MB.", Integer.toString(request));
             } else {
                 fileStatus = "";
                 peer.file("file-upload-pending", offer, request);
+                if (autoReceiveFiles()) answerFile(offer.id(), true);
             }
             return;
         }
@@ -581,8 +636,16 @@ final class LanServer implements AutoCloseable {
         if (controller == peer) {
             desktop.releaseInput();
             controller = null;
+            uncontrolledSince = now();
+            desktop.controllerChanged(false);
             Journal.add("Trình duyệt đã ngắt; đã yêu cầu nhả input.");
         }
+    }
+
+    synchronized boolean closeIfIdle(long timeoutMs) {
+        if (closed || controller != null || now() - uncontrolledSince < timeoutMs) return false;
+        close();
+        return true;
     }
 
     synchronized void captureFailed() {

@@ -29,6 +29,8 @@ import java.util.concurrent.TimeUnit;
 public final class DexService extends Service implements LanServer.Desktop {
     private static final int NOTIFICATION_ID = 0x445857;
     private static final String CHANNEL_ID = "dex_web_session";
+    private static final long IDLE_TIMEOUT_MS = 60_000;
+    private static final String IDLE_STOP_REASON = "Đã tự dừng sau 60 giây không có trình duyệt kết nối.";
     static final String DIRECT_ACCESS = "directAccess";
     static final String VIRTUAL_WIDTH = "virtualWidth";
     static final String NETWORK = "network";
@@ -46,6 +48,13 @@ public final class DexService extends Service implements LanServer.Desktop {
     private volatile IShellDisplay shell;
     private volatile String descriptor = "Đang mở display.";
     private PowerManager.WakeLock wakeLock;
+    private final Runnable stopIdle = () -> {
+        LanServer active = server;
+        if (live && active != null && active.closeIfIdle(IDLE_TIMEOUT_MS)) {
+            if (lastFailure.isEmpty()) lastFailure = IDLE_STOP_REASON;
+            finish(IDLE_STOP_REASON);
+        }
+    };
 
     static void addObserver(Runnable observer) { observers.add(observer); }
 
@@ -121,7 +130,9 @@ public final class DexService extends Service implements LanServer.Desktop {
                     .orElseThrow(() -> new SocketException("Địa chỉ đã chọn không còn trên điện thoại."));
             synchronized (resources) {
                 if (!canShare()) return;
-                server = new LanServer(network, getAssets(), this, directAccess, new PhoneFileStorage(this));
+                server = new LanServer(network, getAssets(), this, directAccess, new PhoneFileStorage(this),
+                        getSharedPreferences(DexWeb.PREFERENCES, MODE_PRIVATE));
+                main.postDelayed(stopIdle, IDLE_TIMEOUT_MS);
                 Journal.add("HTTP lắng nghe tại " + network.url() + " · đang khởi tạo display.");
                 getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification(network.url()));
             }
@@ -236,6 +247,7 @@ public final class DexService extends Service implements LanServer.Desktop {
             Journal.add(reason);
             closeResources();
         }
+        main.removeCallbacks(stopIdle);
         notifyObservers();
         stopSelf();
     }
@@ -269,6 +281,12 @@ public final class DexService extends Service implements LanServer.Desktop {
 
     @Override public boolean canAuthorize() {
         return live && DexWeb.isPhoneUnlocked(this);
+    }
+
+    @Override public void controllerChanged(boolean connected) {
+        main.removeCallbacks(stopIdle);
+        if (!connected && live) main.postDelayed(stopIdle, IDLE_TIMEOUT_MS);
+        notifyObservers();
     }
 
     @Override public void input(Bundle event) {

@@ -15,6 +15,14 @@ const tokenKey = 'dex-web-session';
 
 let ws;
 let heartbeat;
+let retryTimer = 0;
+let reconnect = true;
+let browserToken = '';
+try {
+  browserToken = localStorage.getItem(tokenKey) || sessionStorage.getItem(tokenKey) || '';
+} catch (_) {
+  // A browser with storage disabled can reconnect while this page is open.
+}
 let paired = false;
 let starting = false;
 let media;
@@ -63,7 +71,7 @@ function failVideo(message) {
   if (!media && !paired) return;
   cleanVideo();
   show('Không phát được video', message);
-  closeSocket();
+  stopConnecting();
 }
 
 function openVideo(codec) {
@@ -158,10 +166,13 @@ function onText(data) {
       break;
     case 'pair-required':
       starting = false;
+      saveToken('');
       show('Ghép nối trình duyệt', 'Mở DeX Web trên điện thoại để duyệt mã ghép nối.');
       pair.hidden = false;
       pair.disabled = false;
       state.textContent = 'Cần ghép nối';
+      connect.textContent = 'Ngắt kết nối';
+      connect.disabled = false;
       break;
     case 'pair-code':
       show('Xác nhận trên điện thoại', 'Chọn Cho phép nếu mã trên điện thoại trùng với mã này.');
@@ -174,7 +185,7 @@ function onText(data) {
       paired = true;
       connect.textContent = 'Ngắt kết nối';
       connect.disabled = false;
-      sessionStorage.setItem(tokenKey, data.value);
+      saveToken(data.value);
       dexFiles.connect(data.value, send);
       state.textContent = data.description;
       show('Đang đợi video', 'Điện thoại đang gửi khung hình H.264 đầu tiên.');
@@ -184,12 +195,25 @@ function onText(data) {
       break;
     case 'error':
       show('Chưa kết nối', data.value);
+      connect.textContent = 'Ngắt kết nối';
+      connect.disabled = false;
       break;
   }
 }
 
+function saveToken(token) {
+  browserToken = token;
+  try {
+    if (token) localStorage.setItem(tokenKey, token);
+    else localStorage.removeItem(tokenKey);
+    sessionStorage.removeItem(tokenKey);
+  } catch (_) {
+    // The in-memory token remains usable without browser storage.
+  }
+}
+
 function hello() {
-  send({type: 'hello', token: sessionStorage.getItem(tokenKey) || ''});
+  send({type: 'hello', token: browserToken});
 }
 
 function closeSocket() {
@@ -198,7 +222,20 @@ function closeSocket() {
   ws?.close(1000);
 }
 
+function stopConnecting() {
+  reconnect = false;
+  clearTimeout(retryTimer);
+  retryTimer = 0;
+  if (ws && ws.readyState < WebSocket.CLOSING) closeSocket();
+  else {
+    connect.textContent = 'Kết nối';
+    connect.disabled = false;
+    show('Đã ngắt kết nối', 'Chọn Kết nối để mở lại.');
+  }
+}
+
 function openSocket() {
+  retryTimer = 0;
   if (ws?.readyState === WebSocket.OPEN || ws?.readyState === WebSocket.CONNECTING) return;
   show('Đang kết nối với điện thoại', 'Điện thoại phải đang mở khóa và cùng mạng.');
   paired = false;
@@ -222,6 +259,7 @@ function openSocket() {
   active.addEventListener('close', () => {
     if (ws !== active) return;
     clearInterval(heartbeat);
+    ws = undefined;
     dexFiles.reset();
     paired = false;
     resetInput();
@@ -229,7 +267,11 @@ function openSocket() {
     connect.textContent = 'Kết nối';
     connect.disabled = false;
     state.textContent = 'Đã ngắt kết nối';
-    if (!['Không phát được video', 'Phiên DeX đã dừng'].includes(notice.textContent)) {
+    if (reconnect && browserToken) {
+      show('Đang chờ phiên DeX Web', 'Mở phiên trên điện thoại. Tab này sẽ tự kết nối lại.');
+      connect.textContent = 'Dừng tự kết nối';
+      retryTimer = setTimeout(openSocket, 3000);
+    } else if (!['Không phát được video', 'Phiên DeX đã dừng'].includes(notice.textContent)) {
       show('Đã ngắt kết nối', 'Chọn Kết nối để quay lại phiên đang chạy trên điện thoại.');
     }
   });
@@ -306,15 +348,19 @@ for (const [name, type] of [['keydown', 'kd'], ['keyup', 'ku']]) {
 }
 video.addEventListener('blur', resetInput);
 window.addEventListener('blur', resetInput);
-window.addEventListener('pagehide', closeSocket);
+window.addEventListener('pagehide', stopConnecting);
 document.addEventListener('visibilitychange', () => { if (document.hidden) resetInput(); });
 pair.addEventListener('click', () => {
   pair.disabled = true;
   send({type: 'pair'});
 });
 connect.addEventListener('click', () => {
-  if (paired) closeSocket();
-  else openSocket();
+  if (retryTimer || ws?.readyState === WebSocket.OPEN) {
+    stopConnecting();
+  } else {
+    reconnect = true;
+    openSocket();
+  }
 });
 fullscreen.addEventListener('click', async () => {
   try {

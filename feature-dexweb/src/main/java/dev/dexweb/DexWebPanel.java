@@ -85,7 +85,7 @@ public final class DexWebPanel {
 
     public DexWebPanel(Activity host, Bundle state) {
         this.host = host;
-        preferences = host.getSharedPreferences("dev.dexweb.MainActivity", Context.MODE_PRIVATE);
+        preferences = host.getSharedPreferences(DexWeb.PREFERENCES, Context.MODE_PRIVATE);
         draft = state == null ? new Bundle() : new Bundle(state);
     }
 
@@ -132,6 +132,14 @@ public final class DexWebPanel {
         });
         directAccess = PhoneUi.toggle(session, R.string.dexweb_direct_access, draft.getBoolean(DexService.DIRECT_ACCESS));
         directAccess.setOnCheckedChangeListener((button, checked) -> redraw());
+        Switch autoReceive = PhoneUi.toggle(session, R.string.dexweb_auto_receive_files,
+                preferences.getBoolean(DexWeb.AUTO_RECEIVE_FILES, false));
+        autoReceive.setOnCheckedChangeListener((button, checked) -> {
+            preferences.edit().putBoolean(DexWeb.AUTO_RECEIVE_FILES, checked).apply();
+            DexService active = DexService.current;
+            if (checked && active != null && active.server() != null) active.server().approvePendingUpload();
+            renderAfterInteraction();
+        });
         start = PhoneUi.button(session, "Mở phiên", true, this::toggleSession);
         sessionState = PhoneUi.text(session, "", 15);
         address = PhoneUi.text(session, "", 17);
