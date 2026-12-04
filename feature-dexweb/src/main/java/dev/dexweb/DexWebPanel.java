@@ -71,6 +71,7 @@ public final class DexWebPanel {
     private LinearLayout resolutionRow;
     private Button start;
     private Switch directAccess;
+    private Switch browserAudio;
     private Button copyLink;
     private Button files;
     private TextView shellStatus;
@@ -132,6 +133,12 @@ public final class DexWebPanel {
         });
         directAccess = PhoneUi.toggle(session, R.string.dexweb_direct_access, draft.getBoolean(DexService.DIRECT_ACCESS));
         directAccess.setOnCheckedChangeListener((button, checked) -> redraw());
+        browserAudio = PhoneUi.toggle(session, R.string.dexweb_browser_audio,
+                preferences.getBoolean("browser_audio", false));
+        browserAudio.setOnCheckedChangeListener((button, checked) -> {
+            preferences.edit().putBoolean("browser_audio", checked).apply();
+            redraw();
+        });
         Switch autoReceive = PhoneUi.toggle(session, R.string.dexweb_auto_receive_files,
                 preferences.getBoolean(DexWeb.AUTO_RECEIVE_FILES, false));
         autoReceive.setOnCheckedChangeListener((button, checked) -> {
@@ -287,9 +294,12 @@ public final class DexWebPanel {
         preferences.edit().putBoolean("virtual_mode", useVirtual)
                 .putInt("virtual_width", selected.width).apply();
         launchingUntil = SystemClock.uptimeMillis() + 1200;
-        host.startForegroundService(new Intent(host, DexService.class).putExtra(DexService.NETWORK, selectedNetwork.authority())
+        Intent session = new Intent(host, DexService.class).putExtra(DexService.NETWORK, selectedNetwork.authority())
                 .putExtra(DexService.VIRTUAL_WIDTH, useVirtual ? selected.width : 0)
-                .putExtra(DexService.DIRECT_ACCESS, directAccess.isChecked()));
+                .putExtra(DexService.DIRECT_ACCESS, directAccess.isChecked());
+        if (browserAudio.isChecked()) {
+            host.startActivity(new Intent(host, AudioConsentActivity.class).putExtra(AudioConsentActivity.SESSION, session));
+        } else host.startForegroundService(session);
     }
 
     private void renderAfterInteraction() {
@@ -319,6 +329,7 @@ public final class DexWebPanel {
         mode.setEnabled(!hasSession && !launching);
         resolution.setEnabled(mode.isEnabled());
         directAccess.setEnabled(mode.isEnabled());
+        browserAudio.setEnabled(mode.isEnabled());
         String detail = hasSession ? active.descriptor() : DexService.lastFailure;
         PhoneUi.setText(sessionState, detail);
         sessionState.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);

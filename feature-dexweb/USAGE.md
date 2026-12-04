@@ -14,6 +14,8 @@ Khi đổi mục trong ứng dụng hoặc tắt màn hình điện thoại, DeX
 
 Phiên tự dừng sau 60 giây nếu chưa có trình duyệt kết nối, hoặc sau 60 giây kể từ khi trình duyệt ngắt. Tab Chrome đã ghép nối sẽ tự thử kết nối lại khi có phiên mới tại cùng địa chỉ máy chủ.
 
+Để gửi âm thanh media trong Wireless DeX hoặc Virtual display, bật **Âm thanh trên trình duyệt** trước khi mở phiên và cấp quyền khi Android hỏi. Sau khi trình duyệt ghép nối, chọn **Bật tiếng** trong Chrome. Chỉ các ứng dụng cho phép thu âm thanh phát lại mới truyền được tiếng. Android có thể dừng phần âm thanh khi khóa màn hình; khi đó phần hình và điều khiển tiếp tục theo phiên DeX.
+
 **Virtual display (30 FPS)** tạo màn hình Android phụ với một trong các độ phân giải 1280×720, 1600×900, 1920×1080 hoặc 2560×1440. Mặc định là 1920×1080. Chế độ này dùng 240 DPI, H.264 6 Mbps và giới hạn 30 FPS. Độ phân giải khả dụng phụ thuộc encoder phần cứng. Dừng phiên để đổi chế độ hoặc độ phân giải.
 
 Samsung thương lượng độ phân giải, DPI, FPS và bitrate của luồng Wireless DeX. Nếu phiên dừng do lỗi, ứng dụng hiển thị lý do bên dưới nút phiên.

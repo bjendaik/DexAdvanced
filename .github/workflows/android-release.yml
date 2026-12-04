@@ -176,7 +176,13 @@ jobs:
           VERSION: ${{ steps.apk.outputs.version }}
           APK_ASSET: ${{ steps.apk.outputs.asset }}
         run: |
+          notes=(--generate-notes)
+          source_notes=app/src/main/res/raw/release_notes.txt
+          if [[ -f "$source_notes" && "$(head -n 1 "$source_notes")" == "$VERSION" ]]; then
+            sed '1d' "$source_notes" > "$RUNNER_TEMP/release-notes.md"
+            notes=(--notes-file "$RUNNER_TEMP/release-notes.md")
+          fi
           gh release create "$VERSION" "dist/$APK_ASSET" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
+            --target "$GITHUB_SHA" --title "$VERSION" "${notes[@]}"
           gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets,url \
             --jq '{url, assets: [.assets[].name]}'

@@ -9,6 +9,7 @@ const hint = byId('hint');
 const code = byId('code');
 const pair = byId('pair');
 const connect = byId('connect');
+const sound = byId('sound');
 const fullscreen = byId('fullscreen');
 const state = byId('state');
 const tokenKey = 'dex-web-session';
@@ -34,6 +35,47 @@ let mouseButtons = 0;
 let pendingMove;
 let moveTimer = 0;
 let hasFrame = false;
+let audioContext;
+let audioAvailable = false;
+let soundEnabled = false;
+let audioTime = 0;
+const scheduledAudio = new Set();
+
+function resetAudio() {
+  audioTime = 0;
+  for (const node of scheduledAudio) node.stop();
+  scheduledAudio.clear();
+}
+
+function setAudioAvailable(available) {
+  audioAvailable = available;
+  sound.hidden = !available;
+  sound.textContent = soundEnabled ? 'Tắt tiếng' : 'Bật tiếng';
+  if (!available) resetAudio();
+}
+
+function audioFrame(packet) {
+  if (!audioAvailable || !soundEnabled || audioContext?.state !== 'running') return;
+  const rate = 48000;
+  const bytes = new DataView(packet);
+  const frames = (bytes.byteLength - 4) / 4;
+  if (!Number.isInteger(frames) || frames <= 0 || frames > rate / 10) return;
+  const now = audioContext.currentTime;
+  if (audioTime - now > 0.35) return;
+  const audio = audioContext.createBuffer(2, frames, rate);
+  for (let channel = 0; channel < 2; channel++) {
+    const output = audio.getChannelData(channel);
+    for (let i = 0; i < frames; i++) output[i] = bytes.getInt16(4 + i * 4 + channel * 2, true) / 32768;
+  }
+  const node = audioContext.createBufferSource();
+  node.buffer = audio;
+  node.connect(audioContext.destination);
+  node.onended = () => scheduledAudio.delete(node);
+  scheduledAudio.add(node);
+  if (audioTime <= now) audioTime = now + 0.10;
+  node.start(audioTime);
+  audioTime += audio.duration;
+}
 
 function show(title, description) {
   welcome.hidden = false;
@@ -193,6 +235,12 @@ function onText(data) {
     case 'video':
       openVideo(data.value);
       break;
+    case 'audio-active':
+      setAudioAvailable(true);
+      break;
+    case 'audio-off':
+      setAudioAvailable(false);
+      break;
     case 'error':
       show('Chưa kết nối', data.value);
       connect.textContent = 'Ngắt kết nối';
@@ -254,12 +302,17 @@ function openSocket() {
   active.addEventListener('message', (event) => {
     if (ws !== active) return;
     if (typeof event.data === 'string') onText(JSON.parse(event.data));
-    else if (paired) frame(event.data);
+    else if (paired) {
+      if (event.data.byteLength >= 4 && new DataView(event.data).getUint32(0) === 0x44584131) {
+        audioFrame(event.data);
+      } else frame(event.data);
+    }
   });
   active.addEventListener('close', () => {
     if (ws !== active) return;
     clearInterval(heartbeat);
     ws = undefined;
+    setAudioAvailable(false);
     dexFiles.reset();
     paired = false;
     resetInput();
@@ -360,6 +413,22 @@ connect.addEventListener('click', () => {
   } else {
     reconnect = true;
     openSocket();
+  }
+});
+sound.addEventListener('click', async () => {
+  if (soundEnabled) {
+    soundEnabled = false;
+    resetAudio();
+    sound.textContent = 'Bật tiếng';
+    return;
+  }
+  try {
+    audioContext ||= new AudioContext();
+    await audioContext.resume();
+    soundEnabled = true;
+    sound.textContent = 'Tắt tiếng';
+  } catch (_) {
+    state.textContent = 'Trình duyệt chưa cho phép phát âm thanh.';
   }
 });
 fullscreen.addEventListener('click', async () => {

@@ -39,7 +39,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-data class UpdateState(val message: String = "", val busy: Boolean = false, val readyToInstall: Boolean = false)
+data class UpdateState(
+    val message: String = "",
+    val busy: Boolean = false,
+    val readyToInstall: Boolean = false,
+    val notes: String = "",
+    val availableVersion: String? = null,
+)
 
 internal class AppUpdates(private val host: ComponentActivity, private val requestInstallSource: (Intent) -> Unit) {
     var state by mutableStateOf(UpdateState())
@@ -51,13 +57,17 @@ internal class AppUpdates(private val host: ComponentActivity, private val reque
     fun restore(apkName: String?) {
         if (apkName == null || !apkName.matches(Regex("release-[A-Za-z0-9_-]+\\.apk"))) return
         pendingApk = File(ReleaseUpdates.directory(host), apkName).takeIf { it.isFile }
-        if (pendingApk != null) state = UpdateState("APK đã tải. Bạn có thể tiếp tục cài đặt.", readyToInstall = true)
+        if (pendingApk != null) {
+            val version = ReleaseUpdates.cachedVersion(host)
+            state = UpdateState("APK đã tải. Bạn có thể tiếp tục cài đặt.", readyToInstall = true,
+                notes = if (version == null) "" else ReleaseUpdates.cachedNotes(host), availableVersion = version)
+        }
     }
 
     fun checkOnResume() {
         if (pendingApk != null || task?.isActive == true) return
         ReleaseUpdates.cachedVersion(host)?.let {
-            state = UpdateState("Có phiên bản $it.")
+            state = UpdateState("Có phiên bản $it.", notes = ReleaseUpdates.cachedNotes(host), availableVersion = it)
             ReleaseUpdates.notify(host, it)
         }
         if (!ReleaseUpdates.shouldCheck(host)) return
@@ -65,7 +75,7 @@ internal class AppUpdates(private val host: ComponentActivity, private val reque
             try {
                 val release = ReleaseUpdates.check(host)
                 if (release != null) {
-                    state = UpdateState("Có phiên bản ${release.version}.")
+                    state = UpdateState("Có phiên bản ${release.version}.", notes = release.notes, availableVersion = release.version)
                     ReleaseUpdates.notify(host, release.version)
                 } else if (state.message.startsWith("Có phiên bản ")) {
                     state = UpdateState()
@@ -81,7 +91,7 @@ internal class AppUpdates(private val host: ComponentActivity, private val reque
     fun update() {
         if (state.busy) return
         task?.cancel()
-        state = UpdateState("Đang kiểm tra cập nhật…", busy = true)
+        state = state.copy(message = "Đang kiểm tra cập nhật…", busy = true, readyToInstall = false)
         task = host.lifecycleScope.launch {
             try {
                 val existing = pendingApk?.takeIf { it.isFile }
@@ -98,11 +108,11 @@ internal class AppUpdates(private val host: ComponentActivity, private val reque
     fun resumeInstall() {
         val apk = pendingApk ?: return
         if (!host.packageManager.canRequestPackageInstalls()) {
-            state = UpdateState("Cho phép nguồn cài đặt trong Android để tiếp tục.", readyToInstall = true)
+            state = state.copy(message = "Cho phép nguồn cài đặt trong Android để tiếp tục.", busy = false, readyToInstall = true)
             return
         }
         if (state.busy) return
-        state = UpdateState("Đang xác minh APK…", busy = true)
+        state = state.copy(message = "Đang xác minh APK…", busy = true)
         task = host.lifecycleScope.launch {
             try {
                 install(apk)
@@ -115,13 +125,20 @@ internal class AppUpdates(private val host: ComponentActivity, private val reque
     }
 
     private suspend fun download(): File? {
+        val shownVersion = state.availableVersion
+        val shownNotes = state.notes
         val release = ReleaseUpdates.check(host)
         if (release == null) {
             state = UpdateState("Bạn đang dùng phiên bản mới nhất.")
             return null
         }
+        if (release.notes.isNotBlank() && (release.version != shownVersion || release.notes != shownNotes)) {
+            state = UpdateState("Có phiên bản ${release.version}.", notes = release.notes, availableVersion = release.version)
+            return null
+        }
         val apk = ReleaseUpdates.download(host, release) { percent ->
-            state = UpdateState("Đang tải phiên bản ${release.version} · $percent%", busy = true)
+            state = UpdateState("Đang tải phiên bản ${release.version} · $percent%", busy = true,
+                notes = release.notes, availableVersion = release.version)
         }
         pendingApk = apk
         return apk
@@ -129,7 +146,8 @@ internal class AppUpdates(private val host: ComponentActivity, private val reque
 
     private suspend fun install(apk: File) {
         val version = withContext(Dispatchers.IO) { ReleaseUpdates.verifyApk(host, apk) }
-        state = UpdateState("Đã tải phiên bản $version. Xác nhận cài đặt trong Android.", readyToInstall = true)
+        state = state.copy(message = "Đã tải phiên bản $version. Xác nhận cài đặt trong Android.",
+            busy = false, readyToInstall = true)
         if (!host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         if (!host.packageManager.canRequestPackageInstalls()) {
             requestInstallSource(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${host.packageName}")))
@@ -151,7 +169,7 @@ internal class AppUpdates(private val host: ComponentActivity, private val reque
             is IOException -> "Không tải được bản cập nhật. Hãy kiểm tra kết nối mạng rồi thử lại."
             else -> "Android chưa mở được trình cài đặt. Hãy thử lại."
         }
-        state = UpdateState(message, readyToInstall = pendingApk != null)
+        state = state.copy(message = message, busy = false, readyToInstall = pendingApk != null)
     }
 }
 
@@ -168,7 +186,7 @@ internal object ReleaseUpdates {
     private val digestPattern = Regex("[0-9a-f]{64}")
     private val checkInterval = TimeUnit.HOURS.toMillis(6)
 
-    data class Release(val version: String, val size: Long, val digest: String)
+    data class Release(val version: String, val size: Long, val digest: String, val notes: String)
 
     private data class Version(val major: Int, val minor: Int, val patch: Int) : Comparable<Version> {
         override fun compareTo(other: Version): Int =
@@ -197,6 +215,13 @@ internal object ReleaseUpdates {
         return prefs(context).getString("available", null)?.takeIf { name -> version(name)?.let { it > current } == true }
     }
 
+    fun cachedNotes(context: Context): String = prefs(context).getString("available_notes", "").orEmpty()
+
+    fun installedNotes(context: Context): String =
+        context.resources.openRawResource(R.raw.release_notes).bufferedReader().use { reader ->
+            if (reader.readLine() == BuildConfig.VERSION_NAME) reader.readText().trim() else ""
+        }
+
     fun schedule(context: Context) {
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (scheduler.getPendingJob(CHECK_JOB_ID) != null) return
@@ -217,7 +242,8 @@ internal object ReleaseUpdates {
         val latest = version(name) ?: throw InvalidUpdate("GitHub trả về số phiên bản không hợp lệ.")
         val release = if (latest > current) readAsset(json, name) else null
         currentCoroutineContext().ensureActive()
-        prefs(context).edit().putLong("checked", System.currentTimeMillis()).putString("available", release?.version).apply()
+        prefs(context).edit().putLong("checked", System.currentTimeMillis())
+            .putString("available", release?.version).putString("available_notes", release?.notes).apply()
         release
     }
 
@@ -229,7 +255,13 @@ internal object ReleaseUpdates {
             if (asset.optString("name") != expected || asset.optString("state") != "uploaded") continue
             val size = asset.optLong("size")
             val digest = asset.optString("digest").removePrefix("sha256:")
-            if (size in 1..MAX_APK_BYTES && digest.matches(digestPattern)) return Release(version, size, digest)
+            if (size in 1..MAX_APK_BYTES && digest.matches(digestPattern)) {
+                val notes = json.optString("body").lineSequence()
+                    .takeWhile { !it.contains("Full Changelog") }
+                    .map { it.trim().trimStart('#').trim() }
+                    .joinToString("\n").trim().take(3000)
+                return Release(version, size, digest, notes)
+            }
         }
         throw InvalidUpdate("Bản $version chưa có APK hợp lệ trên GitHub Releases.")
     }

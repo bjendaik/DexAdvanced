@@ -29,11 +29,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -127,12 +129,24 @@ fun SettingsPage(
     onSoftwareUpdate: () -> Unit,
 ) {
     var showLog by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val installedNotes = remember(context) { ReleaseUpdates.installedNotes(context) }
     Page(Destination.SETTINGS) {
         Panel("Cập nhật phần mềm") {
             StatusLine("Phiên bản hiện tại", BuildConfig.VERSION_NAME)
             if (updateState.message.isNotEmpty()) Text(updateState.message)
+            val notes = updateState.notes.ifBlank { installedNotes }
+            if (notes.isNotEmpty()) {
+                val title = if (updateState.notes.isNotBlank()) "Thay đổi của bản mới" else "Thay đổi trong bản đang dùng"
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(notes, style = MaterialTheme.typography.bodySmall)
+            }
             OutlinedButton(onSoftwareUpdate, enabled = !updateState.busy) {
-                Text(if (updateState.readyToInstall) "Tiếp tục cài đặt" else "Cập nhật")
+                Text(when {
+                    updateState.readyToInstall -> "Tiếp tục cài đặt"
+                    updateState.availableVersion != null -> "Tải và cài đặt"
+                    else -> "Cập nhật"
+                })
             }
         }
         Panel("Shizuku") {

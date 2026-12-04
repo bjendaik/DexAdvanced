@@ -82,6 +82,7 @@ final class LanServer implements AutoCloseable {
     private String codec;
     private byte[] init;
     private volatile boolean captureFailed;
+    private boolean audioActive;
     private final boolean directAccess;
     private final Set<String> revokedAddresses = new HashSet<>();
 
@@ -513,6 +514,7 @@ final class LanServer implements AutoCloseable {
         controller = peer;
         peer.permission = permission;
         peer.text("ready", permission.token, desktop.descriptor());
+        if (audioActive) peer.text("audio-active", "", "");
         if (init != null) sendConfig(peer);
         desktop.keyframe();
         desktop.controllerChanged(true);
@@ -675,6 +677,16 @@ final class LanServer implements AutoCloseable {
         if (controller.started && !controller.enqueue(new Message(2, fragment))) {
             Journal.add("Đã ngắt trình duyệt vì hàng đợi video đầy hoặc socket đã đóng.");
         }
+    }
+
+    synchronized void setAudioActive(boolean active) {
+        audioActive = active;
+        if (controller != null && !closed) controller.text(active ? "audio-active" : "audio-off", "", "");
+    }
+
+    synchronized void audio(byte[] pcm) {
+        if (!audioActive || closed || captureFailed || controller == null || !controller.started || !desktop.canShare()) return;
+        controller.enqueue(new Message(2, pcm));
     }
 
     @Override public void close() {

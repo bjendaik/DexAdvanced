@@ -1,0 +1,6 @@
+0.4.16
+- DeX Web giữ điều khiển chuột và bàn phím của trình duyệt đã ghép nối khi màn hình điện thoại tắt.
+- Trạng thái phiên và các điều khiển cập nhật ngay trên trang DeX Web.
+- Tự dừng phiên sau 60 giây vắng trình duyệt và tự kết nối lại từ tab Chrome đã ghép nối khi mở phiên mới.
+- Thêm Tự động nhận tệp và gửi âm thanh media được Android cấp quyền sang trình duyệt.
+- Hiển thị mô tả thay đổi trong Cài đặt → Cập nhật phần mềm.
