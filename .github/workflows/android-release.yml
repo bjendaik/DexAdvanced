@@ -1,0 +1,174 @@
+name: Build and release Android APK
+
+on:
+  workflow_call:
+    inputs:
+      apk_name:
+        type: string
+        required: true
+      sdk_packages:
+        type: string
+        required: true
+      build_tools:
+        type: string
+        default: '35.0.0'
+      require_spen_sdk:
+        type: boolean
+        default: false
+      certificate_sha256:
+        type: string
+        default: ''
+    secrets:
+      android_keystore:
+        required: true
+      android_store_password:
+        required: true
+      android_key_alias:
+        required: true
+      android_key_password:
+        required: true
+      spen_sdk:
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Prepare Samsung S Pen SDK
+        if: inputs.require_spen_sdk
+        env:
+          SPEN_SDK: ${{ secrets.spen_sdk }}
+        run: |
+          if [[ -z "$SPEN_SDK" ]]; then
+            echo "::error::Set the SPEN_SDK_BASE64 repository secret using the two original Samsung JARs."
+            exit 1
+          fi
+          sdk_archive="$(mktemp)"
+          trap 'rm -f "$sdk_archive"' EXIT
+          printf '%s' "$SPEN_SDK" | base64 --decode > "$sdk_archive"
+          mkdir -p feature-spen/libs
+          for jar in sdk-v1.0.0.jar spenremote-v1.0.1.jar; do
+            unzip -p "$sdk_archive" "$jar" > "feature-spen/libs/$jar"
+            unzip -tq "feature-spen/libs/$jar"
+          done
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@deded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Install Android SDK packages
+        env:
+          SDK_PACKAGES: ${{ inputs.sdk_packages }}
+        run: |
+          read -r -a packages <<< "$SDK_PACKAGES"
+          sdkmanager --licenses < <(yes) > /dev/null
+          sdkmanager --install "${packages[@]}"
+
+      - name: Test and build the release APK
+        env:
+          REQUIRE_SPEN_SDK: ${{ inputs.require_spen_sdk }}
+        run: |
+          ./gradlew --no-daemon --console=plain \
+            "-PrequireSpenSdk=$REQUIRE_SPEN_SDK" \
+            testDebugUnitTest :app:lintDebug :app:assembleRelease
+
+      - name: Read APK version and check for an existing release
+        id: apk
+        env:
+          APK_NAME: ${{ inputs.apk_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          folder = Path("app/build/outputs/apk/release")
+          metadata = json.loads((folder / "output-metadata.json").read_text())
+          element, = metadata["elements"]
+          apk = folder / element["outputFile"]
+          version = element["versionName"]
+          name = os.environ["APK_NAME"]
+          if not re.fullmatch(r"[0-9][A-Za-z0-9._-]*", version):
+              raise SystemExit("Use a versionName that starts with a digit and is safe to use as a tag.")
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
+              raise SystemExit("Use an APK name consisting of letters, digits, dots, underscores or hyphens.")
+          if not apk.is_file() or apk.parent != folder:
+              raise SystemExit("Expected one release APK in the app output directory.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"version={version}", f"unsigned={apk}", f"asset={name}-{version}.apk", sep="\n", file=output)
+          PY
+
+          version="$(sed -n 's/^version=//p' "$GITHUB_OUTPUT")"
+          if gh release view "$version" --repo "$GITHUB_REPOSITORY" --json url --jq .url; then
+            echo "A release for $version already exists."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git show-ref --verify --quiet "refs/tags/$version" &&
+             [[ "$(git rev-parse "refs/tags/$version^{}")" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $version already points to another commit. Increase versionName and versionCode."
+            exit 1
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+      - name: Sign and verify the APK
+        if: steps.apk.outputs.publish == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.android_keystore }}
+          KEYSTORE_PASSWORD: ${{ secrets.android_store_password }}
+          KEY_ALIAS: ${{ secrets.android_key_alias }}
+          KEY_PASSWORD: ${{ secrets.android_key_password }}
+          CERTIFICATE_SHA256: ${{ inputs.certificate_sha256 }}
+          BUILD_TOOLS: ${{ inputs.build_tools }}
+          UNSIGNED_APK: ${{ steps.apk.outputs.unsigned }}
+          APK_ASSET: ${{ steps.apk.outputs.asset }}
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            echo "::error::Configure the four ANDROID_KEY* repository secrets before publishing."
+            exit 1
+          fi
+          umask 077
+          signing_dir="$(mktemp -d)"
+          trap 'rm -rf "$signing_dir"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$signing_dir/keystore"
+          tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          "$tools/zipalign" -P 16 -f 4 "$UNSIGNED_APK" "$signing_dir/aligned.apk"
+          mkdir -p dist
+          "$tools/apksigner" sign --ks "$signing_dir/keystore" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "dist/$APK_ASSET" "$signing_dir/aligned.apk"
+          report="$("$tools/apksigner" verify --print-certs "dist/$APK_ASSET")"
+          digest="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$report")"
+          if [[ -n "$CERTIFICATE_SHA256" && "$digest" != "$CERTIFICATE_SHA256" ]]; then
+            echo "::error::The APK certificate differs from the existing release certificate."
+            exit 1
+          fi
+
+      - name: Publish APK to GitHub Releases
+        if: steps.apk.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.apk.outputs.version }}
+          APK_ASSET: ${{ steps.apk.outputs.asset }}
+        run: |
+          gh release create "$VERSION" "dist/$APK_ASSET" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
+          gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets,url \
+            --jq '{url, assets: [.assets[].name]}'

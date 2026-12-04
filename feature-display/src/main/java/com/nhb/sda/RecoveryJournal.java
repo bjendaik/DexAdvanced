@@ -1,0 +1,168 @@
+package com.nhb.sda;
+
+import android.system.Os;
+import android.util.AtomicFile;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import org.json.JSONObject;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+final class RecoveryJournal {
+    private final AtomicFile file;
+    private final AtomicFile brightnessFile;
+    private final AtomicFile samsungFile;
+    private final AtomicFile pacingFile;
+    private final AtomicFile externalPacingFile;
+
+    RecoveryJournal(String packageName) throws Exception {
+        File directory = new File("/data/local/tmp", packageName + "-display-recovery");
+        if (!directory.isDirectory() && !directory.mkdir()) throw new IllegalStateException("Không tạo được nhật ký phục hồi");
+        if (!directory.getCanonicalFile().equals(directory)) throw new IllegalStateException("Đường dẫn phục hồi không hợp lệ");
+        Os.chmod(directory.getPath(), 0700);
+        file = new AtomicFile(new File(directory, "mode.json"));
+        brightnessFile = new AtomicFile(new File(directory, "brightness.json"));
+        samsungFile = new AtomicFile(new File(directory, "samsung.json"));
+        pacingFile = new AtomicFile(new File(directory, "app-pacing.json"));
+        externalPacingFile = new AtomicFile(new File(directory, "external-pacing.json"));
+    }
+
+    DisplaySafetyManager.State mode() throws Exception {
+        JSONObject json = read(file);
+        if (json == null) return null;
+        return new DisplaySafetyManager.State(json.getString("display"), ModeSpec.parse(json.getString("baseline")),
+                ModeSpec.parse(json.getString("confirmed")), ModeSpec.parse(json.getString("requested")),
+                json.getString("token"), json.getLong("deadline"), json.getBoolean("rollback"),
+                json.getBoolean("all"));
+    }
+
+    String qualcommSignature() throws Exception {
+        JSONObject json = read(file);
+        return json == null ? "" : json.optString("qualcommSignature", "");
+    }
+
+    void save(DisplaySafetyManager.State state, String qualcommSignature) throws Exception {
+        if (state == null) {
+            file.delete();
+            return;
+        }
+        write(file, new JSONObject().put("display", state.identity()).put("baseline", encode(state.baseline()))
+                .put("confirmed", encode(state.confirmed())).put("requested", encode(state.requested()))
+                .put("token", state.token()).put("deadline", state.deadline())
+                .put("rollback", state.rollback()).put("all", state.restoreAll())
+                .put("qualcommSignature", qualcommSignature));
+    }
+
+    SamsungHighRefresh.Session samsung() throws Exception {
+        JSONObject data = read(samsungFile);
+        return data == null ? null : new SamsungHighRefresh.Session(data.getString("display"),
+                ModeSpec.parse(data.getString("baseline")));
+    }
+
+    boolean samsungEnabled() throws Exception {
+        JSONObject data = read(samsungFile);
+        return data != null && data.optBoolean("enabled", true);
+    }
+
+    void saveSamsung(SamsungHighRefresh.Session trial, boolean enabled) throws Exception {
+        if (trial == null) samsungFile.delete();
+        else write(samsungFile, new JSONObject().put("display", trial.identity())
+                .put("baseline", trial.baseline().encode()).put("enabled", enabled));
+    }
+
+    ExternalPacesetter.Backup externalPacing() throws Exception {
+        JSONObject data = read(externalPacingFile);
+        return data == null ? null : new ExternalPacesetter.Backup(data.getString("display"),
+                data.getString("physical"), data.getInt("rate"));
+    }
+
+    void saveExternalPacing(ExternalPacesetter.Backup value) throws Exception {
+        if (value == null) externalPacingFile.delete();
+        else write(externalPacingFile, new JSONObject().put("display", value.identity())
+                .put("physical", value.physical()).put("rate", value.rate()));
+    }
+
+    AppPacingController.Backup pacing() throws Exception {
+        JSONObject data = read(pacingFile);
+        if (data == null) return null;
+        JSONObject previous = data.optJSONObject("beforeWired");
+        return readPacing(data, previous == null ? null : readPacing(previous, null));
+    }
+
+    private static AppPacingController.Backup readPacing(JSONObject data, AppPacingController.Backup previous) throws Exception {
+        return new AppPacingController.Backup(data.getString("display"), data.getString("panel"),
+                AppPacingController.Policy.decode(data.getString("original")),
+                AppPacingController.Policy.decode(data.getString("applied")), data.getInt("rate"),
+                data.optString("wiredDisplay", ""), previous);
+    }
+
+    void savePacing(AppPacingController.Backup backup) throws Exception {
+        if (backup == null) pacingFile.delete();
+        else write(pacingFile, encodePacing(backup));
+    }
+
+    private static JSONObject encodePacing(AppPacingController.Backup backup) throws Exception {
+        var data = new JSONObject().put("display", backup.externalIdentity())
+                .put("panel", backup.panelPhysical()).put("original", backup.original().encode())
+                .put("applied", backup.applied().encode()).put("rate", backup.appHz())
+                .put("wiredDisplay", backup.wiredDisplay());
+        if (backup.beforeWired() != null) data.put("beforeWired", encodePacing(backup.beforeWired()));
+        return data;
+    }
+
+    record Light(String identity, float value, String source) {}
+
+    Map<String, Light> brightness() throws Exception {
+        Map<String, Light> result = new LinkedHashMap<>();
+        JSONObject json = read(brightnessFile);
+        if (json == null) return result;
+        if (json.has("display")) {
+            var light = fromJson(json.getString("display"), json);
+            result.put(light.identity(), light);
+        } else {
+            for (var keys = json.keys(); keys.hasNext();) {
+                String id = keys.next();
+                result.put(id, fromJson(id, json.getJSONObject(id)));
+            }
+        }
+        return result;
+    }
+
+    private static Light fromJson(String id, JSONObject json) throws Exception {
+        return new Light(id, (float) json.getDouble("value"), json.getString("source"));
+    }
+
+    void saveBrightness(Map<String, Light> states) throws Exception {
+        if (states.isEmpty()) {
+            brightnessFile.delete();
+            return;
+        }
+        JSONObject json = new JSONObject();
+        for (Light state : states.values()) json.put(state.identity(),
+                new JSONObject().put("value", state.value()).put("source", state.source()));
+        write(brightnessFile, json);
+    }
+
+    private static String encode(ModeSpec mode) { return mode == null ? "" : mode.encode(); }
+
+    private static JSONObject read(AtomicFile path) throws Exception {
+        try {
+            return new JSONObject(new String(path.readFully(), StandardCharsets.UTF_8));
+        } catch (java.io.FileNotFoundException missing) {
+            if (path.getBaseFile().exists()) throw missing;
+            return null;
+        }
+    }
+
+    private static void write(AtomicFile path, JSONObject data) throws Exception {
+        var stream = path.startWrite();
+        try {
+            stream.write(data.toString().getBytes(StandardCharsets.UTF_8));
+            stream.getFD().sync();
+            path.finishWrite(stream);
+        } catch (Exception error) {
+            path.failWrite(stream);
+            throw error;
+        }
+    }
+}

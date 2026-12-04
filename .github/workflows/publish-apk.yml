@@ -1,0 +1,32 @@
+name: Publish DeX Advanced APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'scripts/configure-github-release.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dexadvanced-apk-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch'
+    uses: ./.github/workflows/android-release.yml
+    with:
+      apk_name: DeX-Advanced
+      sdk_packages: platforms;android-35 platforms;android-36 build-tools;35.0.0 ndk;27.2.12479018
+      require_spen_sdk: true
+      certificate_sha256: a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461
+    secrets:
+      android_keystore: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      android_store_password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      android_key_alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+      android_key_password: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      spen_sdk: ${{ secrets.SPEN_SDK_BASE64 }}
