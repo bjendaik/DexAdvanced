@@ -18,7 +18,7 @@ printf '\n'
 read -r -s -p "Key password (Enter to reuse the keystore password): " key_password
 printf '\n'
 key_password="${key_password:-$store_password}"
-test -n "$key_alias" && test -n "$store_password"
+[[ -n "$key_alias" && -n "$store_password" ]]
 
 if [[ -n "$spen_libs" ]]; then
   temp="$(mktemp -d)"
