@@ -14,6 +14,8 @@ bash scripts/configure-github-release.sh bjendaik/DexAdvanced /path/to/signing.k
 
 Sau khi thiết lập, có thể chọn **Actions → Publish DeX Advanced APK → Run workflow** trên nhánh mặc định để chạy lại cùng phiên bản. Keystore và Samsung SDK được tải từ GitHub Actions secrets khi build. [GitHub Releases](https://github.com/bjendaik/DexAdvanced/releases)
 
+Trong ứng dụng, vào **Cài đặt → Cập nhật phần mềm** để tìm và tải bản mới từ Releases. Android yêu cầu xác nhận cài đặt và có thể yêu cầu cho phép DeX Advanced cài ứng dụng từ nguồn này. Ứng dụng kiểm tra khi mở và định kỳ khi Android cho phép chạy nền. Thông báo bản mới tuân theo cài đặt thông báo của DeX Advanced.
+
 ### Dùng lại cho dự án Android khác
 
 Chép `.github/workflows/android-release.yml`, `.github/workflows/publish-apk.yml` và `scripts/configure-github-release.sh` vào thư mục gốc của repo mới. Đổi tên workflow, nhánh, `apk_name`, `sdk_packages` và `build_tools` theo dự án. Nếu dự án chỉ dùng Android SDK thông thường, bỏ `require_spen_sdk` và ánh xạ `spen_sdk`, rồi chạy script với hai tham số đầu. Đặt `certificate_sha256` theo chứng chỉ ký của dự án mới hoặc bỏ dòng đó nếu chưa có bản phát hành để so sánh. Mẫu dùng Gradle Wrapper và một APK từ module `:app`.

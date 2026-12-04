@@ -1,8 +1,10 @@
 package dev.dexweb;
 
+import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.os.PowerManager;
 
 import androidx.annotation.ChecksSdkIntAtLeast;
 
@@ -21,5 +23,11 @@ public final class DexWeb {
     static Intent panelIntent(Context context) {
         Intent intent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         return intent == null ? null : intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(OPEN_PAGE, true);
+    }
+
+    static boolean isPhoneUnlocked(Context context) {
+        KeyguardManager keyguard = context.getSystemService(KeyguardManager.class);
+        return context.getSystemService(PowerManager.class).isInteractive()
+                && !keyguard.isDeviceLocked() && !keyguard.isKeyguardLocked();
     }
 }

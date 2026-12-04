@@ -123,9 +123,18 @@ fun SettingsPage(
     onNotificationSettings: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
+    updateState: UpdateState,
+    onSoftwareUpdate: () -> Unit,
 ) {
     var showLog by rememberSaveable { mutableStateOf(false) }
     Page(Destination.SETTINGS) {
+        Panel("Cập nhật phần mềm") {
+            StatusLine("Phiên bản hiện tại", BuildConfig.VERSION_NAME)
+            if (updateState.message.isNotEmpty()) Text(updateState.message)
+            OutlinedButton(onSoftwareUpdate, enabled = !updateState.busy) {
+                Text(if (updateState.readyToInstall) "Tiếp tục cài đặt" else "Cập nhật")
+            }
+        }
         Panel("Shizuku") {
             Text(shizuku.label)
             if (shizuku == ShizukuStatus.READY) {
@@ -183,9 +192,6 @@ fun SettingsPage(
                     }
                 }
             }
-        }
-        Panel("Phiên bản") {
-            StatusLine("DeX Advanced", BuildConfig.VERSION_NAME)
         }
     }
 }

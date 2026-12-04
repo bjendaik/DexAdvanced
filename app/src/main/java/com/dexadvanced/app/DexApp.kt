@@ -113,6 +113,8 @@ fun DexApp(
     onAppearance: (Appearance) -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
+    updateState: UpdateState,
+    onSoftwareUpdate: () -> Unit,
     makeSpenView: (Context) -> View,
     releaseSpenView: (View) -> Unit,
     makeDexWebView: (Context) -> View,
@@ -182,7 +184,7 @@ fun DexApp(
                                 Destination.SETTINGS -> SettingsPage(
                                     appearance, shizuku, notificationsEnabled, displayControls,
                                     activityLog, chargingLog, onAppearance, onShizuku, onRevokeShizuku,
-                                    onNotificationSettings, onExport, onImport,
+                                    onNotificationSettings, onExport, onImport, updateState, onSoftwareUpdate
                                 )
                             }
                         }

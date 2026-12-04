@@ -50,6 +50,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     private val displayModule by lazy { DisplayModule.from(this) }
     private val displayPanel by lazy { DisplayPanel(this) }
     private var dexWebPanel: DexWebPanel? = null
+    private val appUpdates by lazy { AppUpdates(this, installSourcePermission::launch) }
     private val chargingFeature by lazy { ChargingFeature.from(this) }
     private val chargingPanel by lazy { ChargingPanel(this) }
     private val displays by lazy { getSystemService(DisplayManager::class.java) }
@@ -77,10 +78,15 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     private val importConfig = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) readConfig(it)
     }
+    private val installSourcePermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        appUpdates.resumeInstall()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        appUpdates.restore(savedInstanceState?.getString("updateApk"))
+        ReleaseUpdates.schedule(this)
         if (DexWeb.isSupported()) dexWebPanel = DexWebPanel(this, savedInstanceState?.getBundle("dexWeb"))
         appearance = appearanceSettings.load()
         if (savedInstanceState == null) requestedPage = destination(intent)
@@ -144,6 +150,8 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
                 onAppearance = appearanceSettings::save,
                 onExport = { exportConfig.launch("DeXAdvanced-settings.json") },
                 onImport = { importConfig.launch(arrayOf("application/json", "text/plain")) },
+                updateState = appUpdates.state,
+                onSoftwareUpdate = appUpdates::update,
                 makeSpenView = { context ->
                     spenPage(context, dark, colors.primary.toArgb(), colors.onPrimary.toArgb())
                 },
@@ -180,6 +188,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
         super.onResume()
         shizukuStatus = ShizukuAccess.status()
         notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        appUpdates.checkOnResume()
         dexWebPanel?.setHostResumed(true)
         updateChargingAutomation()
     }
@@ -192,6 +201,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         dexWebPanel?.let { outState.putBundle("dexWeb", it.saveState()) }
+        outState.putString("updateApk", appUpdates.savedApkName)
     }
 
     override fun onStop() {
@@ -233,6 +243,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     }
 
     private fun destination(intent: Intent): Destination? = when {
+        intent.getBooleanExtra(ReleaseUpdates.OPEN_SETTINGS, false) -> Destination.SETTINGS
         intent.getBooleanExtra(DisplayModule.OPEN_DISPLAY, false) -> Destination.DISPLAY
         spenHardwareAvailable && intent.getBooleanExtra(OPEN_SPEN, false) -> Destination.SPEN
         DexWeb.isSupported() && intent.getBooleanExtra(DexWeb.OPEN_PAGE, false) -> Destination.DEX_WEB

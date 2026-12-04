@@ -44,6 +44,12 @@ public final class DexWebPanel {
     private final Runnable update = new Runnable() {
         @Override public void run() {
             if (!visible()) return;
+            long now = SystemClock.uptimeMillis();
+            if (now >= refreshAfter) {
+                refreshAfter = now + 5000;
+                if (ShellAccess.ready() == null) ShellAccess.connect(host.getApplicationContext());
+                refreshNetwork();
+            }
             renderSession();
             handler.postDelayed(this, 700);
         }
@@ -66,6 +72,8 @@ public final class DexWebPanel {
     private String shownUrl = "";
     private String shownPairing;
     private long launchingUntil;
+    private long refreshAfter;
+    private List<NetworkChoice> shownNetworks;
 
     public DexWebPanel(Activity host, Bundle state) {
         this.host = host;
@@ -81,19 +89,13 @@ public final class DexWebPanel {
         page = scroll;
         shownUrl = "";
         shownPairing = null;
+        shownNetworks = null;
         PhoneUi.hero(root, icon, "DeX Web", "Wireless DeX và màn hình ảo qua Chrome");
 
-        LinearLayout connection = PhoneUi.card(root, "Kết nối");
-        shellStatus = PhoneUi.text(connection, "", 14);
-        PhoneUi.button(connection, "Kết nối dịch vụ DeX Web", () -> {
-            ShellAccess.connect(host.getApplicationContext());
-            renderSession();
-        });
-        network = selector(connection, "Địa chỉ máy chủ");
-        PhoneUi.button(connection, "Làm mới địa chỉ mạng", this::refreshNetwork);
-        PhoneUi.text(connection, "HTTP cổng 8080. Dùng trên mạng riêng đáng tin cậy.", 14);
-
         LinearLayout session = PhoneUi.card(root, "Phiên DeX Web");
+        shellStatus = PhoneUi.text(session, "", 14);
+        network = selector(session, "Địa chỉ máy chủ");
+        PhoneUi.text(session, "HTTP cổng 8080. Dùng trên mạng riêng đáng tin cậy.", 14);
         mode = selector(session, "Chế độ hiển thị");
         setOptions(mode, List.of(Mode.values()));
         resolutionRow = PhoneUi.column(session.getContext());
@@ -136,8 +138,8 @@ public final class DexWebPanel {
         files = PhoneUi.button(session, "Truyền file", () ->
                 host.startActivity(new Intent(host, FileTransferActivity.class).putExtra(DexWeb.DARK_THEME, dark)));
         files.setVisibility(View.GONE);
-        pairing = PhoneUi.column(root.getContext());
-        root.addView(pairing);
+        pairing = PhoneUi.column(session.getContext());
+        session.addView(pairing);
         int restoredScroll = draft.getInt("scroll");
         scroll.post(() -> scroll.scrollTo(0, restoredScroll));
         scroll.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
@@ -147,7 +149,6 @@ public final class DexWebPanel {
             @Override public void onViewDetachedFromWindow(View view) {
                 if (page == view) {
                     handler.removeCallbacks(update);
-                    view.setKeepScreenOn(false);
                 }
             }
         });
@@ -169,7 +170,6 @@ public final class DexWebPanel {
     public void releaseView(View view) {
         if (page == null || page != view) return;
         draft = saveState();
-        view.setKeepScreenOn(false);
         page = null;
         pairing.removeAllViews();
         handler.removeCallbacks(update);
@@ -189,6 +189,7 @@ public final class DexWebPanel {
         if (!visible()) return;
         ShellAccess.connect(host.getApplicationContext());
         refreshNetwork();
+        refreshAfter = SystemClock.uptimeMillis() + 5000;
         update.run();
     }
 
@@ -214,6 +215,7 @@ public final class DexWebPanel {
     private void refreshNetwork() {
         try {
             List<NetworkChoice> addresses = NetworkChoice.available();
+            if (addresses.equals(shownNetworks)) return;
             String authority = network.getSelectedItem() instanceof NetworkChoice old
                     ? old.authority() : draft.getString("network", "");
             int selected = 0;
@@ -225,6 +227,7 @@ public final class DexWebPanel {
             }
             setOptions(network, addresses);
             if (!addresses.isEmpty()) network.setSelection(selected);
+            shownNetworks = addresses;
         } catch (Exception e) {
             Journal.add("Đọc interface: " + ShellDisplay.describe(e));
         }
@@ -238,6 +241,7 @@ public final class DexWebPanel {
 
     private void startSession() {
         if (ShellAccess.ready() == null) { toast(ShellAccess.status); return; }
+        refreshNetwork();
         if (!(network.getSelectedItem() instanceof NetworkChoice selectedNetwork)) {
             toast("Không thấy địa chỉ LAN IPv4 riêng. Hãy kết nối Wi-Fi hoặc bật hotspot.");
             return;
@@ -259,13 +263,14 @@ public final class DexWebPanel {
 
     private void renderSession() {
         if (page == null) return;
+        boolean shellReady = ShellAccess.ready() != null;
+        shellStatus.setVisibility(shellReady ? View.GONE : View.VISIBLE);
         PhoneUi.setText(shellStatus, ShellAccess.status);
         DexService active = DexService.current;
         boolean hasSession = active != null;
         boolean launching = SystemClock.uptimeMillis() < launchingUntil;
-        page.setKeepScreenOn(hasSession);
         PhoneUi.setText(start, hasSession ? "Dừng phiên" : "Mở phiên");
-        start.setEnabled(hasSession || (!launching && ShellAccess.ready() != null));
+        start.setEnabled(hasSession || (!launching && shellReady));
         mode.setEnabled(!hasSession && !launching);
         resolution.setEnabled(mode.isEnabled());
         directAccess.setEnabled(mode.isEnabled());
@@ -290,18 +295,18 @@ public final class DexWebPanel {
         shownPairing = pairingState;
         pairing.removeAllViews();
         if (server == null || (request == null && devices.isEmpty())) return;
-        LinearLayout card = PhoneUi.card(pairing, "Ghép nối");
+        PhoneUi.heading(pairing, "Ghép nối", 16);
         if (request != null) {
-            PhoneUi.text(card, request.address() + " · Mã " + request.code() + "\nĐối chiếu mã trên Chrome.", 16);
-            PhoneUi.button(card, "Cho phép " + request.code(), () -> {
+            PhoneUi.text(pairing, request.address() + " · Mã " + request.code() + "\nĐối chiếu mã trên Chrome.", 16);
+            PhoneUi.button(pairing, "Cho phép " + request.code(), () -> {
                 if (!server.approve(request.code())) toast("Yêu cầu đã hết hạn hoặc phiên đang bận.");
                 renderSession();
             });
-            PhoneUi.button(card, "Từ chối", () -> { server.deny(request.code()); renderSession(); });
+            PhoneUi.button(pairing, "Từ chối", () -> { server.deny(request.code()); renderSession(); });
         }
-        if (!devices.isEmpty()) PhoneUi.heading(card, "Thiết bị được phép", 16);
+        if (!devices.isEmpty()) PhoneUi.heading(pairing, "Thiết bị được phép", 16);
         for (LanServer.Device device : devices) {
-            PhoneUi.button(card, "Thu hồi " + device.address() + " · " + device.id(),
+            PhoneUi.button(pairing, "Thu hồi " + device.address() + " · " + device.id(),
                     () -> { server.revoke(device.id()); renderSession(); });
         }
     }

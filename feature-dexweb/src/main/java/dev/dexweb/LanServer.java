@@ -39,6 +39,7 @@ import java.util.function.BooleanSupplier;
 final class LanServer implements AutoCloseable {
     interface Desktop {
         boolean canShare();
+        boolean canAuthorize();
         void input(Bundle event);
         void releaseInput();
         void keyframe();
@@ -242,7 +243,7 @@ final class LanServer implements AutoCloseable {
 
     private synchronized boolean fileActive(Peer peer) {
         return peer != null && controller == peer && !peer.socket.isClosed()
-                && allowed.containsKey(peer.permission.device.id) && !closed && !captureFailed && desktop.canShare();
+                && allowed.containsKey(peer.permission.device.id) && !closed && !captureFailed && desktop.canAuthorize();
     }
 
     private void receiveFile(Peer peer, String id, String length, InputStream input, DataOutputStream output) throws IOException {
@@ -397,7 +398,7 @@ final class LanServer implements AutoCloseable {
 
     synchronized boolean approve(String code) {
         expire();
-        if (closed || pending == null || !pending.code.equals(code) || !desktop.canShare() || controller != null) return false;
+        if (closed || pending == null || !pending.code.equals(code) || !desktop.canAuthorize() || controller != null) return false;
         if (allowed.size() >= 8) return false;
         Peer approved = waiting;
         waiting = null;
@@ -406,7 +407,7 @@ final class LanServer implements AutoCloseable {
     }
 
     private boolean authorize(Peer peer) {
-        if (allowed.size() >= 8) return false;
+        if (!desktop.canAuthorize() || allowed.size() >= 8) return false;
         Device device = new Device(randomId(6), peer.address);
         Permission permission = new Permission(randomId(32), device);
         allowed.put(device.id, permission);
@@ -507,6 +508,8 @@ final class LanServer implements AutoCloseable {
                 }
                 if (!directAccess) {
                     peer.text("pair-required", "", "");
+                } else if (!desktop.canAuthorize()) {
+                    peer.text("error", "Hãy mở khóa điện thoại trước khi kết nối một trình duyệt mới.", "");
                 } else if (!authorize(peer)) {
                     peer.text("error", "Không thể mở phiên. Kiểm tra danh sách thiết bị trên điện thoại.", "");
                 }

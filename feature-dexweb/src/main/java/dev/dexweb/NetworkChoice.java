@@ -10,6 +10,9 @@ import java.util.Locale;
 
 record NetworkChoice(Inet4Address address, int prefix, String device, boolean tailnet) {
     static final int PORT = 8080;
+    static final Comparator<NetworkChoice> DEFAULT_ORDER = Comparator.comparing(NetworkChoice::tailnet)
+            .thenComparing(choice -> !choice.isWlan())
+            .thenComparing(choice -> choice.address().getHostAddress());
 
     static ArrayList<NetworkChoice> available() throws SocketException {
         ArrayList<NetworkChoice> result = new ArrayList<>();
@@ -26,12 +29,14 @@ record NetworkChoice(Inet4Address address, int prefix, String device, boolean ta
                 }
             }
         }
-        result.sort(Comparator.comparing(NetworkChoice::tailnet).thenComparing(n -> n.address.getHostAddress()));
+        result.sort(DEFAULT_ORDER);
         return result;
     }
 
     String authority() { return address.getHostAddress() + ":" + PORT; }
     String url() { return "http://" + authority() + "/"; }
+
+    private boolean isWlan() { return device.toLowerCase(Locale.ROOT).startsWith("wlan"); }
 
     boolean accepts(InetAddress peer) {
         if (!(peer instanceof Inet4Address ipv4)) return false;

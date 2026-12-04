@@ -1,6 +1,6 @@
 package dev.dexweb;
 
-import android.app.KeyguardManager;
+import android.annotation.SuppressLint;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -42,7 +42,7 @@ public final class DexService extends Service implements LanServer.Desktop {
     private final IBinder.DeathRecipient disconnected = () -> failCapture("Shizuku UserService đã ngắt.");
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            finish("Đã tắt phiên khi màn hình điện thoại tắt.");
+            if (shell != null && live) new Thread(DexService.this::releaseInput, "dex-web-release-input").start();
         }
     };
     private volatile boolean live = true;
@@ -50,14 +50,11 @@ public final class DexService extends Service implements LanServer.Desktop {
     private volatile ParcelFileDescriptor reader;
     private volatile IShellDisplay shell;
     private volatile String descriptor = "Đang mở display.";
-    private PowerManager power;
-    private KeyguardManager keyguard;
+    private PowerManager.WakeLock wakeLock;
 
     @Override public void onCreate() {
         super.onCreate();
         if (!DexWeb.isSupported()) return;
-        power = getSystemService(PowerManager.class);
-        keyguard = getSystemService(KeyguardManager.class);
         registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED);
     }
 
@@ -76,12 +73,30 @@ public final class DexService extends Service implements LanServer.Desktop {
         String address = intent.getStringExtra(NETWORK);
         if (address == null) {
             finish("Thiếu cấu hình phiên.");
+        } else if (!DexWeb.isPhoneUnlocked(this)) {
+            failCapture("Mở khóa điện thoại trước khi bắt đầu phiên DeX Web.");
         } else {
             int virtualWidth = intent.getIntExtra(VIRTUAL_WIDTH, 0);
             boolean directAccess = intent.getBooleanExtra(DIRECT_ACCESS, false);
-            new Thread(() -> run(address, virtualWidth, directAccess), "dex-web-session").start();
+            try {
+                acquireWakeLock();
+                new Thread(() -> run(address, virtualWidth, directAccess), "dex-web-session").start();
+            } catch (RuntimeException error) {
+                failCapture(ShellDisplay.describe(error));
+            }
         }
         return START_NOT_STICKY;
+    }
+
+    @SuppressLint("WakelockTimeout") // The user controls session duration. Every stop and capture failure releases the lock.
+    private void acquireWakeLock() {
+        wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DeXWeb:Session");
+        wakeLock.acquire();
+    }
+
+    private void releaseWakeLock() {
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        wakeLock = null;
     }
 
     private Notification notification(String text) {
@@ -102,7 +117,7 @@ public final class DexService extends Service implements LanServer.Desktop {
         boolean linked = false;
         boolean started = false;
         try {
-            if (access == null || !canShare()) throw new IllegalStateException("Shizuku chưa sẵn sàng hoặc điện thoại đang khóa.");
+            if (access == null) throw new IllegalStateException("Shizuku chưa sẵn sàng.");
             NetworkChoice network = NetworkChoice.available().stream()
                     .filter(item -> item.authority().equals(address)).findFirst()
                     .orElseThrow(() -> new SocketException("Địa chỉ đã chọn không còn trên điện thoại."));
@@ -141,8 +156,7 @@ public final class DexService extends Service implements LanServer.Desktop {
                 Journal.add("Wireless DeX RTSP PLAY · H.264 RTP/MPEG-TS · " + detail);
             }
             readFrames(pipe[0], Objects.requireNonNull(server));
-            if (canShare()) failCapture("Luồng video đã kết thúc.");
-            else if (live) finish("Đã dừng khi điện thoại tắt màn hình hoặc khóa.");
+            if (live) failCapture("Luồng video đã kết thúc.");
         } catch (EOFException e) {
             if (live) failCapture("Shizuku UserService đã đóng luồng video.");
         } catch (Exception e) {
@@ -200,6 +214,7 @@ public final class DexService extends Service implements LanServer.Desktop {
             descriptor = "Phiên DeX đã dừng. " + reason;
             Journal.add(reason);
             active = server;
+            releaseWakeLock();
             if (reader != null) {
                 try { reader.close(); } catch (Exception ignored) { }
             }
@@ -223,6 +238,7 @@ public final class DexService extends Service implements LanServer.Desktop {
     }
 
     private void closeResources() {
+        releaseWakeLock();
         if (server != null) server.close();
         if (reader != null) {
             try { reader.close(); } catch (Exception ignored) { }
@@ -245,13 +261,17 @@ public final class DexService extends Service implements LanServer.Desktop {
     @Override public String descriptor() { return descriptor; }
 
     @Override public boolean canShare() {
-        return live && power.isInteractive() && !keyguard.isKeyguardLocked() && !keyguard.isDeviceLocked();
+        return live;
+    }
+
+    @Override public boolean canAuthorize() {
+        return live && DexWeb.isPhoneUnlocked(this);
     }
 
     @Override public void input(Bundle event) {
         try {
             IShellDisplay access = shell;
-            if (access != null && canShare() && lastFailure.isEmpty()) access.input(event);
+            if (access != null && lastFailure.isEmpty() && canAuthorize()) access.input(event);
         } catch (Exception e) {
             failCapture("Đã dừng sau lỗi input: " + ShellDisplay.describe(e));
         }

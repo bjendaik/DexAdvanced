@@ -1,13 +1,11 @@
 package dev.dexweb;
 
-import android.app.KeyguardManager;
 import android.content.Context;
 import android.graphics.Rect;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
-import android.os.PowerManager;
 import android.os.Process;
 import android.view.Display;
 import android.system.Os;
@@ -66,7 +64,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
         NativeDex nativeDex = null;
         VirtualCapture virtual = null;
         try {
-            Wire.Guard allowed = () -> unlocked() && pipeOpen(output);
+            Wire.Guard allowed = () -> pipeOpen(output);
             PlatformDisplays.Info source;
             if (virtualWidth != 0) {
                 virtual = new VirtualCapture(context, VirtualResolution.fromWidth(virtualWidth));
@@ -75,7 +73,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
                 nativeDex = new NativeDex();
                 source = nativeDex.activate(displays, allowed);
             }
-            if (!unlocked() || !pipeOpen(output)) throw new IllegalStateException("Phiên đã bị hủy.");
+            if (!pipeOpen(output)) throw new IllegalStateException("Phiên đã bị hủy.");
             Rect region = new Rect(0, 0, source.width(), source.height());
             DisplayInput input = new DisplayInput(source, region, source.width(), source.height());
             Session opened = new Session(source, nativeDex, virtual, input, output, lifetime);
@@ -99,7 +97,10 @@ public final class ShellDisplay extends IShellDisplay.Stub {
 
     @Override public synchronized void input(Bundle event) {
         asShell(() -> {
-            if (session != null && session.active()) session.input.accept(event);
+            if (session != null && DexWeb.isPhoneUnlocked(context)) {
+                PlatformDisplays.Info current = session.activeDisplay();
+                if (current != null && current.state() == Display.STATE_ON) session.input.accept(event);
+            }
             return null;
         });
     }
@@ -148,18 +149,12 @@ public final class ShellDisplay extends IShellDisplay.Stub {
 
     private boolean initiallyUnlocked() throws InterruptedException {
         try {
-            return unlocked();
+            return DexWeb.isPhoneUnlocked(context);
         } catch (IllegalStateException error) {
             if (!String.valueOf(error.getMessage()).contains("ApplicationSharedMemory not initialized")) throw error;
             Thread.sleep(150);
-            return unlocked();
+            return DexWeb.isPhoneUnlocked(context);
         }
-    }
-
-    private boolean unlocked() {
-        KeyguardManager keyguard = context.getSystemService(KeyguardManager.class);
-        return context.getSystemService(PowerManager.class).isInteractive()
-                && !keyguard.isDeviceLocked() && !keyguard.isKeyguardLocked();
     }
 
     static String describe(Throwable error) {
@@ -190,15 +185,18 @@ public final class ShellDisplay extends IShellDisplay.Stub {
         }
 
         boolean active() throws Exception {
-            if (stopped) return false;
+            return activeDisplay() != null;
+        }
+
+        PlatformDisplays.Info activeDisplay() throws Exception {
+            if (stopped) return null;
             if (nativeDex != null) nativeDex.checkActive();
-            if (!unlocked()) throw new IllegalStateException("Điện thoại tắt màn hình hoặc đang khóa.");
             PlatformDisplays.Info current = displays.get(source.id());
-            if (!source.sameTarget(current) || current.state() != Display.STATE_ON) {
+            if (!source.sameTarget(current)) {
                 throw new IllegalStateException("Display đích đã đổi. Trước: " + describeDisplay(source)
                         + ". Hiện tại: " + describeDisplay(current));
             }
-            return true;
+            return current;
         }
 
         void requestKeyframe() throws Exception {
