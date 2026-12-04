@@ -1,0 +1,4 @@
+<resources>
+    <string name="charging_widget_label">Công suất sạc</string>
+    <string name="charging_widget_idle">Chưa có phiên hiển thị</string>
+</resources>

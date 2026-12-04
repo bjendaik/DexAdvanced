@@ -1,0 +1,9 @@
+<resources>
+    <string name="bypass_feature_name">Samsung Charging Display Test</string>
+    <style name="Theme.ChargingTest" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#11171C</item>
+    </style>
+</resources>
