@@ -5,10 +5,12 @@ DeX Web 0.1.8 tích hợp trong DeX Advanced để dùng Samsung Wireless DeX tr
 ## Sử dụng
 
 1. Khởi động Shizuku ≥13 bằng **Wireless debugging** rồi cấp quyền trong **Cài đặt → Shizuku** của DeX Advanced.
-2. Mở **Tổng quan → Mở DeX Web** và chọn địa chỉ Wi-Fi hoặc hotspot mà máy tính có thể truy cập. Nếu dịch vụ điều khiển vừa ngắt, nhấn **Kết nối dịch vụ DeX Web**.
+2. Chọn **DeX Web** trong menu chính và chọn địa chỉ Wi-Fi hoặc hotspot mà máy tính có thể truy cập. Nếu dịch vụ điều khiển vừa ngắt, nhấn **Kết nối dịch vụ DeX Web**.
 3. Chọn **Wireless DeX nội bộ** hoặc **Virtual display (30 FPS)** từ mục **Chế độ hiển thị**, rồi nhấn **Mở phiên**. Cho phép thông báo rồi nhấn lại nếu Android vừa hiện hộp thoại xin quyền. Giữ điện thoại mở khóa.
 4. Mở URL cổng **8080** trong Chrome. Với chế độ mặc định, chọn **Yêu cầu ghép nối** và duyệt mã trùng khớp trên điện thoại. Để vào ngay, bật **Kết nối ngay** trước khi mở phiên, rồi mở địa chỉ `http://IP:8080` hiển thị trên điện thoại.
 5. Bấm vào video để dùng chuột và bàn phím. Bấm **Ngắt kết nối** trên Chrome để rời tab và giữ phiên chạy trên điện thoại. Nút **Mở phiên** đổi thành **Dừng phiên** khi server chạy. Bạn cũng có thể dừng từ thông báo.
+
+Khi đổi mục trong ứng dụng, phiên DeX Web vẫn chạy nếu điện thoại tiếp tục mở khóa và bật màn hình. Bấm thông báo phiên để quay lại mục **DeX Web**.
 
 **Virtual display (30 FPS)** tạo màn hình Android phụ với một trong các độ phân giải 1280×720, 1600×900, 1920×1080 hoặc 2560×1440. Mặc định là 1920×1080. Chế độ này dùng 240 DPI, H.264 6 Mbps và giới hạn 30 FPS. Độ phân giải khả dụng phụ thuộc encoder phần cứng. Dừng phiên để đổi chế độ hoặc độ phân giải.
 

@@ -4,8 +4,6 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -39,16 +37,19 @@ public final class FileTransferActivity extends Activity {
     private boolean sending;
 
     @Override public void onCreate(Bundle state) {
+        boolean dark = getIntent().getBooleanExtra(DexWeb.DARK_THEME, false);
+        setTheme(PhoneUi.theme(dark));
         super.onCreate(state);
         if (!DexWeb.isSupported()) { finish(); return; }
-        LinearLayout root = PhoneUi.page(this);
-        PhoneUi.heading(root, "Truyền file", 30);
-        dropTarget = PhoneUi.text(root, "Thả file từ ứng dụng Android vào đây", 16);
+        LinearLayout root = PhoneUi.page(this, dark);
+        PhoneUi.hero(root, R.drawable.dexweb_ic_session, "Truyền file", "DeX Web");
+        LinearLayout outgoing = PhoneUi.card(root, "Gửi tệp");
+        dropTarget = PhoneUi.text(outgoing, "Thả file từ ứng dụng Android vào đây", 16);
         dropTarget.setPadding(PhoneUi.dp(this, 16), PhoneUi.dp(this, 24), PhoneUi.dp(this, 16), PhoneUi.dp(this, 24));
         colorDrop(false);
         dropTarget.setOnDragListener(this::handleDrag);
-        pick = PhoneUi.button(root, "Chọn file để gửi", this::chooseFile);
-        status = PhoneUi.text(root, "", 14);
+        pick = PhoneUi.button(outgoing, "Chọn file để gửi", this::chooseFile);
+        status = PhoneUi.text(outgoing, "", 14);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         inbox = new LinearLayout(this);
         inbox.setOrientation(LinearLayout.VERTICAL);
@@ -84,14 +85,14 @@ public final class FileTransferActivity extends Activity {
         shownOffer = id;
         inbox.removeAllViews();
         if (offer == null) return;
-        PhoneUi.heading(inbox, "File từ Chrome", 20);
-        PhoneUi.text(inbox, offer.name() + " · " + Formatter.formatFileSize(this, offer.size()), 16);
-        PhoneUi.button(inbox, "Lưu vào Tải về", () -> {
+        LinearLayout incoming = PhoneUi.card(inbox, "File từ Chrome");
+        PhoneUi.text(incoming, offer.name() + " · " + Formatter.formatFileSize(this, offer.size()), 16);
+        PhoneUi.button(incoming, "Lưu vào Tải về", () -> {
             server.answerFile(offer.id(), true);
             status.setText("Chrome đang được phép gửi file.");
             render();
         });
-        PhoneUi.button(inbox, "Từ chối", () -> {
+        PhoneUi.button(incoming, "Từ chối", () -> {
             server.answerFile(offer.id(), false);
             status.setText("Đã từ chối file.");
             render();
@@ -99,11 +100,10 @@ public final class FileTransferActivity extends Activity {
     }
 
     private void colorDrop(boolean highlighted) {
-        GradientDrawable background = new GradientDrawable();
-        background.setCornerRadius(PhoneUi.dp(this, 8));
-        background.setColor(highlighted ? Color.rgb(203, 234, 220) : Color.rgb(230, 240, 235));
-        background.setStroke(PhoneUi.dp(this, 1), Color.rgb(54, 109, 88));
-        dropTarget.setBackground(background);
+        var context = dropTarget.getContext();
+        var colors = PhoneUi.palette(context);
+        dropTarget.setBackground(PhoneUi.rounded(context, highlighted ? colors.tint() : colors.page(),
+                11, highlighted ? colors.accent() : colors.stroke()));
     }
 
     private boolean handleDrag(View view, DragEvent event) {

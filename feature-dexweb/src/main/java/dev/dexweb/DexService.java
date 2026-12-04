@@ -85,7 +85,8 @@ public final class DexService extends Service implements LanServer.Desktop {
     }
 
     private Notification notification(String text) {
-        PendingIntent open = PendingIntent.getActivity(this, 1, new Intent(this, MainActivity.class),
+        Intent panel = DexWeb.panelIntent(this);
+        PendingIntent open = panel == null ? null : PendingIntent.getActivity(this, NOTIFICATION_ID, panel,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop = PendingIntent.getService(this, 2, new Intent(this, DexService.class).setAction(STOP),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);

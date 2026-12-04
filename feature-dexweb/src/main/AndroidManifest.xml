@@ -6,8 +6,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
     <application>
-        <activity android:name="dev.dexweb.MainActivity" android:exported="false"
-            android:label="@string/dexweb_title" android:theme="@android:style/Theme.Material.Light.NoActionBar"/>
         <activity android:name="dev.dexweb.FileTransferActivity" android:exported="false"
             android:label="@string/dexweb_title" android:theme="@android:style/Theme.Material.Light.NoActionBar"/>
         <service android:name="dev.dexweb.DexService" android:exported="false" android:foregroundServiceType="specialUse">

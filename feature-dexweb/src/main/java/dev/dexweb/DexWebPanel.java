@@ -1,0 +1,312 @@
+package dev.dexweb;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.View;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.List;
+import java.util.Objects;
+
+public final class DexWebPanel {
+    private enum Mode {
+        WIRELESS("Wireless DeX nội bộ"),
+        VIRTUAL("Virtual display (30 FPS)");
+
+        final String label;
+
+        Mode(String label) { this.label = label; }
+
+        @Override public String toString() { return label; }
+    }
+
+    private final Activity host;
+    private final SharedPreferences preferences;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable update = new Runnable() {
+        @Override public void run() {
+            if (!visible()) return;
+            renderSession();
+            handler.postDelayed(this, 700);
+        }
+    };
+    private Bundle draft;
+    private ScrollView page;
+    private boolean resumed;
+    private Spinner network;
+    private Spinner mode;
+    private Spinner resolution;
+    private LinearLayout resolutionRow;
+    private Button start;
+    private Switch directAccess;
+    private Button copyLink;
+    private Button files;
+    private TextView shellStatus;
+    private TextView sessionState;
+    private TextView address;
+    private LinearLayout pairing;
+    private String shownUrl = "";
+    private String shownPairing;
+    private long launchingUntil;
+
+    public DexWebPanel(Activity host, Bundle state) {
+        this.host = host;
+        preferences = host.getSharedPreferences("dev.dexweb.MainActivity", Context.MODE_PRIVATE);
+        draft = state == null ? new Bundle() : new Bundle(state);
+    }
+
+    public View createView(Context context, boolean dark, int icon) {
+        if (page != null) releaseView(page);
+        var layout = PhoneUi.layout(PhoneUi.themed(context, dark));
+        ScrollView scroll = layout.scroll();
+        LinearLayout root = layout.content();
+        page = scroll;
+        shownUrl = "";
+        shownPairing = null;
+        PhoneUi.hero(root, icon, "DeX Web", "Wireless DeX và màn hình ảo qua Chrome");
+
+        LinearLayout connection = PhoneUi.card(root, "Kết nối");
+        shellStatus = PhoneUi.text(connection, "", 14);
+        PhoneUi.button(connection, "Kết nối dịch vụ DeX Web", () -> {
+            ShellAccess.connect(host.getApplicationContext());
+            renderSession();
+        });
+        network = selector(connection, "Địa chỉ máy chủ");
+        PhoneUi.button(connection, "Làm mới địa chỉ mạng", this::refreshNetwork);
+        PhoneUi.text(connection, "HTTP cổng 8080. Dùng trên mạng riêng đáng tin cậy.", 14);
+
+        LinearLayout session = PhoneUi.card(root, "Phiên DeX Web");
+        mode = selector(session, "Chế độ hiển thị");
+        setOptions(mode, List.of(Mode.values()));
+        resolutionRow = PhoneUi.column(session.getContext());
+        session.addView(resolutionRow);
+        resolution = selector(resolutionRow, "Độ phân giải virtual display");
+        setOptions(resolution, List.of(VirtualResolution.values()));
+        boolean virtual = draft.getBoolean("virtual_mode", preferences.getBoolean("virtual_mode", false));
+        mode.setSelection(virtual ? Mode.VIRTUAL.ordinal() : Mode.WIRELESS.ordinal());
+        int savedWidth = draft.getInt("virtual_width",
+                preferences.getInt("virtual_width", VirtualResolution.FULL_HD.width));
+        VirtualResolution selected;
+        try {
+            selected = VirtualResolution.fromWidth(savedWidth);
+        } catch (IllegalArgumentException e) {
+            selected = VirtualResolution.FULL_HD;
+        }
+        resolution.setSelection(selected.ordinal());
+        updateResolutionVisibility();
+        mode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                updateResolutionVisibility();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {
+                updateResolutionVisibility();
+            }
+        });
+        directAccess = PhoneUi.toggle(session, R.string.dexweb_direct_access, draft.getBoolean(DexService.DIRECT_ACCESS));
+        start = PhoneUi.button(session, "Mở phiên", true, this::toggleSession);
+        sessionState = PhoneUi.text(session, "", 15);
+        address = PhoneUi.text(session, "", 17);
+        address.setTextIsSelectable(true);
+        address.setVisibility(View.GONE);
+        copyLink = PhoneUi.button(session, "Sao chép link", () -> {
+            if (!shownUrl.isEmpty()) {
+                host.getSystemService(ClipboardManager.class)
+                        .setPrimaryClip(ClipData.newPlainText("DeX Web", shownUrl));
+            }
+        });
+        copyLink.setVisibility(View.GONE);
+        files = PhoneUi.button(session, "Truyền file", () ->
+                host.startActivity(new Intent(host, FileTransferActivity.class).putExtra(DexWeb.DARK_THEME, dark)));
+        files.setVisibility(View.GONE);
+        pairing = PhoneUi.column(root.getContext());
+        root.addView(pairing);
+        int restoredScroll = draft.getInt("scroll");
+        scroll.post(() -> scroll.scrollTo(0, restoredScroll));
+        scroll.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) {
+                if (page == view) updateVisibility();
+            }
+            @Override public void onViewDetachedFromWindow(View view) {
+                if (page == view) {
+                    handler.removeCallbacks(update);
+                    view.setKeepScreenOn(false);
+                }
+            }
+        });
+        renderSession();
+        return scroll;
+    }
+
+    public Bundle saveState() {
+        Bundle state = new Bundle(draft);
+        if (page == null) return state;
+        state.putInt("scroll", page.getScrollY());
+        state.putBoolean("virtual_mode", mode.getSelectedItem() == Mode.VIRTUAL);
+        if (resolution.getSelectedItem() instanceof VirtualResolution selected) state.putInt("virtual_width", selected.width);
+        if (network.getSelectedItem() instanceof NetworkChoice selected) state.putString("network", selected.authority());
+        state.putBoolean(DexService.DIRECT_ACCESS, directAccess.isChecked());
+        return state;
+    }
+
+    public void releaseView(View view) {
+        if (page == null || page != view) return;
+        draft = saveState();
+        view.setKeepScreenOn(false);
+        page = null;
+        pairing.removeAllViews();
+        handler.removeCallbacks(update);
+    }
+
+    public void setHostResumed(boolean resumed) {
+        this.resumed = resumed;
+        updateVisibility();
+    }
+
+    private boolean visible() {
+        return resumed && page != null && page.isAttachedToWindow();
+    }
+
+    private void updateVisibility() {
+        handler.removeCallbacks(update);
+        if (!visible()) return;
+        ShellAccess.connect(host.getApplicationContext());
+        refreshNetwork();
+        update.run();
+    }
+
+    private Spinner selector(LinearLayout card, String title) {
+        TextView label = PhoneUi.text(card, title, 15);
+        Spinner spinner = new Spinner(card.getContext(), Spinner.MODE_DROPDOWN);
+        spinner.setId(View.generateViewId());
+        label.setLabelFor(spinner.getId());
+        card.addView(spinner, new LinearLayout.LayoutParams(-1, PhoneUi.dp(card.getContext(), 48)));
+        return spinner;
+    }
+
+    private <T> void setOptions(Spinner spinner, List<T> options) {
+        ArrayAdapter<T> adapter = new ArrayAdapter<>(spinner.getContext(), android.R.layout.simple_spinner_item, options);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+    }
+
+    private void updateResolutionVisibility() {
+        resolutionRow.setVisibility(mode.getSelectedItem() == Mode.VIRTUAL ? View.VISIBLE : View.GONE);
+    }
+
+    private void refreshNetwork() {
+        try {
+            List<NetworkChoice> addresses = NetworkChoice.available();
+            String authority = network.getSelectedItem() instanceof NetworkChoice old
+                    ? old.authority() : draft.getString("network", "");
+            int selected = 0;
+            for (int i = 0; i < addresses.size(); i++) {
+                if (addresses.get(i).authority().equals(authority)) {
+                    selected = i;
+                    break;
+                }
+            }
+            setOptions(network, addresses);
+            if (!addresses.isEmpty()) network.setSelection(selected);
+        } catch (Exception e) {
+            Journal.add("Đọc interface: " + ShellDisplay.describe(e));
+        }
+    }
+
+    private void toggleSession() {
+        DexService service = DexService.current;
+        if (service != null) service.finish("Người dùng dừng phiên.");
+        else startSession();
+    }
+
+    private void startSession() {
+        if (ShellAccess.ready() == null) { toast(ShellAccess.status); return; }
+        if (!(network.getSelectedItem() instanceof NetworkChoice selectedNetwork)) {
+            toast("Không thấy địa chỉ LAN IPv4 riêng. Hãy kết nối Wi-Fi hoặc bật hotspot.");
+            return;
+        }
+        if (host.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            host.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 22);
+            return;
+        }
+        boolean useVirtual = mode.getSelectedItem() == Mode.VIRTUAL;
+        VirtualResolution selected = (VirtualResolution) resolution.getSelectedItem();
+        preferences.edit().putBoolean("virtual_mode", useVirtual)
+                .putInt("virtual_width", selected.width).apply();
+        launchingUntil = SystemClock.uptimeMillis() + 1200;
+        host.startForegroundService(new Intent(host, DexService.class).putExtra(DexService.NETWORK, selectedNetwork.authority())
+                .putExtra(DexService.VIRTUAL_WIDTH, useVirtual ? selected.width : 0)
+                .putExtra(DexService.DIRECT_ACCESS, directAccess.isChecked()));
+        renderSession();
+    }
+
+    private void renderSession() {
+        if (page == null) return;
+        PhoneUi.setText(shellStatus, ShellAccess.status);
+        DexService active = DexService.current;
+        boolean hasSession = active != null;
+        boolean launching = SystemClock.uptimeMillis() < launchingUntil;
+        page.setKeepScreenOn(hasSession);
+        PhoneUi.setText(start, hasSession ? "Dừng phiên" : "Mở phiên");
+        start.setEnabled(hasSession || (!launching && ShellAccess.ready() != null));
+        mode.setEnabled(!hasSession && !launching);
+        resolution.setEnabled(mode.isEnabled());
+        directAccess.setEnabled(mode.isEnabled());
+        String detail = hasSession ? active.descriptor() : DexService.lastFailure;
+        PhoneUi.setText(sessionState, detail);
+        sessionState.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
+        LanServer server = hasSession ? active.server() : null;
+        if (server != null) directAccess.setChecked(server.directAccessEnabled());
+        files.setVisibility(server == null ? View.GONE : View.VISIBLE);
+        PhoneUi.setText(files, server != null && server.incomingFile() != null ? "Truyền file · Có file chờ" : "Truyền file");
+        String url = server == null ? "" : server.accessUrl();
+        if (!shownUrl.equals(url)) {
+            shownUrl = url;
+            address.setText(url);
+            address.setVisibility(url.isEmpty() ? View.GONE : View.VISIBLE);
+            copyLink.setVisibility(url.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+        LanServer.Request request = server == null ? null : server.pending();
+        List<LanServer.Device> devices = server == null ? List.of() : server.devices();
+        String pairingState = String.valueOf(request) + devices;
+        if (Objects.equals(pairingState, shownPairing)) return;
+        shownPairing = pairingState;
+        pairing.removeAllViews();
+        if (server == null || (request == null && devices.isEmpty())) return;
+        LinearLayout card = PhoneUi.card(pairing, "Ghép nối");
+        if (request != null) {
+            PhoneUi.text(card, request.address() + " · Mã " + request.code() + "\nĐối chiếu mã trên Chrome.", 16);
+            PhoneUi.button(card, "Cho phép " + request.code(), () -> {
+                if (!server.approve(request.code())) toast("Yêu cầu đã hết hạn hoặc phiên đang bận.");
+                renderSession();
+            });
+            PhoneUi.button(card, "Từ chối", () -> { server.deny(request.code()); renderSession(); });
+        }
+        if (!devices.isEmpty()) PhoneUi.heading(card, "Thiết bị được phép", 16);
+        for (LanServer.Device device : devices) {
+            PhoneUi.button(card, "Thu hồi " + device.address() + " · " + device.id(),
+                    () -> { server.revoke(device.id()); renderSession(); });
+        }
+    }
+
+    private void toast(String value) {
+        Toast.makeText(host, value, Toast.LENGTH_LONG).show();
+    }
+}

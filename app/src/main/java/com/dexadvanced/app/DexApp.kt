@@ -53,12 +53,14 @@ import com.chargingdisplay.test.BatteryProtectionStatus
 import com.chargingdisplay.test.LogEntry
 import com.dexadvanced.shizuku.ShizukuStatus
 import com.nhb.sda.DisplayModule
+import dev.dexweb.DexWeb
 import vn.spenairmouse.dex.SpenStatus
 
 enum class Destination(val label: String, @DrawableRes val icon: Int) {
     OVERVIEW("Tổng quan", R.drawable.ic_dashboard),
     DISPLAY("Màn hình", R.drawable.ic_display),
     SPEN("S Pen", R.drawable.ic_pen),
+    DEX_WEB("DeX Web", R.drawable.ic_dex_web),
     CHARGING("Bảo vệ pin", R.drawable.ic_battery),
     SETTINGS("Cài đặt", R.drawable.ic_settings)
 }
@@ -113,10 +115,18 @@ fun DexApp(
     onImport: () -> Unit,
     makeSpenView: (Context) -> View,
     releaseSpenView: (View) -> Unit,
+    makeDexWebView: (Context) -> View,
+    releaseDexWebView: (View) -> Unit,
     activityLog: List<String>
 ) {
     var savedPage by rememberSaveable { mutableStateOf(Destination.OVERVIEW) }
-    val destinations = Destination.entries.filter { it != Destination.SPEN || pen != null }
+    val destinations = Destination.entries.filter {
+        when (it) {
+            Destination.SPEN -> pen != null
+            Destination.DEX_WEB -> DexWeb.isSupported()
+            else -> true
+        }
+    }
     val selected = savedPage.takeIf { it in destinations } ?: Destination.OVERVIEW
     var collapsed by rememberSaveable { mutableStateOf(false) }
     val pageState = rememberSaveableStateHolder()
@@ -158,6 +168,14 @@ fun DexApp(
                                         modifier = Modifier.fillMaxSize(),
                                         onReset = null,
                                         onRelease = releaseSpenView
+                                    )
+                                }
+                                Destination.DEX_WEB -> key(dark, LocalDensity.current) {
+                                    AndroidView(
+                                        factory = makeDexWebView,
+                                        modifier = Modifier.fillMaxSize(),
+                                        onReset = null,
+                                        onRelease = releaseDexWebView
                                     )
                                 }
                                 Destination.CHARGING -> chargingContent()

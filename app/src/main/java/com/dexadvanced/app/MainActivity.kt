@@ -34,6 +34,8 @@ import com.dexadvanced.shizuku.ShizukuRequest
 import com.dexadvanced.shizuku.ShizukuStatus
 import com.nhb.sda.DisplayModule
 import com.nhb.sda.DisplayPanel
+import dev.dexweb.DexWeb
+import dev.dexweb.DexWebPanel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,6 +49,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     private val spenConfiguration by lazy { SpenConfiguration(applicationContext) }
     private val displayModule by lazy { DisplayModule.from(this) }
     private val displayPanel by lazy { DisplayPanel(this) }
+    private var dexWebPanel: DexWebPanel? = null
     private val chargingFeature by lazy { ChargingFeature.from(this) }
     private val chargingPanel by lazy { ChargingPanel(this) }
     private val displays by lazy { getSystemService(DisplayManager::class.java) }
@@ -78,6 +81,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (DexWeb.isSupported()) dexWebPanel = DexWebPanel(this, savedInstanceState?.getBundle("dexWeb"))
         appearance = appearanceSettings.load()
         if (savedInstanceState == null) requestedPage = destination(intent)
         val module = displayModule
@@ -144,6 +148,10 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
                     spenPage(context, dark, colors.primary.toArgb(), colors.onPrimary.toArgb())
                 },
                 releaseSpenView = ::releaseSpenPage,
+                makeDexWebView = { context ->
+                    checkNotNull(dexWebPanel).createView(context, dark, Destination.DEX_WEB.icon)
+                },
+                releaseDexWebView = { view -> dexWebPanel?.releaseView(view) },
                 activityLog = activityLog
             )
         }
@@ -172,7 +180,18 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
         super.onResume()
         shizukuStatus = ShizukuAccess.status()
         notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        dexWebPanel?.setHostResumed(true)
         updateChargingAutomation()
+    }
+
+    override fun onPause() {
+        dexWebPanel?.setHostResumed(false)
+        super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        dexWebPanel?.let { outState.putBundle("dexWeb", it.saveState()) }
     }
 
     override fun onStop() {
@@ -216,6 +235,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     private fun destination(intent: Intent): Destination? = when {
         intent.getBooleanExtra(DisplayModule.OPEN_DISPLAY, false) -> Destination.DISPLAY
         spenHardwareAvailable && intent.getBooleanExtra(OPEN_SPEN, false) -> Destination.SPEN
+        DexWeb.isSupported() && intent.getBooleanExtra(DexWeb.OPEN_PAGE, false) -> Destination.DEX_WEB
         intent.getBooleanExtra(ChargingFeature.OPEN_CHARGING, false) -> Destination.CHARGING
         else -> null
     }

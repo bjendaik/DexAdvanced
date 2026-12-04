@@ -1,15 +1,16 @@
 package dev.dexweb;
 
-import android.app.Activity;
 import android.content.Context;
-import android.content.ContextWrapper;
 import android.content.Intent;
 import android.os.Build;
 
 import androidx.annotation.ChecksSdkIntAtLeast;
 
-/** Entry point for the DeX Web feature from the host app. */
+/** Entry point for the DeX Web page from the session notification. */
 public final class DexWeb {
+    public static final String OPEN_PAGE = "com.dexadvanced.app.OPEN_DEX_WEB";
+    static final String DARK_THEME = "dev.dexweb.DARK_THEME";
+
     private DexWeb() {}
 
     @ChecksSdkIntAtLeast(api = 34)
@@ -17,16 +18,8 @@ public final class DexWeb {
         return Build.VERSION.SDK_INT >= 34;
     }
 
-    public static void open(Context context) {
-        if (!isSupported()) return;
-        Intent intent = new Intent(context, MainActivity.class);
-        Context host = context;
-        while (!(host instanceof Activity) && host instanceof ContextWrapper wrapper) {
-            Context base = wrapper.getBaseContext();
-            if (base == null || base == host) break;
-            host = base;
-        }
-        if (!(host instanceof Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        host.startActivity(intent);
+    static Intent panelIntent(Context context) {
+        Intent intent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+        return intent == null ? null : intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(OPEN_PAGE, true);
     }
 }
