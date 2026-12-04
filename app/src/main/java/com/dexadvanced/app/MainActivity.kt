@@ -14,6 +14,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.SideEffect
@@ -50,7 +51,9 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     private val displayModule by lazy { DisplayModule.from(this) }
     private val displayPanel by lazy { DisplayPanel(this) }
     private var dexWebPanel: DexWebPanel? = null
-    private val appUpdates by lazy { AppUpdates(this, installSourcePermission::launch) }
+    private val appUpdates: AppUpdates by lazy {
+        AppUpdates(this) { intent -> installSourcePermission.launch(intent) }
+    }
     private val chargingFeature by lazy { ChargingFeature.from(this) }
     private val chargingPanel by lazy { ChargingPanel(this) }
     private val displays by lazy { getSystemService(DisplayManager::class.java) }
@@ -78,9 +81,10 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     private val importConfig = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) readConfig(it)
     }
-    private val installSourcePermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        appUpdates.resumeInstall()
-    }
+    private val installSourcePermission: ActivityResultLauncher<Intent> =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            appUpdates.resumeInstall()
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

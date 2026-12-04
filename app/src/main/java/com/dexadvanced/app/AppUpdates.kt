@@ -360,3 +360,5 @@ class UpdateCheckJob : JobService() {
         super.onDestroy()
     }
 }
+
+class UpdateFileProvider : FileProvider()
