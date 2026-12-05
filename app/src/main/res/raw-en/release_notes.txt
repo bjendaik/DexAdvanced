@@ -1,5 +1,4 @@
-0.4.18
-- Virtual Display offers 16:10, 16:9 and 21:9. Aspect ratio and resolution share a row.
-- DeX Web selections update in place. Overview shows DeX Web session status and a shortcut.
-- Module status, display confirmations and software updates share one DeX Advanced notification.
-- Removed the waiting-for-display message when no external display is connected.
+0.4.19
+- The DeX Web browser shows a large display on the left and a file transfer sidebar with a drop zone on the right.
+- On wide windows, the header shows resolution, aspect ratio and live send and receive rates.
+- Narrow windows hide the metrics and keep the app name and buttons on one line.

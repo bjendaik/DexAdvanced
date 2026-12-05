@@ -13,6 +13,8 @@ import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.io.FilterInputStream;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
@@ -34,6 +36,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
 @TargetApi(34) // Only used by the Android 14+ DeX Web components.
@@ -290,8 +293,21 @@ final class LanServer implements AutoCloseable {
             return;
         }
         fileStatus = context.getString(R.string.web_receive_in_progress, offer.name());
+        InputStream meteredInput = new FilterInputStream(input) {
+            @Override public int read() throws IOException {
+                int value = in.read();
+                if (value >= 0) peer.uploadBytes.incrementAndGet();
+                return value;
+            }
+
+            @Override public int read(byte[] bytes, int offset, int size) throws IOException {
+                int count = in.read(bytes, offset, size);
+                if (count > 0) peer.uploadBytes.addAndGet(count);
+                return count;
+            }
+        };
         try {
-            files.storage.save(offer.name(), offer.size(), input, () -> canUpload(peer) && files.uploadActive(offer));
+            files.storage.save(offer.name(), offer.size(), meteredInput, () -> canUpload(peer) && files.uploadActive(offer));
         } catch (IOException | RuntimeException error) {
             fileStatus = context.getString(R.string.web_receive_failed, offer.name());
             Journal.add("Nhận file: " + error.getMessage());
@@ -318,7 +334,18 @@ final class LanServer implements AutoCloseable {
                     + "Content-Type: application/octet-stream\r\nX-Content-Type-Options: nosniff\r\n"
                     + "Content-Disposition: attachment; filename*=UTF-8''" + name + "\r\n"
                     + "Content-Length: " + offer.size() + "\r\n\r\n");
-            FileTransfers.copy(input, output, offer.size(), () -> fileActive(peer) && files.outgoingActive(offer));
+            var meteredOutput = new FilterOutputStream(output) {
+                @Override public void write(int value) throws IOException {
+                    out.write(value);
+                    peer.downloadBytes.incrementAndGet();
+                }
+
+                @Override public void write(byte[] bytes, int offset, int count) throws IOException {
+                    out.write(bytes, offset, count);
+                    peer.downloadBytes.addAndGet(count);
+                }
+            };
+            FileTransfers.copy(input, meteredOutput, offer.size(), () -> fileActive(peer) && files.outgoingActive(offer));
             output.flush();
             complete = true;
         } finally {
@@ -525,6 +552,7 @@ final class LanServer implements AutoCloseable {
         controller = peer;
         peer.permission = permission;
         peer.text("ready", permission.token, desktop.descriptor());
+        peer.reportTraffic();
         if (init != null) sendConfig(peer);
         desktop.keyframe();
         desktop.controllerChanged(true);
@@ -537,7 +565,8 @@ final class LanServer implements AutoCloseable {
         files.expire();
         String type = json.optString("type");
         if (type.equals("ping")) {
-            peer.text("pong", "", "");
+            if (peer == controller && !captureFailed && desktop.canShare()) peer.reportTraffic();
+            else peer.text("pong", "", "");
             return;
         }
         if (!desktop.canShare()) {
@@ -706,6 +735,8 @@ final class LanServer implements AutoCloseable {
         final ArrayBlockingQueue<Message> queue = new ArrayBlockingQueue<>(64);
         final Thread writer;
         final Set<Socket> fileSockets = ConcurrentHashMap.newKeySet();
+        final AtomicLong uploadBytes = new AtomicLong();
+        final AtomicLong downloadBytes = new AtomicLong();
         Permission permission;
         boolean started;
         int queuedBytes;
@@ -732,6 +763,12 @@ final class LanServer implements AutoCloseable {
             String data = "{\"type\":" + JSONObject.quote(type) + ",\"value\":" + JSONObject.quote(value)
                     + ",\"description\":" + JSONObject.quote(description) + "}";
             enqueue(new Message(1, data.getBytes(StandardCharsets.UTF_8)));
+        }
+
+        void reportTraffic() {
+            String report = "{\"type\":\"pong\",\"atMs\":" + now()
+                    + ",\"uploadBytes\":" + uploadBytes.get() + ",\"downloadBytes\":" + downloadBytes.get() + "}";
+            enqueue(new Message(1, report.getBytes(StandardCharsets.UTF_8)));
         }
 
         void file(String type, FileTransfers.Offer offer) {
@@ -764,6 +801,7 @@ final class LanServer implements AutoCloseable {
                 input.readFully(mask);
                 byte[] data = new byte[length];
                 input.readFully(data);
+                uploadBytes.addAndGet(length);
                 for (int i = 0; i < data.length; i++) data[i] ^= mask[i % 4];
                 if (now() - window >= 1000) { window = now(); count = 0; }
                 if (++count > 360) throw new IOException("WebSocket rate limit.");
@@ -794,6 +832,7 @@ final class LanServer implements AutoCloseable {
                     }
                     output.write(message.data);
                     output.flush();
+                    downloadBytes.addAndGet(length);
                 }
             } catch (IOException | InterruptedException ignored) {
                 // The reader observes the closed socket and releases control.

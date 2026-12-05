@@ -1,5 +1,4 @@
-0.4.18
-- Virtual Display giữ 16:10, 16:9 và 21:9. Ô tỷ lệ và độ phân giải nằm cùng hàng.
-- Các lựa chọn DeX Web cập nhật ngay trên trang. Tổng quan có thêm trạng thái và nút mở DeX Web.
-- Gộp trạng thái các module, xác nhận màn hình và báo bản cập nhật vào một thông báo DeX Advanced.
-- Bỏ thông báo chờ màn hình khi chưa kết nối màn hình ngoài.
+0.4.19
+- DeX Web trên trình duyệt có màn hình lớn bên trái, cột gửi và nhận tệp bên phải với ô kéo thả.
+- Thanh trên cùng hiện độ phân giải, tỷ lệ khung hình và tốc độ gửi/nhận ở cửa sổ rộng.
+- Cửa sổ hẹp ẩn các thông số và giữ tên ứng dụng cùng các nút trên một dòng.

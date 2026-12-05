@@ -20,9 +20,11 @@ Samsung thương lượng độ phân giải, DPI, FPS và bitrate của luồng
 
 ## Truyền file
 
-- **Máy tính → điện thoại.** Mở **Truyền file** dưới video trong Chrome và thả một file vào vùng gửi. Bật **Tự động nhận tệp** để lưu ngay tệp từ trình duyệt đã ghép nối vào `Download/DeX Web`, kể cả khi màn hình tắt. Khi công tắc tắt, mở **Truyền file** trên điện thoại rồi chọn **Lưu vào Tải về**.
+- **Máy tính → điện thoại.** Sau khi ghép nối, thả một tệp vào ô trong cột **Truyền tệp** bên phải trên Chrome. Cửa sổ hẹp đặt khu vực này dưới video. Bật **Tự động nhận tệp** để lưu ngay tệp từ trình duyệt đã ghép nối vào `Download/DeX Web`, kể cả khi màn hình tắt. Khi công tắc tắt, mở **Truyền file** trên điện thoại rồi chọn **Lưu vào Tải về**.
 - **Điện thoại → máy tính.** Mở **Truyền file** trong DeX Web. Thả file từ My Files vào vùng nhận của ứng dụng khi Android cho phép kéo giữa hai cửa sổ, hoặc nhấn **Chọn file để gửi**. Sau khi xác nhận gửi trên Android, Chrome hiện liên kết. Bấm để tải hoặc kéo liên kết ra thư mục bằng Chrome desktop.
 - Mỗi lượt chuyển một file tối đa 256 MB. Tab Chrome cần giữ kết nối trong khi truyền. Lượt chờ bị hủy khi ngắt tab, thu hồi quyền hoặc dừng phiên.
+
+Từ 1100 px, thanh trên cùng hiển thị độ phân giải và tỷ lệ video cùng tốc độ gửi và nhận của phiên. Tốc độ được tính mỗi hai giây dựa trên dữ liệu video, điều khiển và tệp thực tế của trình duyệt đang kết nối.
 
 ## Kết nối
 

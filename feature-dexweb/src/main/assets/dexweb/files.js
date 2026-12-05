@@ -117,7 +117,6 @@ const dexFiles = (() => {
       download.href = '/files/download/' + data.id;
       download.download = data.name;
       incoming.hidden = false;
-      panel.open = true;
       receiveTimeout = setTimeout(clearDownload, 120_000);
     } catch (error) {
       if (token === session && received === data) {
@@ -164,6 +163,7 @@ const dexFiles = (() => {
   });
   for (const event of ['dragenter', 'dragover']) {
     drop.addEventListener(event, (e) => {
+      if (!e.dataTransfer.types.includes('Files')) return;
       e.preventDefault();
       if (token && !file) {
         e.dataTransfer.dropEffect = 'copy';
@@ -171,7 +171,9 @@ const dexFiles = (() => {
       }
     });
   }
-  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('dragleave', (e) => {
+    if (!drop.contains(e.relatedTarget)) drop.classList.remove('over');
+  });
   drop.addEventListener('drop', (e) => {
     e.preventDefault();
     drop.classList.remove('over');

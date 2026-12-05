@@ -11,6 +11,11 @@ const pair = byId('pair');
 const connect = byId('connect');
 const fullscreen = byId('fullscreen');
 const state = byId('state');
+const streamSize = byId('stream-size');
+const streamRatio = byId('stream-ratio');
+const streamUpload = byId('stream-upload');
+const streamDownload = byId('stream-download');
+const rateNumber = new Intl.NumberFormat(document.documentElement.lang, {maximumFractionDigits: 1});
 const tokenKey = 'dex-web-session';
 
 let ws;
@@ -34,6 +39,44 @@ let mouseButtons = 0;
 let pendingMove;
 let moveTimer = 0;
 let hasFrame = false;
+let trafficSample;
+
+function renderDisplayMetrics() {
+  const width = video.videoWidth;
+  const height = video.videoHeight;
+  if (!paired || !media || width <= 0 || height <= 0) return;
+  streamSize.textContent = `${width} × ${height}`;
+  if (width * 10 === height * 16) {
+    streamRatio.textContent = '16:10';
+    return;
+  }
+  // These are the standard display modes grouped as 21:9 in the Android panel.
+  if (width * 9 === height * 21 || [[2560, 1080], [3440, 1440], [3840, 1600]].some(([w, h]) => width === w && height === h)) {
+    streamRatio.textContent = '21:9';
+    return;
+  }
+  let divisor = width;
+  let remainder = height;
+  while (remainder) [divisor, remainder] = [remainder, divisor % remainder];
+  streamRatio.textContent = `${width / divisor}:${height / divisor}`;
+}
+
+function rateLabel(bytesPerSecond) {
+  if (bytesPerSecond < 1024) return `${Math.round(bytesPerSecond)} B/s`;
+  if (bytesPerSecond < 1024 ** 2) return `${rateNumber.format(bytesPerSecond / 1024)} KB/s`;
+  return `${rateNumber.format(bytesPerSecond / 1024 ** 2)} MB/s`;
+}
+
+function renderTraffic(data) {
+  const {atMs, uploadBytes, downloadBytes} = data;
+  if (!paired || ![atMs, uploadBytes, downloadBytes].every(Number.isSafeInteger)) return;
+  const previous = trafficSample;
+  trafficSample = {atMs, uploadBytes, downloadBytes};
+  if (!previous || atMs <= previous.atMs || uploadBytes < previous.uploadBytes || downloadBytes < previous.downloadBytes) return;
+  const scale = 1000 / (atMs - previous.atMs);
+  streamUpload.textContent = rateLabel((uploadBytes - previous.uploadBytes) * scale);
+  streamDownload.textContent = rateLabel((downloadBytes - previous.downloadBytes) * scale);
+}
 
 function show(title, description) {
   welcome.hidden = false;
@@ -60,6 +103,7 @@ function cleanVideo() {
   objectUrl = undefined;
   hasFrame = false;
   fullscreen.disabled = true;
+  streamSize.textContent = streamRatio.textContent = '—';
   chunks = [];
   queuedBytes = 0;
   video.removeAttribute('src');
@@ -150,6 +194,9 @@ function onText(data) {
     return;
   }
   switch (data.type) {
+    case 'pong':
+      renderTraffic(data);
+      break;
     case 'starting':
       starting = true;
       show(dexText("Điện thoại đang mở DeX", "The phone is starting DeX"), dexText("Đã kết nối tới máy chủ. Đang đợi video từ điện thoại.", "Connected to the server. Waiting for video from the phone."));
@@ -262,6 +309,8 @@ function openSocket() {
     ws = undefined;
     dexFiles.reset();
     paired = false;
+    trafficSample = undefined;
+    streamUpload.textContent = streamDownload.textContent = '—';
     resetInput();
     cleanVideo();
     connect.textContent = dexText("Kết nối", "Connect");
@@ -337,6 +386,8 @@ video.addEventListener('wheel', (event) => {
 video.addEventListener('contextmenu', (event) => event.preventDefault());
 video.addEventListener('auxclick', (event) => event.preventDefault());
 video.addEventListener('loadeddata', receivedFrame);
+video.addEventListener('loadedmetadata', renderDisplayMetrics);
+video.addEventListener('resize', renderDisplayMetrics);
 video.addEventListener('playing', receivedFrame);
 video.addEventListener('error', () => failVideo(video.error?.message || dexText("Lỗi bộ giải mã video.", "Video decoder error.")));
 for (const [name, type] of [['keydown', 'kd'], ['keyup', 'ku']]) {
