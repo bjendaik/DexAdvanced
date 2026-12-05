@@ -13,12 +13,6 @@
 <body>
   <header>
     <div class="brand"><span class="mark" aria-hidden="true">▱</span><h1>DeX Web</h1></div>
-    <dl class="session-metrics" aria-label="Thông số phiên" data-en-label="Session metrics">
-      <div><dt data-en="Resolution">Độ phân giải</dt><dd id="stream-size">—</dd></div>
-      <div><dt data-en="Aspect ratio">Tỷ lệ</dt><dd id="stream-ratio">—</dd></div>
-      <div><dt data-en="Sending">Gửi</dt><dd id="stream-upload">—</dd></div>
-      <div><dt data-en="Receiving">Nhận</dt><dd id="stream-download">—</dd></div>
-    </dl>
     <div class="actions">
       <button id="connect" type="button" data-en="Connect">Kết nối</button>
       <button id="fullscreen" type="button" disabled data-en="Fullscreen">Toàn màn hình</button>
@@ -53,6 +47,19 @@
         <a id="file-download" draggable="true" data-en="Download or drag to a folder">Tải xuống hoặc kéo ra thư mục</a>
         <button id="file-decline" type="button" data-en="Decline">Từ chối</button>
       </div>
+      <section class="session-metrics" aria-label="Thông số phiên" data-en-label="Session metrics">
+        <dl>
+          <div><dt data-en="Resolution">Độ phân giải</dt><dd id="stream-size">—</dd></div>
+          <div><dt data-en="Aspect ratio">Tỷ lệ</dt><dd id="stream-ratio">—</dd></div>
+        </dl>
+        <dl>
+          <div><dt data-en="Sending">Gửi</dt><dd id="stream-upload">—</dd></div>
+          <div><dt data-en="Receiving">Nhận</dt><dd id="stream-download">—</dd></div>
+        </dl>
+        <dl>
+          <div><dt data-en="Latency">Độ trễ</dt><dd id="stream-latency">—</dd></div>
+        </dl>
+      </section>
     </aside>
   </main>
 </body>

@@ -24,7 +24,7 @@ Samsung thương lượng độ phân giải, DPI, FPS và bitrate của luồng
 - **Điện thoại → máy tính.** Bấm **Truyền file** trên DeX Web để mở trình chọn tệp Android. Chọn tệp rồi xác nhận gửi. Chrome hiện liên kết tải xuống có thể bấm hoặc kéo ra thư mục.
 - Mỗi lượt chuyển một file tối đa 256 MB. Tab Chrome cần giữ kết nối trong khi truyền. Lượt chờ bị hủy khi ngắt tab, thu hồi quyền hoặc dừng phiên.
 
-Từ 1100 px, thanh trên cùng hiển thị độ phân giải và tỷ lệ video cùng tốc độ gửi và nhận của phiên. Tốc độ được tính mỗi hai giây dựa trên dữ liệu video, điều khiển và tệp thực tế của trình duyệt đang kết nối.
+Từ 1100 px, cụm thông số nằm bên dưới khu vực **Truyền tệp** ở cột phải. Độ phân giải nằm trên tỷ lệ video, tốc độ gửi nằm trên tốc độ nhận. Tốc độ được tính mỗi hai giây dựa trên dữ liệu video, điều khiển và tệp của phiên. Độ trễ hiển thị thời gian khứ hồi WebSocket giữa trình duyệt và điện thoại, tính bằng mili giây.
 
 ## Kết nối
 

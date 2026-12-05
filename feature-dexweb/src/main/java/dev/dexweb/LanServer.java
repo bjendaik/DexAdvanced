@@ -558,7 +558,7 @@ final class LanServer implements AutoCloseable {
         controller = peer;
         peer.permission = permission;
         peer.text("ready", permission.token, desktop.descriptor());
-        peer.reportTraffic();
+        peer.reportTraffic(0);
         if (init != null) sendConfig(peer);
         desktop.keyframe();
         desktop.controllerChanged(true);
@@ -571,7 +571,7 @@ final class LanServer implements AutoCloseable {
         files.expire();
         String type = json.optString("type");
         if (type.equals("ping")) {
-            if (peer == controller && !captureFailed && desktop.canShare()) peer.reportTraffic();
+            if (peer == controller && !captureFailed && desktop.canShare()) peer.reportTraffic(json.optInt("pingId", 0));
             else peer.text("pong", "", "");
             return;
         }
@@ -773,9 +773,10 @@ final class LanServer implements AutoCloseable {
             enqueue(new Message(1, data.getBytes(StandardCharsets.UTF_8)));
         }
 
-        void reportTraffic() {
+        void reportTraffic(int pingId) {
             String report = "{\"type\":\"pong\",\"atMs\":" + now()
-                    + ",\"uploadBytes\":" + uploadBytes.get() + ",\"downloadBytes\":" + downloadBytes.get() + "}";
+                    + ",\"uploadBytes\":" + uploadBytes.get() + ",\"downloadBytes\":" + downloadBytes.get()
+                    + ",\"pingId\":" + pingId + "}";
             enqueue(new Message(1, report.getBytes(StandardCharsets.UTF_8)));
         }
 

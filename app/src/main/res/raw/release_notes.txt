@@ -1,5 +1,3 @@
-0.4.19
-- DeX Web trên trình duyệt có màn hình lớn bên trái, cột gửi và nhận tệp bên phải với ô kéo thả.
-- Thanh trên cùng hiện độ phân giải, tỷ lệ khung hình và tốc độ gửi/nhận ở cửa sổ rộng.
-- Cửa sổ hẹp ẩn các thông số và giữ tên ứng dụng cùng các nút trên một dòng.
-- Nút Truyền tệp trên điện thoại mở ngay trình chọn tệp Android. Các yêu cầu nhận tệp hiện trên trang DeX Web.
+0.4.20
+- Chuyển thông số DeX Web xuống dưới khu vực Truyền tệp. Độ phân giải nằm trên tỷ lệ, tốc độ gửi nằm trên tốc độ nhận.
+- Hiển thị độ trễ kết nối theo mili giây, đo bằng thời gian khứ hồi giữa trình duyệt và điện thoại.

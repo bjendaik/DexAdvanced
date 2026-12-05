@@ -20,14 +20,6 @@ header {
   background: #20493f; color: #9df0d3; font-size: 24px; font-weight: 700;
 }
 h1 { margin: 0; font-size: 21px; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.session-metrics { display: none; gap: 18px; margin: 0; white-space: nowrap; font-size: 13px; }
-.session-metrics div { display: flex; align-items: baseline; gap: 6px; }
-.session-metrics dt { color: #b2c0c3; }
-.session-metrics dd { margin: 0; font-variant-numeric: tabular-nums; }
-#stream-upload, #stream-download { min-width: 8ch; }
-@media (min-width: 1100px) {
-  .session-metrics { display: flex; }
-}
 h2 { margin: 0; font-size: clamp(19px, 3vw, 30px); font-weight: 630; }
 p { color: #b2c0c3; margin: 8px 0 18px; }
 button {
@@ -86,3 +78,15 @@ video { display: block; position: absolute; width: 100%; height: 100%; inset: 0;
 #file-download { color: #9df0d3; cursor: grab; }
 #download-name, #upload-status { overflow-wrap: anywhere; }
 #upload-status:empty { display: none; }
+
+.session-metrics {
+  display: none; gap: 10px; margin-top: 16px; padding-top: 12px;
+  border-top: 1px solid #283638; font-size: 13px;
+}
+.session-metrics dl { display: grid; gap: 2px; margin: 0; }
+.session-metrics dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.session-metrics dt { color: #b2c0c3; }
+.session-metrics dd { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (min-width: 1100px) {
+  .session-metrics { display: grid; }
+}

@@ -15,6 +15,7 @@ const streamSize = byId('stream-size');
 const streamRatio = byId('stream-ratio');
 const streamUpload = byId('stream-upload');
 const streamDownload = byId('stream-download');
+const streamLatency = byId('stream-latency');
 const rateNumber = new Intl.NumberFormat(document.documentElement.lang, {maximumFractionDigits: 1});
 const tokenKey = 'dex-web-session';
 
@@ -40,6 +41,8 @@ let pendingMove;
 let moveTimer = 0;
 let hasFrame = false;
 let trafficSample;
+let pingSequence = 0;
+let pendingPing;
 
 function renderDisplayMetrics() {
   const width = video.videoWidth;
@@ -76,6 +79,24 @@ function renderTraffic(data) {
   const scale = 1000 / (atMs - previous.atMs);
   streamUpload.textContent = rateLabel((uploadBytes - previous.uploadBytes) * scale);
   streamDownload.textContent = rateLabel((downloadBytes - previous.downloadBytes) * scale);
+}
+
+function ping() {
+  const now = performance.now();
+  if (!paired || (pendingPing && now - pendingPing.sentAt < 6000)) {
+    send({type: 'ping'});
+    return;
+  }
+  if (pendingPing) streamLatency.textContent = '—';
+  pendingPing = {id: ++pingSequence, sentAt: now};
+  send({type: 'ping', pingId: pendingPing.id});
+}
+
+function renderLatency(pingId) {
+  if (!paired || !pendingPing || pingId !== pendingPing.id) return;
+  const elapsed = performance.now() - pendingPing.sentAt;
+  pendingPing = undefined;
+  streamLatency.textContent = elapsed < 1 ? '<1 ms' : `${Math.round(elapsed)} ms`;
 }
 
 function show(title, description) {
@@ -196,6 +217,7 @@ function onText(data) {
   switch (data.type) {
     case 'pong':
       renderTraffic(data);
+      renderLatency(data.pingId);
       break;
     case 'starting':
       starting = true;
@@ -234,6 +256,7 @@ function onText(data) {
       connect.disabled = false;
       saveToken(data.value);
       dexFiles.connect(data.value, send);
+      ping();
       state.textContent = data.description;
       show(dexText("Đang đợi video", "Waiting for video"), dexText("Điện thoại đang gửi khung hình H.264 đầu tiên.", "The phone is sending the first H.264 frame."));
       break;
@@ -295,7 +318,7 @@ function openSocket() {
     hello();
     heartbeat = setInterval(() => {
       if (starting) hello();
-      else send({type: 'ping'});
+      else ping();
     }, 2000);
   });
   active.addEventListener('message', (event) => {
@@ -310,7 +333,9 @@ function openSocket() {
     dexFiles.reset();
     paired = false;
     trafficSample = undefined;
+    pendingPing = undefined;
     streamUpload.textContent = streamDownload.textContent = '—';
+    streamLatency.textContent = '—';
     resetInput();
     cleanVideo();
     connect.textContent = dexText("Kết nối", "Connect");
