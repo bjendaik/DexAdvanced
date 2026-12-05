@@ -1,3 +1,4 @@
-0.4.20
-- Chuyển thông số DeX Web xuống dưới khu vực Truyền tệp. Độ phân giải nằm trên tỷ lệ, tốc độ gửi nằm trên tốc độ nhận.
-- Hiển thị độ trễ kết nối theo mili giây, đo bằng thời gian khứ hồi giữa trình duyệt và điện thoại.
+0.4.21
+- Virtual Display hiển thị độ trễ ước tính từ lúc ghi hình trên điện thoại đến lúc trình duyệt trình chiếu.
+- Đổi tỷ lệ và độ phân giải Virtual Display ngay trong DeX Web trên trình duyệt.
+- Bỏ dòng “Phiên DeX đang chạy” trong trang điều khiển DeX Web.

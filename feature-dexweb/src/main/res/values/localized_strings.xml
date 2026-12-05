@@ -52,6 +52,8 @@
     <string name="web_video_ended">Luồng video đã kết thúc.</string>
     <string name="web_video_service_ended">Shizuku UserService đã đóng luồng video.</string>
     <string name="web_running">Phiên DeX đang chạy</string>
+    <string name="web_resize_applied">Đã đổi độ phân giải Virtual Display.</string>
+    <string name="web_resize_unavailable">Chưa đổi được độ phân giải Virtual Display.</string>
     <string name="web_stopped_reason">Phiên DeX đã dừng. %1$s</string>
     <string name="web_manage_shizuku">Quản lý quyền trong Cài đặt → Shizuku.</string>
     <string name="web_shizuku_connected">Shizuku UserService đã kết nối (shell UID 2000).</string>

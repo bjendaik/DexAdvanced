@@ -19,10 +19,10 @@ import java.util.Map;
 final class DisplayInput {
     private record Key(long down, int repeats) {}
     private final Map<Integer, Key> held = new LinkedHashMap<>();
-    private final PlatformDisplays.Info target;
+    private PlatformDisplays.Info target;
     private final Rect activeArea;
-    private final int frameWidth;
-    private final int frameHeight;
+    private int frameWidth;
+    private int frameHeight;
     private final Object manager;
     private final Method inject;
     private final Method setId;
@@ -43,6 +43,15 @@ final class DisplayInput {
         inject = global.getMethod("injectInputEvent", InputEvent.class, int.class);
         setId = InputEvent.class.getMethod("setDisplayId", int.class);
         setButton = MotionEvent.class.getMethod("setActionButton", int.class);
+    }
+
+    void resize(PlatformDisplays.Info target) {
+        this.target = target;
+        frameWidth = target.width();
+        frameHeight = target.height();
+        activeArea.set(0, 0, frameWidth, frameHeight);
+        x = clamp(x, 0, frameWidth - 1);
+        y = clamp(y, 0, frameHeight - 1);
     }
 
     void accept(Bundle event) throws Exception {

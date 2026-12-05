@@ -70,6 +70,8 @@ final class AvcMp4 {
         return value;
     }
 
+    long nextFrameTicks() { return decodeTime; }
+
     byte[] sample(byte[] data, boolean key, long pts) throws IOException {
         return sample(nalUnits(data), key, pts);
     }

@@ -47,6 +47,14 @@
         <a id="file-download" draggable="true" data-en="Download or drag to a folder">Tải xuống hoặc kéo ra thư mục</a>
         <button id="file-decline" type="button" data-en="Decline">Từ chối</button>
       </div>
+      <form id="virtual-display" hidden>
+        <label for="virtual-ratio" data-en="Aspect ratio">Tỷ lệ</label>
+        <label for="virtual-size" data-en="Resolution">Độ phân giải</label>
+        <select id="virtual-ratio"></select>
+        <select id="virtual-size"></select>
+        <button id="apply-virtual" type="submit" data-en="Apply">Áp dụng</button>
+        <p id="virtual-status" role="status"></p>
+      </form>
       <section class="session-metrics" aria-label="Thông số phiên" data-en-label="Session metrics">
         <dl>
           <div><dt data-en="Resolution">Độ phân giải</dt><dd id="stream-size">—</dd></div>
@@ -57,7 +65,7 @@
           <div><dt data-en="Receiving">Nhận</dt><dd id="stream-download">—</dd></div>
         </dl>
         <dl>
-          <div><dt data-en="Latency">Độ trễ</dt><dd id="stream-latency">—</dd></div>
+          <div><dt data-en="Video latency">Độ trễ hình ảnh</dt><dd id="stream-latency">—</dd></div>
         </dl>
       </section>
     </aside>

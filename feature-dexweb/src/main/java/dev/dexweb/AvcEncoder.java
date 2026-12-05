@@ -15,8 +15,13 @@ import java.util.Locale;
 final class AvcEncoder implements AutoCloseable {
     private final MediaCodec codec;
     private final Surface surface;
+    private final AvcMp4 mux;
+    private final int fps;
+    private boolean hasVideo;
 
     AvcEncoder(int w, int h, int fps, int bitrate) throws Exception {
+        this.fps = fps;
+        mux = new AvcMp4(w, h, fps);
         MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
@@ -65,12 +70,10 @@ final class AvcEncoder implements AutoCloseable {
         codec.setParameters(params);
     }
 
-    void drain(DataOutputStream out, int width, int height, int fps, Wire.Guard guard) throws Exception {
+    void drain(DataOutputStream out, Wire.Guard guard) throws Exception {
         MediaCodec.BufferInfo packet = new MediaCodec.BufferInfo();
-        AvcMp4 mux = new AvcMp4(width, height, fps);
         long sampleStart = System.nanoTime();
         long firstKeyDeadline = sampleStart + 12_000_000_000L;
-        boolean hasVideo = false;
         long priorPts = -1;
         long frames = 0, bytes = 0, gaps = 0, ageSumUs = 0, ageSamples = 0;
         while (guard.active()) {
@@ -107,6 +110,9 @@ final class AvcEncoder implements AutoCloseable {
                         mux.parameters(data);
                     } else {
                         long drainedUs = System.nanoTime() / 1000L;
+                        long ageUs = drainedUs - packet.presentationTimeUs;
+                        long captureUs = ageUs >= 0 && ageUs < 2_000_000 ? packet.presentationTimeUs : -1;
+                        long mediaTicks = mux.nextFrameTicks();
                         boolean key = (packet.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
                         byte[] sample = mux.sample(data, key, packet.presentationTimeUs);
                         byte[] init = mux.takeInit();
@@ -116,11 +122,10 @@ final class AvcEncoder implements AutoCloseable {
                         }
                         if (sample != null) {
                             hasVideo = true;
-                            Wire.send(out, key ? Wire.KEYFRAME : Wire.VIDEO, sample);
+                            Wire.sendTimedFrame(out, key, captureUs, mediaTicks, sample);
                             frames++;
                             bytes += data.length;
-                            long ageUs = drainedUs - packet.presentationTimeUs;
-                            if (ageUs >= 0 && ageUs < 2_000_000) {
+                            if (captureUs >= 0) {
                                 ageSumUs += ageUs;
                                 ageSamples++;
                             }

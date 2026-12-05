@@ -445,7 +445,13 @@ public final class DexWebPanel {
         ratio.setEnabled(mode.isEnabled());
         resolution.setEnabled(mode.isEnabled());
         directAccess.setEnabled(mode.isEnabled());
-        String detail = hasSession ? active.descriptor() : DexService.lastFailure;
+        VirtualResolution actual = hasSession && active.streaming() ? active.virtualResolution() : null;
+        if (actual != null && !actual.equals(selectedResolution)) {
+            selectedResolution = actual;
+            selectedRatio = Objects.requireNonNull(actual.ratio());
+            renderChoices();
+        }
+        String detail = !hasSession ? DexService.lastFailure : active.streaming() ? "" : active.descriptor();
         PhoneUi.setText(sessionState, detail);
         sessionState.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
         LanServer server = hasSession ? active.server() : null;

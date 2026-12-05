@@ -21,11 +21,13 @@ import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.EOFException;
 import java.net.SocketException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class DexService extends Service implements LanServer.Desktop {
     private static final int NOTIFICATION_ID = 0x445857;
@@ -47,6 +49,9 @@ public final class DexService extends Service implements LanServer.Desktop {
     private volatile ParcelFileDescriptor reader;
     private volatile IShellDisplay shell;
     private volatile String descriptor = "";
+    private volatile boolean videoReady;
+    private volatile VirtualResolution virtualSize;
+    private final AtomicBoolean resizingVirtual = new AtomicBoolean();
     private PowerManager.WakeLock wakeLock;
     private final Runnable stopIdle = () -> {
         LanServer active = server;
@@ -123,6 +128,7 @@ public final class DexService extends Service implements LanServer.Desktop {
         boolean linked = false;
         boolean started = false;
         try {
+            if (useVirtual) virtualSize = VirtualResolution.requireSupported(virtualWidth, virtualHeight);
             if (access == null) throw new IllegalStateException(getString(R.string.web_shizuku_not_ready));
             NetworkChoice network = NetworkChoice.available().stream()
                     .filter(item -> item.authority().equals(address)).findFirst()
@@ -182,6 +188,7 @@ public final class DexService extends Service implements LanServer.Desktop {
 
     private void readFrames(ParcelFileDescriptor pipe, LanServer destination) throws Exception {
         String codec = null;
+        VirtualResolution resized = null;
         long lastLogged = 0;
         try (DataInputStream input = new DataInputStream(new BufferedInputStream(new ParcelFileDescriptor.AutoCloseInputStream(pipe)))) {
             while (canShare()) {
@@ -199,11 +206,34 @@ public final class DexService extends Service implements LanServer.Desktop {
                             Journal.add("Đã nhận cấu hình H.264 " + codec);
                         } else {
                             descriptor = getString(R.string.web_running);
+                            videoReady = true;
                             destination.config(codec, packet);
                             notifyObservers();
                         }
                     }
-                    case Wire.VIDEO, Wire.KEYFRAME -> destination.video(packet, kind == Wire.KEYFRAME);
+                    case Wire.VIDEO, Wire.KEYFRAME -> destination.video(packet, kind == Wire.KEYFRAME, false);
+                    case Wire.TIMED_VIDEO, Wire.TIMED_KEYFRAME -> {
+                        if (packet.length <= Wire.TIMING_BYTES) throw new IllegalStateException("Invalid timed frame.");
+                        destination.video(packet, kind == Wire.TIMED_KEYFRAME, true);
+                        if (resized != null && kind == Wire.TIMED_KEYFRAME) {
+                            virtualSize = resized;
+                            resized = null;
+                            resizingVirtual.set(false);
+                            destination.virtualStateChanged(getString(R.string.web_resize_applied));
+                            notifyObservers();
+                        }
+                    }
+                    case Wire.RESIZED -> {
+                        if (length != 8) throw new IllegalStateException("Invalid virtual display size.");
+                        var dimensions = ByteBuffer.wrap(packet);
+                        resized = VirtualResolution.requireSupported(dimensions.getInt(), dimensions.getInt());
+                        codec = null;
+                    }
+                    case Wire.RESIZE_FAILED -> {
+                        Journal.add(new String(packet, StandardCharsets.UTF_8));
+                        resizingVirtual.set(false);
+                        destination.virtualStateChanged(getString(R.string.web_resize_unavailable));
+                    }
                     case Wire.STATS -> {
                         long now = System.nanoTime();
                         if (now - lastLogged >= TimeUnit.SECONDS.toNanos(8)) {
@@ -273,6 +303,7 @@ public final class DexService extends Service implements LanServer.Desktop {
     }
 
     LanServer server() { return server; }
+    boolean streaming() { return videoReady && live && lastFailure.isEmpty(); }
     @Override public String descriptor() { return descriptor; }
 
     @Override public boolean canShare() {
@@ -293,10 +324,31 @@ public final class DexService extends Service implements LanServer.Desktop {
         notifyObservers();
     }
 
+    @Override public VirtualResolution virtualResolution() { return virtualSize; }
+
+    @Override public boolean resizingVirtual() { return resizingVirtual.get(); }
+
+    @Override public boolean resizeVirtual(VirtualResolution size) {
+        IShellDisplay access = shell;
+        VirtualResolution currentSize = virtualSize;
+        if (!live || access == null || currentSize == null || currentSize.equals(size) || !lastFailure.isEmpty()
+                || !resizingVirtual.compareAndSet(false, true)) return false;
+        boolean accepted = false;
+        try {
+            accepted = access.resizeVirtual(size.width(), size.height());
+            return accepted;
+        } catch (Exception error) {
+            Journal.add("Virtual display resize: " + ShellDisplay.describe(error));
+            return false;
+        } finally {
+            if (!accepted) resizingVirtual.set(false);
+        }
+    }
+
     @Override public void input(Bundle event) {
         try {
             IShellDisplay access = shell;
-            if (access != null && lastFailure.isEmpty() && canShare()) access.input(event);
+            if (access != null && !resizingVirtual() && lastFailure.isEmpty() && canShare()) access.input(event);
         } catch (Exception e) {
             failCapture("Đã dừng sau lỗi input: " + ShellDisplay.describe(e));
         }

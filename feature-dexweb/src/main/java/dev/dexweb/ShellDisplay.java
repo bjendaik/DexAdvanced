@@ -14,6 +14,7 @@ import android.system.StructPollfd;
 import java.io.BufferedOutputStream;
 import java.io.DataOutputStream;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Callable;
 
@@ -97,7 +98,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
 
     @Override public synchronized void input(Bundle event) {
         asShell(() -> {
-            if (session != null && session.active()) session.input.accept(event);
+            if (session != null && session.pendingResize == null && session.active()) session.input.accept(event);
             return null;
         });
     }
@@ -111,7 +112,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
 
     @Override public synchronized void requestKeyframe() {
         asShell(() -> {
-            if (session != null && session.active()) session.requestKeyframe();
+            if (session != null && session.pendingResize == null && session.active()) session.requestKeyframe();
             return null;
         });
     }
@@ -120,6 +121,14 @@ public final class ShellDisplay extends IShellDisplay.Stub {
         asShell(() -> {
             if (session != null) session.stop();
             return null;
+        });
+    }
+
+    @Override public synchronized boolean resizeVirtual(int width, int height) {
+        return asShell(() -> {
+            if (session == null || session.virtual == null || session.pendingResize != null || !session.active()) return false;
+            session.pendingResize = VirtualResolution.requireSupported(width, height);
+            return true;
         });
     }
 
@@ -160,7 +169,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
     }
 
     private final class Session {
-        final PlatformDisplays.Info source;
+        PlatformDisplays.Info source;
         final NativeDex nativeDex;
         final VirtualCapture virtual;
         final DisplayInput input;
@@ -169,6 +178,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
         final IBinder.DeathRecipient death = this::stop;
         final Thread thread;
         volatile boolean stopped;
+        volatile VirtualResolution pendingResize;
 
         Session(PlatformDisplays.Info source, NativeDex nativeDex, VirtualCapture virtual, DisplayInput input,
                 ParcelFileDescriptor output, IBinder lifetime) {
@@ -202,7 +212,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
                     new ParcelFileDescriptor.AutoCloseOutputStream(output)))) {
                 try {
                     if (virtual != null) {
-                        virtual.drain(stream, this::active);
+                        drainVirtual(stream);
                     } else {
                         int fps = Math.max(15, Math.round(source.hz()));
                         nativeDex.drain(stream, source.width(), source.height(), fps, this::active);
@@ -223,6 +233,34 @@ public final class ShellDisplay extends IShellDisplay.Stub {
                     }
                     lifetime.unlinkToDeath(death, 0);
                     if (session == this) session = null;
+                }
+            }
+        }
+
+        private void drainVirtual(DataOutputStream stream) throws Exception {
+            while (!stopped) {
+                virtual.drain(stream, () -> pendingResize == null && active());
+                VirtualResolution next = pendingResize;
+                if (stopped || next == null) return;
+                String failure = null;
+                synchronized (ShellDisplay.this) {
+                    if (stopped || !pipeOpen(output)) return;
+                    releaseInput();
+                    try {
+                        source = virtual.resize(next, displays, source, () -> !stopped && pipeOpen(output));
+                        input.resize(source);
+                    } catch (VirtualCapture.ResizeRecoveryFailed error) {
+                        throw error;
+                    } catch (Exception | LinkageError error) {
+                        failure = describe(error);
+                    } finally {
+                        pendingResize = null;
+                    }
+                }
+                if (failure == null) {
+                    Wire.send(stream, Wire.RESIZED, ByteBuffer.allocate(8).putInt(next.width()).putInt(next.height()).array());
+                } else {
+                    Wire.send(stream, Wire.RESIZE_FAILED, failure.getBytes(StandardCharsets.UTF_8));
                 }
             }
         }

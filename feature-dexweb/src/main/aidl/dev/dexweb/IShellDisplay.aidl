@@ -10,5 +10,6 @@ interface IShellDisplay {
     void releaseInput() = 4;
     void requestKeyframe() = 5;
     void stop() = 6;
+    boolean resizeVirtual(int width, int height) = 7;
     void destroy() = 16777114;
 }

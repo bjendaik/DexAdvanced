@@ -52,6 +52,8 @@
     <string name="web_video_ended">The video stream ended.</string>
     <string name="web_video_service_ended">Shizuku UserService closed the video stream.</string>
     <string name="web_running">DeX session is running</string>
+    <string name="web_resize_applied">Virtual Display resolution changed.</string>
+    <string name="web_resize_unavailable">Could not change the Virtual Display resolution.</string>
     <string name="web_stopped_reason">DeX session stopped. %1$s</string>
     <string name="web_manage_shizuku">Manage access under Settings → Shizuku.</string>
     <string name="web_shizuku_connected">Shizuku UserService connected (shell UID 2000).</string>

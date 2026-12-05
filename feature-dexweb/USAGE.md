@@ -14,7 +14,7 @@ Khi đổi mục trong ứng dụng hoặc tắt màn hình điện thoại, DeX
 
 Phiên tự dừng sau 60 giây nếu chưa có trình duyệt kết nối, hoặc sau 60 giây kể từ khi trình duyệt ngắt. Tab Chrome đã ghép nối sẽ tự thử kết nối lại khi có phiên mới tại cùng địa chỉ máy chủ.
 
-**Virtual display (30 FPS)** tạo màn hình Android phụ. Chọn tỷ lệ rồi chọn độ phân giải cụ thể. Mặc định là 16:9 ở 1920×1080. Danh sách 16:9 có từ 1280×720 đến 3840×2160 (4K UHD). Có thêm 16:10 và 21:9. Ô chọn tỷ lệ và độ phân giải nằm cùng hàng. Chế độ này dùng 240 DPI, H.264 và giới hạn 30 FPS. Khả năng mở từng độ phân giải phụ thuộc encoder phần cứng. Dừng phiên để đổi tỷ lệ hoặc độ phân giải.
+**Virtual display (30 FPS)** tạo màn hình Android phụ. Chọn tỷ lệ rồi chọn độ phân giải cụ thể. Mặc định là 16:9 ở 1920×1080. Danh sách 16:9 có từ 1280×720 đến 3840×2160 (4K UHD). Có thêm 16:10 và 21:9. Ô chọn tỷ lệ và độ phân giải nằm cùng hàng. Chế độ này dùng 240 DPI, H.264 và giới hạn 30 FPS. Khả năng mở từng độ phân giải phụ thuộc encoder phần cứng. Trong trình duyệt đã ghép nối, chọn tỷ lệ và độ phân giải rồi bấm **Áp dụng** để đổi kích thước màn hình ảo trong phiên. Màn hình có thể gián đoạn trong lúc chuyển bộ mã hóa.
 
 Samsung thương lượng độ phân giải, DPI, FPS và bitrate của luồng Wireless DeX. Nếu phiên dừng do lỗi, ứng dụng hiển thị lý do bên dưới nút phiên.
 
@@ -24,7 +24,7 @@ Samsung thương lượng độ phân giải, DPI, FPS và bitrate của luồng
 - **Điện thoại → máy tính.** Bấm **Truyền file** trên DeX Web để mở trình chọn tệp Android. Chọn tệp rồi xác nhận gửi. Chrome hiện liên kết tải xuống có thể bấm hoặc kéo ra thư mục.
 - Mỗi lượt chuyển một file tối đa 256 MB. Tab Chrome cần giữ kết nối trong khi truyền. Lượt chờ bị hủy khi ngắt tab, thu hồi quyền hoặc dừng phiên.
 
-Từ 1100 px, cụm thông số nằm bên dưới khu vực **Truyền tệp** ở cột phải. Độ phân giải nằm trên tỷ lệ video, tốc độ gửi nằm trên tốc độ nhận. Tốc độ được tính mỗi hai giây dựa trên dữ liệu video, điều khiển và tệp của phiên. Độ trễ hiển thị thời gian khứ hồi WebSocket giữa trình duyệt và điện thoại, tính bằng mili giây.
+Từ 1100 px, cụm thông số nằm bên dưới khu vực **Truyền tệp** ở cột phải. Độ phân giải nằm trên tỷ lệ video, tốc độ gửi nằm trên tốc độ nhận. Tốc độ được tính mỗi hai giây dựa trên dữ liệu video, điều khiển và tệp của phiên. Độ trễ hình ảnh ước tính từ mốc ghi hình Virtual Display trên điện thoại đến thời điểm trình duyệt dự kiến đưa khung hình lên màn hình. Kết quả gồm thời gian mã hóa, truyền, đệm và giải mã. Wireless DeX hoặc trình duyệt thiếu mốc thời gian cần thiết sẽ hiển thị —.
 
 ## Kết nối
 

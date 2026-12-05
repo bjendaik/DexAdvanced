@@ -16,6 +16,11 @@ const streamRatio = byId('stream-ratio');
 const streamUpload = byId('stream-upload');
 const streamDownload = byId('stream-download');
 const streamLatency = byId('stream-latency');
+const virtualForm = byId('virtual-display');
+const virtualRatio = byId('virtual-ratio');
+const virtualSize = byId('virtual-size');
+const applyVirtual = byId('apply-virtual');
+const virtualStatus = byId('virtual-status');
 const rateNumber = new Intl.NumberFormat(document.documentElement.lang, {maximumFractionDigits: 1});
 const tokenKey = 'dex-web-session';
 
@@ -43,6 +48,11 @@ let hasFrame = false;
 let trafficSample;
 let pingSequence = 0;
 let pendingPing;
+let virtualDisplay;
+let frameCallback;
+let lastLatencyAt = -Infinity;
+const frameTimings = new Map();
+const clockSamples = [];
 
 function renderDisplayMetrics() {
   const width = video.videoWidth;
@@ -87,16 +97,75 @@ function ping() {
     send({type: 'ping'});
     return;
   }
-  if (pendingPing) streamLatency.textContent = '—';
   pendingPing = {id: ++pingSequence, sentAt: now};
   send({type: 'ping', pingId: pendingPing.id});
 }
 
-function renderLatency(pingId) {
-  if (!paired || !pendingPing || pingId !== pendingPing.id) return;
-  const elapsed = performance.now() - pendingPing.sentAt;
+function synchronizeClock(data) {
+  if (!paired || !pendingPing || data.pingId !== pendingPing.id) return;
+  const sentAt = pendingPing.sentAt;
   pendingPing = undefined;
-  streamLatency.textContent = elapsed < 1 ? '<1 ms' : `${Math.round(elapsed)} ms`;
+  const receivedAt = performance.now();
+  const phoneReceived = data.phoneReceiveUs / 1000;
+  const phoneSent = data.phoneSendUs / 1000;
+  const transit = receivedAt - sentAt - (phoneSent - phoneReceived);
+  if (!Number.isFinite(transit) || phoneSent < phoneReceived || transit < -1) return;
+  const offset = ((phoneReceived - sentAt) + (phoneSent - receivedAt)) / 2;
+  clockSamples.push({offset, transit, receivedAt});
+  if (clockSamples.length > 8) clockSamples.shift();
+}
+
+function trackVideoLatency(activeMedia) {
+  if (typeof video.requestVideoFrameCallback !== 'function') return;
+  function presented(now, metadata) {
+    if (media !== activeMedia) return;
+    const ticks = Math.round(metadata.mediaTime * 90_000);
+    const captureUs = frameTimings.get(ticks);
+    frameTimings.delete(ticks);
+    if (now - lastLatencyAt >= 250) {
+      lastLatencyAt = now;
+      let best;
+      for (const sample of clockSamples) {
+        if (now - sample.receivedAt < 20_000 && (!best || sample.transit < best.transit)) best = sample;
+      }
+      const latency = best && captureUs >= 0 ? metadata.expectedDisplayTime + best.offset - captureUs / 1000 : NaN;
+      streamLatency.textContent = Number.isFinite(latency) && latency >= 0 ? `${Math.round(latency)} ms` : '—';
+    }
+    frameCallback = video.requestVideoFrameCallback(presented);
+  }
+  frameCallback = video.requestVideoFrameCallback(presented);
+}
+
+function renderVirtualOptions(data) {
+  const activeSize = `${data.width}x${data.height}`;
+  const proposed = data.changing && virtualSize.value ? virtualSize.value : activeSize;
+  const group = data.options.find(item => item.sizes.some(([w, h]) => `${w}x${h}` === proposed));
+  virtualDisplay = {...data, activeSize};
+  virtualForm.hidden = false;
+  virtualRatio.replaceChildren(...data.options.map(item => new Option(item.ratio, item.ratio)));
+  if (group) virtualRatio.value = group.ratio;
+  fillVirtualSizes(proposed);
+  virtualStatus.textContent = data.changing
+    ? dexText('Đang đổi độ phân giải…', 'Changing resolution…')
+    : data.message;
+}
+
+function fillVirtualSizes(preferred) {
+  const options = virtualDisplay.options.find(item => item.ratio === virtualRatio.value)?.sizes || [];
+  virtualSize.replaceChildren(...options.map(([w, h]) => new Option(`${w} × ${h}`, `${w}x${h}`)));
+  if (options.some(([w, h]) => `${w}x${h}` === preferred)) {
+    virtualSize.value = preferred;
+  } else if (options.length) {
+    const height = virtualDisplay.height;
+    const nearest = options.reduce((a, b) => Math.abs(b[1] - height) < Math.abs(a[1] - height) ? b : a);
+    virtualSize.value = nearest.join('x');
+  }
+  virtualRatio.disabled = virtualSize.disabled = virtualDisplay.changing;
+  updateVirtualApply();
+}
+
+function updateVirtualApply() {
+  applyVirtual.disabled = !virtualSize.value || virtualDisplay.changing || virtualSize.value === virtualDisplay.activeSize;
 }
 
 function show(title, description) {
@@ -125,6 +194,11 @@ function cleanVideo() {
   hasFrame = false;
   fullscreen.disabled = true;
   streamSize.textContent = streamRatio.textContent = '—';
+  streamLatency.textContent = '—';
+  if (frameCallback !== undefined) video.cancelVideoFrameCallback(frameCallback);
+  frameCallback = undefined;
+  frameTimings.clear();
+  lastLatencyAt = -Infinity;
   chunks = [];
   queuedBytes = 0;
   video.removeAttribute('src');
@@ -161,6 +235,7 @@ function openVideo(codec) {
     }
   }, {once: true});
   video.src = objectUrl;
+  trackVideoLatency(activeMedia);
 }
 
 function append() {
@@ -193,6 +268,16 @@ function append() {
 
 function frame(data) {
   if (!media) return;
+  if (data.byteLength > 20) {
+    const header = new DataView(data, 0, 20);
+    if (header.getUint32(0) === 0x44585431) {
+      const captureUs = Number(header.getBigInt64(4));
+      const ticks = Number(header.getBigInt64(12));
+      frameTimings.set(ticks, captureUs);
+      if (frameTimings.size > 360) frameTimings.delete(frameTimings.keys().next().value);
+      data = new Uint8Array(data, 20);
+    }
+  }
   queuedBytes += data.byteLength;
   if (queuedBytes > 8 * 1024 * 1024 || chunks.length >= 120) {
     failVideo(dexText("Bộ đệm đầy. Kết nối lại hoặc giảm độ phân giải, bitrate, FPS.", "Video buffer is full. Reconnect or lower the resolution, bitrate, or frame rate."));
@@ -217,7 +302,10 @@ function onText(data) {
   switch (data.type) {
     case 'pong':
       renderTraffic(data);
-      renderLatency(data.pingId);
+      synchronizeClock(data);
+      break;
+    case 'virtual-display':
+      if (paired && Array.isArray(data.options)) renderVirtualOptions(data);
       break;
     case 'starting':
       starting = true;
@@ -257,7 +345,7 @@ function onText(data) {
       saveToken(data.value);
       dexFiles.connect(data.value, send);
       ping();
-      state.textContent = data.description;
+      state.textContent = '';
       show(dexText("Đang đợi video", "Waiting for video"), dexText("Điện thoại đang gửi khung hình H.264 đầu tiên.", "The phone is sending the first H.264 frame."));
       break;
     case 'video':
@@ -283,7 +371,7 @@ function saveToken(token) {
 }
 
 function hello() {
-  send({type: 'hello', token: browserToken});
+  send({type: 'hello', token: browserToken, timedVideo: true});
 }
 
 function closeSocket() {
@@ -334,6 +422,9 @@ function openSocket() {
     paired = false;
     trafficSample = undefined;
     pendingPing = undefined;
+    clockSamples.length = 0;
+    virtualDisplay = undefined;
+    virtualForm.hidden = true;
     streamUpload.textContent = streamDownload.textContent = '—';
     streamLatency.textContent = '—';
     resetInput();
@@ -350,6 +441,23 @@ function openSocket() {
     }
   });
 }
+
+virtualRatio.addEventListener('change', () => {
+  if (virtualDisplay) fillVirtualSizes(virtualDisplay.activeSize);
+});
+virtualSize.addEventListener('change', () => {
+  if (virtualDisplay) updateVirtualApply();
+});
+virtualForm.addEventListener('submit', event => {
+  event.preventDefault();
+  if (!paired || !virtualDisplay || applyVirtual.disabled) return;
+  const [width, height] = virtualSize.value.split('x').map(Number);
+  virtualDisplay.changing = true;
+  virtualRatio.disabled = virtualSize.disabled = applyVirtual.disabled = true;
+  virtualStatus.textContent = dexText('Đang đổi độ phân giải…', 'Changing resolution…');
+  resetInput();
+  send({type: 'resize-virtual', width, height});
+});
 
 function position(event) {
   const bounds = video.getBoundingClientRect();

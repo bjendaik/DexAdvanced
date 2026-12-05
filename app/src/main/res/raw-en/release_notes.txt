@@ -1,3 +1,4 @@
-0.4.20
-- DeX Web shows metrics below File transfer, with resolution above aspect ratio and the sending rate above the receiving rate.
-- Connection latency shows the WebSocket round-trip time between the browser and the phone in milliseconds.
+0.4.21
+- Virtual Display estimates video latency from capture on the phone to presentation in the browser.
+- Change the Virtual Display aspect ratio and resolution from DeX Web in the browser.
+- Remove the redundant running-session message from the DeX Web controls.

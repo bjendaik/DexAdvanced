@@ -50,6 +50,7 @@ video { display: block; position: absolute; width: 100%; height: 100%; inset: 0;
   letter-spacing: .15em; padding: 6px 13px; background: #142522; border-radius: 8px;
 }
 .viewer-status { padding: 10px 2px 0; color: #b2c0c3; overflow-wrap: anywhere; }
+.viewer-status:has(#state:empty) { display: none; }
 @media (min-width: 760px) {
   main:has(#files:not([hidden])) {
     grid-template-columns: minmax(0, 1fr) clamp(220px, 22vw, 320px);
@@ -78,6 +79,19 @@ video { display: block; position: absolute; width: 100%; height: 100%; inset: 0;
 #file-download { color: #9df0d3; cursor: grab; }
 #download-name, #upload-status { overflow-wrap: anywhere; }
 #upload-status:empty { display: none; }
+
+#virtual-display {
+  display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 6px 10px;
+  margin-top: 16px; padding-top: 12px; border-top: 1px solid #283638; font-size: 13px;
+}
+#virtual-display label { color: #b2c0c3; }
+#virtual-display select {
+  min-width: 0; padding: 6px; border: 1px solid #38474b; border-radius: 8px;
+  color: inherit; background: #202d30; font: inherit;
+}
+#apply-virtual, #virtual-status { grid-column: 1 / -1; }
+#virtual-status { margin: 0; }
+#virtual-status:empty { display: none; }
 
 .session-metrics {
   display: none; gap: 10px; margin-top: 16px; padding-top: 12px;

@@ -26,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -50,12 +51,17 @@ final class LanServer implements AutoCloseable {
         void releaseInput();
         void keyframe();
         String descriptor();
+        VirtualResolution virtualResolution();
+        boolean resizingVirtual();
+        boolean resizeVirtual(VirtualResolution size);
     }
 
     record Request(String code, String address, long deadline) {}
     record Device(String id, String address) {}
     private record Permission(String token, Device device, boolean remembered) {}
-    private record Message(int opcode, byte[] data) {}
+    private record Message(int opcode, byte[] data, boolean clockReply) {
+        Message(int opcode, byte[] data) { this(opcode, data, false); }
+    }
     private static final int MAX_TEXT = 2048;
     private static final int MAX_QUEUE_BYTES = 8 * 1024 * 1024;
     private static final String WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -558,7 +564,8 @@ final class LanServer implements AutoCloseable {
         controller = peer;
         peer.permission = permission;
         peer.text("ready", permission.token, desktop.descriptor());
-        peer.reportTraffic(0);
+        peer.reportTraffic(0, 0);
+        sendVirtualState(peer, "");
         if (init != null) sendConfig(peer);
         desktop.keyframe();
         desktop.controllerChanged(true);
@@ -571,7 +578,9 @@ final class LanServer implements AutoCloseable {
         files.expire();
         String type = json.optString("type");
         if (type.equals("ping")) {
-            if (peer == controller && !captureFailed && desktop.canShare()) peer.reportTraffic(json.optInt("pingId", 0));
+            if (peer == controller && !captureFailed && desktop.canShare()) {
+                peer.reportTraffic(json.optInt("pingId", 0), System.nanoTime() / 1000L);
+            }
             else peer.text("pong", "", "");
             return;
         }
@@ -589,6 +598,7 @@ final class LanServer implements AutoCloseable {
         }
         if (peer != controller) {
             if (type.equals("hello") && peer != waiting) {
+                peer.timedFrames = json.optBoolean("timedVideo");
                 if (controller != null) {
                     peer.text("error", context.getString(R.string.web_browser_busy), "");
                     return;
@@ -627,6 +637,19 @@ final class LanServer implements AutoCloseable {
         }
         if (!allowed.containsKey(peer.permission.device.id)) {
             peer.close();
+            return;
+        }
+        if (type.equals("resize-virtual")) {
+            if (desktop.virtualResolution() == null) return;
+            VirtualResolution choice;
+            try {
+                choice = VirtualResolution.requireSupported(json.optInt("width"), json.optInt("height"));
+            } catch (IllegalArgumentException invalid) {
+                sendVirtualState(peer, context.getString(R.string.web_resize_unavailable));
+                return;
+            }
+            boolean accepted = desktop.resizeVirtual(choice);
+            sendVirtualState(peer, accepted ? "" : context.getString(R.string.web_resize_unavailable));
             return;
         }
         String owner = peer.permission.device.id;
@@ -718,10 +741,36 @@ final class LanServer implements AutoCloseable {
         peer.enqueue(new Message(2, init));
     }
 
-    synchronized void video(byte[] fragment, boolean key) {
+    synchronized void virtualStateChanged(String message) {
+        if (controller != null && !closed && !captureFailed) sendVirtualState(controller, message);
+    }
+
+    private void sendVirtualState(Peer peer, String message) {
+        VirtualResolution size = desktop.virtualResolution();
+        if (size == null) return;
+        var options = new StringBuilder("[");
+        for (VirtualResolution.Ratio ratio : VirtualResolution.Ratio.values()) {
+            if (options.length() > 1) options.append(',');
+            options.append("{\"ratio\":").append(JSONObject.quote(ratio.toString())).append(",\"sizes\":[");
+            for (int i = 0; i < ratio.resolutions.size(); i++) {
+                VirtualResolution option = ratio.resolutions.get(i);
+                if (i > 0) options.append(',');
+                options.append('[').append(option.width()).append(',').append(option.height()).append(']');
+            }
+            options.append("]}");
+        }
+        String state = "{\"type\":\"virtual-display\",\"width\":" + size.width() + ",\"height\":" + size.height()
+                + ",\"changing\":" + desktop.resizingVirtual() + ",\"message\":" + JSONObject.quote(message)
+                + ",\"options\":" + options.append(']') + "}";
+        peer.enqueue(new Message(1, state.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    synchronized void video(byte[] fragment, boolean key, boolean timed) {
         if (captureFailed || controller == null || init == null || !desktop.canShare()) return;
         if (key) controller.started = true;
-        if (controller.started && !controller.enqueue(new Message(2, fragment))) {
+        if (!controller.started) return;
+        if (timed && !controller.timedFrames) fragment = Arrays.copyOfRange(fragment, Wire.TIMING_BYTES, fragment.length);
+        if (!controller.enqueue(new Message(2, fragment))) {
             Journal.add("Đã ngắt trình duyệt vì hàng đợi video đầy hoặc socket đã đóng.");
         }
     }
@@ -747,6 +796,7 @@ final class LanServer implements AutoCloseable {
         final AtomicLong downloadBytes = new AtomicLong();
         Permission permission;
         boolean started;
+        boolean timedFrames;
         int queuedBytes;
 
         Peer(Socket socket, DataInputStream input, DataOutputStream output) {
@@ -773,11 +823,11 @@ final class LanServer implements AutoCloseable {
             enqueue(new Message(1, data.getBytes(StandardCharsets.UTF_8)));
         }
 
-        void reportTraffic(int pingId) {
+        void reportTraffic(int pingId, long phoneReceiveUs) {
             String report = "{\"type\":\"pong\",\"atMs\":" + now()
                     + ",\"uploadBytes\":" + uploadBytes.get() + ",\"downloadBytes\":" + downloadBytes.get()
-                    + ",\"pingId\":" + pingId + "}";
-            enqueue(new Message(1, report.getBytes(StandardCharsets.UTF_8)));
+                    + ",\"pingId\":" + pingId + ",\"phoneReceiveUs\":" + phoneReceiveUs + "}";
+            enqueue(new Message(1, report.getBytes(StandardCharsets.UTF_8), pingId > 0));
         }
 
         void file(String type, FileTransfers.Offer offer) {
@@ -829,8 +879,14 @@ final class LanServer implements AutoCloseable {
                         if (!desktop.canShare()) break;
                         if (captureFailed) continue;
                     }
+                    byte[] payload = message.data;
+                    if (message.clockReply) {
+                        String report = new String(payload, 0, payload.length - 1, StandardCharsets.UTF_8);
+                        payload = (report + ",\"phoneSendUs\":" + System.nanoTime() / 1000L + "}")
+                                .getBytes(StandardCharsets.UTF_8);
+                    }
                     output.writeByte(0x80 | message.opcode);
-                    int length = message.data.length;
+                    int length = payload.length;
                     if (length < 126) output.writeByte(length);
                     else if (length <= 65535) {
                         output.writeByte(126);
@@ -839,7 +895,7 @@ final class LanServer implements AutoCloseable {
                         output.writeByte(127);
                         output.writeLong(length);
                     }
-                    output.write(message.data);
+                    output.write(payload);
                     output.flush();
                     downloadBytes.addAndGet(length);
                 }
