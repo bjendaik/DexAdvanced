@@ -2,17 +2,20 @@ package dev.dexweb;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.text.TextUtils;
+import android.text.format.Formatter;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -34,6 +37,7 @@ public final class DexWebPanel {
 
     private final Activity host;
     private final SharedPreferences preferences;
+    private final Runnable openFilePicker;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable renderVisibleSession = () -> {
         if (visible()) renderAfterInteraction();
@@ -73,6 +77,12 @@ public final class DexWebPanel {
     private Switch directAccess;
     private Button copyLink;
     private Button files;
+    private TextView sendStatus;
+    private TextView receivedStatus;
+    private LinearLayout incoming;
+    private String shownOffer;
+    private String sendMessage = "";
+    private boolean sending;
     private TextView shellStatus;
     private TextView sessionState;
     private TextView address;
@@ -83,8 +93,9 @@ public final class DexWebPanel {
     private long refreshAfter;
     private List<NetworkChoice> shownNetworks;
 
-    public DexWebPanel(Activity host, Bundle state) {
+    public DexWebPanel(Activity host, Bundle state, Runnable openFilePicker) {
         this.host = host;
+        this.openFilePicker = openFilePicker;
         preferences = host.getSharedPreferences(DexWeb.PREFERENCES, Context.MODE_PRIVATE);
         draft = state == null ? new Bundle() : new Bundle(state);
     }
@@ -97,6 +108,7 @@ public final class DexWebPanel {
         page = scroll;
         shownUrl = "";
         shownPairing = null;
+        shownOffer = null;
         shownNetworks = List.of();
         selectedNetwork = null;
         PhoneUi.hero(root, icon, "DeX Web", host.getString(R.string.web_subtitle));
@@ -165,9 +177,14 @@ public final class DexWebPanel {
             }
         });
         copyLink.setVisibility(View.GONE);
-        files = PhoneUi.button(session, host.getString(R.string.web_transfer), () ->
-                host.startActivity(new Intent(host, FileTransferActivity.class).putExtra(DexWeb.DARK_THEME, dark)));
+        files = PhoneUi.button(session, host.getString(R.string.web_transfer), openFilePicker);
         files.setVisibility(View.GONE);
+        sendStatus = PhoneUi.text(session, "", 14);
+        sendStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        receivedStatus = PhoneUi.text(session, "", 14);
+        receivedStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        incoming = PhoneUi.column(session.getContext());
+        session.addView(incoming);
         pairing = PhoneUi.column(session.getContext());
         session.addView(pairing);
         int restoredScroll = draft.getInt("scroll");
@@ -339,6 +356,78 @@ public final class DexWebPanel {
         page.postInvalidateOnAnimation();
     }
 
+    public void documentSelected(Uri uri) {
+        if (!"content".equals(uri.getScheme()) || host.isFinishing() || host.isDestroyed()) return;
+        LanServer server = currentServer();
+        if (sending || server == null || !server.hasFilePeer()) {
+            toast(host.getString(R.string.web_chrome_not_ready));
+            return;
+        }
+        new AlertDialog.Builder(page == null ? host : page.getContext())
+                .setMessage(R.string.web_confirm_send)
+                .setPositiveButton(R.string.web_send, (dialog, which) -> sendFile(server, uri))
+                .setNegativeButton(R.string.web_cancel, null)
+                .show();
+    }
+
+    private LanServer currentServer() {
+        DexService service = DexService.current;
+        return service == null ? null : service.server();
+    }
+
+    private void sendFile(LanServer server, Uri uri) {
+        if (sending || server != currentServer() || !server.hasFilePeer()) {
+            toast(host.getString(R.string.web_chrome_not_ready));
+            return;
+        }
+        sending = true;
+        sendMessage = host.getString(R.string.web_preparing_file);
+        renderAfterInteraction();
+        Context context = host.getApplicationContext();
+        new Thread(() -> {
+            String result;
+            try {
+                PhoneFileStorage.offer(context, server, uri);
+                result = context.getString(R.string.web_download_offer_sent);
+            } catch (Exception error) {
+                result = context.getString(R.string.web_send_failed, error.getMessage());
+            }
+            String message = result;
+            handler.post(() -> {
+                sending = false;
+                if (host.isDestroyed()) return;
+                sendMessage = currentServer() == server ? message : "";
+                renderAfterInteraction();
+            });
+        }, "dex-file-stage").start();
+    }
+
+    private void renderFiles(LanServer server) {
+        files.setVisibility(server == null ? View.GONE : View.VISIBLE);
+        files.setEnabled(!sending && server != null && server.hasFilePeer());
+        if (server == null) sendMessage = "";
+        PhoneUi.setText(sendStatus, sendMessage);
+        sendStatus.setVisibility(sendMessage.isEmpty() ? View.GONE : View.VISIBLE);
+        String progress = server == null ? "" : server.fileStatus();
+        PhoneUi.setText(receivedStatus, progress);
+        receivedStatus.setVisibility(progress.isEmpty() ? View.GONE : View.VISIBLE);
+        FileTransfers.Offer offer = server == null ? null : server.incomingFile();
+        String id = offer == null ? null : offer.id();
+        if (Objects.equals(id, shownOffer)) return;
+        shownOffer = id;
+        incoming.removeAllViews();
+        if (offer == null) return;
+        LinearLayout card = PhoneUi.card(incoming, host.getString(R.string.web_chrome_file));
+        PhoneUi.text(card, offer.name() + " · " + Formatter.formatFileSize(host, offer.size()), 16);
+        PhoneUi.button(card, host.getString(R.string.web_save_download), () -> answerFile(server, id, true));
+        PhoneUi.button(card, host.getString(R.string.web_deny), () -> answerFile(server, id, false));
+    }
+
+    private void answerFile(LanServer server, String id, boolean accept) {
+        if (!server.answerFile(id, accept)) toast(host.getString(R.string.web_file_answer_failed));
+        renderAfterInteraction();
+    }
+
     private void renderSession() {
         if (page == null) return;
         boolean shellReady = ShellAccess.ready() != null;
@@ -361,8 +450,7 @@ public final class DexWebPanel {
         sessionState.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
         LanServer server = hasSession ? active.server() : null;
         if (server != null) directAccess.setChecked(server.directAccessEnabled());
-        files.setVisibility(server == null ? View.GONE : View.VISIBLE);
-        PhoneUi.setText(files, server != null && server.incomingFile() != null ? host.getString(R.string.web_transfer_pending) : host.getString(R.string.web_transfer));
+        renderFiles(server);
         String url = server == null ? "" : server.accessUrl();
         if (!shownUrl.equals(url)) {
             shownUrl = url;

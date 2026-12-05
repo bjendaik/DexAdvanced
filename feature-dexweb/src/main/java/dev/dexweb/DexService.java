@@ -289,6 +289,10 @@ public final class DexService extends Service implements LanServer.Desktop {
         notifyObservers();
     }
 
+    @Override public void filesChanged() {
+        notifyObservers();
+    }
+
     @Override public void input(Bundle event) {
         try {
             IShellDisplay access = shell;

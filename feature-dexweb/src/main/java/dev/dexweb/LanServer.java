@@ -45,6 +45,7 @@ final class LanServer implements AutoCloseable {
         boolean canShare();
         boolean canAuthorize();
         void controllerChanged(boolean connected);
+        void filesChanged();
         void input(Bundle event);
         void releaseInput();
         void keyframe();
@@ -293,6 +294,7 @@ final class LanServer implements AutoCloseable {
             return;
         }
         fileStatus = context.getString(R.string.web_receive_in_progress, offer.name());
+        desktop.filesChanged();
         InputStream meteredInput = new FilterInputStream(input) {
             @Override public int read() throws IOException {
                 int value = in.read();
@@ -310,6 +312,7 @@ final class LanServer implements AutoCloseable {
             files.storage.save(offer.name(), offer.size(), meteredInput, () -> canUpload(peer) && files.uploadActive(offer));
         } catch (IOException | RuntimeException error) {
             fileStatus = context.getString(R.string.web_receive_failed, offer.name());
+            desktop.filesChanged();
             Journal.add("Nhận file: " + error.getMessage());
             http(output, "500 Internal Server Error", null, null);
             return;
@@ -317,6 +320,7 @@ final class LanServer implements AutoCloseable {
             files.finishUpload(offer);
         }
         fileStatus = context.getString(R.string.web_saved_file, offer.name());
+        desktop.filesChanged();
         http(output, "200 OK", null, null);
     }
 
@@ -360,12 +364,14 @@ final class LanServer implements AutoCloseable {
 
     synchronized boolean hasFilePeer() { return fileActive(controller); }
 
-    synchronized void answerFile(String id, boolean accept) {
-        if (!canUpload(controller)) return;
+    synchronized boolean answerFile(String id, boolean accept) {
+        if (!canUpload(controller)) return false;
         FileTransfers.Offer offer = files.respond(id, accept);
-        if (offer != null && controller.permission.device.id.equals(offer.owner())) {
-            controller.file(accept ? "file-upload-approved" : "file-upload-rejected", offer);
-        }
+        if (offer == null || !controller.permission.device.id.equals(offer.owner())) return false;
+        controller.file(accept ? "file-upload-approved" : "file-upload-rejected", offer);
+        fileStatus = context.getString(accept ? R.string.web_chrome_can_send : R.string.web_file_declined);
+        desktop.filesChanged();
+        return true;
     }
 
     synchronized void approvePendingUpload() {
@@ -637,11 +643,13 @@ final class LanServer implements AutoCloseable {
                 fileStatus = "";
                 peer.file("file-upload-pending", offer, request);
                 if (autoReceiveFiles()) answerFile(offer.id(), true);
+                else desktop.filesChanged();
             }
             return;
         }
         if (type.equals("file-upload-cancel")) {
             files.cancelUpload(owner, json.optString("id"));
+            desktop.filesChanged();
             return;
         }
         if (type.equals("file-download-decline")) {

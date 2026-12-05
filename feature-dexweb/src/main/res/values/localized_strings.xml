@@ -14,7 +14,6 @@
     <string name="web_open">Mở phiên</string>
     <string name="web_copy_link">Sao chép link</string>
     <string name="web_transfer">Truyền file</string>
-    <string name="web_transfer_pending">Truyền file · Có file chờ</string>
     <string name="web_network_missing">Không thấy địa chỉ LAN IPv4 riêng. Hãy kết nối Wi-Fi hoặc bật hotspot.</string>
     <string name="web_stopping">Đang dừng phiên…</string>
     <string name="web_stop">Dừng phiên</string>
@@ -26,15 +25,11 @@
     <string name="web_deny">Từ chối</string>
     <string name="web_trusted_devices">Thiết bị được phép</string>
     <string name="web_revoke">Thu hồi %1$s · %2$s</string>
-    <string name="web_send_file">Gửi tệp</string>
-    <string name="web_phone_drop">Thả file từ ứng dụng Android vào đây</string>
-    <string name="web_pick_file">Chọn file để gửi</string>
-    <string name="web_back">Quay lại</string>
     <string name="web_chrome_file">File từ Chrome</string>
     <string name="web_save_download">Lưu vào Tải về</string>
     <string name="web_chrome_can_send">Chrome đang được phép gửi file.</string>
     <string name="web_file_declined">Đã từ chối file.</string>
-    <string name="web_single_phone_file">Mỗi lượt chỉ thả một file từ ứng dụng Android.</string>
+    <string name="web_file_answer_failed">Không thể xử lý yêu cầu nhận tệp.</string>
     <string name="web_confirm_send">Gửi file đã chọn cho Chrome đang kết nối?</string>
     <string name="web_send">Gửi</string>
     <string name="web_cancel">Hủy</string>

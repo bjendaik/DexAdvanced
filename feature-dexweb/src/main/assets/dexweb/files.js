@@ -74,7 +74,7 @@ const dexFiles = (() => {
     file = selected;
     choose.disabled = true;
     cancel.hidden = false;
-    showUpload(dexText("Chờ xác nhận trong mục Truyền file trên điện thoại.", "Waiting for approval in File transfer on the phone."));
+    showUpload(dexText("Chờ xác nhận trên trang DeX Web của điện thoại.", "Waiting for approval on the phone’s DeX Web page."));
     send({type: 'file-upload-offer', name: selected.name, size: selected.size, request: ++uploadSequence});
     approvalTimeout = setTimeout(() => {
       send({type: 'file-upload-cancel', id: uploadId || ''});

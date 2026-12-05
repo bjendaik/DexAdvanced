@@ -2,3 +2,4 @@
 - The DeX Web browser shows a large display on the left and a file transfer sidebar with a drop zone on the right.
 - On wide windows, the header shows resolution, aspect ratio and live send and receive rates.
 - Narrow windows hide the metrics and keep the app name and buttons on one line.
+- The phone’s File transfer button opens the Android document picker. Incoming file requests appear on the DeX Web page.

@@ -85,6 +85,9 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     private val importConfig = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) readConfig(it)
     }
+    private val pickDexWebFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
+        if (it != null) dexWebPanel?.documentSelected(it)
+    }
     private val installSourcePermission: ActivityResultLauncher<Intent> =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             appUpdates.resumeInstall()
@@ -95,7 +98,11 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
         enableEdgeToEdge()
         appUpdates.restore()
         ReleaseUpdates.schedule(this)
-        if (DexWeb.isSupported()) dexWebPanel = DexWebPanel(this, savedInstanceState?.getBundle("dexWeb"))
+        if (DexWeb.isSupported()) {
+            dexWebPanel = DexWebPanel(this, savedInstanceState?.getBundle("dexWeb")) {
+                pickDexWebFile.launch(arrayOf("*/*"))
+            }
+        }
         appearance = appearanceSettings.load()
         if (savedInstanceState == null) requestedPage = destination(intent)
         val module = displayModule

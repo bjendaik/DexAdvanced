@@ -6,6 +6,7 @@ import android.content.Context;
 import android.net.Uri;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
 
 import java.io.IOException;
@@ -20,6 +21,23 @@ final class PhoneFileStorage implements FileTransfers.Storage {
     private final Context context;
 
     PhoneFileStorage(Context context) { this.context = context; }
+
+    static void offer(Context context, LanServer server, Uri uri) throws IOException {
+        ContentResolver resolver = context.getContentResolver();
+        String name = "file";
+        try (var row = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
+            if (row != null && row.moveToFirst()) {
+                if (!row.isNull(0)) name = row.getString(0);
+                if (!row.isNull(1) && row.getLong(1) > FileTransfers.MAX_BYTES) {
+                    throw new IOException(context.getString(R.string.web_file_too_big));
+                }
+            }
+        }
+        try (InputStream input = resolver.openInputStream(uri)) {
+            if (input == null) throw new IOException(context.getString(R.string.web_cannot_read_file));
+            server.offerFile(name, input);
+        }
+    }
 
     @Override public Path stage(InputStream input, BooleanSupplier active) throws IOException {
         Path temp = Files.createTempFile(context.getCacheDir().toPath(), "dexweb-send-", ".part");

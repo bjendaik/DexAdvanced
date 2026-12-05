@@ -14,7 +14,6 @@
     <string name="web_open">Start session</string>
     <string name="web_copy_link">Copy link</string>
     <string name="web_transfer">File transfer</string>
-    <string name="web_transfer_pending">File transfer · Incoming file</string>
     <string name="web_network_missing">No private IPv4 address found. Connect to Wi-Fi or turn on your hotspot.</string>
     <string name="web_stopping">Stopping session…</string>
     <string name="web_stop">Stop session</string>
@@ -26,15 +25,11 @@
     <string name="web_deny">Decline</string>
     <string name="web_trusted_devices">Authorized devices</string>
     <string name="web_revoke">Revoke %1$s · %2$s</string>
-    <string name="web_send_file">Send file</string>
-    <string name="web_phone_drop">Drop a file from an Android app here</string>
-    <string name="web_pick_file">Choose a file to send</string>
-    <string name="web_back">Back</string>
     <string name="web_chrome_file">File from Chrome</string>
     <string name="web_save_download">Save to Downloads</string>
     <string name="web_chrome_can_send">Chrome can send the file.</string>
     <string name="web_file_declined">File declined.</string>
-    <string name="web_single_phone_file">Drop one file at a time from an Android app.</string>
+    <string name="web_file_answer_failed">Could not respond to the incoming file request.</string>
     <string name="web_confirm_send">Send the selected file to the connected browser?</string>
     <string name="web_send">Send</string>
     <string name="web_cancel">Cancel</string>

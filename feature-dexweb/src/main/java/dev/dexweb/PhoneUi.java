@@ -1,6 +1,5 @@
 package dev.dexweb;
 
-import android.app.Activity;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -10,7 +9,6 @@ import android.graphics.drawable.RippleDrawable;
 import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -62,20 +60,6 @@ final class PhoneUi {
         frame.addView(content, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         scroll.addView(frame);
         return new Layout(scroll, content);
-    }
-
-    static LinearLayout page(Activity activity, boolean dark) {
-        Context context = themed(activity, dark);
-        Layout layout = layout(context);
-        ScrollView scroll = layout.scroll();
-        scroll.setBackgroundColor(palette(context).page());
-        activity.setContentView(scroll);
-        scroll.setOnApplyWindowInsetsListener((view, insets) -> {
-            var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            return insets;
-        });
-        return layout.content();
     }
 
     static int dp(Context context, int value) {
