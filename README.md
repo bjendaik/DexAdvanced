@@ -49,6 +49,18 @@ Chép `.github/workflows/android-release.yml`, `.github/workflows/publish-apk.ym
 - Giữ bộ lọc và thuật toán di chuyển, nhấn trái/phải, kéo, cuộn, Back/Next, hiệu chỉnh tâm và góc 90°, tùy chọn hướng trục, theo dõi khe và tự kết nối lại. `MouseSessionService` dùng loại foreground service `connectedDevice` và giữ phiên khi chuyển menu. `ShellMouse` dùng UHID hoặc uinput dưới ADB shell UID 2000.
 - `PenWatcherBootReceiver` khôi phục theo dõi nếu đủ điều kiện. `PenConnectionActivity` là cửa sổ kỹ thuật của SDK, có quyền `DUMP` và kiểm tra token. Quyền người dùng gồm Thiết bị ở gần và thông báo. Quyền khai báo thêm là `BIND_SPEN_REMOTE`.
 
+#### Chuẩn bị SDK S Pen
+
+Mã kết nối Samsung SDK và mã xử lý sự kiện bút có sẵn trong checkout công khai. [SpenSource.kt](feature-spen/src/main/java/vn/spenairmouse/dex/SpenSource.kt) · [MouseSessionService.kt](feature-spen/src/main/java/vn/spenairmouse/dex/MouseSessionService.kt) · [Tài liệu Samsung S Pen Remote SDK](https://developer.samsung.com/galaxy-spen-remote/s-pen-remote-sdk.html)
+
+Để build có hỗ trợ phần cứng S Pen, lấy ZIP S Pen Remote SDK 1.0.1 từ Samsung Developer hoặc dùng bản ZIP SDK bạn đã có. Chạy lệnh sau từ thư mục gốc repo, thay đường dẫn ZIP bằng vị trí tệp của bạn. [Tải SDK từ Samsung Developer](https://developer.samsung.com/galaxy-spen-remote/download.html)
+
+```bash
+unzip -j /path/to/S-Pen-Remote-SDK-2-JAR.zip '*sdk-v1.0.0.jar' '*spenremote-v1.0.1.jar' -d feature-spen/libs
+```
+
+Gradle tìm `feature-spen/libs/sdk-v1.0.0.jar` và `feature-spen/libs/spenremote-v1.0.1.jar`. Hai JAR được chuẩn bị cục bộ hoặc nạp từ secret `SPEN_SDK_BASE64` trong GitHub Actions. Việc phân phối lại SDK cần có quyền theo điều khoản của Samsung. [Điều khoản Samsung Developer](https://developer.samsung.com/end-user-license?location=global&version=1)
+
 ### Bảo vệ pin
 
 - Trong **Bảo vệ pin → Giới hạn sạc**, chọn từ 20% đến 100%, theo từng 1%, rồi bấm **Bật Bảo vệ pin** hoặc bật **Tự bật khi cắm màn hình có dây**. Ứng dụng dùng loại kết nối màn hình do Android báo để tự bật khi DeX Advanced đang hiển thị và Shizuku đã sẵn sàng. Phiên mở khi có màn hình ngoài kết thúc và trả cài đặt Bảo vệ pin về trước phiên khi rút màn hình, kể cả nếu dock vẫn cấp nguồn. Phiên sạc USB độc lập theo dõi việc rút và cắm lại cáp sạc.
@@ -69,7 +81,7 @@ Chép `.github/workflows/android-release.yml`, `.github/workflows/publish-apk.ym
 - Trang **S Pen → Kết nối** cho phép bật Air Mouse hoặc tự chạy khi rút bút. Phiên đã bắt đầu chạy trong dịch vụ nền khi chuyển trang hoặc thu nhỏ.
 
 1. Cài JDK 17, Android SDK Platform 35 và 36, Build Tools 35.0.0 và NDK 27.2.12479018. Đặt `ANDROID_HOME` hoặc `sdk.dir` trong `local.properties`.
-2. Hai JAR `spenremote-v1.0.1.jar` và `sdk-v1.0.0.jar` từ ZIP S Pen nằm trong `feature-spen/libs/` của workspace. Khi dựng lại từ một checkout chỉ có mã nguồn, chép hai JAR vào đường dẫn đó. [Samsung Developer](https://developer.samsung.com/galaxy-spen-remote/download.html)
+2. Thêm hai JAR Samsung vào `feature-spen/libs/` theo mục [Chuẩn bị SDK S Pen](#chuẩn-bị-sdk-s-pen).
 3. Build và cài APK. Cờ `-PrequireSpenSdk=true` khiến Gradle dừng nếu thiếu một trong hai JAR.
 
 ```bash
