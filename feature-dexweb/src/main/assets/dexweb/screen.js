@@ -386,6 +386,7 @@ function stopConnecting() {
   retryTimer = 0;
   if (ws && ws.readyState < WebSocket.CLOSING) closeSocket();
   else {
+    state.textContent = '';
     connect.textContent = dexText("Kết nối", "Connect");
     connect.disabled = false;
     show(dexText("Đã ngắt kết nối", "Disconnected"), dexText("Chọn Kết nối để mở lại.", "Select Connect to try again."));
@@ -431,7 +432,7 @@ function openSocket() {
     cleanVideo();
     connect.textContent = dexText("Kết nối", "Connect");
     connect.disabled = false;
-    state.textContent = dexText("Đã ngắt kết nối", "Disconnected");
+    state.textContent = '';
     if (reconnect && browserToken) {
       show(dexText("Đang chờ phiên DeX Web", "Waiting for a DeX Web session"), dexText("Mở phiên trên điện thoại. Tab này sẽ tự kết nối lại.", "Start a session on the phone. This tab will reconnect automatically."));
       connect.textContent = dexText("Dừng tự kết nối", "Stop reconnecting");

@@ -17,6 +17,7 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.text.format.Formatter;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
@@ -32,12 +33,14 @@ import java.util.function.Consumer;
 public final class DexWebPanel {
     private static final String SAVED_WIDTH = "virtual_width";
     private static final String SAVED_HEIGHT = "virtual_height";
+    private static final String PENDING_DOCUMENT = "pending_document";
     private static final int WIRELESS_MODE = 0;
     private static final int VIRTUAL_MODE = 1;
 
     private final Activity host;
     private final SharedPreferences preferences;
     private final Runnable openFilePicker;
+    private final Runnable showDocument = this::showPendingDocument;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable renderVisibleSession = () -> {
         if (visible()) renderAfterInteraction();
@@ -83,6 +86,10 @@ public final class DexWebPanel {
     private String shownOffer;
     private String sendMessage = "";
     private boolean sending;
+    private boolean hostResumed;
+    private boolean dark;
+    private Uri pendingDocument;
+    private AlertDialog sendConfirmation;
     private TextView shellStatus;
     private TextView sessionState;
     private TextView address;
@@ -98,10 +105,13 @@ public final class DexWebPanel {
         this.openFilePicker = openFilePicker;
         preferences = host.getSharedPreferences(DexWeb.PREFERENCES, Context.MODE_PRIVATE);
         draft = state == null ? new Bundle() : new Bundle(state);
+        String selectedDocument = draft.getString(PENDING_DOCUMENT);
+        if (selectedDocument != null) pendingDocument = Uri.parse(selectedDocument);
     }
 
     public View createView(Context context, boolean dark, int icon) {
         if (page != null) releaseView(page);
+        this.dark = dark;
         var layout = PhoneUi.layout(PhoneUi.themed(context, dark));
         ScrollView scroll = layout.scroll();
         LinearLayout root = layout.content();
@@ -207,6 +217,8 @@ public final class DexWebPanel {
 
     public Bundle saveState() {
         Bundle state = new Bundle(draft);
+        if (pendingDocument != null) state.putString(PENDING_DOCUMENT, pendingDocument.toString());
+        else state.remove(PENDING_DOCUMENT);
         if (page == null) return state;
         state.putInt("scroll", page.getScrollY());
         state.putBoolean("virtual_mode", selectedMode == VIRTUAL_MODE);
@@ -358,16 +370,60 @@ public final class DexWebPanel {
 
     public void documentSelected(Uri uri) {
         if (!"content".equals(uri.getScheme()) || host.isFinishing() || host.isDestroyed()) return;
+        pendingDocument = uri;
+        queueDocumentConfirmation();
+    }
+
+    public void setHostResumed(boolean resumed) {
+        hostResumed = resumed;
+        if (resumed) queueDocumentConfirmation();
+        else host.getWindow().getDecorView().removeCallbacks(showDocument);
+    }
+
+    public void destroy() {
+        setHostResumed(false);
+        if (sendConfirmation != null) sendConfirmation.dismiss();
+        stopUpdates();
+    }
+
+    private void queueDocumentConfirmation() {
+        if (!hostResumed || pendingDocument == null || sendConfirmation != null) return;
+        View decor = host.getWindow().getDecorView();
+        decor.removeCallbacks(showDocument);
+        decor.post(showDocument);
+    }
+
+    private void showPendingDocument() {
+        Uri uri = pendingDocument;
+        if (uri == null || !hostResumed || sendConfirmation != null || host.isFinishing() || host.isDestroyed()) return;
         LanServer server = currentServer();
         if (sending || server == null || !server.hasFilePeer()) {
+            pendingDocument = null;
             toast(host.getString(R.string.web_chrome_not_ready));
             return;
         }
-        new AlertDialog.Builder(page == null ? host : page.getContext())
-                .setMessage(R.string.web_confirm_send)
-                .setPositiveButton(R.string.web_send, (dialog, which) -> sendFile(server, uri))
-                .setNegativeButton(R.string.web_cancel, null)
-                .show();
+        int theme = dark ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert;
+        // The page is wrapped for theme and density. The dialog needs the resumed activity's window token.
+        try {
+            AlertDialog dialog = new AlertDialog.Builder(host, theme)
+                    .setMessage(R.string.web_confirm_send)
+                    .setPositiveButton(R.string.web_send, (view, which) -> {
+                        pendingDocument = null;
+                        sendFile(server, uri);
+                    })
+                    .setNegativeButton(R.string.web_cancel, null)
+                    .create();
+            dialog.setOnDismissListener(view -> {
+                if (sendConfirmation == dialog) sendConfirmation = null;
+                if (uri.equals(pendingDocument)) pendingDocument = null;
+            });
+            dialog.show();
+            sendConfirmation = dialog;
+        } catch (WindowManager.BadTokenException | WindowManager.InvalidDisplayException error) {
+            pendingDocument = null;
+            Journal.add("DeX Web · " + ShellDisplay.describe(error));
+            toast(host.getString(R.string.web_send_failed, ""));
+        }
     }
 
     private LanServer currentServer() {

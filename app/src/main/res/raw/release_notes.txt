@@ -1,4 +1,3 @@
-0.4.21
-- Virtual Display hiển thị độ trễ ước tính từ lúc ghi hình trên điện thoại đến lúc trình duyệt trình chiếu.
-- Đổi tỷ lệ và độ phân giải Virtual Display ngay trong DeX Web trên trình duyệt.
-- Bỏ dòng “Phiên DeX đang chạy” trong trang điều khiển DeX Web.
+0.4.22
+- Sửa luồng xác nhận gửi tệp sau khi chọn tệp trên điện thoại. Hộp thoại mở trong cửa sổ ứng dụng sau khi ứng dụng hoạt động lại.
+- Bỏ dòng “Đã ngắt kết nối” lặp lại bên dưới màn hình DeX Web.

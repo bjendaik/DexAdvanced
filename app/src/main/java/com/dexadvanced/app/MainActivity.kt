@@ -209,6 +209,16 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
         updateChargingAutomation()
     }
 
+    override fun onPostResume() {
+        super.onPostResume()
+        dexWebPanel?.setHostResumed(true)
+    }
+
+    override fun onPause() {
+        dexWebPanel?.setHostResumed(false)
+        super.onPause()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         dexWebPanel?.let { outState.putBundle("dexWeb", it.saveState()) }
@@ -223,6 +233,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     }
 
     override fun onDestroy() {
+        dexWebPanel?.destroy()
         shizukuObservation.close()
         appearanceObservation.close()
         displayObservation.close()
