@@ -1,156 +1,131 @@
 # DeX Advanced
 
-Dự án Android dùng package `com.dexadvanced.app`, hỗ trợ **Android 12 (API 31) trở lên** trên kiến trúc `arm64-v8a` và `x86_64`, thiết kế cho **máy không root**. Ứng dụng tích hợp **DeX Auto Hz**, **PhoneMirror**, **S Pen Air Mouse**, **Bảo vệ pin** và **DeX Web** vào một APK.
+**DeX Advanced** (`com.dexadvanced.app`) is an Android app built for **non-rooted devices** running **Android 12 (API 31) or later** (`arm64-v8a` and `x86_64`). It brings **DeX Auto Hz**, **PhoneMirror**, **S Pen Air Mouse**, **Battery protection**, and **DeX Web** together into a single APK.
 
-## Hỗ trợ thiết bị
+---
 
-### Yêu cầu chung
-- **Hệ điều hành:** Android 12 (API 31) trở lên (`targetSdk = 35`, `compileSdk = 36`).
-- **Kiến trúc CPU:** `arm64-v8a`, `x86_64`.
-- **Thiết bị mục tiêu:** Điện thoại và máy tính bảng **Samsung Galaxy chạy One UI** (hỗ trợ Samsung DeX). Một số tính năng phụ thuộc phần cứng và firmware cụ thể:
+## Device Compatibility
 
-| Tính năng / Module | Điều kiện thiết bị & phiên bản Android | Ghi chú tương thích |
+### General Requirements
+- **Android version:** Android 12 (API 31) or later (`targetSdk = 35`, `compileSdk = 36`).
+- **CPU architectures (ABI):** `arm64-v8a`, `x86_64`.
+- **Target devices:** **Samsung Galaxy** phones and tablets running **One UI** (with Samsung DeX support). Specific features depend on your hardware, SoC, and firmware:
+
+| Feature / Module | Required Device & Android Version | Compatibility Notes |
 |---|---|---|
-| **DeX Auto Hz** (`:feature-display`) | Android 12+, thiết bị Samsung có **Samsung DeX có dây** | Dùng `SamsungHighRefresh` (`IMultiTaskingBinder`), `SurfaceFlinger` và `IDisplayManager`. Phần đọc/chỉnh timing **Qualcomm** yêu cầu máy dùng chip Qualcomm có dịch vụ `vendor.qti.hardware.display.config.IDisplayConfig`; máy Exynos/MediaTek hoặc firmware khóa API `requestDisplayModes` / quyền `RESTRICT_DISPLAY_MODES` cho shell UID 2000 sẽ không ép mode ngoài được. DeX không dây chỉ đọc mode Miracast, không chỉnh mode ngoài. |
-| **PhoneMirror** (`:feature-phonemirror`) | Android 12+, đang bật **Samsung DeX** (có dây, không dây hoặc DeX Web) | Phản chiếu màn hình điện thoại lên DeX và điều khiển qua chuột/bàn phím/cảm ứng (trong app hoặc PiP nổi góc dưới bên phải). Có công tắc tắt màn hình điện thoại khi chạy DeX và tự đánh thức khi có xác thực sinh trắc học (`BiometricPrompt`). PiP nổi yêu cầu quyền hiển thị trên ứng dụng khác. |
-| **DeX Web** (`:feature-dexweb`) | **Android 14 (API 34) trở lên** | Chế độ **Wireless DeX nội bộ** yêu cầu máy Samsung có Wireless DeX (`SemWifiDisplayConfig`). Chế độ **Virtual display (30 FPS)** tạo màn hình phụ qua Android và truyền H.264 tới Chrome trên máy tính qua mạng LAN (khả năng lên tới 4K phụ thuộc encoder phần cứng của máy). |
-| **S Pen Air Mouse** (`:feature-spen`) | Android 12+, thiết bị Samsung có cờ hệ thống `com.sec.feature.spen_usp` và S Pen hỗ trợ **Air Actions (BLE)** | Mục **S Pen** chỉ xuất hiện trên máy có tính năng S Pen của Samsung (các máy Galaxy không có cờ này sẽ tự ẩn mục S Pen). Cần APK build kèm 2 JAR Samsung S Pen Remote SDK, bật **Thao tác không chạm** trong One UI, cấp quyền **Thiết bị ở gần** và **Thông báo**. |
-| **Bảo vệ pin** (`:feature-bypass`) | Android 12+, Samsung One UI có cài đặt **Bảo vệ pin Tối đa** | Đọc/ghi các khóa cài đặt Bảo vệ pin của Samsung (`protect_battery`, `battery_protection_threshold`, `battery_protection_recharge_level`) theo mức 20%–100%. Thông báo **Live Updates** cần Android 16 (API 36) trở lên. Không hỗ trợ đổi ngưỡng trên máy không dùng cơ chế Bảo vệ pin của Samsung. |
+| **DeX Auto Hz** (`:feature-display`) | Android 12+, Samsung device with **wired Samsung DeX** | Uses `SamsungHighRefresh` (`IMultiTaskingBinder`), `SurfaceFlinger`, and `IDisplayManager`. Reading/changing **Qualcomm** display timings requires a Qualcomm Snapdragon device exposing `vendor.qti.hardware.display.config.IDisplayConfig`. Exynos/MediaTek devices or firmware that restricts `requestDisplayModes` / `RESTRICT_DISPLAY_MODES` for shell UID `2000` cannot force external display modes. Wireless DeX reports Android Miracast modes only. |
+| **PhoneMirror** (`:feature-phonemirror`) | Android 12+, active **Samsung DeX** session (wired, wireless, or DeX Web) | Mirrors and controls your phone screen inside DeX (in-app panel or bottom-right floating PiP window). Includes a switch to keep the physical phone screen off during DeX while automatically waking for biometric prompts (`BiometricPrompt`). Floating PiP requires the "Display over other apps" permission. |
+| **DeX Web** (`:feature-dexweb`) | **Android 14 (API 34) or later** | **Internal Wireless DeX** mode requires a Samsung device with Wireless DeX (`SemWifiDisplayConfig`). **Virtual display (30 FPS)** creates an Android secondary display and streams H.264 to Chrome over LAN (resolutions up to 4K depend on the hardware video encoder). |
+| **S Pen Air Mouse** (`:feature-spen`) | Android 12+, Samsung device with `com.sec.feature.spen_usp` and an **Air Actions (BLE) S Pen** | The **S Pen** menu appears only on devices reporting Samsung's S Pen feature flag (hidden automatically on non-S Pen devices). Requires an APK built with the two Samsung S Pen Remote SDK JARs, **Air actions** enabled in One UI, plus **Nearby devices** and **Notifications** permissions. |
+| **Battery protection** (`:feature-bypass`) | Android 12+, Samsung One UI with **Maximum battery protection** settings | Reads/writes Samsung's Battery protection settings (`protect_battery`, `battery_protection_threshold`, `battery_protection_recharge_level`) from **20% to 100%** (1% steps). **Live Updates** notifications require Android 16 (API 36) or later. Custom charge thresholds do not apply on non-Samsung devices without these One UI settings. |
 
-## Yêu cầu Shizuku (Dành cho máy không root)
+---
 
-Ứng dụng **không cần root máy** và được thiết kế để chạy thông qua **Shizuku**.
+## Shizuku Setup (For Non-Rooted Devices)
 
-- **Phiên bản & chế độ bắt buộc:** Phải dùng **Shizuku ≥ 13** chạy bằng quyền **ADB shell (`UID 2000`)**.
-- **Không dùng chế độ Root (`UID 0`):** Mã kiểm tra trong `:core-shizuku` (`ShizukuAccess`) và các UserService (`DisplayUserService`, `PhoneMirrorShellService`, `ShellDisplay`, `ShellMouse`, `ShizukuChecks`) đều khóa cứng `UID == 2000`. Nếu khởi động Shizuku bằng root, ứng dụng sẽ báo *"Shizuku cần chạy bằng ADB shell (UID 2000)"* và không kích hoạt dịch vụ.
-- **Nếu chưa bật Shizuku:** Bạn vẫn mở được giao diện Tổng quan, xem thông tin màn hình/pin cơ bản và vào Cài đặt, nhưng các thao tác điều khiển hệ thống sẽ bị khóa.
+You **do not need root** to use DeX Advanced. Instead, privileged system actions run through **Shizuku**.
 
-### Shizuku được dùng để làm gì trong từng tính năng?
-- **DeX Auto Hz:** Gọi API ẩn của `SurfaceFlinger`, `IDisplayManager`, `IMultiTaskingBinder`, đọc/đổi mode Qualcomm và tự hoàn nguyên độ phân giải/Hz khi rút màn hình.
-- **PhoneMirror:** Phản chiếu `Display.DEFAULT_DISPLAY`, khóa/tắt màn hình điện thoại trong phiên DeX và bơm thao tác chạm/chuột/phím (`InputManager.injectInputEvent`) về điện thoại.
-- **DeX Web:** Khởi tạo phiên Wireless DeX / Virtual Display và truyền sự kiện chuột, bàn phím từ Chrome vào đúng `Display ID`.
-- **S Pen Air Mouse:** Tạo thiết bị chuột ảo UHID / `uinput` dưới quyền shell UID 2000 (`ShellMouse`).
-- **Bảo vệ pin:** Đọc và ghi tạm thời các thiết lập Bảo vệ pin Samsung kèm nhật ký hoàn nguyên an toàn khi rút cáp hoặc dừng phiên.
+- **Required version & mode:** **Shizuku 13 or later** started via **ADB shell (`UID 2000`)**.
+- **Root mode (`UID 0`) is NOT supported:** `:core-shizuku` (`ShizukuAccess`) and every module's UserService (`DisplayUserService`, `PhoneMirrorShellService`, `ShellDisplay`, `ShellMouse`, `ShizukuChecks`) strictly require `UID == 2000`. If Shizuku is running as root, the app will report *"Shizuku must run as ADB shell (UID 2000)"* and refuse to start privileged services.
+- **Without Shizuku:** You can still open **Overview**, view basic display/battery info, and access **Settings**, while system-level controls stay disabled.
 
-### Cách bật Shizuku trên máy không root
-1. Cài ứng dụng **Shizuku** (phiên bản 13 trở lên).
-2. Bật **Tùy chọn nhà phát triển** trên điện thoại → bật **Gỡ lỗi không dây (Wireless debugging)** (hoặc dùng cáp USB + ADB trên máy tính).
-3. Mở Shizuku → chọn **Khởi động qua Gỡ lỗi không dây** (hoặc chạy lệnh `adb` theo hướng dẫn của Shizuku) để Shizuku chạy ở chế độ **ADB shell (UID 2000)**. [Hướng dẫn Shizuku](https://shizuku.rikka.app/guide/setup/)
-4. Mở **DeX Advanced** → vào **Cài đặt → Shizuku → Quản lý quyền Shizuku** → chọn **Cho phép**.
-5. *(Khuyên dùng trên One UI)* Vào cài đặt pin của ứng dụng để đặt **Không hạn chế** cho cả **Shizuku** và **DeX Advanced**, tránh bị hệ thống đóng tiến trình nền khi tắt màn hình điện thoại.
+### What Each Feature Uses Shizuku For
+- **DeX Auto Hz:** Calls `SurfaceFlinger`, `IDisplayManager`, `IMultiTaskingBinder`, Qualcomm `IDisplayConfig`, and automatically restores phone/external settings on disconnect.
+- **PhoneMirror:** Mirrors `Display.DEFAULT_DISPLAY`, keeps the phone screen off while DeX is active, and injects touch/mouse/keyboard events (`InputManager.injectInputEvent`) to the phone.
+- **DeX Web:** Starts Wireless DeX / Virtual Display sessions and forwards mouse and keyboard input from Chrome to the target `Display ID`.
+- **S Pen Air Mouse:** Creates a virtual UHID / `uinput` mouse under shell `UID 2000` (`ShellMouse`).
+- **Battery protection:** Safely reads and updates Samsung Battery protection settings with a recovery journal that restores original values when unplugging or stopping.
 
-## Thiết bị đã thử nghiệm
+### Quick Setup on a Non-Rooted Phone
+1. Install **Shizuku** (v13 or later) from [shizuku.rikka.app/download](https://shizuku.rikka.app/download).
+2. Enable **Developer options** on your phone and turn on **Wireless debugging** (or use USB debugging from a PC).
+3. Open Shizuku and choose **Start via Wireless debugging** (or start it via `adb`) so Shizuku runs as **ADB shell (UID 2000)**. See the [Shizuku setup guide](https://shizuku.rikka.app/guide/setup/).
+4. Open **DeX Advanced** → go to **Settings → Shizuku → Manage Shizuku access** → tap **Allow**.
+5. *(Recommended on One UI)* Set battery usage to **Unrestricted** for both **Shizuku** and **DeX Advanced** so One UI does not kill background services when the phone screen turns off.
 
-Theo nhật ký kiểm thử và tài liệu trong mã nguồn hiện tại:
+---
 
-- **Samsung Galaxy S24 Ultra (`SM-S928B`):** Thiết bị kiểm thử chính cho toàn bộ ứng dụng — bao gồm **DeX Auto Hz** (DeX có dây, không dây, xác nhận 15 giây, khôi phục khi rút cáp), **PhoneMirror** (cửa sổ trong app & PiP nổi, tắt màn hình điện thoại, đánh thức khi có sinh trắc học), **S Pen Air Mouse**, **Bảo vệ pin** (20%–100%) và **DeX Web** (bản độc lập 0.1.1 trở đi đã xác nhận hoạt động trên `SM-S928B` chạy **Android 17**).
-- **Tham chiếu biến thể khác:** Phần giao tiếp Qualcomm `IDisplayConfig` có đối chiếu cấu trúc AIDL từ tài liệu nghiên cứu trên **Galaxy S24 Ultra (`SM-S928U`)**.
-- **Các thiết bị Samsung Galaxy / Android khác:** Chưa có kết quả kiểm thử trực tiếp được ghi nhận trong repo. Các máy Galaxy đời khác (One UI 5.1+ / Android 12+) hoặc máy Android 14+ dùng Virtual Display của DeX Web có thể hoạt động từng phần tùy theo firmware, SoC và quyền API hệ thống cấp cho `UID 2000`.
+## Tested Devices
 
-## Phát hành tự động trên GitHub
+Based on test logs and documentation in this repository:
 
-Mở dự án ngay ở thư mục gốc của repo. Khi muốn tạo bản mới, tăng cả `versionCode` và `versionName` trong `app/build.gradle.kts`, rồi commit và push mã nguồn lên `main`. Workflow **Publish DeX Advanced APK** chạy unit test và Android Lint, build APK release, xác minh chữ ký và đăng APK vào GitHub Releases. Tag lấy từ `versionName` của APK. Nếu tag đã có bản phát hành, workflow chỉ chạy build và kiểm thử.
+- **Samsung Galaxy S24 Ultra (`SM-S928B`):** Primary real-device test hardware for the full app — covering **DeX Auto Hz** (wired DeX, wireless DeX, 15-second confirmation rollback, cable disconnect restore), **PhoneMirror** (in-app view & floating PiP, phone screen-off toggle, biometric auto-wake), **S Pen Air Mouse**, **Battery protection** (20%–100%), and **DeX Web** (confirmed working on `SM-S928B` running **Android 17** since standalone DeX Web 0.1.1).
+- **Variant reference:** Qualcomm `IDisplayConfig` AIDL handling also references research documented for the **Galaxy S24 Ultra (`SM-S928U`)**.
+- **Other Samsung Galaxy / Android devices:** No direct on-device test results are recorded in this repository yet. Other Galaxy devices (One UI 5.1+ / Android 12+) or Android 14+ devices using DeX Web's Virtual display mode may work partially depending on firmware, SoC, and permissions granted to `UID 2000`.
 
-Thiết lập một lần bằng GitHub CLI đã đăng nhập bằng tài khoản có quyền quản lý Actions secrets của repo. Dùng keystore đã ký các bản DeX Advanced trước đây để cài đè. Tham số cuối trỏ tới thư mục chứa hai JAR Samsung từ dự án S Pen gốc.
+---
+
+## Automated GitHub Releases
+
+Open the project from the repository root. To publish a new release, bump both `versionCode` and `versionName` in `app/build.gradle.kts`, then commit and push to `main`. The **Publish DeX Advanced APK** workflow runs unit tests and Android Lint, builds the release APK, verifies the signing certificate, and publishes the APK to [GitHub Releases](https://github.com/bjendaik/DexAdvanced/releases) using `versionName` as the tag. If the tag already has a release, the workflow only runs build and checks.
+
+Run the one-time setup below using the GitHub CLI (signed in with permission to manage repository Actions secrets). Use the same keystore that signed earlier DeX Advanced releases so updates can install over existing builds, and point the last argument to the folder containing the two Samsung S Pen SDK JARs:
 
 ```bash
 bash scripts/configure-github-release.sh bjendaik/DexAdvanced /path/to/signing.keystore /path/to/spen/libs
 ```
 
-Sau khi thiết lập, có thể chọn **Actions → Publish DeX Advanced APK → Run workflow** trên nhánh mặc định để chạy lại cùng phiên bản. Keystore và Samsung SDK được tải từ GitHub Actions secrets khi build. [GitHub Releases](https://github.com/bjendaik/DexAdvanced/releases)
+Once configured, you can also trigger **Actions → Publish DeX Advanced APK → Run workflow** on the default branch to rebuild the current version. Keystore and Samsung SDK files are loaded from GitHub Actions secrets during CI builds.
 
-Trong ứng dụng, vào **Cài đặt → Cập nhật phần mềm** để xem nội dung thay đổi và tải bản mới từ Releases. Khi tải xong, bấm **Cài đặt** để mở trình cài đặt Android. Ứng dụng kiểm tra khi mở và định kỳ khi Android cho phép chạy nền. Thông báo bản mới tuân theo cài đặt thông báo của DeX Advanced.
+Inside the app, go to **Settings → Software update** to view release notes and download newer versions directly from GitHub Releases, then tap **Install** to launch the Android package installer. Release notes shown in-app and on GitHub Releases are read from `app/src/main/res/raw/release_notes.txt` (Vietnamese) and `app/src/main/res/raw-en/release_notes.txt` (English), with `versionName` on the first line followed by the changelog.
 
-Khi phát hành, ghi `versionName` trên dòng đầu tiên và mô tả thay đổi ở các dòng tiếp theo của `app/src/main/res/raw/release_notes.txt` (Tiếng Việt) và `app/src/main/res/raw-en/release_notes.txt` (English). Nội dung hiển thị trong ứng dụng và GitHub Releases.
+### Reusing the Release Workflow for Another Android Project
 
-### Dùng lại cho dự án Android khác
+Copy `.github/workflows/android-release.yml`, `.github/workflows/publish-apk.yml`, and `scripts/configure-github-release.sh` to the root of your repository. Update the workflow names, branches, `apk_name`, `sdk_packages`, and `build_tools` as needed. For standard Android projects without the Samsung S Pen SDK, remove `require_spen_sdk` and `spen_sdk`, run the script with the first two arguments, and update `certificate_sha256` to match your signing key (or omit it if no previous release exists).
 
-Chép `.github/workflows/android-release.yml`, `.github/workflows/publish-apk.yml` và `scripts/configure-github-release.sh` vào thư mục gốc của repo mới. Đổi tên workflow, nhánh, `apk_name`, `sdk_packages` và `build_tools` theo dự án. Nếu dự án chỉ dùng Android SDK thông thường, bỏ `require_spen_sdk` và ánh xạ `spen_sdk`, rồi chạy script với hai tham số đầu. Đặt `certificate_sha256` theo chứng chỉ ký của dự án mới hoặc bỏ dòng đó nếu chưa có bản phát hành để so sánh. Mẫu dùng Gradle Wrapper và một APK từ module `:app`.
+---
 
-## Mã nguồn và phạm vi hiện tại
+## Modules & Architecture
 
-| Module | Nguồn | Trạng thái |
+| Module | Source | Notes |
 |---|---|---|
-| DeX Auto Hz | `SDA-1.10.3-source.zip` do người dùng cung cấp | Giữ mã Java, AIDL, JNI, widget và dịch vụ nền trong `:feature-display`. Trang **Màn hình** dùng lại bộ điều khiển gốc. |
-| S Pen Air Mouse | `S-Pen-Air-Mouse-DeX-1.3.7-Chuyen-Du-An.zip` do người dùng cung cấp, trùng mã nguồn với [bjendaik/S-Pen-Air-Mouse-Dex @ 1c2bf04](https://github.com/bjendaik/S-Pen-Air-Mouse-Dex/tree/1c2bf0455f28de50ddaead3303c0b1de1269881c) | Giữ mã Kotlin, AIDL, JNI, cấu hình và bài kiểm thử trong `:feature-spen`. Đóng gói hai JAR Samsung từ ZIP. |
-| Bảo vệ pin | `SamsungChargingDisplayTest.zip` v0.6 do người dùng cung cấp | Dùng bộ điều khiển Bảo vệ pin Tối đa cùng mã đọc BatteryManager, widget, overlay, thông báo và phần chẩn đoán gốc. |
-| DeX Web | `DeX-Web-0.1.8-DexAdvanced.zip` do người dùng cung cấp | Có mục **DeX Web** trong menu chính trên Android 14 trở lên. Hỗ trợ Wireless DeX hoặc virtual display qua Chrome, chuột, bàn phím và truyền tệp trong mạng LAN. [Hướng dẫn DeX Web](feature-dexweb/USAGE.md) |
-| PhoneMirror | Phát triển nội bộ trong `:feature-phonemirror` | Có mục **PhoneMirror** để phản chiếu và điều khiển màn hình điện thoại ngay trên DeX (trong app hoặc PiP nổi), hỗ trợ tắt màn hình điện thoại khi dùng DeX và tự sáng lại khi có xác thực sinh trắc học. |
+| **DeX Auto Hz** | `SDA-1.10.3-source.zip` | Java, AIDL, JNI (`libdexddc.so`), widget, and background service in `:feature-display`. Powers the **Display** page. |
+| **PhoneMirror** | Built in `:feature-phonemirror` | Mirrors and controls the phone screen on DeX (in-app or floating PiP), supports always-off phone screen on DeX and automatic wake on biometric prompts. |
+| **S Pen Air Mouse** | `S-Pen-Air-Mouse-DeX-1.3.7-Chuyen-Du-An.zip` ([bjendaik/S-Pen-Air-Mouse-Dex @ 1c2bf04](https://github.com/bjendaik/S-Pen-Air-Mouse-Dex/tree/1c2bf0455f28de50ddaead3303c0b1de1269881c)) | Kotlin, AIDL, JNI, and unit tests in `:feature-spen`. Packages the two Samsung SDK JARs. |
+| **Battery protection** | `SamsungChargingDisplayTest.zip` v0.6 | Maximum battery protection controller, `BatteryManager` reader, widget, overlay, notifications, and diagnostics across `:feature-bypass`, `:charging-data`, and `:charging-presentation`. |
+| **DeX Web** | `DeX-Web-0.1.8-DexAdvanced.zip` | Appears as **DeX Web** in the main menu on Android 14+. Supports Wireless DeX or virtual displays in Chrome with mouse, keyboard, and LAN file transfer. [DeX Web Usage Guide (VI)](feature-dexweb/USAGE.md) |
 
-### DeX Auto Hz 1.10.3
+### Key Module Details
 
-- Mã gốc nhận diện màn hình bằng Display ID và định danh phần cứng, sử dụng Samsung High Refresh, đường mode Android hoặc Qualcomm tùy firmware, và điều phối nhịp qua SurfaceFlinger. Tùy chọn giữ nhịp điện thoại là thao tác riêng. Mặc định chỉ thử mode trên màn hình đã chọn. Nếu người dùng từng xác nhận một mode điện thoại, cơ chế gốc có thể áp lại chính hồ sơ đó.
-- Khi màn hình có dây ngắt, dịch vụ trả chính sách độ phân giải và tần số quét của điện thoại về giá trị trước khi áp cấu hình trong phiên màn hình ngoài. Dịch vụ chờ một khoảng ngắn để nhận diện màn hình đang kết nối lại và đọc lại chính sách sau khôi phục.
-- Báo riêng Hz Android, nhịp vẽ đo tại cửa sổ đang mở và timing Qualcomm khi đọc được. DeX không dây chỉ báo mode Miracast mà Android cung cấp. Mã gốc chỉ điều chỉnh mode ngoài trên đường có dây.
-- Sau khi bấm **Áp dụng**, mục xác nhận hiện ngay dưới nút với thời gian còn lại, **Hủy** và **Giữ thay đổi**. Bấm **Giữ thay đổi** trong 15 giây để lưu ngay độ phân giải và Hz của phiên thử cho màn hình tương ứng. Số đo Android và Qualcomm được hiển thị riêng. UserService xử lý hết hạn kể cả khi chuyển trang hoặc thu nhỏ ứng dụng và dùng nhật ký shell riêng theo package để hoàn tác khi cần.
-- Giữ widget launcher `TelemetryWidget`, dịch vụ nền `FloatingWidgetService` loại `specialUse`, `BootReceiver`, thông báo xác nhận và áp lại hồ sơ theo đúng định danh màn hình. Công tắc áp lại hồ sơ nằm trong trang **Màn hình**. Hai bộ chọn độ phân giải và Hz đọc lại chế độ thực tế sau khi áp hồ sơ hoặc khôi phục. Quyền thông báo được quản lý trong **Cài đặt → Thông báo**.
-- Mã gốc dùng Application `DexApplication`, quyền foreground service, thông báo, Wi-Fi state, nhận boot và Shizuku API 13.1.5. Các thư viện Android gồm Material 1.12.0, AppCompat và AndroidX Core. JNI `libdexddc.so` dùng NDK 27.2.12479018. Các quyền và provider Shizuku được hợp nhất trong APK.
+- **DeX Auto Hz (`:feature-display`):** Identifies displays by Display ID and hardware ID; supports Samsung High Refresh, Android display modes, or Qualcomm `IDisplayConfig` depending on firmware, with SurfaceFlinger pacing and automatic rollback on wired disconnect or after the 15-second confirmation timeout. Includes `TelemetryWidget`, `FloatingWidgetService`, and `BootReceiver`.
+- **S Pen Air Mouse (`:feature-spen`):** Supports ×1–×4 sensitivity (100%–400%), quick press for left-click, 500 ms hold-still + release for right-click, hold + move for drag, scroll, Back/Next gestures, center/90° calibration, auto-reconnect, and auto-start on pen removal via `MouseSessionService` and `ShellMouse` (UHID/`uinput` under `UID 2000`).
+- **Battery protection (`:feature-bypass`):** Sets charge limits from 20% to 100% manually or automatically when a wired external display is connected (when DeX Advanced is open and Shizuku is ready), logs changes before applying, and restores prior Samsung settings when unplugging or stopping via **Restore charging settings**.
+- **App shell (`:app`, `:core-shizuku`, `:core-notifications`):** Compose Material 3 UI with responsive bottom/left navigation (switches at `840dp`), side-by-side panels on **Display** (`≥ 560dp` content width), Light/Dark/System themes, Vietnamese & English UI, JSON settings backup/restore, and shared Shizuku state.
 
-### S Pen Air Mouse
+---
 
-- Mục S Pen hiện khi PackageManager báo tính năng Samsung `com.sec.feature.spen_usp`. Trang có hai phần **Kết nối** và **Độ nhạy**. Air Mouse ưu tiên màn hình DeX khi có và dùng chế độ tiết kiệm pin khi bút không hoạt động. [Samsung Galaxy Store](https://seller.samsungapps.com/guidePopup.as?localeLanguage=ko&numcid=0201020000&viewmore=0201020102)
-- Thanh **Độ nhạy** chạy từ ×1 đến ×4, tương ứng 100% đến 400%. Mức đã lưu dưới 100% được đưa về ×1 khi sử dụng hoặc khôi phục.
-- Bấm rồi thả nhanh để nhấp trái. Giữ nút và giữ bút yên ít nhất 500 ms, sau đó thả để nhấp phải. Giữ nút và di chuyển bút trong chế độ rê chuột để kéo bằng chuột trái. Nút vẫn gửi thao tác chuột khi đồng thời đánh thức cảm biến chuyển động.
+## Preparing the Samsung S Pen SDK (Local Builds)
 
-- Giữ bộ lọc và thuật toán di chuyển, nhấn trái/phải, kéo, cuộn, Back/Next, hiệu chỉnh tâm và góc 90°, tùy chọn hướng trục, theo dõi khe và tự kết nối lại. `MouseSessionService` dùng loại foreground service `connectedDevice` và giữ phiên khi chuyển menu. `ShellMouse` dùng UHID hoặc uinput dưới ADB shell UID 2000.
-- `PenWatcherBootReceiver` khôi phục theo dõi nếu đủ điều kiện. `PenConnectionActivity` là cửa sổ kỹ thuật của SDK, có quyền `DUMP` và kiểm tra token. Quyền người dùng gồm Thiết bị ở gần và thông báo. Quyền khai báo thêm là `BIND_SPEN_REMOTE`.
+The Kotlin integration code is included in public checkouts ([SpenSource.kt](feature-spen/src/main/java/vn/spenairmouse/dex/SpenSource.kt) · [MouseSessionService.kt](feature-spen/src/main/java/vn/spenairmouse/dex/MouseSessionService.kt) · [Samsung S Pen Remote SDK Docs](https://developer.samsung.com/galaxy-spen-remote/s-pen-remote-sdk.html)).
 
-#### Chuẩn bị SDK S Pen
-
-Mã kết nối Samsung SDK và mã xử lý sự kiện bút có sẵn trong checkout công khai. [SpenSource.kt](feature-spen/src/main/java/vn/spenairmouse/dex/SpenSource.kt) · [MouseSessionService.kt](feature-spen/src/main/java/vn/spenairmouse/dex/MouseSessionService.kt) · [Tài liệu Samsung S Pen Remote SDK](https://developer.samsung.com/galaxy-spen-remote/s-pen-remote-sdk.html)
-
-Để build có hỗ trợ phần cứng S Pen, lấy ZIP S Pen Remote SDK 1.0.1 từ Samsung Developer hoặc dùng bản ZIP SDK bạn đã có. Chạy lệnh sau từ thư mục gốc repo, thay đường dẫn ZIP bằng vị trí tệp của bạn. [Tải SDK từ Samsung Developer](https://developer.samsung.com/galaxy-spen-remote/download.html)
+To build with S Pen hardware support, download **S Pen Remote SDK 1.0.1** from [Samsung Developer](https://developer.samsung.com/galaxy-spen-remote/download.html) and extract both JARs from the repository root:
 
 ```bash
 unzip -j /path/to/S-Pen-Remote-SDK-2-JAR.zip '*sdk-v1.0.0.jar' '*spenremote-v1.0.1.jar' -d feature-spen/libs
 ```
 
-Gradle tìm `feature-spen/libs/sdk-v1.0.0.jar` và `feature-spen/libs/spenremote-v1.0.1.jar`. Hai JAR được chuẩn bị cục bộ hoặc nạp từ secret `SPEN_SDK_BASE64` trong GitHub Actions. Việc phân phối lại SDK cần có quyền theo điều khoản của Samsung. [Điều khoản Samsung Developer](https://developer.samsung.com/end-user-license?location=global&version=1)
+Gradle expects `feature-spen/libs/sdk-v1.0.0.jar` and `feature-spen/libs/spenremote-v1.0.1.jar` (supplied via the `SPEN_SDK_BASE64` secret in GitHub Actions). Redistribution is subject to [Samsung Developer License Terms](https://developer.samsung.com/end-user-license?location=global&version=1).
 
-### Bảo vệ pin
+---
 
-- Trong **Bảo vệ pin → Giới hạn sạc**, chọn từ 20% đến 100%, theo từng 1%, rồi bấm **Bật Bảo vệ pin** hoặc bật **Tự bật khi cắm màn hình có dây**. Ứng dụng dùng loại kết nối màn hình do Android báo để tự bật khi DeX Advanced đang hiển thị và Shizuku đã sẵn sàng. Phiên mở khi có màn hình ngoài kết thúc và trả cài đặt Bảo vệ pin về trước phiên khi rút màn hình, kể cả nếu dock vẫn cấp nguồn. Phiên sạc USB độc lập theo dõi việc rút và cắm lại cáp sạc.
-- Trang **Bảo vệ pin** có hai thẻ là **Công suất pin** và **Giới hạn sạc**. Thẻ công suất tự cập nhật số watt ước tính, phần trăm pin và nhiệt độ khi trang hiển thị. Phương án đọc dòng theo mA được dùng khi phương pháp ước tính gốc cần giá trị dự phòng. **Ngưỡng đã đọc lại** trong Tổng quan là giá trị Samsung Settings trả về.
-- Ứng dụng ghi nhật ký hoàn nguyên trước khi đổi cấu hình. Chọn **Dừng và khôi phục** để kết thúc phiên. Nếu còn cấu hình cần hoàn nguyên sau khi cập nhật hoặc khi Android dừng ứng dụng, khởi động Shizuku và chọn **Khôi phục cấu hình sạc**.
-- `BypassMonitorService` giữ phiên giới hạn sạc. `TestService` chạy khi bắt đầu theo dõi hiển thị hoặc phép chẩn đoán. Hai dịch vụ dùng foreground `specialUse` và thông báo riêng. `ChargingWidget` mở trang Bảo vệ pin. Các UserService điều khiển sạc và khảo sát SystemUI kiểm tra ADB shell UID 2000.
-- Live Updates cần API 36 trở lên. Phiên bản Android và One UI quyết định trạng thái ưu tiên thông báo. Chế độ mẫu của nguồn gốc chỉ khả dụng trong bản debug riêng với `-PenableChargingSamples=true`.
+## Building & Testing Locally
 
-## Cấu trúc và build
-
-- `:app` chứa Activity chính và tối đa sáu trang với menu Compose Material 3. Menu tự đổi sang bên trái từ 840dp. Mỗi cửa sổ giữ trang và vị trí cuộn riêng. Hồ sơ, hoạt động nền và quyền Shizuku được dùng chung.
-- Giao diện dùng màu xanh dương với chế độ Sáng, Tối hoặc Theo hệ thống. Cấu hình AMOLED từ bản cũ chuyển sang Tối khi cập nhật hoặc nhập bản sao lưu.
-- Trang **Màn hình** xếp **Thiết bị hiển thị** và **Nhịp vẽ ứng dụng** cạnh nhau từ 560dp chiều rộng nội dung sau khi trừ menu và lề. Khi cửa sổ hẹp hơn, hai khối xếp dọc trong cùng vùng cuộn.
-- `:core-shizuku` quản lý một provider. Thao tác cấp quyền nằm trong **Cài đặt → Shizuku**. Các module dùng UserService riêng để giữ cơ chế nền sẵn có.
-- `:feature-display` và `:feature-spen` giữ giao diện điều khiển Android View gốc trong vùng nội dung Compose. Namespace nguồn được giữ cho AIDL và JNI.
-- `:feature-bypass` giữ giao diện Compose và bộ điều khiển sạc. `:charging-data` giữ số đọc BatteryManager. `:charging-presentation` giữ widget, overlay và thông báo.
-- `:feature-dexweb` đóng gói giao diện quản lý phiên, dịch vụ nền, màn hình ảo và tài nguyên trang web. [Hướng dẫn kiểm thử kết nối](feature-dexweb/USAGE.md)
-- Trang **S Pen → Kết nối** cho phép bật Air Mouse hoặc tự chạy khi rút bút. Phiên đã bắt đầu chạy trong dịch vụ nền khi chuyển trang hoặc thu nhỏ.
-
-1. Cài JDK 17, Android SDK Platform 35 và 36, Build Tools 35.0.0 và NDK 27.2.12479018. Đặt `ANDROID_HOME` hoặc `sdk.dir` trong `local.properties`.
-2. Thêm hai JAR Samsung vào `feature-spen/libs/` theo mục [Chuẩn bị SDK S Pen](#chuẩn-bị-sdk-s-pen).
-3. Build và cài APK. Cờ `-PrequireSpenSdk=true` khiến Gradle dừng nếu thiếu một trong hai JAR.
+1. Install **JDK 17**, **Android SDK Platforms 35 & 36**, **Build Tools 35.0.0**, and **NDK 27.2.12479018**. Set `ANDROID_HOME` or `sdk.dir` in `local.properties`.
+2. Add the two Samsung S Pen JARs to `feature-spen/libs/` (see [Preparing the Samsung S Pen SDK](#preparing-the-samsung-s-pen-sdk-local-builds)).
+3. Run unit tests, Lint, and build/install the debug APK (`-PrequireSpenSdk=true` fails the build if either JAR is missing):
 
 ```bash
 ./gradlew -PrequireSpenSdk=true :feature-display:testDebugUnitTest :feature-spen:testDebugUnitTest :feature-bypass:testDebugUnitTest :app:lintDebug :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-4. Trên Galaxy S24 Ultra, khởi động Shizuku bằng ADB hoặc gỡ lỗi không dây. Trong DeX Advanced, mở **Cài đặt → Shizuku → Quản lý quyền Shizuku**. Cấp quyền thông báo để có thể mở xác nhận trên điện thoại nếu màn hình ngoài tạm tắt. Cấp **Thiết bị ở gần** khi lần đầu dùng S Pen và bật **Thao tác không chạm** trong One UI. [Hướng dẫn Shizuku](https://shizuku.rikka.app/guide/setup/)
-5. Trong **Cài đặt → Thông báo**, chọn **Bật hoặc tắt thông báo trong Android** để đổi quyền thông báo của DeX Advanced. Để thu hồi quyền Shizuku, chọn **Thu hồi quyền trong Shizuku**, mở **Quản lí ứng dụng** rồi tắt DeX Advanced.
+---
 
-## Kiểm thử trên Galaxy S24 Ultra
+## Manual Verification Checklist (Galaxy S24 Ultra)
 
-1. Ghi lại phiên bản One UI và Android. Thử điện thoại, DeX có dây và DeX không dây. Trong trang Màn hình, chọn màn hình và tần số rồi phóng to và thu cửa sổ qua ngưỡng 840dp. Kiểm tra hai khối, lựa chọn hiện tại, cuộn, sidebar và đồng bộ cấu hình nếu có hai cửa sổ.
-2. Trên DeX có dây, chọn màn hình ngoài theo Display ID, bật Samsung High Refresh rồi đổi mode. Đối chiếu với **Tín hiệu Qualcomm** và OSD màn hình. Dùng hàng xác nhận dưới **Áp dụng** để thử giữ, hủy và chờ 15 giây. Thử đổi trang, thu nhỏ, ngắt dây và ngắt Shizuku trong lúc xác nhận. Quan sát chế độ điện thoại trước và sau từng lần thử.
-3. Cắm lại đúng màn hình khi trang **Màn hình** đang mở để kiểm tra áp hồ sơ đã giữ. Kiểm tra bộ chọn độ phân giải và Hz tự cập nhật khi cắm lại, khi bấm **Hủy** và khi hết thời gian xác nhận. Thêm widget **DeX Auto Hz** trong launcher và kiểm tra widget mở đúng trang trong DeX Advanced.
-4. Thử S Pen khi đổi menu, thu nhỏ và kết nối lại Shizuku. Kiểm tra chuột trên đúng màn hình, thao tác nút, độ nhạy, chạy tự động khi rút bút và khôi phục tiến trình. Trên thiết bị thiếu cờ S Pen, kiểm tra menu dưới, sidebar, Tổng quan và Cài đặt.
-5. Xuất cấu hình JSON, đổi tùy chọn, rồi nhập lại để xác nhận giao diện, hồ sơ màn hình, cấu hình S Pen và ngưỡng Bảo vệ pin được phục hồi.
-6. Trên tài khoản Android chính, thử giới hạn 20%, 40%, một ngưỡng lẻ và 100%. So mức pin và trạng thái nạp với cài đặt Samsung khi cắm, rút và cắm lại cáp USB. Thử đổi độ phân giải và Hz điện thoại rồi chỉ rút cáp màn hình trong khi dock vẫn cấp nguồn. Đối chiếu cấu hình điện thoại và ngưỡng Bảo vệ pin với giá trị trước phiên, kể cả khi thu nhỏ ứng dụng. Thử tiếp dừng phiên, mất Shizuku và chạy Air Mouse cùng lúc.
-
-## Kiểm chứng
-
-APK debug phục vụ kiểm thử. Các cơ chế điều khiển phần cứng Samsung và kết nối S Pen trên Galaxy S24 Ultra cần kiểm thử trên thiết bị thật.
-
-Bản 0.4.10 build thành công với `-PrequireSpenSdk=true` và vượt qua 71 bài kiểm thử tự động. Bộ kiểm thử bao gồm đồng bộ lựa chọn theo chế độ màn hình đã khôi phục, nhấp trái khi thả nhanh, kéo khi di chuyển lúc giữ nút và nhấp phải khi thả sau khi giữ yên. Bản APK dùng chữ ký debug của các bản DeX Advanced trước và chứa hai thư viện Samsung S Pen.
-
-Ứng dụng dùng SDK 36 để biên dịch Live Updates và target SDK 35 để giữ hành vi tương thích Android của các bản tích hợp trước. Dữ liệu mẫu tắt trong APK kiểm thử mặc định và trong cấu hình release.
+1. Record the One UI and Android versions; test phone mode, wired DeX, and wireless DeX, resizing the window across the `840dp` sidebar threshold.
+2. On wired DeX, select the external display by Display ID, toggle Samsung High Refresh, change modes, and compare against **Qualcomm signal** and the monitor OSD; test **Keep changes**, **Cancel**, the 15-second timeout, and wired disconnect rollback.
+3. Reconnect the same monitor while **Display** is open to verify saved profile auto-apply and **DeX Auto Hz** launcher widget navigation.
+4. Test **S Pen Air Mouse** across navigation, minimize/restore, Shizuku reconnect, pointer buttons, sensitivity, and auto-start on pen removal (and verify the S Pen tab stays hidden on non-S Pen devices).
+5. Export settings to JSON, change preferences, and re-import to verify full state restoration.
+6. On the primary Android user, test **Battery protection** limits (20%, 40%, an odd percentage, and 100%) across USB plug/unplug and monitor-only disconnect while a dock still supplies power.
