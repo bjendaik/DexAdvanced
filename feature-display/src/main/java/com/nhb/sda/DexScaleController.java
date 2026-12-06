@@ -49,6 +49,17 @@ final class DexScaleController {
         String label(String defaultLabel) {
             return this == DEFAULT ? defaultLabel : w + ":" + h;
         }
+
+        String label(String defaultLabel, int initWidth, int initHeight) {
+            if (this == DEFAULT) {
+                String ratio = simplifiedRatio(initWidth, initHeight);
+                return ratio.isEmpty() ? defaultLabel : ratio + " (" + defaultLabel + ")";
+            }
+            String base = w + ":" + h;
+            return this == detectStandardRatio(initWidth, initHeight)
+                    ? base + " (" + defaultLabel + ")"
+                    : base;
+        }
     }
 
     private DexScaleController() {}
@@ -188,10 +199,24 @@ final class DexScaleController {
         return sizeOptionsForRatio(initWidth, initHeight, AspectRatio.DEFAULT, defaultLabel);
     }
 
+    static List<AspectRatio> ratioOptions(int initWidth, int initHeight) {
+        List<AspectRatio> out = new ArrayList<>();
+        if (detectStandardRatio(initWidth, initHeight) == AspectRatio.DEFAULT) {
+            out.add(AspectRatio.DEFAULT);
+        }
+        out.add(AspectRatio.RATIO_16_9);
+        out.add(AspectRatio.RATIO_16_10);
+        out.add(AspectRatio.RATIO_21_9);
+        out.add(AspectRatio.RATIO_32_9);
+        out.add(AspectRatio.RATIO_4_3);
+        return out;
+    }
+
     static AspectRatio detectRatio(int width, int height, int initWidth, int initHeight) {
-        if (width <= 0 || height <= 0) return AspectRatio.DEFAULT;
+        AspectRatio nativeRatio = detectStandardRatio(initWidth, initHeight);
+        if (width <= 0 || height <= 0) return nativeRatio;
         if (initWidth > 0 && initHeight > 0 && width == initWidth && height == initHeight) {
-            return AspectRatio.DEFAULT;
+            return nativeRatio;
         }
         double target = (double) width / (double) height;
         AspectRatio best = AspectRatio.DEFAULT;
@@ -212,16 +237,15 @@ final class DexScaleController {
 
     /**
      * Generates Samsung DeX logical resolutions matching the selected aspect ratio
-     * (or the monitor's native ratio when {@link AspectRatio#DEFAULT} is chosen).
+     * and appends {@code (defaultLabel)} on the right of the monitor's native size.
      */
     static List<SizeOption> sizeOptionsForRatio(int initWidth, int initHeight, AspectRatio ratio, String defaultLabel) {
-        List<SizeOption> out = new ArrayList<>();
-        String defSize = initWidth > 0 && initHeight > 0 ? " (" + initWidth + " × " + initHeight + ")" : "";
-        out.add(new SizeOption(defaultLabel + defSize, 0, 0));
-        if (initWidth <= 0 || initHeight <= 0) return out;
+        if (initWidth <= 0 || initHeight <= 0) {
+            return List.of(new SizeOption(defaultLabel, 0, 0));
+        }
 
-        AspectRatio effective = ratio == AspectRatio.DEFAULT
-                ? detectStandardRatio(initWidth, initHeight) : ratio;
+        AspectRatio nativeRatio = detectStandardRatio(initWidth, initHeight);
+        AspectRatio effective = ratio == AspectRatio.DEFAULT ? nativeRatio : ratio;
         Map<String, SizeOption> unique = new LinkedHashMap<>();
         switch (effective) {
             case RATIO_16_9 -> {
@@ -262,11 +286,29 @@ final class DexScaleController {
                 }
             }
         }
-        out.addAll(unique.values());
+        String nativeKey = initWidth + "x" + initHeight;
+        List<SizeOption> out = new ArrayList<>();
+        boolean markedDefault = false;
+        for (Map.Entry<String, SizeOption> entry : unique.entrySet()) {
+            SizeOption option = entry.getValue();
+            if (entry.getKey().equals(nativeKey)) {
+                out.add(new SizeOption(option.label() + " (" + defaultLabel + ")", 0, 0));
+                markedDefault = true;
+            } else {
+                out.add(option);
+            }
+        }
+        if (!markedDefault && effective == nativeRatio) {
+            SizeOption nativeOption = new SizeOption(initWidth + " × " + initHeight + " (" + defaultLabel + ")", 0, 0);
+            int insertAt = 0;
+            while (insertAt < out.size() && out.get(insertAt).width() < initWidth) insertAt++;
+            out.add(insertAt, nativeOption);
+        }
         return out;
     }
 
-    private static AspectRatio detectStandardRatio(int w, int h) {
+    static AspectRatio detectStandardRatio(int w, int h) {
+        if (w <= 0 || h <= 0) return AspectRatio.DEFAULT;
         double r = (double) w / (double) h;
         if (Math.abs(r - (16.0 / 9.0)) < 0.04) return AspectRatio.RATIO_16_9;
         if (Math.abs(r - (16.0 / 10.0)) < 0.04) return AspectRatio.RATIO_16_10;
@@ -276,22 +318,48 @@ final class DexScaleController {
         return AspectRatio.DEFAULT;
     }
 
+    static String simplifiedRatio(int initWidth, int initHeight) {
+        if (initWidth <= 0 || initHeight <= 0) return "";
+        AspectRatio standard = detectStandardRatio(initWidth, initHeight);
+        if (standard != AspectRatio.DEFAULT) {
+            return standard.w + ":" + standard.h;
+        }
+        int g = gcd(initWidth, initHeight);
+        int rw = initWidth / g;
+        int rh = initHeight / g;
+        if (rw <= 40 && rh <= 40) {
+            return rw + ":" + rh;
+        }
+        return String.format(java.util.Locale.US, "%.2f:1", (double) initWidth / initHeight);
+    }
+
+    private static int gcd(int a, int b) {
+        while (b != 0) {
+            int t = a % b;
+            a = b;
+            b = t;
+        }
+        return Math.max(1, a);
+    }
+
     private static void addTier(Map<String, SizeOption> unique, String tag, int w, int h) {
         unique.putIfAbsent(w + "x" + h, new SizeOption(tag + " · " + w + " × " + h, w, h));
     }
 
     static List<DensityOption> densityOptions(int initDpi, String defaultLabel) {
-        List<DensityOption> out = new ArrayList<>();
         int base = initDpi > 0 ? initDpi : 213;
-        out.add(new DensityOption(defaultLabel + " (" + base + " DPI)", 0));
         int[] percents = {75, 85, 100, 115, 130, 150};
         Map<Integer, DensityOption> unique = new LinkedHashMap<>();
         for (int pct : percents) {
+            if (pct == 100) {
+                unique.putIfAbsent(base, new DensityOption("100% · " + base + " DPI (" + defaultLabel + ")", 0));
+                continue;
+            }
             int dpi = Math.max(96, Math.min(640, roundToFour((int) Math.round(base * (pct / 100.0)))));
-            unique.putIfAbsent(dpi, new DensityOption(pct + "% (" + dpi + " DPI)", dpi));
+            if (dpi == base) continue;
+            unique.putIfAbsent(dpi, new DensityOption(pct + "% · " + dpi + " DPI", dpi));
         }
-        out.addAll(unique.values());
-        return out;
+        return new ArrayList<>(unique.values());
     }
 
     private static int roundEven(int value) {

@@ -1,3 +1,3 @@
-0.4.41-dev
-- Fixed empty DeX Resolution, Aspect Ratio, and DPI dropdowns after switching tabs, changing DPI, or recreating the Display view.
-- Prevented delayed Spinner selection callbacks from resetting DeX Resolution and widened fallback resolution tiers for non-standard aspect ratios.
+0.4.42-dev
+- Show standard item lists for DeX Resolution, Aspect Ratio, DPI, and Refresh rate with (Default) appended on the right of the monitor's native/default option.
+- Keep phone refresh rate options clean without a Default label.

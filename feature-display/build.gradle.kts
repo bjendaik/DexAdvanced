@@ -11,7 +11,7 @@ android {
     defaultConfig {
         minSdk = 31
         ndk.abiFilters += listOf("arm64-v8a", "x86_64")
-        buildConfigField("int", "USER_SERVICE_VERSION", "46")
+        buildConfigField("int", "USER_SERVICE_VERSION", "47")
         consumerProguardFiles("consumer-rules.pro")
     }
 

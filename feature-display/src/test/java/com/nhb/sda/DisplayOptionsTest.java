@@ -48,4 +48,10 @@ public class DisplayOptionsTest {
                 List.of(active, fractional), new ModeSpec(1920, 1080, 59.941f), null));
         assertEquals(active, DisplayOptions.pickerMode(List.of(fractional, active), active, null));
     }
+
+    @Test public void marksSixtyHzAsDefaultInRateLabel() {
+        assertEquals("60 Hz (Mặc định)", DisplayOptions.rateLabel(60f, "Mặc định"));
+        assertEquals("60 Hz", DisplayOptions.rateLabel(60f, ""));
+        assertEquals("120 Hz", DisplayOptions.rateLabel(120f, "Mặc định"));
+    }
 }

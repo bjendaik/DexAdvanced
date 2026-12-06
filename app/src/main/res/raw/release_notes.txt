@@ -1,3 +1,3 @@
-0.4.41-dev
-- Sửa lỗi mất danh sách lựa chọn ở Độ phân giải DeX, Tỉ lệ màn hình và DPI khi chuyển tab, đổi DPI hoặc khởi tạo lại giao diện màn hình.
-- Ngăn callback trễ của Spinner làm đặt lại Độ phân giải DeX đã chọn và bổ sung fallback cho tỉ lệ màn hình hẹp.
+0.4.42-dev
+- Hiển thị danh sách bình thường cho Độ phân giải DeX, Tỉ lệ màn hình, DPI và Tần số; giá trị nào là mặc định của màn hình sẽ gắn nhãn (Mặc định) ngay bên phải.
+- Giữ hiển thị thuần số Hz (không gắn Mặc định) khi chọn màn hình điện thoại.

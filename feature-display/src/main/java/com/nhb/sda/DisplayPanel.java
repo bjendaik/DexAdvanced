@@ -532,8 +532,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 .collect(java.util.stream.Collectors.toList()) : new ArrayList<>();
         int index = pacingRates.indexOf(preferred);
         if (index < 0) index = pacingRates.indexOf(pacingActive);
+        boolean phone = selected != null && selected.getInt("type") == DisplayDetectionManager.INTERNAL;
+        String defaultLabel = phone ? "" : host.getString(R.string.display_scale_default);
         syncing = true;
-        data(pacingRate, pacingRates.stream().map(mode -> RefreshRateMonitor.hz(mode.hz()) + " Hz")
+        data(pacingRate, pacingRates.stream().map(mode -> DisplayOptions.rateLabel(mode.hz(), defaultLabel))
                 .collect(java.util.stream.Collectors.toList()), index);
         syncing = false;
         setPacingEnabled(app.shizuku.snapshot());
@@ -594,29 +596,35 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         if (missingAdapter || !nextFingerprint.equals(scaleFingerprint)) {
             scaleFingerprint = nextFingerprint;
             String def = host.getString(R.string.display_scale_default);
-            scaleRatioOptions = java.util.Arrays.asList(DexScaleController.AspectRatio.values());
+            scaleRatioOptions = DexScaleController.ratioOptions(scale.initWidth(), scale.initHeight());
             DexScaleController.AspectRatio activeRatio = scale.customSize()
                     ? DexScaleController.detectRatio(scale.baseWidth(), scale.baseHeight(), scale.initWidth(), scale.initHeight())
-                    : DexScaleController.AspectRatio.DEFAULT;
+                    : DexScaleController.detectStandardRatio(scale.initWidth(), scale.initHeight());
+            if (!scaleRatioOptions.contains(activeRatio)) {
+                scaleRatioOptions = new ArrayList<>(scaleRatioOptions);
+                scaleRatioOptions.add(0, activeRatio);
+            }
             int ratioIdx = Math.max(0, scaleRatioOptions.indexOf(activeRatio));
             lastScaleRatioPos = ratioIdx;
             scaleSizeOptions = DexScaleController.sizeOptionsForRatio(scale.initWidth(), scale.initHeight(), activeRatio, def);
             scaleDensityOptions = DexScaleController.densityOptions(scale.initDpi(), def);
             int sizeIdx = 0;
-            if (scale.customSize()) {
-                for (int i = 0; i < scaleSizeOptions.size(); i++) {
-                    var o = scaleSizeOptions.get(i);
-                    if (o.width() == scale.baseWidth() && o.height() == scale.baseHeight()) { sizeIdx = i; break; }
+            for (int i = 0; i < scaleSizeOptions.size(); i++) {
+                var o = scaleSizeOptions.get(i);
+                if (scale.customSize()
+                        ? (o.width() == scale.baseWidth() && o.height() == scale.baseHeight())
+                        : (o.width() == 0 && o.height() == 0)) {
+                    sizeIdx = i;
+                    break;
                 }
             }
+            int targetDpi = scale.customDpi() ? scale.baseDpi() : 0;
             int dpiIdx = 0;
-            if (scale.customDpi()) {
-                for (int i = 0; i < scaleDensityOptions.size(); i++) {
-                    if (scaleDensityOptions.get(i).density() == scale.baseDpi()) { dpiIdx = i; break; }
-                }
+            for (int i = 0; i < scaleDensityOptions.size(); i++) {
+                if (scaleDensityOptions.get(i).density() == targetDpi) { dpiIdx = i; break; }
             }
             syncing = true;
-            data(scaleRatio, scaleRatioOptions.stream().map(r -> r.label(def))
+            data(scaleRatio, scaleRatioOptions.stream().map(r -> r.label(def, scale.initWidth(), scale.initHeight()))
                     .collect(java.util.stream.Collectors.toList()), ratioIdx);
             data(scaleSize, scaleSizeOptions.stream().map(DexScaleController.SizeOption::label)
                     .collect(java.util.stream.Collectors.toList()), sizeIdx);
@@ -638,12 +646,22 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         String def = host.getString(R.string.display_scale_default);
         scaleSizeOptions = DexScaleController.sizeOptionsForRatio(scale.initWidth(), scale.initHeight(), chosenRatio, def);
         int pickIdx = 0;
-        if (chosenRatio != DexScaleController.AspectRatio.DEFAULT && scaleSizeOptions.size() > 1) {
-            pickIdx = 1;
-            for (int i = 1; i < scaleSizeOptions.size(); i++) {
+        boolean foundMatch = false;
+        for (int i = 0; i < scaleSizeOptions.size(); i++) {
+            var o = scaleSizeOptions.get(i);
+            if (scale.customSize()
+                    ? (o.width() == scale.baseWidth() && o.height() == scale.baseHeight())
+                    : (o.width() == 0 && o.height() == 0)) {
+                pickIdx = i;
+                foundMatch = true;
+                break;
+            }
+        }
+        if (!foundMatch) {
+            for (int i = 0; i < scaleSizeOptions.size(); i++) {
                 if (scaleSizeOptions.get(i).height() >= 1080) {
                     pickIdx = i;
-                    if (scaleSizeOptions.get(i).height() == scale.baseHeight()) break;
+                    break;
                 }
             }
         }
