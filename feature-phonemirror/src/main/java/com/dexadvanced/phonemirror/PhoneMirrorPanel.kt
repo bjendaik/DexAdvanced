@@ -267,9 +267,10 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
             }
         }
 
-        // Apply physical screen-off toggle dynamically while mirroring is running.
-        LaunchedEffect(keepPhoneScreenOff, mirrorRunning) {
-            if (!mirrorRunning) return@LaunchedEffect
+        // Apply physical screen-off toggle dynamically while mirroring (inline or PiP) is running.
+        LaunchedEffect(keepPhoneScreenOff, mirrorRunning, pipActive) {
+            if (!mirrorRunning && !pipActive) return@LaunchedEffect
+            PhoneMirrorOverlayService.updateKeepScreenOff(keepPhoneScreenOff)
             runCatching {
                 val res = client.setPhysicalScreenOff(keepPhoneScreenOff)
                 physicalScreenOffActive = res.getBoolean("active", false)

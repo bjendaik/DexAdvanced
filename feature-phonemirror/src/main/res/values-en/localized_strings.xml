@@ -36,7 +36,8 @@
     <string name="pm_pip_button">Picture-in-Picture</string>
     <string name="pm_pip_active_button">Close PiP</string>
     <string name="pm_pip_title">PhoneMirror</string>
-    <string name="pm_pip_resize">Resize</string>
+    <string name="pm_pip_resize">Quick resize</string>
+    <string name="pm_pip_drag_resize">Drag to resize proportionally</string>
     <string name="pm_pip_expand">Expand</string>
     <string name="pm_pip_close">Close</string>
     <string name="pm_pip_running_title">Pinned in bottom-right Picture-in-Picture</string>

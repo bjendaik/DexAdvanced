@@ -58,6 +58,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     private var viewportFrame: FrameLayout? = null
     private var canvasView: PhoneMirrorCanvasView? = null
     private var statusText: TextView? = null
+    private var powerButton: ImageButton? = null
     private var activeSurface: Surface? = null
     private var activeSurfaceTexture: SurfaceTexture? = null
 
@@ -65,9 +66,12 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     private var preferScreenshot = false
     private var keepScreenOff = false
     private var compactSize = true
+    private var desiredLongEdgePx = 0
     private var phoneWidth = 1080
     private var phoneHeight = 2340
+    private var phoneDpi = 420
     private var phoneState = Display.STATE_ON
+    private var physicalScreenOffActive = false
     private var activeBackend = ""
     private var frameCount = 0L
     private var mirrorJob: Job? = null
@@ -108,6 +112,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             targetDisplayId = resolvedDisplay.displayId
             attachOverlay(resolvedDisplay)
         }
+        activeService = this
         _active.value = true
         return START_NOT_STICKY
     }
@@ -121,6 +126,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         activeSurfaceTexture = null
         runBlocking { runCatching { client.stopMirror() } }
         client.releaseRef()
+        if (activeService === this) activeService = null
         _active.value = false
         super.onDestroy()
         serviceScope.cancel()
@@ -129,7 +135,9 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     override fun onDisplayAdded(displayId: Int) = Unit
 
     override fun onDisplayChanged(displayId: Int) {
-        if (displayId == targetDisplayId && overlayRoot != null) {
+        if (displayId == Display.DEFAULT_DISPLAY && overlayRoot != null) {
+            serviceScope.launch { syncPhoneStateOnce() }
+        } else if (displayId == targetDisplayId && overlayRoot != null) {
             updateViewportLayout()
         }
     }
@@ -173,7 +181,13 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             }
         }
 
-        // Top drag bar + Resize / Expand / Close buttons
+        val prefs = getSharedPreferences("phonemirror_prefs", Context.MODE_PRIVATE)
+        val savedDp = prefs.getInt("pip_long_edge_dp", 0)
+        if (savedDp > 0 && desiredLongEdgePx == 0) {
+            desiredLongEdgePx = dp(winCtx, savedDp)
+        }
+
+        // Top drag bar: [Corner Resize Grip] [Drag Title] [Quick Toggle] [Expand] [Close]
         val header = LinearLayout(winCtx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -182,17 +196,63 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
                 dp(winCtx, 32),
             )
         }
+        val resizeGrip = headerIconButton(winCtx, R.drawable.ic_pm_corner_resize, R.string.pm_pip_drag_resize) {}
+        var resizeStartRawX = 0f
+        var resizeStartRawY = 0f
+        var resizeStartW = 0
+        var resizeStartH = 0
+        resizeGrip.setOnTouchListener { _, event ->
+            val frame = viewportFrame ?: return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    resizeStartRawX = event.rawX
+                    resizeStartRawY = event.rawY
+                    resizeStartW = frame.width.takeIf { it > 0 } ?: frame.layoutParams.width
+                    resizeStartH = frame.height.takeIf { it > 0 } ?: frame.layoutParams.height
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - resizeStartRawX).roundToInt()
+                    val dy = (event.rawY - resizeStartRawY).roundToInt()
+                    desiredLongEdgePx = MirrorGeometry.computePipLongEdgeFromDrag(
+                        phoneWidth = phoneWidth,
+                        phoneHeight = phoneHeight,
+                        startWidthPx = resizeStartW,
+                        startHeightPx = resizeStartH,
+                        dragDeltaX = dx,
+                        dragDeltaY = dy,
+                    )
+                    updateViewportLayout()
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val currentW = frame.width.takeIf { it > 0 } ?: frame.layoutParams.width
+                    val currentH = frame.height.takeIf { it > 0 } ?: frame.layoutParams.height
+                    val longPx = kotlin.math.max(currentW, currentH)
+                    desiredLongEdgePx = longPx
+                    val density = winCtx.resources.displayMetrics.density.coerceAtLeast(1f)
+                    prefs.edit().putInt("pip_long_edge_dp", (longPx / density).roundToInt()).apply()
+                    true
+                }
+                else -> false
+            }
+        }
+        header.addView(resizeGrip)
+
         val title = TextView(winCtx).apply {
             text = getString(R.string.pm_pip_title)
             textSize = 12f
             setTextColor(Color.parseColor("#E6ECF8"))
-            setPadding(dp(winCtx, 6), 0, dp(winCtx, 4), 0)
+            setPadding(dp(winCtx, 4), 0, dp(winCtx, 4), 0)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         header.addView(title)
 
         header.addView(headerIconButton(winCtx, R.drawable.ic_pm_resize, R.string.pm_pip_resize) {
             compactSize = !compactSize
+            desiredLongEdgePx = dp(winCtx, if (compactSize) 460 else 660)
+            val density = winCtx.resources.displayMetrics.density.coerceAtLeast(1f)
+            prefs.edit().putInt("pip_long_edge_dp", (desiredLongEdgePx / density).roundToInt()).apply()
             updateViewportLayout()
         })
         header.addView(headerIconButton(winCtx, R.drawable.ic_pm_expand, R.string.pm_pip_expand) {
@@ -248,6 +308,9 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
                 }
                 val size = MirrorGeometry.computeMirrorSize(phoneWidth, phoneHeight, maxEdge)
                 st.setDefaultBufferSize(size.width, size.height)
+                serviceScope.launch {
+                    runCatching { client.resizeMirror(size.width, size.height, phoneDpi) }
+                }
             },
             onFrameRendered = {
                 frameCount++
@@ -313,10 +376,17 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         navBar.addView(navIconButton(winCtx, R.drawable.ic_pm_recents, R.string.pm_nav_recents) {
             client.sendNavAction(PhoneNavAction.RECENTS)
         })
-        navBar.addView(navIconButton(winCtx, R.drawable.ic_pm_power, R.string.pm_power_toggle) {
-            val action = if (phoneState != Display.STATE_ON) PhoneNavAction.WAKE else PhoneNavAction.POWER
-            client.sendNavAction(action)
-        })
+        val powerBtn = navIconButton(winCtx, R.drawable.ic_pm_power, R.string.pm_screen_off_control) {
+            togglePhysicalScreenFromPip()
+        }.apply {
+            setOnLongClickListener {
+                val action = if (phoneState != Display.STATE_ON) PhoneNavAction.WAKE else PhoneNavAction.POWER
+                client.sendNavAction(action)
+                true
+            }
+        }
+        powerButton = powerBtn
+        navBar.addView(powerBtn)
         container.addView(navBar)
 
         val margin = dp(winCtx, 16)
@@ -346,12 +416,24 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         val ctx = windowContext ?: return
         val frame = viewportFrame ?: return
         val metrics = currentDisplayMetrics(ctx)
-        val targetMaxW = dp(ctx, if (compactSize) 220 else 300)
-            .coerceAtMost((metrics.widthPixels * 0.45f).roundToInt())
+        val chromeW = dp(ctx, 16)
         val chromeH = dp(ctx, 84)
-        val maxRatioH = (metrics.heightPixels * (if (compactSize) 0.50f else 0.68f)).roundToInt()
-        val targetMaxH = (maxRatioH - chromeH).coerceAtLeast(dp(ctx, 180))
-        val viewport = MirrorGeometry.computePipViewportSize(phoneWidth, phoneHeight, targetMaxW, targetMaxH)
+        val maxAvailW = (metrics.widthPixels * 0.85f).roundToInt() - chromeW
+        val maxAvailH = (metrics.heightPixels * 0.85f).roundToInt() - chromeH
+        val targetLong = if (desiredLongEdgePx > 0) {
+            desiredLongEdgePx
+        } else {
+            dp(ctx, if (compactSize) 460 else 660)
+        }
+        val minShort = dp(ctx, 140)
+        val viewport = MirrorGeometry.computePipViewportByLongEdge(
+            phoneWidth = phoneWidth,
+            phoneHeight = phoneHeight,
+            desiredLongEdgePx = targetLong,
+            minShortEdgePx = minShort,
+            maxWidthPx = maxAvailW.coerceAtLeast(minShort),
+            maxHeightPx = maxAvailH.coerceAtLeast(minShort),
+        )
         val lp = frame.layoutParams as? LinearLayout.LayoutParams ?: return
         if (lp.width != viewport.width || lp.height != viewport.height) {
             lp.width = viewport.width
@@ -360,7 +442,42 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             val root = overlayRoot
             val params = overlayParams
             if (root != null && params != null) {
+                val estTotalW = viewport.width + chromeW
+                val estTotalH = viewport.height + chromeH
+                params.x = MirrorGeometry.clampBottomRightOffset(params.x, estTotalW, metrics.widthPixels)
+                params.y = MirrorGeometry.clampBottomRightOffset(params.y, estTotalH, metrics.heightPixels)
                 runCatching { windowManager?.updateViewLayout(root, params) }
+            }
+        }
+    }
+
+    private fun applyMirrorBufferSize(width: Int, height: Int, dpi: Int) {
+        val maxEdge = if (activeBackend == BACKEND_CAPTURE) {
+            MirrorGeometry.CAPTURE_MAX_LONG_EDGE
+        } else {
+            MirrorGeometry.VIRTUAL_MAX_LONG_EDGE
+        }
+        val size = MirrorGeometry.computeMirrorSize(width, height, maxEdge)
+        activeSurfaceTexture?.setDefaultBufferSize(size.width, size.height)
+        serviceScope.launch {
+            runCatching { client.resizeMirror(size.width, size.height, dpi) }
+        }
+    }
+
+    private suspend fun syncPhoneStateOnce() {
+        runCatching {
+            val info = client.getPhoneDisplayInfo()
+            val changed = info.width != phoneWidth || info.height != phoneHeight || info.dpi != phoneDpi
+            phoneWidth = info.width
+            phoneHeight = info.height
+            phoneDpi = info.dpi
+            phoneState = info.state
+            physicalScreenOffActive = info.physicalScreenOff
+            updatePowerButtonTint()
+            if (changed) {
+                canvasView?.updatePhoneDimensions(info.width, info.height)
+                updateViewportLayout()
+                applyMirrorBufferSize(info.width, info.height, info.dpi)
             }
         }
     }
@@ -379,6 +496,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
                 val info = client.getPhoneDisplayInfo()
                 phoneWidth = info.width
                 phoneHeight = info.height
+                phoneDpi = info.dpi
                 phoneState = info.state
                 canvasView?.updatePhoneDimensions(info.width, info.height)
                 updateViewportLayout()
@@ -394,7 +512,9 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
                 val started = client.startMirror(surface, size.width, size.height, info.dpi, preferScreenshot)
                 activeBackend = started.getString("backend", "")
                 if (keepScreenOff) {
-                    client.setPhysicalScreenOff(true)
+                    val res = client.setPhysicalScreenOff(true)
+                    physicalScreenOffActive = res.getBoolean("active", false)
+                    updatePowerButtonTint()
                 }
 
                 if (activeBackend == BACKEND_VIRTUAL && !preferScreenshot && phoneState == Display.STATE_ON) {
@@ -418,20 +538,33 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         pollJob?.cancel()
         pollJob = serviceScope.launch {
             while (isActive) {
-                runCatching {
-                    val info = client.getPhoneDisplayInfo()
-                    val changed = info.width != phoneWidth || info.height != phoneHeight
-                    phoneWidth = info.width
-                    phoneHeight = info.height
-                    phoneState = info.state
-                    if (changed) {
-                        canvasView?.updatePhoneDimensions(info.width, info.height)
-                        updateViewportLayout()
-                    }
-                }
-                delay(1_200L)
+                syncPhoneStateOnce()
+                delay(500L)
             }
         }
+    }
+
+    private fun togglePhysicalScreenFromPip() {
+        val nextOff = !physicalScreenOffActive
+        keepScreenOff = nextOff
+        getSharedPreferences("phonemirror_prefs", Context.MODE_PRIVATE)
+            .edit().putBoolean("keep_screen_off", nextOff).apply()
+        serviceScope.launch {
+            runCatching {
+                val res = client.setPhysicalScreenOff(nextOff)
+                physicalScreenOffActive = res.getBoolean("active", false)
+                updatePowerButtonTint()
+            }
+        }
+    }
+
+    private fun updatePowerButtonTint() {
+        val color = if (physicalScreenOffActive) {
+            Color.parseColor("#60A5FA")
+        } else {
+            Color.parseColor("#E6ECF8")
+        }
+        powerButton?.setColorFilter(color)
     }
 
     private fun expandToFullApp() {
@@ -456,6 +589,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         viewportFrame = null
         canvasView = null
         statusText = null
+        powerButton = null
         runCatching { windowManager?.removeViewImmediate(root) }
         windowManager = null
         windowContext = null
@@ -576,6 +710,17 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
 
         private val _active = MutableStateFlow(false)
         val activeFlow: StateFlow<Boolean> = _active
+
+        @Volatile
+        private var activeService: PhoneMirrorOverlayService? = null
+
+        fun updateKeepScreenOff(off: Boolean) {
+            activeService?.let { service ->
+                service.keepScreenOff = off
+                service.physicalScreenOffActive = off
+                service.updatePowerButtonTint()
+            }
+        }
 
         fun start(
             context: Context,

@@ -95,6 +95,57 @@ object MirrorGeometry {
         return MirrorResolution(max(2, w), max(2, h))
     }
 
+    fun computePipViewportByLongEdge(
+        phoneWidth: Int,
+        phoneHeight: Int,
+        desiredLongEdgePx: Int,
+        minShortEdgePx: Int,
+        maxWidthPx: Int,
+        maxHeightPx: Int,
+    ): MirrorResolution {
+        if (phoneWidth <= 0 || phoneHeight <= 0 || maxWidthPx <= 0 || maxHeightPx <= 0) {
+            return MirrorResolution(max(2, maxWidthPx), max(2, maxHeightPx))
+        }
+        val ratio = (phoneWidth.toDouble() / phoneHeight.toDouble()).coerceIn(0.25, 4.0)
+        // Determine the largest valid viewport inside display bounds, and minimum readable viewport.
+        val maxFit = computePipViewportSize(phoneWidth, phoneHeight, maxWidthPx, maxHeightPx)
+        val maxLong = max(maxFit.width, maxFit.height)
+        val minShort = max(2, minShortEdgePx)
+        val minLong = if (ratio >= 1.0) (minShort * ratio).roundToInt() else (minShort / ratio).roundToInt()
+        val clampedLong = desiredLongEdgePx.coerceIn(min(minLong, maxLong), maxLong)
+        val w: Int
+        val h: Int
+        if (phoneWidth >= phoneHeight) {
+            w = clampedLong
+            h = max(2, (w / ratio).roundToInt())
+        } else {
+            h = clampedLong
+            w = max(2, (h * ratio).roundToInt())
+        }
+        return MirrorResolution(min(w, maxFit.width), min(h, maxFit.height))
+    }
+
+    fun computePipLongEdgeFromDrag(
+        phoneWidth: Int,
+        phoneHeight: Int,
+        startWidthPx: Int,
+        startHeightPx: Int,
+        dragDeltaX: Int,
+        dragDeltaY: Int,
+    ): Int {
+        val ratio = if (phoneWidth > 0 && phoneHeight > 0) {
+            (phoneWidth.toDouble() / phoneHeight.toDouble()).coerceIn(0.25, 4.0)
+        } else {
+            1.0
+        }
+        // Top-left resize handle anchored at bottom-right: moving left/up (negative delta) grows size.
+        val candidateW = max(2, startWidthPx - dragDeltaX)
+        val candidateH = max(2, startHeightPx - dragDeltaY)
+        val longFromW = if (phoneWidth >= phoneHeight) candidateW else (candidateW / ratio).roundToInt()
+        val longFromH = if (phoneHeight > phoneWidth) candidateH else (candidateH * ratio).roundToInt()
+        return if (kotlin.math.abs(dragDeltaX) >= kotlin.math.abs(dragDeltaY)) longFromW else longFromH
+    }
+
     fun clampBottomRightOffset(offset: Int, windowSpan: Int, displaySpan: Int): Int {
         val maxOffset = max(0, displaySpan - windowSpan)
         return offset.coerceIn(0, maxOffset)

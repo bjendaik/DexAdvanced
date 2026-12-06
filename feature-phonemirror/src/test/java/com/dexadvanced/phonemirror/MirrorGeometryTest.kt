@@ -74,4 +74,22 @@ class MirrorGeometryTest {
         assertEquals(1620, MirrorGeometry.clampBottomRightOffset(2000, 300, 1920))
         assertEquals(0, MirrorGeometry.clampBottomRightOffset(50, 500, 400))
     }
+
+    @Test
+    fun pipLongEdgePreservesAspectRatioAcrossRotationsAndDragResize() {
+        val portrait = MirrorGeometry.computePipViewportByLongEdge(1080, 2340, 900, 280, 1200, 1000)
+        assertEquals(900, portrait.height)
+        assertEquals((900 * (1080.0 / 2340.0)).toInt().toDouble(), portrait.width.toDouble(), 2.0)
+
+        val landscape = MirrorGeometry.computePipViewportByLongEdge(2340, 1080, 900, 280, 1200, 1000)
+        assertEquals(900, landscape.width)
+        assertEquals((900 * (1080.0 / 2340.0)).toInt().toDouble(), landscape.height.toDouble(), 2.0)
+
+        // Dragging top-left handle leftwards (negative dx) increases long edge.
+        val grown = MirrorGeometry.computePipLongEdgeFromDrag(1080, 2340, 300, 650, -100, 0)
+        assertTrue(grown > 650)
+        // Dragging top-left handle rightwards (positive dx) shrinks long edge.
+        val shrunk = MirrorGeometry.computePipLongEdgeFromDrag(1080, 2340, 300, 650, 80, 0)
+        assertTrue(shrunk < 650)
+    }
 }

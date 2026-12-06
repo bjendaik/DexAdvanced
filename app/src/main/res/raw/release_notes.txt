@@ -1,5 +1,4 @@
-0.4.29-dev
-- Dùng chung kết nối Shizuku (PhoneMirrorClient.shared) có khóa đồng bộ và tự kết nối lại khi gặp DeadObjectException, tránh ngắt dịch vụ nền khi chuyển sang Ảnh trong ảnh (PiP) và hiển thị trạng thái trực tiếp trong PiP.
-- Bật FLAG_HARDWARE_ACCELERATED cho cửa sổ nổi Ảnh trong ảnh (PiP) để TextureView hiển thị hình ảnh phản chiếu mượt cùng thao tác cảm ứng/chuột.
-- Khôi phục toàn bộ module Màn hình (:feature-display) về đúng trạng thái bản ổn định 0.4.23.
-- Thêm nút Ảnh trong ảnh (PiP) trong PhoneMirror để ghim cửa sổ nổi tương tác ở góc dưới bên phải màn hình DeX (hỗ trợ kéo vị trí, thu phóng 2 kích thước, Back/Home/Đa nhiệm/Nguồn và mở rộng lại).
+0.4.30-dev
+- Sửa lỗi sai tỉ lệ/khung hình khi xoay màn hình điện thoại trong Ảnh trong ảnh (PiP) bằng cách đồng bộ buffer SurfaceTexture và VirtualDisplay theo hướng xoay thực tế.
+- Thêm tay kéo ở góc trên-trái cửa sổ PiP để phóng to/thu nhỏ tự do nhưng luôn khóa đúng tỉ lệ màn hình điện thoại và lưu lại kích thước đã chọn.
+- Sửa nút Tắt màn hình ĐT (cả trong bảng chính lẫn nút Nguồn trên thanh điều khiển PiP) hoạt động được ngay cả khi đang chạy Ảnh trong ảnh với màn hình đang sáng.
