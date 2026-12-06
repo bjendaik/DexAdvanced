@@ -1,3 +1,5 @@
-0.4.42-dev
-- Hiển thị danh sách bình thường cho Độ phân giải DeX, Tỉ lệ màn hình, DPI và Tần số; giá trị nào là mặc định của màn hình sẽ gắn nhãn (Mặc định) ngay bên phải.
-- Giữ hiển thị thuần số Hz (không gắn Mặc định) khi chọn màn hình điện thoại.
+0.4.26
+- Chuyển tần số màn hình ngoài trực tiếp 1 lần nháy (timing StartModeRacer 100µs), tự động lọc gọn danh sách tần số sạch và khôi phục ổn định trạng thái Samsung High Refresh.
+- Khóa độ phân giải vật lý của màn hình ngoài ở mức mặc định và bổ sung Scale DeX (Độ phân giải DeX, Tỉ lệ màn hình, DPI) không gây nháy màn hình.
+- Sắp xếp lưới điều khiển 2×2 gọn gàng cho màn hình ngoài: Độ phân giải DeX | Tỉ lệ màn hình ở hàng trên, Tần số | DPI ở hàng dưới cùng nút Áp dụng chung và Scale mặc định.
+- Hiển thị danh sách chuẩn và gắn nhãn (Mặc định) ngay bên phải giá trị mặc định của màn hình ở cả 4 mục (bỏ nhãn mặc định ở màn hình điện thoại) và sửa lỗi mất lựa chọn khi tạo lại giao diện.

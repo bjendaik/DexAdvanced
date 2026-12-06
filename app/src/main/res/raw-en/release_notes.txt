@@ -1,3 +1,5 @@
-0.4.42-dev
-- Show standard item lists for DeX Resolution, Aspect Ratio, DPI, and Refresh rate with (Default) appended on the right of the monitor's native/default option.
-- Keep phone refresh rate options clean without a Default label.
+0.4.26
+- Switched external display refresh rate updates to direct single-flash switching (100µs StartModeRacer timing), filtered cluttered EDID timings, and kept Samsung High Refresh state tracking stable.
+- Locked external physical monitor resolution to native defaults and added zero-flash DeX Scale (DeX Resolution, Aspect Ratio, and DPI).
+- Arranged external display controls into a clean 2×2 grid: DeX Resolution | Aspect Ratio on top, Refresh rate | DPI below, with unified Apply and Default scale buttons.
+- Marked each monitor's native/default option with (Default) on the right across all 4 selectors (kept clean Hz labels on the phone screen) and fixed dropdown loss on view recreation.
