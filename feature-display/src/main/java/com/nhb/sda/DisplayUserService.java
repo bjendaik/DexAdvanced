@@ -36,7 +36,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private long confirmedDisplayMissingSince = -1;
     private DisplaySafetyManager.State state;
     private String qualcommSignature = "";
-    private boolean qualcommDirectMode;
     private boolean qualcommRecoveryAttempted;
     private ExternalPacesetter.Backup pacingBeforeTrial;
     private SamsungHighRefresh.Session samsung;
@@ -49,8 +48,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private long nextRollbackWrite;
     private String message = "";
     private String modeUnavailable = "";
-    private DeviceCapabilityProbe.Report capabilities;
-    private String lastDisplayTopology = "";
     private IBinder shizuku;
     private final IBinder.DeathRecipient shizukuDeath = () -> requestRestoreOnDeath();
 
@@ -66,16 +63,8 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     throw new IllegalStateException("Chỉ hỗ trợ Shizuku khởi chạy bằng ADB (UID 2000)");
                 }
                 journal = new RecoveryJournal(context.getPackageName());
-                String prevFingerprint = journal.firmwareFingerprint();
-                String currentFingerprint = android.os.Build.FINGERPRINT == null ? "" : android.os.Build.FINGERPRINT;
-                boolean firmwareUpdated = !prevFingerprint.equals(currentFingerprint);
+                modeUnavailable = mode.unavailableReason();
                 pacingCodes = ExternalPacesetter.discover();
-                var initScreens = displays.list();
-                ensureCapabilities(initScreens, true);
-                if (firmwareUpdated || prevFingerprint.isEmpty()) {
-                    journal.saveFirmware(currentFingerprint, android.os.Build.VERSION.SDK_INT,
-                            capabilities != null ? capabilities.identity().oneUiVersion() : "");
-                }
                 externalPacing = journal.externalPacing();
 
                 pacing = journal.pacing();
@@ -104,7 +93,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private void tick() {
         try {
             var screens = displays.list();
-            ensureCapabilities(screens, false);
             long now = SystemClock.elapsedRealtime();
             boolean confirmedMissing = state != null && !state.rollback() && !state.pending()
                     && state.confirmed() != null && unique(screens, state.identity()) == null;
@@ -155,7 +143,8 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 var screen = unique(screens, state.identity());
                 boolean waitingForQualcomm = state.pending() && !qualcommSignature.isEmpty()
                         && SystemClock.elapsedRealtime() < state.deadline();
-                if (!state.rollback() && (screen == null && !waitingForQualcomm && !confirmedReconnecting || samsungRestore)) {
+                if (!state.rollback() && (screen == null && !waitingForQualcomm && !confirmedReconnecting || samsungRestore
+                        || state.pending() && !ownsSamsungDisplay(state.identity()) && !WiredDexController.desktopActive())) {
                     store(DisplaySafetyManager.rollback(state, true));
                 } else if (state.pending() && SystemClock.elapsedRealtime() >= state.deadline()) {
                     store(DisplaySafetyManager.rollback(state, false));
@@ -213,8 +202,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             return;
         }
         ModeSpec destination = DisplaySafetyManager.rollbackPreference(state);
-        if (mode.activeMethod() != ExternalDisplayModeController.Method.USER_PREFERRED_MODE
-                && mode.preferred(screen.id) != null && destination != null) {
+        if (mode.preferred(screen.id) != null && destination != null) {
             mode.clear();
             store(DisplaySafetyManager.rollback(state, true));
             message = "Bên khác đổi mode; đã gỡ yêu cầu tạm của ứng dụng";
@@ -252,12 +240,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             return;
         }
         qualcommRecoveryAttempted = true;
-        var composer = QualcommModeController.open();
-        if (qualcommDirectMode || !SamsungHighRefresh.available()) {
-            composer.applyDirect(target);
-        } else {
-            composer.reconnectTo(target, qualcommSignature);
-        }
+        QualcommModeController.open().reconnectTo(target, qualcommSignature);
         message = "Đã yêu cầu khôi phục mode Qualcomm; đang chờ xác minh";
     }
 
@@ -298,30 +281,9 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         state = value;
         if (value == null) {
             qualcommSignature = "";
-            qualcommDirectMode = false;
             pacingBeforeTrial = null;
             qualcommRecoveryAttempted = false;
         }
-    }
-
-    private void ensureCapabilities(java.util.List<DisplayDetectionManager.Screen> screens, boolean force) {
-        String topology = topologyKey(screens);
-        if (!force && capabilities != null && topology.equals(lastDisplayTopology)) return;
-        lastDisplayTopology = topology;
-        DisplayDetectionManager.Screen firstExternal = screens.stream()
-                .filter(DisplayDetectionManager.Screen::external).findFirst().orElse(null);
-        if (pacingCodes == null) pacingCodes = ExternalPacesetter.discover();
-        capabilities = DeviceCapabilityProbe.runLive(displays, surface, mode, pacingCodes, firstExternal);
-        modeUnavailable = capabilities.externalModeProbe().reason();
-    }
-
-    private static String topologyKey(java.util.List<DisplayDetectionManager.Screen> screens) {
-        var sb = new StringBuilder();
-        for (var s : screens) {
-            if (!s.external()) continue;
-            sb.append(s.id).append(':').append(s.identity).append(':').append(s.physical).append(';');
-        }
-        return sb.toString();
     }
 
     private void requireJournal() {
@@ -360,8 +322,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             out.putBoolean("dex", desktop.dual());
             out.putString("dexStatus", desktop.label());
             var screens = displays.list();
-            ensureCapabilities(screens, diagnostics);
-            if (capabilities != null) capabilities.writeToBundle(out);
             boolean lightRecovery = screens.stream().anyMatch(screen -> restoreLights.contains(screen.identity));
             out.putBoolean("recovering", (state != null && state.rollback()) || samsungRestore || externalPacingRestore || lightRecovery);
             out.putBoolean("samsungSession", samsung != null && !samsungRestore);
@@ -453,69 +413,9 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                         ? "Tạm hoãn truy vấn scheduler trong phiên thử mode" : surface.scheduler());
                 out.putString("paceApi", pacingCodes == null ? surface.apiStatus() : "Có API nguồn nhịp màn hình ngoài qua libgui");
                 out.putString("samsungApi", SamsungHighRefresh.probe());
-                if (capabilities != null) out.putString("capabilityReport", capabilities.summaryText());
             }
             return out;
         });
-    }
-
-    @Override public Bundle probeCapabilities() {
-        return work(() -> {
-            var screens = displays.list();
-            ensureCapabilities(screens, true);
-            Bundle out = response(true, "Đã cập nhật kết quả kiểm tra khả năng thiết bị");
-            if (capabilities != null) capabilities.writeToBundle(out);
-            return out;
-        });
-    }
-
-    @Override public Bundle applyExternalSignal(int displayId, String identity, String timing) {
-        return work(() -> applyExternalSignalInternal(displayId, identity, timing));
-    }
-
-    private Bundle applyExternalSignalInternal(int id, String identity, String timing) throws Exception {
-        if ("".equals(timing)) {
-            if (state != null) {
-                store(DisplaySafetyManager.rollback(state, true));
-                tick();
-            } else {
-                mode.clear();
-            }
-            return response(true, "Đã yêu cầu trả tín hiệu màn hình ngoài về mặc định Android");
-        }
-        var screens = displays.list();
-        ensureCapabilities(screens, false);
-        var screen = displays.external(id, identity);
-        if (screen == null) return response(false, "Không xác minh được màn hình ngoài");
-        var candidates = new ArrayList<ModeSpec>();
-        for (var item : screen.modes) candidates.add(ModeSpec.of(item));
-        if (screen.wired() && capabilities != null && capabilities.qualcommProbe().anyAvailable()) {
-            try {
-                for (var candidate : QualcommModeController.open().timings()) candidates.add(candidate.mode());
-            } catch (Exception ignored) { }
-        }
-        var choices = ExternalPacesetter.modeChoices(candidates);
-        ModeSpec activeSpec = ModeSpec.of(screen.active);
-        if (activeSpec == null && screen.wired() && !screen.physical.isEmpty()) {
-            activeSpec = surface.activeMode(screen.physical);
-        }
-        var out = response(true, activeSpec == null ? "Đã đọc danh sách tín hiệu màn hình ngoài"
-                : "Tín hiệu ngoài · " + activeSpec.width() + " × " + activeSpec.height()
-                + " · " + RefreshRateMonitor.hz(activeSpec.hz()) + " Hz");
-        out.putStringArrayList("choices", choices.stream().map(ModeSpec::encode)
-                .collect(java.util.stream.Collectors.toCollection(ArrayList::new)));
-        if (activeSpec != null) out.putString("activeTiming", activeSpec.encode());
-        if (capabilities != null) capabilities.writeToBundle(out);
-        if (timing == null) return out;
-        ModeSpec requested = ModeSpec.parse(timing);
-        Display.Mode match = screen.match(requested);
-        if (match != null) {
-            return tryModeInternal(id, identity, match.getModeId());
-        }
-        if (screen.wired() && capabilities != null && capabilities.qualcommProbe().anyAvailable()) {
-            return beginQualcommTrial(screen, requested);
-        }
-        return response(false, "Màn hình ngoài không công bố tín hiệu " + requested.encode());
     }
 
     @Override public Bundle tryMode(int id, String identity, int modeId) {
@@ -537,67 +437,34 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             if (DisplayDetectionManager.same(screen.active, desired)) return response(true, "Mode đã hoạt động");
             if (phoneTrial != null) return response(false, "Đang chờ xác nhận mode điện thoại");
             if (!phonePacing()) releasePacing();
-
-            ensureCapabilities(displays.list(), false);
-            var modeProbe = mode.probe(screen);
-            boolean canQualcomm = screen.wired() && capabilities != null && capabilities.qualcommProbe().anyAvailable();
-            if (!modeProbe.anyAvailable()) {
-                if (canQualcomm) return beginQualcommTrial(screen, ModeSpec.of(desired));
-                return response(false, !modeProbe.reason().isEmpty() ? modeProbe.reason()
-                        : "Không có API điều chỉnh tín hiệu màn hình ngoài khả dụng");
+            if (!modeUnavailable.isEmpty() && ownsSamsungDisplay(identity) && screen.wired()) {
+                return beginQualcommTrial(screen, ModeSpec.of(desired));
             }
-
             resetExternalPacing();
-            try {
-                if (state == null) mode.preflight(screen, ownsSamsungDisplay(identity));
-                else if ((mode.activeMethod() != ExternalDisplayModeController.Method.USER_PREFERRED_MODE
-                        && mode.preferred(id) != null)
-                        || !surface.idleForModeChange()
-                        || !verifiedManual(screen, state.confirmed())) {
-                    return response(false, "Không xác minh được quyền quản lý mode hiện tại");
-                }
-            } catch (Exception preflightError) {
-                if (canQualcomm) return beginQualcommTrial(screen, ModeSpec.of(desired));
-                throw preflightError;
+            if (state == null) mode.preflight(screen, ownsSamsungDisplay(identity));
+            else if (mode.preferred(id) != null || !surface.idleForModeChange()
+                    || !verifiedManual(screen, state.confirmed())) {
+                return response(false, "Không xác minh được quyền quản lý mode hiện tại");
             }
             var previous = state;
             ModeSpec baseline = ModeSpec.of(screen.active);
             ModeSpec requested = ModeSpec.of(desired);
             store(DisplaySafetyManager.begin(previous, identity, baseline, requested, SystemClock.elapsedRealtime()));
-            ExternalDisplayModeController.Method appliedMethod = null;
-            Exception lastMethodError = null;
-            for (var candidateMethod : mode.availableMethods(screen)) {
-                try {
-                    mode.setWithMethod(id, identity, requested, candidateMethod);
-                    if (waitForManualMode(identity, requested)) {
-                        appliedMethod = candidateMethod;
-                        break;
-                    }
-                    lastMethodError = new IllegalStateException(candidateMethod.name() + ": Android chưa xác nhận mode đã chọn");
-                    try { mode.clear(); } catch (Exception ignored) {}
-                } catch (Exception error) {
-                    lastMethodError = error;
-                    try { mode.clear(); } catch (Exception ignored) {}
+            try {
+                mode.set(id, identity, requested);
+                if (!waitForManualMode(identity, requested)) {
+                    throw new IllegalStateException("Android chưa xác nhận mode đã chọn");
                 }
-            }
-            if (appliedMethod == null) {
-                store(previous);
-                if (canQualcomm) {
-                    return beginQualcommTrial(screen, requested);
-                }
-                store(DisplaySafetyManager.rollback(
-                        DisplaySafetyManager.begin(previous, identity, baseline, requested, SystemClock.elapsedRealtime()), false));
+                store(DisplaySafetyManager.begin(previous, identity, baseline, requested, SystemClock.elapsedRealtime()));
+            } catch (Exception error) {
+                store(DisplaySafetyManager.rollback(state, false));
                 tick();
-                throw lastMethodError != null ? lastMethodError
-                        : new IllegalStateException("Android chưa xác nhận mode đã chọn");
+                throw error;
             }
-            store(DisplaySafetyManager.begin(previous, identity, baseline, requested, SystemClock.elapsedRealtime()));
-            message = "Đã xác minh mode (" + appliedMethod.name() + "). Chọn Giữ thay đổi trong "
-                    + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.";
+            message = "Đã xác minh mode. Chọn Giữ thay đổi trong " + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.";
             Bundle out = response(true, message);
             out.putString("token", state.token());
             out.putLong("deadline", state.deadline());
-            out.putString("signalMethod", appliedMethod.name());
             return out;
     }
 
@@ -622,9 +489,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         ModeSpec baseline = original.mode();
         String signature = QualcommModeController.signature(timings);
         var previous = state;
-        boolean useSamsungReconnect = SamsungHighRefresh.available() && ownsSamsungDisplay(screen.identity);
         qualcommSignature = signature;
-        qualcommDirectMode = !useSamsungReconnect;
         qualcommRecoveryAttempted = false;
         // Persist the original mode before touching the driver, including if this process dies during reconnect.
         store(DisplaySafetyManager.begin(previous, screen.identity, baseline, requested, SystemClock.elapsedRealtime()));
@@ -632,34 +497,17 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         try {
             resetExternalPacing();
             samsungReconnectUntil = SystemClock.elapsedRealtime() + 30_000;
-            if (useSamsungReconnect) {
-                for (int attempt = 0; attempt < 2; attempt++) {
-                    Exception reconnectFailure = null;
-                    try { composer.reconnectTo(requested, signature); }
-                    catch (Exception error) { reconnectFailure = error; }
-                    if (waitForManualMode(screen.identity, requested)) {
-                        store(DisplaySafetyManager.begin(previous, screen.identity, baseline, requested, SystemClock.elapsedRealtime()));
-                        message = "Đã xác minh mode Qualcomm (" + composer.backendVersion()
-                                + "). Chọn Giữ thay đổi trong " + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.";
-                        Bundle out = response(true, message);
-                        out.putString("token", state.token());
-                        out.putLong("deadline", state.deadline());
-                        return out;
-                    }
-                    if (attempt == 1 || unique(displays.list(), screen.identity) == null) {
-                        throw new IllegalStateException("Samsung chưa áp dụng mode sau khi tự kết nối lại", reconnectFailure);
-                    }
-                }
-            } else {
-                composer.applyDirect(requested);
+            for (int attempt = 0; attempt < 2; attempt++) {
+                Exception reconnectFailure = null;
+                try { composer.reconnectTo(requested, signature); }
+                catch (Exception error) { reconnectFailure = error; }
                 if (waitForManualMode(screen.identity, requested)) {
                     store(DisplaySafetyManager.begin(previous, screen.identity, baseline, requested, SystemClock.elapsedRealtime()));
-                    message = "Đã xác minh mode Qualcomm trực tiếp (" + composer.backendVersion()
-                            + "). Chọn Giữ thay đổi trong " + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.";
-                    Bundle out = response(true, message);
-                    out.putString("token", state.token());
-                    out.putLong("deadline", state.deadline());
-                    return out;
+                    message = "Đã xác minh mode Qualcomm. Chọn Giữ thay đổi trong " + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.";
+                    return response(true, message);
+                }
+                if (attempt == 1 || unique(displays.list(), screen.identity) == null) {
+                    throw new IllegalStateException("Samsung chưa áp dụng mode sau khi tự kết nối lại", reconnectFailure);
                 }
             }
             throw new IllegalStateException("Không xác minh được mode Qualcomm");
@@ -691,20 +539,18 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     || screens.stream().filter(DisplayDetectionManager.Screen::external).count() != 1) {
                 return response(false, "Cần đúng một màn hình ngoài có dây đã xác minh");
             }
-            if (!SamsungHighRefresh.available()) {
-                return response(false, SamsungHighRefresh.probe());
-            }
             ModeSpec baseline = ModeSpec.of(target.active);
             if (baseline == null || baseline.hz() > 60.1f || !mode.verified(target, baseline)
                     || !surface.idleForModeChange()) {
                 return response(false, "Cần mode DeX chuẩn đã xác minh và SurfaceFlinger không bị ứng dụng khác điều khiển");
             }
+            Object binder = SamsungHighRefresh.binder();
             var session = new SamsungHighRefresh.Session(identity, baseline);
             journal.saveSamsung(session, true);
             samsung = session;
             samsungReconnectUntil = SystemClock.elapsedRealtime() + 15_000;
             try {
-                SamsungHighRefresh.set(true);
+                SamsungHighRefresh.set(binder, true);
             } catch (Exception error) {
                 samsungNeedsApply = true;
                 throw error;
@@ -735,7 +581,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         resetExternalPacing();
         if (!phonePacing()) releasePacing();
         mode.clear();
-        if (SamsungHighRefresh.available()) SamsungHighRefresh.set(false);
+        SamsungHighRefresh.set(false);
         store(null);
         journal.saveSamsung(null, false);
         samsung = null;
@@ -900,11 +746,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 .map(screen -> screen.identity.isEmpty() ? ANY_WIRED_DISPLAY : screen.identity).findFirst().orElse("");
         applyPhonePolicy(panel, identity, requested, selected, current, wiredDisplay);
         phoneTrial = DisplaySafetyManager.begin(null, identity, active, requested, SystemClock.elapsedRealtime());
-        Bundle res = response(true, "Panel đã đổi mode. Chọn Giữ thay đổi trong "
-                + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.");
-        res.putString("token", phoneTrial.token());
-        res.putLong("deadline", phoneTrial.deadline());
-        return res;
+        return response(true, "Panel đã đổi mode. Chọn Giữ thay đổi trong " + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.");
     }
 
     private void applyPhonePolicy(DisplayDetectionManager.Screen panel, String identity, ModeSpec requested,
@@ -1007,21 +849,12 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             if (identity.startsWith("phone:")) return phonePacing(identity, timing);
             if ("".equals(timing)) {
                 resetExternalPacing();
-                if (phonePacing()) {
-                    phoneTrial = null;
-                    phoneBeforeTrial = null;
-                    releasePacing();
-                } else {
-                    releasePacing();
-                }
+                if (!phonePacing()) releasePacing();
                 return response(true, "Đã trả quyền điều chỉnh nhịp vẽ về Android");
             }
             requireJournal();
+            if (pacingCodes == null) return response(false, "Không đọc được API nguồn nhịp ngoài trên firmware này");
             var screens = displays.list();
-            ensureCapabilities(screens, false);
-            if (pacingCodes == null) {
-                return fallbackAppPacingToPhone(screens, timing, savedProfile, savedPhoneTiming);
-            }
             var target = unique(screens, identity);
             if (target == null || !target.wired() || target.physical.isEmpty()
                     || screens.stream().filter(DisplayDetectionManager.Screen::external).count() != 1) {
@@ -1031,28 +864,24 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             if (link == null) return response(false, "Chưa đọc được timing màn hình ngoài");
             var candidates = new ArrayList<ModeSpec>();
             candidates.add(link);
-            boolean useQualcomm = !modeUnavailable.isEmpty() && capabilities != null && capabilities.qualcommProbe().anyAvailable();
+            boolean useQualcomm = !modeUnavailable.isEmpty() && ownsSamsungDisplay(identity);
             if (useQualcomm) {
                 try {
                     for (var candidate : QualcommModeController.open().timings()) candidates.add(candidate.mode());
                 } catch (Exception ignored) { }
-            }
-            if (modeUnavailable.isEmpty()) {
+            } else if (modeUnavailable.isEmpty()) {
                 for (var item : target.modes) candidates.add(ModeSpec.of(item));
             }
             var choices = ExternalPacesetter.modeChoices(candidates);
-            var out = response(true, "Pacesetter màn hình ngoài · " + link.width() + " × " + link.height()
+            var out = response(true, "Mode đang chạy · " + link.width() + " × " + link.height()
                     + " · " + RefreshRateMonitor.hz(link.hz()) + " Hz");
             out.putStringArrayList("choices", choices.stream().map(ModeSpec::encode)
                     .collect(java.util.stream.Collectors.toCollection(ArrayList::new)));
             out.putString("activeTiming", link.encode());
-            out.putString("pacingStrategy", DeviceCapabilityProbe.PacingStrategy.EXTERNAL_PACESETTER.name());
             if (timing == null) return out;
-            if ((!ownsSamsungDisplay(identity) && !WiredDexController.desktopActive()
-                    && (capabilities == null || !capabilities.externalSignalSupported()))
-                    || externalPacingRestore
+            if ((!ownsSamsungDisplay(identity) && !WiredDexController.desktopActive()) || externalPacingRestore
                     || samsungRestore || state != null && (state.pending() || state.rollback())) {
-                return response(false, "Chưa xác minh quyền điều khiển hoặc đang đổi mode");
+                return response(false, "Chưa xác minh phiên DeX hoặc đang đổi mode");
             }
             ModeSpec choice = ModeSpec.parse(timing);
             if (!choices.contains(choice)) return response(false, "Màn hình ngoài không còn hỗ trợ mode đã chọn");
@@ -1060,24 +889,24 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             if (phoneTrial != null) return response(false, "Đang chờ xác nhận mode điện thoại");
             if (!phonePacing()) releasePacing();
             if (!link.near(choice)) {
-                Bundle trial;
-                Display.Mode selected = target.match(choice);
-                if (selected != null && modeUnavailable.isEmpty()) {
-                    trial = tryModeInternal(target.id, identity, selected.getModeId());
-                } else if (useQualcomm) {
-                    trial = beginQualcommTrial(target, choice);
+                if (useQualcomm) {
+                    Bundle trial = beginQualcommTrial(target, choice);
+                    if (!trial.getBoolean("ok")) return trial;
                 } else {
-                    return response(false, "Mode không còn khả dụng");
+                    Display.Mode selected = target.match(choice);
+                    if (selected == null) return response(false, "Mode không còn khả dụng");
+                    Bundle trial = tryModeInternal(target.id, identity, selected.getModeId());
+                    if (!trial.getBoolean("ok")) return trial;
                 }
-                if (!trial.getBoolean("ok")) return trial;
                 target = unique(displays.list(), identity);
                 if (target == null || !verifiedManual(target, choice)) {
                     if (state != null && state.pending()) store(DisplaySafetyManager.rollback(state, false));
                     return response(false, "Không xác minh được mode màn hình ngoài");
+
                 }
             } else {
                 if (!verifiedManual(target, choice)) {
-                    return response(false, "Timing tín hiệu và SurfaceFlinger chưa khớp");
+                    return response(false, "Timing Qualcomm và SurfaceFlinger chưa khớp");
                 }
                 if (externalPacing != null && target.physical.equals(externalPacing.physical())) {
                     var source = ExternalPacesetter.state(surface.scheduler());
@@ -1106,70 +935,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             out.putString("message", out.getString("message", "") + reapplyPhone(savedPhoneTiming, identity));
             return out;
         });
-    }
-
-    private Bundle fallbackAppPacingToPhone(java.util.List<DisplayDetectionManager.Screen> screens, String timing,
-                                           boolean savedProfile, String savedPhoneTiming) throws Exception {
-        var panel = screens.stream().filter(screen -> screen.id == Display.DEFAULT_DISPLAY
-                && screen.type == DisplayDetectionManager.INTERNAL && !screen.physical.isEmpty())
-                .findFirst().orElse(null);
-        if (panel == null) {
-            return response(false, "Firmware không hỗ trợ pacesetter ngoài và không đọc được panel điện thoại");
-        }
-        String phoneIdentity = "phone:" + panel.physical;
-        ModeSpec phoneActive = surface.activeMode(panel.physical);
-        var panelModes = AppPacingController.panelModes(panel.physical);
-        if (phoneActive == null || panelModes.isEmpty()) {
-            return response(false, "Firmware không hỗ trợ pacesetter ngoài và panel điện thoại không công bố mode nhịp vẽ");
-        }
-        if (timing == null) {
-            Bundle out = phonePacing(phoneIdentity, null);
-            out.putBoolean("pacingFallbackPhone", true);
-            out.putString("phoneIdentity", phoneIdentity);
-            out.putString("pacingStrategy", DeviceCapabilityProbe.PacingStrategy.PHONE_DISPLAY_FALLBACK.name());
-            out.putString("message", "Tự chuyển nhịp vẽ sang màn hình điện thoại (không có pacesetter ngoài)");
-            return out;
-        }
-        if (savedProfile && savedPhoneTiming != null && !savedPhoneTiming.isEmpty()) {
-            String note = reapplyPhone(savedPhoneTiming, screens.stream()
-                    .filter(s -> s.external() && s.wired()).map(s -> s.identity).findFirst().orElse(""));
-            Bundle out = response(!note.contains("Không áp lại được"), "Đã áp dụng nhịp vẽ điện thoại dự phòng" + note);
-            out.putBoolean("pacingFallbackPhone", true);
-            out.putString("phoneIdentity", phoneIdentity);
-            return out;
-        }
-        ModeSpec requested = ModeSpec.parse(timing);
-        // Pick the panel mode matching requested resolution+Hz first, else matching active phone resolution at requested Hz.
-        ModeSpec matched = null;
-        for (var candidate : panelModes) {
-            if (requested.near(candidate.timing())) {
-                matched = candidate.timing();
-                break;
-            }
-        }
-        if (matched == null) {
-            for (var candidate : panelModes) {
-                var spec = candidate.timing();
-                if (spec.width() == phoneActive.width() && spec.height() == phoneActive.height()
-                        && Math.abs(spec.hz() - requested.hz()) < 1.0f) {
-                    matched = spec;
-                    break;
-                }
-            }
-        }
-        if (matched == null) {
-            return response(false, "Panel điện thoại không hỗ trợ mức "
-                    + RefreshRateMonitor.hz(requested.hz()) + " Hz để làm nguồn nhịp dự phòng");
-        }
-        Bundle result = phonePacing(phoneIdentity, matched.encode());
-        result.putBoolean("pacingFallbackPhone", true);
-        result.putString("phoneIdentity", phoneIdentity);
-        result.putString("pacingStrategy", DeviceCapabilityProbe.PacingStrategy.PHONE_DISPLAY_FALLBACK.name());
-        if (phoneTrial != null) {
-            result.putString("token", phoneTrial.token());
-            result.putLong("deadline", phoneTrial.deadline());
-        }
-        return result;
     }
 
     @Override public Bundle brightness(int id, String identity, int percent, boolean probe) {

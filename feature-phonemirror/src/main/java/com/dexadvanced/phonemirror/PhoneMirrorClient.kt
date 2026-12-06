@@ -128,6 +128,11 @@ class PhoneMirrorClient(private val context: Context) {
         service.launchOnDisplay(displayId)
     }
 
+    suspend fun allowOverlayPermission(): Boolean = withContext(Dispatchers.IO) {
+        val service = ensureConnected()
+        service.allowOverlayPermission(appContext.packageName)
+    }
+
     suspend fun setPhysicalScreenOff(off: Boolean): Bundle = withContext(Dispatchers.IO) {
         val service = ensureConnected()
         service.setPhysicalScreenOff(off)
@@ -188,9 +193,9 @@ class PhoneMirrorClient(private val context: Context) {
         }
     }
 
-    fun release() {
+    fun release(stopSession: Boolean = true) {
         val service = remote?.takeIf { it.asBinder().isBinderAlive }
-        if (service != null) {
+        if (stopSession && service != null) {
             inputExecutor.execute {
                 runCatching { service.stopMirror() }
             }

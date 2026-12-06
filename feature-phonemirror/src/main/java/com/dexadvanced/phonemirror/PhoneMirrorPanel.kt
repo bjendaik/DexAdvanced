@@ -1,10 +1,13 @@
 package com.dexadvanced.phonemirror
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.Display
 import android.view.Surface
 import androidx.activity.ComponentActivity
@@ -40,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -101,6 +105,7 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
         var physicalScreenOffActive by remember { mutableStateOf(false) }
 
         var userPaused by remember { mutableStateOf(false) }
+        val pipActive by PhoneMirrorOverlayService.activeFlow.collectAsState()
         var mirrorRunning by remember { mutableStateOf(false) }
         var activeBackend by remember { mutableStateOf("") }
         var errorMessage by remember { mutableStateOf("") }
@@ -174,12 +179,13 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
             hostDisplayId,
             activeSurface,
             userPaused,
+            pipActive,
             preferScreenshot,
             mirrorSessionNonce,
         ) {
             val surface = activeSurface
             if (!hostStarted || shizuku != ShizukuStatus.READY ||
-                hostDisplayId == Display.DEFAULT_DISPLAY || surface == null || !surface.isValid || userPaused
+                hostDisplayId == Display.DEFAULT_DISPLAY || surface == null || !surface.isValid || userPaused || pipActive
             ) {
                 if (mirrorRunning) {
                     client.stopMirror()
@@ -368,10 +374,66 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                         }
                         FilledTonalButton(
                             onClick = {
+                                if (pipActive) {
+                                    PhoneMirrorOverlayService.stop(context)
+                                    return@FilledTonalButton
+                                }
+                                val targetDisplay = if (hostDisplayId != Display.DEFAULT_DISPLAY) {
+                                    hostDisplayId
+                                } else {
+                                    detectedDexId
+                                }
+                                if (targetDisplay <= Display.DEFAULT_DISPLAY) return@FilledTonalButton
+                                scope.launch {
+                                    var canDraw = Settings.canDrawOverlays(context)
+                                    if (!canDraw) {
+                                        runCatching { client.allowOverlayPermission() }
+                                        canDraw = Settings.canDrawOverlays(context)
+                                    }
+                                    if (!canDraw) {
+                                        errorMessage = context.getString(R.string.pm_pip_need_permission)
+                                        val permIntent = Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:${context.packageName}"),
+                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        runCatching { context.startActivity(permIntent) }
+                                        return@launch
+                                    }
+                                    if (mirrorRunning) {
+                                        client.stopMirror()
+                                        mirrorRunning = false
+                                        physicalScreenOffActive = false
+                                        activeBackend = ""
+                                    }
+                                    PhoneMirrorOverlayService.start(
+                                        context = context,
+                                        displayId = targetDisplay,
+                                        preferScreenshot = preferScreenshot,
+                                        keepScreenOff = keepPhoneScreenOff,
+                                    )
+                                }
+                            },
+                            enabled = shizuku == ShizukuStatus.READY &&
+                                (pipActive || hostDisplayId != Display.DEFAULT_DISPLAY || detectedDexId > 0),
+                            modifier = Modifier.focusProperties { canFocus = false },
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_pm_pip),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (pipActive) stringResource(R.string.pm_pip_active_button)
+                                else stringResource(R.string.pm_pip_button),
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = {
                                 userPaused = !userPaused
                                 if (!userPaused) mirrorSessionNonce++
                             },
-                            enabled = shizuku == ShizukuStatus.READY && hostDisplayId != Display.DEFAULT_DISPLAY,
+                            enabled = shizuku == ShizukuStatus.READY && hostDisplayId != Display.DEFAULT_DISPLAY && !pipActive,
                             modifier = Modifier.focusProperties { canFocus = false },
                         ) {
                             Text(
@@ -467,6 +529,14 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                             )
 
                             when {
+                                pipActive -> {
+                                    BlockingNoticeOverlay(
+                                        title = stringResource(R.string.pm_pip_running_title),
+                                        body = stringResource(R.string.pm_pip_running_desc),
+                                        buttonLabel = stringResource(R.string.pm_pip_active_button),
+                                        onAction = { PhoneMirrorOverlayService.stop(context) },
+                                    )
+                                }
                                 shizuku != ShizukuStatus.READY -> {
                                     BlockingNoticeOverlay(
                                         title = stringResource(R.string.pm_need_shizuku_title),

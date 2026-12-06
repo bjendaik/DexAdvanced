@@ -36,32 +36,4 @@ public class AppPacingControllerTest {
             assertEquals(120.5f, Float.intBitsToFloat(policy.bounds().get(i + 1)), 0);
         }
     }
-
-    public static final class LegacySpecsStub {
-        public int defaultMode = 1;
-        public boolean allowGroupSwitching = true;
-        public float primaryRefreshRateMin = 60f;
-        public float primaryRefreshRateMax = 120f;
-        public float appRequestRefreshRateMin = 24f;
-        public float appRequestRefreshRateMax = 120f;
-    }
-
-    @Test public void readsAndWritesAndroid12And13FlatDesiredDisplayModeSpecs() throws Exception {
-        var specs = new LegacySpecsStub();
-        var read = AppPacingController.readFromSpecs(specs);
-        assertEquals(1, read.mode());
-        assertEquals(60f, Float.intBitsToFloat(read.bounds().get(0)), 0f);
-        assertEquals(120f, Float.intBitsToFloat(read.bounds().get(1)), 0f);
-        assertEquals(24f, Float.intBitsToFloat(read.bounds().get(4)), 0f);
-        assertEquals(120f, Float.intBitsToFloat(read.bounds().get(5)), 0f);
-
-        var target = AppPacingController.forPanelMode(new AppPacingController.PanelMode(4, new ModeSpec(1440, 3088, 120)));
-        AppPacingController.applyToSpecs(specs, target);
-        assertEquals(4, specs.defaultMode);
-        assertTrue(specs.allowGroupSwitching);
-        assertEquals(119.5f, specs.primaryRefreshRateMin, 0.01f);
-        assertEquals(120.5f, specs.primaryRefreshRateMax, 0.01f);
-        assertEquals(119.5f, specs.appRequestRefreshRateMin, 0.01f);
-        assertEquals(120.5f, specs.appRequestRefreshRateMax, 0.01f);
-    }
 }

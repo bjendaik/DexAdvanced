@@ -1,5 +1,3 @@
-0.4.26-dev
-- Sửa lỗi nhấn chuột trên DeX vào ứng dụng trong PhoneMirror phải bấm 2 lần mới mở được (lần 1 chỉ nháy icon): kích hoạt Touch Mode & focus cho màn hình điện thoại trước ACTION_DOWN, inject click đồng bộ và không giành focus về DeX giữa lúc nhấn.
-- Bổ sung mở khóa giới hạn độ phân giải cao Samsung DeX qua DesktopModeSettingsProvider (One UI 5.1) và dò phương thức tương thích trên IMultiTaskingBinder / IDesktopMode.
-- Hỗ trợ cấu trúc SurfaceControl.DesiredDisplayModeSpecs của Android 12/13 (khôi phục tính năng Nhịp vẽ điện thoại & SurfaceControl mode fallback trên SM8250 / One UI 5.1).
-- Bổ sung Qualcomm HIDL vendor.display.config@2.0..1.0::IDisplayConfig và tự thử tiếp các phương thức điều khiển tín hiệu ngoài nếu phương thức trước không được Android xác nhận.
+0.4.27-dev
+- Khôi phục toàn bộ module Màn hình (:feature-display) về đúng trạng thái bản ổn định 0.4.23.
+- Thêm nút Ảnh trong ảnh (PiP) trong PhoneMirror để ghim cửa sổ nổi tương tác ở góc dưới bên phải màn hình DeX (hỗ trợ kéo vị trí, thu phóng 2 kích thước, Back/Home/Đa nhiệm/Nguồn và mở rộng lại).

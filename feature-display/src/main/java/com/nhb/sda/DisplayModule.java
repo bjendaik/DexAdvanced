@@ -82,7 +82,6 @@ public final class DisplayModule {
         Bundle snapshot = app.shizuku.snapshot();
         if (changingHighRefresh || !app.shizuku.connected() || !snapshot.getBoolean("journal")
                 || snapshot.getBoolean("recovering") || !snapshot.getString("token", "").isEmpty()) return false;
-        if (!snapshot.getBoolean("samsungSession") && !snapshot.getBoolean("capDexSupported", true)) return false;
         return snapshot.getBoolean("samsungSession") || screen != null
                 && screen.getInt("type") == DisplayDetectionManager.EXTERNAL
                 && !screen.getString("identity", "").isEmpty() && !screen.getString("physical", "").isEmpty()

@@ -33,4 +33,15 @@
     <string name="pm_screen_off_title">Phone screen is off</string>
     <string name="pm_screen_off_desc">Tap Wake screen to turn on the phone display and continue.</string>
     <string name="pm_controls_hint">Left click: tap/drag · Right click: Back · Wheel: scroll · Keyboard: type when focused</string>
+    <string name="pm_pip_button">Picture-in-Picture</string>
+    <string name="pm_pip_active_button">Close PiP</string>
+    <string name="pm_pip_title">PhoneMirror</string>
+    <string name="pm_pip_resize">Resize</string>
+    <string name="pm_pip_expand">Expand</string>
+    <string name="pm_pip_close">Close</string>
+    <string name="pm_pip_running_title">Pinned in bottom-right Picture-in-Picture</string>
+    <string name="pm_pip_running_desc">You can switch to other DeX apps while continuing to view and control your phone in the pinned window.</string>
+    <string name="pm_pip_need_permission">Enable Draw over other apps permission to pin the Picture-in-Picture window.</string>
+    <string name="pm_pip_notif_title">PhoneMirror · Picture-in-Picture</string>
+    <string name="pm_pip_notif_body">Pinned to the bottom-right corner of the DeX display</string>
 </resources>

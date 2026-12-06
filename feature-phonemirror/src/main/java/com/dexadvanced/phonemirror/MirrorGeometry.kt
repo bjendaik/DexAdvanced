@@ -73,6 +73,33 @@ object MirrorGeometry {
         else -> true
     }
 
+    fun computePipViewportSize(
+        phoneWidth: Int,
+        phoneHeight: Int,
+        maxWidthPx: Int,
+        maxHeightPx: Int,
+    ): MirrorResolution {
+        if (phoneWidth <= 0 || phoneHeight <= 0 || maxWidthPx <= 0 || maxHeightPx <= 0) {
+            return MirrorResolution(max(2, maxWidthPx), max(2, maxHeightPx))
+        }
+        val ratio = (phoneWidth.toDouble() / phoneHeight.toDouble()).coerceIn(0.25, 4.0)
+        val w: Int
+        val h: Int
+        if (maxWidthPx.toDouble() / maxHeightPx.toDouble() > ratio) {
+            h = maxHeightPx
+            w = (h * ratio).roundToInt()
+        } else {
+            w = maxWidthPx
+            h = (w / ratio).roundToInt()
+        }
+        return MirrorResolution(max(2, w), max(2, h))
+    }
+
+    fun clampBottomRightOffset(offset: Int, windowSpan: Int, displaySpan: Int): Int {
+        val maxOffset = max(0, displaySpan - windowSpan)
+        return offset.coerceIn(0, maxOffset)
+    }
+
     private fun roundEven(value: Int): Int {
         val clamped = max(2, value)
         return if (clamped % 2 == 0) clamped else clamped - 1

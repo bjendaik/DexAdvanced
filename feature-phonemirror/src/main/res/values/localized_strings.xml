@@ -33,4 +33,15 @@
     <string name="pm_screen_off_title">Màn hình điện thoại đang tắt</string>
     <string name="pm_screen_off_desc">Bấm Bật màn hình để đánh thức điện thoại và tiếp tục thao tác.</string>
     <string name="pm_controls_hint">Chuột trái: chạm/kéo · Chuột phải: Back · Cuộn: lăn · Bàn phím: gõ trực tiếp</string>
+    <string name="pm_pip_button">Ảnh trong ảnh</string>
+    <string name="pm_pip_active_button">Tắt ảnh trong ảnh</string>
+    <string name="pm_pip_title">PhoneMirror</string>
+    <string name="pm_pip_resize">Đổi kích thước</string>
+    <string name="pm_pip_expand">Mở rộng</string>
+    <string name="pm_pip_close">Đóng</string>
+    <string name="pm_pip_running_title">Đang ghim Ảnh trong ảnh ở góc dưới bên phải</string>
+    <string name="pm_pip_running_desc">Bạn có thể chuyển sang ứng dụng khác trên màn DeX mà vẫn điều khiển điện thoại trực tiếp qua cửa sổ ghim.</string>
+    <string name="pm_pip_need_permission">Cần bật quyền Hiển thị trên ứng dụng khác để ghim cửa sổ Ảnh trong ảnh.</string>
+    <string name="pm_pip_notif_title">PhoneMirror · Ảnh trong ảnh</string>
+    <string name="pm_pip_notif_body">Đang ghim ở góc dưới bên phải màn hình DeX</string>
 </resources>

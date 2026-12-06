@@ -54,4 +54,24 @@ class MirrorGeometryTest {
         assertFalse(MirrorGeometry.shouldForwardKeyCode(KeyEvent.KEYCODE_VOLUME_UP))
         assertFalse(MirrorGeometry.shouldForwardKeyCode(KeyEvent.KEYCODE_UNKNOWN))
     }
+
+    @Test
+    fun computePipViewportSizeFitsWithinBoundsAndPreservesAspect() {
+        val portrait = MirrorGeometry.computePipViewportSize(1080, 2340, 440, 900)
+        assertTrue(portrait.width <= 440)
+        assertTrue(portrait.height <= 900)
+        assertEquals((portrait.height * (1080.0 / 2340.0)).toInt().toDouble(), portrait.width.toDouble(), 2.0)
+
+        val landscape = MirrorGeometry.computePipViewportSize(2340, 1080, 440, 900)
+        assertEquals(440, landscape.width)
+        assertTrue(landscape.height <= 210)
+    }
+
+    @Test
+    fun clampBottomRightOffsetStaysInsideDisplayBounds() {
+        assertEquals(0, MirrorGeometry.clampBottomRightOffset(-40, 300, 1920))
+        assertEquals(24, MirrorGeometry.clampBottomRightOffset(24, 300, 1920))
+        assertEquals(1620, MirrorGeometry.clampBottomRightOffset(2000, 300, 1920))
+        assertEquals(0, MirrorGeometry.clampBottomRightOffset(50, 500, 400))
+    }
 }

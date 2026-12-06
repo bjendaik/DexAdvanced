@@ -266,6 +266,18 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
         }
     }
 
+    override fun allowOverlayPermission(packageName: String): Boolean = asShell {
+        if (packageName != context.packageName) return@asShell false
+        val process = ProcessBuilder(
+            listOf("/system/bin/appops", "set", packageName, "SYSTEM_ALERT_WINDOW", "allow"),
+        ).redirectErrorStream(true).start()
+        try {
+            process.waitFor(4, java.util.concurrent.TimeUnit.SECONDS) && process.exitValue() == 0
+        } finally {
+            process.destroy()
+        }
+    }
+
     override fun setPhysicalScreenOff(off: Boolean): Bundle = asShell {
         val result = Bundle()
         if (off) {

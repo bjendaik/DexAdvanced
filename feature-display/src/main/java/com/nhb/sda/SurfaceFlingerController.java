@@ -23,51 +23,19 @@ final class SurfaceFlingerController {
         }
     }
 
-    enum Ownership {
-        IDLE,
-        OWNED_BY_OTHER,
-        FIELD_ABSENT,
-        UNREADABLE
-    }
-
-    static Ownership parseOwnership(String lines) {
-        if (lines == null || lines.trim().isEmpty()) return Ownership.UNREADABLE;
+    boolean idleForModeChange() {
+        String lines = scheduler();
+        if (lines.isEmpty()) return false;
         var match = FORCED.matcher(lines);
-        if (!match.find()) return Ownership.FIELD_ABSENT;
+        if (!match.find()) {
+            // On Samsung an unreadable forced-pacesetter field leaves ownership unknown.
+            return !"samsung".equalsIgnoreCase(android.os.Build.MANUFACTURER);
+        }
         do {
             String value = match.group(1);
-            if (!value.matches("(?i)none|null|nullopt|unset|invalid|n/a|-1")) {
-                return Ownership.OWNED_BY_OTHER;
-            }
+            if (!value.matches("(?i)none|null|nullopt|unset|invalid|n/a|-1")) return false;
         } while (match.find());
-        return Ownership.IDLE;
-    }
-
-    Ownership ownership() {
-        return parseOwnership(scheduler());
-    }
-
-    boolean hasForcedPacesetterField() {
-        Ownership state = ownership();
-        return state == Ownership.IDLE || state == Ownership.OWNED_BY_OTHER;
-    }
-
-    boolean idleForModeChange() {
-        Ownership state = ownership();
-        // Missing forcedPacesetterDisplayId (common on Android 12/13) must not be treated as another app's lock.
-        return state == Ownership.IDLE || state == Ownership.FIELD_ABSENT;
-    }
-
-    static boolean surfaceControlModeSpecsSupported() {
-        try {
-            Class<?> sc = Class.forName("android.view.SurfaceControl");
-            Class<?> specs = Class.forName("android.view.SurfaceControl$DesiredDisplayModeSpecs");
-            sc.getMethod("getDesiredDisplayModeSpecs", android.os.IBinder.class);
-            sc.getMethod("setDesiredDisplayModeSpecs", android.os.IBinder.class, specs);
-            return true;
-        } catch (ReflectiveOperationException e) {
-            return false;
-        }
+        return true;
     }
 
     ModeSpec activeMode(String physical) {
