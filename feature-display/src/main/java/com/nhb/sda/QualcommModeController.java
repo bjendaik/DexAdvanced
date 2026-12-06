@@ -90,12 +90,32 @@ final class QualcommModeController {
                 .collect(java.util.stream.Collectors.joining(";"));
     }
 
+    static Timing resolveMatchingTiming(List<Timing> current, ModeSpec desired, String expectedSignature) {
+        if (desired == null || expectedSignature == null || expectedSignature.isEmpty()) return null;
+        if (!signature(current).equals(expectedSignature)) return null;
+        return uniqueMatch(current, desired);
+    }
+
+    /**
+     * Switches timing directly via IDisplayConfig SET while the display stays connected (single modeset flash).
+     * Returns false if the link is down or the expected timing set does not match cleanly.
+     */
+    boolean setDirect(ModeSpec desired, String expectedSignature) throws Exception {
+        if (!connected()) return false;
+        Timing timing = resolveMatchingTiming(timings(), desired, expectedSignature);
+        if (timing == null) return false;
+        if (active() != timing.index()) {
+            try (var call = new Exchange()) { call.call(SET, EXTERNAL, timing.index()); }
+        }
+        return true;
+    }
+
     void reconnectTo(ModeSpec desired, String expectedSignature) throws Exception {
-        // Leave standard timings up briefly so the next transition can produce a real reconnect.
+        // Drop to standard timings briefly only when a direct SET did not propagate cleanly.
         boolean enabledAgain = false;
         try {
             SamsungHighRefresh.set(false);
-            SystemClock.sleep(5000);
+            awaitStandardSettle(expectedSignature, 2800);
             reconnectAfterStandardTiming(desired, expectedSignature);
             enabledAgain = true;
         } finally {
@@ -103,9 +123,33 @@ final class QualcommModeController {
         }
     }
 
+    private void awaitStandardSettle(String expectedSignature, long timeoutMs) {
+        long start = SystemClock.elapsedRealtime();
+        long end = start + timeoutMs;
+        boolean sawDisconnect = false;
+        while (SystemClock.elapsedRealtime() < end && !Thread.currentThread().isInterrupted()) {
+            try {
+                boolean present = connected();
+                if (!present) {
+                    sawDisconnect = true;
+                } else {
+                    boolean changed = !signature(timings()).equals(expectedSignature);
+                    long elapsed = SystemClock.elapsedRealtime() - start;
+                    if ((sawDisconnect && changed) || (changed && elapsed >= 900) || (sawDisconnect && elapsed >= 1500)) {
+                        SystemClock.sleep(250);
+                        return;
+                    }
+                }
+            } catch (Exception ignored) {
+                sawDisconnect = true;
+            }
+            SystemClock.sleep(80);
+        }
+    }
+
     private void reconnectAfterStandardTiming(ModeSpec desired, String expectedSignature) throws Exception {
         var ready = new CountDownLatch(1);
-        var watcher = new FutureTask<Boolean>(() -> awaitReconnect(desired, expectedSignature, 2600, ready));
+        var watcher = new FutureTask<Boolean>(() -> awaitReconnect(desired, expectedSignature, 3800, ready));
         Thread thread = new Thread(watcher, "qualcomm-display-reconnect");
         thread.setDaemon(true);
         thread.start();
@@ -114,7 +158,7 @@ final class QualcommModeController {
                 throw new IllegalStateException("Luồng theo dõi kết nối Qualcomm chưa sẵn sàng");
             }
             SamsungHighRefresh.set(true);
-            if (!watcher.get(2800, TimeUnit.MILLISECONDS)) {
+            if (!watcher.get(4000, TimeUnit.MILLISECONDS)) {
                 throw new IllegalStateException("Không bắt được lần kết nối lại phù hợp");
             }
         } finally {

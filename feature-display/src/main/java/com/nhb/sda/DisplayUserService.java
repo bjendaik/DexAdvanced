@@ -223,15 +223,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private void restoreQualcomm(DisplayDetectionManager.Screen screen) throws Exception {
         ModeSpec target = DisplaySafetyManager.rollbackActive(state);
         if (verifiedManual(screen, target)) {
-            var previousPacing = pacingBeforeTrial;
-            var settled = DisplaySafetyManager.settled(state);
-            store(settled);
-            pacingBeforeTrial = null;
-            if (settled != null && previousPacing != null && previousPacing.identity().equals(screen.identity)) {
-                forceExternalPacing(screen, previousPacing.rate());
-            }
-            qualcommRecoveryAttempted = false;
-            message = "Đã xác minh mode Qualcomm sau khi khôi phục";
+            restoreQualcommSettled(screen);
             return;
         }
         if (qualcommRecoveryAttempted) {
@@ -240,8 +232,37 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             return;
         }
         qualcommRecoveryAttempted = true;
-        QualcommModeController.open().reconnectTo(target, qualcommSignature);
+        var composer = QualcommModeController.open();
+        boolean switchedDirect = false;
+        try {
+            if (composer.setDirect(target, qualcommSignature)
+                    && waitForManualMode(screen.identity, target, 2200)) {
+                switchedDirect = true;
+            }
+        } catch (Exception ignored) {
+            // Fall through to reconnect recovery if direct SET does not take effect.
+        }
+        if (switchedDirect) {
+            var settledScreen = unique(displays.list(), screen.identity);
+            if (settledScreen != null && verifiedManual(settledScreen, target)) {
+                restoreQualcommSettled(settledScreen);
+                return;
+            }
+        }
+        composer.reconnectTo(target, qualcommSignature);
         message = "Đã yêu cầu khôi phục mode Qualcomm; đang chờ xác minh";
+    }
+
+    private void restoreQualcommSettled(DisplayDetectionManager.Screen screen) throws Exception {
+        var previousPacing = pacingBeforeTrial;
+        var settled = DisplaySafetyManager.settled(state);
+        store(settled);
+        pacingBeforeTrial = null;
+        if (settled != null && previousPacing != null && previousPacing.identity().equals(screen.identity)) {
+            forceExternalPacing(screen, previousPacing.rate());
+        }
+        qualcommRecoveryAttempted = false;
+        message = "Đã xác minh mode Qualcomm sau khi khôi phục";
     }
 
     private boolean verifiedManual(DisplayDetectionManager.Screen screen, ModeSpec expected) {
@@ -497,20 +518,28 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         try {
             resetExternalPacing();
             samsungReconnectUntil = SystemClock.elapsedRealtime() + 30_000;
-            for (int attempt = 0; attempt < 2; attempt++) {
-                Exception reconnectFailure = null;
-                try { composer.reconnectTo(requested, signature); }
-                catch (Exception error) { reconnectFailure = error; }
-                if (waitForManualMode(screen.identity, requested)) {
-                    store(DisplaySafetyManager.begin(previous, screen.identity, baseline, requested, SystemClock.elapsedRealtime()));
-                    message = "Đã xác minh mode Qualcomm. Chọn Giữ thay đổi trong " + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.";
-                    return response(true, message);
-                }
-                if (attempt == 1 || unique(displays.list(), screen.identity) == null) {
-                    throw new IllegalStateException("Samsung chưa áp dụng mode sau khi tự kết nối lại", reconnectFailure);
-                }
+            boolean directApplied = false;
+            Exception directFailure = null;
+            try {
+                directApplied = composer.setDirect(requested, signature)
+                        && waitForManualMode(screen.identity, requested, 2400);
+            } catch (Exception error) {
+                directFailure = error;
             }
-            throw new IllegalStateException("Không xác minh được mode Qualcomm");
+            if (directApplied) {
+                store(DisplaySafetyManager.begin(previous, screen.identity, baseline, requested, SystemClock.elapsedRealtime()));
+                message = "Đã xác minh mode Qualcomm. Chọn Giữ thay đổi trong " + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.";
+                return response(true, message);
+            }
+            Exception reconnectFailure = directFailure;
+            try { composer.reconnectTo(requested, signature); }
+            catch (Exception error) { reconnectFailure = error; }
+            if (waitForManualMode(screen.identity, requested, 3800)) {
+                store(DisplaySafetyManager.begin(previous, screen.identity, baseline, requested, SystemClock.elapsedRealtime()));
+                message = "Đã xác minh mode Qualcomm. Chọn Giữ thay đổi trong " + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.";
+                return response(true, message);
+            }
+            throw new IllegalStateException("Samsung chưa áp dụng mode sau khi chuyển đổi", reconnectFailure);
         } catch (Exception error) {
             store(DisplaySafetyManager.rollback(state, false));
             throw error;
@@ -518,11 +547,15 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     }
 
     private boolean waitForManualMode(String identity, ModeSpec requested) {
-        long end = SystemClock.elapsedRealtime() + 3000;
+        return waitForManualMode(identity, requested, 3000);
+    }
+
+    private boolean waitForManualMode(String identity, ModeSpec requested, long timeoutMs) {
+        long end = SystemClock.elapsedRealtime() + timeoutMs;
         do {
             var target = unique(displays.list(), identity);
             if (target != null && verifiedManual(target, requested)) return true;
-            SystemClock.sleep(125);
+            SystemClock.sleep(100);
         } while (SystemClock.elapsedRealtime() < end);
         return false;
     }

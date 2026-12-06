@@ -1,7 +1,3 @@
-0.4.25
-- Added the Turn off phone screen on DeX switch in Display settings: keeps the phone screen off regardless of whether PhoneMirror is running until switched back off.
-- Automatically wakes the phone screen during biometric authentication prompts (fingerprint, face unlock, Samsung Pass / BiometricPrompt) and turns it back off once finished.
-- Added floating Picture-in-Picture (PiP) mode for PhoneMirror in the bottom-right corner on DeX with proportional corner drag-resizing, rotation sync, and an integrated screen-off toggle.
-- Require manual Start for PhoneMirror on DeX and disable canvas touch/mouse/keyboard and Back/Home/Recents/Power buttons while stopped.
-- Preserve physical screen-off state when starting PhoneMirror while the phone screen is already off, and fix screen-restore dimming so brightness returns to full level cleanly.
-- Restored the Display backend to the proven 0.4.23 baseline.
+0.4.35-dev
+- Optimize Qualcomm IDisplayConfig mode switching: attempt direct single-flash timing switch first (matching HzUnlock) and only fall back to reconnect if firmware does not apply it directly.
+- Replace fixed 5s reconnect sleep and duplicate retry loop with adaptive settle detection to eliminate repeated screen flashes.

@@ -24,4 +24,14 @@ public class QualcommModeControllerTest {
         assertNotEquals(QualcommModeController.signature(List.of(first)),
                 QualcommModeController.signature(List.of(first, second)));
     }
+
+    @Test public void resolvesDirectTimingOnlyWhenSignatureAndModeMatchUniquely() {
+        var fhd60 = new QualcommModeController.Timing(0, new ModeSpec(1920, 1080, 60));
+        var qhd120 = new QualcommModeController.Timing(1, new ModeSpec(2560, 1440, 120));
+        var timings = List.of(fhd60, qhd120);
+        String sig = QualcommModeController.signature(timings);
+        assertEquals(qhd120, QualcommModeController.resolveMatchingTiming(timings, new ModeSpec(2560, 1440, 120), sig));
+        assertNull(QualcommModeController.resolveMatchingTiming(timings, new ModeSpec(2560, 1440, 120), "wrong-sig"));
+        assertNull(QualcommModeController.resolveMatchingTiming(timings, new ModeSpec(3840, 2160, 60), sig));
+    }
 }
