@@ -14,7 +14,13 @@ public class DexScaleControllerTest {
 
         List<DexScaleController.SizeOption> ultrawide = DexScaleController.sizeOptions(3440, 1440, "Default");
         assertTrue(ultrawide.stream().anyMatch(o -> o.width() == 3440 && o.height() == 1440));
-        assertTrue(ultrawide.stream().anyMatch(o -> o.width() == 2580 && o.height() == 1080));
+        assertTrue(ultrawide.stream().anyMatch(o -> o.width() == 2560 && o.height() == 1080));
+
+        List<DexScaleController.SizeOption> explicit21by9 = DexScaleController.sizeOptionsForRatio(
+                1920, 1080, DexScaleController.AspectRatio.RATIO_21_9, "Default");
+        assertTrue(explicit21by9.stream().anyMatch(o -> o.width() == 3440 && o.height() == 1440));
+        assertEquals(DexScaleController.AspectRatio.RATIO_21_9,
+                DexScaleController.detectRatio(3440, 1440, 1920, 1080));
     }
 
     @Test public void generatesScaledDensityOptionsAroundBaseDpi() {

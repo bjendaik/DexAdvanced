@@ -61,9 +61,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private LinearLayout confirmation;
     private TextView confirmationTime;
     private MaterialButton cancelMode, keepMode;
-    private LinearLayout scaleSection;
-    private Spinner scaleSize, scaleDensity;
-    private MaterialButton scaleApply, scaleReset;
+    private LinearLayout phoneSizeBox, scaleTopRow, bottomLeftCell, bottomRightCell;
+    private Spinner scaleSize, scaleRatio, scaleDensity;
+    private MaterialButton scaleReset;
+    private List<DexScaleController.AspectRatio> scaleRatioOptions = new ArrayList<>();
     private List<DexScaleController.SizeOption> scaleSizeOptions = new ArrayList<>();
     private List<DexScaleController.DensityOption> scaleDensityOptions = new ArrayList<>();
     private String scaleFingerprint = "";
@@ -201,12 +202,33 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         samsungRefresh = Ui.button(card, host.getString(R.string.display_high_refresh_on), accent, this::samsungHighRefresh);
         status = Ui.text(card, "", 14);
         Ui.space(card, 12);
-        pacingSize = spinner(card, host.getString(R.string.display_resolution), this::updatePacingRates);
-        pacingRate = spinner(card, host.getString(R.string.display_refresh_rate), () -> setPacingEnabled(app.shizuku.snapshot()));
-        pacingApply = Ui.button(card, host.getString(R.string.display_apply), accent, () -> {
-            ModeSpec choice = selectedPacing();
-            if (choice != null && pacingApply.isEnabled()) requestPacing(choice.encode());
-        });
+        phoneSizeBox = Ui.column(panelContext);
+        phoneSizeBox.setVisibility(View.GONE);
+        pacingSize = spinner(phoneSizeBox, host.getString(R.string.display_resolution), this::updatePacingRates);
+        card.addView(phoneSizeBox);
+
+        scaleTopRow = twoColRow();
+        scaleTopRow.setVisibility(View.GONE);
+        LinearLayout topLeftCell = twoColCell(scaleTopRow, true);
+        LinearLayout topRightCell = twoColCell(scaleTopRow, false);
+        scaleSize = spinner(topLeftCell, host.getString(R.string.display_scale_size), () -> {});
+        scaleRatio = spinner(topRightCell, host.getString(R.string.display_scale_ratio), this::onScaleRatioChanged);
+        card.addView(scaleTopRow);
+
+        LinearLayout bottomRow = twoColRow();
+        bottomLeftCell = twoColCell(bottomRow, true);
+        bottomRightCell = twoColCell(bottomRow, false);
+        pacingRate = spinner(bottomLeftCell, host.getString(R.string.display_refresh_rate), () -> setPacingEnabled(app.shizuku.snapshot()));
+        scaleDensity = spinner(bottomRightCell, host.getString(R.string.display_scale_density), () -> {});
+        card.addView(bottomRow);
+
+        LinearLayout actionButtons = new LinearLayout(panelContext);
+        pacingApply = Ui.button(actionButtons, host.getString(R.string.display_apply), accent, this::applyCombined);
+        scaleReset = Ui.button(actionButtons, host.getString(R.string.display_scale_reset), accent, () -> applyDexScale(true));
+        pacingApply.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        scaleReset.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(actionButtons);
+
         confirmation = Ui.column(panelContext);
         confirmation.setVisibility(View.GONE);
         card.addView(confirmation);
@@ -219,19 +241,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         keepMode.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         pacingStatus = Ui.text(card, host.getString(R.string.display_no_pacing), 14);
         phoneDefault = Ui.button(card, host.getString(R.string.display_restore_phone), accent, () -> requestPacing(""));
-        scaleSection = Ui.column(panelContext);
-        scaleSection.setVisibility(View.GONE);
-        Ui.space(scaleSection, 12);
-        Ui.heading(scaleSection, host.getString(R.string.display_scale_section), 16);
-        scaleSize = spinner(scaleSection, host.getString(R.string.display_scale_size), () -> {});
-        scaleDensity = spinner(scaleSection, host.getString(R.string.display_scale_density), () -> {});
-        LinearLayout scaleButtons = new LinearLayout(panelContext);
-        scaleApply = Ui.button(scaleButtons, host.getString(R.string.display_scale_apply), accent, () -> applyDexScale(false));
-        scaleReset = Ui.button(scaleButtons, host.getString(R.string.display_scale_reset), accent, () -> applyDexScale(true));
-        scaleApply.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        scaleReset.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        scaleSection.addView(scaleButtons);
-        card.addView(scaleSection);
         autoApply = Ui.toggle(card, host.getString(R.string.display_auto_apply), module.autoApply(), enabled -> {
             if (enabled != module.autoApply()) module.setAutoApply(enabled);
         });
@@ -256,6 +265,21 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         });
         render();
         return page;
+    }
+
+    private LinearLayout twoColRow() {
+        LinearLayout row = new LinearLayout(panelContext);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        return row;
+    }
+
+    private LinearLayout twoColCell(LinearLayout row, boolean start) {
+        LinearLayout col = Ui.column(panelContext);
+        var lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        if (start) lp.setMarginEnd(Ui.dp(panelContext, 6));
+        else lp.setMarginStart(Ui.dp(panelContext, 6));
+        row.addView(col, lp);
+        return col;
     }
 
     private Spinner spinner(LinearLayout card, String label, Runnable change) {
@@ -462,13 +486,26 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         pacingChoices = choices;
         pacingActive = DisplayOptions.pickerMode(choices, active, null);
         ModeSpec preferred = DisplayOptions.pickerMode(choices, active, draft);
-        pacingSizes = choices.stream().map(DisplayPanel::dimensions).distinct()
-                .collect(java.util.stream.Collectors.toList());
-        int size = preferred == null ? 0 : pacingSizes.indexOf(dimensions(preferred));
+        boolean phone = selected != null && selected.getInt("type") == DisplayDetectionManager.INTERNAL;
+        if (!phone && pacingActive != null) {
+            // Keep external physical monitor resolution locked to the monitor's current/native resolution.
+            ModeSpec fixedSize = dimensions(pacingActive);
+            pacingSizes = List.of(fixedSize);
+            preferred = DisplayOptions.pickerMode(
+                    choices.stream().filter(m -> dimensions(m).equals(fixedSize)).collect(java.util.stream.Collectors.toList()),
+                    active, draft);
+        } else {
+            pacingSizes = choices.stream().map(DisplayPanel::dimensions).distinct()
+                    .collect(java.util.stream.Collectors.toList());
+        }
+        int size = preferred == null ? 0 : Math.max(0, pacingSizes.indexOf(dimensions(preferred)));
         syncing = true;
         data(pacingSize, pacingSizes.stream().map(m -> m.width() + " × " + m.height())
                 .collect(java.util.stream.Collectors.toList()), size);
         syncing = false;
+        if (phoneSizeBox != null) {
+            phoneSizeBox.setVisibility(phone && pacingSizes.size() > 1 ? View.VISIBLE : View.GONE);
+        }
         updatePacingRates(preferred);
     }
 
@@ -493,44 +530,61 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private void setPacingEnabled(Bundle state) {
         boolean ready = !pacingBusy && !windowChanging(state);
         boolean idle = ready && pacingKey != null;
+        boolean phone = selected != null && selected.getInt("type") == DisplayDetectionManager.INTERNAL;
+        if (phoneSizeBox != null) phoneSizeBox.setVisibility(phone && pacingSizes.size() > 1 ? View.VISIBLE : View.GONE);
         pacingSize.setEnabled(idle && pacingSizes.size() > 1);
         pacingRate.setEnabled(idle && pacingRates.size() > 1);
-        pacingApply.setEnabled(idle && selectedPacing() != null);
         phoneDefault.setEnabled(ready && app.shizuku.connected());
-        if (scaleApply != null) scaleApply.setEnabled(ready);
-        if (scaleReset != null && scaleSection.getVisibility() == View.VISIBLE) {
-            DexScaleController.Info scale = DexScaleController.fromBundle(selected);
-            scaleReset.setEnabled(ready && scale != null && (scale.customSize() || scale.customDpi()));
+        DexScaleController.Info scale = currentExternalScaleInfo();
+        boolean externalScaleAvailable = !phone && scale != null && app.shizuku.connected();
+        if (pacingApply != null) {
+            pacingApply.setEnabled((idle && selectedPacing() != null) || (ready && externalScaleAvailable));
+        }
+        if (scaleSize != null) scaleSize.setEnabled(ready && externalScaleAvailable && scaleSizeOptions.size() > 1);
+        if (scaleRatio != null) scaleRatio.setEnabled(ready && externalScaleAvailable && scaleRatioOptions.size() > 1);
+        if (scaleDensity != null) scaleDensity.setEnabled(ready && externalScaleAvailable && scaleDensityOptions.size() > 1);
+        if (scaleReset != null) {
+            scaleReset.setVisibility(externalScaleAvailable ? View.VISIBLE : View.GONE);
+            scaleReset.setEnabled(ready && externalScaleAvailable && (scale.customSize() || scale.customDpi()));
         }
     }
 
+    private DexScaleController.Info currentExternalScaleInfo() {
+        if (selected == null || selected.getInt("type") == DisplayDetectionManager.INTERNAL) return null;
+        DexScaleController.Info scale = DexScaleController.fromBundle(selected);
+        if (scale != null) return scale;
+        var active = RefreshRateMonitor.active(selected);
+        int fallbackW = active != null && active.getPhysicalWidth() > 0
+                ? active.getPhysicalWidth() : selected.getInt("width", 1920);
+        int fallbackH = active != null && active.getPhysicalHeight() > 0
+                ? active.getPhysicalHeight() : selected.getInt("height", 1080);
+        int logicW = selected.getInt("width", fallbackW);
+        int logicH = selected.getInt("height", fallbackH);
+        if (fallbackW <= 0 || fallbackH <= 0) return null;
+        return new DexScaleController.Info(fallbackW, fallbackH, logicW, logicH, 213, 213);
+    }
+
     private void renderDexScale(Bundle state) {
-        if (scaleSection == null) return;
-        DexScaleController.Info scale = null;
-        if (selected != null && selected.getInt("type") != DisplayDetectionManager.INTERNAL) {
-            scale = DexScaleController.fromBundle(selected);
-            if (scale == null) {
-                var active = RefreshRateMonitor.active(selected);
-                int fallbackW = active != null && active.getPhysicalWidth() > 0
-                        ? active.getPhysicalWidth() : selected.getInt("width", 1920);
-                int fallbackH = active != null && active.getPhysicalHeight() > 0
-                        ? active.getPhysicalHeight() : selected.getInt("height", 1080);
-                int logicW = selected.getInt("width", fallbackW);
-                int logicH = selected.getInt("height", fallbackH);
-                if (fallbackW > 0 && fallbackH > 0) {
-                    scale = new DexScaleController.Info(fallbackW, fallbackH, logicW, logicH, 213, 213);
-                }
-            }
-        }
+        if (scaleTopRow == null || bottomRightCell == null) return;
+        DexScaleController.Info scale = currentExternalScaleInfo();
         boolean visibleScale = scale != null && app.shizuku.connected();
-        scaleSection.setVisibility(visibleScale ? View.VISIBLE : View.GONE);
-        if (!visibleScale) return;
+        scaleTopRow.setVisibility(visibleScale ? View.VISIBLE : View.GONE);
+        bottomRightCell.setVisibility(visibleScale ? View.VISIBLE : View.GONE);
+        if (!visibleScale) {
+            setPacingEnabled(state);
+            return;
+        }
         String nextFingerprint = selected.getInt("id") + ":" + scale.initWidth() + "x" + scale.initHeight()
                 + ":" + scale.initDpi() + ":" + scale.baseWidth() + "x" + scale.baseHeight() + ":" + scale.baseDpi();
         if (!nextFingerprint.equals(scaleFingerprint)) {
             scaleFingerprint = nextFingerprint;
             String def = host.getString(R.string.display_scale_default);
-            scaleSizeOptions = DexScaleController.sizeOptions(scale.initWidth(), scale.initHeight(), def);
+            scaleRatioOptions = java.util.Arrays.asList(DexScaleController.AspectRatio.values());
+            DexScaleController.AspectRatio activeRatio = scale.customSize()
+                    ? DexScaleController.detectRatio(scale.baseWidth(), scale.baseHeight(), scale.initWidth(), scale.initHeight())
+                    : DexScaleController.AspectRatio.DEFAULT;
+            int ratioIdx = Math.max(0, scaleRatioOptions.indexOf(activeRatio));
+            scaleSizeOptions = DexScaleController.sizeOptionsForRatio(scale.initWidth(), scale.initHeight(), activeRatio, def);
             scaleDensityOptions = DexScaleController.densityOptions(scale.initDpi(), def);
             int sizeIdx = 0;
             if (scale.customSize()) {
@@ -546,17 +600,76 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 }
             }
             syncing = true;
+            data(scaleRatio, scaleRatioOptions.stream().map(r -> r.label(def))
+                    .collect(java.util.stream.Collectors.toList()), ratioIdx);
             data(scaleSize, scaleSizeOptions.stream().map(DexScaleController.SizeOption::label)
                     .collect(java.util.stream.Collectors.toList()), sizeIdx);
             data(scaleDensity, scaleDensityOptions.stream().map(DexScaleController.DensityOption::label)
                     .collect(java.util.stream.Collectors.toList()), dpiIdx);
             syncing = false;
         }
-        boolean ready = !pacingBusy && !windowChanging(state);
-        scaleSize.setEnabled(ready && scaleSizeOptions.size() > 1);
-        scaleDensity.setEnabled(ready && scaleDensityOptions.size() > 1);
-        scaleApply.setEnabled(ready);
-        scaleReset.setEnabled(ready && (scale.customSize() || scale.customDpi()));
+        setPacingEnabled(state);
+    }
+
+    private void onScaleRatioChanged() {
+        DexScaleController.Info scale = currentExternalScaleInfo();
+        if (scale == null || scaleRatioOptions.isEmpty()) return;
+        int ratioIdx = scaleRatio.getSelectedItemPosition();
+        if (ratioIdx < 0 || ratioIdx >= scaleRatioOptions.size()) return;
+        DexScaleController.AspectRatio chosenRatio = scaleRatioOptions.get(ratioIdx);
+        String def = host.getString(R.string.display_scale_default);
+        scaleSizeOptions = DexScaleController.sizeOptionsForRatio(scale.initWidth(), scale.initHeight(), chosenRatio, def);
+        int pickIdx = 0;
+        if (chosenRatio != DexScaleController.AspectRatio.DEFAULT && scaleSizeOptions.size() > 1) {
+            pickIdx = 1;
+            for (int i = 1; i < scaleSizeOptions.size(); i++) {
+                if (scaleSizeOptions.get(i).height() >= 1080) {
+                    pickIdx = i;
+                    if (scaleSizeOptions.get(i).height() == scale.baseHeight()) break;
+                }
+            }
+        }
+        syncing = true;
+        data(scaleSize, scaleSizeOptions.stream().map(DexScaleController.SizeOption::label)
+                .collect(java.util.stream.Collectors.toList()), pickIdx);
+        syncing = false;
+    }
+
+    private void applyCombined() {
+        if (selected == null || pacingBusy) return;
+        boolean phone = selected.getInt("type") == DisplayDetectionManager.INTERNAL;
+        ModeSpec hzChoice = selectedPacing();
+        if (phone) {
+            if (hzChoice != null && pacingApply.isEnabled()) requestPacing(hzChoice.encode(), false, 0, 0, 0);
+            return;
+        }
+        DexScaleController.Info curScale = currentExternalScaleInfo();
+        int reqW = 0, reqH = 0, reqDpi = 0;
+        int sIdx = scaleSize.getSelectedItemPosition();
+        if (sIdx >= 0 && sIdx < scaleSizeOptions.size()) {
+            reqW = scaleSizeOptions.get(sIdx).width();
+            reqH = scaleSizeOptions.get(sIdx).height();
+        }
+        int dIdx = scaleDensity.getSelectedItemPosition();
+        if (dIdx >= 0 && dIdx < scaleDensityOptions.size()) {
+            reqDpi = scaleDensityOptions.get(dIdx).density();
+        }
+        boolean sizeChanged = curScale != null && ((reqW > 0 && reqH > 0)
+                ? (curScale.baseWidth() != reqW || curScale.baseHeight() != reqH)
+                : curScale.customSize());
+        boolean dpiChanged = curScale != null && (reqDpi > 0
+                ? (curScale.baseDpi() != reqDpi)
+                : curScale.customDpi());
+        boolean scaleChanged = sizeChanged || dpiChanged;
+
+        boolean hzAvailable = pacingKey != null && hzChoice != null;
+        boolean hzChanged = hzAvailable && !hzChoice.near(pacingActive);
+        boolean needForcePacing = hzAvailable && app.shizuku.snapshot().getInt("pacingRate") <= 0;
+        if (hzChanged || (!scaleChanged && needForcePacing)) {
+            requestPacing(hzChoice.encode(), scaleChanged, reqW, reqH, reqDpi);
+        } else {
+            applyDexScale(false);
+        }
     }
 
     private void applyDexScale(boolean reset) {
@@ -621,7 +734,12 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void requestPacing(String timing) {
+        requestPacing(timing, false, 0, 0, 0);
+    }
+
+    private void requestPacing(String timing, boolean alsoScale, int reqW, int reqH, int reqDpi) {
         if (pacingBusy || selected == null) return;
+        int id = selected.getInt("id");
         String target = selected.getString("identity", "");
         if (target.isEmpty()) return;
         pacingStatus.setVisibility(selected == null ? View.GONE : View.VISIBLE);
@@ -634,10 +752,17 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
         }
         String savedPhone = app.profiles.savedPhoneTiming(app.shizuku.snapshot());
-        app.shizuku.submit(api -> api.appPacing(target, timing, false, savedPhone), result -> {
+        app.shizuku.submit(api -> {
+            Bundle pacingResult = api.appPacing(target, timing, false, savedPhone);
+            if (alsoScale && pacingResult.getBoolean("ok")) {
+                api.scaleDisplay(id, target, reqW, reqH, reqDpi);
+            }
+            return pacingResult;
+        }, result -> {
             boolean ok = result.getBoolean("ok");
             if (timing.isEmpty() && ok) app.profiles.forgetPhoneMode(target);
             pacingBusy = false;
+            if (alsoScale) scaleFingerprint = "";
             app.diagnostics.log(result.getString("message"));
             if (ok) {
                 pacingKey = null;

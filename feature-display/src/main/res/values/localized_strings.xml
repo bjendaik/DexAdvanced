@@ -20,10 +20,11 @@
     <string name="display_auto_apply">Áp lại cấu hình khi kết nối đúng màn hình DeX</string>
     <string name="display_dex_screen_off">Tắt màn hình điện thoại khi chạy DeX</string>
     <string name="display_scale_section">Scale DeX (Độ phân giải logic · Không nháy màn)</string>
-    <string name="display_scale_size">Độ phân giải hiển thị</string>
-    <string name="display_scale_density">Tỉ lệ hiển thị (DPI)</string>
+    <string name="display_scale_size">Độ phân giải DeX</string>
+    <string name="display_scale_ratio">Tỉ lệ màn hình</string>
+    <string name="display_scale_density">DPI</string>
     <string name="display_scale_apply">Áp dụng Scale DeX</string>
-    <string name="display_scale_reset">Khôi phục Scale mặc định</string>
+    <string name="display_scale_reset">Scale mặc định</string>
     <string name="display_scale_default">Mặc định</string>
     <string name="display_background_running">Nền đang chạy</string>
     <string name="display_background_stopped">Nền đã dừng</string>

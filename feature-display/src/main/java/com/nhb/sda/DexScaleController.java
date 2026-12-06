@@ -30,6 +30,27 @@ final class DexScaleController {
     record SizeOption(String label, int width, int height) {}
     record DensityOption(String label, int density) {}
 
+    enum AspectRatio {
+        DEFAULT(0, 0),
+        RATIO_16_9(16, 9),
+        RATIO_16_10(16, 10),
+        RATIO_21_9(21, 9),
+        RATIO_32_9(32, 9),
+        RATIO_4_3(4, 3);
+
+        final int w;
+        final int h;
+
+        AspectRatio(int w, int h) {
+            this.w = w;
+            this.h = h;
+        }
+
+        String label(String defaultLabel) {
+            return this == DEFAULT ? defaultLabel : w + ":" + h;
+        }
+    }
+
     private DexScaleController() {}
 
     private static Object wm() throws Exception {
@@ -163,29 +184,100 @@ final class DexScaleController {
         }
     }
 
-    /**
-     * Generates aspect-ratio-matched Samsung DeX logical resolutions (HD+, FHD, WQHD, UHD)
-     * plus the monitor's native resolution.
-     */
     static List<SizeOption> sizeOptions(int initWidth, int initHeight, String defaultLabel) {
+        return sizeOptionsForRatio(initWidth, initHeight, AspectRatio.DEFAULT, defaultLabel);
+    }
+
+    static AspectRatio detectRatio(int width, int height, int initWidth, int initHeight) {
+        if (width <= 0 || height <= 0) return AspectRatio.DEFAULT;
+        if (initWidth > 0 && initHeight > 0 && width == initWidth && height == initHeight) {
+            return AspectRatio.DEFAULT;
+        }
+        double target = (double) width / (double) height;
+        AspectRatio best = AspectRatio.DEFAULT;
+        double bestDiff = 0.08;
+        for (AspectRatio candidate : AspectRatio.values()) {
+            if (candidate == AspectRatio.DEFAULT) continue;
+            double candidateRatio = candidate == AspectRatio.RATIO_21_9
+                    ? (3440.0 / 1440.0)
+                    : (double) candidate.w / (double) candidate.h;
+            double diff = Math.abs(target - candidateRatio);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Generates Samsung DeX logical resolutions matching the selected aspect ratio
+     * (or the monitor's native ratio when {@link AspectRatio#DEFAULT} is chosen).
+     */
+    static List<SizeOption> sizeOptionsForRatio(int initWidth, int initHeight, AspectRatio ratio, String defaultLabel) {
         List<SizeOption> out = new ArrayList<>();
-        out.add(new SizeOption(defaultLabel + " (" + initWidth + " × " + initHeight + ")", 0, 0));
+        String defSize = initWidth > 0 && initHeight > 0 ? " (" + initWidth + " × " + initHeight + ")" : "";
+        out.add(new SizeOption(defaultLabel + defSize, 0, 0));
         if (initWidth <= 0 || initHeight <= 0) return out;
 
-        double ratio = (double) initWidth / (double) initHeight;
-        int[] baseHeights = {900, 1080, 1440, 2160};
-        String[] tierNames = {"HD+", "FHD", "WQHD (2K)", "UHD (4K)"};
+        AspectRatio effective = ratio == AspectRatio.DEFAULT
+                ? detectStandardRatio(initWidth, initHeight) : ratio;
         Map<String, SizeOption> unique = new LinkedHashMap<>();
-        for (int i = 0; i < baseHeights.length; i++) {
-            int h = baseHeights[i];
-            int w = roundEven((int) Math.round(h * ratio));
-            if (w < 1280) continue;
-            String key = w + "x" + h;
-            String label = tierNames[i] + " · " + w + " × " + h;
-            unique.putIfAbsent(key, new SizeOption(label, w, h));
+        switch (effective) {
+            case RATIO_16_9 -> {
+                addTier(unique, "HD+", 1600, 900);
+                addTier(unique, "FHD", 1920, 1080);
+                addTier(unique, "WQHD", 2560, 1440);
+                addTier(unique, "UHD", 3840, 2160);
+            }
+            case RATIO_16_10 -> {
+                addTier(unique, "WXGA+", 1440, 900);
+                addTier(unique, "WSXGA+", 1680, 1050);
+                addTier(unique, "WUXGA", 1920, 1200);
+                addTier(unique, "WQXGA", 2560, 1600);
+            }
+            case RATIO_21_9 -> {
+                addTier(unique, "WFHD", 2560, 1080);
+                addTier(unique, "UWQHD", 3440, 1440);
+                addTier(unique, "WUHD", 5120, 2160);
+            }
+            case RATIO_32_9 -> {
+                addTier(unique, "DFHD", 3840, 1080);
+                addTier(unique, "DQHD", 5120, 1440);
+            }
+            case RATIO_4_3 -> {
+                addTier(unique, "1440", 1440, 1080);
+                addTier(unique, "1920", 1920, 1440);
+                addTier(unique, "2560", 2560, 1920);
+            }
+            default -> {
+                double aspect = (double) initWidth / (double) initHeight;
+                int[] baseHeights = {900, 1080, 1440, 2160};
+                String[] tierNames = {"HD+", "FHD", "WQHD", "UHD"};
+                for (int i = 0; i < baseHeights.length; i++) {
+                    int h = baseHeights[i];
+                    int w = roundEven((int) Math.round(h * aspect));
+                    if (w < 1280) continue;
+                    addTier(unique, tierNames[i], w, h);
+                }
+            }
         }
         out.addAll(unique.values());
         return out;
+    }
+
+    private static AspectRatio detectStandardRatio(int w, int h) {
+        double r = (double) w / (double) h;
+        if (Math.abs(r - (16.0 / 9.0)) < 0.04) return AspectRatio.RATIO_16_9;
+        if (Math.abs(r - (16.0 / 10.0)) < 0.04) return AspectRatio.RATIO_16_10;
+        if (Math.abs(r - (3440.0 / 1440.0)) < 0.08 || Math.abs(r - (21.0 / 9.0)) < 0.08) return AspectRatio.RATIO_21_9;
+        if (Math.abs(r - (32.0 / 9.0)) < 0.12) return AspectRatio.RATIO_32_9;
+        if (Math.abs(r - (4.0 / 3.0)) < 0.04) return AspectRatio.RATIO_4_3;
+        return AspectRatio.DEFAULT;
+    }
+
+    private static void addTier(Map<String, SizeOption> unique, String tag, int w, int h) {
+        unique.putIfAbsent(w + "x" + h, new SizeOption(tag + " · " + w + " × " + h, w, h));
     }
 
     static List<DensityOption> densityOptions(int initDpi, String defaultLabel) {

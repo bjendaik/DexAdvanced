@@ -978,7 +978,10 @@ public final class DisplayUserService extends IDisplayControl.Stub {
 
     @Override public Bundle scaleDisplay(int displayId, String identity, int width, int height, int density) {
         return work(() -> {
-            var screen = displays.external(displayId, identity);
+            var screen = displayId > Display.DEFAULT_DISPLAY ? displays.external(displayId, identity) : null;
+            if (screen == null && identity != null && !identity.isEmpty()) {
+                screen = unique(displays.list(), identity);
+            }
             if (screen == null) return response(false, "Chưa xác minh được màn hình ngoài");
             var applied = DexScaleController.apply(screen.id, width, height, density);
             if (width <= 0 && height <= 0 && density <= 0) {

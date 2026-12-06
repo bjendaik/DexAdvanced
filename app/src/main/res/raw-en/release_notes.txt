@@ -1,4 +1,3 @@
-0.4.37-dev
-- Bump USER_SERVICE_VERSION to 42 so Shizuku automatically replaces the daemon DisplayUserService process upon APK update.
-- Add screen-mode fallbacks in DexScaleController and DisplayPanel so DeX Scale controls always appear reliably across One UI firmware builds.
-- Keep 100µs Qualcomm StartModeRacer tuning and clean desktop mode filtering.
+0.4.38-dev
+- Keep the external monitor's physical resolution locked to its default/native mode while switching refresh rate (Hz) only.
+- Arranged external display controls into a 2x2 grid: top row with DeX resolution (left) and Aspect ratio (right); bottom row with Refresh rate (left) and DPI (right), plus unified Apply and Default scale actions.
