@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pm_shizuku_not_ready">Shizuku chưa sẵn sàng (cần ADB shell UID 2000).</string>
+    <string name="pm_connecting_shizuku">Đang kết nối dịch vụ Shizuku…</string>
+    <string name="pm_service_disconnected">Dịch vụ phản chiếu Shizuku đã ngắt kết nối.</string>
+    <string name="pm_status_mirroring">Đang phản chiếu · %1$d × %2$d · %3$s</string>
+    <string name="pm_status_starting">Đang khởi tạo phản chiếu…</string>
+    <string name="pm_status_paused">Đã tạm dừng phản chiếu</string>
+    <string name="pm_status_phone_display">Đang mở trên màn hình điện thoại</string>
+    <string name="pm_backend_virtual">VirtualDisplay</string>
+    <string name="pm_backend_capture">FrameCapture</string>
+    <string name="pm_mode_fallback">Chụp khung hình</string>
+    <string name="pm_start">Bắt đầu</string>
+    <string name="pm_stop">Dừng</string>
+    <string name="pm_retry">Thử lại</string>
+    <string name="pm_wake_screen">Bật màn hình</string>
+    <string name="pm_power_toggle">Nguồn</string>
+    <string name="pm_screen_off_control">Tắt màn hình ĐT</string>
+    <string name="pm_screen_off_active">Màn hình vật lý đang tắt · vẫn điều khiển bình thường</string>
+    <string name="pm_screen_off_banner">Màn hình điện thoại đang tắt — chạm hoặc bấm điều hướng để thao tác</string>
+    <string name="pm_keyboard_ready">Bàn phím: Sẵn sàng</string>
+    <string name="pm_keyboard_hint">Nhấp vào màn hình để gõ phím</string>
+    <string name="pm_nav_back">Back</string>
+    <string name="pm_nav_home">Home</string>
+    <string name="pm_nav_recents">Đa nhiệm</string>
+    <string name="pm_manage_shizuku">Quản lý Shizuku</string>
+    <string name="pm_need_shizuku_title">Cần quyền Shizuku để phản chiếu và điều khiển</string>
+    <string name="pm_need_shizuku_desc">Mở Cài đặt hoặc bấm nút bên dưới để cấp quyền Shizuku (ADB shell UID 2000).</string>
+    <string name="pm_on_phone_title">Đang mở trên màn hình điện thoại</string>
+    <string name="pm_on_phone_desc">Hãy mở DeX Advanced trên màn hình ngoài (Samsung DeX có dây) để nhìn thấy và điều khiển màn hình điện thoại mà không bị lặp hình.</string>
+    <string name="pm_screen_off_title">Màn hình điện thoại đang tắt</string>
+    <string name="pm_screen_off_desc">Bấm Bật màn hình để đánh thức điện thoại và tiếp tục thao tác.</string>
+    <string name="pm_controls_hint">Chuột trái: chạm/kéo · Chuột phải: Back · Cuộn: lăn · Bàn phím: gõ trực tiếp</string>
+</resources>

@@ -35,6 +35,7 @@ dependencies {
     implementation(project(":core-notifications"))
     implementation(project(":core-shizuku"))
     implementation(project(":feature-dexweb"))
+    implementation(project(":feature-phonemirror"))
     implementation(project(":feature-display"))
     implementation(project(":feature-bypass"))
     implementation(project(":feature-spen"))

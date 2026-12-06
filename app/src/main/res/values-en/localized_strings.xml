@@ -4,6 +4,7 @@
     <string name="nav_display">Display</string>
     <string name="nav_spen">S Pen</string>
     <string name="nav_dex_web">DeX Web</string>
+    <string name="nav_phone_mirror">PhoneMirror</string>
     <string name="open_dex_web">Open DeX Web</string>
     <string name="nav_charging">Battery protection</string>
     <string name="nav_settings">Settings</string>

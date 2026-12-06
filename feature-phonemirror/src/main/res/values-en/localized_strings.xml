@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pm_shizuku_not_ready">Shizuku is not ready (requires ADB shell UID 2000).</string>
+    <string name="pm_connecting_shizuku">Connecting to Shizuku service…</string>
+    <string name="pm_service_disconnected">PhoneMirror Shizuku service disconnected.</string>
+    <string name="pm_status_mirroring">Mirroring · %1$d × %2$d · %3$s</string>
+    <string name="pm_status_starting">Starting mirror…</string>
+    <string name="pm_status_paused">Mirroring paused</string>
+    <string name="pm_status_phone_display">Opened on phone display</string>
+    <string name="pm_backend_virtual">VirtualDisplay</string>
+    <string name="pm_backend_capture">FrameCapture</string>
+    <string name="pm_mode_fallback">Frame capture</string>
+    <string name="pm_start">Start</string>
+    <string name="pm_stop">Stop</string>
+    <string name="pm_retry">Retry</string>
+    <string name="pm_wake_screen">Wake screen</string>
+    <string name="pm_power_toggle">Power</string>
+    <string name="pm_screen_off_control">Keep phone screen off</string>
+    <string name="pm_screen_off_active">Physical screen off · control active</string>
+    <string name="pm_screen_off_banner">Phone screen is off — click or use navigation to wake &amp; control</string>
+    <string name="pm_keyboard_ready">Keyboard: Active</string>
+    <string name="pm_keyboard_hint">Click screen to type</string>
+    <string name="pm_nav_back">Back</string>
+    <string name="pm_nav_home">Home</string>
+    <string name="pm_nav_recents">Recents</string>
+    <string name="pm_manage_shizuku">Manage Shizuku</string>
+    <string name="pm_need_shizuku_title">Shizuku permission required</string>
+    <string name="pm_need_shizuku_desc">Grant Shizuku access (ADB shell UID 2000) to mirror and control the phone display.</string>
+    <string name="pm_on_phone_title">Running on the phone display</string>
+    <string name="pm_on_phone_desc">Open DeX Advanced on your external wired Samsung DeX display to mirror and control the phone without visual recursion.</string>
+    <string name="pm_screen_off_title">Phone screen is off</string>
+    <string name="pm_screen_off_desc">Tap Wake screen to turn on the phone display and continue.</string>
+    <string name="pm_controls_hint">Left click: tap/drag · Right click: Back · Wheel: scroll · Keyboard: type when focused</string>
+</resources>

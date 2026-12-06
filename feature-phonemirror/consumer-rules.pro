@@ -1,0 +1,2 @@
+-keep class com.dexadvanced.phonemirror.PhoneMirrorShellService { *; }
+-keep class com.dexadvanced.phonemirror.IPhoneMirror** { *; }

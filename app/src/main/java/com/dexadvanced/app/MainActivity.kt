@@ -30,6 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.chargingdisplay.test.ChargingFeature
 import com.chargingdisplay.test.ChargingPanel
+import com.dexadvanced.phonemirror.PhoneMirrorPanel
 import com.dexadvanced.shizuku.ShizukuAccess
 import com.dexadvanced.shizuku.ShizukuRequest
 import com.dexadvanced.shizuku.ShizukuStatus
@@ -60,6 +61,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     }
     private val chargingFeature by lazy { ChargingFeature.from(this) }
     private val chargingPanel by lazy { ChargingPanel(this) }
+    private val phoneMirrorPanel by lazy { PhoneMirrorPanel(this) }
     private val displays by lazy { getSystemService(DisplayManager::class.java) }
     private var appearance by mutableStateOf(Appearance())
     private var batteryStatus by mutableStateOf(BatteryStatus())
@@ -176,6 +178,13 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
                     checkNotNull(dexWebPanel).createView(context, dark, Destination.DEX_WEB.icon)
                 },
                 releaseDexWebView = { view -> dexWebPanel?.releaseView(view) },
+                phoneMirrorContent = {
+                    phoneMirrorPanel.Content(
+                        shizuku = shizukuStatus,
+                        onManageShizuku = ::manageShizuku,
+                        heading = { PageHeading(Destination.PHONE_MIRROR) },
+                    )
+                },
                 activityLog = activityLog
             )
         }
@@ -234,6 +243,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
 
     override fun onDestroy() {
         dexWebPanel?.destroy()
+        phoneMirrorPanel.destroy()
         shizukuObservation.close()
         appearanceObservation.close()
         displayObservation.close()
