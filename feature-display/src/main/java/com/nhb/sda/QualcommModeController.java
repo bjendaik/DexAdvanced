@@ -90,12 +90,19 @@ final class QualcommModeController {
                 .collect(java.util.stream.Collectors.joining(";"));
     }
 
+    static Timing resolveMatchingTiming(List<Timing> current, ModeSpec desired, String expectedSignature) {
+        if (desired == null || expectedSignature == null || expectedSignature.isEmpty()) return null;
+        if (!signature(current).equals(expectedSignature)) return null;
+        return uniqueMatch(current, desired);
+    }
+
     void reconnectTo(ModeSpec desired, String expectedSignature) throws Exception {
-        // Leave standard timings up briefly so the next transition can produce a real reconnect.
+        // Samsung's SurfaceFlinger latches external display timing during HPD connect;
+        // toggle High Refresh off briefly and race IDisplayConfig SET on the reconnect edge.
         boolean enabledAgain = false;
         try {
             SamsungHighRefresh.set(false);
-            SystemClock.sleep(5000);
+            awaitStandardSettle(expectedSignature, 3200);
             reconnectAfterStandardTiming(desired, expectedSignature);
             enabledAgain = true;
         } finally {
@@ -103,18 +110,45 @@ final class QualcommModeController {
         }
     }
 
+    private void awaitStandardSettle(String expectedSignature, long timeoutMs) {
+        long start = SystemClock.elapsedRealtime();
+        long end = start + timeoutMs;
+        boolean sawDisconnect = false;
+        while (SystemClock.elapsedRealtime() < end && !Thread.currentThread().isInterrupted()) {
+            try {
+                boolean present = connected();
+                if (!present) {
+                    sawDisconnect = true;
+                } else {
+                    boolean changed = !signature(timings()).equals(expectedSignature);
+                    long elapsed = SystemClock.elapsedRealtime() - start;
+                    if ((sawDisconnect && changed && elapsed >= 1400)
+                            || (changed && elapsed >= 1800)
+                            || (sawDisconnect && elapsed >= 2200)) {
+                        SystemClock.sleep(250);
+                        return;
+                    }
+                }
+            } catch (Exception ignored) {
+                sawDisconnect = true;
+            }
+            SystemClock.sleep(80);
+        }
+    }
+
     private void reconnectAfterStandardTiming(ModeSpec desired, String expectedSignature) throws Exception {
         var ready = new CountDownLatch(1);
-        var watcher = new FutureTask<Boolean>(() -> awaitReconnect(desired, expectedSignature, 2600, ready));
+        var watcher = new FutureTask<Boolean>(() -> awaitReconnect(desired, expectedSignature, 4000, ready));
         Thread thread = new Thread(watcher, "qualcomm-display-reconnect");
         thread.setDaemon(true);
+        thread.setPriority(Thread.MAX_PRIORITY);
         thread.start();
         try {
             if (!ready.await(150, TimeUnit.MILLISECONDS)) {
                 throw new IllegalStateException("Luồng theo dõi kết nối Qualcomm chưa sẵn sàng");
             }
             SamsungHighRefresh.set(true);
-            if (!watcher.get(2800, TimeUnit.MILLISECONDS)) {
+            if (!watcher.get(4200, TimeUnit.MILLISECONDS)) {
                 throw new IllegalStateException("Không bắt được lần kết nối lại phù hợp");
             }
         } finally {
@@ -141,7 +175,7 @@ final class QualcommModeController {
                 }
             }
             previous = present;
-            java.util.concurrent.locks.LockSupport.parkNanos(previous ? 4_000_000 : 700_000);
+            java.util.concurrent.locks.LockSupport.parkNanos(previous ? 1_000_000L : 100_000L);
         }
         return false;
     }

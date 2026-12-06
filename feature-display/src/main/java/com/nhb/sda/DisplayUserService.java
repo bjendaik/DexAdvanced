@@ -45,6 +45,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private final Map<String, RecoveryJournal.Light> lights = new LinkedHashMap<>();
     private final HashSet<String> restoreLights = new HashSet<>();
     private final Map<String, Integer> lightDisplayIds = new LinkedHashMap<>();
+    private final HashSet<Integer> scaledDisplayIds = new HashSet<>();
     private long nextRollbackWrite;
     private String message = "";
     private String modeUnavailable = "";
@@ -223,15 +224,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private void restoreQualcomm(DisplayDetectionManager.Screen screen) throws Exception {
         ModeSpec target = DisplaySafetyManager.rollbackActive(state);
         if (verifiedManual(screen, target)) {
-            var previousPacing = pacingBeforeTrial;
-            var settled = DisplaySafetyManager.settled(state);
-            store(settled);
-            pacingBeforeTrial = null;
-            if (settled != null && previousPacing != null && previousPacing.identity().equals(screen.identity)) {
-                forceExternalPacing(screen, previousPacing.rate());
-            }
-            qualcommRecoveryAttempted = false;
-            message = "Đã xác minh mode Qualcomm sau khi khôi phục";
+            restoreQualcommSettled(screen);
             return;
         }
         if (qualcommRecoveryAttempted) {
@@ -242,6 +235,18 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         qualcommRecoveryAttempted = true;
         QualcommModeController.open().reconnectTo(target, qualcommSignature);
         message = "Đã yêu cầu khôi phục mode Qualcomm; đang chờ xác minh";
+    }
+
+    private void restoreQualcommSettled(DisplayDetectionManager.Screen screen) throws Exception {
+        var previousPacing = pacingBeforeTrial;
+        var settled = DisplaySafetyManager.settled(state);
+        store(settled);
+        pacingBeforeTrial = null;
+        if (settled != null && previousPacing != null && previousPacing.identity().equals(screen.identity)) {
+            forceExternalPacing(screen, previousPacing.rate());
+        }
+        qualcommRecoveryAttempted = false;
+        message = "Đã xác minh mode Qualcomm sau khi khôi phục";
     }
 
     private boolean verifiedManual(DisplayDetectionManager.Screen screen, ModeSpec expected) {
@@ -364,6 +369,9 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 if (screen.id == Display.DEFAULT_DISPLAY || screen.wired()) {
                     ModeSpec timing = surface.activeMode(screen.physical);
                     if (timing != null) data.putString("pacingTiming", timing.encode());
+                }
+                if (screen.external()) {
+                    DexScaleController.writeToBundle(data, DexScaleController.readForScreen(screen));
                 }
                 if (composerTiming != null && screen.id == external.get(0).id) {
                     data.putString("composerTiming", composerTiming.encode());
@@ -497,20 +505,15 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         try {
             resetExternalPacing();
             samsungReconnectUntil = SystemClock.elapsedRealtime() + 30_000;
-            for (int attempt = 0; attempt < 2; attempt++) {
-                Exception reconnectFailure = null;
-                try { composer.reconnectTo(requested, signature); }
-                catch (Exception error) { reconnectFailure = error; }
-                if (waitForManualMode(screen.identity, requested)) {
-                    store(DisplaySafetyManager.begin(previous, screen.identity, baseline, requested, SystemClock.elapsedRealtime()));
-                    message = "Đã xác minh mode Qualcomm. Chọn Giữ thay đổi trong " + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.";
-                    return response(true, message);
-                }
-                if (attempt == 1 || unique(displays.list(), screen.identity) == null) {
-                    throw new IllegalStateException("Samsung chưa áp dụng mode sau khi tự kết nối lại", reconnectFailure);
-                }
+            Exception reconnectFailure = null;
+            try { composer.reconnectTo(requested, signature); }
+            catch (Exception error) { reconnectFailure = error; }
+            if (waitForManualMode(screen.identity, requested, 4000)) {
+                store(DisplaySafetyManager.begin(previous, screen.identity, baseline, requested, SystemClock.elapsedRealtime()));
+                message = "Đã xác minh mode Qualcomm. Chọn Giữ thay đổi trong " + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.";
+                return response(true, message);
             }
-            throw new IllegalStateException("Không xác minh được mode Qualcomm");
+            throw new IllegalStateException("Samsung chưa áp dụng mode sau khi chuyển đổi", reconnectFailure);
         } catch (Exception error) {
             store(DisplaySafetyManager.rollback(state, false));
             throw error;
@@ -518,11 +521,15 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     }
 
     private boolean waitForManualMode(String identity, ModeSpec requested) {
-        long end = SystemClock.elapsedRealtime() + 3000;
+        return waitForManualMode(identity, requested, 3000);
+    }
+
+    private boolean waitForManualMode(String identity, ModeSpec requested, long timeoutMs) {
+        long end = SystemClock.elapsedRealtime() + timeoutMs;
         do {
             var target = unique(displays.list(), identity);
             if (target != null && verifiedManual(target, requested)) return true;
-            SystemClock.sleep(125);
+            SystemClock.sleep(100);
         } while (SystemClock.elapsedRealtime() < end);
         return false;
     }
@@ -872,7 +879,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             } else if (modeUnavailable.isEmpty()) {
                 for (var item : target.modes) candidates.add(ModeSpec.of(item));
             }
-            var choices = ExternalPacesetter.modeChoices(candidates);
+            var choices = ExternalPacesetter.cleanDesktopChoices(candidates, link);
             var out = response(true, "Mode đang chạy · " + link.width() + " × " + link.height()
                     + " · " + RefreshRateMonitor.hz(link.hz()) + " Hz");
             out.putStringArrayList("choices", choices.stream().map(ModeSpec::encode)
@@ -969,9 +976,36 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         });
     }
 
+    @Override public Bundle scaleDisplay(int displayId, String identity, int width, int height, int density) {
+        return work(() -> {
+            var screen = displayId > Display.DEFAULT_DISPLAY ? displays.external(displayId, identity) : null;
+            if (screen == null && identity != null && !identity.isEmpty()) {
+                screen = unique(displays.list(), identity);
+            }
+            if (screen == null) return response(false, "Chưa xác minh được màn hình ngoài");
+            var applied = DexScaleController.apply(screen.id, width, height, density);
+            if (width <= 0 && height <= 0 && density <= 0) {
+                scaledDisplayIds.remove(screen.id);
+                message = "Đã khôi phục Scale mặc định cho màn hình ngoài";
+            } else {
+                scaledDisplayIds.add(screen.id);
+                String sizePart = applied != null ? applied.baseWidth() + " × " + applied.baseHeight()
+                        : (width > 0 && height > 0 ? width + " × " + height : "Mặc định");
+                String dpiPart = applied != null ? applied.baseDpi() + " DPI"
+                        : (density > 0 ? density + " DPI" : "Mặc định");
+                message = "Đã áp dụng Scale DeX · " + sizePart + " · " + dpiPart;
+            }
+            Bundle out = response(true, message);
+            DexScaleController.writeToBundle(out, applied);
+            return out;
+        });
+    }
+
     @Override public Bundle restore() { return work(this::beginRestore); }
 
     private Bundle beginRestore() throws Exception {
+        for (int id : new ArrayList<>(scaledDisplayIds)) DexScaleController.clear(id);
+        scaledDisplayIds.clear();
         pacingRestore = pacing != null;
         phoneDisplayRestore = false;
         externalPacingRestore = externalPacing != null;

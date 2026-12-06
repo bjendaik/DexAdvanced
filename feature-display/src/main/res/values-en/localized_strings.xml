@@ -19,6 +19,13 @@
     <string name="display_restore_phone">Restore Android defaults for the phone display</string>
     <string name="display_auto_apply">Reapply settings when the matching DeX display connects</string>
     <string name="display_dex_screen_off">Turn off phone screen on DeX</string>
+    <string name="display_scale_section">DeX Scale (Logical resolution · No flicker)</string>
+    <string name="display_scale_size">DeX resolution</string>
+    <string name="display_scale_ratio">Aspect ratio</string>
+    <string name="display_scale_density">DPI</string>
+    <string name="display_scale_apply">Apply DeX Scale</string>
+    <string name="display_scale_reset">Default scale</string>
+    <string name="display_scale_default">Default</string>
     <string name="display_background_running">Background service is running</string>
     <string name="display_background_stopped">Background service has stopped</string>
     <string name="display_phone_screen">Phone display</string>

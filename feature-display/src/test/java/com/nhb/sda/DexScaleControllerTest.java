@@ -1,0 +1,43 @@
+package com.nhb.sda;
+
+import java.util.List;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class DexScaleControllerTest {
+    @Test public void preservesAspectRatioForStandardAndUltrawideScreens() {
+        List<DexScaleController.SizeOption> fhd16by9 = DexScaleController.sizeOptions(1920, 1080, "Default");
+        assertTrue(fhd16by9.stream().anyMatch(o -> o.width() == 1600 && o.height() == 900));
+        assertTrue(fhd16by9.stream().anyMatch(o -> o.width() == 0 && o.height() == 0 && o.label().equals("FHD · 1920 × 1080 (Default)")));
+        assertTrue(fhd16by9.stream().anyMatch(o -> o.width() == 2560 && o.height() == 1440));
+        assertTrue(fhd16by9.stream().anyMatch(o -> o.width() == 3840 && o.height() == 2160));
+        assertEquals(4, fhd16by9.size());
+
+        List<DexScaleController.SizeOption> ultrawide = DexScaleController.sizeOptions(3440, 1440, "Default");
+        assertTrue(ultrawide.stream().anyMatch(o -> o.width() == 0 && o.height() == 0 && o.label().equals("UWQHD · 3440 × 1440 (Default)")));
+        assertTrue(ultrawide.stream().anyMatch(o -> o.width() == 2560 && o.height() == 1080));
+
+        List<DexScaleController.SizeOption> explicit21by9 = DexScaleController.sizeOptionsForRatio(
+                1920, 1080, DexScaleController.AspectRatio.RATIO_21_9, "Default");
+        assertTrue(explicit21by9.stream().anyMatch(o -> o.width() == 3440 && o.height() == 1440));
+        assertFalse(explicit21by9.stream().anyMatch(o -> o.label().contains("Default")));
+        assertEquals(DexScaleController.AspectRatio.RATIO_21_9,
+                DexScaleController.detectRatio(3440, 1440, 1920, 1080));
+    }
+
+    @Test public void generatesScaledDensityOptionsAroundBaseDpi() {
+        List<DexScaleController.DensityOption> options = DexScaleController.densityOptions(213, "Default");
+        assertTrue(options.stream().anyMatch(o -> o.density() == 0 && o.label().equals("100% · 213 DPI (Default)")));
+        assertTrue(options.stream().anyMatch(o -> o.density() == 160));
+        assertTrue(options.stream().anyMatch(o -> o.density() == 320));
+    }
+
+    @Test public void marksDefaultOnRightSideOfMatchingAspectRatio() {
+        assertEquals("16:9 (Mặc định)", DexScaleController.AspectRatio.RATIO_16_9.label("Mặc định", 1920, 1080));
+        assertEquals("21:9", DexScaleController.AspectRatio.RATIO_21_9.label("Mặc định", 1920, 1080));
+        assertEquals("21:9 (Mặc định)", DexScaleController.AspectRatio.RATIO_21_9.label("Mặc định", 3440, 1440));
+        assertEquals("3:2 (Mặc định)", DexScaleController.AspectRatio.DEFAULT.label("Mặc định", 1920, 1280));
+        assertEquals(5, DexScaleController.ratioOptions(1920, 1080).size());
+        assertEquals(6, DexScaleController.ratioOptions(1920, 1280).size());
+    }
+}

@@ -21,6 +21,14 @@ final class DisplayOptions {
                 .max(Comparator.comparingDouble(ModeSpec::hz)).orElse(null);
     }
 
+    static String rateLabel(float hz, String defaultLabel) {
+        String formatted = RefreshRateMonitor.hz(hz) + " Hz";
+        if (defaultLabel != null && !defaultLabel.isEmpty() && Math.abs(hz - 60f) < 0.5f) {
+            return formatted + " (" + defaultLabel + ")";
+        }
+        return formatted;
+    }
+
     static ModeSpec pickerMode(List<ModeSpec> available, ModeSpec active, ModeSpec draft) {
         if (draft != null && available.contains(draft)) return draft;
         if (active == null) return null;

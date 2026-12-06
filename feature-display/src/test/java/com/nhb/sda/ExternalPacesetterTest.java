@@ -31,4 +31,14 @@ public class ExternalPacesetterTest {
         instructions.putInt(4, 0x52800001 | (85 << 5));
         assertEquals(0, ExternalPacesetter.immediate(instructions, 0, 8));
     }
+
+    @Test public void cleanDesktopChoicesRemovesSmallAndFractionalDuplicates() {
+        var tiny = new ModeSpec(800, 600, 60);
+        var cinema = new ModeSpec(1920, 1080, 24);
+        var fractional = new ModeSpec(1920, 1080, 59.94f);
+        var clean60 = new ModeSpec(1920, 1080, 60);
+        var qhd120 = new ModeSpec(2560, 1440, 120);
+        assertEquals(List.of(clean60, qhd120), ExternalPacesetter.cleanDesktopChoices(
+                List.of(tiny, cinema, fractional, clean60, qhd120), clean60));
+    }
 }

@@ -27,6 +27,38 @@ final class ExternalPacesetter {
                 .collect(java.util.stream.Collectors.toList());
     }
 
+    /**
+     * Filters external DeX display timings cleanly like HzUnlock: removes sub-720p/cinema-rate
+     * EDID clutter and deduplicates fractional vs integer rates (e.g. 59.94 vs 60 Hz), while
+     * always retaining the currently active mode.
+     */
+    static java.util.List<ModeSpec> cleanDesktopChoices(java.util.List<ModeSpec> candidates, ModeSpec active) {
+        var filtered = new java.util.ArrayList<ModeSpec>();
+        for (ModeSpec mode : candidates) {
+            if (mode == null || mode.width() <= 0 || mode.height() <= 0 || !Float.isFinite(mode.hz())) continue;
+            boolean isActive = mode.near(active);
+            if (!isActive && (mode.width() < 1280 || mode.height() < 720 || mode.hz() < 49.5f)) continue;
+            filtered.add(mode);
+        }
+        var grouped = new java.util.LinkedHashMap<String, ModeSpec>();
+        for (ModeSpec mode : filtered) {
+            String key = mode.width() + "x" + mode.height() + "@" + Math.round(mode.hz());
+            ModeSpec prev = grouped.get(key);
+            if (prev == null) {
+                grouped.put(key, mode);
+            } else if (mode.near(active) && !prev.near(active)) {
+                grouped.put(key, mode);
+            } else if (!prev.near(active)) {
+                float prevErr = Math.abs(prev.hz() - Math.round(prev.hz()));
+                float curErr = Math.abs(mode.hz() - Math.round(mode.hz()));
+                if (curErr + 0.001f < prevErr || (Math.abs(curErr - prevErr) <= 0.001f && mode.hz() > prev.hz())) {
+                    grouped.put(key, mode);
+                }
+            }
+        }
+        return modeChoices(new java.util.ArrayList<>(grouped.values()));
+    }
+
     static Scheduler state(String scheduler) {
         var forced = FORCED.matcher(scheduler);
         var source = SOURCE.matcher(scheduler);
