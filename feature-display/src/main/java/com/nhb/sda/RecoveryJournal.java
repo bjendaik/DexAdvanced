@@ -14,6 +14,7 @@ final class RecoveryJournal {
     private final AtomicFile samsungFile;
     private final AtomicFile pacingFile;
     private final AtomicFile externalPacingFile;
+    private final AtomicFile firmwareFile;
 
     RecoveryJournal(String packageName) throws Exception {
         File directory = new File("/data/local/tmp", packageName + "-display-recovery");
@@ -25,6 +26,21 @@ final class RecoveryJournal {
         samsungFile = new AtomicFile(new File(directory, "samsung.json"));
         pacingFile = new AtomicFile(new File(directory, "app-pacing.json"));
         externalPacingFile = new AtomicFile(new File(directory, "external-pacing.json"));
+        firmwareFile = new AtomicFile(new File(directory, "firmware.json"));
+    }
+
+    String firmwareFingerprint() throws Exception {
+        JSONObject data = read(firmwareFile);
+        return data == null ? "" : data.optString("fingerprint", "");
+    }
+
+    void saveFirmware(String fingerprint, int sdkInt, String oneUi) throws Exception {
+        if (fingerprint == null || fingerprint.isEmpty()) {
+            firmwareFile.delete();
+            return;
+        }
+        write(firmwareFile, new JSONObject().put("fingerprint", fingerprint)
+                .put("sdkInt", sdkInt).put("oneUi", oneUi == null ? "" : oneUi));
     }
 
     DisplaySafetyManager.State mode() throws Exception {

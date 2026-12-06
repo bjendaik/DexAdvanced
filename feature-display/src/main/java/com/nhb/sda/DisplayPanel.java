@@ -41,7 +41,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private ModeSpec draftMode;
     private PacingKey draftKey;
     private TextView androidRates;
-    private TextView connection, externalHz, externalInfo, status, signalHz, hardwareInfo;
+    private TextView connection, externalHz, externalInfo, status, signalHz, phoneHz, capabilityInfo, hardwareInfo;
     private FrameProbe frameProbe;
     private double localFps = Double.NaN;
     private long localFpsAt;
@@ -50,6 +50,19 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private Spinner displays;
     private List<Bundle> available = new ArrayList<>();
     private MaterialButton samsungRefresh;
+    private TextView dexReasonText;
+    private LinearLayout signalGroup;
+    private Spinner signalSize, signalRate;
+    private MaterialButton signalApply, signalRestore;
+    private TextView signalStatus;
+    private List<ModeSpec> signalChoices = new ArrayList<>();
+    private List<ModeSpec> signalSizes = new ArrayList<>();
+    private List<ModeSpec> signalRates = new ArrayList<>();
+    private ModeSpec signalActive;
+    private boolean signalBusy;
+    private PacingKey signalKey;
+    private String signalScreen = "";
+
     private Spinner pacingSize, pacingRate;
     private MaterialButton pacingApply, phoneDefault;
     private MaterialSwitch autoApply;
@@ -122,6 +135,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         fingerprint = "";
         pacingKey = null;
         pacingScreen = "";
+        signalKey = null;
+        signalScreen = "";
         measuringId = -1;
         localFps = Double.NaN;
         LinearLayout root = Ui.column(panelContext);
@@ -166,17 +181,35 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         });
         card.addView(frameProbe, new LinearLayout.LayoutParams(Ui.dp(panelContext, 4), Ui.dp(panelContext, 4)));
         signalHz = Ui.text(card, host.getString(R.string.display_signal_missing), 14);
+        phoneHz = Ui.text(card, host.getString(R.string.display_phone_hz_prefix) + "—", 14);
         externalInfo = Ui.text(card, "", 14);
+        capabilityInfo = Ui.text(card, "", 14);
         hardwareInfo = Ui.text(card, "", 14);
 
         card = Ui.card(columns.right, surface);
-        Ui.heading(card, host.getString(R.string.display_app_pacing), 20);
+        Ui.heading(card, host.getString(R.string.display_dex_section), 18);
         samsungRefresh = Ui.button(card, host.getString(R.string.display_high_refresh_on), accent, this::samsungHighRefresh);
+        dexReasonText = Ui.text(card, "", 13);
         status = Ui.text(card, "", 14);
-        Ui.space(card, 12);
+        Ui.space(card, 14);
+
+        Ui.heading(card, host.getString(R.string.display_signal_section), 18);
+        signalGroup = Ui.column(panelContext);
+        card.addView(signalGroup);
+        signalSize = spinner(signalGroup, host.getString(R.string.display_resolution), this::updateSignalRates);
+        signalRate = spinner(signalGroup, host.getString(R.string.display_refresh_rate), () -> setSignalEnabled(app.shizuku.snapshot()));
+        signalApply = Ui.button(signalGroup, host.getString(R.string.display_signal_apply), accent, () -> {
+            ModeSpec choice = selectedSignal();
+            if (choice != null && signalApply.isEnabled()) requestSignal(choice.encode());
+        });
+        signalRestore = Ui.button(signalGroup, host.getString(R.string.display_restore_signal), accent, () -> requestSignal(""));
+        signalStatus = Ui.text(card, "", 14);
+        Ui.space(card, 14);
+
+        Ui.heading(card, host.getString(R.string.display_app_pacing), 18);
         pacingSize = spinner(card, host.getString(R.string.display_resolution), this::updatePacingRates);
         pacingRate = spinner(card, host.getString(R.string.display_refresh_rate), () -> setPacingEnabled(app.shizuku.snapshot()));
-        pacingApply = Ui.button(card, host.getString(R.string.display_apply), accent, () -> {
+        pacingApply = Ui.button(card, host.getString(R.string.display_pacing_apply), accent, () -> {
             ModeSpec choice = selectedPacing();
             if (choice != null && pacingApply.isEnabled()) requestPacing(choice.encode());
         });
@@ -304,14 +337,47 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private String screenKey() { return selected == null ? "" : selected.getInt("id") + ":" + selected.getString("identity", ""); }
 
     private void renderExternal() {
-        if (selected == null) {
+        var state = app.shizuku.snapshot();
+        Bundle phoneScreen = null;
+        Bundle externalScreen = null;
+        for (Bundle item : RefreshRateMonitor.screens(state)) {
+            if (item.getInt("id") == Display.DEFAULT_DISPLAY && item.getInt("type") == DisplayDetectionManager.INTERNAL) {
+                phoneScreen = item;
+            } else if (RefreshRateMonitor.external(item) && externalScreen == null) {
+                externalScreen = item;
+            }
+        }
+        Bundle extSource = selected != null && selected.getInt("type") != DisplayDetectionManager.INTERNAL
+                ? selected : externalScreen;
+        if (extSource == null) {
             signalHz.setText(host.getString(R.string.display_signal_missing));
+        } else {
+            String androidHz = RefreshRateMonitor.hz(extSource.getFloat("reported")) + " Hz";
+            ModeSpec composer = ModeSpec.parse(extSource.getString("composerTiming", ""));
+            ModeSpec extActive = ModeSpec.of(RefreshRateMonitor.active(extSource));
+            String resPrefix = extActive == null ? "" : extActive.width() + " × " + extActive.height() + " · ";
+            signalHz.setText(host.getString(R.string.display_signal_prefix) + resPrefix
+                    + (composer == null ? androidHz : RefreshRateMonitor.hz(composer.hz()) + " Hz (Qualcomm)"));
+        }
+        if (phoneScreen != null) {
+            ModeSpec phoneTiming = ModeSpec.parse(phoneScreen.getString("pacingTiming", ""));
+            if (phoneTiming == null) phoneTiming = ModeSpec.of(RefreshRateMonitor.active(phoneScreen));
+            String phoneRate = phoneTiming != null
+                    ? phoneTiming.width() + " × " + phoneTiming.height() + " · " + RefreshRateMonitor.hz(phoneTiming.hz()) + " Hz"
+                    : RefreshRateMonitor.hz(phoneScreen.getFloat("reported")) + " Hz";
+            phoneHz.setText(host.getString(R.string.display_phone_hz_prefix) + phoneRate);
+        } else {
+            Display fallbackPhone = host.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+            float r = RefreshRateMonitor.reported(fallbackPhone);
+            phoneHz.setText(host.getString(R.string.display_phone_hz_prefix)
+                    + (Float.isFinite(r) ? RefreshRateMonitor.hz(r) + " Hz" : "—"));
+        }
+
+        if (selected == null) {
             externalInfo.setText(host.getString(R.string.display_external_missing));
         } else {
             String androidHz = RefreshRateMonitor.hz(selected.getFloat("reported")) + " Hz";
             ModeSpec composer = ModeSpec.parse(selected.getString("composerTiming", ""));
-            signalHz.setText((host.getString(R.string.display_signal_prefix) + " ") + (composer == null
-                    ? androidHz : RefreshRateMonitor.hz(composer.hz()) + " Hz"));
             var active = RefreshRateMonitor.active(selected);
             double max = active == null ? 0 : Arrays.stream(RefreshRateMonitor.modes(selected))
                     .filter(m -> m.getPhysicalWidth() == active.getPhysicalWidth() && m.getPhysicalHeight() == active.getPhysicalHeight())
@@ -325,10 +391,28 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                             : "\nQualcomm · " + composer.width() + " × " + composer.height()
                                     + (host.getString(R.string.display_android_reported) + " ") + androidHz));
         }
-        var state = app.shizuku.snapshot();
+
         boolean samsungSession = state.getBoolean("samsungSession");
+        boolean dexSupported = state.getBoolean("capDexSupported", true);
         samsungRefresh.setText(samsungSession ? host.getString(R.string.display_high_refresh_off) : host.getString(R.string.display_high_refresh_on));
+        samsungRefresh.setVisibility(!dexSupported && !samsungSession ? View.GONE : View.VISIBLE);
         samsungRefresh.setEnabled(module.canToggle(selected));
+        String dexReason = !dexSupported ? state.getString("dexUnavailableReason", "") : "";
+        dexReasonText.setVisibility(dexReason.isEmpty() ? View.GONE : View.VISIBLE);
+        dexReasonText.setText(dexReason);
+
+        String level = state.getString("supportLevel", "");
+        String levelLabel = state.getString("supportLevelLabel", "");
+        String sigStrat = state.getString("signalStrategyLabel", "");
+        String paceStrat = state.getString("pacingStrategyLabel", "");
+        if (!level.isEmpty()) {
+            capabilityInfo.setVisibility(View.VISIBLE);
+            capabilityInfo.setText(host.getString(R.string.display_capability_prefix) + level + " · " + levelLabel
+                    + "\nTín hiệu: " + sigStrat + "\nNhịp vẽ: " + paceStrat);
+        } else {
+            capabilityInfo.setVisibility(View.GONE);
+        }
+
         int candidate = selected == null ? -1 : selected.getInt("id");
         Display current = host.getDisplay();
         int local = current != null && current.getDisplayId() == candidate && visible ? candidate : -1;
@@ -341,6 +425,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         renderMeasuredRate();
         hardwareInfo.setText("CPU · " + state.getString("cpu", "—")
                 + "\nGPU · " + state.getString("gpu", "—"));
+        renderSignal(state);
         renderPacing(state);
     }
 
@@ -358,6 +443,140 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         module.toggleHighRefresh(host, selected, this::completed);
     }
 
+    private void renderSignal(Bundle state) {
+        boolean isExternal = selected != null && selected.getInt("type") != DisplayDetectionManager.INTERNAL;
+        if (!isExternal) {
+            signalGroup.setVisibility(View.GONE);
+            signalKey = null;
+            signalStatus.setText(selected == null
+                    ? host.getString(R.string.display_external_missing)
+                    : "Đang chọn màn hình điện thoại; chuyển sang màn hình ngoài để chỉnh tín hiệu ngoài.");
+            return;
+        }
+        String screen = screenKey();
+        if (!screen.equals(signalScreen)) {
+            signalScreen = screen;
+            signalKey = null;
+            if (!signalChoices.isEmpty()) setSignalChoices(List.of(), null);
+        }
+        boolean wiredOrMiracastOk = app.shizuku.connected() && state.getBoolean("journal")
+                && state.getBoolean("capSignalSupported", false);
+        if (!wiredOrMiracastOk) {
+            signalGroup.setVisibility(View.VISIBLE);
+            signalKey = null;
+            if (!signalChoices.isEmpty()) setSignalChoices(List.of(), null);
+            setSignalEnabled(state);
+            String reason = state.getString("signalUnavailableReason", "");
+            if (!app.shizuku.connected()) signalStatus.setText("Cần kết nối Shizuku để kiểm tra tín hiệu màn hình ngoài.");
+            else if (selected.getInt("type") == DisplayDetectionManager.WIFI) {
+                signalStatus.setText(host.getString(R.string.display_miracast_limited));
+            } else {
+                signalStatus.setText(reason.isEmpty() ? "Thiết bị chưa hỗ trợ API chỉnh tín hiệu màn hình ngoài." : reason);
+            }
+            return;
+        }
+        signalGroup.setVisibility(View.VISIBLE);
+        if (windowChanging(state)) {
+            signalKey = null;
+            setSignalEnabled(state);
+        } else {
+            PacingKey key = pacingKey(state);
+            if (visible && !signalBusy && !key.equals(signalKey)) readSignal(key);
+            else setSignalEnabled(state);
+        }
+    }
+
+    private ModeSpec selectedSignal() {
+        int index = signalRate.getSelectedItemPosition();
+        return index >= 0 && index < signalRates.size() ? signalRates.get(index) : null;
+    }
+
+    private void setSignalChoices(List<ModeSpec> choices, ModeSpec active) {
+        signalChoices = choices;
+        signalActive = DisplayOptions.pickerMode(choices, active, null);
+        signalSizes = choices.stream().map(DisplayPanel::dimensions).distinct()
+                .collect(java.util.stream.Collectors.toList());
+        int size = signalActive == null ? 0 : Math.max(0, signalSizes.indexOf(dimensions(signalActive)));
+        syncing = true;
+        data(signalSize, signalSizes.stream().map(m -> m.width() + " × " + m.height())
+                .collect(java.util.stream.Collectors.toList()), size);
+        syncing = false;
+        updateSignalRates();
+    }
+
+    private void updateSignalRates() {
+        int size = signalSize.getSelectedItemPosition();
+        signalRates = size >= 0 && size < signalSizes.size() ? signalChoices.stream()
+                .filter(mode -> dimensions(mode).equals(signalSizes.get(size)))
+                .collect(java.util.stream.Collectors.toList()) : new ArrayList<>();
+        int index = signalRates.indexOf(signalActive);
+        syncing = true;
+        data(signalRate, signalRates.stream().map(mode -> RefreshRateMonitor.hz(mode.hz()) + " Hz")
+                .collect(java.util.stream.Collectors.toList()), Math.max(0, index));
+        syncing = false;
+        setSignalEnabled(app.shizuku.snapshot());
+    }
+
+    private void setSignalEnabled(Bundle state) {
+        boolean ready = !signalBusy && !windowChanging(state) && app.shizuku.connected();
+        boolean idle = ready && signalKey != null && state.getBoolean("capSignalSupported", false);
+        signalSize.setEnabled(idle && signalSizes.size() > 1);
+        signalRate.setEnabled(idle && signalRates.size() > 1);
+        signalApply.setEnabled(idle && selectedSignal() != null);
+        signalRestore.setEnabled(ready && state.getBoolean("capSignalSupported", false));
+    }
+
+    private void readSignal(PacingKey key) {
+        int id = selected.getInt("id");
+        String target = selected.getString("identity", "");
+        if (target.isEmpty()) return;
+        signalKey = key;
+        signalBusy = true;
+        setSignalEnabled(app.shizuku.snapshot());
+        signalStatus.setText(host.getString(R.string.display_reading_modes));
+        app.shizuku.submit(api -> api.applyExternalSignal(id, target, null), result -> {
+            signalBusy = false;
+            if (host.isDestroyed() || !visible) {
+                if (key.equals(signalKey)) signalKey = null;
+                return;
+            }
+            Bundle state = app.shizuku.snapshot();
+            if (!key.equals(signalKey) || selected == null || !key.equals(pacingKey(state))) {
+                renderSignal(state);
+                return;
+            }
+            signalStatus.setText(result.getString("message", ""));
+            var values = result.getStringArrayList("choices");
+            List<ModeSpec> choices = values == null ? List.of() : values.stream().map(ModeSpec::parse)
+                    .collect(java.util.stream.Collectors.toList());
+            setSignalChoices(choices, ModeSpec.parse(result.getString("activeTiming")));
+        });
+    }
+
+    private void requestSignal(String timing) {
+        if (signalBusy || selected == null) return;
+        int id = selected.getInt("id");
+        String target = selected.getString("identity", "");
+        if (target.isEmpty()) return;
+        String screen = screenKey();
+        signalBusy = true;
+        setSignalEnabled(app.shizuku.snapshot());
+        if (!timing.isEmpty()) {
+            signalStatus.setText(host.getString(R.string.display_reconnecting));
+            FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
+        }
+        app.shizuku.submit(api -> api.applyExternalSignal(id, target, timing), result -> {
+            signalBusy = false;
+            app.diagnostics.log(result.getString("message"));
+            if (result.getBoolean("ok")) signalKey = null;
+            if (visible && !host.isDestroyed() && screen.equals(screenKey())) {
+                signalStatus.setText(result.getString("message", ""));
+                setSignalEnabled(app.shizuku.snapshot());
+            }
+            app.shizuku.refresh();
+        });
+    }
+
     private void renderPacing(Bundle state) {
         pacingStatus.setVisibility(selected == null ? View.GONE : View.VISIBLE);
         String screen = screenKey();
@@ -367,17 +586,25 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             if (!pacingChoices.isEmpty()) setPacingChoices(List.of(), null, null);
         }
         boolean phone = selected != null && selected.getInt("type") == DisplayDetectionManager.INTERNAL;
-        phoneDefault.setVisibility(phone ? View.VISIBLE : View.GONE);
-        boolean supported = selected != null && app.shizuku.connected() && state.getBoolean("journal")
-                && (phone || selected.getInt("type") == DisplayDetectionManager.EXTERNAL
-                && (state.getBoolean("dex") || selected.getString("identity", "").equals(state.getString("samsungTarget", ""))));
-        if (!supported) {
+        boolean phoneFallbackActive = !phone && !state.getBoolean("capExternalPacesetter", false)
+                && state.getBoolean("capPhonePacing", false);
+        phoneDefault.setVisibility(phone || phoneFallbackActive ? View.VISIBLE : View.GONE);
+        boolean pacingSupported = selected != null && app.shizuku.connected() && state.getBoolean("journal")
+                && (phone ? state.getBoolean("capPhonePacing", true)
+                : (selected.getInt("type") == DisplayDetectionManager.EXTERNAL
+                && (state.getBoolean("capExternalPacesetter", false) || state.getBoolean("capPhonePacing", false))));
+        if (!pacingSupported) {
             pacingKey = null;
             if (!pacingChoices.isEmpty()) setPacingChoices(List.of(), null, null);
             setPacingEnabled(state);
-            if (selected != null && selected.getInt("type") == DisplayDetectionManager.WIFI) {
+            if (!app.shizuku.connected()) {
+                pacingStatus.setText("Cần kết nối Shizuku để điều chỉnh nhịp vẽ ứng dụng.");
+            } else if (selected != null && selected.getInt("type") == DisplayDetectionManager.WIFI) {
                 pacingStatus.setText(host.getString(R.string.display_miracast_limited));
-            } else pacingStatus.setText(host.getString(R.string.display_wired_required));
+            } else {
+                String reason = state.getString("pacingUnavailableReason", "");
+                pacingStatus.setText(reason.isEmpty() ? host.getString(R.string.display_no_pacing) : reason);
+            }
         } else if (windowChanging(state)) {
             pacingKey = null;
             setPacingEnabled(state);
@@ -442,7 +669,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void setPacingEnabled(Bundle state) {
-        boolean ready = !pacingBusy && !windowChanging(state);
+        boolean ready = !pacingBusy && !signalBusy && !windowChanging(state);
         boolean idle = ready && pacingKey != null;
         pacingSize.setEnabled(idle && pacingSizes.size() > 1);
         pacingRate.setEnabled(idle && pacingRates.size() > 1);

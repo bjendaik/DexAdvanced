@@ -1,4 +1,4 @@
-0.4.23
-- Add PhoneMirror to view the phone display and control it directly with mouse, keyboard, and Back, Home, and Recents buttons on wired Samsung DeX or local DeX / virtual displays.
-- Support keeping the phone's physical screen off in PhoneMirror and waking the logical display automatically on input when the screen is off.
-- Block Local Wireless DeX in DeX Web while a wired external display is connected while keeping Virtual Display available.
+0.4.24
+- Auto-detect device hardware (model, chipset/SoC, GPU, Android 12+, One UI) and live API capabilities (Samsung High Refresh, SurfaceFlinger/pacesetter, SurfaceControl, DisplayManager, Qualcomm AIDL & HIDL) with automatic FULL / PARTIAL / LIMITED / UNSUPPORTED classification.
+- Fix SurfaceFlinger false lock detection when forcedPacesetterDisplayId is absent on Android 12/13 (including Galaxy Note 20 Ultra SM-N986U1, One UI 5.1), and automatically fall back app pacing to the phone display safely with 15-second confirmation and rollback.
+- Decouple Samsung DeX limit unlock, external display signal control, and app frame pacing controls, while distinguishing actual app FPS, external signal Hz, phone display Hz, and capability detection in Diagnostics.

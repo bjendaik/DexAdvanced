@@ -23,7 +23,13 @@ final class DiagnosticsManager {
         var app = DexApplication.from(context);
         StringBuilder out = new StringBuilder(context.getString(R.string.display_feature_name) + " · Chẩn đoán\n")
                 .append("Android ").append(Build.VERSION.RELEASE).append(" · SDK ").append(Build.VERSION.SDK_INT)
-                .append("\nModel ").append(Build.MODEL).append("\nOne UI ").append(oneUi())
+                .append("\nModel ").append(Build.MODEL).append(" · SoC ").append(state.getString("socModel", Build.SOC_MODEL))
+                .append("\nGPU ").append(state.getString("gpuModel", state.getString("gpu", "—")))
+                .append("\nOne UI ").append(oneUi())
+                .append("\nPhân loại tương thích ").append(state.getString("supportLevel", "—"))
+                .append(" · ").append(state.getString("supportLevelLabel", "Chưa kiểm tra"))
+                .append("\nChiến lược tín hiệu ngoài ").append(state.getString("signalStrategyLabel", "—"))
+                .append("\nChiến lược nhịp vẽ ").append(state.getString("pacingStrategyLabel", "—"))
                 .append("\nShizuku ").append(app.shizuku.label()).append("\nUID dịch vụ ")
                 .append(state.getInt("uid", -1)).append("\nDeX hai màn hình ").append(state.getString("dexStatus", "Chưa có dữ liệu UserService"))
                 .append("\nChế độ Hz điện thoại ").append(state.getString("phoneConfiguredShell", "").isEmpty()
@@ -72,8 +78,12 @@ final class DiagnosticsManager {
         }
         out.append("\nSurfaceFlinger Scheduler / Pacesetter\n")
                 .append(state.getString("scheduler", "").isEmpty() ? "Không đọc được\n" : state.getString("scheduler"))
-                .append("\n").append(state.getString("paceApi", "")).append("\n").append(state.getString("samsungApi", ""))
-                .append("\n\nNhật ký phiên\n");
+                .append("\n").append(state.getString("paceApi", "")).append("\n").append(state.getString("samsungApi", ""));
+        String capReport = state.getString("capabilityReport", "");
+        if (!capReport.isEmpty()) {
+            out.append("\n\nNhận diện thiết bị & API thực tế\n").append(capReport);
+        }
+        out.append("\n\nNhật ký phiên\n");
         for (String event : events) out.append(event).append("\n");
         return out.toString();
     }

@@ -144,8 +144,9 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         if (identity.isEmpty() || profileApplying || state.getBoolean("recovering")
                 || !state.getString("token", "").isEmpty()) return;
         boolean samsungActive = identity.equals(state.getString("samsungTarget", ""));
-        if (!samsungActive && (state.getBoolean("samsungSession") || !state.getBoolean("dex")
-                || !state.getString("modeUnavailable", "").isEmpty())) {
+        boolean canApply = state.getBoolean("capSignalSupported") || state.getBoolean("capPacingSupported")
+                || (state.getBoolean("dex") && state.getString("modeUnavailable", "").isEmpty());
+        if (!samsungActive && (state.getBoolean("samsungSession") || !canApply)) {
             if (!state.getBoolean("samsungSession")) appliedConnection = "";
             return;
         }
