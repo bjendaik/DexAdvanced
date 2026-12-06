@@ -1,3 +1,4 @@
-0.4.22
-- Sửa luồng xác nhận gửi tệp sau khi chọn tệp trên điện thoại. Hộp thoại mở trong cửa sổ ứng dụng sau khi ứng dụng hoạt động lại.
-- Bỏ dòng “Đã ngắt kết nối” lặp lại bên dưới màn hình DeX Web.
+0.4.23
+- Thêm mục PhoneMirror để xem màn hình điện thoại và điều khiển trực tiếp bằng chuột, bàn phím cùng các nút Back, Home, Đa nhiệm trên màn hình Samsung DeX có dây hoặc DeX nội bộ / màn hình ảo.
+- Hỗ trợ tắt màn hình vật lý của điện thoại trong PhoneMirror và tự đánh thức màn hình logic khi thao tác lúc màn hình đang tắt.
+- Chặn chạy Wireless DeX nội bộ trong DeX Web khi đang kết nối màn hình có dây, vẫn cho phép dùng chế độ Màn hình ảo (Virtual Display).

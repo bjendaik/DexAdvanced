@@ -1,3 +1,4 @@
-0.4.22
-- Fix file-send confirmation after selecting a document on the phone. The dialog opens in the app window after the app resumes.
-- Remove the duplicate “Disconnected” text below the DeX Web display.
+0.4.23
+- Add PhoneMirror to view the phone display and control it directly with mouse, keyboard, and Back, Home, and Recents buttons on wired Samsung DeX or local DeX / virtual displays.
+- Support keeping the phone's physical screen off in PhoneMirror and waking the logical display automatically on input when the screen is off.
+- Block Local Wireless DeX in DeX Web while a wired external display is connected while keeping Virtual Display available.
