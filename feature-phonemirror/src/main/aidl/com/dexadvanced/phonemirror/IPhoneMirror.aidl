@@ -17,5 +17,6 @@ interface IPhoneMirror {
     Bundle setPhysicalScreenOff(boolean off) = 9;
     String launchOnDisplay(int displayId) = 10;
     boolean allowOverlayPermission(String packageName) = 11;
+    Bundle setDexAlwaysScreenOff(boolean enabled) = 12;
     void destroy() = 16777114;
 }

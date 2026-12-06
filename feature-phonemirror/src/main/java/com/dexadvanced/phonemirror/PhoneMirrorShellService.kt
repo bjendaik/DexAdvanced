@@ -12,7 +12,10 @@ import android.hardware.display.VirtualDisplayConfig
 import android.os.Binder
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
@@ -93,7 +96,15 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
     private var activeDownTime: Long = 0L
     private val keyDownTimes = HashMap<Int, Long>()
     private var physicalScreenOff = false
+    private var mirrorRequestedScreenOff = false
+    private var dexAlwaysScreenOff = false
+    private var biometricWakeActive = false
+    private var lastBiometricSeenAtMs = 0L
     private var displayWakeLock: PowerManager.WakeLock? = null
+    private var dexWatcherThread: HandlerThread? = null
+    private var dexWatcherHandler: Handler? = null
+    private var dexDisplayListener: DisplayManager.DisplayListener? = null
+    private val dexPollRunnable = Runnable { tickDexWatcher() }
 
     override fun startMirror(
         surface: Surface,
@@ -179,8 +190,9 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
 
     override fun stopMirror() {
         asShell {
-            restorePhysicalScreenLocked()
+            mirrorRequestedScreenOff = false
             stopSessionLocked()
+            enforceEffectiveScreenStateLocked()
         }
     }
 
@@ -188,34 +200,7 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
         val info = readDisplayInfo(Display.DEFAULT_DISPLAY)
             ?: error("Không đọc được thông tin màn hình điện thoại.")
         val mode = info.javaClass.getMethod("getMode").invoke(info) as Display.Mode
-        val ids = getDisplayIdsMethod.invoke(displayManagerGlobal, false) as IntArray
-        var hasWiredExternal = false
-        var bestDexId = -1
-        var bestDexType = 0
-        var bestDexName = ""
-        var bestPriority = -1
-        for (id in ids) {
-            if (id == Display.DEFAULT_DISPLAY) continue
-            val other = readDisplayInfo(id) ?: continue
-            val type = other.javaClass.getField("type").getInt(other)
-            val state = other.javaClass.getField("state").getInt(other)
-            if (type == DISPLAY_TYPE_EXTERNAL) hasWiredExternal = true
-            if (state != Display.STATE_ON) continue
-            val priority = when (type) {
-                DISPLAY_TYPE_EXTERNAL -> 3
-                DISPLAY_TYPE_WIFI -> 2
-                DISPLAY_TYPE_VIRTUAL -> 1
-                else -> 0
-            }
-            if (priority > bestPriority) {
-                bestPriority = priority
-                bestDexId = id
-                bestDexType = type
-                bestDexName = runCatching {
-                    other.javaClass.getField("name").get(other)?.toString().orEmpty()
-                }.getOrDefault("")
-            }
-        }
+        val dex = readBestDexDisplayLocked()
         Bundle().apply {
             putInt("width", info.javaClass.getField("logicalWidth").getInt(info))
             putInt("height", info.javaClass.getField("logicalHeight").getInt(info))
@@ -223,11 +208,13 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
             putInt("rotation", info.javaClass.getField("rotation").getInt(info))
             putInt("state", info.javaClass.getField("state").getInt(info))
             putFloat("refreshRate", mode.refreshRate)
-            putBoolean("hasWiredExternal", hasWiredExternal)
+            putBoolean("hasWiredExternal", dex.hasWiredExternal)
             putBoolean("physicalScreenOff", physicalScreenOff)
-            putInt("dexDisplayId", bestDexId)
-            putInt("dexDisplayType", bestDexType)
-            putString("dexDisplayName", bestDexName)
+            putBoolean("dexAlwaysScreenOff", dexAlwaysScreenOff)
+            putBoolean("biometricScreenOn", biometricWakeActive)
+            putInt("dexDisplayId", dex.id)
+            putInt("dexDisplayType", dex.type)
+            putString("dexDisplayName", dex.name)
         }
     }
 
@@ -280,26 +267,51 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
 
     override fun setPhysicalScreenOff(off: Boolean): Bundle = asShell {
         val result = Bundle()
-        if (off) {
-            try {
-                val wasLogicallyOff = readDefaultDisplayState() != Display.STATE_ON
-                acquireDisplayWakeLockLocked()
-                if (wasLogicallyOff) {
-                    wakeDisplaySilentlyWithPowerOffLocked()
-                } else {
-                    applyDisplayPowerMode(POWER_MODE_OFF)
+        mirrorRequestedScreenOff = off
+        try {
+            enforceEffectiveScreenStateLocked()
+            result.putBoolean("active", physicalScreenOff)
+        } catch (error: Throwable) {
+            mirrorRequestedScreenOff = false
+            enforceEffectiveScreenStateLocked()
+            result.putBoolean("active", physicalScreenOff)
+            result.putString("error", describe(error))
+        }
+        result
+    }
+
+    override fun setDexAlwaysScreenOff(enabled: Boolean): Bundle = asShell {
+        val result = Bundle()
+        dexAlwaysScreenOff = enabled
+        try {
+            if (enabled) {
+                ensureDexWatcherLocked()
+                val hasDex = readBestDexDisplayLocked().id > Display.DEFAULT_DISPLAY
+                if (hasDex) {
+                    val bioNow = detectBiometricPromptActive()
+                    if (bioNow) {
+                        lastBiometricSeenAtMs = SystemClock.elapsedRealtime()
+                        biometricWakeActive = true
+                    } else {
+                        biometricWakeActive = false
+                    }
                 }
-                physicalScreenOff = true
-                result.putBoolean("active", true)
-            } catch (error: Throwable) {
-                physicalScreenOff = false
-                releaseDisplayWakeLockLocked()
-                result.putBoolean("active", false)
-                result.putString("error", describe(error))
+                enforceEffectiveScreenStateLocked()
+            } else {
+                mirrorRequestedScreenOff = false
+                biometricWakeActive = false
+                stopDexWatcherLocked()
+                restorePhysicalScreenLocked()
             }
-        } else {
-            restorePhysicalScreenLocked()
-            result.putBoolean("active", false)
+            val dex = readBestDexDisplayLocked()
+            result.putBoolean("enabled", dexAlwaysScreenOff)
+            result.putBoolean("active", physicalScreenOff)
+            result.putBoolean("biometricScreenOn", biometricWakeActive)
+            result.putBoolean("hasDexDisplay", dex.id > Display.DEFAULT_DISPLAY)
+        } catch (error: Throwable) {
+            result.putBoolean("enabled", dexAlwaysScreenOff)
+            result.putBoolean("active", physicalScreenOff)
+            result.putString("error", describe(error))
         }
         result
     }
@@ -465,7 +477,10 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
             val keyCode = PhoneNavAction.keyCodeFor(action)
                 ?: throw IllegalArgumentException("Thao tác điều hướng không hợp lệ: $action")
             if (action == PhoneNavAction.POWER && physicalScreenOff) {
-                restorePhysicalScreenLocked()
+                if (!dexAlwaysScreenOff) {
+                    mirrorRequestedScreenOff = false
+                    restorePhysicalScreenLocked()
+                }
                 return@asShell
             }
             if (action != PhoneNavAction.WAKE && action != PhoneNavAction.POWER) {
@@ -484,6 +499,10 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
             throw SecurityException("Caller not authorized")
         }
         synchronized(lock) {
+            dexAlwaysScreenOff = false
+            mirrorRequestedScreenOff = false
+            biometricWakeActive = false
+            stopDexWatcherLocked()
             restorePhysicalScreenLocked()
             stopSessionLocked()
         }
@@ -656,6 +675,197 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
             pokeUserActivityLocked()
         }
         releaseDisplayWakeLockLocked()
+    }
+
+    private data class DexDisplayMatch(
+        val id: Int,
+        val type: Int,
+        val name: String,
+        val hasWiredExternal: Boolean,
+    )
+
+    private fun readBestDexDisplayLocked(): DexDisplayMatch {
+        val ownMirrorDisplayId = activeSession?.virtualDisplay?.display?.displayId ?: -1
+        val ids = getDisplayIdsMethod.invoke(displayManagerGlobal, false) as IntArray
+        var hasWiredExternal = false
+        var bestDexId = -1
+        var bestDexType = 0
+        var bestDexName = ""
+        var bestPriority = -1
+        for (id in ids) {
+            if (id == Display.DEFAULT_DISPLAY || id == ownMirrorDisplayId) continue
+            val other = readDisplayInfo(id) ?: continue
+            val type = other.javaClass.getField("type").getInt(other)
+            val state = other.javaClass.getField("state").getInt(other)
+            if (type == DISPLAY_TYPE_EXTERNAL) hasWiredExternal = true
+            if (state != Display.STATE_ON) continue
+            val priority = when (type) {
+                DISPLAY_TYPE_EXTERNAL -> 3
+                DISPLAY_TYPE_WIFI -> 2
+                DISPLAY_TYPE_VIRTUAL -> 1
+                else -> 0
+            }
+            if (priority > bestPriority) {
+                bestPriority = priority
+                bestDexId = id
+                bestDexType = type
+                bestDexName = runCatching {
+                    other.javaClass.getField("name").get(other)?.toString().orEmpty()
+                }.getOrDefault("")
+            }
+        }
+        return DexDisplayMatch(bestDexId, bestDexType, bestDexName, hasWiredExternal)
+    }
+
+    private fun enforceEffectiveScreenStateLocked() {
+        val hasDex = readBestDexDisplayLocked().id > Display.DEFAULT_DISPLAY
+        val wantOff = !biometricWakeActive && (mirrorRequestedScreenOff || (dexAlwaysScreenOff && hasDex))
+        if (wantOff) {
+            val state = readDefaultDisplayState()
+            if (state == Display.STATE_ON) {
+                acquireDisplayWakeLockLocked()
+                applyDisplayPowerMode(POWER_MODE_OFF)
+                physicalScreenOff = true
+            } else if (activeSession != null) {
+                acquireDisplayWakeLockLocked()
+                wakeDisplaySilentlyWithPowerOffLocked()
+                physicalScreenOff = true
+            } else {
+                if (state != Display.STATE_OFF) {
+                    runCatching { applyDisplayPowerMode(POWER_MODE_OFF) }
+                }
+                releaseDisplayWakeLockLocked()
+                physicalScreenOff = true
+            }
+        } else {
+            if (physicalScreenOff || displayWakeLock != null) {
+                restorePhysicalScreenLocked()
+            }
+        }
+    }
+
+    private fun ensureDexWatcherLocked() {
+        if (dexWatcherThread != null) return
+        val thread = HandlerThread("PhoneMirror-DexWatcher").apply {
+            isDaemon = true
+            start()
+        }
+        val handler = Handler(thread.looper)
+        val dm = context.getSystemService(DisplayManager::class.java)
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = scheduleImmediateWatcherTick()
+            override fun onDisplayRemoved(displayId: Int) = scheduleImmediateWatcherTick()
+            override fun onDisplayChanged(displayId: Int) = scheduleImmediateWatcherTick()
+        }
+        runCatching { dm?.registerDisplayListener(listener, handler) }
+        dexWatcherThread = thread
+        dexWatcherHandler = handler
+        dexDisplayListener = listener
+        handler.postDelayed(dexPollRunnable, 200L)
+    }
+
+    private fun stopDexWatcherLocked() {
+        val handler = dexWatcherHandler
+        val listener = dexDisplayListener
+        val thread = dexWatcherThread
+        dexWatcherHandler = null
+        dexDisplayListener = null
+        dexWatcherThread = null
+        handler?.removeCallbacks(dexPollRunnable)
+        if (listener != null) {
+            runCatching {
+                context.getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(listener)
+            }
+        }
+        thread?.quitSafely()
+    }
+
+    private fun scheduleImmediateWatcherTick() {
+        val handler = dexWatcherHandler ?: return
+        handler.removeCallbacks(dexPollRunnable)
+        handler.post(dexPollRunnable)
+    }
+
+    private fun tickDexWatcher() {
+        val identity = Binder.clearCallingIdentity()
+        try {
+            val shouldCheckBio: Boolean
+            val hasDex: Boolean
+            synchronized(lock) {
+                if (!dexAlwaysScreenOff) return
+                hasDex = readBestDexDisplayLocked().id > Display.DEFAULT_DISPLAY
+                shouldCheckBio = hasDex
+            }
+            val bioNow = if (shouldCheckBio) detectBiometricPromptActive() else false
+            synchronized(lock) {
+                if (!dexAlwaysScreenOff) return
+                val now = SystemClock.elapsedRealtime()
+                val dexPresentNow = readBestDexDisplayLocked().id > Display.DEFAULT_DISPLAY
+                if (!dexPresentNow) {
+                    biometricWakeActive = false
+                } else if (bioNow) {
+                    lastBiometricSeenAtMs = now
+                    biometricWakeActive = true
+                } else if (biometricWakeActive && now - lastBiometricSeenAtMs >= BIOMETRIC_RESTORE_DELAY_MS) {
+                    biometricWakeActive = false
+                }
+                runCatching { enforceEffectiveScreenStateLocked() }
+            }
+            val nextDelay = if (hasDex) 250L else 1_500L
+            dexWatcherHandler?.postDelayed(dexPollRunnable, nextDelay)
+        } finally {
+            Binder.restoreCallingIdentity(identity)
+        }
+    }
+
+    private fun detectBiometricPromptActive(): Boolean {
+        val biometricDump = dumpSystemService("biometric")
+        if (BiometricPromptDetector.hasActiveBiometricSession(biometricDump)) return true
+        val visibleWindowDump = dumpSystemService("window", "visible-apps")
+            .ifBlank { dumpSystemService("window", "windows") }
+        if (BiometricPromptDetector.hasVisibleBiometricWindow(visibleWindowDump)) return true
+        val fpDump = dumpSystemService("fingerprint")
+        if (BiometricPromptDetector.hasNonKeyguardBiometricClient(fpDump)) return true
+        val faceDump = dumpSystemService("face")
+        return BiometricPromptDetector.hasNonKeyguardBiometricClient(faceDump)
+    }
+
+    private fun dumpSystemService(serviceName: String, vararg args: String): String {
+        val binder = runCatching {
+            val sm = Class.forName("android.os.ServiceManager")
+            sm.getMethod("getService", String::class.java).invoke(null, serviceName) as? IBinder
+        }.getOrNull() ?: return ""
+        val pipe = runCatching { ParcelFileDescriptor.createPipe() }.getOrNull() ?: return ""
+        val readFd = pipe[0]
+        val writeFd = pipe[1]
+        val out = StringBuilder(2048)
+        val reader = Thread({
+            runCatching {
+                ParcelFileDescriptor.AutoCloseInputStream(readFd).bufferedReader().use { br ->
+                    val buf = CharArray(2048)
+                    while (true) {
+                        val n = br.read(buf)
+                        if (n <= 0) break
+                        if (out.length < MAX_SERVICE_DUMP_CHARS) {
+                            val remain = MAX_SERVICE_DUMP_CHARS - out.length
+                            out.append(buf, 0, minOf(n, remain))
+                        }
+                    }
+                }
+            }
+        }, "pm-dump-$serviceName").apply {
+            isDaemon = true
+            start()
+        }
+        try {
+            binder.dump(writeFd.fileDescriptor, args)
+        } catch (_: Throwable) {
+        } finally {
+            runCatching { writeFd.close() }
+        }
+        runCatching { reader.join(250L) }
+        runCatching { readFd.close() }
+        return out.toString()
     }
 
     private fun stopSessionLocked() {
@@ -939,6 +1149,8 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
         const val DISPLAY_TYPE_VIRTUAL = 5
         const val POWER_MODE_OFF = 0
         const val POWER_MODE_NORMAL = 2
+        const val BIOMETRIC_RESTORE_DELAY_MS = 500L
+        const val MAX_SERVICE_DUMP_CHARS = 65_536
         const val INJECT_MODE_ASYNC = 0
         const val INJECT_MODE_WAIT_FOR_FINISH = 2
         const val BACKEND_VIRTUAL_DISPLAY = "virtual"

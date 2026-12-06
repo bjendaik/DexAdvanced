@@ -31,6 +31,7 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -561,6 +562,10 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     }
 
     private fun togglePhysicalScreenFromPip() {
+        if (DexScreenOffService.isEnabled(this)) {
+            Toast.makeText(this, getString(R.string.pm_dex_screen_off_locked_toast), Toast.LENGTH_SHORT).show()
+            return
+        }
         val nextOff = !physicalScreenOffActive
         keepScreenOff = nextOff
         _keepScreenOffFlow.value = nextOff

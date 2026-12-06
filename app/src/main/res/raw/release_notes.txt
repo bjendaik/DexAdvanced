@@ -1,3 +1,8 @@
+0.4.33-dev
+- Thêm công tắc Tắt màn hình ĐT khi chạy DeX ngay trong mục Màn hình: luôn tắt màn hình điện thoại bất kể PhoneMirror đang bật hay tắt, chỉ sáng lại khi gạt tắt công tắc.
+- Tự động tạm bật sáng màn hình điện thoại khi xuất hiện xác thực sinh trắc học (vân tay, khuôn mặt, Samsung Pass / BiometricPrompt) và tự tắt lại ngay khi xác thực xong.
+- Khóa đồng bộ tùy chọn Tắt màn hình ĐT trong PhoneMirror & PiP khi công tắc DeX đang bật.
+
 0.4.32-dev
 - Không tự bắt đầu PhoneMirror khi mở trên DeX; chỉ chạy phản chiếu khi người dùng bấm Bắt đầu (hoặc Ảnh trong ảnh).
 - Vô hiệu hóa các nút Back, Home, Đa nhiệm, Nguồn cùng thao tác chạm/chuột/phím khi PhoneMirror đang dừng hoặc chưa bật.

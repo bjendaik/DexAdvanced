@@ -47,4 +47,13 @@
     <string name="pm_pip_notif_body">Pinned to the bottom-right corner of the DeX display</string>
     <string name="pm_idle_title">PhoneMirror is stopped</string>
     <string name="pm_idle_desc">Tap Start to mirror and control the phone (does not auto-start on DeX).</string>
+    <string name="pm_dex_screen_off_title">Turn off phone screen on DeX</string>
+    <string name="pm_dex_screen_off_desc">Always keep the phone screen off while DeX is active (whether PhoneMirror is on or off); automatically wakes for biometrics and turns off again afterward.</string>
+    <string name="pm_dex_screen_off_need_shizuku">Shizuku permission is required to turn off the phone screen on DeX.</string>
+    <string name="pm_dex_screen_off_waiting_dex">Enabled · Will turn off the phone screen automatically once DeX is connected.</string>
+    <string name="pm_dex_screen_off_active">Phone screen is kept off · Toggle switch off to restore brightness.</string>
+    <string name="pm_dex_screen_off_biometric_wake">Temporarily lighting phone screen for biometric authentication…</string>
+    <string name="pm_dex_screen_off_notif_body">Keeping phone screen off while DeX is active (auto-wakes for biometrics)</string>
+    <string name="pm_dex_screen_off_turn_on">Turn switch off</string>
+    <string name="pm_dex_screen_off_locked_toast">Locked by the Turn off phone screen on DeX switch in Display.</string>
 </resources>

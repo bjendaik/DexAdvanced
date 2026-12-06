@@ -1,3 +1,8 @@
+0.4.33-dev
+- Added a Turn off phone screen on DeX switch in the Display tab that always keeps the phone screen off while DeX is connected regardless of whether PhoneMirror is running.
+- Automatically wakes the phone screen during biometric authentication prompts (fingerprint, face unlock, BiometricPrompt, Samsung Pass) and turns it back off once finished.
+- Synchronized PhoneMirror & PiP screen-off controls with the global DeX switch state.
+
 0.4.32-dev
 - Do not auto-start PhoneMirror when opened on DeX; mirroring starts only when the user clicks Start (or Picture-in-Picture).
 - Disable Back, Home, Recents, and Power navigation buttons alongside canvas touch/mouse/keyboard input while PhoneMirror is stopped.

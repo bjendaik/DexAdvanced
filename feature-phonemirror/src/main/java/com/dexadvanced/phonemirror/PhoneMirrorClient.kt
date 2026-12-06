@@ -33,6 +33,8 @@ data class PhoneDisplaySnapshot(
     val refreshRate: Float,
     val hasWiredExternal: Boolean,
     val physicalScreenOff: Boolean = false,
+    val dexAlwaysScreenOff: Boolean = false,
+    val biometricScreenOn: Boolean = false,
     val dexDisplayId: Int = -1,
     val dexDisplayType: Int = 0,
     val dexDisplayName: String = "",
@@ -133,6 +135,8 @@ class PhoneMirrorClient(private val context: Context) {
             refreshRate = bundle.getFloat("refreshRate", 60f),
             hasWiredExternal = bundle.getBoolean("hasWiredExternal", false),
             physicalScreenOff = bundle.getBoolean("physicalScreenOff", false),
+            dexAlwaysScreenOff = bundle.getBoolean("dexAlwaysScreenOff", false),
+            biometricScreenOn = bundle.getBoolean("biometricScreenOn", false),
             dexDisplayId = bundle.getInt("dexDisplayId", -1),
             dexDisplayType = bundle.getInt("dexDisplayType", 0),
             dexDisplayName = bundle.getString("dexDisplayName", ""),
@@ -149,6 +153,10 @@ class PhoneMirrorClient(private val context: Context) {
 
     suspend fun setPhysicalScreenOff(off: Boolean): Bundle = withContext(Dispatchers.IO) {
         withServiceRetry { it.setPhysicalScreenOff(off) }
+    }
+
+    suspend fun setDexAlwaysScreenOff(enabled: Boolean): Bundle = withContext(Dispatchers.IO) {
+        withServiceRetry { it.setDexAlwaysScreenOff(enabled) }
     }
 
     suspend fun startMirror(

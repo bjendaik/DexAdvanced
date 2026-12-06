@@ -108,6 +108,8 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
         var userPaused by remember { mutableStateOf(true) }
         val pipActive by PhoneMirrorOverlayService.activeFlow.collectAsState()
         val pipKeepScreenOff by PhoneMirrorOverlayService.keepScreenOffFlow.collectAsState()
+        val dexScreenOffState by DexScreenOffService.statusFlow.collectAsState()
+        val dexAlwaysOff = dexScreenOffState.enabled || DexScreenOffService.isEnabled(context)
         var mirrorRunning by remember { mutableStateOf(false) }
         var activeBackend by remember { mutableStateOf("") }
         var errorMessage by remember { mutableStateOf("") }
@@ -357,7 +359,8 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         FilterChip(
-                            selected = keepPhoneScreenOff,
+                            selected = keepPhoneScreenOff || dexAlwaysOff,
+                            enabled = !dexAlwaysOff,
                             onClick = {
                                 val next = !keepPhoneScreenOff
                                 keepPhoneScreenOff = next
@@ -394,7 +397,9 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                                 }
                                 client.sendNavAction(action)
                             },
-                            enabled = shizuku == ShizukuStatus.READY && ((mirrorRunning && !userPaused) || pipActive),
+                            enabled = shizuku == ShizukuStatus.READY &&
+                                ((mirrorRunning && !userPaused) || pipActive) &&
+                                !dexAlwaysOff,
                             modifier = Modifier.focusProperties { canFocus = false },
                         ) {
                             Icon(

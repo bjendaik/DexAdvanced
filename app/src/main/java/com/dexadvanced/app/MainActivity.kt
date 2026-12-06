@@ -30,6 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.chargingdisplay.test.ChargingFeature
 import com.chargingdisplay.test.ChargingPanel
+import com.dexadvanced.phonemirror.DexScreenOffService
 import com.dexadvanced.phonemirror.PhoneMirrorPanel
 import com.dexadvanced.shizuku.ShizukuAccess
 import com.dexadvanced.shizuku.ShizukuRequest
@@ -118,6 +119,9 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
         shizukuObservation = ShizukuAccess.observe {
             shizukuStatus = it
             updateChargingAutomation()
+            if (it == ShizukuStatus.READY && DexScreenOffService.isEnabled(this)) {
+                DexScreenOffService.sync(this)
+            }
         }
         setContent {
             val dark = when (appearance.theme) {
@@ -208,6 +212,9 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
         displayPanel.setHostStarted(true)
         dexWebPanel?.setHostStarted(true)
         displayModule.start(this)
+        if (DexScreenOffService.isEnabled(this)) {
+            DexScreenOffService.sync(this)
+        }
     }
 
     override fun onResume() {

@@ -12,5 +12,13 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="PhoneMirror picture-in-picture floating overlay on DeX display" />
         </service>
+        <service
+            android:name=".DexScreenOffService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keep phone display turned off while Samsung DeX is active with automatic biometric wake" />
+        </service>
     </application>
 </manifest>

@@ -47,4 +47,13 @@
     <string name="pm_pip_notif_body">Đang ghim ở góc dưới bên phải màn hình DeX</string>
     <string name="pm_idle_title">PhoneMirror đang dừng</string>
     <string name="pm_idle_desc">Bấm Bắt đầu để phản chiếu và điều khiển điện thoại (không tự chạy khi mở trên DeX).</string>
+    <string name="pm_dex_screen_off_title">Tắt màn hình ĐT khi chạy DeX</string>
+    <string name="pm_dex_screen_off_desc">Luôn tắt màn hình điện thoại khi đang dùng DeX (bất kể PhoneMirror bật hay tắt); tự sáng khi cần sinh trắc học và tắt lại khi xong.</string>
+    <string name="pm_dex_screen_off_need_shizuku">Cần cấp quyền Shizuku để tự tắt màn hình điện thoại khi chạy DeX.</string>
+    <string name="pm_dex_screen_off_waiting_dex">Đã bật · Sẽ tự tắt màn hình điện thoại ngay khi kết nối DeX.</string>
+    <string name="pm_dex_screen_off_active">Đang tắt màn hình điện thoại · Gạt lại công tắc để bật sáng lại.</string>
+    <string name="pm_dex_screen_off_biometric_wake">Đang tạm sáng màn hình ĐT để xác thực sinh trắc học…</string>
+    <string name="pm_dex_screen_off_notif_body">Giữ màn hình điện thoại tắt trong khi chạy DeX (tự sáng khi cần sinh trắc học)</string>
+    <string name="pm_dex_screen_off_turn_on">Gạt tắt &amp; bật màn ĐT</string>
+    <string name="pm_dex_screen_off_locked_toast">Đang bật công tắc Tắt màn hình khi chạy DeX ở mục Màn hình.</string>
 </resources>
