@@ -18,6 +18,7 @@
     <string name="display_no_pacing">No frame pacing data</string>
     <string name="display_restore_phone">Restore Android defaults for the phone display</string>
     <string name="display_auto_apply">Reapply settings when the matching DeX display connects</string>
+    <string name="display_dex_screen_off">Turn off phone screen on DeX</string>
     <string name="display_background_running">Background service is running</string>
     <string name="display_background_stopped">Background service has stopped</string>
     <string name="display_phone_screen">Phone display</string>

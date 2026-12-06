@@ -27,6 +27,8 @@ import com.google.android.material.materialswitch.MaterialSwitch;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 public final class DisplayPanel implements DisplayManager.DisplayListener {
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -52,7 +54,9 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private MaterialButton samsungRefresh;
     private Spinner pacingSize, pacingRate;
     private MaterialButton pacingApply, phoneDefault;
-    private MaterialSwitch autoApply;
+    private MaterialSwitch autoApply, dexScreenOff;
+    private BooleanSupplier dexScreenOffChecked;
+    private Consumer<Boolean> dexScreenOffChanged;
     private TextView pacingStatus;
     private LinearLayout confirmation;
     private TextView confirmationTime;
@@ -83,6 +87,23 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     public void setHostStarted(boolean started) {
         hostStarted = started;
         updateVisibility();
+    }
+
+    public void setDexScreenOffControl(BooleanSupplier isChecked, Consumer<Boolean> onChanged) {
+        this.dexScreenOffChecked = isChecked;
+        this.dexScreenOffChanged = onChanged;
+        refreshDexScreenOff();
+    }
+
+    public void refreshDexScreenOff() {
+        if (dexScreenOff == null || dexScreenOffChecked == null) return;
+        boolean want = dexScreenOffChecked.getAsBoolean();
+        if (dexScreenOff.isChecked() != want) {
+            boolean wasSyncing = syncing;
+            syncing = true;
+            dexScreenOff.setChecked(want);
+            syncing = wasSyncing;
+        }
     }
 
     private void updateVisibility() {
@@ -195,6 +216,13 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         autoApply = Ui.toggle(card, host.getString(R.string.display_auto_apply), module.autoApply(), enabled -> {
             if (enabled != module.autoApply()) module.setAutoApply(enabled);
         });
+        boolean initDexOff = dexScreenOffChecked != null && dexScreenOffChecked.getAsBoolean();
+        dexScreenOff = Ui.toggle(card, host.getString(R.string.display_dex_screen_off), initDexOff, enabled -> {
+            if (!syncing && dexScreenOffChanged != null) {
+                boolean current = dexScreenOffChecked != null && dexScreenOffChecked.getAsBoolean();
+                if (enabled != current) dexScreenOffChanged.accept(enabled);
+            }
+        });
         ScrollView next = Ui.scroll(panelContext, root);
         page = next;
         int savedScroll = scrollPosition;
@@ -238,6 +266,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         Bundle state = app.shizuku.snapshot();
         connection.setText(FloatingWidgetService.running ? host.getString(R.string.display_background_running) : host.getString(R.string.display_background_stopped));
         autoApply.setChecked(module.autoApply());
+        refreshDexScreenOff();
         available = new ArrayList<>();
         for (Bundle screen : RefreshRateMonitor.screens(state)) {
             if (RefreshRateMonitor.external(screen)) available.add(screen);

@@ -43,7 +43,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -54,7 +53,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.chargingdisplay.test.BatteryProtectionStatus
 import com.chargingdisplay.test.LogEntry
-import com.dexadvanced.phonemirror.DexScreenOffSwitchCard
 import com.dexadvanced.shizuku.ShizukuStatus
 import com.nhb.sda.DisplayModule
 import dev.dexweb.DexWeb
@@ -169,21 +167,8 @@ internal fun DexApp(
                                     onToggleDisplay, onToggleSpen, onToggleProtection,
                                     onOpenDexWeb = { savedPage = Destination.DEX_WEB }
                                 )
-                                Destination.DISPLAY -> Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    key(dark, LocalDensity.current) {
-                                        AndroidView(
-                                            factory = makeDisplayView,
-                                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                                        )
-                                    }
-                                    DexScreenOffSwitchCard(
-                                        shizuku = shizuku,
-                                        onManageShizuku = onShizuku,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                    )
+                                Destination.DISPLAY -> key(dark, LocalDensity.current) {
+                                    AndroidView(factory = makeDisplayView, modifier = Modifier.fillMaxSize())
                                 }
                                 Destination.SPEN -> key(dark, LocalDensity.current) {
                                     AndroidView(

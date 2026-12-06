@@ -1,3 +1,6 @@
+0.4.34-dev
+- Moved the Turn off phone screen on DeX switch directly under Reapply settings when the matching DeX display connects, displaying only the clean switch label.
+
 0.4.33-dev
 - Added a Turn off phone screen on DeX switch in the Display tab that always keeps the phone screen off while DeX is connected regardless of whether PhoneMirror is running.
 - Automatically wakes the phone screen during biometric authentication prompts (fingerprint, face unlock, BiometricPrompt, Samsung Pass) and turns it back off once finished.

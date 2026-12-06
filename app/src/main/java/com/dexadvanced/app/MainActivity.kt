@@ -17,6 +17,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.core.app.NotificationManagerCompat
@@ -116,6 +117,19 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
             updateChargingAutomation()
         }
         appearanceObservation = appearanceSettings.observe { appearance = it }
+        displayPanel.setDexScreenOffControl(
+            { DexScreenOffService.isEnabled(this) },
+            { enabled ->
+                if (enabled && ShizukuAccess.status() != ShizukuStatus.READY) {
+                    DexScreenOffService.setEnabled(this, false)
+                    displayPanel.refreshDexScreenOff()
+                    Toast.makeText(this, getString(com.dexadvanced.phonemirror.R.string.pm_dex_screen_off_need_shizuku), Toast.LENGTH_LONG).show()
+                    manageShizuku()
+                } else {
+                    DexScreenOffService.setEnabled(this, enabled)
+                }
+            },
+        )
         shizukuObservation = ShizukuAccess.observe {
             shizukuStatus = it
             updateChargingAutomation()
@@ -138,6 +152,10 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
             val colors = dexColors(dark)
             val protection by chargingFeature.status.collectAsState()
             val chargingLog by chargingFeature.logs.collectAsState()
+            val dexScreenOffState by DexScreenOffService.statusFlow.collectAsState()
+            LaunchedEffect(dexScreenOffState.enabled) {
+                displayPanel.refreshDexScreenOff()
+            }
             DexApp(
                 appearance = appearance,
                 dark = dark,
