@@ -1,2 +1,3 @@
-0.4.40-dev
-- Restored Samsung High Refresh state tracking to the proven 0.4.38-dev behavior to prevent false active-state detection.
+0.4.41-dev
+- Fixed empty DeX Resolution, Aspect Ratio, and DPI dropdowns after switching tabs, changing DPI, or recreating the Display view.
+- Prevented delayed Spinner selection callbacks from resetting DeX Resolution and widened fallback resolution tiers for non-standard aspect ratios.

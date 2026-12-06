@@ -257,7 +257,7 @@ final class DexScaleController {
                 for (int i = 0; i < baseHeights.length; i++) {
                     int h = baseHeights[i];
                     int w = roundEven((int) Math.round(h * aspect));
-                    if (w < 1280) continue;
+                    if (w < 640) continue;
                     addTier(unique, tierNames[i], w, h);
                 }
             }

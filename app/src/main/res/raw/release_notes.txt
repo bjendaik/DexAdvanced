@@ -1,2 +1,3 @@
-0.4.40-dev
-- Khôi phục cơ chế bật/tắt và theo dõi Samsung High Refresh về trạng thái ổn định của bản 0.4.38-dev (tránh báo sai trạng thái đang bật).
+0.4.41-dev
+- Sửa lỗi mất danh sách lựa chọn ở Độ phân giải DeX, Tỉ lệ màn hình và DPI khi chuyển tab, đổi DPI hoặc khởi tạo lại giao diện màn hình.
+- Ngăn callback trễ của Spinner làm đặt lại Độ phân giải DeX đã chọn và bổ sung fallback cho tỉ lệ màn hình hẹp.
