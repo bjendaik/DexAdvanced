@@ -185,7 +185,9 @@ final class DeviceCapabilityProbe {
         boolean dexOk = input.samsungHighRefreshSupported() && !sfBlockedByOther;
         String dexReason = "";
         if (!input.samsungHighRefreshSupported()) {
-            dexReason = "Firmware không cung cấp Samsung IMultiTaskingBinder.enableHighResolutionsForExternalDesktop";
+            dexReason = input.samsungHighRefreshDetail() == null || input.samsungHighRefreshDetail().isEmpty()
+                    ? "Firmware không cung cấp Samsung High Resolution API"
+                    : input.samsungHighRefreshDetail();
         } else if (sfBlockedByOther) {
             dexReason = "SurfaceFlinger đang được điều khiển bởi tác vụ khác (forcedPacesetterDisplayId khác rỗng)";
         }

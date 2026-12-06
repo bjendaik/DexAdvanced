@@ -14,8 +14,13 @@ final class AppPacingController {
     record PanelMode(int id, ModeSpec timing) {}
 
     static List<PanelMode> panelModes(String physical) throws Exception {
-        Object info = HiddenApi.call(null, SURFACE, "getDynamicDisplayInfo",
-                new Class<?>[]{long.class}, Long.parseUnsignedLong(physical));
+        long id = Long.parseUnsignedLong(physical);
+        Object info;
+        try {
+            info = HiddenApi.call(null, SURFACE, "getDynamicDisplayInfo", new Class<?>[]{long.class}, id);
+        } catch (NoSuchMethodException e) {
+            info = HiddenApi.call(null, SURFACE, "getDynamicDisplayInfo", new Class<?>[]{IBinder.class}, token(physical));
+        }
         Object modes = HiddenApi.field(info, "supportedDisplayModes");
         var result = new ArrayList<PanelMode>();
         for (int i = 0; i < Array.getLength(modes); i++) {
@@ -64,30 +69,56 @@ final class AppPacingController {
     }
 
     static Policy read(String physical) throws Exception {
-        Object specs = specs(token(physical));
+        return readFromSpecs(specs(token(physical)));
+    }
+
+    static Policy readFromSpecs(Object specs) throws Exception {
         var bounds = new ArrayList<Integer>(8);
-        for (String group : GROUPS) {
-            for (String kind : KINDS) {
-                Object range = HiddenApi.field(HiddenApi.field(specs, group), kind);
-                for (String bound : BOUNDS) bounds.add(Float.floatToIntBits((float) HiddenApi.field(range, bound)));
+        try {
+            for (String group : GROUPS) {
+                for (String kind : KINDS) {
+                    Object range = HiddenApi.field(HiddenApi.field(specs, group), kind);
+                    for (String bound : BOUNDS) bounds.add(Float.floatToIntBits((float) HiddenApi.field(range, bound)));
+                }
             }
+        } catch (NoSuchFieldException legacyLayout) {
+            // Android 12/13 (API 31-33) uses flat primaryRefreshRateMin/Max and appRequestRefreshRateMin/Max fields.
+            int pMin = Float.floatToIntBits((float) HiddenApi.field(specs, "primaryRefreshRateMin"));
+            int pMax = Float.floatToIntBits((float) HiddenApi.field(specs, "primaryRefreshRateMax"));
+            int aMin = Float.floatToIntBits((float) HiddenApi.field(specs, "appRequestRefreshRateMin"));
+            int aMax = Float.floatToIntBits((float) HiddenApi.field(specs, "appRequestRefreshRateMax"));
+            bounds.clear();
+            bounds.add(pMin); bounds.add(pMax); bounds.add(pMin); bounds.add(pMax);
+            bounds.add(aMin); bounds.add(aMax); bounds.add(aMin); bounds.add(aMax);
         }
         return new Policy((int) HiddenApi.field(specs, "defaultMode"), bounds);
+    }
+
+    static void applyToSpecs(Object specs, Policy policy) throws Exception {
+        specs.getClass().getField("defaultMode").setInt(specs, policy.mode);
+        try {
+            HiddenApi.field(specs, GROUPS[0]);
+            int i = 0;
+            for (String group : GROUPS) {
+                for (String kind : KINDS) {
+                    Object range = HiddenApi.field(HiddenApi.field(specs, group), kind);
+                    for (String bound : BOUNDS) {
+                        range.getClass().getField(bound).setFloat(range, Float.intBitsToFloat(policy.bounds.get(i++)));
+                    }
+                }
+            }
+        } catch (NoSuchFieldException legacyLayout) {
+            specs.getClass().getField("primaryRefreshRateMin").setFloat(specs, Float.intBitsToFloat(policy.bounds.get(0)));
+            specs.getClass().getField("primaryRefreshRateMax").setFloat(specs, Float.intBitsToFloat(policy.bounds.get(1)));
+            specs.getClass().getField("appRequestRefreshRateMin").setFloat(specs, Float.intBitsToFloat(policy.bounds.get(4)));
+            specs.getClass().getField("appRequestRefreshRateMax").setFloat(specs, Float.intBitsToFloat(policy.bounds.get(5)));
+        }
     }
 
     static void write(String physical, Policy policy) throws Exception {
         IBinder token = token(physical);
         Object specs = specs(token);
-        specs.getClass().getField("defaultMode").setInt(specs, policy.mode);
-        int i = 0;
-        for (String group : GROUPS) {
-            for (String kind : KINDS) {
-                Object range = HiddenApi.field(HiddenApi.field(specs, group), kind);
-                for (String bound : BOUNDS) {
-                    range.getClass().getField(bound).setFloat(range, Float.intBitsToFloat(policy.bounds.get(i++)));
-                }
-            }
-        }
+        applyToSpecs(specs, policy);
         var surface = Class.forName(SURFACE);
         for (var method : surface.getMethods()) {
             if (!method.getName().equals("setDesiredDisplayModeSpecs") || method.getParameterCount() != 2

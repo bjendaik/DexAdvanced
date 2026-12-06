@@ -144,6 +144,34 @@ final class ExternalDisplayModeController {
         }
     }
 
+    List<Method> availableMethods(DisplayDetectionManager.Screen screen) {
+        ProbeResult available = probe(screen);
+        List<Method> chain = new ArrayList<>();
+        if (available.requestDisplayModes()) chain.add(Method.REQUEST_DISPLAY_MODES);
+        if (available.userPreferredMode()) chain.add(Method.USER_PREFERRED_MODE);
+        if (available.surfaceControlSpecs() && screen != null && screen.wired() && !screen.physical.isEmpty()) {
+            chain.add(Method.SURFACE_CONTROL_SPECS);
+        }
+        return chain;
+    }
+
+    void setWithMethod(int id, String identity, ModeSpec desired, Method method) throws Exception {
+        if (desired == null || method == Method.NONE) {
+            clear();
+            return;
+        }
+        DisplayDetectionManager.Screen screen = displays.external(id, identity);
+        if (screen == null) throw new IllegalStateException("Màn hình đích đã thay đổi");
+        Display.Mode mode = screen.match(desired);
+        if (mode == null) throw new IllegalStateException("Mode không còn được hỗ trợ");
+        switch (method) {
+            case REQUEST_DISPLAY_MODES -> applyRequestDisplayModes(id, mode);
+            case USER_PREFERRED_MODE -> applyUserPreferredMode(screen, mode);
+            case SURFACE_CONTROL_SPECS -> applySurfaceControlSpecs(screen, desired);
+            default -> throw new IllegalStateException("Phương thức không hợp lệ: " + method);
+        }
+    }
+
     Method set(int id, String identity, ModeSpec desired) throws Exception {
         if (desired == null) {
             clear();
@@ -154,30 +182,14 @@ final class ExternalDisplayModeController {
         Display.Mode mode = screen.match(desired);
         if (mode == null) throw new IllegalStateException("Mode không còn được hỗ trợ");
 
-        ProbeResult available = probe(screen);
+        List<Method> chain = availableMethods(screen);
         List<String> errors = new ArrayList<>();
-        if (available.requestDisplayModes()) {
+        for (Method candidate : chain) {
             try {
-                applyRequestDisplayModes(id, mode);
-                return Method.REQUEST_DISPLAY_MODES;
+                setWithMethod(id, identity, desired, candidate);
+                return candidate;
             } catch (Exception e) {
-                errors.add("requestDisplayModes: " + e.getMessage());
-            }
-        }
-        if (available.userPreferredMode()) {
-            try {
-                applyUserPreferredMode(screen, mode);
-                return Method.USER_PREFERRED_MODE;
-            } catch (Exception e) {
-                errors.add("userPreferredMode: " + e.getMessage());
-            }
-        }
-        if (available.surfaceControlSpecs() && screen.wired() && !screen.physical.isEmpty()) {
-            try {
-                applySurfaceControlSpecs(screen, desired);
-                return Method.SURFACE_CONTROL_SPECS;
-            } catch (Exception e) {
-                errors.add("surfaceControlSpecs: " + e.getMessage());
+                errors.add(candidate.name() + ": " + e.getMessage());
             }
         }
         throw new IllegalStateException(errors.isEmpty()

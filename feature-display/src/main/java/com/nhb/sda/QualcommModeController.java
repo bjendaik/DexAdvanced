@@ -16,8 +16,10 @@ import java.util.concurrent.locks.LockSupport;
 
 final class QualcommModeController {
     private static final String AIDL_DESCRIPTOR = "vendor.qti.hardware.display.config.IDisplayConfig";
-    private static final String HIDL_BASE = "vendor.qti.hardware.display.config@";
-    private static final String HIDL_IFACE_1_0 = "vendor.qti.hardware.display.config@1.0::IDisplayConfig";
+    private static final String[] HIDL_PACKAGES = {
+            "vendor.qti.hardware.display.config",
+            "vendor.display.config"
+    };
     private static final String[] HIDL_VERSIONS = {
             "2.0", "1.15", "1.14", "1.13", "1.12", "1.11", "1.10",
             "1.9", "1.8", "1.7", "1.6", "1.5", "1.4", "1.3", "1.2", "1.1", "1.0"
@@ -124,18 +126,20 @@ final class QualcommModeController {
         try {
             Class<?> hwBinderClass = Class.forName("android.os.HwBinder");
             Method getService = hwBinderClass.getMethod("getService", String.class, String.class, boolean.class);
-            for (String ver : HIDL_VERSIONS) {
-                String fqName = HIDL_BASE + ver + "::IDisplayConfig";
-                Object binder;
-                try {
-                    binder = getService.invoke(null, fqName, "default", false);
-                } catch (Throwable e) {
-                    continue;
-                }
-                if (binder != null) {
-                    HidlBackend candidate = new HidlBackend(binder, ver);
-                    candidate.detectExternalType();
-                    return candidate;
+            for (String pkg : HIDL_PACKAGES) {
+                for (String ver : HIDL_VERSIONS) {
+                    String fqName = pkg + "@" + ver + "::IDisplayConfig";
+                    Object binder;
+                    try {
+                        binder = getService.invoke(null, fqName, "default", false);
+                    } catch (Throwable e) {
+                        continue;
+                    }
+                    if (binder != null) {
+                        HidlBackend candidate = new HidlBackend(binder, pkg, ver);
+                        candidate.detectExternalType();
+                        return candidate;
+                    }
                 }
             }
         } catch (Throwable ignored) {
@@ -334,7 +338,9 @@ final class QualcommModeController {
 
     private static final class HidlBackend implements Backend {
         private final Object binder;
+        private final String pkg;
         private final String ver;
+        private String ifaceToken;
         private final Class<?> hwParcelClass;
         private final Constructor<?> hwParcelCtor;
         private final Method writeInterfaceToken;
@@ -348,9 +354,11 @@ final class QualcommModeController {
         private final Method blobInt32;
         private int externalType = HIDL_EXTERNAL_PRIMARY;
 
-        HidlBackend(Object binder, String ver) throws Exception {
+        HidlBackend(Object binder, String pkg, String ver) throws Exception {
             this.binder = binder;
+            this.pkg = pkg;
             this.ver = ver;
+            this.ifaceToken = pkg + "@1.0::IDisplayConfig";
             this.hwParcelClass = Class.forName("android.os.HwParcel");
             this.hwParcelCtor = hwParcelClass.getConstructor();
             this.writeInterfaceToken = hwParcelClass.getMethod("writeInterfaceToken", String.class);
@@ -367,22 +375,27 @@ final class QualcommModeController {
         }
 
         void detectExternalType() {
-            try {
-                if (queryConnected(HIDL_EXTERNAL_PRIMARY)) {
-                    externalType = HIDL_EXTERNAL_PRIMARY;
-                    return;
+            String[] tokens = { pkg + "@1.0::IDisplayConfig", pkg + "@" + ver + "::IDisplayConfig" };
+            for (String token : tokens) {
+                ifaceToken = token;
+                try {
+                    if (queryConnected(HIDL_EXTERNAL_PRIMARY)) {
+                        externalType = HIDL_EXTERNAL_PRIMARY;
+                        return;
+                    }
+                    if (queryConnected(HIDL_EXTERNAL_ALT)) {
+                        externalType = HIDL_EXTERNAL_ALT;
+                        return;
+                    }
+                } catch (Throwable ignored) {
                 }
-                if (queryConnected(HIDL_EXTERNAL_ALT)) {
-                    externalType = HIDL_EXTERNAL_ALT;
-                    return;
-                }
-            } catch (Throwable ignored) {
             }
+            ifaceToken = pkg + "@1.0::IDisplayConfig";
             externalType = HIDL_EXTERNAL_PRIMARY;
         }
 
         @Override public Transport transport() { return Transport.HIDL; }
-        @Override public String version() { return "HIDL@" + ver; }
+        @Override public String version() { return "HIDL@" + ver + " (" + pkg + ")"; }
         @Override public int displayType() { return externalType; }
 
         @Override public boolean connected() throws Exception {
@@ -399,7 +412,7 @@ final class QualcommModeController {
             Object req = hwParcelCtor.newInstance();
             Object rep = hwParcelCtor.newInstance();
             try {
-                writeInterfaceToken.invoke(req, HIDL_IFACE_1_0);
+                writeInterfaceToken.invoke(req, ifaceToken);
                 writeInt32.invoke(req, dpy);
                 transact.invoke(binder, CONNECTED, req, rep, 0);
                 verifySuccess.invoke(rep);
@@ -419,7 +432,7 @@ final class QualcommModeController {
             Object req = hwParcelCtor.newInstance();
             Object rep = hwParcelCtor.newInstance();
             try {
-                writeInterfaceToken.invoke(req, HIDL_IFACE_1_0);
+                writeInterfaceToken.invoke(req, ifaceToken);
                 writeInt32.invoke(req, index);
                 writeInt32.invoke(req, externalType);
                 transact.invoke(binder, ATTRIBUTES, req, rep, 0);
@@ -441,7 +454,7 @@ final class QualcommModeController {
             Object req = hwParcelCtor.newInstance();
             Object rep = hwParcelCtor.newInstance();
             try {
-                writeInterfaceToken.invoke(req, HIDL_IFACE_1_0);
+                writeInterfaceToken.invoke(req, ifaceToken);
                 writeInt32.invoke(req, externalType);
                 writeInt32.invoke(req, index);
                 transact.invoke(binder, SET, req, rep, 0);
@@ -458,7 +471,7 @@ final class QualcommModeController {
             Object req = hwParcelCtor.newInstance();
             Object rep = hwParcelCtor.newInstance();
             try {
-                writeInterfaceToken.invoke(req, HIDL_IFACE_1_0);
+                writeInterfaceToken.invoke(req, ifaceToken);
                 writeInt32.invoke(req, externalType);
                 transact.invoke(binder, code, req, rep, 0);
                 verifySuccess.invoke(rep);

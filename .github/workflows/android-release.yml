@@ -18,6 +18,9 @@ on:
       certificate_sha256:
         type: string
         default: ''
+      prerelease:
+        type: boolean
+        default: false
     secrets:
       android_keystore:
         required: true
@@ -175,6 +178,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.apk.outputs.version }}
           APK_ASSET: ${{ steps.apk.outputs.asset }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           notes=(--generate-notes)
           source_notes=app/src/main/res/raw/release_notes.txt
@@ -190,7 +194,11 @@ jobs:
             } > "$RUNNER_TEMP/release-notes.md"
             notes=(--notes-file "$RUNNER_TEMP/release-notes.md")
           fi
+          prerelease_flag=()
+          if [[ "$PRERELEASE" == "true" ]]; then
+            prerelease_flag=(--prerelease)
+          fi
           gh release create "$VERSION" "dist/$APK_ASSET" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "$VERSION" "${notes[@]}"
+            --target "$GITHUB_SHA" --title "$VERSION" "${prerelease_flag[@]}" "${notes[@]}"
           gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets,url \
             --jq '{url, assets: [.assets[].name]}'

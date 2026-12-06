@@ -564,15 +564,23 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             ModeSpec baseline = ModeSpec.of(screen.active);
             ModeSpec requested = ModeSpec.of(desired);
             store(DisplaySafetyManager.begin(previous, identity, baseline, requested, SystemClock.elapsedRealtime()));
-            ExternalDisplayModeController.Method appliedMethod;
-            try {
-                appliedMethod = mode.set(id, identity, requested);
-                if (!waitForManualMode(identity, requested)) {
-                    throw new IllegalStateException("Android chưa xác nhận mode đã chọn");
+            ExternalDisplayModeController.Method appliedMethod = null;
+            Exception lastMethodError = null;
+            for (var candidateMethod : mode.availableMethods(screen)) {
+                try {
+                    mode.setWithMethod(id, identity, requested, candidateMethod);
+                    if (waitForManualMode(identity, requested)) {
+                        appliedMethod = candidateMethod;
+                        break;
+                    }
+                    lastMethodError = new IllegalStateException(candidateMethod.name() + ": Android chưa xác nhận mode đã chọn");
+                    try { mode.clear(); } catch (Exception ignored) {}
+                } catch (Exception error) {
+                    lastMethodError = error;
+                    try { mode.clear(); } catch (Exception ignored) {}
                 }
-                store(DisplaySafetyManager.begin(previous, identity, baseline, requested, SystemClock.elapsedRealtime()));
-            } catch (Exception error) {
-                try { mode.clear(); } catch (Exception ignored) {}
+            }
+            if (appliedMethod == null) {
                 store(previous);
                 if (canQualcomm) {
                     return beginQualcommTrial(screen, requested);
@@ -580,8 +588,10 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 store(DisplaySafetyManager.rollback(
                         DisplaySafetyManager.begin(previous, identity, baseline, requested, SystemClock.elapsedRealtime()), false));
                 tick();
-                throw error;
+                throw lastMethodError != null ? lastMethodError
+                        : new IllegalStateException("Android chưa xác nhận mode đã chọn");
             }
+            store(DisplaySafetyManager.begin(previous, identity, baseline, requested, SystemClock.elapsedRealtime()));
             message = "Đã xác minh mode (" + appliedMethod.name() + "). Chọn Giữ thay đổi trong "
                     + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.";
             Bundle out = response(true, message);
@@ -682,20 +692,19 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 return response(false, "Cần đúng một màn hình ngoài có dây đã xác minh");
             }
             if (!SamsungHighRefresh.available()) {
-                return response(false, "Firmware không hỗ trợ Samsung High Refresh API (IMultiTaskingBinder)");
+                return response(false, SamsungHighRefresh.probe());
             }
             ModeSpec baseline = ModeSpec.of(target.active);
             if (baseline == null || baseline.hz() > 60.1f || !mode.verified(target, baseline)
                     || !surface.idleForModeChange()) {
                 return response(false, "Cần mode DeX chuẩn đã xác minh và SurfaceFlinger không bị ứng dụng khác điều khiển");
             }
-            Object binder = SamsungHighRefresh.binder();
             var session = new SamsungHighRefresh.Session(identity, baseline);
             journal.saveSamsung(session, true);
             samsung = session;
             samsungReconnectUntil = SystemClock.elapsedRealtime() + 15_000;
             try {
-                SamsungHighRefresh.set(binder, true);
+                SamsungHighRefresh.set(true);
             } catch (Exception error) {
                 samsungNeedsApply = true;
                 throw error;

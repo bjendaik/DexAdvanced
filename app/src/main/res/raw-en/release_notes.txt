@@ -1,4 +1,4 @@
-0.4.24
-- Auto-detect device hardware (model, chipset/SoC, GPU, Android 12+, One UI) and live API capabilities (Samsung High Refresh, SurfaceFlinger/pacesetter, SurfaceControl, DisplayManager, Qualcomm AIDL & HIDL) with automatic FULL / PARTIAL / LIMITED / UNSUPPORTED classification.
-- Fix SurfaceFlinger false lock detection when forcedPacesetterDisplayId is absent on Android 12/13 (including Galaxy Note 20 Ultra SM-N986U1, One UI 5.1), and automatically fall back app pacing to the phone display safely with 15-second confirmation and rollback.
-- Decouple Samsung DeX limit unlock, external display signal control, and app frame pacing controls, while distinguishing actual app FPS, external signal Hz, phone display Hz, and capability detection in Diagnostics.
+0.4.25-dev
+- Add Samsung DeX high-resolution unlock support via DesktopModeSettingsProvider (One UI 5.1) and dynamic binder method discovery across IMultiTaskingBinder / IDesktopMode.
+- Support Android 12/13 SurfaceControl.DesiredDisplayModeSpecs layout to restore phone display pacing fallback and SurfaceControl external signal control on SM8250 / One UI 5.1.
+- Add Qualcomm HIDL vendor.display.config@2.0..1.0::IDisplayConfig support and advance through external signal methods automatically when an earlier method does not verify.
