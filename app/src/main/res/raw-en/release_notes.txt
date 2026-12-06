@@ -1,4 +1,5 @@
-0.4.28-dev
+0.4.29-dev
+- Share a single synchronized Shizuku PhoneMirrorClient across the inline view and PiP overlay with DeadObjectException auto-rebind and visible overlay status reporting.
 - Enable FLAG_HARDWARE_ACCELERATED on the PhoneMirror PiP overlay window so TextureView renders mirrored video alongside touch/mouse input.
 - Restore the entire Display module (:feature-display) to the exact stable 0.4.23 baseline.
 - Add a Picture-in-Picture (PiP) button in PhoneMirror that pins an interactive floating window to the bottom-right corner of the DeX display (draggable, 2-size toggle, Back/Home/Recents/Power controls, and one-tap expand).

@@ -13,8 +13,8 @@ android {
         applicationId = "com.dexadvanced.app"
         minSdk = 31
         targetSdk = 35
-        versionCode = 32
-        versionName = "0.4.28-dev"
+        versionCode = 33
+        versionName = "0.4.29-dev"
         ndk.abiFilters += listOf("arm64-v8a", "x86_64")
     }
 

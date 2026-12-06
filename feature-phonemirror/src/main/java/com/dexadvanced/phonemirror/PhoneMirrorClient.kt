@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ServiceConnection
 import android.os.Binder
 import android.os.Bundle
+import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -13,10 +14,13 @@ import com.dexadvanced.shizuku.ShizukuAccess
 import com.dexadvanced.shizuku.ShizukuStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import rikka.shizuku.Shizuku
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -39,75 +43,87 @@ class PhoneMirrorClient(private val context: Context) {
     private val serviceArgs: Shizuku.UserServiceArgs = ShizukuAccess.service(
         ComponentName(appContext, PhoneMirrorShellService::class.java),
         "phone_mirror",
-        1,
+        2,
     )
     private val inputExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "phonemirror-input").apply { isDaemon = true }
     }
+    private val connectMutex = Mutex()
+    private val refs = AtomicInteger(0)
 
     @Volatile
     private var remote: IPhoneMirror? = null
     private var connection: ServiceConnection? = null
-    private var binding = false
-    private var bindingSince = 0L
     private var lifetimeToken: Binder? = null
+
+    fun acquire() {
+        refs.incrementAndGet()
+    }
+
+    fun releaseRef() {
+        if (refs.decrementAndGet() <= 0) {
+            refs.set(0)
+            lifetimeToken = null
+            unbindQuietly()
+        }
+    }
 
     fun isConnected(): Boolean {
         val current = remote ?: return false
         return current.asBinder().isBinderAlive
     }
 
-    suspend fun ensureConnected(): IPhoneMirror = withContext(Dispatchers.Main.immediate) {
+    suspend fun ensureConnected(): IPhoneMirror = connectMutex.withLock {
         val existing = remote
         if (existing != null && existing.asBinder().isBinderAlive) {
-            return@withContext existing
+            return@withLock existing
         }
         if (ShizukuAccess.status() != ShizukuStatus.READY) {
             throw IllegalStateException(appContext.getString(R.string.pm_shizuku_not_ready))
         }
-        val now = SystemClock.elapsedRealtime()
-        if (binding && now - bindingSince < 5_000L) {
-            throw IllegalStateException(appContext.getString(R.string.pm_connecting_shizuku))
-        }
         unbindQuietly()
-        binding = true
-        bindingSince = now
-        try {
-            val binder = withTimeout(6_000L) {
-                suspendCancellableCoroutine<IBinder> { continuation ->
-                    val callback = object : ServiceConnection {
-                        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-                            val stub = IPhoneMirror.Stub.asInterface(binder)
-                            remote = stub
-                            if (continuation.isActive) continuation.resume(binder)
-                        }
-
-                        override fun onServiceDisconnected(name: ComponentName) {
-                            remote = null
-                            if (continuation.isActive) {
-                                continuation.resumeWithException(
-                                    IllegalStateException(appContext.getString(R.string.pm_service_disconnected)),
-                                )
-                            }
-                        }
+        val binder = withTimeout(6_000L) {
+            suspendCancellableCoroutine<IBinder> { continuation ->
+                val callback = object : ServiceConnection {
+                    override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                        val stub = IPhoneMirror.Stub.asInterface(binder)
+                        remote = stub
+                        if (continuation.isActive) continuation.resume(binder)
                     }
-                    connection = callback
-                    try {
-                        ShizukuAccess.bind(serviceArgs, callback)
-                    } catch (error: Throwable) {
-                        if (continuation.isActive) continuation.resumeWithException(error)
+
+                    override fun onServiceDisconnected(name: ComponentName) {
+                        remote = null
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(
+                                IllegalStateException(appContext.getString(R.string.pm_service_disconnected)),
+                            )
+                        }
                     }
                 }
+                connection = callback
+                try {
+                    ShizukuAccess.bind(serviceArgs, callback)
+                } catch (error: Throwable) {
+                    if (continuation.isActive) continuation.resumeWithException(error)
+                }
             }
-            IPhoneMirror.Stub.asInterface(binder)
-        } finally {
-            binding = false
+        }
+        IPhoneMirror.Stub.asInterface(binder)
+    }
+
+    private suspend fun <T> withServiceRetry(block: (IPhoneMirror) -> T): T {
+        val first = ensureConnected()
+        return try {
+            block(first)
+        } catch (_: DeadObjectException) {
+            remote = null
+            val rebound = ensureConnected()
+            block(rebound)
         }
     }
 
     suspend fun getPhoneDisplayInfo(): PhoneDisplaySnapshot = withContext(Dispatchers.IO) {
-        val service = ensureConnected()
-        val bundle = service.phoneDisplayInfo
+        val bundle = withServiceRetry { it.phoneDisplayInfo }
         PhoneDisplaySnapshot(
             width = bundle.getInt("width", 1080),
             height = bundle.getInt("height", 2340),
@@ -124,18 +140,15 @@ class PhoneMirrorClient(private val context: Context) {
     }
 
     suspend fun launchOnDisplay(displayId: Int): String = withContext(Dispatchers.IO) {
-        val service = ensureConnected()
-        service.launchOnDisplay(displayId)
+        withServiceRetry { it.launchOnDisplay(displayId) }
     }
 
     suspend fun allowOverlayPermission(): Boolean = withContext(Dispatchers.IO) {
-        val service = ensureConnected()
-        service.allowOverlayPermission(appContext.packageName)
+        withServiceRetry { it.allowOverlayPermission(appContext.packageName) }
     }
 
     suspend fun setPhysicalScreenOff(off: Boolean): Bundle = withContext(Dispatchers.IO) {
-        val service = ensureConnected()
-        service.setPhysicalScreenOff(off)
+        withServiceRetry { it.setPhysicalScreenOff(off) }
     }
 
     suspend fun startMirror(
@@ -145,15 +158,14 @@ class PhoneMirrorClient(private val context: Context) {
         dpi: Int,
         preferScreenshot: Boolean,
     ): Bundle = withContext(Dispatchers.IO) {
-        val service = ensureConnected()
         val token = Binder()
         lifetimeToken = token
-        service.startMirror(surface, width, height, dpi, preferScreenshot, token)
+        withServiceRetry { it.startMirror(surface, width, height, dpi, preferScreenshot, token) }
     }
 
     suspend fun resizeMirror(width: Int, height: Int, dpi: Int): Boolean = withContext(Dispatchers.IO) {
         val service = remote?.takeIf { it.asBinder().isBinderAlive } ?: return@withContext false
-        service.resizeMirror(width, height, dpi)
+        runCatching { service.resizeMirror(width, height, dpi) }.getOrDefault(false)
     }
 
     suspend fun stopMirror() = withContext(Dispatchers.IO) {
@@ -168,6 +180,7 @@ class PhoneMirrorClient(private val context: Context) {
         inputExecutor.execute {
             val service = remote?.takeIf { it.asBinder().isBinderAlive } ?: return@execute
             runCatching { service.injectTouch(action, x, y) }
+                .onFailure { if (it is DeadObjectException) remote = null }
         }
     }
 
@@ -175,6 +188,7 @@ class PhoneMirrorClient(private val context: Context) {
         inputExecutor.execute {
             val service = remote?.takeIf { it.asBinder().isBinderAlive } ?: return@execute
             runCatching { service.injectScroll(x, y, hScroll, vScroll) }
+                .onFailure { if (it is DeadObjectException) remote = null }
         }
     }
 
@@ -183,6 +197,7 @@ class PhoneMirrorClient(private val context: Context) {
         inputExecutor.execute {
             val service = remote?.takeIf { it.asBinder().isBinderAlive } ?: return@execute
             runCatching { service.injectKeyEvent(snapshot) }
+                .onFailure { if (it is DeadObjectException) remote = null }
         }
     }
 
@@ -190,6 +205,7 @@ class PhoneMirrorClient(private val context: Context) {
         inputExecutor.execute {
             val service = remote?.takeIf { it.asBinder().isBinderAlive } ?: return@execute
             runCatching { service.sendNavAction(action) }
+                .onFailure { if (it is DeadObjectException) remote = null }
         }
     }
 
@@ -210,5 +226,15 @@ class PhoneMirrorClient(private val context: Context) {
         connection = null
         remote = null
         runCatching { ShizukuAccess.unbind(serviceArgs, active) }
+    }
+
+    companion object {
+        @Volatile
+        private var instance: PhoneMirrorClient? = null
+
+        fun shared(context: Context): PhoneMirrorClient =
+            instance ?: synchronized(this) {
+                instance ?: PhoneMirrorClient(context.applicationContext).also { instance = it }
+            }
     }
 }

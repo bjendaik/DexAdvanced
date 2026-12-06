@@ -70,8 +70,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class PhoneMirrorPanel(private val host: ComponentActivity) {
-    private val client = PhoneMirrorClient(host)
+    private val client = PhoneMirrorClient.shared(host).apply { acquire() }
     private val prefs = host.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private var released = false
 
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
@@ -153,7 +154,9 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
             onDispose {
                 host.lifecycle.removeObserver(lifecycleObserver)
                 displayManager.unregisterDisplayListener(displayListener)
-                scope.launch { client.stopMirror() }
+                if (!PhoneMirrorOverlayService.activeFlow.value) {
+                    scope.launch { client.stopMirror() }
+                }
                 mirrorRunning = false
                 physicalScreenOffActive = false
             }
@@ -688,7 +691,10 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
     }
 
     fun destroy() {
-        client.release()
+        if (!released) {
+            released = true
+            client.releaseRef()
+        }
     }
 
     companion object {

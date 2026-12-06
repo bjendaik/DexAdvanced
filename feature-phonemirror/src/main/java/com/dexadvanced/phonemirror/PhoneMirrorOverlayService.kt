@@ -26,6 +26,7 @@ import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -54,7 +55,9 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     private var windowContext: Context? = null
     private var overlayRoot: LinearLayout? = null
     private var overlayParams: WindowManager.LayoutParams? = null
+    private var viewportFrame: FrameLayout? = null
     private var canvasView: PhoneMirrorCanvasView? = null
+    private var statusText: TextView? = null
     private var activeSurface: Surface? = null
     private var activeSurfaceTexture: SurfaceTexture? = null
 
@@ -74,7 +77,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
 
     override fun onCreate() {
         super.onCreate()
-        client = PhoneMirrorClient(this)
+        client = PhoneMirrorClient.shared(this).apply { acquire() }
         displayManager = getSystemService(DisplayManager::class.java)
         displayManager.registerDisplayListener(this, null)
         ensureForeground()
@@ -117,7 +120,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         activeSurface = null
         activeSurfaceTexture = null
         runBlocking { runCatching { client.stopMirror() } }
-        client.release(stopSession = false)
+        client.releaseRef()
         _active.value = false
         super.onDestroy()
         serviceScope.cancel()
@@ -248,6 +251,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             },
             onFrameRendered = {
                 frameCount++
+                statusText?.visibility = View.GONE
             },
             onSurfaceDestroyed = {
                 activeSurface = null
@@ -269,9 +273,27 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             },
             onFocusStateChanged = {},
         )
+        val frame = FrameLayout(winCtx)
         canvasView = canvas
         canvas.setBackgroundColor(Color.parseColor("#0A0E17"))
-        container.addView(canvas, LinearLayout.LayoutParams(dp(winCtx, 220), dp(winCtx, 420)))
+        frame.addView(canvas, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
+        val overlayStatus = TextView(winCtx).apply {
+            text = getString(R.string.pm_status_starting)
+            textSize = 11f
+            setTextColor(Color.parseColor("#CBD5E1"))
+            gravity = Gravity.CENTER
+            setPadding(dp(winCtx, 8), dp(winCtx, 8), dp(winCtx, 8), dp(winCtx, 8))
+        }
+        statusText = overlayStatus
+        frame.addView(overlayStatus, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
+        viewportFrame = frame
+        container.addView(frame, LinearLayout.LayoutParams(dp(winCtx, 220), dp(winCtx, 420)))
 
         // Compact bottom navigation bar
         val navBar = LinearLayout(winCtx).apply {
@@ -322,7 +344,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
 
     private fun updateViewportLayout() {
         val ctx = windowContext ?: return
-        val canvas = canvasView ?: return
+        val frame = viewportFrame ?: return
         val metrics = currentDisplayMetrics(ctx)
         val targetMaxW = dp(ctx, if (compactSize) 220 else 300)
             .coerceAtMost((metrics.widthPixels * 0.45f).roundToInt())
@@ -330,11 +352,11 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         val maxRatioH = (metrics.heightPixels * (if (compactSize) 0.50f else 0.68f)).roundToInt()
         val targetMaxH = (maxRatioH - chromeH).coerceAtLeast(dp(ctx, 180))
         val viewport = MirrorGeometry.computePipViewportSize(phoneWidth, phoneHeight, targetMaxW, targetMaxH)
-        val lp = canvas.layoutParams as? LinearLayout.LayoutParams ?: return
+        val lp = frame.layoutParams as? LinearLayout.LayoutParams ?: return
         if (lp.width != viewport.width || lp.height != viewport.height) {
             lp.width = viewport.width
             lp.height = viewport.height
-            canvas.layoutParams = lp
+            frame.layoutParams = lp
             val root = overlayRoot
             val params = overlayParams
             if (root != null && params != null) {
@@ -349,6 +371,10 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             val surface = activeSurface ?: return@launch
             if (!surface.isValid) return@launch
             frameCount = 0L
+            statusText?.apply {
+                text = getString(R.string.pm_status_starting)
+                visibility = View.VISIBLE
+            }
             runCatching {
                 val info = client.getPhoneDisplayInfo()
                 phoneWidth = info.width
@@ -378,8 +404,12 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
                         startMirrorSession()
                     }
                 }
-            }.onFailure {
+            }.onFailure { error ->
                 activeBackend = ""
+                statusText?.apply {
+                    text = error.localizedMessage ?: error.javaClass.simpleName
+                    visibility = View.VISIBLE
+                }
             }
         }
     }
@@ -423,7 +453,9 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         val root = overlayRoot ?: return
         overlayRoot = null
         overlayParams = null
+        viewportFrame = null
         canvasView = null
+        statusText = null
         runCatching { windowManager?.removeViewImmediate(root) }
         windowManager = null
         windowContext = null
