@@ -45,6 +45,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private final Map<String, RecoveryJournal.Light> lights = new LinkedHashMap<>();
     private final HashSet<String> restoreLights = new HashSet<>();
     private final Map<String, Integer> lightDisplayIds = new LinkedHashMap<>();
+    private final HashSet<Integer> scaledDisplayIds = new HashSet<>();
     private long nextRollbackWrite;
     private String message = "";
     private String modeUnavailable = "";
@@ -232,24 +233,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             return;
         }
         qualcommRecoveryAttempted = true;
-        var composer = QualcommModeController.open();
-        boolean switchedDirect = false;
-        try {
-            if (composer.setDirect(target, qualcommSignature)
-                    && waitForManualMode(screen.identity, target, 2200)) {
-                switchedDirect = true;
-            }
-        } catch (Exception ignored) {
-            // Fall through to reconnect recovery if direct SET does not take effect.
-        }
-        if (switchedDirect) {
-            var settledScreen = unique(displays.list(), screen.identity);
-            if (settledScreen != null && verifiedManual(settledScreen, target)) {
-                restoreQualcommSettled(settledScreen);
-                return;
-            }
-        }
-        composer.reconnectTo(target, qualcommSignature);
+        QualcommModeController.open().reconnectTo(target, qualcommSignature);
         message = "Đã yêu cầu khôi phục mode Qualcomm; đang chờ xác minh";
     }
 
@@ -386,6 +370,9 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     ModeSpec timing = surface.activeMode(screen.physical);
                     if (timing != null) data.putString("pacingTiming", timing.encode());
                 }
+                if (screen.external()) {
+                    DexScaleController.writeToBundle(data, DexScaleController.read(screen.id));
+                }
                 if (composerTiming != null && screen.id == external.get(0).id) {
                     data.putString("composerTiming", composerTiming.encode());
                 }
@@ -518,23 +505,10 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         try {
             resetExternalPacing();
             samsungReconnectUntil = SystemClock.elapsedRealtime() + 30_000;
-            boolean directApplied = false;
-            Exception directFailure = null;
-            try {
-                directApplied = composer.setDirect(requested, signature)
-                        && waitForManualMode(screen.identity, requested, 2400);
-            } catch (Exception error) {
-                directFailure = error;
-            }
-            if (directApplied) {
-                store(DisplaySafetyManager.begin(previous, screen.identity, baseline, requested, SystemClock.elapsedRealtime()));
-                message = "Đã xác minh mode Qualcomm. Chọn Giữ thay đổi trong " + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.";
-                return response(true, message);
-            }
-            Exception reconnectFailure = directFailure;
+            Exception reconnectFailure = null;
             try { composer.reconnectTo(requested, signature); }
             catch (Exception error) { reconnectFailure = error; }
-            if (waitForManualMode(screen.identity, requested, 3800)) {
+            if (waitForManualMode(screen.identity, requested, 4000)) {
                 store(DisplaySafetyManager.begin(previous, screen.identity, baseline, requested, SystemClock.elapsedRealtime()));
                 message = "Đã xác minh mode Qualcomm. Chọn Giữ thay đổi trong " + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.";
                 return response(true, message);
@@ -905,7 +879,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             } else if (modeUnavailable.isEmpty()) {
                 for (var item : target.modes) candidates.add(ModeSpec.of(item));
             }
-            var choices = ExternalPacesetter.modeChoices(candidates);
+            var choices = ExternalPacesetter.cleanDesktopChoices(candidates, link);
             var out = response(true, "Mode đang chạy · " + link.width() + " × " + link.height()
                     + " · " + RefreshRateMonitor.hz(link.hz()) + " Hz");
             out.putStringArrayList("choices", choices.stream().map(ModeSpec::encode)
@@ -1002,9 +976,33 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         });
     }
 
+    @Override public Bundle scaleDisplay(int displayId, String identity, int width, int height, int density) {
+        return work(() -> {
+            var screen = displays.external(displayId, identity);
+            if (screen == null) return response(false, "Chưa xác minh được màn hình ngoài");
+            var applied = DexScaleController.apply(screen.id, width, height, density);
+            if (width <= 0 && height <= 0 && density <= 0) {
+                scaledDisplayIds.remove(screen.id);
+                message = "Đã khôi phục Scale mặc định cho màn hình ngoài";
+            } else {
+                scaledDisplayIds.add(screen.id);
+                String sizePart = applied != null ? applied.baseWidth() + " × " + applied.baseHeight()
+                        : (width > 0 && height > 0 ? width + " × " + height : "Mặc định");
+                String dpiPart = applied != null ? applied.baseDpi() + " DPI"
+                        : (density > 0 ? density + " DPI" : "Mặc định");
+                message = "Đã áp dụng Scale DeX · " + sizePart + " · " + dpiPart;
+            }
+            Bundle out = response(true, message);
+            DexScaleController.writeToBundle(out, applied);
+            return out;
+        });
+    }
+
     @Override public Bundle restore() { return work(this::beginRestore); }
 
     private Bundle beginRestore() throws Exception {
+        for (int id : new ArrayList<>(scaledDisplayIds)) DexScaleController.clear(id);
+        scaledDisplayIds.clear();
         pacingRestore = pacing != null;
         phoneDisplayRestore = false;
         externalPacingRestore = externalPacing != null;

@@ -1,3 +1,3 @@
-0.4.35-dev
-- Tối ưu đổi độ phân giải và tần số qua Qualcomm IDisplayConfig: thử chuyển trực tiếp (chỉ nháy 1 lần giống HzUnlock), chỉ tự kết nối lại khi firmware chưa áp dụng mode mới.
-- Giảm độ trễ và loại bỏ vòng retry nháy lặp khi cần reconnect fallback.
+0.4.36-dev
+- Tối ưu Qualcomm StartModeRacer (100µs polling, bỏ thử SET trực tiếp dư) và lọc danh sách độ phân giải/Hz gọn sạch như HzUnlock (bỏ < 720p, < 50Hz và trùng 59.94/60Hz).
+- Thêm mục Scale DeX (Độ phân giải logic & Tỉ lệ DPI) giống Cài đặt Samsung DeX: đổi kích thước hiển thị DeX tức thì không cần tắt/bật lại High Refresh (0 lần nháy ngắt màn hình).
