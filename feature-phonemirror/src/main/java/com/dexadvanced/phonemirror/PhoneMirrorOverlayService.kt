@@ -96,6 +96,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             ?: Display.INVALID_DISPLAY
         preferScreenshot = intent?.getBooleanExtra(EXTRA_PREFER_SCREENSHOT, false) ?: false
         keepScreenOff = intent?.getBooleanExtra(EXTRA_KEEP_SCREEN_OFF, false) ?: false
+        _keepScreenOffFlow.value = keepScreenOff
 
         if (!Settings.canDrawOverlays(this)) {
             stopSelf()
@@ -503,6 +504,22 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
                 canvasView?.updatePhoneDimensions(info.width, info.height)
                 updateViewportLayout()
 
+                val shouldKeepScreenOff = keepScreenOff ||
+                    info.state != Display.STATE_ON ||
+                    info.physicalScreenOff
+                if (shouldKeepScreenOff != keepScreenOff) {
+                    keepScreenOff = shouldKeepScreenOff
+                    _keepScreenOffFlow.value = shouldKeepScreenOff
+                }
+                if (shouldKeepScreenOff) {
+                    val res = client.setPhysicalScreenOff(true)
+                    physicalScreenOffActive = res.getBoolean("active", false)
+                    updatePowerButtonTint()
+                    if (physicalScreenOffActive) {
+                        phoneState = Display.STATE_ON
+                    }
+                }
+
                 val maxEdge = if (preferScreenshot) {
                     MirrorGeometry.CAPTURE_MAX_LONG_EDGE
                 } else {
@@ -514,11 +531,6 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
                 val started = client.startMirror(surface, size.width, size.height, info.dpi, preferScreenshot)
                 activeBackend = started.getString("backend", "")
                 canvasView?.inputEnabled = true
-                if (keepScreenOff) {
-                    val res = client.setPhysicalScreenOff(true)
-                    physicalScreenOffActive = res.getBoolean("active", false)
-                    updatePowerButtonTint()
-                }
 
                 if (activeBackend == BACKEND_VIRTUAL && !preferScreenshot && phoneState == Display.STATE_ON) {
                     delay(1_800L)
@@ -551,6 +563,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     private fun togglePhysicalScreenFromPip() {
         val nextOff = !physicalScreenOffActive
         keepScreenOff = nextOff
+        _keepScreenOffFlow.value = nextOff
         getSharedPreferences("phonemirror_prefs", Context.MODE_PRIVATE)
             .edit().putBoolean("keep_screen_off", nextOff).apply()
         serviceScope.launch {
@@ -715,10 +728,14 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         private val _active = MutableStateFlow(false)
         val activeFlow: StateFlow<Boolean> = _active
 
+        private val _keepScreenOffFlow = MutableStateFlow(false)
+        val keepScreenOffFlow: StateFlow<Boolean> = _keepScreenOffFlow
+
         @Volatile
         private var activeService: PhoneMirrorOverlayService? = null
 
         fun updateKeepScreenOff(off: Boolean) {
+            _keepScreenOffFlow.value = off
             activeService?.let { service ->
                 service.keepScreenOff = off
                 service.physicalScreenOffActive = off

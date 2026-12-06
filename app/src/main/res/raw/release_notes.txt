@@ -1,5 +1,5 @@
-0.4.31-dev
-- Chỉ cho phép thao tác cảm ứng/chuột/cuộn/bàn phím lên vùng màn hình PhoneMirror khi phiên phản chiếu đang chạy (khi đã dừng hoặc chưa bắt đầu sẽ không điều khiển nhầm điện thoại).
-- Sửa lỗi sai tỉ lệ/khung hình khi xoay màn hình điện thoại trong Ảnh trong ảnh (PiP) bằng cách đồng bộ buffer SurfaceTexture và VirtualDisplay theo hướng xoay thực tế.
-- Thêm tay kéo ở góc trên-trái cửa sổ PiP để phóng to/thu nhỏ tự do nhưng luôn khóa đúng tỉ lệ màn hình điện thoại và lưu lại kích thước đã chọn.
-- Sửa nút Tắt màn hình ĐT (cả trong bảng chính lẫn nút Nguồn trên thanh điều khiển PiP) hoạt động được ngay cả khi đang chạy Ảnh trong ảnh với màn hình đang sáng.
+0.4.32-dev
+- Không tự bắt đầu PhoneMirror khi mở trên DeX; chỉ chạy phản chiếu khi người dùng bấm Bắt đầu (hoặc Ảnh trong ảnh).
+- Vô hiệu hóa các nút Back, Home, Đa nhiệm, Nguồn cùng thao tác chạm/chuột/phím khi PhoneMirror đang dừng hoặc chưa bật.
+- Giữ nguyên trạng thái tắt màn hình điện thoại khi bấm Bắt đầu nếu màn hình đang tắt sẵn.
+- Sửa lỗi bật lại màn hình điện thoại bị tối mờ (dùng SCREEN_BRIGHT_WAKE_LOCK + ON_AFTER_RELEASE và đánh thức PowerManager về độ sáng đầy đủ).

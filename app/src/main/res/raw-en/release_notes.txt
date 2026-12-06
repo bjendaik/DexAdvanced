@@ -1,5 +1,5 @@
-0.4.31-dev
-- Only forward touch/mouse/scroll/keyboard input on the PhoneMirror viewport while mirroring is actively running.
-- Fix rotated aspect/frame distortion in PhoneMirror PiP by syncing SurfaceTexture buffer size and VirtualDisplay dimensions immediately on phone rotation.
-- Add a proportional drag-resize handle to the PiP window to freely scale larger or smaller while locking the exact phone aspect ratio.
-- Fix the Keep Phone Screen Off toggle (both in PhoneMirror panel and the PiP bottom bar power button) so the physical phone screen can be turned off/on while PiP is already active.
+0.4.32-dev
+- Do not auto-start PhoneMirror when opened on DeX; mirroring starts only when the user clicks Start (or Picture-in-Picture).
+- Disable Back, Home, Recents, and Power navigation buttons alongside canvas touch/mouse/keyboard input while PhoneMirror is stopped.
+- Preserve physical screen-off state when starting PhoneMirror if the phone screen is already off.
+- Fix the phone screen returning dim instead of full brightness after toggling Screen Off back ON (use SCREEN_BRIGHT_WAKE_LOCK + ON_AFTER_RELEASE and restore PowerManager brightness).

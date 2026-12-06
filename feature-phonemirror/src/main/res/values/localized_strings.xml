@@ -45,4 +45,6 @@
     <string name="pm_pip_need_permission">Cần bật quyền Hiển thị trên ứng dụng khác để ghim cửa sổ Ảnh trong ảnh.</string>
     <string name="pm_pip_notif_title">PhoneMirror · Ảnh trong ảnh</string>
     <string name="pm_pip_notif_body">Đang ghim ở góc dưới bên phải màn hình DeX</string>
+    <string name="pm_idle_title">PhoneMirror đang dừng</string>
+    <string name="pm_idle_desc">Bấm Bắt đầu để phản chiếu và điều khiển điện thoại (không tự chạy khi mở trên DeX).</string>
 </resources>

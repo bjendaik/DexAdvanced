@@ -45,4 +45,6 @@
     <string name="pm_pip_need_permission">Enable Draw over other apps permission to pin the Picture-in-Picture window.</string>
     <string name="pm_pip_notif_title">PhoneMirror · Picture-in-Picture</string>
     <string name="pm_pip_notif_body">Pinned to the bottom-right corner of the DeX display</string>
+    <string name="pm_idle_title">PhoneMirror is stopped</string>
+    <string name="pm_idle_desc">Tap Start to mirror and control the phone (does not auto-start on DeX).</string>
 </resources>

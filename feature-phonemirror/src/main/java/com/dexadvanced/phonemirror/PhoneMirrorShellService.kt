@@ -282,9 +282,13 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
         val result = Bundle()
         if (off) {
             try {
-                ensurePhoneDisplayLogicallyAwakeLocked()
+                val wasLogicallyOff = readDefaultDisplayState() != Display.STATE_ON
                 acquireDisplayWakeLockLocked()
-                applyDisplayPowerMode(POWER_MODE_OFF)
+                if (wasLogicallyOff) {
+                    wakeDisplaySilentlyWithPowerOffLocked()
+                } else {
+                    applyDisplayPowerMode(POWER_MODE_OFF)
+                }
                 physicalScreenOff = true
                 result.putBoolean("active", true)
             } catch (error: Throwable) {
@@ -514,11 +518,20 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
         }
     }
 
-    private fun ensurePhoneDisplayLogicallyAwakeLocked() {
-        if (readDefaultDisplayState() != Display.STATE_ON) {
-            sendSingleKey(KeyEvent.KEYCODE_WAKEUP)
-            sleepQuietly(80L)
+    private fun wakeDisplaySilentlyWithPowerOffLocked() {
+        sendSingleKey(KeyEvent.KEYCODE_WAKEUP)
+        var reachedOn = false
+        for (step in 0 until 16) {
+            sleepQuietly(15L)
+            if (readDefaultDisplayState() == Display.STATE_ON) {
+                reachedOn = true
+                runCatching { applyDisplayPowerMode(POWER_MODE_OFF) }
+                break
+            }
         }
+        // DisplayPowerController posts POWER_MODE_NORMAL asynchronously right around STATE_ON.
+        sleepQuietly(if (reachedOn) 45L else 40L)
+        applyDisplayPowerMode(POWER_MODE_OFF)
     }
 
     private fun readDefaultDisplayState(): Int = runCatching {
@@ -562,7 +575,12 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
         val existing = displayWakeLock
         if (existing != null && existing.isHeld) return
         val pm = context.getSystemService(PowerManager::class.java) ?: return
-        val wl = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "PhoneMirror:KeepDisplayAwake")
+        // SCREEN_BRIGHT_WAKE_LOCK keeps PowerManager policy BRIGHT (prevents POLICY_DIM after timeout),
+        // and ON_AFTER_RELEASE resets user activity so restoring the screen comes back at full brightness.
+        val wl = pm.newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ON_AFTER_RELEASE,
+            "PhoneMirror:KeepDisplayAwake",
+        )
         wl.setReferenceCounted(false)
         wl.acquire()
         displayWakeLock = wl
@@ -572,6 +590,45 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
         val existing = displayWakeLock ?: return
         displayWakeLock = null
         runCatching { if (existing.isHeld) existing.release() }
+    }
+
+    private fun pokeUserActivityLocked() {
+        val pm = context.getSystemService(PowerManager::class.java) ?: return
+        val now = SystemClock.uptimeMillis()
+        val invokedModern = runCatching {
+            pm.javaClass.getMethod(
+                "userActivity",
+                Long::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+            ).invoke(pm, now, 0, 0)
+            true
+        }.getOrDefault(false)
+        if (!invokedModern) {
+            runCatching {
+                pm.javaClass.getMethod(
+                    "userActivity",
+                    Long::class.javaPrimitiveType,
+                    Boolean::class.javaPrimitiveType,
+                ).invoke(pm, now, false)
+            }
+        }
+        runCatching {
+            pm.javaClass.getMethod(
+                "wakeUp",
+                Long::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                String::class.java,
+            ).invoke(pm, now, 0, "PhoneMirror:RestoreScreen")
+        }.onFailure {
+            runCatching {
+                pm.javaClass.getMethod(
+                    "wakeUp",
+                    Long::class.javaPrimitiveType,
+                    String::class.java,
+                ).invoke(pm, now, "PhoneMirror:RestoreScreen")
+            }
+        }
     }
 
     private fun applyDisplayPowerMode(mode: Int) {
@@ -589,10 +646,16 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
     private fun restorePhysicalScreenLocked() {
         val wasOff = physicalScreenOff
         physicalScreenOff = false
-        releaseDisplayWakeLockLocked()
         if (wasOff) {
             runCatching { applyDisplayPowerMode(POWER_MODE_NORMAL) }
+            if (readDefaultDisplayState() != Display.STATE_ON) {
+                sendSingleKey(KeyEvent.KEYCODE_WAKEUP)
+                sleepQuietly(60L)
+                runCatching { applyDisplayPowerMode(POWER_MODE_NORMAL) }
+            }
+            pokeUserActivityLocked()
         }
+        releaseDisplayWakeLockLocked()
     }
 
     private fun stopSessionLocked() {

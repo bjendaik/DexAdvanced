@@ -105,8 +105,9 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
         }
         var physicalScreenOffActive by remember { mutableStateOf(false) }
 
-        var userPaused by remember { mutableStateOf(false) }
+        var userPaused by remember { mutableStateOf(true) }
         val pipActive by PhoneMirrorOverlayService.activeFlow.collectAsState()
+        val pipKeepScreenOff by PhoneMirrorOverlayService.keepScreenOffFlow.collectAsState()
         var mirrorRunning by remember { mutableStateOf(false) }
         var activeBackend by remember { mutableStateOf("") }
         var errorMessage by remember { mutableStateOf("") }
@@ -195,6 +196,7 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                     mirrorRunning = false
                     physicalScreenOffActive = false
                     activeBackend = ""
+                    keepPhoneScreenOff = prefs.getBoolean(KEY_KEEP_SCREEN_OFF, false)
                 }
                 return@LaunchedEffect
             }
@@ -209,6 +211,24 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                 phoneState = info.state
                 canvasViewRef?.updatePhoneDimensions(info.width, info.height)
 
+                val shouldKeepScreenOff = keepPhoneScreenOff ||
+                    info.state != Display.STATE_ON ||
+                    info.physicalScreenOff
+                if (shouldKeepScreenOff != keepPhoneScreenOff) {
+                    keepPhoneScreenOff = shouldKeepScreenOff
+                }
+                if (shouldKeepScreenOff) {
+                    val res = client.setPhysicalScreenOff(true)
+                    physicalScreenOffActive = res.getBoolean("active", false)
+                    val screenOffErr = res.getString("error", "")
+                    if (!physicalScreenOffActive && screenOffErr.isNotEmpty()) {
+                        errorMessage = screenOffErr
+                    }
+                    if (physicalScreenOffActive) {
+                        phoneState = Display.STATE_ON
+                    }
+                }
+
                 val maxEdge = if (preferScreenshot) {
                     MirrorGeometry.CAPTURE_MAX_LONG_EDGE
                 } else {
@@ -220,14 +240,6 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                 val started = client.startMirror(surface, size.width, size.height, info.dpi, preferScreenshot)
                 activeBackend = started.getString("backend", "")
                 mirrorRunning = true
-                if (keepPhoneScreenOff) {
-                    val res = client.setPhysicalScreenOff(true)
-                    physicalScreenOffActive = res.getBoolean("active", false)
-                    val screenOffErr = res.getString("error", "")
-                    if (!physicalScreenOffActive && screenOffErr.isNotEmpty()) {
-                        errorMessage = screenOffErr
-                    }
-                }
             } catch (error: Throwable) {
                 mirrorRunning = false
                 physicalScreenOffActive = false
@@ -267,10 +279,18 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
             }
         }
 
-        // Apply physical screen-off toggle dynamically while mirroring (inline or PiP) is running.
+        // Keep inline toggle synced with PiP when PiP changes or auto-preserves screen-off.
+        LaunchedEffect(pipActive, pipKeepScreenOff) {
+            if (pipActive) {
+                keepPhoneScreenOff = pipKeepScreenOff
+            } else if (!mirrorRunning) {
+                keepPhoneScreenOff = prefs.getBoolean(KEY_KEEP_SCREEN_OFF, false)
+            }
+        }
+
+        // Apply physical screen-off toggle dynamically while inline mirroring is running.
         LaunchedEffect(keepPhoneScreenOff, mirrorRunning, pipActive) {
-            if (!mirrorRunning && !pipActive) return@LaunchedEffect
-            PhoneMirrorOverlayService.updateKeepScreenOff(keepPhoneScreenOff)
+            if (!mirrorRunning || pipActive) return@LaunchedEffect
             runCatching {
                 val res = client.setPhysicalScreenOff(keepPhoneScreenOff)
                 physicalScreenOffActive = res.getBoolean("active", false)
@@ -280,6 +300,12 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                 }
             }
         }
+
+        val canControlMirror = mirrorRunning &&
+            !userPaused &&
+            !pipActive &&
+            hostDisplayId != Display.DEFAULT_DISPLAY &&
+            shizuku == ShizukuStatus.READY
 
         BoxWithConstraints(
             modifier = Modifier.fillMaxSize(),
@@ -336,6 +362,15 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                                 val next = !keepPhoneScreenOff
                                 keepPhoneScreenOff = next
                                 prefs.edit().putBoolean(KEY_KEEP_SCREEN_OFF, next).apply()
+                                if (pipActive) {
+                                    PhoneMirrorOverlayService.updateKeepScreenOff(next)
+                                    scope.launch {
+                                        runCatching {
+                                            val res = client.setPhysicalScreenOff(next)
+                                            physicalScreenOffActive = res.getBoolean("active", false)
+                                        }
+                                    }
+                                }
                             },
                             label = { Text(stringResource(R.string.pm_screen_off_control)) },
                             modifier = Modifier.focusProperties { canFocus = false },
@@ -359,7 +394,7 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                                 }
                                 client.sendNavAction(action)
                             },
-                            enabled = shizuku == ShizukuStatus.READY,
+                            enabled = shizuku == ShizukuStatus.READY && ((mirrorRunning && !userPaused) || pipActive),
                             modifier = Modifier.focusProperties { canFocus = false },
                         ) {
                             Icon(
@@ -468,12 +503,6 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                     } else {
                         MaterialTheme.colorScheme.outlineVariant
                     }
-
-                    val canControlMirror = mirrorRunning &&
-                        !userPaused &&
-                        !pipActive &&
-                        hostDisplayId != Display.DEFAULT_DISPLAY &&
-                        shizuku == ShizukuStatus.READY
 
                     ComposeSurface(
                         modifier = Modifier.size(fittedW, fittedH),
@@ -596,6 +625,18 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                                         },
                                     )
                                 }
+                                userPaused && !mirrorRunning -> {
+                                    BlockingNoticeOverlay(
+                                        title = stringResource(R.string.pm_idle_title),
+                                        body = stringResource(R.string.pm_idle_desc),
+                                        buttonLabel = stringResource(R.string.pm_start),
+                                        onAction = {
+                                            errorMessage = ""
+                                            userPaused = false
+                                            mirrorSessionNonce++
+                                        },
+                                    )
+                                }
                                 phoneState != Display.STATE_ON && mirrorRunning -> {
                                     // Non-blocking top banner: touch/mouse/keyboard/nav still pass straight through.
                                     ComposeSurface(
@@ -647,7 +688,7 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                             NavControlButton(
                                 iconRes = R.drawable.ic_pm_back,
                                 label = stringResource(R.string.pm_nav_back),
-                                enabled = shizuku == ShizukuStatus.READY,
+                                enabled = canControlMirror,
                                 onClick = {
                                     client.sendNavAction(PhoneNavAction.BACK)
                                     canvasViewRef?.requestFocus()
@@ -656,7 +697,7 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                             NavControlButton(
                                 iconRes = R.drawable.ic_pm_home,
                                 label = stringResource(R.string.pm_nav_home),
-                                enabled = shizuku == ShizukuStatus.READY,
+                                enabled = canControlMirror,
                                 onClick = {
                                     client.sendNavAction(PhoneNavAction.HOME)
                                     canvasViewRef?.requestFocus()
@@ -665,7 +706,7 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                             NavControlButton(
                                 iconRes = R.drawable.ic_pm_recents,
                                 label = stringResource(R.string.pm_nav_recents),
-                                enabled = shizuku == ShizukuStatus.READY,
+                                enabled = canControlMirror,
                                 onClick = {
                                     client.sendNavAction(PhoneNavAction.RECENTS)
                                     canvasViewRef?.requestFocus()
