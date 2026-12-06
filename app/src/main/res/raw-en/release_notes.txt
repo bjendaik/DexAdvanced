@@ -1,3 +1,4 @@
-0.4.36-dev
-- Upgrade Qualcomm reconnect race to 100µs precision (matching HzUnlock StartModeRacer) and filter out sub-720p, sub-50Hz, and fractional 59.94Hz duplicate modes for a clean mode list.
-- Added DeX Scale (Logical Resolution & DPI scaling) directly in Display settings for instant Samsung DeX resolution/UI scaling with zero HDMI reconnect flashes.
+0.4.37-dev
+- Bump USER_SERVICE_VERSION to 42 so Shizuku automatically replaces the daemon DisplayUserService process upon APK update.
+- Add screen-mode fallbacks in DexScaleController and DisplayPanel so DeX Scale controls always appear reliably across One UI firmware builds.
+- Keep 100µs Qualcomm StartModeRacer tuning and clean desktop mode filtering.

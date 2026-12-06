@@ -506,8 +506,22 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private void renderDexScale(Bundle state) {
         if (scaleSection == null) return;
-        DexScaleController.Info scale = selected != null && selected.getInt("type") != DisplayDetectionManager.INTERNAL
-                ? DexScaleController.fromBundle(selected) : null;
+        DexScaleController.Info scale = null;
+        if (selected != null && selected.getInt("type") != DisplayDetectionManager.INTERNAL) {
+            scale = DexScaleController.fromBundle(selected);
+            if (scale == null) {
+                var active = RefreshRateMonitor.active(selected);
+                int fallbackW = active != null && active.getPhysicalWidth() > 0
+                        ? active.getPhysicalWidth() : selected.getInt("width", 1920);
+                int fallbackH = active != null && active.getPhysicalHeight() > 0
+                        ? active.getPhysicalHeight() : selected.getInt("height", 1080);
+                int logicW = selected.getInt("width", fallbackW);
+                int logicH = selected.getInt("height", fallbackH);
+                if (fallbackW > 0 && fallbackH > 0) {
+                    scale = new DexScaleController.Info(fallbackW, fallbackH, logicW, logicH, 213, 213);
+                }
+            }
+        }
         boolean visibleScale = scale != null && app.shizuku.connected();
         scaleSection.setVisibility(visibleScale ? View.VISIBLE : View.GONE);
         if (!visibleScale) return;

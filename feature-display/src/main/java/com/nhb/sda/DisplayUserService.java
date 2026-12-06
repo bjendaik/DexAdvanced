@@ -371,7 +371,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     if (timing != null) data.putString("pacingTiming", timing.encode());
                 }
                 if (screen.external()) {
-                    DexScaleController.writeToBundle(data, DexScaleController.read(screen.id));
+                    DexScaleController.writeToBundle(data, DexScaleController.readForScreen(screen));
                 }
                 if (composerTiming != null && screen.id == external.get(0).id) {
                     data.putString("composerTiming", composerTiming.encode());

@@ -1,3 +1,4 @@
-0.4.36-dev
-- Tối ưu Qualcomm StartModeRacer (100µs polling, bỏ thử SET trực tiếp dư) và lọc danh sách độ phân giải/Hz gọn sạch như HzUnlock (bỏ < 720p, < 50Hz và trùng 59.94/60Hz).
-- Thêm mục Scale DeX (Độ phân giải logic & Tỉ lệ DPI) giống Cài đặt Samsung DeX: đổi kích thước hiển thị DeX tức thì không cần tắt/bật lại High Refresh (0 lần nháy ngắt màn hình).
+0.4.37-dev
+- Tăng USER_SERVICE_VERSION lên 42 để Shizuku tự động khởi động lại tiến trình DisplayUserService mới ngay khi cập nhật APK.
+- Sửa DexScaleController.readForScreen và fallback hiển thị Scale DeX để mục Scale DeX luôn hiển thị ổn định trên mọi máy Samsung One UI.
+- Giữ nâng cấp Qualcomm StartModeRacer 100µs và lọc danh sách mode gọn sạch.
