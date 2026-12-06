@@ -65,4 +65,5 @@
     <string name="web_browser_revoked">The phone revoked this device\'s access for this session.</string>
     <string name="web_session_unavailable">Could not open the session. Check the device list on the phone.</string>
     <string name="web_device_limit">Busy or the device list is full. Try again later or revoke a device.</string>
+    <string name="web_wired_blocks_wireless">A wired display is connected. Local Wireless DeX is blocked; choose Virtual display (30 FPS) instead.</string>
 </resources>

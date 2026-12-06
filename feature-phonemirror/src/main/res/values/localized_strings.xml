@@ -27,7 +27,9 @@
     <string name="pm_need_shizuku_title">Cần quyền Shizuku để phản chiếu và điều khiển</string>
     <string name="pm_need_shizuku_desc">Mở Cài đặt hoặc bấm nút bên dưới để cấp quyền Shizuku (ADB shell UID 2000).</string>
     <string name="pm_on_phone_title">Đang mở trên màn hình điện thoại</string>
-    <string name="pm_on_phone_desc">Hãy mở DeX Advanced trên màn hình ngoài (Samsung DeX có dây) để nhìn thấy và điều khiển màn hình điện thoại mà không bị lặp hình.</string>
+    <string name="pm_on_phone_desc">Hãy mở DeX Advanced trên màn hình DeX (DeX có dây, Wireless DeX hoặc DeX nội bộ / màn hình ảo trong DeX Web) để nhìn thấy và điều khiển màn hình điện thoại.</string>
+    <string name="pm_open_on_dex">Mở trên màn hình DeX</string>
+    <string name="pm_detected_dex">Đã phát hiện màn hình DeX #%1$d · %2$s</string>
     <string name="pm_screen_off_title">Màn hình điện thoại đang tắt</string>
     <string name="pm_screen_off_desc">Bấm Bật màn hình để đánh thức điện thoại và tiếp tục thao tác.</string>
     <string name="pm_controls_hint">Chuột trái: chạm/kéo · Chuột phải: Back · Cuộn: lăn · Bàn phím: gõ trực tiếp</string>

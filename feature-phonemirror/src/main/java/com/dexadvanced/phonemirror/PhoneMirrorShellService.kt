@@ -161,13 +161,30 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
         val mode = info.javaClass.getMethod("getMode").invoke(info) as Display.Mode
         val ids = getDisplayIdsMethod.invoke(displayManagerGlobal, false) as IntArray
         var hasWiredExternal = false
+        var bestDexId = -1
+        var bestDexType = 0
+        var bestDexName = ""
+        var bestPriority = -1
         for (id in ids) {
             if (id == Display.DEFAULT_DISPLAY) continue
             val other = readDisplayInfo(id) ?: continue
             val type = other.javaClass.getField("type").getInt(other)
-            if (type == DISPLAY_TYPE_EXTERNAL) {
-                hasWiredExternal = true
-                break
+            val state = other.javaClass.getField("state").getInt(other)
+            if (type == DISPLAY_TYPE_EXTERNAL) hasWiredExternal = true
+            if (state != Display.STATE_ON) continue
+            val priority = when (type) {
+                DISPLAY_TYPE_EXTERNAL -> 3
+                DISPLAY_TYPE_WIFI -> 2
+                DISPLAY_TYPE_VIRTUAL -> 1
+                else -> 0
+            }
+            if (priority > bestPriority) {
+                bestPriority = priority
+                bestDexId = id
+                bestDexType = type
+                bestDexName = runCatching {
+                    other.javaClass.getField("name").get(other)?.toString().orEmpty()
+                }.getOrDefault("")
             }
         }
         Bundle().apply {
@@ -179,6 +196,44 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
             putFloat("refreshRate", mode.refreshRate)
             putBoolean("hasWiredExternal", hasWiredExternal)
             putBoolean("physicalScreenOff", physicalScreenOff)
+            putInt("dexDisplayId", bestDexId)
+            putInt("dexDisplayType", bestDexType)
+            putString("dexDisplayName", bestDexName)
+        }
+    }
+
+    override fun launchOnDisplay(displayId: Int): String = asShell {
+        if (displayId <= Display.DEFAULT_DISPLAY) {
+            return@asShell "Display đích không hợp lệ: #$displayId"
+        }
+        val flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+            android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+            android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION
+        val command = listOf(
+            "/system/bin/am", "start",
+            "--user", "current",
+            "--display", displayId.toString(),
+            "-f", flags.toString(),
+            "-n", "${context.packageName}/com.dexadvanced.app.MainActivity",
+            "--ez", PhoneMirrorPanel.OPEN_PAGE, "true",
+        )
+        val process = ProcessBuilder(command).redirectErrorStream(true).start()
+        try {
+            val finished = process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+            if (!finished) return@asShell "Android không phản hồi khi mở trên màn hình #$displayId."
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val errorLine = output.lineSequence().map(String::trim).firstOrNull {
+                it.startsWith("Error", ignoreCase = true) ||
+                    it.contains("Exception") ||
+                    it.contains("Unknown option", ignoreCase = true)
+            }
+            if (process.exitValue() != 0 || errorLine != null) {
+                errorLine ?: "Không thể mở PhoneMirror trên màn hình #$displayId."
+            } else {
+                ""
+            }
+        } finally {
+            process.destroy()
         }
     }
 
@@ -750,6 +805,8 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
         const val TAG = "PhoneMirrorShell"
         const val SHELL_UID = 2000
         const val DISPLAY_TYPE_EXTERNAL = 2
+        const val DISPLAY_TYPE_WIFI = 3
+        const val DISPLAY_TYPE_VIRTUAL = 5
         const val POWER_MODE_OFF = 0
         const val POWER_MODE_NORMAL = 2
         const val BACKEND_VIRTUAL_DISPLAY = "virtual"

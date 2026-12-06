@@ -11,5 +11,6 @@ interface IShellDisplay {
     void requestKeyframe() = 5;
     void stop() = 6;
     boolean resizeVirtual(int width, int height) = 7;
+    boolean hasWiredExternal() = 8;
     void destroy() = 16777114;
 }

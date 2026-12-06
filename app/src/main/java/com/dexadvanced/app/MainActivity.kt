@@ -282,6 +282,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
         intent.getBooleanExtra(DisplayModule.OPEN_DISPLAY, false) -> Destination.DISPLAY
         spenHardwareAvailable && intent.getBooleanExtra(OPEN_SPEN, false) -> Destination.SPEN
         DexWeb.isSupported() && intent.getBooleanExtra(DexWeb.OPEN_PAGE, false) -> Destination.DEX_WEB
+        intent.getBooleanExtra(PhoneMirrorPanel.OPEN_PAGE, false) -> Destination.PHONE_MIRROR
         intent.getBooleanExtra(ChargingFeature.OPEN_CHARGING, false) -> Destination.CHARGING
         else -> null
     }

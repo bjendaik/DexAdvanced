@@ -15,5 +15,6 @@ interface IPhoneMirror {
     void injectKeyEvent(in KeyEvent event) = 7;
     void sendNavAction(int action) = 8;
     Bundle setPhysicalScreenOff(boolean off) = 9;
+    String launchOnDisplay(int displayId) = 10;
     void destroy() = 16777114;
 }

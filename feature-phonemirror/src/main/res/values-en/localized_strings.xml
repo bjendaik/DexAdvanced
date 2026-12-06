@@ -27,7 +27,9 @@
     <string name="pm_need_shizuku_title">Shizuku permission required</string>
     <string name="pm_need_shizuku_desc">Grant Shizuku access (ADB shell UID 2000) to mirror and control the phone display.</string>
     <string name="pm_on_phone_title">Running on the phone display</string>
-    <string name="pm_on_phone_desc">Open DeX Advanced on your external wired Samsung DeX display to mirror and control the phone without visual recursion.</string>
+    <string name="pm_on_phone_desc">Open DeX Advanced on your DeX display (wired DeX, Wireless DeX, or local DeX / virtual display via DeX Web) to mirror and control the phone.</string>
+    <string name="pm_open_on_dex">Open on DeX display</string>
+    <string name="pm_detected_dex">Detected DeX display #%1$d · %2$s</string>
     <string name="pm_screen_off_title">Phone screen is off</string>
     <string name="pm_screen_off_desc">Tap Wake screen to turn on the phone display and continue.</string>
     <string name="pm_controls_hint">Left click: tap/drag · Right click: Back · Wheel: scroll · Keyboard: type when focused</string>

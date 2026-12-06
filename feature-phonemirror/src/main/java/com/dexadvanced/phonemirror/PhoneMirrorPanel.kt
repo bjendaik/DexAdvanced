@@ -111,6 +111,9 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
         var activeSurface by remember { mutableStateOf<Surface?>(null) }
         var canvasViewRef by remember { mutableStateOf<PhoneMirrorCanvasView?>(null) }
         var mirrorSessionNonce by remember { mutableIntStateOf(0) }
+        var detectedDexId by remember { mutableIntStateOf(-1) }
+        var detectedDexName by remember { mutableStateOf("") }
+        var launchError by remember { mutableStateOf("") }
 
         fun refreshLocalDisplayMetrics() {
             hostView.display?.displayId?.let { hostDisplayId = it }
@@ -236,10 +239,9 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
             }
         }
 
-        // Poll display state lightly while mirroring so screen-off / rotation updates promptly.
-        LaunchedEffect(mirrorRunning, shizuku) {
-            while (mirrorRunning && shizuku == ShizukuStatus.READY) {
-                delay(1_200L)
+        // Poll display state lightly while on phone or mirroring so DeX detection, rotation & screen-off update promptly.
+        LaunchedEffect(hostStarted, mirrorRunning, shizuku, hostDisplayId) {
+            while (hostStarted && shizuku == ShizukuStatus.READY) {
                 runCatching {
                     val info = client.getPhoneDisplayInfo()
                     if (info.width > 0 && info.height > 0) {
@@ -249,7 +251,10 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                     }
                     phoneState = info.state
                     physicalScreenOffActive = info.physicalScreenOff
+                    detectedDexId = info.dexDisplayId
+                    detectedDexName = info.dexDisplayName
                 }
+                delay(1_200L)
             }
         }
 
@@ -471,9 +476,25 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                                     )
                                 }
                                 hostDisplayId == Display.DEFAULT_DISPLAY -> {
+                                    val desc = if (detectedDexId > 0) {
+                                        val detail = stringResource(R.string.pm_detected_dex, detectedDexId, detectedDexName)
+                                        if (launchError.isNotEmpty()) "$detail\n$launchError" else detail
+                                    } else {
+                                        stringResource(R.string.pm_on_phone_desc)
+                                    }
                                     BlockingNoticeOverlay(
                                         title = stringResource(R.string.pm_on_phone_title),
-                                        body = stringResource(R.string.pm_on_phone_desc),
+                                        body = desc,
+                                        buttonLabel = if (detectedDexId > 0) stringResource(R.string.pm_open_on_dex) else null,
+                                        onAction = if (detectedDexId > 0) {
+                                            {
+                                                scope.launch {
+                                                    launchError = runCatching {
+                                                        client.launchOnDisplay(detectedDexId)
+                                                    }.getOrElse { it.localizedMessage.orEmpty() }
+                                                }
+                                            }
+                                        } else null,
                                     )
                                 }
                                 errorMessage.isNotEmpty() && !mirrorRunning -> {
@@ -600,12 +621,13 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
         client.release()
     }
 
-    private companion object {
-        const val PREFS_NAME = "phonemirror_prefs"
-        const val KEY_PREFER_SCREENSHOT = "prefer_screenshot"
-        const val KEY_KEEP_SCREEN_OFF = "keep_screen_off"
-        const val BACKEND_VIRTUAL = "virtual"
-        const val BACKEND_CAPTURE = "screencap"
+    companion object {
+        const val OPEN_PAGE = "com.dexadvanced.app.OPEN_PHONE_MIRROR"
+        private const val PREFS_NAME = "phonemirror_prefs"
+        private const val KEY_PREFER_SCREENSHOT = "prefer_screenshot"
+        private const val KEY_KEEP_SCREEN_OFF = "keep_screen_off"
+        private const val BACKEND_VIRTUAL = "virtual"
+        private const val BACKEND_CAPTURE = "screencap"
     }
 }
 
