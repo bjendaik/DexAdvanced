@@ -1,6 +1,51 @@
 # DeX Advanced
 
-Dự án Android dùng package `com.dexadvanced.app`, Android 12 trở lên và hai ABI `arm64-v8a`, `x86_64`. Ứng dụng tích hợp DeX Auto Hz, S Pen Air Mouse, Bảo vệ pin và DeX Web vào một APK.
+Dự án Android dùng package `com.dexadvanced.app`, hỗ trợ **Android 12 (API 31) trở lên** trên kiến trúc `arm64-v8a` và `x86_64`, thiết kế cho **máy không root**. Ứng dụng tích hợp **DeX Auto Hz**, **PhoneMirror**, **S Pen Air Mouse**, **Bảo vệ pin** và **DeX Web** vào một APK.
+
+## Hỗ trợ thiết bị
+
+### Yêu cầu chung
+- **Hệ điều hành:** Android 12 (API 31) trở lên (`targetSdk = 35`, `compileSdk = 36`).
+- **Kiến trúc CPU:** `arm64-v8a`, `x86_64`.
+- **Thiết bị mục tiêu:** Điện thoại và máy tính bảng **Samsung Galaxy chạy One UI** (hỗ trợ Samsung DeX). Một số tính năng phụ thuộc phần cứng và firmware cụ thể:
+
+| Tính năng / Module | Điều kiện thiết bị & phiên bản Android | Ghi chú tương thích |
+|---|---|---|
+| **DeX Auto Hz** (`:feature-display`) | Android 12+, thiết bị Samsung có **Samsung DeX có dây** | Dùng `SamsungHighRefresh` (`IMultiTaskingBinder`), `SurfaceFlinger` và `IDisplayManager`. Phần đọc/chỉnh timing **Qualcomm** yêu cầu máy dùng chip Qualcomm có dịch vụ `vendor.qti.hardware.display.config.IDisplayConfig`; máy Exynos/MediaTek hoặc firmware khóa API `requestDisplayModes` / quyền `RESTRICT_DISPLAY_MODES` cho shell UID 2000 sẽ không ép mode ngoài được. DeX không dây chỉ đọc mode Miracast, không chỉnh mode ngoài. |
+| **PhoneMirror** (`:feature-phonemirror`) | Android 12+, đang bật **Samsung DeX** (có dây, không dây hoặc DeX Web) | Phản chiếu màn hình điện thoại lên DeX và điều khiển qua chuột/bàn phím/cảm ứng (trong app hoặc PiP nổi góc dưới bên phải). Có công tắc tắt màn hình điện thoại khi chạy DeX và tự đánh thức khi có xác thực sinh trắc học (`BiometricPrompt`). PiP nổi yêu cầu quyền hiển thị trên ứng dụng khác. |
+| **DeX Web** (`:feature-dexweb`) | **Android 14 (API 34) trở lên** | Chế độ **Wireless DeX nội bộ** yêu cầu máy Samsung có Wireless DeX (`SemWifiDisplayConfig`). Chế độ **Virtual display (30 FPS)** tạo màn hình phụ qua Android và truyền H.264 tới Chrome trên máy tính qua mạng LAN (khả năng lên tới 4K phụ thuộc encoder phần cứng của máy). |
+| **S Pen Air Mouse** (`:feature-spen`) | Android 12+, thiết bị Samsung có cờ hệ thống `com.sec.feature.spen_usp` và S Pen hỗ trợ **Air Actions (BLE)** | Mục **S Pen** chỉ xuất hiện trên máy có tính năng S Pen của Samsung (các máy Galaxy không có cờ này sẽ tự ẩn mục S Pen). Cần APK build kèm 2 JAR Samsung S Pen Remote SDK, bật **Thao tác không chạm** trong One UI, cấp quyền **Thiết bị ở gần** và **Thông báo**. |
+| **Bảo vệ pin** (`:feature-bypass`) | Android 12+, Samsung One UI có cài đặt **Bảo vệ pin Tối đa** | Đọc/ghi các khóa cài đặt Bảo vệ pin của Samsung (`protect_battery`, `battery_protection_threshold`, `battery_protection_recharge_level`) theo mức 20%–100%. Thông báo **Live Updates** cần Android 16 (API 36) trở lên. Không hỗ trợ đổi ngưỡng trên máy không dùng cơ chế Bảo vệ pin của Samsung. |
+
+## Yêu cầu Shizuku (Dành cho máy không root)
+
+Ứng dụng **không cần root máy** và được thiết kế để chạy thông qua **Shizuku**.
+
+- **Phiên bản & chế độ bắt buộc:** Phải dùng **Shizuku ≥ 13** chạy bằng quyền **ADB shell (`UID 2000`)**.
+- **Không dùng chế độ Root (`UID 0`):** Mã kiểm tra trong `:core-shizuku` (`ShizukuAccess`) và các UserService (`DisplayUserService`, `PhoneMirrorShellService`, `ShellDisplay`, `ShellMouse`, `ShizukuChecks`) đều khóa cứng `UID == 2000`. Nếu khởi động Shizuku bằng root, ứng dụng sẽ báo *"Shizuku cần chạy bằng ADB shell (UID 2000)"* và không kích hoạt dịch vụ.
+- **Nếu chưa bật Shizuku:** Bạn vẫn mở được giao diện Tổng quan, xem thông tin màn hình/pin cơ bản và vào Cài đặt, nhưng các thao tác điều khiển hệ thống sẽ bị khóa.
+
+### Shizuku được dùng để làm gì trong từng tính năng?
+- **DeX Auto Hz:** Gọi API ẩn của `SurfaceFlinger`, `IDisplayManager`, `IMultiTaskingBinder`, đọc/đổi mode Qualcomm và tự hoàn nguyên độ phân giải/Hz khi rút màn hình.
+- **PhoneMirror:** Phản chiếu `Display.DEFAULT_DISPLAY`, khóa/tắt màn hình điện thoại trong phiên DeX và bơm thao tác chạm/chuột/phím (`InputManager.injectInputEvent`) về điện thoại.
+- **DeX Web:** Khởi tạo phiên Wireless DeX / Virtual Display và truyền sự kiện chuột, bàn phím từ Chrome vào đúng `Display ID`.
+- **S Pen Air Mouse:** Tạo thiết bị chuột ảo UHID / `uinput` dưới quyền shell UID 2000 (`ShellMouse`).
+- **Bảo vệ pin:** Đọc và ghi tạm thời các thiết lập Bảo vệ pin Samsung kèm nhật ký hoàn nguyên an toàn khi rút cáp hoặc dừng phiên.
+
+### Cách bật Shizuku trên máy không root
+1. Cài ứng dụng **Shizuku** (phiên bản 13 trở lên).
+2. Bật **Tùy chọn nhà phát triển** trên điện thoại → bật **Gỡ lỗi không dây (Wireless debugging)** (hoặc dùng cáp USB + ADB trên máy tính).
+3. Mở Shizuku → chọn **Khởi động qua Gỡ lỗi không dây** (hoặc chạy lệnh `adb` theo hướng dẫn của Shizuku) để Shizuku chạy ở chế độ **ADB shell (UID 2000)**. [Hướng dẫn Shizuku](https://shizuku.rikka.app/guide/setup/)
+4. Mở **DeX Advanced** → vào **Cài đặt → Shizuku → Quản lý quyền Shizuku** → chọn **Cho phép**.
+5. *(Khuyên dùng trên One UI)* Vào cài đặt pin của ứng dụng để đặt **Không hạn chế** cho cả **Shizuku** và **DeX Advanced**, tránh bị hệ thống đóng tiến trình nền khi tắt màn hình điện thoại.
+
+## Thiết bị đã thử nghiệm
+
+Theo nhật ký kiểm thử và tài liệu trong mã nguồn hiện tại:
+
+- **Samsung Galaxy S24 Ultra (`SM-S928B`):** Thiết bị kiểm thử chính cho toàn bộ ứng dụng — bao gồm **DeX Auto Hz** (DeX có dây, không dây, xác nhận 15 giây, khôi phục khi rút cáp), **PhoneMirror** (cửa sổ trong app & PiP nổi, tắt màn hình điện thoại, đánh thức khi có sinh trắc học), **S Pen Air Mouse**, **Bảo vệ pin** (20%–100%) và **DeX Web** (bản độc lập 0.1.1 trở đi đã xác nhận hoạt động trên `SM-S928B` chạy **Android 17**).
+- **Tham chiếu biến thể khác:** Phần giao tiếp Qualcomm `IDisplayConfig` có đối chiếu cấu trúc AIDL từ tài liệu nghiên cứu trên **Galaxy S24 Ultra (`SM-S928U`)**.
+- **Các thiết bị Samsung Galaxy / Android khác:** Chưa có kết quả kiểm thử trực tiếp được ghi nhận trong repo. Các máy Galaxy đời khác (One UI 5.1+ / Android 12+) hoặc máy Android 14+ dùng Virtual Display của DeX Web có thể hoạt động từng phần tùy theo firmware, SoC và quyền API hệ thống cấp cho `UID 2000`.
 
 ## Phát hành tự động trên GitHub
 
@@ -30,6 +75,7 @@ Chép `.github/workflows/android-release.yml`, `.github/workflows/publish-apk.ym
 | S Pen Air Mouse | `S-Pen-Air-Mouse-DeX-1.3.7-Chuyen-Du-An.zip` do người dùng cung cấp, trùng mã nguồn với [bjendaik/S-Pen-Air-Mouse-Dex @ 1c2bf04](https://github.com/bjendaik/S-Pen-Air-Mouse-Dex/tree/1c2bf0455f28de50ddaead3303c0b1de1269881c) | Giữ mã Kotlin, AIDL, JNI, cấu hình và bài kiểm thử trong `:feature-spen`. Đóng gói hai JAR Samsung từ ZIP. |
 | Bảo vệ pin | `SamsungChargingDisplayTest.zip` v0.6 do người dùng cung cấp | Dùng bộ điều khiển Bảo vệ pin Tối đa cùng mã đọc BatteryManager, widget, overlay, thông báo và phần chẩn đoán gốc. |
 | DeX Web | `DeX-Web-0.1.8-DexAdvanced.zip` do người dùng cung cấp | Có mục **DeX Web** trong menu chính trên Android 14 trở lên. Hỗ trợ Wireless DeX hoặc virtual display qua Chrome, chuột, bàn phím và truyền tệp trong mạng LAN. [Hướng dẫn DeX Web](feature-dexweb/USAGE.md) |
+| PhoneMirror | Phát triển nội bộ trong `:feature-phonemirror` | Có mục **PhoneMirror** để phản chiếu và điều khiển màn hình điện thoại ngay trên DeX (trong app hoặc PiP nổi), hỗ trợ tắt màn hình điện thoại khi dùng DeX và tự sáng lại khi có xác thực sinh trắc học. |
 
 ### DeX Auto Hz 1.10.3
 
