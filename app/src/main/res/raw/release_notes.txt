@@ -1,4 +1,4 @@
-0.4.25-dev
+0.4.26-dev
 - Sửa lỗi nhấn chuột trên DeX vào ứng dụng trong PhoneMirror phải bấm 2 lần mới mở được (lần 1 chỉ nháy icon): kích hoạt Touch Mode & focus cho màn hình điện thoại trước ACTION_DOWN, inject click đồng bộ và không giành focus về DeX giữa lúc nhấn.
 - Bổ sung mở khóa giới hạn độ phân giải cao Samsung DeX qua DesktopModeSettingsProvider (One UI 5.1) và dò phương thức tương thích trên IMultiTaskingBinder / IDesktopMode.
 - Hỗ trợ cấu trúc SurfaceControl.DesiredDisplayModeSpecs của Android 12/13 (khôi phục tính năng Nhịp vẽ điện thoại & SurfaceControl mode fallback trên SM8250 / One UI 5.1).
