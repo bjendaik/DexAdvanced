@@ -319,6 +319,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             onSurfaceDestroyed = {
                 activeSurface = null
                 activeSurfaceTexture = null
+                canvasView?.inputEnabled = false
                 mirrorJob?.cancel()
             },
             onHostDisplayChanged = {},
@@ -488,6 +489,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             val surface = activeSurface ?: return@launch
             if (!surface.isValid) return@launch
             frameCount = 0L
+            canvasView?.inputEnabled = false
             statusText?.apply {
                 text = getString(R.string.pm_status_starting)
                 visibility = View.VISIBLE
@@ -511,6 +513,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
 
                 val started = client.startMirror(surface, size.width, size.height, info.dpi, preferScreenshot)
                 activeBackend = started.getString("backend", "")
+                canvasView?.inputEnabled = true
                 if (keepScreenOff) {
                     val res = client.setPhysicalScreenOff(true)
                     physicalScreenOffActive = res.getBoolean("active", false)
@@ -526,6 +529,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
                 }
             }.onFailure { error ->
                 activeBackend = ""
+                canvasView?.inputEnabled = false
                 statusText?.apply {
                     text = error.localizedMessage ?: error.javaClass.simpleName
                     visibility = View.VISIBLE

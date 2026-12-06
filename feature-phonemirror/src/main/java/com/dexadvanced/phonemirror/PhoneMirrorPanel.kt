@@ -469,11 +469,17 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                         MaterialTheme.colorScheme.outlineVariant
                     }
 
+                    val canControlMirror = mirrorRunning &&
+                        !userPaused &&
+                        !pipActive &&
+                        hostDisplayId != Display.DEFAULT_DISPLAY &&
+                        shizuku == ShizukuStatus.READY
+
                     ComposeSurface(
                         modifier = Modifier.size(fittedW, fittedH),
                         shape = RoundedCornerShape(18.dp),
                         color = Color(0xFF0A0E17),
-                        border = BorderStroke(if (hasKeyboardFocus) 2.dp else 1.dp, borderColor),
+                        border = BorderStroke(if (hasKeyboardFocus && canControlMirror) 2.dp else 1.dp, borderColor),
                     ) {
                         Box(Modifier.fillMaxSize()) {
                             AndroidView(
@@ -523,11 +529,18 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                                         onFocusStateChanged = { focused ->
                                             hasKeyboardFocus = focused
                                         },
-                                    ).also { canvasViewRef = it }
+                                    ).also {
+                                        it.inputEnabled = canControlMirror
+                                        canvasViewRef = it
+                                    }
                                 },
                                 modifier = Modifier.fillMaxSize(),
+                                update = { view ->
+                                    view.inputEnabled = canControlMirror
+                                },
                                 onReset = null,
                                 onRelease = { view ->
+                                    view.inputEnabled = false
                                     if (canvasViewRef === view) canvasViewRef = null
                                 },
                             )

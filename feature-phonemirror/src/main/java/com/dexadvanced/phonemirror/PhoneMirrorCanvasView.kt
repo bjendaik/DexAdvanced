@@ -33,6 +33,16 @@ class PhoneMirrorCanvasView(
     private var primaryTouchActive = false
     private var pendingSecondaryClick = false
     private var pendingTertiaryClick = false
+    var inputEnabled: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) {
+                primaryTouchActive = false
+                pendingSecondaryClick = false
+                pendingTertiaryClick = false
+            }
+        }
 
     init {
         isFocusable = true
@@ -90,6 +100,7 @@ class PhoneMirrorCanvasView(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!inputEnabled) return false
         val point = MirrorGeometry.mapPointer(
             event.x,
             event.y,
@@ -159,6 +170,7 @@ class PhoneMirrorCanvasView(
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (!inputEnabled) return super.onGenericMotionEvent(event)
         val point = MirrorGeometry.mapPointer(
             event.x,
             event.y,
@@ -209,7 +221,7 @@ class PhoneMirrorCanvasView(
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (MirrorGeometry.shouldForwardKeyCode(event.keyCode)) {
+        if (inputEnabled && MirrorGeometry.shouldForwardKeyCode(event.keyCode)) {
             onKeyForward(event)
             return true
         }

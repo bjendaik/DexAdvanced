@@ -1,4 +1,5 @@
-0.4.30-dev
+0.4.31-dev
+- Chỉ cho phép thao tác cảm ứng/chuột/cuộn/bàn phím lên vùng màn hình PhoneMirror khi phiên phản chiếu đang chạy (khi đã dừng hoặc chưa bắt đầu sẽ không điều khiển nhầm điện thoại).
 - Sửa lỗi sai tỉ lệ/khung hình khi xoay màn hình điện thoại trong Ảnh trong ảnh (PiP) bằng cách đồng bộ buffer SurfaceTexture và VirtualDisplay theo hướng xoay thực tế.
 - Thêm tay kéo ở góc trên-trái cửa sổ PiP để phóng to/thu nhỏ tự do nhưng luôn khóa đúng tỉ lệ màn hình điện thoại và lưu lại kích thước đã chọn.
 - Sửa nút Tắt màn hình ĐT (cả trong bảng chính lẫn nút Nguồn trên thanh điều khiển PiP) hoạt động được ngay cả khi đang chạy Ảnh trong ảnh với màn hình đang sáng.

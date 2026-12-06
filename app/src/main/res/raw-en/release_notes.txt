@@ -1,4 +1,5 @@
-0.4.30-dev
+0.4.31-dev
+- Only forward touch/mouse/scroll/keyboard input on the PhoneMirror viewport while mirroring is actively running.
 - Fix rotated aspect/frame distortion in PhoneMirror PiP by syncing SurfaceTexture buffer size and VirtualDisplay dimensions immediately on phone rotation.
 - Add a proportional drag-resize handle to the PiP window to freely scale larger or smaller while locking the exact phone aspect ratio.
 - Fix the Keep Phone Screen Off toggle (both in PhoneMirror panel and the PiP bottom bar power button) so the physical phone screen can be turned off/on while PiP is already active.
