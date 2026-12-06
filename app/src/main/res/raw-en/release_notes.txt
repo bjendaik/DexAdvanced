@@ -1,2 +1,2 @@
-0.4.39-dev
-- Automatically detect when Samsung High Refresh is already active (including when enabled by another app such as HzUnlock), syncing the toggle button state and allowing direct Hz changes or turn-off.
+0.4.40-dev
+- Restored Samsung High Refresh state tracking to the proven 0.4.38-dev behavior to prevent false active-state detection.

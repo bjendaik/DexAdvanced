@@ -1,2 +1,2 @@
-0.4.39-dev
-- Tự động nhận diện trạng thái Samsung High Refresh đang bật sẵn (kể cả khi ứng dụng khác như HzUnlock bật trước), đồng bộ nút Bật/Tắt và cho phép đổi tần số hoặc tắt ngay trong app.
+0.4.40-dev
+- Khôi phục cơ chế bật/tắt và theo dõi Samsung High Refresh về trạng thái ổn định của bản 0.4.38-dev (tránh báo sai trạng thái đang bật).
