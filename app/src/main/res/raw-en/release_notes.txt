@@ -1,3 +1,2 @@
-0.4.38-dev
-- Keep the external monitor's physical resolution locked to its default/native mode while switching refresh rate (Hz) only.
-- Arranged external display controls into a 2x2 grid: top row with DeX resolution (left) and Aspect ratio (right); bottom row with Refresh rate (left) and DPI (right), plus unified Apply and Default scale actions.
+0.4.39-dev
+- Automatically detect when Samsung High Refresh is already active (including when enabled by another app such as HzUnlock), syncing the toggle button state and allowing direct Hz changes or turn-off.

@@ -1,3 +1,2 @@
-0.4.38-dev
-- Khóa độ phân giải vật lý của màn hình ngoài ở mức mặc định/hiện tại (chỉ đổi Tần số Hz).
-- Sắp xếp lại lưới điều khiển màn hình ngoài thành 2 hàng × 2 cột: hàng trên gồm Độ phân giải DeX (trái) & Tỉ lệ màn hình (phải); hàng dưới gồm Tần số (trái) & DPI (phải), kèm nút Áp dụng và Scale mặc định.
+0.4.39-dev
+- Tự động nhận diện trạng thái Samsung High Refresh đang bật sẵn (kể cả khi ứng dụng khác như HzUnlock bật trước), đồng bộ nút Bật/Tắt và cho phép đổi tần số hoặc tắt ngay trong app.

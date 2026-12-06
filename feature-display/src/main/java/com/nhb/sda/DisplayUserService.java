@@ -329,7 +329,10 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             var screens = displays.list();
             boolean lightRecovery = screens.stream().anyMatch(screen -> restoreLights.contains(screen.identity));
             out.putBoolean("recovering", (state != null && state.rollback()) || samsungRestore || externalPacingRestore || lightRecovery);
-            out.putBoolean("samsungSession", samsung != null && !samsungRestore);
+            var externalSamsung = detectExternalSamsungScreen(screens);
+            boolean samsungSessionActive = (samsung != null && !samsungRestore) || externalSamsung != null;
+            out.putBoolean("samsungSession", samsungSessionActive);
+            out.putBoolean("samsungExternal", externalSamsung != null && samsung == null);
             if (samsung != null && !samsungRestore) out.putString("standbyTarget", samsung.identity());
             if (samsung != null && !samsungRestore && !samsungNeedsApply) {
                 out.putString("samsungTarget", samsung.identity());
@@ -339,6 +342,16 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 var target = unique(screens, samsung.identity());
                 if (verifiedSamsung(target)) {
                     ModeSpec active = ModeSpec.of(target.active);
+                    out.putString("samsungMode", active.width() + " × " + active.height()
+                            + " · " + RefreshRateMonitor.hz(active.hz()) + " Hz");
+                }
+            } else if (externalSamsung != null) {
+                out.putString("samsungTarget", externalSamsung.identity);
+                try {
+                    out.putBoolean("qualcommMode", QualcommModeController.open().connected());
+                } catch (Exception ignored) { }
+                ModeSpec active = ModeSpec.of(externalSamsung.active);
+                if (active != null) {
                     out.putString("samsungMode", active.width() + " × " + active.height()
                             + " · " + RefreshRateMonitor.hz(active.hz()) + " Hz");
                 }
@@ -547,6 +560,16 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 return response(false, "Cần đúng một màn hình ngoài có dây đã xác minh");
             }
             ModeSpec baseline = ModeSpec.of(target.active);
+            var detectedExternal = detectExternalSamsungScreen(screens);
+            if (detectedExternal != null && identity.equals(detectedExternal.identity)) {
+                ModeSpec fallbackBase = baseline != null ? new ModeSpec(baseline.width(), baseline.height(), 60f)
+                        : new ModeSpec(1920, 1080, 60f);
+                var session = new SamsungHighRefresh.Session(identity, fallbackBase);
+                journal.saveSamsung(session, true);
+                samsung = session;
+                message = "Samsung High Refresh đang bật sẵn từ hệ thống hoặc ứng dụng khác";
+                return response(true, message);
+            }
             if (baseline == null || baseline.hz() > 60.1f || !mode.verified(target, baseline)
                     || !surface.idleForModeChange()) {
                 return response(false, "Cần mode DeX chuẩn đã xác minh và SurfaceFlinger không bị ứng dụng khác điều khiển");
@@ -576,8 +599,9 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     @Override public Bundle disableSamsungHighRefresh() {
         return work(() -> {
             requireJournal();
-            if (samsung == null) return response(true, "Samsung High Refresh đã tắt");
-            journal.saveSamsung(samsung, false);
+            boolean externalOn = detectExternalSamsungScreen(displays.list()) != null;
+            if (samsung == null && !externalOn) return response(true, "Samsung High Refresh đã tắt");
+            if (samsung != null) journal.saveSamsung(samsung, false);
             samsungRestore = true;
             disableSamsung();
             return response(true, "Đã tắt Samsung High Refresh");
@@ -597,8 +621,26 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         message = "Đã tắt Samsung High Refresh";
     }
 
+    private DisplayDetectionManager.Screen detectExternalSamsungScreen(
+            java.util.List<DisplayDetectionManager.Screen> screens) {
+        if (samsung != null || samsungRestore) return null;
+        var wired = screens.stream().filter(s -> s.external() && s.wired())
+                .collect(java.util.stream.Collectors.toList());
+        if (wired.size() != 1) return null;
+        var target = wired.get(0);
+        if (target.identity == null || target.identity.isEmpty()) return null;
+        Boolean binderState = SamsungHighRefresh.queryBinderState();
+        if (Boolean.FALSE.equals(binderState)) return null;
+        if (Boolean.TRUE.equals(binderState) || SamsungHighRefresh.hasHighRefreshEvidence(target)) {
+            return target;
+        }
+        return null;
+    }
+
     private boolean ownsSamsungDisplay(String identity) {
-        return samsung != null && !samsungRestore && samsung.identity().equals(identity);
+        if (samsung != null && !samsungRestore) return samsung.identity().equals(identity);
+        var ext = detectExternalSamsungScreen(displays.list());
+        return ext != null && identity.equals(ext.identity);
     }
 
     @Override public Bundle finishTrial(String token, boolean keep) {
