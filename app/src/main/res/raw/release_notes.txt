@@ -1,13 +1,7 @@
-0.4.34-dev
-- Chuyển công tắc Tắt màn hình điện thoại khi chạy DeX vào ngay bên dưới mục Áp lại cấu hình khi kết nối đúng màn hình DeX, hiển thị gọn chỉ với tiêu đề công tắc.
-
-0.4.33-dev
-- Thêm công tắc Tắt màn hình ĐT khi chạy DeX ngay trong mục Màn hình: luôn tắt màn hình điện thoại bất kể PhoneMirror đang bật hay tắt, chỉ sáng lại khi gạt tắt công tắc.
+0.4.25
+- Thêm công tắc Tắt màn hình điện thoại khi chạy DeX ngay trong mục Màn hình: luôn tắt màn hình điện thoại bất kể PhoneMirror đang bật hay tắt, chỉ sáng lại khi gạt tắt công tắc.
 - Tự động tạm bật sáng màn hình điện thoại khi xuất hiện xác thực sinh trắc học (vân tay, khuôn mặt, Samsung Pass / BiometricPrompt) và tự tắt lại ngay khi xác thực xong.
-- Khóa đồng bộ tùy chọn Tắt màn hình ĐT trong PhoneMirror & PiP khi công tắc DeX đang bật.
-
-0.4.32-dev
-- Không tự bắt đầu PhoneMirror khi mở trên DeX; chỉ chạy phản chiếu khi người dùng bấm Bắt đầu (hoặc Ảnh trong ảnh).
-- Vô hiệu hóa các nút Back, Home, Đa nhiệm, Nguồn cùng thao tác chạm/chuột/phím khi PhoneMirror đang dừng hoặc chưa bật.
-- Giữ nguyên trạng thái tắt màn hình điện thoại khi bấm Bắt đầu nếu màn hình đang tắt sẵn.
-- Sửa lỗi bật lại màn hình điện thoại bị tối mờ (dùng SCREEN_BRIGHT_WAKE_LOCK + ON_AFTER_RELEASE và đánh thức PowerManager về độ sáng đầy đủ).
+- Thêm chế độ Ảnh trong ảnh (PiP) cho PhoneMirror ở góc dưới bên phải trên DeX với nút kéo đổi kích thước theo đúng tỉ lệ màn hình, tự đồng bộ xoay ngang/dọc và nút tắt màn hình ĐT trên thanh điều khiển PiP.
+- Không tự chạy PhoneMirror khi mở trên DeX; khóa thao tác chạm/chuột/phím và các nút Back, Home, Đa nhiệm, Nguồn khi đang dừng.
+- Giữ nguyên trạng thái màn hình tắt khi bấm Bắt đầu nếu màn hình điện thoại đang tắt sẵn và khắc phục lỗi bật lại màn hình bị tối mờ.
+- Khôi phục nền Màn hình về cấu hình ổn định 0.4.23.

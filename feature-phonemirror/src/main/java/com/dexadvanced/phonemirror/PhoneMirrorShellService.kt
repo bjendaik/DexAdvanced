@@ -686,32 +686,46 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
 
     private fun readBestDexDisplayLocked(): DexDisplayMatch {
         val ownMirrorDisplayId = activeSession?.virtualDisplay?.display?.displayId ?: -1
+        val defaultInfo = readDisplayInfo(Display.DEFAULT_DISPLAY)
+        val defaultLayerStack = runCatching {
+            defaultInfo?.javaClass?.getField("layerStack")?.getInt(defaultInfo)
+        }.getOrNull() ?: -1
         val ids = getDisplayIdsMethod.invoke(displayManagerGlobal, false) as IntArray
         var hasWiredExternal = false
         var bestDexId = -1
         var bestDexType = 0
         var bestDexName = ""
-        var bestPriority = -1
+        var bestPriority = 0
         for (id in ids) {
             if (id == Display.DEFAULT_DISPLAY || id == ownMirrorDisplayId) continue
             val other = readDisplayInfo(id) ?: continue
             val type = other.javaClass.getField("type").getInt(other)
             val state = other.javaClass.getField("state").getInt(other)
             if (type == DISPLAY_TYPE_EXTERNAL) hasWiredExternal = true
-            if (state != Display.STATE_ON) continue
-            val priority = when (type) {
-                DISPLAY_TYPE_EXTERNAL -> 3
-                DISPLAY_TYPE_WIFI -> 2
-                DISPLAY_TYPE_VIRTUAL -> 1
-                else -> 0
-            }
+            val name = runCatching {
+                other.javaClass.getField("name").get(other)?.toString().orEmpty()
+            }.getOrDefault("")
+            val ownerPkg = runCatching {
+                other.javaClass.getField("ownerPackageName").get(other)?.toString().orEmpty()
+            }.getOrDefault("")
+            val layerStack = runCatching {
+                other.javaClass.getField("layerStack").getInt(other)
+            }.getOrDefault(-1)
+            val priority = DexDisplayClassifier.priorityFor(
+                displayId = id,
+                ownMirrorDisplayId = ownMirrorDisplayId,
+                type = type,
+                state = state,
+                name = name,
+                ownerPackageName = ownerPkg,
+                layerStack = layerStack,
+                defaultLayerStack = defaultLayerStack,
+            )
             if (priority > bestPriority) {
                 bestPriority = priority
                 bestDexId = id
                 bestDexType = type
-                bestDexName = runCatching {
-                    other.javaClass.getField("name").get(other)?.toString().orEmpty()
-                }.getOrDefault("")
+                bestDexName = name
             }
         }
         return DexDisplayMatch(bestDexId, bestDexType, bestDexName, hasWiredExternal)

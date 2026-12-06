@@ -1,13 +1,7 @@
-0.4.34-dev
-- Moved the Turn off phone screen on DeX switch directly under Reapply settings when the matching DeX display connects, displaying only the clean switch label.
-
-0.4.33-dev
-- Added a Turn off phone screen on DeX switch in the Display tab that always keeps the phone screen off while DeX is connected regardless of whether PhoneMirror is running.
-- Automatically wakes the phone screen during biometric authentication prompts (fingerprint, face unlock, BiometricPrompt, Samsung Pass) and turns it back off once finished.
-- Synchronized PhoneMirror & PiP screen-off controls with the global DeX switch state.
-
-0.4.32-dev
-- Do not auto-start PhoneMirror when opened on DeX; mirroring starts only when the user clicks Start (or Picture-in-Picture).
-- Disable Back, Home, Recents, and Power navigation buttons alongside canvas touch/mouse/keyboard input while PhoneMirror is stopped.
-- Preserve physical screen-off state when starting PhoneMirror if the phone screen is already off.
-- Fix the phone screen returning dim instead of full brightness after toggling Screen Off back ON (use SCREEN_BRIGHT_WAKE_LOCK + ON_AFTER_RELEASE and restore PowerManager brightness).
+0.4.25
+- Added the Turn off phone screen on DeX switch in Display settings: keeps the phone screen off regardless of whether PhoneMirror is running until switched back off.
+- Automatically wakes the phone screen during biometric authentication prompts (fingerprint, face unlock, Samsung Pass / BiometricPrompt) and turns it back off once finished.
+- Added floating Picture-in-Picture (PiP) mode for PhoneMirror in the bottom-right corner on DeX with proportional corner drag-resizing, rotation sync, and an integrated screen-off toggle.
+- Require manual Start for PhoneMirror on DeX and disable canvas touch/mouse/keyboard and Back/Home/Recents/Power buttons while stopped.
+- Preserve physical screen-off state when starting PhoneMirror while the phone screen is already off, and fix screen-restore dimming so brightness returns to full level cleanly.
+- Restored the Display backend to the proven 0.4.23 baseline.
