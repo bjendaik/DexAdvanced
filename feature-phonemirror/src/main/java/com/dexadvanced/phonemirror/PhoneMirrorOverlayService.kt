@@ -270,6 +270,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             onFocusStateChanged = {},
         )
         canvasView = canvas
+        canvas.setBackgroundColor(Color.parseColor("#0A0E17"))
         container.addView(canvas, LinearLayout.LayoutParams(dp(winCtx, 220), dp(winCtx, 420)))
 
         // Compact bottom navigation bar
@@ -301,7 +302,9 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT,
         ).apply {
             // Pin to bottom-right corner by default.

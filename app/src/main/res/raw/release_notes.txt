@@ -1,3 +1,4 @@
-0.4.27-dev
+0.4.28-dev
+- Bật FLAG_HARDWARE_ACCELERATED cho cửa sổ nổi Ảnh trong ảnh (PiP) để TextureView hiển thị hình ảnh phản chiếu mượt cùng thao tác cảm ứng/chuột.
 - Khôi phục toàn bộ module Màn hình (:feature-display) về đúng trạng thái bản ổn định 0.4.23.
 - Thêm nút Ảnh trong ảnh (PiP) trong PhoneMirror để ghim cửa sổ nổi tương tác ở góc dưới bên phải màn hình DeX (hỗ trợ kéo vị trí, thu phóng 2 kích thước, Back/Home/Đa nhiệm/Nguồn và mở rộng lại).

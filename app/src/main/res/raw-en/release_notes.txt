@@ -1,3 +1,4 @@
-0.4.27-dev
+0.4.28-dev
+- Enable FLAG_HARDWARE_ACCELERATED on the PhoneMirror PiP overlay window so TextureView renders mirrored video alongside touch/mouse input.
 - Restore the entire Display module (:feature-display) to the exact stable 0.4.23 baseline.
 - Add a Picture-in-Picture (PiP) button in PhoneMirror that pins an interactive floating window to the bottom-right corner of the DeX display (draggable, 2-size toggle, Back/Home/Recents/Power controls, and one-tap expand).
