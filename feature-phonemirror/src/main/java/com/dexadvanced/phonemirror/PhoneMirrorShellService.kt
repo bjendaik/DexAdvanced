@@ -59,6 +59,35 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
     private val setDisplayIdMethod: Method by lazy {
         InputEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
     }
+    private val windowManager: Any? by lazy {
+        runCatching {
+            val sm = Class.forName("android.os.ServiceManager")
+            val binder = sm.getMethod("getService", String::class.java).invoke(null, "window") as? IBinder
+                ?: return@runCatching null
+            Class.forName("android.view.IWindowManager\$Stub")
+                .getMethod("asInterface", IBinder::class.java)
+                .invoke(null, binder)
+        }.getOrNull()
+    }
+    private val setInTouchModeDisplayMethod: Method? by lazy {
+        runCatching {
+            windowManager?.javaClass?.getMethod(
+                "setInTouchMode",
+                Boolean::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+            )
+        }.getOrNull()
+    }
+    private val setInTouchModeMethod: Method? by lazy {
+        runCatching {
+            windowManager?.javaClass?.getMethod("setInTouchMode", Boolean::class.javaPrimitiveType)
+        }.getOrNull()
+    }
+    private val setFocusedDisplayMethod: Method? by lazy {
+        runCatching {
+            windowManager?.javaClass?.getMethod("setFocusedDisplay", Int::class.javaPrimitiveType)
+        }.getOrNull()
+    }
 
     private var activeSession: MirrorSession? = null
     private var activeDownTime: Long = 0L
@@ -264,7 +293,10 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
             ensureInputTargetAwakeLocked()
             val now = SystemClock.uptimeMillis()
             val masked = action and MotionEvent.ACTION_MASK
-            if (masked == MotionEvent.ACTION_DOWN || activeDownTime == 0L) {
+            if (masked == MotionEvent.ACTION_DOWN) {
+                ensurePhoneTouchFocusLocked()
+                activeDownTime = now
+            } else if (activeDownTime == 0L) {
                 activeDownTime = now
             }
             val props = arrayOf(
@@ -297,8 +329,13 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
                 InputDevice.SOURCE_TOUCHSCREEN,
                 0,
             )
+            val injectMode = if (masked == MotionEvent.ACTION_DOWN || masked == MotionEvent.ACTION_UP) {
+                INJECT_MODE_WAIT_FOR_FINISH
+            } else {
+                INJECT_MODE_ASYNC
+            }
             try {
-                dispatchToPhone(motion)
+                dispatchToPhone(motion, injectMode)
             } finally {
                 motion.recycle()
                 if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
@@ -623,9 +660,27 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
         }.getOrNull()
     }
 
-    private fun dispatchToPhone(event: InputEvent) {
+    private fun ensurePhoneTouchFocusLocked() {
+        val wm = windowManager ?: return
+        runCatching {
+            val perDisplay = setInTouchModeDisplayMethod
+            if (perDisplay != null) {
+                perDisplay.invoke(wm, true, Display.DEFAULT_DISPLAY)
+            } else {
+                setInTouchModeMethod?.invoke(wm, true)
+            }
+        }
+        runCatching {
+            setFocusedDisplayMethod?.invoke(wm, Display.DEFAULT_DISPLAY)
+        }
+    }
+
+    private fun dispatchToPhone(event: InputEvent, mode: Int = INJECT_MODE_ASYNC) {
         setDisplayIdMethod.invoke(event, Display.DEFAULT_DISPLAY)
-        val accepted = injectInputMethod.invoke(inputManager, event, 0) as Boolean
+        var accepted = injectInputMethod.invoke(inputManager, event, mode) as Boolean
+        if (!accepted && mode != INJECT_MODE_ASYNC) {
+            accepted = injectInputMethod.invoke(inputManager, event, INJECT_MODE_ASYNC) as Boolean
+        }
         if (!accepted) {
             throw IllegalStateException("InputManager từ chối sự kiện cho màn hình điện thoại.")
         }
@@ -809,6 +864,8 @@ class PhoneMirrorShellService(private val context: Context) : IPhoneMirror.Stub(
         const val DISPLAY_TYPE_VIRTUAL = 5
         const val POWER_MODE_OFF = 0
         const val POWER_MODE_NORMAL = 2
+        const val INJECT_MODE_ASYNC = 0
+        const val INJECT_MODE_WAIT_FOR_FINISH = 2
         const val BACKEND_VIRTUAL_DISPLAY = "virtual"
         const val BACKEND_SCREEN_CAPTURE = "screencap"
 

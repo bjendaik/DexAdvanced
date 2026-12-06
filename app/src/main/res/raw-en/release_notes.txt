@@ -1,4 +1,5 @@
 0.4.25-dev
+- Fix PhoneMirror mouse click on DeX requiring two clicks to open an app on the phone screen: force touch-mode and phone display focus before ACTION_DOWN, use synchronous click injection, and avoid stealing DeX focus mid-click.
 - Add Samsung DeX high-resolution unlock support via DesktopModeSettingsProvider (One UI 5.1) and dynamic binder method discovery across IMultiTaskingBinder / IDesktopMode.
 - Support Android 12/13 SurfaceControl.DesiredDisplayModeSpecs layout to restore phone display pacing fallback and SurfaceControl external signal control on SM8250 / One UI 5.1.
 - Add Qualcomm HIDL vendor.display.config@2.0..1.0::IDisplayConfig support and advance through external signal methods automatically when an earlier method does not verify.

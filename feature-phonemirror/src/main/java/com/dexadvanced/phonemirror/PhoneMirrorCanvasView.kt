@@ -101,7 +101,6 @@ class PhoneMirrorCanvasView(
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (!hasFocus()) requestFocus()
                 parent?.requestDisallowInterceptTouchEvent(true)
                 val buttons = event.buttonState
                 when {
@@ -140,6 +139,7 @@ class PhoneMirrorCanvasView(
                     primaryTouchActive -> {
                         primaryTouchActive = false
                         onTouchMapped(MotionEvent.ACTION_UP, point.x, point.y)
+                        if (!hasFocus()) post { requestFocus() }
                     }
                 }
                 return true
