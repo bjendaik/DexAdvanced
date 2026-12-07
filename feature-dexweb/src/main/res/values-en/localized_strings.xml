@@ -66,4 +66,13 @@
     <string name="web_session_unavailable">Could not open the session. Check the device list on the phone.</string>
     <string name="web_device_limit">Busy or the device list is full. Try again later or revoke a device.</string>
     <string name="web_wired_blocks_wireless">A wired display is connected. Local Wireless DeX is blocked; choose Virtual display (30 FPS) instead.</string>
+    <string name="tip_web_network">Select the phone\'s LAN or hotspot IPv4 address for Chrome on another device to connect.</string>
+    <string name="tip_web_mode">Choose local Wireless DeX streaming or a standalone 30 FPS Virtual display over LAN.</string>
+    <string name="tip_web_ratio">Select the aspect ratio for the Chrome Virtual display.</string>
+    <string name="tip_web_resolution">Select the virtual resolution for the DeX Web stream.</string>
+    <string name="tip_web_direct">Allow browser connections directly without prompting for pairing confirmation each time.</string>
+    <string name="tip_web_auto_receive">Automatically accept and save incoming files from Chrome into Download/DeX Web.</string>
+    <string name="tip_web_start">Start or stop the local DeX Web HTTP server on port 8080.</string>
+    <string name="tip_web_copy">Copy the active DeX Web URL to clipboard for opening in Chrome.</string>
+    <string name="tip_web_files">Pick a file from your phone to send directly to the connected Chrome browser.</string>
 </resources>

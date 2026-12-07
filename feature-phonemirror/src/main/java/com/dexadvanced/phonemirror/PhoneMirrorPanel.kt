@@ -32,14 +32,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface as ComposeSurface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -359,132 +364,142 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        FilterChip(
-                            selected = keepPhoneScreenOff || dexAlwaysOff,
-                            enabled = !dexAlwaysOff,
-                            onClick = {
-                                val next = !keepPhoneScreenOff
-                                keepPhoneScreenOff = next
-                                prefs.edit().putBoolean(KEY_KEEP_SCREEN_OFF, next).apply()
-                                if (pipActive) {
-                                    PhoneMirrorOverlayService.updateKeepScreenOff(next)
-                                    scope.launch {
-                                        runCatching {
-                                            val res = client.setPhysicalScreenOff(next)
-                                            physicalScreenOffActive = res.getBoolean("active", false)
+                        MirrorTooltip(stringResource(R.string.tip_pm_screen_off)) {
+                            FilterChip(
+                                selected = keepPhoneScreenOff || dexAlwaysOff,
+                                enabled = !dexAlwaysOff,
+                                onClick = {
+                                    val next = !keepPhoneScreenOff
+                                    keepPhoneScreenOff = next
+                                    prefs.edit().putBoolean(KEY_KEEP_SCREEN_OFF, next).apply()
+                                    if (pipActive) {
+                                        PhoneMirrorOverlayService.updateKeepScreenOff(next)
+                                        scope.launch {
+                                            runCatching {
+                                                val res = client.setPhysicalScreenOff(next)
+                                                physicalScreenOffActive = res.getBoolean("active", false)
+                                            }
                                         }
                                     }
-                                }
-                            },
-                            label = { Text(stringResource(R.string.pm_screen_off_control)) },
-                            modifier = Modifier.focusProperties { canFocus = false },
-                        )
-                        FilterChip(
-                            selected = preferScreenshot,
-                            onClick = {
-                                val next = !preferScreenshot
-                                preferScreenshot = next
-                                prefs.edit().putBoolean(KEY_PREFER_SCREENSHOT, next).apply()
-                            },
-                            label = { Text(stringResource(R.string.pm_mode_fallback)) },
-                            modifier = Modifier.focusProperties { canFocus = false },
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                val action = if (phoneState != Display.STATE_ON) {
-                                    PhoneNavAction.WAKE
-                                } else {
-                                    PhoneNavAction.POWER
-                                }
-                                client.sendNavAction(action)
-                            },
-                            enabled = shizuku == ShizukuStatus.READY &&
-                                ((mirrorRunning && !userPaused) || pipActive) &&
-                                !dexAlwaysOff,
-                            modifier = Modifier.focusProperties { canFocus = false },
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_pm_power),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                if (phoneState != Display.STATE_ON) {
-                                    stringResource(R.string.pm_wake_screen)
-                                } else {
-                                    stringResource(R.string.pm_power_toggle)
                                 },
+                                label = { Text(stringResource(R.string.pm_screen_off_control)) },
+                                modifier = Modifier.focusProperties { canFocus = false },
                             )
                         }
-                        FilledTonalButton(
-                            onClick = {
-                                if (pipActive) {
-                                    PhoneMirrorOverlayService.stop(context)
-                                    return@FilledTonalButton
-                                }
-                                val targetDisplay = if (hostDisplayId != Display.DEFAULT_DISPLAY) {
-                                    hostDisplayId
-                                } else {
-                                    detectedDexId
-                                }
-                                if (targetDisplay <= Display.DEFAULT_DISPLAY) return@FilledTonalButton
-                                scope.launch {
-                                    var canDraw = Settings.canDrawOverlays(context)
-                                    if (!canDraw) {
-                                        runCatching { client.allowOverlayPermission() }
-                                        canDraw = Settings.canDrawOverlays(context)
-                                    }
-                                    if (!canDraw) {
-                                        errorMessage = context.getString(R.string.pm_pip_need_permission)
-                                        val permIntent = Intent(
-                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                            Uri.parse("package:${context.packageName}"),
-                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        runCatching { context.startActivity(permIntent) }
-                                        return@launch
-                                    }
-                                    if (mirrorRunning) {
-                                        client.stopMirror()
-                                        mirrorRunning = false
-                                        physicalScreenOffActive = false
-                                        activeBackend = ""
-                                    }
-                                    PhoneMirrorOverlayService.start(
-                                        context = context,
-                                        displayId = targetDisplay,
-                                        preferScreenshot = preferScreenshot,
-                                        keepScreenOff = keepPhoneScreenOff,
-                                    )
-                                }
-                            },
-                            enabled = shizuku == ShizukuStatus.READY &&
-                                (pipActive || hostDisplayId != Display.DEFAULT_DISPLAY || detectedDexId > 0),
-                            modifier = Modifier.focusProperties { canFocus = false },
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_pm_pip),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                if (pipActive) stringResource(R.string.pm_pip_active_button)
-                                else stringResource(R.string.pm_pip_button),
+                        MirrorTooltip(stringResource(R.string.tip_pm_mode_fallback)) {
+                            FilterChip(
+                                selected = preferScreenshot,
+                                onClick = {
+                                    val next = !preferScreenshot
+                                    preferScreenshot = next
+                                    prefs.edit().putBoolean(KEY_PREFER_SCREENSHOT, next).apply()
+                                },
+                                label = { Text(stringResource(R.string.pm_mode_fallback)) },
+                                modifier = Modifier.focusProperties { canFocus = false },
                             )
                         }
-                        FilledTonalButton(
-                            onClick = {
-                                userPaused = !userPaused
-                                if (!userPaused) mirrorSessionNonce++
-                            },
-                            enabled = shizuku == ShizukuStatus.READY && hostDisplayId != Display.DEFAULT_DISPLAY && !pipActive,
-                            modifier = Modifier.focusProperties { canFocus = false },
-                        ) {
-                            Text(
-                                if (userPaused) stringResource(R.string.pm_start)
-                                else stringResource(R.string.pm_stop),
-                            )
+                        MirrorTooltip(stringResource(R.string.tip_pm_power)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val action = if (phoneState != Display.STATE_ON) {
+                                        PhoneNavAction.WAKE
+                                    } else {
+                                        PhoneNavAction.POWER
+                                    }
+                                    client.sendNavAction(action)
+                                },
+                                enabled = shizuku == ShizukuStatus.READY &&
+                                    ((mirrorRunning && !userPaused) || pipActive) &&
+                                    !dexAlwaysOff,
+                                modifier = Modifier.focusProperties { canFocus = false },
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_pm_power),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    if (phoneState != Display.STATE_ON) {
+                                        stringResource(R.string.pm_wake_screen)
+                                    } else {
+                                        stringResource(R.string.pm_power_toggle)
+                                    },
+                                )
+                            }
+                        }
+                        MirrorTooltip(stringResource(R.string.tip_pm_pip)) {
+                            FilledTonalButton(
+                                onClick = {
+                                    if (pipActive) {
+                                        PhoneMirrorOverlayService.stop(context)
+                                        return@FilledTonalButton
+                                    }
+                                    val targetDisplay = if (hostDisplayId != Display.DEFAULT_DISPLAY) {
+                                        hostDisplayId
+                                    } else {
+                                        detectedDexId
+                                    }
+                                    if (targetDisplay <= Display.DEFAULT_DISPLAY) return@FilledTonalButton
+                                    scope.launch {
+                                        var canDraw = Settings.canDrawOverlays(context)
+                                        if (!canDraw) {
+                                            runCatching { client.allowOverlayPermission() }
+                                            canDraw = Settings.canDrawOverlays(context)
+                                        }
+                                        if (!canDraw) {
+                                            errorMessage = context.getString(R.string.pm_pip_need_permission)
+                                            val permIntent = Intent(
+                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Uri.parse("package:${context.packageName}"),
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            runCatching { context.startActivity(permIntent) }
+                                            return@launch
+                                        }
+                                        if (mirrorRunning) {
+                                            client.stopMirror()
+                                            mirrorRunning = false
+                                            physicalScreenOffActive = false
+                                            activeBackend = ""
+                                        }
+                                        PhoneMirrorOverlayService.start(
+                                            context = context,
+                                            displayId = targetDisplay,
+                                            preferScreenshot = preferScreenshot,
+                                            keepScreenOff = keepPhoneScreenOff,
+                                        )
+                                    }
+                                },
+                                enabled = shizuku == ShizukuStatus.READY &&
+                                    (pipActive || hostDisplayId != Display.DEFAULT_DISPLAY || detectedDexId > 0),
+                                modifier = Modifier.focusProperties { canFocus = false },
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_pm_pip),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    if (pipActive) stringResource(R.string.pm_pip_active_button)
+                                    else stringResource(R.string.pm_pip_button),
+                                )
+                            }
+                        }
+                        MirrorTooltip(stringResource(R.string.tip_pm_start_stop)) {
+                            FilledTonalButton(
+                                onClick = {
+                                    userPaused = !userPaused
+                                    if (!userPaused) mirrorSessionNonce++
+                                },
+                                enabled = shizuku == ShizukuStatus.READY && hostDisplayId != Display.DEFAULT_DISPLAY && !pipActive,
+                                modifier = Modifier.focusProperties { canFocus = false },
+                            ) {
+                                Text(
+                                    if (userPaused) stringResource(R.string.pm_start)
+                                    else stringResource(R.string.pm_stop),
+                                )
+                            }
                         }
                     }
                 }
@@ -843,5 +858,18 @@ private fun BlockingNoticeOverlay(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MirrorTooltip(tip: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(tip) } },
+        state = rememberTooltipState(),
+        modifier = modifier,
+    ) {
+        content()
     }
 }

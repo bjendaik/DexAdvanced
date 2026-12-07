@@ -122,4 +122,23 @@
     <string name="pacing_source_none">Mặc định Android</string>
     <string name="pacing_source_another_app">Ứng dụng khác</string>
     <string name="pacing_source_another_app_suffix"> (Từ ứng dụng khác)</string>
+    <string name="tip_overview_phone">Tần số quét hiện tại Android báo cáo cho màn hình tích hợp của điện thoại.</string>
+    <string name="tip_overview_external">Độ phân giải và tần số quét Android đang dùng cho màn hình ngoài kết nối qua DeX.</string>
+    <string name="tip_overview_qualcomm">Tín hiệu vật lý thực tế đọc trực tiếp từ Qualcomm IDisplayConfig trên màn hình ngoài.</string>
+    <string name="tip_overview_high_refresh">Trạng thái mở khóa High Refresh cho DeX (từ DexAdvanced, MultiStar hoặc sẵn sàng qua Samsung Binder).</string>
+    <string name="tip_overview_pacing_source">Nguồn tạo nhịp VSync đang dùng cho DeX: External Monitor, Phone Panel hay ứng dụng khác.</string>
+    <string name="tip_overview_toggle_hr">Bật/tắt nhanh chế độ High Refresh cho màn hình ngoài DeX (hỏi xác nhận nếu tắt cấu hình bật từ MultiStar).</string>
+    <string name="tip_overview_battery">Mức pin hiện tại và trạng thái nguồn sạc đo từ Android BatteryManager.</string>
+    <string name="tip_overview_protection">Trạng thái giới hạn sạc bảo vệ pin đang chạy qua Shizuku (tự hoàn nguyên khi ngắt cáp hoặc dừng).</string>
+    <string name="tip_overview_spen">Trạng thái kết nối Samsung S Pen Air Actions và con trỏ chuột ảo hệ thống.</string>
+    <string name="tip_overview_shizuku">Trạng thái dịch vụ Shizuku ADB shell (UID 2000) cấp quyền hệ thống không cần root.</string>
+    <string name="tip_overview_dex_web">Phát Wireless DeX hoặc màn hình ảo qua trình duyệt Chrome trên mạng LAN.</string>
+    <string name="tip_settings_language">Đổi ngôn ngữ giao diện ứng dụng giữa Tiếng Việt và English.</string>
+    <string name="tip_settings_update">Kiểm tra, tải xuống và xác minh chữ ký APK phát hành mới từ GitHub Releases.</string>
+    <string name="tip_settings_shizuku">Mở Shizuku để cấp hoặc thu hồi quyền chạy tiến trình shell UID 2000.</string>
+    <string name="tip_settings_notifications">Mở cài đặt thông báo Android để bật cảnh báo đếm ngược 15 giây và trạng thái nền.</string>
+    <string name="tip_settings_theme">Chọn giao diện Sáng, Tối hoặc tự động theo chế độ hệ thống.</string>
+    <string name="tip_settings_menu">Đặt thanh điều hướng ở cạnh dưới hoặc cạnh trái (chế độ Tự động chuyển sang trái trên màn rộng DeX).</string>
+    <string name="tip_settings_backup">Xuất hoặc nhập toàn bộ giao diện, hồ sơ màn hình DeX và cài đặt các module ra tệp JSON.</string>
+    <string name="tip_settings_log">Xem lịch sử thao tác, lỗi và sự kiện khôi phục gần đây từ các module.</string>
 </resources>

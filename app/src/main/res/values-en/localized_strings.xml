@@ -122,4 +122,23 @@
     <string name="pacing_source_none">Android Default</string>
     <string name="pacing_source_another_app">Other app</string>
     <string name="pacing_source_another_app_suffix"> (From another app)</string>
+    <string name="tip_overview_phone">Current refresh rate reported by Android for the built-in phone screen.</string>
+    <string name="tip_overview_external">Active resolution and refresh rate reported by Android for the connected external DeX display.</string>
+    <string name="tip_overview_qualcomm">Actual physical display timing read directly from Qualcomm IDisplayConfig.</string>
+    <string name="tip_overview_high_refresh">Current High Refresh unlock state for DeX (DexAdvanced, external MultiStar, or ready via Samsung Binder).</string>
+    <string name="tip_overview_pacing_source">Active VSync pacing source driving DeX: External Monitor, Phone Panel, or another app.</string>
+    <string name="tip_overview_toggle_hr">Quickly toggle DeX High Refresh (prompts before disabling an externally enabled MultiStar setting).</string>
+    <string name="tip_overview_battery">Current battery percentage and charging source reported by Android BatteryManager.</string>
+    <string name="tip_overview_protection">Status of Shizuku-managed battery protection limit (restores automatically on unplug or stop).</string>
+    <string name="tip_overview_spen">Connection status for Samsung S Pen Air Actions and the virtual system pointer.</string>
+    <string name="tip_overview_shizuku">Status of Shizuku ADB shell (UID 2000) service providing non-root system control.</string>
+    <string name="tip_overview_dex_web">Stream Wireless DeX or a virtual display to Chrome over your local network.</string>
+    <string name="tip_settings_language">Switch the application UI language between Vietnamese and English.</string>
+    <string name="tip_settings_update">Check for updates and verify APK signatures directly from GitHub Releases.</string>
+    <string name="tip_settings_shizuku">Open Shizuku manager to grant or revoke shell UID 2000 permissions.</string>
+    <string name="tip_settings_notifications">Open Android notification settings for 15-second mode confirmations and background alerts.</string>
+    <string name="tip_settings_theme">Choose Light, Dark, or follow the system appearance automatically.</string>
+    <string name="tip_settings_menu">Place navigation at the bottom or left rail (Auto adapts to wide DeX screens).</string>
+    <string name="tip_settings_backup">Export or import theme, saved DeX display profiles, and module preferences as JSON.</string>
+    <string name="tip_settings_log">Inspect recent activity, diagnostics events, and recovery logs across modules.</string>
 </resources>

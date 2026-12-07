@@ -17,11 +17,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -107,63 +112,84 @@ class ChargingPanel(private val host: ComponentActivity) {
             Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(stringResource(R.string.charge_limit), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(stringResource(R.string.charge_threshold, status.requestedLimit ?: threshold))
-                Slider(
-                    value = (status.requestedLimit ?: threshold).toFloat(),
-                    onValueChange = { threshold = it.roundToInt() },
-                    valueRange = limits.first.toFloat()..limits.last.toFloat(),
-                    steps = limits.last - limits.first - 1,
-                    onValueChangeFinished = {
-                        feature.applySettings(feature.settings.value.copy(threshold = threshold))
-                    },
-                    enabled = editable,
-                    modifier = Modifier.semantics { contentDescription = thresholdLabel },
-                )
+                ChargingTooltip(stringResource(R.string.tip_charge_slider)) {
+                    Slider(
+                        value = (status.requestedLimit ?: threshold).toFloat(),
+                        onValueChange = { threshold = it.roundToInt() },
+                        valueRange = limits.first.toFloat()..limits.last.toFloat(),
+                        steps = limits.last - limits.first - 1,
+                        onValueChangeFinished = {
+                            feature.applySettings(feature.settings.value.copy(threshold = threshold))
+                        },
+                        enabled = editable,
+                        modifier = Modifier.semantics { contentDescription = thresholdLabel },
+                    )
+                }
                 Text(stringResource(R.string.charge_limit_hint),
                     style = MaterialTheme.typography.bodySmall)
-                Row(
-                    Modifier.fillMaxWidth().toggleable(settings.autoWithWiredDisplay, role = Role.Switch,
-                        onValueChange = onAutoWithWiredDisplay).padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(stringResource(R.string.charge_limit_auto), Modifier.weight(1f))
-                    Switch(checked = settings.autoWithWiredDisplay, onCheckedChange = null)
+                ChargingTooltip(stringResource(R.string.tip_charge_auto)) {
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(settings.autoWithWiredDisplay, role = Role.Switch,
+                            onValueChange = onAutoWithWiredDisplay).padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(stringResource(R.string.charge_limit_auto), Modifier.weight(1f))
+                        Switch(checked = settings.autoWithWiredDisplay, onCheckedChange = null)
+                    }
                 }
                 Text(when {
                     status.appliedLimit != null -> stringResource(R.string.charge_applied, status.appliedLimit)
                     status.detail.isEmpty() -> stringResource(R.string.charge_limit_inactive)
                     else -> status.detail
                 })
-                OutlinedButton({ feature.toggleProtection(host) }, Modifier.fillMaxWidth(), enabled = !status.stopping) {
-                    Text(when {
-                        status.stopping -> stringResource(R.string.charge_limit_restoring)
-                        status.running -> stringResource(R.string.charge_limit_stop)
-                        status.restorePending -> stringResource(R.string.charge_limit_restore)
-                        else -> stringResource(R.string.charge_limit_enable)
-                    })
+                ChargingTooltip(stringResource(R.string.tip_charge_toggle)) {
+                    OutlinedButton({ feature.toggleProtection(host) }, Modifier.fillMaxWidth(), enabled = !status.stopping) {
+                        Text(when {
+                            status.stopping -> stringResource(R.string.charge_limit_restoring)
+                            status.running -> stringResource(R.string.charge_limit_stop)
+                            status.restorePending -> stringResource(R.string.charge_limit_restore)
+                            else -> stringResource(R.string.charge_limit_enable)
+                        })
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChargingTooltip(tip: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(tip) } },
+        state = rememberTooltipState(),
+        modifier = modifier,
+    ) {
+        content()
+    }
+}
+
 @Composable
 private fun PowerCard(sample: ChargingSample?, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        ),
-        shape = RoundedCornerShape(25.dp),
-    ) {
-        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.battery_power), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(sample?.wattText ?: "— W", style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.ExtraBold)
-            val capacity = sample?.batteryPercent?.let { "$it%" } ?: "—"
-            val temperature = sample?.temperatureC?.let { String.format(Locale.getDefault(), "%.1f °C", it) } ?: "—"
-            Text(stringResource(R.string.battery_power_level, capacity))
-            Text(stringResource(R.string.battery_power_temp, temperature))
+    ChargingTooltip(stringResource(R.string.tip_charge_power), modifier = modifier) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+            shape = RoundedCornerShape(25.dp),
+        ) {
+            Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.battery_power), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(sample?.wattText ?: "— W", style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.ExtraBold)
+                val capacity = sample?.batteryPercent?.let { "$it%" } ?: "—"
+                val temperature = sample?.temperatureC?.let { String.format(Locale.getDefault(), "%.1f °C", it) } ?: "—"
+                Text(stringResource(R.string.battery_power_level, capacity))
+                Text(stringResource(R.string.battery_power_temp, temperature))
+            }
         }
     }
 }

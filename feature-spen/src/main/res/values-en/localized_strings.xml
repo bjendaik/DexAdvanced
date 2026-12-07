@@ -28,4 +28,8 @@
     <string name="spen_session_active">S Pen session is active</string>
     <string name="spen_pointer_mode">Pointer mode</string>
     <string name="spen_scroll_mode">Scroll mode</string>
+    <string name="tip_spen_status">Live status of Samsung S Pen Remote SDK, Air Actions, and the virtual system mouse device.</string>
+    <string name="tip_spen_toggle">Enable or stop S Pen Air Mouse (uses Shizuku to inject a virtual pointer device).</string>
+    <string name="tip_spen_auto">Automatically start Air Mouse when detaching the S Pen and stop when re-inserted.</string>
+    <string name="tip_spen_sensitivity">Adjust pointer speed multiplier for S Pen Air Motion gestures.</string>
 </resources>

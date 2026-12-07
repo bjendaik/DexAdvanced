@@ -57,4 +57,9 @@
     <string name="pm_dex_screen_off_turn_on">Gạt tắt &amp; bật màn ĐT</string>
     <string name="pm_dex_screen_off_locked_toast">Đang bật công tắc Tắt màn hình khi chạy DeX ở mục Màn hình.</string>
     <string name="pm_phone_panel_pacing_warning">⚠ DeX đang dùng Phone Panel Pacing: tắt màn hình vật lý điện thoại có thể làm giảm nhịp DeX về 60 Hz.</string>
+    <string name="tip_pm_screen_off">Giữ màn hình vật lý điện thoại tắt tối trong lúc phản chiếu mà không khóa máy (vẫn điều khiển qua DeX bình thường).</string>
+    <string name="tip_pm_mode_fallback">Chuyển sang chụp khung hình tương thích khi chế độ VirtualDisplay gặp lỗi hiển thị một số ứng dụng.</string>
+    <string name="tip_pm_power">Đánh thức màn hình điện thoại hoặc gửi nút nguồn bật/tắt.</string>
+    <string name="tip_pm_pip">Ghim cửa sổ PhoneMirror nổi ở góc màn hình DeX để điều khiển điện thoại song song với ứng dụng khác.</string>
+    <string name="tip_pm_start_stop">Bắt đầu hoặc dừng phiên phản chiếu và điều khiển màn hình điện thoại từ DeX.</string>
 </resources>

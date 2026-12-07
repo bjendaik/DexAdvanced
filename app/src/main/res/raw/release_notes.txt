@@ -1,4 +1,3 @@
-0.4.51-dev
-- Hoàn thiện hỗ trợ đồng thời cả máy Samsung chip Snapdragon (Qualcomm HAL) và Exynos (DisplayManager / Phone Panel Pacing khi thiếu `RESTRICT_DISPLAY_MODES`), tránh kẹt ở danh sách 1 mode 60 Hz trên Exynos.
-- Sửa lỗi tự nhảy sai DPI về 75% (160 DPI) khi đổi độ phân giải hoặc tỉ lệ màn hình; luôn giữ nguyên DPI đang dùng/chọn (kể cả mức lẻ của hệ thống) và đưa về 100% Mặc định thay vì mục đầu danh sách.
-- Mở rộng danh sách DPI cao hơn lên tới 480 / 532 / 640 DPI cho màn hình 2K trở lên (hiển thị ngay khi chọn độ phân giải 2K/4K).
+0.4.52-dev
+- Thêm chú thích nổi kiểu Windows (hover bằng chuột/S Pen trên DeX hoặc nhấn giữ trên cảm ứng) cho toàn bộ các module: Tổng quan, Màn hình, Bảo vệ pin, PhoneMirror, DeX Web, S Pen Air Mouse và Cài đặt (hỗ trợ cả Tiếng Việt & English).
+- Trong tab Màn hình, tách riêng các dòng High Refresh, Backend, Khả năng và Nguồn nhịp để rê chuột vào từng dòng hiện đúng giải thích động (kể cả giải thích rõ khi Khả năng tạm báo UNSUPPORTED do bên khác giữ `forcedPacesetterDisplayId`).

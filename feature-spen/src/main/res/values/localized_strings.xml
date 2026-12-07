@@ -28,4 +28,8 @@
     <string name="spen_session_active">Đang duy trì phiên đọc S Pen</string>
     <string name="spen_pointer_mode">Rê chuột</string>
     <string name="spen_scroll_mode">Cuộn</string>
+    <string name="tip_spen_status">Trạng thái kết nối với Samsung S Pen Remote SDK, Air Actions và thiết bị chuột ảo hệ thống.</string>
+    <string name="tip_spen_toggle">Bật hoặc tắt chuột bay S Pen Air Mouse (yêu cầu Shizuku để tạo thiết bị trỏ hệ thống).</string>
+    <string name="tip_spen_auto">Tự động khởi động Air Mouse khi rút S Pen khỏi máy và dừng khi cắm bút trở lại.</string>
+    <string name="tip_spen_sensitivity">Kéo để chỉnh tốc độ di chuyển con trỏ Air Mouse theo chuyển động cổ tay/S Pen.</string>
 </resources>

@@ -1,4 +1,3 @@
-0.4.51-dev
-- Expand full Samsung device compatibility across both Snapdragon (Qualcomm HAL) and Exynos (`DisplayManager` + Phone Panel Pacing fallback when `RESTRICT_DISPLAY_MODES` is unavailable).
-- Fix DPI jumping randomly to 75% (160 DPI) after switching resolutions; preserve the active/selected DPI (or fall back safely to 100% Default instead of index 0).
-- Add higher DPI steps up to 480 / 532 / 640 DPI for 2K+ external displays, dynamically shown as soon as a 2K/4K resolution is picked.
+0.4.52-dev
+- Add Windows-style hover tooltips (mouse / S Pen hover on DeX and long-press on touch) across all modules: Overview, Display, Battery Protection, PhoneMirror, DeX Web, S Pen Air Mouse, and Settings (Vietnamese & English).
+- Split High Refresh, Backend, Capability, and Pacing Source into individual hoverable rows in Display with live contextual explanations (including why Capability temporarily reports UNSUPPORTED when another app/system holds `forcedPacesetterDisplayId`).
