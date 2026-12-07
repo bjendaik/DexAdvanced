@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -26,15 +28,15 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,18 +45,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.chargingdisplay.test.BatteryProtectionStatus
 import com.chargingdisplay.test.LogEntry
+import com.dexadvanced.notifications.HoverTooltips
 import com.dexadvanced.shizuku.ShizukuStatus
 import com.nhb.sda.DisplayModule
 import dev.dexweb.DexWeb
 import java.util.Locale
+import kotlinx.coroutines.delay
 import vn.spenairmouse.dex.SpenStatus
 
 @Composable
@@ -352,6 +361,23 @@ internal fun SettingsPage(
                 }
             }
         )
+        Panel(stringResource(R.string.hover_tooltips_title)) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .toggleable(
+                        value = appearance.hoverTooltips,
+                        role = Role.Switch,
+                        onValueChange = { enabled -> onAppearance(appearance.copy(hoverTooltips = enabled)) },
+                    )
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(stringResource(R.string.hover_tooltips_toggle), Modifier.weight(1f))
+                Switch(checked = appearance.hoverTooltips, onCheckedChange = null)
+            }
+            Text(stringResource(R.string.hover_tooltips_hint), style = MaterialTheme.typography.bodySmall)
+        }
         HoverTooltip(stringResource(R.string.tip_settings_backup)) {
             Panel(stringResource(R.string.backup_restore)) {
                 Text(stringResource(R.string.backup_hint))
@@ -410,13 +436,66 @@ private fun SpenStatus.connectionLabel() =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HoverTooltip(tip: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-        tooltip = { PlainTooltip { Text(tip) } },
-        state = rememberTooltipState(),
-        modifier = modifier,
+    val context = LocalContext.current
+    var enabled by remember(context) { mutableStateOf(HoverTooltips.isEnabled(context)) }
+    DisposableEffect(context) {
+        val observer = HoverTooltips.observe(context) { enabled = it }
+        enabled = HoverTooltips.isEnabled(context)
+        onDispose { observer.close() }
+    }
+    var hovering by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(enabled, hovering, tip) {
+        visible = false
+        if (enabled && hovering && tip.isNotEmpty()) {
+            delay(HoverTooltips.HOVER_DELAY_MS)
+            visible = true
+        }
+    }
+    val positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider()
+    Box(
+        modifier = modifier.pointerInput(enabled) {
+            if (!enabled) return@pointerInput
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    when (event.type) {
+                        PointerEventType.Enter -> hovering = true
+                        PointerEventType.Exit, PointerEventType.Press -> {
+                            hovering = false
+                            visible = false
+                        }
+                    }
+                }
+            }
+        },
+        propagateMinConstraints = true,
     ) {
         content()
+        if (visible && enabled) {
+            Popup(
+                popupPositionProvider = positionProvider,
+                properties = PopupProperties(
+                    focusable = false,
+                    dismissOnBackPress = false,
+                    dismissOnClickOutside = false,
+                ),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.widthIn(max = 260.dp),
+                ) {
+                    Text(
+                        text = tip,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

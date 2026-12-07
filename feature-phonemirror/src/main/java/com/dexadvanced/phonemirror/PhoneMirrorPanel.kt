@@ -38,13 +38,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface as ComposeSurface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +68,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.dexadvanced.shizuku.ShizukuStatus
+import kotlinx.coroutines.delay
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import com.dexadvanced.notifications.HoverTooltips
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -864,12 +868,65 @@ private fun BlockingNoticeOverlay(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MirrorTooltip(tip: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-        tooltip = { PlainTooltip { Text(tip) } },
-        state = rememberTooltipState(),
-        modifier = modifier,
+    val context = LocalContext.current
+    var enabled by remember(context) { mutableStateOf(HoverTooltips.isEnabled(context)) }
+    DisposableEffect(context) {
+        val observer = HoverTooltips.observe(context) { enabled = it }
+        enabled = HoverTooltips.isEnabled(context)
+        onDispose { observer.close() }
+    }
+    var hovering by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(enabled, hovering, tip) {
+        visible = false
+        if (enabled && hovering && tip.isNotEmpty()) {
+            delay(HoverTooltips.HOVER_DELAY_MS)
+            visible = true
+        }
+    }
+    val positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider()
+    Box(
+        modifier = modifier.pointerInput(enabled) {
+            if (!enabled) return@pointerInput
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    when (event.type) {
+                        PointerEventType.Enter -> hovering = true
+                        PointerEventType.Exit, PointerEventType.Press -> {
+                            hovering = false
+                            visible = false
+                        }
+                    }
+                }
+            }
+        },
+        propagateMinConstraints = true,
     ) {
         content()
+        if (visible && enabled) {
+            Popup(
+                popupPositionProvider = positionProvider,
+                properties = PopupProperties(
+                    focusable = false,
+                    dismissOnBackPress = false,
+                    dismissOnClickOutside = false,
+                ),
+            ) {
+                ComposeSurface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.widthIn(max = 260.dp),
+                ) {
+                    Text(
+                        text = tip,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
     }
 }

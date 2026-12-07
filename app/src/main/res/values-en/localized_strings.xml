@@ -141,4 +141,7 @@
     <string name="tip_settings_menu">Place navigation at the bottom or left rail (Auto adapts to wide DeX screens).</string>
     <string name="tip_settings_backup">Export or import theme, saved DeX display profiles, and module preferences as JSON.</string>
     <string name="tip_settings_log">Inspect recent activity, diagnostics events, and recovery logs across modules.</string>
+    <string name="hover_tooltips_title">Hover tooltips</string>
+    <string name="hover_tooltips_toggle">Show explanations on mouse or S Pen hover (1s delay)</string>
+    <string name="hover_tooltips_hint">Turn this off if you do not want floating explanation tooltips to appear when hovering over controls and metrics.</string>
 </resources>

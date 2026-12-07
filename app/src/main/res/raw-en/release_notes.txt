@@ -1,3 +1,4 @@
-0.4.52-dev
-- Add Windows-style hover tooltips (mouse / S Pen hover on DeX and long-press on touch) across all modules: Overview, Display, Battery Protection, PhoneMirror, DeX Web, S Pen Air Mouse, and Settings (Vietnamese & English).
-- Split High Refresh, Backend, Capability, and Pacing Source into individual hoverable rows in Display with live contextual explanations (including why Capability temporarily reports UNSUPPORTED when another app/system holds `forcedPacesetterDisplayId`).
+0.4.53-dev
+- Fix broken controls in Battery Protection (Bypass Charging) and Compose buttons caused by Material 3 `TooltipBox` stealing pointer/focus events; replace with non-blocking hover tooltips.
+- Add a 1-second (1000ms) hover delay before tooltips appear across all Compose and View modules.
+- Add a Settings toggle to enable or disable Hover Tooltips (also included in JSON settings backup/restore).

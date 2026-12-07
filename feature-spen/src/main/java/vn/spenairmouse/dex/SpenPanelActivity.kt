@@ -26,6 +26,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import com.dexadvanced.notifications.HoverTooltips
 import java.text.NumberFormat
 
 abstract class SpenPanelActivity : PanelActivity() {
@@ -88,12 +89,12 @@ abstract class SpenPanelActivity : PanelActivity() {
 
         val session = card(content, getString(R.string.spen_connection))
         penStatus = label("", 14)
-        penStatus.tooltipText = getString(R.string.tip_spen_status)
+        HoverTooltips.bind(penStatus, getString(R.string.tip_spen_status))
         session.addView(penStatus, item(top = 8, bottom = 8))
         start = action(getString(R.string.spen_enable), primary = true) {
             toggleSpenSession()
         }
-        start.tooltipText = getString(R.string.tip_spen_toggle)
+        HoverTooltips.bind(start, getString(R.string.tip_spen_toggle))
         session.addView(start, item(top = 4))
         autoPen = toggle(getString(R.string.spen_auto), settings.autoPenSession) { enabled ->
             if (!rendering) {
@@ -102,7 +103,7 @@ abstract class SpenPanelActivity : PanelActivity() {
                 renderState()
             }
         }
-        autoPen.tooltipText = getString(R.string.tip_spen_auto)
+        HoverTooltips.bind(autoPen, getString(R.string.tip_spen_auto))
         session.addView(autoPen, item(top = 6))
         autoPenStatus = label("", 14, muted = true)
         session.addView(autoPenStatus, item(top = 4))
@@ -218,7 +219,7 @@ abstract class SpenPanelActivity : PanelActivity() {
         section.addView(name, item(top = 10))
         val slider = SeekBar(panelContext).apply {
             contentDescription = getString(R.string.spen_sensitivity)
-            tooltipText = getString(R.string.tip_spen_sensitivity)
+            HoverTooltips.bind(this, getString(R.string.tip_spen_sensitivity))
             min = SPEN_SENSITIVITY_RANGE.first
             max = SPEN_SENSITIVITY_RANGE.last
             progress = settings.sensitivityPercent

@@ -22,6 +22,7 @@ import android.widget.Spinner;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import com.dexadvanced.notifications.HoverTooltips;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
@@ -201,35 +202,35 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         LinearLayout card = Ui.card(columns.left, surface);
         Ui.heading(card, host.getString(R.string.display_device), 20);
         displays = spinner(card, host.getString(R.string.display_choose), this::selectDisplay);
-        displays.setTooltipText(host.getString(R.string.tip_display_choose));
+        HoverTooltips.bind(displays, host.getString(R.string.tip_display_choose));
         Ui.text(card, host.getString(R.string.display_measured_pacing), 13);
         externalHz = Ui.heading(card, "— fps", 34);
-        externalHz.setTooltipText(host.getString(R.string.tip_display_fps));
+        HoverTooltips.bind(externalHz, host.getString(R.string.tip_display_fps));
         frameProbe = new FrameProbe(panelContext, fps -> {
             localFps = fps;
             localFpsAt = android.os.SystemClock.elapsedRealtime();
         });
         card.addView(frameProbe, new LinearLayout.LayoutParams(Ui.dp(panelContext, 4), Ui.dp(panelContext, 4)));
         signalHz = Ui.text(card, host.getString(R.string.display_signal_missing), 14);
-        signalHz.setTooltipText(host.getString(R.string.tip_display_signal));
+        HoverTooltips.bind(signalHz, host.getString(R.string.tip_display_signal));
         externalInfo = Ui.text(card, "", 14);
-        externalInfo.setTooltipText(host.getString(R.string.tip_display_info));
+        HoverTooltips.bind(externalInfo, host.getString(R.string.tip_display_info));
         highRefreshInfo = Ui.text(card, "", 14);
         highRefreshInfo.setVisibility(View.GONE);
         backendInfo = Ui.text(card, "", 14);
         backendInfo.setVisibility(View.GONE);
-        backendInfo.setTooltipText(host.getString(R.string.tip_display_backend));
+        HoverTooltips.bind(backendInfo, host.getString(R.string.tip_display_backend));
         capabilityInfo = Ui.text(card, "", 14);
         capabilityInfo.setVisibility(View.GONE);
         pacingSourceInfo = Ui.text(card, "", 14);
         pacingSourceInfo.setVisibility(View.GONE);
         hardwareInfo = Ui.text(card, "", 14);
-        hardwareInfo.setTooltipText(host.getString(R.string.tip_display_hardware));
+        HoverTooltips.bind(hardwareInfo, host.getString(R.string.tip_display_hardware));
 
         card = Ui.card(columns.right, surface);
         Ui.heading(card, host.getString(R.string.display_app_pacing), 20);
         samsungRefresh = Ui.button(card, host.getString(R.string.display_high_refresh_on), accent, this::samsungHighRefresh);
-        samsungRefresh.setTooltipText(host.getString(R.string.tip_display_high_refresh_btn));
+        HoverTooltips.bind(samsungRefresh, host.getString(R.string.tip_display_high_refresh_btn));
         status = Ui.text(card, "", 14);
         Ui.space(card, 12);
         phoneSizeBox = Ui.column(panelContext);
@@ -242,25 +243,25 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         LinearLayout topLeftCell = twoColCell(scaleTopRow, true);
         LinearLayout topRightCell = twoColCell(scaleTopRow, false);
         scaleSize = spinner(topLeftCell, host.getString(R.string.display_scale_size), this::onScaleSizeChanged);
-        scaleSize.setTooltipText(host.getString(R.string.tip_display_scale_size));
+        HoverTooltips.bind(scaleSize, host.getString(R.string.tip_display_scale_size));
         scaleRatio = spinner(topRightCell, host.getString(R.string.display_scale_ratio), this::onScaleRatioChanged);
-        scaleRatio.setTooltipText(host.getString(R.string.tip_display_scale_ratio));
+        HoverTooltips.bind(scaleRatio, host.getString(R.string.tip_display_scale_ratio));
         card.addView(scaleTopRow);
 
         LinearLayout bottomRow = twoColRow();
         bottomLeftCell = twoColCell(bottomRow, true);
         bottomRightCell = twoColCell(bottomRow, false);
         pacingRate = spinner(bottomLeftCell, host.getString(R.string.display_refresh_rate), () -> setPacingEnabled(app.shizuku.snapshot()));
-        pacingRate.setTooltipText(host.getString(R.string.tip_display_pacing_rate));
+        HoverTooltips.bind(pacingRate, host.getString(R.string.tip_display_pacing_rate));
         scaleDensity = spinner(bottomRightCell, host.getString(R.string.display_scale_density), () -> {});
-        scaleDensity.setTooltipText(host.getString(R.string.tip_display_scale_density));
+        HoverTooltips.bind(scaleDensity, host.getString(R.string.tip_display_scale_density));
         card.addView(bottomRow);
 
         LinearLayout actionButtons = new LinearLayout(panelContext);
         pacingApply = Ui.button(actionButtons, host.getString(R.string.display_apply), accent, this::applyCombined);
-        pacingApply.setTooltipText(host.getString(R.string.tip_display_apply));
+        HoverTooltips.bind(pacingApply, host.getString(R.string.tip_display_apply));
         scaleReset = Ui.button(actionButtons, host.getString(R.string.display_scale_reset), accent, () -> applyDexScale(true));
-        scaleReset.setTooltipText(host.getString(R.string.tip_display_scale_reset));
+        HoverTooltips.bind(scaleReset, host.getString(R.string.tip_display_scale_reset));
         pacingApply.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         scaleReset.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(actionButtons);
@@ -277,11 +278,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         keepMode.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         pacingStatus = Ui.text(card, host.getString(R.string.display_no_pacing), 14);
         phoneDefault = Ui.button(card, host.getString(R.string.display_restore_phone), accent, () -> requestPacing(""));
-        phoneDefault.setTooltipText(host.getString(R.string.tip_display_phone_default));
+        HoverTooltips.bind(phoneDefault, host.getString(R.string.tip_display_phone_default));
         autoApply = Ui.toggle(card, host.getString(R.string.display_auto_apply), module.autoApply(), enabled -> {
             if (enabled != module.autoApply()) module.setAutoApply(enabled);
         });
-        autoApply.setTooltipText(host.getString(R.string.tip_display_auto_apply));
+        HoverTooltips.bind(autoApply, host.getString(R.string.tip_display_auto_apply));
         boolean initDexOff = dexScreenOffChecked != null && dexScreenOffChecked.getAsBoolean();
         dexScreenOff = Ui.toggle(card, host.getString(R.string.display_dex_screen_off), initDexOff, enabled -> {
             if (!syncing && dexScreenOffChanged != null) {
@@ -296,7 +297,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 }
             }
         });
-        dexScreenOff.setTooltipText(host.getString(R.string.tip_display_dex_screen_off));
+        HoverTooltips.bind(dexScreenOff, host.getString(R.string.tip_display_dex_screen_off));
         phonePacingWarning = Ui.text(card, "", 13);
         phonePacingWarning.setTextColor(Color.parseColor("#E65100"));
         phonePacingWarning.setVisibility(View.GONE);
@@ -638,7 +639,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         String cleanPrefix = prefix.startsWith("\n") ? prefix.substring(1) : prefix;
         view.setVisibility(View.VISIBLE);
         view.setText(cleanPrefix + value);
-        view.setTooltipText(tooltip);
+        HoverTooltips.bind(view, tooltip);
     }
 
     private String tooltipForHighRefresh(Bundle state) {

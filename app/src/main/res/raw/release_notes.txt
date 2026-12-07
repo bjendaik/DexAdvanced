@@ -1,3 +1,4 @@
-0.4.52-dev
-- Thêm chú thích nổi kiểu Windows (hover bằng chuột/S Pen trên DeX hoặc nhấn giữ trên cảm ứng) cho toàn bộ các module: Tổng quan, Màn hình, Bảo vệ pin, PhoneMirror, DeX Web, S Pen Air Mouse và Cài đặt (hỗ trợ cả Tiếng Việt & English).
-- Trong tab Màn hình, tách riêng các dòng High Refresh, Backend, Khả năng và Nguồn nhịp để rê chuột vào từng dòng hiện đúng giải thích động (kể cả giải thích rõ khi Khả năng tạm báo UNSUPPORTED do bên khác giữ `forcedPacesetterDisplayId`).
+0.4.53-dev
+- Khắc phục lỗi mất thao tác trong tab Bảo vệ pin (Bypass Charging) và các nút Compose do `TooltipBox` chiếm focus khi hiển thị popup; thay thế bằng tooltip không chặn chạm/kéo/bấm.
+- Đặt độ trễ 1 giây (1000ms) sau khi di chuột hoặc S Pen vào mới hiện chú thích trên tất cả các module (Compose và View).
+- Thêm nút bật/tắt Chú thích khi di chuột trong Cài đặt (đồng thời lưu trong tệp sao lưu JSON).
