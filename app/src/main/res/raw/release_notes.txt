@@ -1,4 +1,2 @@
-0.4.53-dev
-- Khắc phục lỗi mất thao tác trong tab Bảo vệ pin (Bypass Charging) và các nút Compose do `TooltipBox` chiếm focus khi hiển thị popup; thay thế bằng tooltip không chặn chạm/kéo/bấm.
-- Đặt độ trễ 1 giây (1000ms) sau khi di chuột hoặc S Pen vào mới hiện chú thích trên tất cả các module (Compose và View).
-- Thêm nút bật/tắt Chú thích khi di chuột trong Cài đặt (đồng thời lưu trong tệp sao lưu JSON).
+0.4.54-dev
+- Bổ sung phần trăm `%` nhất quán cho các mức DPI tùy chỉnh đang áp dụng (như `160 DPI`) trong danh sách DPI ở tab Màn hình.

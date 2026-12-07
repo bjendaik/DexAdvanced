@@ -1,4 +1,2 @@
-0.4.53-dev
-- Fix broken controls in Battery Protection (Bypass Charging) and Compose buttons caused by Material 3 `TooltipBox` stealing pointer/focus events; replace with non-blocking hover tooltips.
-- Add a 1-second (1000ms) hover delay before tooltips appear across all Compose and View modules.
-- Add a Settings toggle to enable or disable Hover Tooltips (also included in JSON settings backup/restore).
+0.4.54-dev
+- Consistently show the percentage prefix (`%`) for active custom DPI entries (such as `160 DPI`) in the Display DPI selector.

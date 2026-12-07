@@ -39,6 +39,9 @@ public class DexScaleControllerTest {
         assertEquals(284, qhdOptions.get(DexScaleController.selectDensityIndex(qhdOptions, 284)).density());
         // Unmatched DPI must fall back to 100% (density == 0), never index 0 (75%).
         assertEquals(0, qhdOptions.get(DexScaleController.selectDensityIndex(qhdOptions, 999)).density());
+
+        List<DexScaleController.DensityOption> custom160 = DexScaleController.densityOptions(240, 1920, 1080, 160, "Default");
+        assertTrue(custom160.stream().anyMatch(o -> o.density() == 160 && o.label().equals("67% · 160 DPI")));
     }
 
     @Test public void marksDefaultOnRightSideOfMatchingAspectRatio() {

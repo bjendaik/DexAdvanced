@@ -368,7 +368,8 @@ final class DexScaleController {
         }
         int clampedCustom = activeCustomDpi > 0 ? Math.max(96, Math.min(640, activeCustomDpi)) : 0;
         if (clampedCustom > 0 && clampedCustom != base && !unique.containsKey(clampedCustom)) {
-            unique.put(clampedCustom, new DensityOption(clampedCustom + " DPI", clampedCustom));
+            int pct = Math.max(1, (int) Math.round((clampedCustom * 100.0) / base));
+            unique.put(clampedCustom, new DensityOption(pct + "% · " + clampedCustom + " DPI", clampedCustom));
         }
         List<DensityOption> sorted = new ArrayList<>(unique.values());
         sorted.sort(java.util.Comparator.comparingInt(o -> o.density() == 0 ? base : o.density()));
