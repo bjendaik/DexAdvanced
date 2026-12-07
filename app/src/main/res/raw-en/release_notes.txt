@@ -1,4 +1,3 @@
-0.4.43-dev
-- Added Android 13 / One UI 5.1 support (when Samsung High Refresh API, External Pacesetter, and Qualcomm HAL are unavailable) via Legacy Phone Panel Pacing (supporting both Legacy and Modern DesiredDisplayModeSpecs plus getDynamicDisplayInfo(IBinder) fallback).
-- Added live API probing, SurfaceFlinger ownership states (UNSUPPORTED, UNKNOWN, IDLE, OWNED, CONFLICT), FULL / PARTIAL / LIMITED / UNSUPPORTED capability reporting, and External Monitor / Phone Panel pacing-source display.
-- Updated the High Refresh toggle and background auto-apply to support Phone Panel Pacing on DeX connect, and added warnings when turning off the physical phone screen could reduce DeX FPS.
+0.4.44-dev
+- Lock system refresh settings (min_refresh_rate, peak_refresh_rate, refresh_rate_mode) alongside SurfaceControl DesiredDisplayModeSpecs on both the phone panel and external display so all apps and the DeX home screen stay at 120 Hz on Android 13 / One UI 5.1.
+- Re-assert specs when Adaptive/DisplayModeDirector downclocks on window transitions while yielding cleanly to explicit user/app changes and restoring exact original settings on disable or disconnect.

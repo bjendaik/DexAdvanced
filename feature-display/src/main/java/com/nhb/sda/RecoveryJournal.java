@@ -14,6 +14,8 @@ final class RecoveryJournal {
     private final AtomicFile samsungFile;
     private final AtomicFile pacingFile;
     private final AtomicFile externalPacingFile;
+    private final AtomicFile externalPolicyFile;
+    private final AtomicFile systemRefreshFile;
 
     RecoveryJournal(String packageName) throws Exception {
         File directory = new File("/data/local/tmp", packageName + "-display-recovery");
@@ -25,6 +27,8 @@ final class RecoveryJournal {
         samsungFile = new AtomicFile(new File(directory, "samsung.json"));
         pacingFile = new AtomicFile(new File(directory, "app-pacing.json"));
         externalPacingFile = new AtomicFile(new File(directory, "external-pacing.json"));
+        externalPolicyFile = new AtomicFile(new File(directory, "external-policy.json"));
+        systemRefreshFile = new AtomicFile(new File(directory, "system-refresh.json"));
     }
 
     DisplaySafetyManager.State mode() throws Exception {
@@ -99,6 +103,40 @@ final class RecoveryJournal {
     void savePacing(AppPacingController.Backup backup) throws Exception {
         if (backup == null) pacingFile.delete();
         else write(pacingFile, encodePacing(backup));
+    }
+
+    AppPacingController.Backup externalPolicy() throws Exception {
+        JSONObject data = read(externalPolicyFile);
+        return data == null ? null : readPacing(data, null);
+    }
+
+    void saveExternalPolicy(AppPacingController.Backup backup) throws Exception {
+        if (backup == null) externalPolicyFile.delete();
+        else write(externalPolicyFile, encodePacing(backup));
+    }
+
+    SystemRefreshPolicy.Backup systemRefresh() throws Exception {
+        JSONObject data = read(systemRefreshFile);
+        if (data == null) return null;
+        return new SystemRefreshPolicy.Backup(
+                data.optString("minRate", SystemRefreshPolicy.UNSET),
+                data.optString("peakRate", SystemRefreshPolicy.UNSET),
+                data.optString("samsungMode", SystemRefreshPolicy.UNSET),
+                data.optInt("appliedHz", 0),
+                data.optString("appliedSamsungMode", ""));
+    }
+
+    void saveSystemRefresh(SystemRefreshPolicy.Backup backup) throws Exception {
+        if (backup == null) {
+            systemRefreshFile.delete();
+            return;
+        }
+        write(systemRefreshFile, new JSONObject()
+                .put("minRate", backup.minRate())
+                .put("peakRate", backup.peakRate())
+                .put("samsungMode", backup.samsungMode())
+                .put("appliedHz", backup.appliedHz())
+                .put("appliedSamsungMode", backup.appliedSamsungMode()));
     }
 
     private static JSONObject encodePacing(AppPacingController.Backup backup) throws Exception {

@@ -1,4 +1,3 @@
-0.4.43-dev
-- Hỗ trợ Android 13 / One UI 5.1 (thiếu Samsung High Refresh API, External Pacesetter và Qualcomm HAL) thông qua Legacy Phone Panel Pacing (cả Legacy và Modern DesiredDisplayModeSpecs + fallback getDynamicDisplayInfo(IBinder)).
-- Tự dò API thực tế và phân biệt trạng thái SurfaceFlinger (UNSUPPORTED, UNKNOWN, IDLE, OWNED, CONFLICT) cùng mức khả năng FULL / PARTIAL / LIMITED / UNSUPPORTED và nguồn nhịp External Monitor / Phone Panel.
-- Hỗ trợ công tắc High Refresh tự chọn phương thức tương thích, tự áp dụng cấu hình Phone Panel Pacing khi kết nối DeX qua dịch vụ nền và cảnh báo khi tắt màn hình điện thoại có thể làm giảm nhịp DeX.
+0.4.44-dev
+- Khóa đồng bộ tần số hệ thống (min_refresh_rate, peak_refresh_rate, refresh_rate_mode) cùng DesiredDisplayModeSpecs trên cả panel điện thoại và màn hình ngoài để toàn bộ ứng dụng và màn hình chờ DeX trên Android 13 / One UI 5.1 giữ được 120 Hz thay vì rơi về 60 Hz khi chuyển ứng dụng.
+- Tự động giữ vững chính sách khi DisplayModeDirector/Adaptive tự hạ nhịp lúc chuyển cửa sổ, vẫn nhường ngay nếu người dùng/ứng dụng khác đổi cài đặt và khôi phục chính xác cấu hình gốc khi tắt hoặc rút cáp.

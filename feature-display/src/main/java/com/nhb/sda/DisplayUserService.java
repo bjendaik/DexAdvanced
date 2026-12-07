@@ -31,6 +31,8 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private DisplaySafetyManager.State phoneTrial;
     private AppPacingController.Backup phoneBeforeTrial;
     private ModeSpec phoneTrialExternalMode;
+    private AppPacingController.Backup externalPolicy;
+    private SystemRefreshPolicy.Backup systemRefresh;
     private ExternalPacesetter.Codes pacingCodes;
     private ExternalPacesetter.Backup externalPacing;
     private boolean externalPacingRestore;
@@ -53,6 +55,8 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private boolean samsungApiAvailable;
     private IBinder shizuku;
     private final IBinder.DeathRecipient shizukuDeath = () -> requestRestoreOnDeath();
+    private android.hardware.display.DisplayManager displayManager;
+    private android.hardware.display.DisplayManager.DisplayListener panelWatcher;
 
     public DisplayUserService(Context context) {
         displays = new DisplayDetectionManager(null);
@@ -72,8 +76,14 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 externalPacing = journal.externalPacing();
 
                 pacing = journal.pacing();
+                externalPolicy = journal.externalPolicy();
+                systemRefresh = journal.systemRefresh();
                 pacingRestore = pacing != null;
                 phoneDisplayRestore = pacing != null && !pacing.wiredDisplay().isEmpty();
+                if (pacing == null && (externalPolicy != null || systemRefresh != null)) {
+                    restoreExternalAndSystemPolicy();
+                }
+                registerPanelWatcher(context);
                 state = journal.mode();
                 qualcommSignature = journal.qualcommSignature();
                 samsung = journal.samsung();
@@ -121,17 +131,12 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     message = "Đã hết hạn; đã trả panel điện thoại về chính sách trước đó";
                 } else if (pacingRestore || !phonePacing() && unique(screens, pacing.externalIdentity()) == null) {
                     releasePacing();
-                } else if (!AppPacingController.read(pacing.panelPhysical()).equals(pacing.applied())) {
-                    boolean legacyExt = !phonePacing() && pacing.appHz() > 60;
-                    var panel = phonePanel(screens);
-                    storePacing(null);
-                    phoneTrial = null;
-                    phoneBeforeTrial = null;
-                    phoneTrialExternalMode = null;
-                    if (legacyExt && panel != null && panel.displayState != Display.STATE_ON) {
-                        message = "Cảnh báo: Màn hình điện thoại đã tắt khiến Phone Panel Pacing bị đặt lại.";
-                    } else {
-                        message = "Android đã thay đổi chính sách nhịp vẽ";
+                } else {
+                    boolean panelDrifted = !AppPacingController.read(pacing.panelPhysical()).equals(pacing.applied());
+                    boolean extDrifted = externalPolicy != null
+                            && !AppPacingController.read(externalPolicy.panelPhysical()).equals(externalPolicy.applied());
+                    if (panelDrifted || extDrifted) {
+                        handlePacingDrift(screens, panelDrifted, extDrifted);
                     }
                 }
             } catch (Exception pacingError) {
@@ -189,6 +194,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         if (journal != null && (state != null || samsung != null || pacing != null || externalPacing != null || !lights.isEmpty())) {
             long delay = state != null && state.pending()
                     ? Math.max(0, Math.min(500, state.deadline() - SystemClock.elapsedRealtime())) : 2000;
+            if (pacing != null && !phonePacing() && !pacingRestore) delay = Math.min(delay, 700);
             if (phoneTrial != null) delay = Math.min(delay, Math.max(0,
                     Math.min(500, phoneTrial.deadline() - SystemClock.elapsedRealtime())));
             handler.postDelayed(watchdog, delay);
@@ -783,8 +789,12 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     }
 
     private boolean releasePacing(AppPacingController.Backup previous) throws Exception {
-        if (pacing == null) return false;
+        if (pacing == null) {
+            restoreExternalAndSystemPolicy();
+            return false;
+        }
         pacingRestore = true;
+        if (previous == null) restoreExternalAndSystemPolicy();
         var current = AppPacingController.read(pacing.panelPhysical());
         var target = previous == null ? pacing.original() : previous.applied();
         boolean restored = current.equals(pacing.applied());
@@ -801,6 +811,77 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         phoneBeforeTrial = null;
         phoneTrialExternalMode = null;
         return restored || current.equals(target);
+    }
+
+    private void registerPanelWatcher(Context context) {
+        try {
+            displayManager = context.getSystemService(android.hardware.display.DisplayManager.class);
+            if (displayManager == null) return;
+            panelWatcher = new android.hardware.display.DisplayManager.DisplayListener() {
+                @Override public void onDisplayAdded(int displayId) {
+                    if (pacing != null && !phonePacing() && !pacingRestore) handler.post(watchdog);
+                }
+                @Override public void onDisplayRemoved(int displayId) {
+                    if (pacing != null && !phonePacing() && !pacingRestore) handler.post(watchdog);
+                }
+                @Override public void onDisplayChanged(int displayId) {
+                    if (pacing != null && !phonePacing() && !pacingRestore) handler.post(watchdog);
+                }
+            };
+            displayManager.registerDisplayListener(panelWatcher, handler);
+        } catch (Exception ignored) {
+            // Fall back to watchdog polling when shell context cannot register a DisplayListener.
+        }
+    }
+
+    private void handlePacingDrift(java.util.List<DisplayDetectionManager.Screen> screens,
+                                   boolean panelDrifted, boolean extDrifted) throws Exception {
+        if (phonePacing()) {
+            storePacing(null);
+            phoneTrial = null;
+            phoneBeforeTrial = null;
+            phoneTrialExternalMode = null;
+            message = "Android đã thay đổi chính sách nhịp vẽ";
+            return;
+        }
+        var panel = phonePanel(screens);
+        if (SystemRefreshPolicy.changedExternally(systemRefresh)) {
+            // User or another app altered system refresh settings; clear backup before releasing so we don't overwrite them.
+            systemRefresh = null;
+            if (journal != null) journal.saveSystemRefresh(null);
+            releasePacing();
+            message = "Hệ thống hoặc ứng dụng khác đã đổi cấu hình tần số";
+            return;
+        }
+        if (panel != null && panel.displayState != Display.STATE_ON) {
+            if (pacing.appHz() > 60) {
+                message = "Cảnh báo: Màn hình điện thoại đang tắt khiến Phone Panel Pacing tạm hạ nhịp.";
+            }
+            return;
+        }
+        if (panelDrifted) {
+            AppPacingController.write(pacing.panelPhysical(), pacing.applied());
+        }
+        if (extDrifted && externalPolicy != null) {
+            AppPacingController.write(externalPolicy.panelPhysical(), externalPolicy.applied());
+        }
+    }
+
+    private void restoreExternalAndSystemPolicy() {
+        if (externalPolicy != null) {
+            try {
+                AppPacingController.write(externalPolicy.panelPhysical(), externalPolicy.original());
+            } catch (Exception ignored) {
+                // External monitor may already be disconnected.
+            }
+            externalPolicy = null;
+            try { if (journal != null) journal.saveExternalPolicy(null); } catch (Exception ignored) {}
+        }
+        if (systemRefresh != null) {
+            try { SystemRefreshPolicy.restore(systemRefresh); } catch (Exception ignored) {}
+            systemRefresh = null;
+            try { if (journal != null) journal.saveSystemRefresh(null); } catch (Exception ignored) {}
+        }
     }
 
     private boolean verifiedPhone(ModeSpec requested) {
@@ -1098,35 +1179,36 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         });
     }
 
-    private record LegacyContext(DisplayDetectionManager.Screen panel, ModeSpec link, ModeSpec panelActive,
+    private record LegacyContext(DisplayDetectionManager.Screen target, DisplayDetectionManager.Screen panel,
+                                 ModeSpec link, ModeSpec panelActive,
                                  java.util.List<AppPacingController.PanelMode> compatible, Bundle error) {}
 
     private LegacyContext resolveLegacyContext(java.util.List<DisplayDetectionManager.Screen> screens,
                                                DisplayDetectionManager.Screen target) throws Exception {
         var panel = phonePanel(screens);
         if (panel == null) {
-            return new LegacyContext(null, null, null, java.util.List.of(),
+            return new LegacyContext(target, null, null, null, java.util.List.of(),
                     response(false, "Chưa xác minh được panel điện thoại để tạo nhịp"));
         }
         ModeSpec link = !target.physical.isEmpty() ? surface.activeMode(target.physical) : null;
         if (link == null) link = ModeSpec.of(target.active);
         if (link == null) {
-            return new LegacyContext(null, null, null, java.util.List.of(),
+            return new LegacyContext(target, null, null, null, java.util.List.of(),
                     response(false, "Chưa đọc được tín hiệu màn hình ngoài"));
         }
         ModeSpec panelActive = surface.activeMode(panel.physical);
         if (panelActive == null) panelActive = ModeSpec.of(panel.active);
         if (panelActive == null) {
-            return new LegacyContext(null, null, null, java.util.List.of(),
+            return new LegacyContext(target, null, null, null, java.util.List.of(),
                     response(false, "Chưa đọc được mode hiện tại của panel điện thoại"));
         }
         var compatible = DisplayOptions.compatiblePanelModesForExternal(
                 AppPacingController.panelModes(panel.physical), panelActive, link);
         if (compatible.isEmpty()) {
-            return new LegacyContext(null, null, null, java.util.List.of(),
+            return new LegacyContext(target, null, null, null, java.util.List.of(),
                     response(false, "Panel điện thoại chưa công bố mức Hz phù hợp"));
         }
-        return new LegacyContext(panel, link, panelActive, compatible, null);
+        return new LegacyContext(target, panel, link, panelActive, compatible, null);
     }
 
     private Bundle readLegacyExternalPhonePacing(java.util.List<DisplayDetectionManager.Screen> screens,
@@ -1185,15 +1267,39 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             return response(false, "Chính sách panel đã bị hệ thống hoặc ứng dụng khác thay đổi");
         }
         ModeSpec appliedExternalMode = new ModeSpec(ctx.link.width(), ctx.link.height(), selected.timing().hz());
+        boolean alreadySysAligned = systemRefresh == null || !SystemRefreshPolicy.changedExternally(systemRefresh);
         if (pacing != null && pacing.externalIdentity().equals(identity) && current.equals(pacing.applied())
-                && selected.timing().near(ctx.panelActive)) {
+                && selected.timing().near(ctx.panelActive) && alreadySysAligned) {
             var already = response(true, "Phone Panel Pacing đã hoạt động · "
                     + RefreshRateMonitor.hz(selected.timing().hz()) + " Hz (tín hiệu màn hình ngoài giữ nguyên)");
             already.putString("activeTiming", appliedExternalMode.encode());
             already.putString("pacingSource", DisplayCapability.PacingSource.PHONE_PANEL.name());
             return already;
         }
-        applyPhonePolicy(ctx.panel, identity, selected.timing(), selected, current, identity);
+        int targetHz = Math.round(selected.timing().hz());
+        var sysBase = systemRefresh != null ? systemRefresh : SystemRefreshPolicy.capture(targetHz);
+        var appliedSys = SystemRefreshPolicy.apply(sysBase, targetHz, true);
+        journal.saveSystemRefresh(appliedSys);
+        systemRefresh = appliedSys;
+        try {
+            applyPhonePolicy(ctx.panel, identity, selected.timing(), selected, current, identity);
+        } catch (Exception firstError) {
+            if ("1".equals(appliedSys.appliedSamsungMode())) {
+                var revertedSys = SystemRefreshPolicy.revertSamsungModeOnly(appliedSys);
+                journal.saveSystemRefresh(revertedSys);
+                systemRefresh = revertedSys;
+                try {
+                    applyPhonePolicy(ctx.panel, identity, selected.timing(), selected, current, identity);
+                } catch (Exception retryError) {
+                    restoreExternalAndSystemPolicy();
+                    throw retryError;
+                }
+            } else {
+                restoreExternalAndSystemPolicy();
+                throw firstError;
+            }
+        }
+        pinExternalLegacySpecs(ctx.target, ctx.link, selected.timing().hz(), identity);
         if (savedProfile) {
             phoneTrial = null;
             phoneBeforeTrial = null;
@@ -1213,6 +1319,35 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         out.putString("activeTiming", appliedExternalMode.encode());
         out.putString("pacingSource", DisplayCapability.PacingSource.PHONE_PANEL.name());
         return out;
+    }
+
+    private void pinExternalLegacySpecs(DisplayDetectionManager.Screen target, ModeSpec link, float targetHz, String identity) {
+        if (target == null || target.physical.isEmpty() || link == null) return;
+        try {
+            var extModes = AppPacingController.panelModes(target.physical);
+            AppPacingController.PanelMode chosen = null;
+            for (var pm : extModes) {
+                if (pm.timing().width() == link.width() && pm.timing().height() == link.height()
+                        && Math.abs(pm.timing().hz() - targetHz) < 0.5f) {
+                    chosen = pm;
+                    break;
+                }
+            }
+            if (chosen == null) return;
+            var extCurrent = AppPacingController.read(target.physical);
+            var extOriginal = externalPolicy != null && target.physical.equals(externalPolicy.panelPhysical())
+                    ? externalPolicy.original() : extCurrent;
+            var extApplied = AppPacingController.forPanelMode(chosen, extOriginal.legacy());
+            AppPacingController.write(target.physical, extApplied);
+            if (AppPacingController.read(target.physical).equals(extApplied)) {
+                var backup = new AppPacingController.Backup(
+                        identity, target.physical, extOriginal, extApplied, Math.round(chosen.timing().hz()), identity, null);
+                journal.saveExternalPolicy(backup);
+                externalPolicy = backup;
+            }
+        } catch (Exception ignored) {
+            // Optional external display DesiredDisplayModeSpecs pin; phone panel + system settings carry pacing if unsupported.
+        }
     }
 
     @Override public Bundle brightness(int id, String identity, int percent, boolean probe) {
@@ -1310,6 +1445,9 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     }
 
     @Override public void destroy() {
+        if (displayManager != null && panelWatcher != null) {
+            try { displayManager.unregisterDisplayListener(panelWatcher); } catch (Exception ignored) {}
+        }
         restore();
         System.exit(0);
     }
