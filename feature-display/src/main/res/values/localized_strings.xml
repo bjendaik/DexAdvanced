@@ -77,4 +77,32 @@
     <string name="display_high_refresh_external_confirm_body">High Refresh đang được bật từ bên ngoài (ví dụ Good Lock MultiStar). Tiếp tục sẽ tắt cấu hình đó qua %1$s.</string>
     <string name="display_high_refresh_external_confirm_action">Xác nhận tắt</string>
     <string name="display_high_refresh_readonly_notice">Chỉ xác minh được backend ở chế độ chỉ đọc (%1$s). Hãy tắt High Refresh trực tiếp trong Good Lock MultiStar.</string>
+    <string name="display_transport_hdmi">HDMI</string>
+    <string name="display_transport_dp">DisplayPort (có thể qua USB-C)</string>
+    <string name="display_transport_usbc">USB-C</string>
+    <string name="display_transport_wired_direct">Có dây · Kết nối trực tiếp</string>
+    <string name="display_transport_wired_transitive">Có dây · Qua bộ chuyển / Hub</string>
+    <string name="display_transport_wired">Có dây · Kết nối ngoài</string>
+    <string name="display_transport_internal">Màn hình tích hợp</string>
+    <string name="display_transport_wifi">Miracast</string>
+    <string name="display_transport_virtual">Màn hình ảo</string>
+    <string name="display_transport_unknown">Chưa xác định</string>
+    <string name="display_cpu_cores">%1$s · %2$d lõi khả dụng</string>
+    <string name="display_gpu_unknown">Không đọc được model</string>
+    <string name="shizuku_waiting_service">Đang chờ UserService</string>
+    <string name="shizuku_connected_no_recovery">Đã kết nối · phục hồi chưa khả dụng</string>
+    <string name="shizuku_connected_uid">Đã kết nối · UID %1$d</string>
+    <string name="display_applying_saved_profile">Đang áp cấu hình màn hình đã lưu</string>
+    <string name="display_widget_source_miracast">Mode ảo Miracast</string>
+    <string name="display_widget_source_android">Mode Android</string>
+    <string name="display_widget_external_app_suffix"> · Ứng dụng khác</string>
+    <string name="display_widget_not_connected">Chưa kết nối DeX</string>
+    <string name="display_widget_multiple_external">Có nhiều màn hình ngoài</string>
+    <string name="display_source_another_app">Ứng dụng khác</string>
+    <string name="display_source_another_app_suffix"> (Từ ứng dụng khác)</string>
+    <string name="display_claim_pacesetter">Chiếm quyền điều khiển nhịp</string>
+    <string name="display_claim_pacesetter_title">Chiếm quyền điều khiển nhịp?</string>
+    <string name="display_claim_pacesetter_body">Ứng dụng khác đang giữ nguồn nhịp SurfaceFlinger (forcedPacesetterDisplayId=%1$s). Tiếp tục sẽ đặt lại và chuyển quyền điều khiển nhịp về DexAdvanced; ứng dụng kia có thể mất điểm khôi phục tự động của nó.</string>
+    <string name="display_claim_pacesetter_action">Chiếm quyền nhịp</string>
+    <string name="display_pacing_external_active">Đang đồng bộ hiển thị theo ứng dụng khác (%1$s). DexAdvanced không tự ghi đè hoặc khôi phục phiên của ứng dụng kia.</string>
 </resources>

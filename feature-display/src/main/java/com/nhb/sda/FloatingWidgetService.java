@@ -146,7 +146,8 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         var screen = wired.get(0);
         String identity = screen.getString("identity", "");
         if (identity.isEmpty() || profileApplying || state.getBoolean("recovering")
-                || !state.getString("token", "").isEmpty()) return;
+                || !state.getString("token", "").isEmpty()
+                || "EXTERNAL".equals(state.getString("pacingOwnership"))) return;
         boolean samsungActive = identity.equals(state.getString("samsungTarget", ""));
         boolean externalHighRefresh = state.getBoolean("highRefreshExternal");
         boolean legacyPhonePacing = state.getBoolean("legacyPacingSupported");
@@ -185,7 +186,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
             profileMessage = "";
             return;
         }
-        profileMessage = "Đang áp cấu hình màn hình đã lưu";
+        profileMessage = getString(R.string.display_applying_saved_profile);
         applyAttempts++;
         profileApplying = true;
         String savedPhone = app.profiles.savedPhoneTiming(state);

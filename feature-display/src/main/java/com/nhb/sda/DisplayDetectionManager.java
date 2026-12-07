@@ -166,6 +166,9 @@ final class DisplayDetectionManager {
             b.putString("transport", wired() ? DDCController.transport(this) :
                     wireless() ? "Miracast" : type == INTERNAL ? "Màn hình tích hợp" :
                             type == VIRTUAL ? "Màn hình ảo" : "Chưa xác định");
+            b.putString("transportKey", wired() ? DDCController.transportKey(this) :
+                    wireless() ? "WIFI" : type == INTERNAL ? "INTERNAL" :
+                            type == VIRTUAL ? "VIRTUAL" : "UNKNOWN");
             b.putInt("width", width);
             b.putInt("height", height);
             b.putFloat("reported", reported);

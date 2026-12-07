@@ -54,7 +54,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private List<Bundle> available = new ArrayList<>();
     private MaterialButton samsungRefresh;
     private Spinner pacingSize, pacingRate;
-    private MaterialButton pacingApply, phoneDefault;
+    private MaterialButton pacingApply, phoneDefault, claimPacesetter;
     private MaterialSwitch autoApply, dexScreenOff;
     private BooleanSupplier dexScreenOffChecked;
     private Consumer<Boolean> dexScreenOffChanged;
@@ -87,7 +87,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private record PacingKey(String screen, String topology, String physicalTiming,
                              String composerTiming, String samsungTarget, String confirmed,
                              int pacingRate, String phoneTiming, boolean legacyPacing,
-                             boolean externalHighRefresh) {}
+                             boolean externalHighRefresh, String pacingOwnership) {}
 
     public DisplayPanel(Activity host) {
         this.host = host;
@@ -254,6 +254,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         cancelMode.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         keepMode.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         pacingStatus = Ui.text(card, host.getString(R.string.display_no_pacing), 14);
+        claimPacesetter = Ui.button(card, host.getString(R.string.display_claim_pacesetter), accent, this::claimExternalPacesetter);
+        claimPacesetter.setVisibility(View.GONE);
         phoneDefault = Ui.button(card, host.getString(R.string.display_restore_phone), accent, () -> requestPacing(""));
         autoApply = Ui.toggle(card, host.getString(R.string.display_auto_apply), module.autoApply(), enabled -> {
             if (enabled != module.autoApply()) module.setAutoApply(enabled);
@@ -420,10 +422,12 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 phoneHz = RefreshRateMonitor.reported(RefreshRateMonitor.display(host, Display.DEFAULT_DISPLAY));
             }
             String capabilityText = state.getString("capability", "");
-            String sourceName = localizedPacingSource(state.getString("pacingSource", ""));
+            String sourceName = localizedPacingSource(
+                    state.getString("pacingSource", ""),
+                    state.getString("pacingOwnership", "NONE"));
             String highRefreshLine = localizedHighRefreshSummary(state);
             String backendLine = localizedHighRefreshBackend(state);
-            externalInfo.setText(selected.getString("transport") + "\n"
+            externalInfo.setText(localizedTransport(selected) + "\n"
                     + (wireless ? (host.getString(R.string.display_virtual_mode) + " ") : (host.getString(R.string.display_physical_mode) + " ")) + RefreshRateMonitor.resolution(RefreshRateMonitor.active(selected))
                     + " · Logic " + selected.getInt("width") + " × " + selected.getInt("height")
                     + (host.getString(R.string.display_max_at_resolution) + " ") + RefreshRateMonitor.hz((float) max) + " Hz"
@@ -459,8 +463,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         }
         frameProbe.setRunning(local >= 0);
         renderMeasuredRate();
-        hardwareInfo.setText("CPU · " + state.getString("cpu", "—")
-                + "\nGPU · " + state.getString("gpu", "—"));
+        hardwareInfo.setText(localizedHardwareInfo(state));
         renderPacing(state);
     }
 
@@ -538,17 +541,99 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         renderDexScale(state);
     }
 
-    private String localizedPacingSource(String wireSource) {
+    private String localizedPacingSource(String wireSource, String pacingOwnership) {
+        boolean external = "EXTERNAL".equals(pacingOwnership);
+        String base;
         if (DisplayCapability.PacingSource.EXTERNAL_MONITOR.name().equals(wireSource)) {
-            return host.getString(R.string.display_source_external);
-        }
-        if (DisplayCapability.PacingSource.PHONE_PANEL.name().equals(wireSource)) {
-            return host.getString(R.string.display_source_phone);
-        }
-        if (DisplayCapability.PacingSource.NONE.name().equals(wireSource)) {
+            base = host.getString(R.string.display_source_external);
+        } else if (DisplayCapability.PacingSource.PHONE_PANEL.name().equals(wireSource)) {
+            base = host.getString(R.string.display_source_phone);
+        } else if (external) {
+            return host.getString(R.string.display_source_another_app);
+        } else if (DisplayCapability.PacingSource.NONE.name().equals(wireSource)) {
             return host.getString(R.string.display_source_none);
+        } else {
+            return "";
         }
-        return "";
+        return external ? base + host.getString(R.string.display_source_another_app_suffix) : base;
+    }
+
+    private String localizedTransport(Bundle screen) {
+        String key = screen.getString("transportKey", "");
+        return switch (key) {
+            case "HDMI" -> host.getString(R.string.display_transport_hdmi);
+            case "DP" -> host.getString(R.string.display_transport_dp);
+            case "USBC" -> host.getString(R.string.display_transport_usbc);
+            case "WIRED_DIRECT" -> host.getString(R.string.display_transport_wired_direct);
+            case "WIRED_TRANSITIVE" -> host.getString(R.string.display_transport_wired_transitive);
+            case "WIRED" -> host.getString(R.string.display_transport_wired);
+            case "INTERNAL" -> host.getString(R.string.display_transport_internal);
+            case "WIFI" -> host.getString(R.string.display_transport_wifi);
+            case "VIRTUAL" -> host.getString(R.string.display_transport_virtual);
+            case "UNKNOWN" -> host.getString(R.string.display_transport_unknown);
+            default -> screen.getString("transport", host.getString(R.string.display_transport_unknown));
+        };
+    }
+
+    private String localizedHardwareInfo(Bundle state) {
+        String soc = state.getString("cpuSoc", "");
+        int cores = state.getInt("cpuCores", 0);
+        long cpuMhz = state.getLong("cpuMhz", 0);
+        String cpuText;
+        if (!soc.isEmpty() && cores > 0) {
+            cpuText = host.getString(R.string.display_cpu_cores, soc, cores)
+                    + (cpuMhz > 0 ? " · " + cpuMhz + " MHz" : "");
+        } else {
+            cpuText = state.getString("cpu", "—");
+        }
+        String gpuModel = state.getString("gpuModel", "");
+        long gpuMhz = state.getLong("gpuMhz", 0);
+        String gpuText;
+        if (state.containsKey("gpuModel")) {
+            gpuText = (gpuModel.isEmpty() ? host.getString(R.string.display_gpu_unknown) : gpuModel)
+                    + (gpuMhz > 0 ? " · " + gpuMhz + " MHz" : "");
+        } else {
+            gpuText = state.getString("gpu", "—");
+        }
+        return "CPU · " + cpuText + "\nGPU · " + gpuText;
+    }
+
+    private void claimExternalPacesetter() {
+        if (pacingBusy || selected == null) return;
+        Bundle state = app.shizuku.snapshot();
+        String target = selected.getString("identity", "");
+        if (target.isEmpty() || selected.getInt("type") != DisplayDetectionManager.EXTERNAL) return;
+        ModeSpec choice = selectedPacing();
+        String desired = choice != null ? choice.encode() : "";
+        String forcedId = state.getString("pacingForcedId", "");
+        String forcedLabel = forcedId.isEmpty() ? "—" : forcedId;
+        new MaterialAlertDialogBuilder(panelContext)
+                .setTitle(R.string.display_claim_pacesetter_title)
+                .setMessage(host.getString(R.string.display_claim_pacesetter_body, forcedLabel))
+                .setNegativeButton(R.string.display_cancel, null)
+                .setPositiveButton(R.string.display_claim_pacesetter_action, (dialog, which) -> {
+                    if (pacingBusy || selected == null) return;
+                    String screen = screenKey();
+                    pacingBusy = true;
+                    setPacingEnabled(app.shizuku.snapshot());
+                    pacingStatus.setText(host.getString(R.string.display_reconnecting));
+                    FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
+                    app.shizuku.submit(api -> api.claimPacesetter(target, desired), result -> {
+                        pacingBusy = false;
+                        app.diagnostics.log(result.getString("message"));
+                        if (result.getBoolean("ok")) {
+                            pacingKey = null;
+                            draftMode = null;
+                            draftKey = null;
+                        }
+                        if (visible && !host.isDestroyed() && screen.equals(screenKey())) {
+                            pacingStatus.setText(result.getString("message", ""));
+                            setPacingEnabled(app.shizuku.snapshot());
+                        }
+                        app.shizuku.refresh();
+                    });
+                })
+                .show();
     }
 
     private String localizedHighRefreshSummary(Bundle state) {
@@ -617,7 +702,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 selected.getString("composerTiming", ""), state.getString("samsungTarget", ""),
                 state.getString("confirmed", ""), state.getInt("pacingRate"),
                 state.getString("activePhoneTiming", ""), state.getBoolean("legacyPacingSupported"),
-                state.getBoolean("highRefreshExternal"));
+                state.getBoolean("highRefreshExternal"), state.getString("pacingOwnership", "NONE"));
     }
 
     private static boolean windowChanging(Bundle state) {
@@ -688,6 +773,15 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         pacingSize.setEnabled(idle && pacingSizes.size() > 1);
         pacingRate.setEnabled(idle && pacingRates.size() > 1);
         phoneDefault.setEnabled(ready && app.shizuku.connected());
+        boolean foreignPacing = !phone && selected != null
+                && selected.getInt("type") == DisplayDetectionManager.EXTERNAL
+                && "EXTERNAL".equals(state.getString("pacingOwnership"))
+                && state.getBoolean("externalPacing");
+        if (claimPacesetter != null) {
+            claimPacesetter.setVisibility(foreignPacing ? View.VISIBLE : View.GONE);
+            claimPacingStatus(state, foreignPacing);
+            claimPacesetter.setEnabled(ready && app.shizuku.connected() && foreignPacing);
+        }
         DexScaleController.Info scale = currentExternalScaleInfo();
         boolean externalScaleAvailable = !phone && scale != null && app.shizuku.connected();
         if (pacingApply != null) {
@@ -905,7 +999,19 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             draftMode = null;
             draftKey = null;
             setPacingChoices(choices, ModeSpec.parse(result.getString("activeTiming")), draft);
+            claimPacingStatus(state, "EXTERNAL".equals(state.getString("pacingOwnership")));
         });
+    }
+
+    private void claimPacingStatus(Bundle state, boolean foreignPacing) {
+        if (!foreignPacing || pacingStatus == null) return;
+        if (selected == null || selected.getInt("type") != DisplayDetectionManager.EXTERNAL) return;
+        String source = localizedPacingSource(
+                state.getString("pacingSource", ""),
+                state.getString("pacingOwnership", "NONE"));
+        if (!source.isEmpty()) {
+            pacingStatus.setText(host.getString(R.string.display_pacing_external_active, source));
+        }
     }
 
     private void requestPacing(String timing) {

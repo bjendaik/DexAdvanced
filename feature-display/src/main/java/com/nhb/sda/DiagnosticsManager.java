@@ -83,6 +83,9 @@ final class DiagnosticsManager {
                 .append("\nCapability · ").append(state.getString("capability", "UNKNOWN"))
                 .append("\nPacesetter Source · ").append(state.getString("pacesetterSource",
                         state.getString("pacingSource", "NONE")))
+                .append("\nPacesetter Ownership · ").append(state.getString("pacingOwnership", "NONE"))
+                .append(" (forced=").append(valueOrDash(state.getString("pacingForcedId", "")))
+                .append(", active=").append(valueOrDash(state.getString("pacingActiveSourceId", ""))).append(")")
                 .append("\nNguyên nhân không thể xác minh trạng thái · ")
                 .append(valueOrDash(state.getString("highRefreshUnverifiedReason", "")))
                 .append("\n\nSurfaceFlinger Scheduler / Pacesetter\n")

@@ -16,6 +16,7 @@ import com.dexadvanced.shizuku.ShizukuStatus;
 import rikka.shizuku.Shizuku;
 
 final class ShizukuManager {
+    private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Shizuku.UserServiceArgs args;
@@ -26,6 +27,7 @@ final class ShizukuManager {
     private boolean refreshing;
 
     ShizukuManager(Context context) {
+        this.context = context.getApplicationContext();
         args = ShizukuAccess.INSTANCE.service(new ComponentName(context, DisplayUserService.class),
                 "display_control", BuildConfig.USER_SERVICE_VERSION, true);
         ShizukuAccess.INSTANCE.observeStatus(status -> {
@@ -76,9 +78,9 @@ final class ShizukuManager {
     String label() {
         var status = ShizukuAccess.INSTANCE.status();
         if (status != ShizukuStatus.READY) return status.getLabel();
-        if (!connected()) return "Đang chờ UserService";
-        if (!snapshot.getBoolean("journal")) return "Đã kết nối · phục hồi chưa khả dụng";
-        return "Đã kết nối · UID " + snapshot.getInt("uid");
+        if (!connected()) return context.getString(R.string.shizuku_waiting_service);
+        if (!snapshot.getBoolean("journal")) return context.getString(R.string.shizuku_connected_no_recovery);
+        return context.getString(R.string.shizuku_connected_uid, snapshot.getInt("uid"));
     }
 
     void connect() {

@@ -28,11 +28,13 @@ public final class DisplayModule {
                         String pacingSource, boolean legacyPhonePacing,
                         String highRefreshSystemState, String highRefreshOwnership,
                         String highRefreshBackend, String highRefreshCapability,
-                        boolean highRefreshExternal) {
+                        boolean highRefreshExternal,
+                        String pacingOwnership, boolean pacingExternal) {
         public State(Boolean wiredDisplayConnected, Signal signal, boolean highRefreshOn,
                      boolean canToggle, List<String> events) {
             this(wiredDisplayConnected, signal, highRefreshOn, canToggle, events,
-                    "UNKNOWN", "NONE", false, "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN", false);
+                    "UNKNOWN", "NONE", false, "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN", false,
+                    "NONE", false);
         }
 
         public State(Boolean wiredDisplayConnected, Signal signal, boolean highRefreshOn,
@@ -44,7 +46,21 @@ public final class DisplayModule {
                     highRefreshOn ? "MANAGED" : "UNKNOWN",
                     "UNKNOWN",
                     "UNKNOWN",
+                    false,
+                    "NONE",
                     false);
+        }
+
+        public State(Boolean wiredDisplayConnected, Signal signal, boolean highRefreshOn,
+                     boolean canToggle, List<String> events, String capability,
+                     String pacingSource, boolean legacyPhonePacing,
+                     String highRefreshSystemState, String highRefreshOwnership,
+                     String highRefreshBackend, String highRefreshCapability,
+                     boolean highRefreshExternal) {
+            this(wiredDisplayConnected, signal, highRefreshOn, canToggle, events,
+                    capability, pacingSource, legacyPhonePacing,
+                    highRefreshSystemState, highRefreshOwnership, highRefreshBackend, highRefreshCapability,
+                    highRefreshExternal, "NONE", false);
         }
 
         public boolean usesPhonePanelPacing() {
@@ -91,7 +107,9 @@ public final class DisplayModule {
                 snapshot.getString("capability", "UNKNOWN"),
                 snapshot.getString("pacingSource", DisplayCapability.PacingSource.NONE.name()),
                 snapshot.getBoolean("legacyPacingSupported"),
-                hrState, hrOwner, hrBackend, hrCap, hrExternal);
+                hrState, hrOwner, hrBackend, hrCap, hrExternal,
+                snapshot.getString("pacingOwnership", "NONE"),
+                snapshot.getBoolean("pacingExternal"));
     }
 
     Trial trial() {

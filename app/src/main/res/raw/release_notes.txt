@@ -1,3 +1,4 @@
-0.4.47-dev
-- Cải thiện nhận diện cổng kết nối vật lý (HDMI / DisplayPort qua USB-C) bằng cách đối chiếu thêm EDID theo mã hãng/sản phẩm, cổng DRM ngoại vi đang kết nối, trạng thái extcon (`DP=1`/`HDMI=1`) và kiểu kết nối `DeviceProductInfo`, thay thế thông báo dễ gây hiểu nhầm "Android chưa xác minh cổng vật lý".
-- Gộp đầy đủ các nâng cấp từ 0.4.46-dev: hiển thị "Bật · DexAdvanced" ngay khi bật High Refresh và "Theo hệ thống · Sẵn sàng" khi Samsung Binder sẵn sàng.
+0.4.48-dev
+- Đồng bộ nhận diện và hiển thị khi ứng dụng khác đang giữ nguồn nhịp SurfaceFlinger (`forcedPacesetterDisplayId`): phân biệt rõ app ngoài đang ép theo màn hình ngoài hay panel điện thoại, đồng bộ Hz thực tế và tuyệt đối không tự ghi đè hoặc khôi phục phiên của ứng dụng kia.
+- Bổ sung nút xác nhận "Chiếm quyền điều khiển nhịp" để người dùng chủ động chuyển quyền kiểm soát SurfaceFlinger về DexAdvanced khi cần.
+- Sửa các chuỗi tiếng Việt còn cứng khi chuyển sang giao diện tiếng Anh (loại kết nối cổng màn hình, CPU/GPU, trạng thái Shizuku, thông báo nền và Telemetry Widget).

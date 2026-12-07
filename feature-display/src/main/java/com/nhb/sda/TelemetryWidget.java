@@ -34,14 +34,21 @@ public final class TelemetryWidget extends AppWidgetProvider {
         String source = "Qualcomm";
         if (timing == null && screen != null) {
             timing = ModeSpec.of(RefreshRateMonitor.active(screen));
-            source = screen.getInt("type") == DisplayDetectionManager.WIFI ? "Mode ảo Miracast" : "Mode Android";
+            source = screen.getInt("type") == DisplayDetectionManager.WIFI
+                    ? context.getString(R.string.display_widget_source_miracast)
+                    : context.getString(R.string.display_widget_source_android);
         } else if (screen != null && "EXTERNAL".equals(snapshot.getString("highRefreshOwnership"))) {
             source = source + " · MultiStar";
         } else if (screen != null && DisplayCapability.PacingSource.PHONE_PANEL.name().equals(snapshot.getString("pacingSource"))) {
             source = source + " · Phone Panel";
         }
+        if ("EXTERNAL".equals(snapshot.getString("pacingOwnership"))) {
+            source = source + context.getString(R.string.display_widget_external_app_suffix);
+        }
         String rate = timing == null ? "— Hz" : RefreshRateMonitor.hz(timing.hz()) + " Hz";
-        String size = timing == null ? (displays.isEmpty() ? "Chưa kết nối DeX" : "Có nhiều màn hình ngoài")
+        String size = timing == null
+                ? (displays.isEmpty() ? context.getString(R.string.display_widget_not_connected)
+                        : context.getString(R.string.display_widget_multiple_external))
                 : timing.width() + " × " + timing.height();
         var layouts = new LinkedHashMap<SizeF, RemoteViews>();
         layouts.put(new SizeF(36, 36), layout(context, snapshot, rate, size, source, 0));

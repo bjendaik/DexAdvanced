@@ -23,6 +23,12 @@ final class SurfaceFlingerController {
         CONFLICT
     }
 
+    record PacesetterStatus(PacesetterOwnership ownership, String forcedDisplayId,
+                            String sourceDisplayId, DisplayCapability.PacingSource foreignSource) {}
+
+    private static final Pattern SOURCE = Pattern.compile(
+            "(?i)\\bpacesetterDisplayId\\s*[:=]\\s*([^\\s,}]+)");
+
     String scheduler() {
         try {
             return dump();
@@ -33,6 +39,34 @@ final class SurfaceFlingerController {
 
     PacesetterOwnership ownership(String ownForcedPhysical) {
         return classifyOwnership(scheduler(), ownForcedPhysical);
+    }
+
+    PacesetterStatus inspect(String schedulerDump, String ownForcedPhysical,
+                             String externalPhysical, String phonePhysical) {
+        PacesetterOwnership ownership = classifyOwnership(schedulerDump, ownForcedPhysical);
+        String forcedId = firstToken(FORCED, schedulerDump);
+        String sourceId = firstToken(SOURCE, schedulerDump);
+        DisplayCapability.PacingSource foreign = DisplayCapability.PacingSource.NONE;
+        if (ownership == PacesetterOwnership.CONFLICT && !forcedId.isEmpty()) {
+            if (externalPhysical != null && !externalPhysical.isEmpty() && forcedId.equals(externalPhysical)) {
+                foreign = DisplayCapability.PacingSource.EXTERNAL_MONITOR;
+            } else if (phonePhysical != null && !phonePhysical.isEmpty() && forcedId.equals(phonePhysical)) {
+                foreign = DisplayCapability.PacingSource.PHONE_PANEL;
+            }
+        }
+        return new PacesetterStatus(ownership, forcedId, sourceId, foreign);
+    }
+
+    private static String firstToken(Pattern pattern, String dump) {
+        if (dump == null || dump.isEmpty()) return "";
+        var match = pattern.matcher(dump);
+        while (match.find()) {
+            String value = match.group(1);
+            if (value != null && !value.matches("(?i)none|null|nullopt|unset|invalid|n/a|-1")) {
+                return value;
+            }
+        }
+        return "";
     }
 
     static PacesetterOwnership classifyOwnership(String schedulerDump, String ownForcedPhysical) {

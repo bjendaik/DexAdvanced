@@ -98,10 +98,19 @@ fun OverviewPage(
                             }
                         }
                         StatusLine(stringResource(R.string.high_refresh_status_label), stateText)
-                        val sourceLabel = when (controls.pacingSource()) {
+                        val baseSourceLabel = when (controls.pacingSource()) {
                             "EXTERNAL_MONITOR" -> stringResource(R.string.pacing_source_external)
                             "PHONE_PANEL" -> stringResource(R.string.pacing_source_phone)
-                            else -> stringResource(R.string.pacing_source_none)
+                            else -> if (controls.pacingExternal()) {
+                                stringResource(R.string.pacing_source_another_app)
+                            } else {
+                                stringResource(R.string.pacing_source_none)
+                            }
+                        }
+                        val sourceLabel = if (controls.pacingExternal() && controls.pacingSource() != "NONE") {
+                            baseSourceLabel + stringResource(R.string.pacing_source_another_app_suffix)
+                        } else {
+                            baseSourceLabel
                         }
                         StatusLine(stringResource(R.string.pacing_source_label), sourceLabel)
                     }

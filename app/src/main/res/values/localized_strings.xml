@@ -120,4 +120,6 @@
     <string name="pacing_source_external">External Monitor</string>
     <string name="pacing_source_phone">Phone Panel</string>
     <string name="pacing_source_none">Mặc định Android</string>
+    <string name="pacing_source_another_app">Ứng dụng khác</string>
+    <string name="pacing_source_another_app_suffix"> (Từ ứng dụng khác)</string>
 </resources>

@@ -77,4 +77,32 @@
     <string name="display_high_refresh_external_confirm_body">High Refresh is currently enabled externally (for example via Good Lock MultiStar). Continuing will turn off that setting via %1$s.</string>
     <string name="display_high_refresh_external_confirm_action">Turn off</string>
     <string name="display_high_refresh_readonly_notice">Only a read-only backend is verified (%1$s). Turn off High Refresh directly in Good Lock MultiStar.</string>
+    <string name="display_transport_hdmi">HDMI</string>
+    <string name="display_transport_dp">DisplayPort (possibly over USB-C)</string>
+    <string name="display_transport_usbc">USB-C</string>
+    <string name="display_transport_wired_direct">Wired · Direct connection</string>
+    <string name="display_transport_wired_transitive">Wired · Via adapter / hub</string>
+    <string name="display_transport_wired">Wired · External connection</string>
+    <string name="display_transport_internal">Built-in display</string>
+    <string name="display_transport_wifi">Miracast</string>
+    <string name="display_transport_virtual">Virtual display</string>
+    <string name="display_transport_unknown">Unknown</string>
+    <string name="display_cpu_cores">%1$s · %2$d active cores</string>
+    <string name="display_gpu_unknown">Model unavailable</string>
+    <string name="shizuku_waiting_service">Waiting for UserService</string>
+    <string name="shizuku_connected_no_recovery">Connected · recovery unavailable</string>
+    <string name="shizuku_connected_uid">Connected · UID %1$d</string>
+    <string name="display_applying_saved_profile">Applying saved display profile</string>
+    <string name="display_widget_source_miracast">Virtual Miracast mode</string>
+    <string name="display_widget_source_android">Android mode</string>
+    <string name="display_widget_external_app_suffix"> · Other app</string>
+    <string name="display_widget_not_connected">DeX not connected</string>
+    <string name="display_widget_multiple_external">Multiple external displays</string>
+    <string name="display_source_another_app">Other app</string>
+    <string name="display_source_another_app_suffix"> (From another app)</string>
+    <string name="display_claim_pacesetter">Claim pacesetter control</string>
+    <string name="display_claim_pacesetter_title">Take over pacesetter control?</string>
+    <string name="display_claim_pacesetter_body">Another app currently holds SurfaceFlinger pacing (forcedPacesetterDisplayId=%1$s). Continuing resets and transfers pacesetter ownership to DexAdvanced; the other app may lose its automatic rollback state.</string>
+    <string name="display_claim_pacesetter_action">Claim pacesetter</string>
+    <string name="display_pacing_external_active">Synced with another app (%1$s). DexAdvanced will not overwrite or reset that app\'s session.</string>
 </resources>

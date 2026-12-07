@@ -1,3 +1,4 @@
-0.4.47-dev
-- Improve physical display connector identification (HDMI / DisplayPort via USB-C) using product-based EDID matching, single external DRM connector status, extcon state (`DP=1`/`HDMI=1`), and `DeviceProductInfo` sink topology instead of the confusing unverified-port fallback message.
-- Includes 0.4.46-dev High Refresh status improvements ("On · DexAdvanced" and "System-controlled · Ready").
+0.4.48-dev
+- Detect and synchronize display status when another app holds SurfaceFlinger pacing (`forcedPacesetterDisplayId`): identify whether it targets the external monitor or phone panel, show its live rate, and never overwrite or reset that app's session automatically.
+- Add an explicit "Claim pacesetter control" confirmation flow to transfer SurfaceFlinger pacing ownership to DexAdvanced on demand.
+- Fix remaining hardcoded Vietnamese UI labels when switched to English (wired display transport labels, CPU/GPU info, Shizuku status labels, background status, and Telemetry Widget).

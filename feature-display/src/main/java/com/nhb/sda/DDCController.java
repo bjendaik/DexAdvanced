@@ -27,6 +27,38 @@ final class DDCController {
         }
     }
 
+    static String transportKey(DisplayDetectionManager.Screen screen) {
+        List<File> matching = connectors(screen, true);
+        if (matching.size() == 1) {
+            String key = connectorKey(matching.get(0).getName());
+            if (!key.isEmpty()) return key;
+        }
+        matching = connectors(screen, false);
+        if (matching.size() == 1) {
+            String key = connectorKey(matching.get(0).getName());
+            if (!key.isEmpty()) return key;
+        }
+        List<File> connectedExternal = connectedExternalDrmConnectors();
+        if (connectedExternal.size() == 1) {
+            String key = connectorKey(connectedExternal.get(0).getName());
+            if (!key.isEmpty()) return key;
+        }
+        String extcon = detectExtconTransport();
+        if ("HDMI".equals(extcon)) return "HDMI";
+        if (!extcon.isEmpty()) return "DP";
+        if (screen.connectionToSinkType == 2) return "WIRED_DIRECT";
+        if (screen.connectionToSinkType == 3) return "WIRED_TRANSITIVE";
+        return "WIRED";
+    }
+
+    static String connectorKey(String name) {
+        if (name == null) return "";
+        if (name.contains("-HDMI-")) return "HDMI";
+        if (name.contains("-DP-")) return "DP";
+        if (name.contains("-USB-")) return "USBC";
+        return "";
+    }
+
     static String transport(DisplayDetectionManager.Screen screen) {
         List<File> matching = connectors(screen, true);
         if (matching.size() == 1) {

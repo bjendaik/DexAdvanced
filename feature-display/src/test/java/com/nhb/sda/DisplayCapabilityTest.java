@@ -65,4 +65,26 @@ public class DisplayCapabilityTest {
                 true, true, false, false, "monitor-1",
                 false, false, true, "RESTRICT_DISPLAY_MODES missing", true, false, false));
     }
+
+    @Test public void inspectsForeignPacesetterSourceBetweenExternalAndPhonePanel() {
+        var controller = new SurfaceFlingerController();
+        var foreignExternal = controller.inspect(
+                "Scheduler:\n  pacesetterDisplayId=461\n  forcedPacesetterDisplayId=461\n",
+                "", "461", "100");
+        assertEquals(SurfaceFlingerController.PacesetterOwnership.CONFLICT, foreignExternal.ownership());
+        assertEquals(DisplayCapability.PacingSource.EXTERNAL_MONITOR, foreignExternal.foreignSource());
+        assertEquals("461", foreignExternal.forcedDisplayId());
+
+        var foreignPhone = controller.inspect(
+                "Scheduler:\n  pacesetterDisplayId=100\n  forcedPacesetterDisplayId=100\n",
+                "", "461", "100");
+        assertEquals(SurfaceFlingerController.PacesetterOwnership.CONFLICT, foreignPhone.ownership());
+        assertEquals(DisplayCapability.PacingSource.PHONE_PANEL, foreignPhone.foreignSource());
+
+        var ownManaged = controller.inspect(
+                "Scheduler:\n  pacesetterDisplayId=461\n  forcedPacesetterDisplayId=461\n",
+                "461", "461", "100");
+        assertEquals(SurfaceFlingerController.PacesetterOwnership.OWNED, ownManaged.ownership());
+        assertEquals(DisplayCapability.PacingSource.NONE, ownManaged.foreignSource());
+    }
 }
