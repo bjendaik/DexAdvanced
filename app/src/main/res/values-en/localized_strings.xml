@@ -99,4 +99,24 @@
     <string name="update_no_apk_version">The APK has no version number.</string>
     <string name="update_notification_title">DeX Advanced %1$s is available</string>
     <string name="update_notification_body">Open Settings to update.</string>
+    <string name="high_refresh_status_label">High Refresh</string>
+    <string name="high_refresh_state_on">On</string>
+    <string name="high_refresh_state_off">Off</string>
+    <string name="high_refresh_state_unknown">Unverified</string>
+    <string name="high_refresh_external_badge">Enabled externally</string>
+    <string name="high_refresh_managed_badge">DexAdvanced</string>
+    <string name="high_refresh_off_external">Turn off external High Refresh</string>
+    <string name="high_refresh_external_confirm_title">Turn off externally enabled High Refresh?</string>
+    <string name="high_refresh_external_confirm_body">High Refresh is currently enabled externally (for example via Good Lock MultiStar). Continuing will turn off that setting via %1$s.</string>
+    <string name="high_refresh_external_confirm_action">Turn off</string>
+    <string name="high_refresh_readonly_notice">Only a read-only backend is verified (%1$s). Turn off High Refresh directly in Good Lock MultiStar.</string>
+    <string name="high_refresh_cancel">Cancel</string>
+    <string name="high_refresh_ok">Close</string>
+    <string name="high_refresh_backend_binder">Samsung Binder</string>
+    <string name="high_refresh_backend_provider">Legacy Provider</string>
+    <string name="high_refresh_backend_unknown">System backend</string>
+    <string name="pacing_source_label">Pacing source</string>
+    <string name="pacing_source_external">External Monitor</string>
+    <string name="pacing_source_phone">Phone Panel</string>
+    <string name="pacing_source_none">Android Default</string>
 </resources>

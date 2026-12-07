@@ -59,4 +59,21 @@
     <string name="display_trial_title">Giữ chế độ màn hình mới?</string>
     <string name="display_trial_notice">Tự khôi phục sau %1$d giây.</string>
     <string name="display_trial_open">Mở xác nhận</string>
+    <string name="display_high_refresh_prefix">\nHigh Refresh · </string>
+    <string name="display_high_refresh_state_on">Bật</string>
+    <string name="display_high_refresh_state_off">Tắt</string>
+    <string name="display_high_refresh_state_unknown">Chưa xác minh</string>
+    <string name="display_high_refresh_owner_external">Được bật từ bên ngoài</string>
+    <string name="display_high_refresh_owner_managed">DexAdvanced</string>
+    <string name="display_high_refresh_owner_none">Không</string>
+    <string name="display_high_refresh_backend_prefix">\nBackend · </string>
+    <string name="display_high_refresh_backend_binder">Samsung Binder</string>
+    <string name="display_high_refresh_backend_provider">Legacy Provider</string>
+    <string name="display_high_refresh_backend_readonly"> (Chỉ đọc)</string>
+    <string name="display_high_refresh_backend_unknown">Không khả dụng</string>
+    <string name="display_high_refresh_off_external">Tắt High Refresh bên ngoài</string>
+    <string name="display_high_refresh_external_confirm_title">Tắt High Refresh được bật từ bên ngoài?</string>
+    <string name="display_high_refresh_external_confirm_body">High Refresh đang được bật từ bên ngoài (ví dụ Good Lock MultiStar). Tiếp tục sẽ tắt cấu hình đó qua %1$s.</string>
+    <string name="display_high_refresh_external_confirm_action">Xác nhận tắt</string>
+    <string name="display_high_refresh_readonly_notice">Chỉ xác minh được backend ở chế độ chỉ đọc (%1$s). Hãy tắt High Refresh trực tiếp trong Good Lock MultiStar.</string>
 </resources>

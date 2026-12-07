@@ -54,5 +54,15 @@ public class DisplayCapabilityTest {
         assertTrue(DisplayCapability.canAutoApplyExternal(
                 true, true, false, false, "monitor-1",
                 true, true, true, "RESTRICT_DISPLAY_MODES missing", true, false));
+
+        // S24 Ultra with MultiStar enabled externally (no samsungSession): allowed without forcing toggle off/on.
+        assertTrue(DisplayCapability.canAutoApplyExternal(
+                true, true, false, false, "monitor-1",
+                false, false, true, "RESTRICT_DISPLAY_MODES missing", true, false, true));
+
+        // Safety preserved when MultiStar is NOT verified active externally and samsungSession is false.
+        assertFalse(DisplayCapability.canAutoApplyExternal(
+                true, true, false, false, "monitor-1",
+                false, false, true, "RESTRICT_DISPLAY_MODES missing", true, false, false));
     }
 }

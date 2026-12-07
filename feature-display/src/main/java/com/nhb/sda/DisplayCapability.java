@@ -42,12 +42,23 @@ final class DisplayCapability {
                                         boolean trialPending, String identity, boolean samsungTargetMatch,
                                         boolean samsungSession, boolean dexActive, String modeUnavailable,
                                         boolean externalPacesetter, boolean legacyPhonePacing) {
+        return canAutoApplyExternal(autoApplySetting, wiredSingle, recovering, trialPending, identity,
+                samsungTargetMatch, samsungSession, dexActive, modeUnavailable, externalPacesetter,
+                legacyPhonePacing, false);
+    }
+
+    static boolean canAutoApplyExternal(boolean autoApplySetting, boolean wiredSingle, boolean recovering,
+                                        boolean trialPending, String identity, boolean samsungTargetMatch,
+                                        boolean samsungSession, boolean dexActive, String modeUnavailable,
+                                        boolean externalPacesetter, boolean legacyPhonePacing,
+                                        boolean externalHighRefresh) {
         if (!autoApplySetting || !wiredSingle || identity == null || identity.isEmpty()
                 || recovering || trialPending) {
             return false;
         }
         if (samsungTargetMatch) return true;
         if (samsungSession) return false;
+        if (externalHighRefresh && dexActive) return true;
         if (!externalPacesetter && legacyPhonePacing) {
             return dexActive;
         }

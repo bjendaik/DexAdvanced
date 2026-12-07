@@ -35,6 +35,10 @@ public final class TelemetryWidget extends AppWidgetProvider {
         if (timing == null && screen != null) {
             timing = ModeSpec.of(RefreshRateMonitor.active(screen));
             source = screen.getInt("type") == DisplayDetectionManager.WIFI ? "Mode ảo Miracast" : "Mode Android";
+        } else if (screen != null && "EXTERNAL".equals(snapshot.getString("highRefreshOwnership"))) {
+            source = source + " · MultiStar";
+        } else if (screen != null && DisplayCapability.PacingSource.PHONE_PANEL.name().equals(snapshot.getString("pacingSource"))) {
+            source = source + " · Phone Panel";
         }
         String rate = timing == null ? "— Hz" : RefreshRateMonitor.hz(timing.hz()) + " Hz";
         String size = timing == null ? (displays.isEmpty() ? "Chưa kết nối DeX" : "Có nhiều màn hình ngoài")

@@ -25,10 +25,26 @@ public final class DisplayModule {
     }
     public record State(Boolean wiredDisplayConnected, Signal signal, boolean highRefreshOn,
                         boolean canToggle, List<String> events, String capability,
-                        String pacingSource, boolean legacyPhonePacing) {
+                        String pacingSource, boolean legacyPhonePacing,
+                        String highRefreshSystemState, String highRefreshOwnership,
+                        String highRefreshBackend, String highRefreshCapability,
+                        boolean highRefreshExternal) {
         public State(Boolean wiredDisplayConnected, Signal signal, boolean highRefreshOn,
                      boolean canToggle, List<String> events) {
-            this(wiredDisplayConnected, signal, highRefreshOn, canToggle, events, "UNKNOWN", "NONE", false);
+            this(wiredDisplayConnected, signal, highRefreshOn, canToggle, events,
+                    "UNKNOWN", "NONE", false, "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN", false);
+        }
+
+        public State(Boolean wiredDisplayConnected, Signal signal, boolean highRefreshOn,
+                     boolean canToggle, List<String> events, String capability,
+                     String pacingSource, boolean legacyPhonePacing) {
+            this(wiredDisplayConnected, signal, highRefreshOn, canToggle, events,
+                    capability, pacingSource, legacyPhonePacing,
+                    highRefreshOn ? "ON" : "UNKNOWN",
+                    highRefreshOn ? "MANAGED" : "UNKNOWN",
+                    "UNKNOWN",
+                    "UNKNOWN",
+                    false);
         }
 
         public boolean usesPhonePanelPacing() {
@@ -64,12 +80,18 @@ public final class DisplayModule {
             ModeSpec timing = ModeSpec.parse(screen.getString("composerTiming", ""));
             if (timing != null) signal = new Signal(screen.getInt("id"), timing.width(), timing.height(), timing.hz());
         }
-        boolean activeHighRefresh = snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession");
+        String hrState = snapshot.getString("highRefreshSystemState", snapshot.getBoolean("samsungSession") ? "ON" : "UNKNOWN");
+        String hrOwner = snapshot.getString("highRefreshOwnership", snapshot.getBoolean("samsungSession") ? "MANAGED" : "UNKNOWN");
+        String hrBackend = snapshot.getString("highRefreshBackend", "UNKNOWN");
+        String hrCap = snapshot.getString("highRefreshCapability", "UNKNOWN");
+        boolean hrExternal = snapshot.getBoolean("highRefreshExternal");
+        boolean activeHighRefresh = snapshot.getBoolean("highRefreshActive") || "ON".equals(hrState) || snapshot.getBoolean("samsungSession");
         return new State(wiredDisplayConnected, signal, activeHighRefresh,
                 canToggle(quickTarget(snapshot)), app.diagnostics.recentEvents(),
                 snapshot.getString("capability", "UNKNOWN"),
                 snapshot.getString("pacingSource", DisplayCapability.PacingSource.NONE.name()),
-                snapshot.getBoolean("legacyPacingSupported"));
+                snapshot.getBoolean("legacyPacingSupported"),
+                hrState, hrOwner, hrBackend, hrCap, hrExternal);
     }
 
     Trial trial() {
@@ -99,8 +121,9 @@ public final class DisplayModule {
         if (snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession")) return true;
         if (screen == null || screen.getInt("type") != DisplayDetectionManager.EXTERNAL
                 || screen.getString("identity", "").isEmpty() || !app.settings.on(SettingsRepository.WIRED)) return false;
-        if (snapshot.getBoolean("samsungApiSupported")) {
-            return !screen.getString("physical", "").isEmpty();
+        if (snapshot.getBoolean("samsungApiSupported")
+                || "SUPPORTED".equals(snapshot.getString("highRefreshCapability"))) {
+            return !screen.getString("physical", "").isEmpty() || snapshot.getBoolean("legacyPacingSupported");
         }
         return snapshot.getBoolean("legacyPacingSupported");
     }

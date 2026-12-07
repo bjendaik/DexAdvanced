@@ -148,6 +148,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         if (identity.isEmpty() || profileApplying || state.getBoolean("recovering")
                 || !state.getString("token", "").isEmpty()) return;
         boolean samsungActive = identity.equals(state.getString("samsungTarget", ""));
+        boolean externalHighRefresh = state.getBoolean("highRefreshExternal");
         boolean legacyPhonePacing = state.getBoolean("legacyPacingSupported");
         if (!DisplayCapability.canAutoApplyExternal(
                 app.settings.on(SettingsRepository.CONNECT),
@@ -160,8 +161,9 @@ public final class FloatingWidgetService extends Service implements DisplayManag
                 state.getBoolean("dex"),
                 state.getString("modeUnavailable", ""),
                 state.getBoolean("externalPacing"),
-                legacyPhonePacing)) {
-            if (!state.getBoolean("samsungSession")) appliedConnection = "";
+                legacyPhonePacing,
+                externalHighRefresh)) {
+            if (!state.getBoolean("samsungSession") && !externalHighRefresh) appliedConnection = "";
             return;
         }
         ModeSpec kept = app.profiles.mode(identity);
@@ -169,7 +171,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
             profileMessage = "";
             return;
         }
-        String connection = screen.getInt("id") + ":" + identity + ":" + samsungActive + ":" + legacyPhonePacing;
+        String connection = screen.getInt("id") + ":" + identity + ":" + samsungActive + ":" + externalHighRefresh + ":" + legacyPhonePacing;
         String attempt = connection + ":" + kept.encode();
         if (!attempt.equals(attemptedMode)) {
             attemptedMode = attempt;

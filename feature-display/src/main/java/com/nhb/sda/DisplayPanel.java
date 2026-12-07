@@ -23,6 +23,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -85,7 +86,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private record PacingKey(String screen, String topology, String physicalTiming,
                              String composerTiming, String samsungTarget, String confirmed,
-                             int pacingRate, String phoneTiming, boolean legacyPacing) {}
+                             int pacingRate, String phoneTiming, boolean legacyPacing,
+                             boolean externalHighRefresh) {}
 
     public DisplayPanel(Activity host) {
         this.host = host;
@@ -419,6 +421,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             }
             String capabilityText = state.getString("capability", "");
             String sourceName = localizedPacingSource(state.getString("pacingSource", ""));
+            String highRefreshLine = localizedHighRefreshSummary(state);
+            String backendLine = localizedHighRefreshBackend(state);
             externalInfo.setText(selected.getString("transport") + "\n"
                     + (wireless ? (host.getString(R.string.display_virtual_mode) + " ") : (host.getString(R.string.display_physical_mode) + " ")) + RefreshRateMonitor.resolution(RefreshRateMonitor.active(selected))
                     + " · Logic " + selected.getInt("width") + " × " + selected.getInt("height")
@@ -427,14 +431,23 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                             : "\nQualcomm · " + composer.width() + " × " + composer.height()
                                     + (host.getString(R.string.display_android_reported) + " ") + androidHz)
                     + (Float.isFinite(phoneHz) ? host.getString(R.string.display_phone_rate_prefix) + RefreshRateMonitor.hz(phoneHz) + " Hz" : "")
+                    + (!highRefreshLine.isEmpty() ? host.getString(R.string.display_high_refresh_prefix) + highRefreshLine : "")
+                    + (!backendLine.isEmpty() ? host.getString(R.string.display_high_refresh_backend_prefix) + backendLine : "")
                     + (!capabilityText.isEmpty() ? host.getString(R.string.display_capability_prefix) + capabilityText : "")
                     + (!sourceName.isEmpty() ? host.getString(R.string.display_pacing_source_prefix) + sourceName : ""));
         }
-        boolean activeHighRefresh = state.getBoolean("highRefreshActive") || state.getBoolean("samsungSession");
-        boolean legacyButton = !state.getBoolean("samsungApiSupported") && state.getBoolean("legacyPacingSupported");
-        samsungRefresh.setText(legacyButton
-                ? host.getString(activeHighRefresh ? R.string.display_high_refresh_legacy_off : R.string.display_high_refresh_legacy_on)
-                : host.getString(activeHighRefresh ? R.string.display_high_refresh_off : R.string.display_high_refresh_on));
+        boolean activeHighRefresh = state.getBoolean("highRefreshActive")
+                || "ON".equals(state.getString("highRefreshSystemState"))
+                || state.getBoolean("samsungSession");
+        boolean externalOwned = "EXTERNAL".equals(state.getString("highRefreshOwnership"));
+        boolean legacyButton = !state.getBoolean("samsungApiSupported")
+                && !"SAMSUNG_BINDER".equals(state.getString("highRefreshBackend"))
+                && state.getBoolean("legacyPacingSupported");
+        samsungRefresh.setText(activeHighRefresh && externalOwned
+                ? host.getString(R.string.display_high_refresh_off_external)
+                : legacyButton
+                        ? host.getString(activeHighRefresh ? R.string.display_high_refresh_legacy_off : R.string.display_high_refresh_legacy_on)
+                        : host.getString(activeHighRefresh ? R.string.display_high_refresh_off : R.string.display_high_refresh_on));
         samsungRefresh.setEnabled(module.canToggle(selected));
         int candidate = selected == null ? -1 : selected.getInt("id");
         Display current = host.getDisplay();
@@ -462,6 +475,30 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void samsungHighRefresh() {
+        Bundle state = app.shizuku.snapshot();
+        boolean activeHighRefresh = state.getBoolean("highRefreshActive")
+                || "ON".equals(state.getString("highRefreshSystemState"))
+                || state.getBoolean("samsungSession");
+        boolean externalOwned = "EXTERNAL".equals(state.getString("highRefreshOwnership"));
+        if (activeHighRefresh && externalOwned) {
+            String backendName = localizedBackendName(state.getString("highRefreshBackend", "UNKNOWN"));
+            if ("READ_ONLY".equals(state.getString("highRefreshCapability"))) {
+                new MaterialAlertDialogBuilder(panelContext)
+                        .setTitle(R.string.display_high_refresh_external_confirm_title)
+                        .setMessage(host.getString(R.string.display_high_refresh_readonly_notice, backendName))
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show();
+                return;
+            }
+            new MaterialAlertDialogBuilder(panelContext)
+                    .setTitle(R.string.display_high_refresh_external_confirm_title)
+                    .setMessage(host.getString(R.string.display_high_refresh_external_confirm_body, backendName))
+                    .setNegativeButton(R.string.display_cancel, null)
+                    .setPositiveButton(R.string.display_high_refresh_external_confirm_action,
+                            (dialog, which) -> module.toggleHighRefresh(host, selected, this::completed))
+                    .show();
+            return;
+        }
         module.toggleHighRefresh(host, selected, this::completed);
     }
 
@@ -479,6 +516,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 && (phone || selected.getInt("type") == DisplayDetectionManager.EXTERNAL
                 && (state.getBoolean("dex")
                 || selected.getString("identity", "").equals(state.getString("samsungTarget", ""))
+                || state.getBoolean("highRefreshExternal")
+                || state.getBoolean("highRefreshActive")
                 || state.getBoolean("legacyPacingSupported")));
         if (!supported) {
             pacingKey = null;
@@ -512,6 +551,40 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         return "";
     }
 
+    private String localizedHighRefreshSummary(Bundle state) {
+        String systemState = state.getString("highRefreshSystemState", "UNKNOWN");
+        String ownership = state.getString("highRefreshOwnership", "UNKNOWN");
+        String stateText = "ON".equals(systemState)
+                ? host.getString(R.string.display_high_refresh_state_on)
+                : "OFF".equals(systemState)
+                        ? host.getString(R.string.display_high_refresh_state_off)
+                        : host.getString(R.string.display_high_refresh_state_unknown);
+        if ("ON".equals(systemState)) {
+            if ("EXTERNAL".equals(ownership)) {
+                return stateText + " · " + host.getString(R.string.display_high_refresh_owner_external);
+            }
+            if ("MANAGED".equals(ownership)) {
+                return stateText + " · " + host.getString(R.string.display_high_refresh_owner_managed);
+            }
+        }
+        return stateText;
+    }
+
+    private String localizedHighRefreshBackend(Bundle state) {
+        String backend = state.getString("highRefreshBackend", "UNKNOWN");
+        String name = localizedBackendName(backend);
+        if ("READ_ONLY".equals(state.getString("highRefreshCapability"))) {
+            return name + host.getString(R.string.display_high_refresh_backend_readonly);
+        }
+        return name;
+    }
+
+    private String localizedBackendName(String backend) {
+        if ("SAMSUNG_BINDER".equals(backend)) return host.getString(R.string.display_high_refresh_backend_binder);
+        if ("LEGACY_PROVIDER".equals(backend)) return host.getString(R.string.display_high_refresh_backend_provider);
+        return host.getString(R.string.display_high_refresh_backend_unknown);
+    }
+
     private static boolean usesPhonePanelPacing(Bundle state) {
         if (state == null) return false;
         return DisplayCapability.PacingSource.PHONE_PANEL.name().equals(state.getString("pacingSource", ""))
@@ -541,7 +614,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 selected.getString("pacingTiming", androidMode == null ? "" : androidMode.encode()),
                 selected.getString("composerTiming", ""), state.getString("samsungTarget", ""),
                 state.getString("confirmed", ""), state.getInt("pacingRate"),
-                state.getString("activePhoneTiming", ""), state.getBoolean("legacyPacingSupported"));
+                state.getString("activePhoneTiming", ""), state.getBoolean("legacyPacingSupported"),
+                state.getBoolean("highRefreshExternal"));
     }
 
     private static boolean windowChanging(Bundle state) {

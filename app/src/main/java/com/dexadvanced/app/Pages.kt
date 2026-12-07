@@ -18,6 +18,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -66,6 +67,8 @@ fun OverviewPage(
 ) {
     val context = LocalContext.current
     val unknown = stringResource(R.string.unknown_status)
+    var confirmExternalDisable by remember { mutableStateOf(false) }
+    var readOnlyNoticeBackend by remember { mutableStateOf<String?>(null) }
     Page(Destination.OVERVIEW) {
         PairedPanels(
             first = {
@@ -80,10 +83,88 @@ fun OverviewPage(
                             StatusLine(stringResource(R.string.qualcomm_signal), "${signal.width()} × ${signal.height()} · $rate")
                         }
                     }
-                    if (displayControls?.canToggle() == true) {
-                        OutlinedButton(onToggleDisplay) {
-                            Text(if (displayControls.highRefreshOn()) stringResource(R.string.high_refresh_off) else stringResource(R.string.high_refresh_on))
+                    displayControls?.takeIf { displays.external.isNotEmpty() || it.highRefreshOn() }?.let { controls ->
+                        val stateText = when (controls.highRefreshSystemState()) {
+                            "ON" -> when (controls.highRefreshOwnership()) {
+                                "EXTERNAL" -> "${stringResource(R.string.high_refresh_state_on)} · ${stringResource(R.string.high_refresh_external_badge)}"
+                                "MANAGED" -> "${stringResource(R.string.high_refresh_state_on)} · ${stringResource(R.string.high_refresh_managed_badge)}"
+                                else -> stringResource(R.string.high_refresh_state_on)
+                            }
+                            "OFF" -> stringResource(R.string.high_refresh_state_off)
+                            else -> stringResource(R.string.high_refresh_state_unknown)
                         }
+                        StatusLine(stringResource(R.string.high_refresh_status_label), stateText)
+                        val sourceLabel = when (controls.pacingSource()) {
+                            "EXTERNAL_MONITOR" -> stringResource(R.string.pacing_source_external)
+                            "PHONE_PANEL" -> stringResource(R.string.pacing_source_phone)
+                            else -> stringResource(R.string.pacing_source_none)
+                        }
+                        StatusLine(stringResource(R.string.pacing_source_label), sourceLabel)
+                    }
+                    if (displayControls?.canToggle() == true) {
+                        val backendLabel = when (displayControls.highRefreshBackend()) {
+                            "SAMSUNG_BINDER" -> stringResource(R.string.high_refresh_backend_binder)
+                            "LEGACY_PROVIDER" -> stringResource(R.string.high_refresh_backend_provider)
+                            else -> stringResource(R.string.high_refresh_backend_unknown)
+                        }
+                        OutlinedButton(onClick = {
+                            if (displayControls.highRefreshOn() && displayControls.highRefreshExternal()) {
+                                if (displayControls.highRefreshCapability() == "READ_ONLY") {
+                                    readOnlyNoticeBackend = backendLabel
+                                } else {
+                                    confirmExternalDisable = true
+                                }
+                            } else {
+                                onToggleDisplay()
+                            }
+                        }) {
+                            Text(
+                                when {
+                                    displayControls.highRefreshOn() && displayControls.highRefreshExternal() ->
+                                        stringResource(R.string.high_refresh_off_external)
+                                    displayControls.highRefreshOn() ->
+                                        stringResource(R.string.high_refresh_off)
+                                    else -> stringResource(R.string.high_refresh_on)
+                                }
+                            )
+                        }
+                    }
+                    if (confirmExternalDisable) {
+                        val backendLabel = when (displayControls?.highRefreshBackend()) {
+                            "SAMSUNG_BINDER" -> stringResource(R.string.high_refresh_backend_binder)
+                            "LEGACY_PROVIDER" -> stringResource(R.string.high_refresh_backend_provider)
+                            else -> stringResource(R.string.high_refresh_backend_unknown)
+                        }
+                        AlertDialog(
+                            onDismissRequest = { confirmExternalDisable = false },
+                            title = { Text(stringResource(R.string.high_refresh_external_confirm_title)) },
+                            text = { Text(stringResource(R.string.high_refresh_external_confirm_body, backendLabel)) },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    confirmExternalDisable = false
+                                    onToggleDisplay()
+                                }) {
+                                    Text(stringResource(R.string.high_refresh_external_confirm_action))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { confirmExternalDisable = false }) {
+                                    Text(stringResource(R.string.high_refresh_cancel))
+                                }
+                            },
+                        )
+                    }
+                    readOnlyNoticeBackend?.let { backendLabel ->
+                        AlertDialog(
+                            onDismissRequest = { readOnlyNoticeBackend = null },
+                            title = { Text(stringResource(R.string.high_refresh_external_confirm_title)) },
+                            text = { Text(stringResource(R.string.high_refresh_readonly_notice, backendLabel)) },
+                            confirmButton = {
+                                TextButton(onClick = { readOnlyNoticeBackend = null }) {
+                                    Text(stringResource(R.string.high_refresh_ok))
+                                }
+                            },
+                        )
                     }
                 }
             },

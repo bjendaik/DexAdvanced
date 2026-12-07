@@ -1,3 +1,3 @@
-0.4.44-dev
-- Lock system refresh settings (min_refresh_rate, peak_refresh_rate, refresh_rate_mode) alongside SurfaceControl DesiredDisplayModeSpecs on both the phone panel and external display so all apps and the DeX home screen stay at 120 Hz on Android 13 / One UI 5.1.
-- Re-assert specs when Adaptive/DisplayModeDirector downclocks on window transitions while yielding cleanly to explicit user/app changes and restoring exact original settings on disable or disconnect.
+0.4.45-dev
+- Automatically detect externally enabled Samsung High Refresh (such as Good Lock MultiStar) across IMultiTaskingBinder, DesktopMode SettingsProvider (UID 2000), and dumpsys, clearly showing "On · Enabled externally" instead of reporting Off or overriding foreign policies.
+- Allow safe resolution/refresh rate selection and Auto Apply while MultiStar is active without forcing a toggle off/on, creating fake session ownership, disabling MultiStar on exit/15s rollback, and require explicit confirmation before turning off externally enabled High Refresh.

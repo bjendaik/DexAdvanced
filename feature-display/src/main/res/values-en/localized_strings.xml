@@ -59,4 +59,21 @@
     <string name="display_trial_title">Keep the new display mode?</string>
     <string name="display_trial_notice">Reverting after %1$d seconds.</string>
     <string name="display_trial_open">Open confirmation</string>
+    <string name="display_high_refresh_prefix">\nHigh Refresh · </string>
+    <string name="display_high_refresh_state_on">On</string>
+    <string name="display_high_refresh_state_off">Off</string>
+    <string name="display_high_refresh_state_unknown">Unverified</string>
+    <string name="display_high_refresh_owner_external">Enabled externally</string>
+    <string name="display_high_refresh_owner_managed">DexAdvanced</string>
+    <string name="display_high_refresh_owner_none">None</string>
+    <string name="display_high_refresh_backend_prefix">\nBackend · </string>
+    <string name="display_high_refresh_backend_binder">Samsung Binder</string>
+    <string name="display_high_refresh_backend_provider">Legacy Provider</string>
+    <string name="display_high_refresh_backend_readonly"> (Read-only)</string>
+    <string name="display_high_refresh_backend_unknown">Unavailable</string>
+    <string name="display_high_refresh_off_external">Turn off external High Refresh</string>
+    <string name="display_high_refresh_external_confirm_title">Turn off externally enabled High Refresh?</string>
+    <string name="display_high_refresh_external_confirm_body">High Refresh is currently enabled externally (for example via Good Lock MultiStar). Continuing will turn off that setting via %1$s.</string>
+    <string name="display_high_refresh_external_confirm_action">Turn off</string>
+    <string name="display_high_refresh_readonly_notice">Only a read-only backend is verified (%1$s). Turn off High Refresh directly in Good Lock MultiStar.</string>
 </resources>
