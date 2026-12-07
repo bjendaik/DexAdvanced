@@ -103,6 +103,7 @@
     <string name="high_refresh_state_on">Bật</string>
     <string name="high_refresh_state_off">Tắt</string>
     <string name="high_refresh_state_unknown">Chưa xác minh</string>
+    <string name="high_refresh_state_ready">Theo hệ thống · Sẵn sàng</string>
     <string name="high_refresh_external_badge">Được bật từ bên ngoài</string>
     <string name="high_refresh_managed_badge">DexAdvanced</string>
     <string name="high_refresh_off_external">Tắt High Refresh bên ngoài</string>

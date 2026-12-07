@@ -146,5 +146,26 @@ public class SamsungHighRefreshTest {
         assertEquals(SamsungHighRefresh.SystemState.ON,
                 SamsungHighRefresh.parseFlag(dump, Pattern.compile("(?i)high_resolutions_for_external\\s*[:=]\\s*(true|false|1|0)")));
         assertTrue(SamsungHighRefresh.extractDisplayPortState(dump).contains("high_resolutions_for_external=true"));
+
+        assertEquals(SamsungHighRefresh.SystemState.ON, SamsungHighRefresh.parseSettingFlag("1"));
+        assertEquals(SamsungHighRefresh.SystemState.ON, SamsungHighRefresh.parseSettingFlag("true"));
+        assertEquals(SamsungHighRefresh.SystemState.OFF, SamsungHighRefresh.parseSettingFlag("0"));
+        assertEquals(SamsungHighRefresh.SystemState.UNKNOWN, SamsungHighRefresh.parseSettingFlag("invalid"));
+        assertTrue(SamsungHighRefresh.summarizeCandidateMethods(BinderWithGetter.class)
+                .contains("isHighResolutionsForExternalDesktopEnabled(0)"));
+
+        var fromSettings = SamsungHighRefresh.assembleInspection(
+                true,
+                SamsungHighRefresh.SystemState.UNKNOWN,
+                "IMultiTaskingBinder thiếu getter",
+                new SamsungHighRefresh.ProviderReading(false, SamsungHighRefresh.SystemState.UNKNOWN, "", "SettingsProvider không tồn tại"),
+                SamsungHighRefresh.SystemState.UNKNOWN,
+                SamsungHighRefresh.SystemState.UNKNOWN,
+                "",
+                SamsungHighRefresh.SystemState.ON,
+                "Global:high_resolutions_for_external=1");
+        assertEquals(SamsungHighRefresh.SystemState.ON, fromSettings.systemState());
+        assertEquals(SamsungHighRefresh.Ownership.EXTERNAL,
+                SamsungHighRefresh.resolveOwnership(fromSettings.systemState(), false));
     }
 }

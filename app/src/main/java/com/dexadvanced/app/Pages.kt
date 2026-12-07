@@ -91,7 +91,11 @@ fun OverviewPage(
                                 else -> stringResource(R.string.high_refresh_state_on)
                             }
                             "OFF" -> stringResource(R.string.high_refresh_state_off)
-                            else -> stringResource(R.string.high_refresh_state_unknown)
+                            else -> if (controls.highRefreshCapability() == "SUPPORTED") {
+                                stringResource(R.string.high_refresh_state_ready)
+                            } else {
+                                stringResource(R.string.high_refresh_state_unknown)
+                            }
                         }
                         StatusLine(stringResource(R.string.high_refresh_status_label), stateText)
                         val sourceLabel = when (controls.pacingSource()) {

@@ -388,11 +388,11 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 samsungSession = false;
             }
             SamsungHighRefresh.SystemState sysState = hrInspect.systemState();
-            if (sysState == SamsungHighRefresh.SystemState.UNKNOWN && samsungSession
-                    && verifiedSamsung(unique(screens, samsung.identity()))) {
+            if (sysState == SamsungHighRefresh.SystemState.UNKNOWN
+                    && ((samsungSession && !samsungNeedsApply) || legacyHighRefresh)) {
                 sysState = SamsungHighRefresh.SystemState.ON;
             }
-            var hrOwnership = SamsungHighRefresh.resolveOwnership(sysState, samsungSession);
+            var hrOwnership = SamsungHighRefresh.resolveOwnership(sysState, samsungSession || legacyHighRefresh);
             boolean externalHighRefresh = hrOwnership == SamsungHighRefresh.Ownership.EXTERNAL
                     && sysState == SamsungHighRefresh.SystemState.ON;
 
@@ -851,6 +851,15 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             };
             shellCtx.getContentResolver().registerContentObserver(
                     SamsungHighRefresh.settingsUri(), true, samsungSettingsObserver);
+            shellCtx.getContentResolver().registerContentObserver(
+                    android.provider.Settings.Global.getUriFor(SamsungHighRefresh.KEY_HIGH_RESOLUTIONS),
+                    false, samsungSettingsObserver);
+            shellCtx.getContentResolver().registerContentObserver(
+                    android.provider.Settings.Secure.getUriFor(SamsungHighRefresh.KEY_HIGH_RESOLUTIONS),
+                    false, samsungSettingsObserver);
+            shellCtx.getContentResolver().registerContentObserver(
+                    android.provider.Settings.System.getUriFor(SamsungHighRefresh.KEY_HIGH_RESOLUTIONS),
+                    false, samsungSettingsObserver);
         } catch (Exception ignored) {
             // Provider unavailable on firmware; continue cleanly without background observer.
         }

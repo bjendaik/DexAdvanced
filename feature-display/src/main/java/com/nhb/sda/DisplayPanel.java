@@ -558,7 +558,9 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 ? host.getString(R.string.display_high_refresh_state_on)
                 : "OFF".equals(systemState)
                         ? host.getString(R.string.display_high_refresh_state_off)
-                        : host.getString(R.string.display_high_refresh_state_unknown);
+                        : "SUPPORTED".equals(state.getString("highRefreshCapability"))
+                                ? host.getString(R.string.display_high_refresh_state_ready)
+                                : host.getString(R.string.display_high_refresh_state_unknown);
         if ("ON".equals(systemState)) {
             if ("EXTERNAL".equals(ownership)) {
                 return stateText + " · " + host.getString(R.string.display_high_refresh_owner_external);

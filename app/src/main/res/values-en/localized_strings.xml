@@ -103,6 +103,7 @@
     <string name="high_refresh_state_on">On</string>
     <string name="high_refresh_state_off">Off</string>
     <string name="high_refresh_state_unknown">Unverified</string>
+    <string name="high_refresh_state_ready">System-controlled · Ready</string>
     <string name="high_refresh_external_badge">Enabled externally</string>
     <string name="high_refresh_managed_badge">DexAdvanced</string>
     <string name="high_refresh_off_external">Turn off external High Refresh</string>

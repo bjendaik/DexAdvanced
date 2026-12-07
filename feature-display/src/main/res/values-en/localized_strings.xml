@@ -63,6 +63,7 @@
     <string name="display_high_refresh_state_on">On</string>
     <string name="display_high_refresh_state_off">Off</string>
     <string name="display_high_refresh_state_unknown">Unverified</string>
+    <string name="display_high_refresh_state_ready">System-controlled · Ready</string>
     <string name="display_high_refresh_owner_external">Enabled externally</string>
     <string name="display_high_refresh_owner_managed">DexAdvanced</string>
     <string name="display_high_refresh_owner_none">None</string>

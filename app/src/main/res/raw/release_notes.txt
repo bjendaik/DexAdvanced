@@ -1,3 +1,3 @@
-0.4.45-dev
-- Tự động nhận diện Samsung High Refresh đã được bật sẵn từ bên ngoài (như Good Lock MultiStar) qua IMultiTaskingBinder, DesktopMode SettingsProvider (UID 2000) và dumpsys, hiển thị rõ "Bật · Được bật từ bên ngoài" thay vì nhầm là tắt hoặc ghi đè cấu hình ứng dụng khác.
-- Hỗ trợ chọn độ phân giải/Hz và Auto Apply khi MultiStar đang bật mà không yêu cầu tắt rồi bật lại, không tạo phiên sở hữu giả, không tự tắt MultiStar khi thoát hoặc rollback 15 giây, và yêu cầu xác nhận rõ trước khi tắt High Refresh bên ngoài.
+0.4.46-dev
+- Sửa lỗi trạng thái High Refresh trên S24 Ultra luôn báo "Chưa xác minh": ghi nhận ngay trạng thái "Bật · DexAdvanced" sau khi bật phiên Samsung High Refresh hoặc Phone Panel Pacing, thay vì chờ chuyển mode mới xác minh.
+- Mở rộng dò trạng thái hệ thống (MultiStar) qua Settings Global/Secure/System, các setter/getter hệ thống và dumpsys window/display/multiwindow; hiển thị "Theo hệ thống · Sẵn sàng" khi Samsung Binder khả dụng nhưng firmware không công khai getter đọc từ bên ngoài.
