@@ -19,6 +19,17 @@ public class DDCControllerTest {
     @Test public void rejectsTruncatedAndUnidentifiedEdid() {
         assertFalse(DDCController.matches(new byte[127], "SAM", "4660", "Test Display"));
         assertFalse(DDCController.matches(edid(), "SAM", "4660", ""));
+        assertTrue(DDCController.matchesProduct(edid(), "SAM", "4660"));
+        assertFalse(DDCController.matchesProduct(edid(), "SAM", "4661"));
+    }
+
+    @Test public void mapsConnectorsAndExtconStatesSafely() {
+        assertEquals("DisplayPort (có thể qua USB-C)", DDCController.connectorLabel("card0-DP-1"));
+        assertEquals("HDMI", DDCController.connectorLabel("card0-HDMI-A-1"));
+        assertEquals("", DDCController.connectorLabel("card0-DSI-1"));
+        assertEquals("DisplayPort (có thể qua USB-C)", DDCController.parseExtconState("DP=1\nHDMI=0\n"));
+        assertEquals("HDMI", DDCController.parseExtconState("DP=0\nHDMI=1\n"));
+        assertEquals("", DDCController.parseExtconState("DP=1\nHDMI=1\n"));
     }
 
     private static byte[] edid() {

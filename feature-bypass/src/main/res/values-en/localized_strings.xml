@@ -29,4 +29,8 @@
     <string name="charge_enabling">Turning on battery protection at %1$d%%…</string>
     <string name="charge_applied">Confirmed Maximum battery protection at %1$d%%.</string>
     <string name="charge_stopped">Battery protection stopped.</string>
+    <string name="tip_charge_power">Live estimated battery power (W), charge percentage, and battery temperature.</string>
+    <string name="tip_charge_slider">Drag to choose the battery charge limit threshold (20%–100%) applied when protection starts.</string>
+    <string name="tip_charge_auto">Automatically enable battery protection when a wired DeX display connects and restore on unplug.</string>
+    <string name="tip_charge_toggle">Start or stop battery protection with safe settings restoration when disconnected.</string>
 </resources>

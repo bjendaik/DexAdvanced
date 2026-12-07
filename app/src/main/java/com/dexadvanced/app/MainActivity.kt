@@ -205,6 +205,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
                         shizuku = shizukuStatus,
                         onManageShizuku = ::manageShizuku,
                         heading = { PageHeading(Destination.PHONE_MIRROR) },
+                        phonePanelPacingNotice = displayControls?.usesPhonePanelPacing() == true,
                     )
                 },
                 activityLog = activityLog

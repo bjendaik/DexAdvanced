@@ -66,4 +66,13 @@
     <string name="web_session_unavailable">Không thể mở phiên. Kiểm tra danh sách thiết bị trên điện thoại.</string>
     <string name="web_device_limit">Đang bận hoặc danh sách đã đầy. Thử lại sau hoặc thu hồi một thiết bị.</string>
     <string name="web_wired_blocks_wireless">Đang kết nối màn hình có dây. Không thể chạy Wireless DeX nội bộ; hãy chọn Màn hình ảo (30 FPS).</string>
+    <string name="tip_web_network">Chọn địa chỉ IP LAN hoặc Hotspot của điện thoại để mở bằng Chrome trên thiết bị khác.</string>
+    <string name="tip_web_mode">Chọn phát Wireless DeX nội bộ hoặc tạo Màn hình ảo riêng ở tốc độ 30 FPS qua mạng LAN.</string>
+    <string name="tip_web_ratio">Chọn tỉ lệ khung hình cho Màn hình ảo phát lên trình duyệt Chrome.</string>
+    <string name="tip_web_resolution">Chọn độ phân giải cho Màn hình ảo của phiên DeX Web.</string>
+    <string name="tip_web_direct">Cho phép trình duyệt truy cập trực tiếp không cần bấm xác nhận ghép nối mỗi lần.</string>
+    <string name="tip_web_auto_receive">Tự động lưu tệp gửi từ Chrome vào thư mục Download/DeX Web mà không cần hỏi lại.</string>
+    <string name="tip_web_start">Mở hoặc dừng máy chủ phát DeX Web trên cổng 8080.</string>
+    <string name="tip_web_copy">Sao chép đường dẫn URL DeX Web hiện tại vào bộ nhớ tạm để mở trên Chrome.</string>
+    <string name="tip_web_files">Chọn tệp từ điện thoại để gửi trực tiếp sang trình duyệt Chrome đang kết nối.</string>
 </resources>

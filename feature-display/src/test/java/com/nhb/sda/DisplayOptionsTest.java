@@ -54,4 +54,28 @@ public class DisplayOptionsTest {
         assertEquals("60 Hz", DisplayOptions.rateLabel(60f, ""));
         assertEquals("120 Hz", DisplayOptions.rateLabel(120f, "Mặc định"));
     }
+
+    @Test public void filtersRealPanelModesAtCurrentResolutionAndExternalSignalCeiling() {
+        var active = new ModeSpec(1440, 3088, 60f);
+        var panelModes = List.of(
+                new AppPacingController.PanelMode(1, new ModeSpec(1080, 2316, 60f)),
+                new AppPacingController.PanelMode(2, new ModeSpec(1080, 2316, 120f)),
+                new AppPacingController.PanelMode(3, new ModeSpec(1440, 3088, 60f)),
+                new AppPacingController.PanelMode(4, new ModeSpec(1440, 3088, 96f)),
+                new AppPacingController.PanelMode(5, new ModeSpec(1440, 3088, 120f)),
+                new AppPacingController.PanelMode(6, new ModeSpec(1440, 3088, 144f)));
+
+        var on120HzMonitor = DisplayOptions.compatiblePanelModesForExternal(
+                panelModes, active, new ModeSpec(2560, 1600, 120f));
+        assertEquals(3, on120HzMonitor.size());
+        assertEquals(60f, on120HzMonitor.get(0).timing().hz(), 0.1f);
+        assertEquals(96f, on120HzMonitor.get(1).timing().hz(), 0.1f);
+        assertEquals(120f, on120HzMonitor.get(2).timing().hz(), 0.1f);
+        assertFalse(on120HzMonitor.stream().anyMatch(m -> m.timing().width() == 1080));
+
+        var on60HzMonitor = DisplayOptions.compatiblePanelModesForExternal(
+                panelModes, active, new ModeSpec(1920, 1080, 60f));
+        assertEquals(1, on60HzMonitor.size());
+        assertEquals(60f, on60HzMonitor.get(0).timing().hz(), 0.1f);
+    }
 }

@@ -56,4 +56,10 @@
     <string name="pm_dex_screen_off_notif_body">Keeping phone screen off while DeX is active (auto-wakes for biometrics)</string>
     <string name="pm_dex_screen_off_turn_on">Turn switch off</string>
     <string name="pm_dex_screen_off_locked_toast">Locked by the Turn off phone screen on DeX switch in Display.</string>
+    <string name="pm_phone_panel_pacing_warning">⚠ DeX is using Phone Panel Pacing: turning off the physical phone screen may drop DeX refresh rate back to 60 Hz.</string>
+    <string name="tip_pm_screen_off">Keep the phone\'s physical screen dark while mirroring without locking Android (touch and keys keep working from DeX).</string>
+    <string name="tip_pm_mode_fallback">Switch to compatibility FrameCapture mode if certain protected or fullscreen apps fail in VirtualDisplay mode.</string>
+    <string name="tip_pm_power">Wake the phone display or toggle its screen power state.</string>
+    <string name="tip_pm_pip">Pin PhoneMirror as a floating Picture-in-Picture window on DeX while using other apps.</string>
+    <string name="tip_pm_start_stop">Start or stop mirroring and remote input control of the phone display on DeX.</string>
 </resources>

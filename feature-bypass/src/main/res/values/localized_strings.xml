@@ -29,4 +29,8 @@
     <string name="charge_enabling">Đang bật Bảo vệ pin ở %1$d%%…</string>
     <string name="charge_applied">Đã đọc lại Bảo vệ pin Tối đa ở %1$d%%.</string>
     <string name="charge_stopped">Đã dừng Bảo vệ pin.</string>
+    <string name="tip_charge_power">Công suất nạp/xả tức thời (W), mức pin và nhiệt độ ước tính từ cảm biến hệ thống.</string>
+    <string name="tip_charge_slider">Kéo để đặt ngưỡng dừng sạc Bảo vệ pin (từ 20% đến 100%); áp dụng khi bật phiên.</string>
+    <string name="tip_charge_auto">Tự động bật giới hạn sạc ngay khi cắm màn hình DeX có dây và khôi phục khi rút cáp.</string>
+    <string name="tip_charge_toggle">Bật/tắt phiên Bảo vệ pin và ghi nhận khôi phục an toàn nếu ngắt kết nối đột ngột.</string>
 </resources>

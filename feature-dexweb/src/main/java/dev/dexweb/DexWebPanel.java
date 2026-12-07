@@ -25,6 +25,7 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import com.dexadvanced.notifications.HoverTooltips;
 
 import java.util.List;
 import java.util.Objects;
@@ -134,6 +135,7 @@ public final class DexWebPanel {
                         renderChoices();
                     }
                 }));
+        HoverTooltips.bind(network, host.getString(R.string.tip_web_network));
         PhoneUi.text(session, host.getString(R.string.web_server_hint), 14);
         List<String> modes = List.of(host.getString(R.string.web_wireless), host.getString(R.string.web_virtual_mode));
         selectedMode = draft.getBoolean("virtual_mode", preferences.getBoolean("virtual_mode", false))
@@ -143,6 +145,7 @@ public final class DexWebPanel {
                     selectedMode = modes.indexOf(value);
                     renderChoices();
                 }));
+        HoverTooltips.bind(mode, host.getString(R.string.tip_web_mode));
 
         Context rowContext = session.getContext();
         resolutionRow = new LinearLayout(rowContext);
@@ -161,16 +164,20 @@ public final class DexWebPanel {
         selectedRatio = Objects.requireNonNull(selectedResolution.ratio());
         ratio = selector(ratioColumn, host.getString(R.string.web_virtual_ratio), () ->
                 showChoices(ratio, List.of(VirtualResolution.Ratio.values()), selectedRatio, this::selectRatio));
+        HoverTooltips.bind(ratio, host.getString(R.string.tip_web_ratio));
         resolution = selector(resolutionColumn, host.getString(R.string.web_virtual_resolution), () ->
                 showChoices(resolution, selectedRatio.resolutions, selectedResolution, value -> {
                     selectedResolution = value;
                     renderChoices();
                 }));
+        HoverTooltips.bind(resolution, host.getString(R.string.tip_web_resolution));
         renderChoices();
         directAccess = PhoneUi.toggle(session, R.string.dexweb_direct_access, draft.getBoolean(DexService.DIRECT_ACCESS));
+        HoverTooltips.bind(directAccess, host.getString(R.string.tip_web_direct));
         directAccess.setOnCheckedChangeListener((button, checked) -> redraw());
         Switch autoReceive = PhoneUi.toggle(session, R.string.dexweb_auto_receive_files,
                 preferences.getBoolean(DexWeb.AUTO_RECEIVE_FILES, false));
+        HoverTooltips.bind(autoReceive, host.getString(R.string.tip_web_auto_receive));
         autoReceive.setOnCheckedChangeListener((button, checked) -> {
             preferences.edit().putBoolean(DexWeb.AUTO_RECEIVE_FILES, checked).apply();
             DexService active = DexService.current;
@@ -178,6 +185,7 @@ public final class DexWebPanel {
             renderAfterInteraction();
         });
         start = PhoneUi.button(session, host.getString(R.string.web_open), true, this::toggleSession);
+        HoverTooltips.bind(start, host.getString(R.string.tip_web_start));
         sessionState = PhoneUi.text(session, "", 15);
         address = PhoneUi.text(session, "", 17);
         address.setTextIsSelectable(true);
@@ -188,8 +196,10 @@ public final class DexWebPanel {
                         .setPrimaryClip(ClipData.newPlainText("DeX Web", shownUrl));
             }
         });
+        HoverTooltips.bind(copyLink, host.getString(R.string.tip_web_copy));
         copyLink.setVisibility(View.GONE);
         files = PhoneUi.button(session, host.getString(R.string.web_transfer), openFilePicker);
+        HoverTooltips.bind(files, host.getString(R.string.tip_web_files));
         files.setVisibility(View.GONE);
         sendStatus = PhoneUi.text(session, "", 14);
         sendStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);

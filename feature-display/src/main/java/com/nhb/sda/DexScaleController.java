@@ -347,8 +347,15 @@ final class DexScaleController {
     }
 
     static List<DensityOption> densityOptions(int initDpi, String defaultLabel) {
+        return densityOptions(initDpi, 0, 0, 0, defaultLabel);
+    }
+
+    static List<DensityOption> densityOptions(int initDpi, int width, int height, int activeCustomDpi, String defaultLabel) {
         int base = initDpi > 0 ? initDpi : 213;
-        int[] percents = {75, 85, 100, 115, 130, 150};
+        boolean highRes = Math.max(width, height) >= 2048 || Math.min(width, height) >= 1200;
+        int[] percents = highRes
+                ? new int[]{75, 85, 100, 115, 130, 150, 175, 200, 225, 250, 300}
+                : new int[]{75, 85, 100, 115, 130, 150, 175, 200};
         Map<Integer, DensityOption> unique = new LinkedHashMap<>();
         for (int pct : percents) {
             if (pct == 100) {
@@ -359,7 +366,25 @@ final class DexScaleController {
             if (dpi == base) continue;
             unique.putIfAbsent(dpi, new DensityOption(pct + "% · " + dpi + " DPI", dpi));
         }
-        return new ArrayList<>(unique.values());
+        int clampedCustom = activeCustomDpi > 0 ? Math.max(96, Math.min(640, activeCustomDpi)) : 0;
+        if (clampedCustom > 0 && clampedCustom != base && !unique.containsKey(clampedCustom)) {
+            int pct = Math.max(1, (int) Math.round((clampedCustom * 100.0) / base));
+            unique.put(clampedCustom, new DensityOption(pct + "% · " + clampedCustom + " DPI", clampedCustom));
+        }
+        List<DensityOption> sorted = new ArrayList<>(unique.values());
+        sorted.sort(java.util.Comparator.comparingInt(o -> o.density() == 0 ? base : o.density()));
+        return sorted;
+    }
+
+    static int selectDensityIndex(List<DensityOption> options, int targetDpi) {
+        if (options == null || options.isEmpty()) return 0;
+        int defaultIndex = 0;
+        for (int i = 0; i < options.size(); i++) {
+            int d = options.get(i).density();
+            if (d == targetDpi) return i;
+            if (d == 0) defaultIndex = i;
+        }
+        return defaultIndex;
     }
 
     private static int roundEven(int value) {

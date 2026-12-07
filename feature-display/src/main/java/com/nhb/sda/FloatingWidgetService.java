@@ -110,9 +110,13 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         }
         reapplySavedProfile(state);
         boolean hasScreen = RefreshRateMonitor.screens(state).stream().anyMatch(RefreshRateMonitor::external);
+        String notifBody = ServiceMessageLocalizer.localize(this, profileMessage);
+        if (state.getBoolean("phonePanelPacingDropped") && hasScreen) {
+            notifBody = getString(R.string.display_phone_off_pacing_dropped);
+        }
         ActivityNotifications.update(this, Slot.DISPLAY, hasScreen
                 ? new ActivityNotifications.Entry(getString(R.string.display_feature_name),
-                        profileMessage.isEmpty() ? app.shizuku.label() : profileMessage, activity(""))
+                        notifBody.isEmpty() ? app.shizuku.label() : notifBody, activity(""))
                 : null);
         if (token.isEmpty() && !state.getBoolean("recovering") && app.shizuku.connected()) {
             handler.postDelayed(refresh, 3000);
@@ -142,11 +146,25 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         var screen = wired.get(0);
         String identity = screen.getString("identity", "");
         if (identity.isEmpty() || profileApplying || state.getBoolean("recovering")
-                || !state.getString("token", "").isEmpty()) return;
+                || !state.getString("token", "").isEmpty()
+                || "EXTERNAL".equals(state.getString("pacingOwnership"))) return;
         boolean samsungActive = identity.equals(state.getString("samsungTarget", ""));
-        if (!samsungActive && (state.getBoolean("samsungSession") || !state.getBoolean("dex")
-                || !state.getString("modeUnavailable", "").isEmpty())) {
-            if (!state.getBoolean("samsungSession")) appliedConnection = "";
+        boolean externalHighRefresh = state.getBoolean("highRefreshExternal");
+        boolean legacyPhonePacing = state.getBoolean("legacyPacingSupported");
+        if (!DisplayCapability.canAutoApplyExternal(
+                app.settings.on(SettingsRepository.CONNECT),
+                wired.size() == 1,
+                state.getBoolean("recovering"),
+                !state.getString("token", "").isEmpty(),
+                identity,
+                samsungActive,
+                state.getBoolean("samsungSession"),
+                state.getBoolean("dex"),
+                state.getString("modeUnavailable", ""),
+                state.getBoolean("externalPacing"),
+                legacyPhonePacing,
+                externalHighRefresh)) {
+            if (!state.getBoolean("samsungSession") && !externalHighRefresh) appliedConnection = "";
             return;
         }
         ModeSpec kept = app.profiles.mode(identity);
@@ -154,7 +172,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
             profileMessage = "";
             return;
         }
-        String connection = screen.getInt("id") + ":" + identity + ":" + samsungActive;
+        String connection = screen.getInt("id") + ":" + identity + ":" + samsungActive + ":" + externalHighRefresh + ":" + legacyPhonePacing;
         String attempt = connection + ":" + kept.encode();
         if (!attempt.equals(attemptedMode)) {
             attemptedMode = attempt;
@@ -168,7 +186,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
             profileMessage = "";
             return;
         }
-        profileMessage = "Đang áp cấu hình màn hình đã lưu";
+        profileMessage = getString(R.string.display_applying_saved_profile);
         applyAttempts++;
         profileApplying = true;
         String savedPhone = app.profiles.savedPhoneTiming(state);

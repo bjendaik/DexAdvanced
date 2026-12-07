@@ -63,6 +63,7 @@ final class DisplayDetectionManager {
         screen.active = display.getMode();
         screen.modes = display.getSupportedModes();
         screen.reported = display.getRefreshRate();
+        screen.displayState = display.getState();
         android.graphics.Point size = new android.graphics.Point();
         display.getSize(size);
         screen.width = size.x;
@@ -72,6 +73,7 @@ final class DisplayDetectionManager {
             screen.pnp = product.getManufacturerPnpId();
             screen.product = product.getProductId();
             screen.model = product.getName();
+            screen.connectionToSinkType = product.getConnectionToSinkType();
         }
         if (screen.id == Display.DEFAULT_DISPLAY) screen.type = INTERNAL;
         if (!privileged) return screen;
@@ -142,7 +144,7 @@ final class DisplayDetectionManager {
     }
 
     static final class Screen {
-        int id, type, width, height;
+        int id, type, width, height, displayState = Display.STATE_UNKNOWN, connectionToSinkType = -1;
         String name, identity = "", physical = "", pnp = "", product = "", model = "";
         String physicalSource = "";
         float reported, overrideHz = Float.NaN, renderHz = Float.NaN;
@@ -164,11 +166,15 @@ final class DisplayDetectionManager {
             b.putString("transport", wired() ? DDCController.transport(this) :
                     wireless() ? "Miracast" : type == INTERNAL ? "Màn hình tích hợp" :
                             type == VIRTUAL ? "Màn hình ảo" : "Chưa xác định");
+            b.putString("transportKey", wired() ? DDCController.transportKey(this) :
+                    wireless() ? "WIFI" : type == INTERNAL ? "INTERNAL" :
+                            type == VIRTUAL ? "VIRTUAL" : "UNKNOWN");
             b.putInt("width", width);
             b.putInt("height", height);
             b.putFloat("reported", reported);
             b.putFloat("overrideHz", overrideHz);
             b.putFloat("renderHz", renderHz);
+            b.putInt("displayState", displayState);
             b.putParcelable("active", active);
             b.putParcelableArray("modes", modes);
             return b;

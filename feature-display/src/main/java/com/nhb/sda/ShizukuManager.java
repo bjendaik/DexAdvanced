@@ -16,6 +16,7 @@ import com.dexadvanced.shizuku.ShizukuStatus;
 import rikka.shizuku.Shizuku;
 
 final class ShizukuManager {
+    private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Shizuku.UserServiceArgs args;
@@ -26,6 +27,7 @@ final class ShizukuManager {
     private boolean refreshing;
 
     ShizukuManager(Context context) {
+        this.context = context.getApplicationContext();
         args = ShizukuAccess.INSTANCE.service(new ComponentName(context, DisplayUserService.class),
                 "display_control", BuildConfig.USER_SERVICE_VERSION, true);
         ShizukuAccess.INSTANCE.observeStatus(status -> {
@@ -75,10 +77,10 @@ final class ShizukuManager {
 
     String label() {
         var status = ShizukuAccess.INSTANCE.status();
-        if (status != ShizukuStatus.READY) return status.getLabel();
-        if (!connected()) return "Đang chờ UserService";
-        if (!snapshot.getBoolean("journal")) return "Đã kết nối · phục hồi chưa khả dụng";
-        return "Đã kết nối · UID " + snapshot.getInt("uid");
+        if (status != ShizukuStatus.READY) return status.getLabel(context);
+        if (!connected()) return context.getString(R.string.shizuku_waiting_service);
+        if (!snapshot.getBoolean("journal")) return context.getString(R.string.shizuku_connected_no_recovery);
+        return context.getString(R.string.shizuku_connected_uid, snapshot.getInt("uid"));
     }
 
     void connect() {
@@ -118,10 +120,10 @@ final class ShizukuManager {
             Bundle response;
             IDisplayControl api = service;
             try {
-                response = api == null ? DisplayUserService.response(false, "Chưa kết nối Shizuku UserService")
+                response = api == null ? DisplayUserService.response(false, context.getString(R.string.shizuku_user_service_disconnected))
                         : command.run(api);
             } catch (Exception e) {
-                response = DisplayUserService.response(false, "Không hoàn thành yêu cầu · " + e.getClass().getSimpleName());
+                response = DisplayUserService.response(false, context.getString(R.string.shizuku_request_failed, e.getClass().getSimpleName()));
                 if (api != null && !api.asBinder().isBinderAlive()) main.post(this::disconnected);
             }
             Bundle output = response;

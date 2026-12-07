@@ -15,6 +15,20 @@ final class SurfaceFlingerController {
     private static final Pattern SCHEDULER_LINE = Pattern.compile(
             "(?i)scheduler|pacesetter|activeMode|refreshRateSelector");
 
+    enum PacesetterOwnership {
+        UNSUPPORTED,
+        UNKNOWN,
+        IDLE,
+        OWNED,
+        CONFLICT
+    }
+
+    record PacesetterStatus(PacesetterOwnership ownership, String forcedDisplayId,
+                            String sourceDisplayId, DisplayCapability.PacingSource foreignSource) {}
+
+    private static final Pattern SOURCE = Pattern.compile(
+            "(?i)\\bpacesetterDisplayId\\s*[:=]\\s*([^\\s,}]+)");
+
     String scheduler() {
         try {
             return dump();
@@ -23,19 +37,63 @@ final class SurfaceFlingerController {
         }
     }
 
-    boolean idleForModeChange() {
-        String lines = scheduler();
-        if (lines.isEmpty()) return false;
-        var match = FORCED.matcher(lines);
-        if (!match.find()) {
-            // On Samsung an unreadable forced-pacesetter field leaves ownership unknown.
-            return !"samsung".equalsIgnoreCase(android.os.Build.MANUFACTURER);
+    PacesetterOwnership ownership(String ownForcedPhysical) {
+        return classifyOwnership(scheduler(), ownForcedPhysical);
+    }
+
+    PacesetterStatus inspect(String schedulerDump, String ownForcedPhysical,
+                             String externalPhysical, String phonePhysical) {
+        PacesetterOwnership ownership = classifyOwnership(schedulerDump, ownForcedPhysical);
+        String forcedId = firstToken(FORCED, schedulerDump);
+        String sourceId = firstToken(SOURCE, schedulerDump);
+        DisplayCapability.PacingSource foreign = DisplayCapability.PacingSource.NONE;
+        if (ownership == PacesetterOwnership.CONFLICT && !forcedId.isEmpty()) {
+            if (externalPhysical != null && !externalPhysical.isEmpty() && forcedId.equals(externalPhysical)) {
+                foreign = DisplayCapability.PacingSource.EXTERNAL_MONITOR;
+            } else if (phonePhysical != null && !phonePhysical.isEmpty() && forcedId.equals(phonePhysical)) {
+                foreign = DisplayCapability.PacingSource.PHONE_PANEL;
+            }
         }
+        return new PacesetterStatus(ownership, forcedId, sourceId, foreign);
+    }
+
+    private static String firstToken(Pattern pattern, String dump) {
+        if (dump == null || dump.isEmpty()) return "";
+        var match = pattern.matcher(dump);
+        while (match.find()) {
+            String value = match.group(1);
+            if (value != null && !value.matches("(?i)none|null|nullopt|unset|invalid|n/a|-1")) {
+                return value;
+            }
+        }
+        return "";
+    }
+
+    static PacesetterOwnership classifyOwnership(String schedulerDump, String ownForcedPhysical) {
+        if (schedulerDump == null || schedulerDump.trim().isEmpty()) {
+            return PacesetterOwnership.UNKNOWN;
+        }
+        var match = FORCED.matcher(schedulerDump);
+        if (!match.find()) {
+            // Absent forcedPacesetterDisplayId means the firmware does not expose it, not a foreign conflict.
+            return PacesetterOwnership.UNSUPPORTED;
+        }
+        boolean owned = false;
         do {
             String value = match.group(1);
-            if (!value.matches("(?i)none|null|nullopt|unset|invalid|n/a|-1")) return false;
+            if (value.matches("(?i)none|null|nullopt|unset|invalid|n/a|-1")) continue;
+            if (ownForcedPhysical != null && !ownForcedPhysical.isEmpty() && value.equals(ownForcedPhysical)) {
+                owned = true;
+            } else {
+                return PacesetterOwnership.CONFLICT;
+            }
         } while (match.find());
-        return true;
+        return owned ? PacesetterOwnership.OWNED : PacesetterOwnership.IDLE;
+    }
+
+    boolean idleForModeChange() {
+        PacesetterOwnership state = ownership("");
+        return state == PacesetterOwnership.IDLE || state == PacesetterOwnership.UNSUPPORTED;
     }
 
     ModeSpec activeMode(String physical) {

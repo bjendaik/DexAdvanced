@@ -70,12 +70,34 @@ final class DiagnosticsManager {
             }
             out.append("\n");
         }
-        out.append("\nSurfaceFlinger Scheduler / Pacesetter\n")
+        out.append("\nHigh Refresh Hệ thống\n")
+                .append("High Refresh System State · ").append(state.getString("highRefreshSystemState", "UNKNOWN"))
+                .append("\nHigh Refresh Ownership · ").append(state.getString("highRefreshOwnership", "UNKNOWN"))
+                .append("\nBackend đang sử dụng · ").append(state.getString("highRefreshBackend", "UNKNOWN"))
+                .append(" (").append(state.getString("highRefreshCapability", "UNKNOWN")).append(")")
+                .append("\nhigh_resolutions_for_external · ").append(state.getString("highResForExternalValue", "UNKNOWN"))
+                .append("\nKết quả getter Samsung · ").append(state.getString("samsungGetterResult", "UNKNOWN"))
+                .append("\nSamsung Session · ").append(state.getString("samsungSessionSummary",
+                        state.getBoolean("samsungSession") ? "ON" : "NONE"))
+                .append("\nDisplayPort State · ").append(valueOrDash(state.getString("displayPortState", "")))
+                .append("\nCapability · ").append(state.getString("capability", "UNKNOWN"))
+                .append("\nPacesetter Source · ").append(state.getString("pacesetterSource",
+                        state.getString("pacingSource", "NONE")))
+                .append("\nPacesetter Ownership · ").append(state.getString("pacingOwnership", "NONE"))
+                .append(" (forced=").append(valueOrDash(state.getString("pacingForcedId", "")))
+                .append(", active=").append(valueOrDash(state.getString("pacingActiveSourceId", ""))).append(")")
+                .append("\nNguyên nhân không thể xác minh trạng thái · ")
+                .append(valueOrDash(state.getString("highRefreshUnverifiedReason", "")))
+                .append("\n\nSurfaceFlinger Scheduler / Pacesetter\n")
                 .append(state.getString("scheduler", "").isEmpty() ? "Không đọc được\n" : state.getString("scheduler"))
                 .append("\n").append(state.getString("paceApi", "")).append("\n").append(state.getString("samsungApi", ""))
                 .append("\n\nNhật ký phiên\n");
         for (String event : events) out.append(event).append("\n");
         return out.toString();
+    }
+
+    private static String valueOrDash(String value) {
+        return value == null || value.trim().isEmpty() ? "—" : value;
     }
 
     private static String rateField(Bundle screen, String key) {

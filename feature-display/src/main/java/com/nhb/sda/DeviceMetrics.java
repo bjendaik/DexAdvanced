@@ -23,6 +23,9 @@ final class DeviceMetrics {
             for (File policy : policies) maximumCurrent = Math.max(maximumCurrent,
                     positiveLong(line(new File(policy, "scaling_cur_freq"))));
         }
+        out.putInt("cpuCores", cores);
+        out.putLong("cpuMhz", maximumCurrent / 1000);
+        out.putString("cpuSoc", Build.SOC_MODEL);
         out.putString("cpu", Build.SOC_MODEL + " · " + cores + " lõi khả dụng"
                 + (maximumCurrent == 0 ? "" : " · " + mhz(maximumCurrent / 1000)));
         File kgsl = new File("/sys/class/kgsl/kgsl-3d0");
@@ -33,6 +36,8 @@ final class DeviceMetrics {
         }
         long clock = positiveLong(line(new File(kgsl, "gpuclk")));
         if (clock == 0) clock = positiveLong(line(new File(kgsl, "devfreq/cur_freq")));
+        out.putString("gpuModel", gpu);
+        out.putLong("gpuMhz", clock / 1_000_000);
         out.putString("gpu", (gpu.isEmpty() ? "Không đọc được model" : gpu)
                 + (clock == 0 ? "" : " · " + mhz(clock / 1_000_000)));
         return out;
