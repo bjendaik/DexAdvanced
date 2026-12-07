@@ -92,6 +92,8 @@ public class DisplayCapabilityTest {
         assertTrue(DisplayCapability.shouldUseLegacyPhonePacing(false, false, false, false, true));
         assertTrue(DisplayCapability.shouldUseLegacyPhonePacing(false, true, false, false, true));
         assertFalse(DisplayCapability.shouldUseLegacyPhonePacing(false, true, true, true, true));
+        // Exynos blocked from RESTRICT_DISPLAY_MODES (!dmsModeControl) and without Qualcomm HAL (!qualcommApi) falls back even if ExternalPacesetter exists.
+        assertTrue(DisplayCapability.shouldUseLegacyPhonePacing(true, false, true, false, true));
         assertFalse(DisplayCapability.shouldUseLegacyPhonePacing(true, true, false, false, true));
     }
 }

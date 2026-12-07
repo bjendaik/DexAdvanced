@@ -1307,7 +1307,9 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             var appHrInspect = lastSamsungInspection != null ? lastSamsungInspection : inspectHighRefresh(false);
             boolean externalUnlocked = appHrInspect.systemState() == SamsungHighRefresh.SystemState.ON
                     || (link.hz() > 60.1f && appHrInspect.systemState() != SamsungHighRefresh.SystemState.OFF);
-            boolean useQualcomm = !modeUnavailable.isEmpty() && (ownsSamsungDisplay(identity) || externalUnlocked);
+            boolean qualcommApi = QualcommModeController.available();
+            boolean useQualcomm = !modeUnavailable.isEmpty() && qualcommApi
+                    && (ownsSamsungDisplay(identity) || externalUnlocked);
             if (useQualcomm) {
                 try {
                     for (var candidate : QualcommModeController.open().timings()) candidates.add(candidate.mode());
@@ -1316,6 +1318,17 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 for (var item : target.modes) candidates.add(ModeSpec.of(item));
             }
             var choices = ExternalPacesetter.cleanDesktopChoices(candidates, link);
+            boolean canPhoneFallback = !useQualcomm && (!modeUnavailable.isEmpty() || choices.stream().noneMatch(m -> m.hz() > 60.5f))
+                    && link.hz() <= 60.5f && canUsePhonePanel(phonePanel(screens));
+            if (canPhoneFallback) {
+                if (timing == null) {
+                    return readLegacyExternalPhonePacing(screens, target);
+                }
+                ModeSpec requested = ModeSpec.parse(timing);
+                if (requested != null && !requested.near(link)) {
+                    return applyLegacyExternalPhonePacing(screens, target, identity, requested, savedProfile);
+                }
+            }
             var out = response(true, "Mode đang chạy · " + link.width() + " × " + link.height()
                     + " · " + RefreshRateMonitor.hz(link.hz()) + " Hz");
             out.putStringArrayList("choices", choices.stream().map(ModeSpec::encode)

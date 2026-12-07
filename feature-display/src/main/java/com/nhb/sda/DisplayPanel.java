@@ -225,7 +225,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         scaleTopRow.setVisibility(View.GONE);
         LinearLayout topLeftCell = twoColCell(scaleTopRow, true);
         LinearLayout topRightCell = twoColCell(scaleTopRow, false);
-        scaleSize = spinner(topLeftCell, host.getString(R.string.display_scale_size), () -> {});
+        scaleSize = spinner(topLeftCell, host.getString(R.string.display_scale_size), this::onScaleSizeChanged);
         scaleRatio = spinner(topRightCell, host.getString(R.string.display_scale_ratio), this::onScaleRatioChanged);
         card.addView(scaleTopRow);
 
@@ -796,7 +796,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             int ratioIdx = Math.max(0, scaleRatioOptions.indexOf(activeRatio));
             lastScaleRatioPos = ratioIdx;
             scaleSizeOptions = DexScaleController.sizeOptionsForRatio(scale.initWidth(), scale.initHeight(), activeRatio, def);
-            scaleDensityOptions = DexScaleController.densityOptions(scale.initDpi(), def);
+            int targetSizeW = scale.customSize() ? scale.baseWidth() : scale.initWidth();
+            int targetSizeH = scale.customSize() ? scale.baseHeight() : scale.initHeight();
+            int targetDpi = scale.customDpi() ? scale.baseDpi() : 0;
+            scaleDensityOptions = DexScaleController.densityOptions(scale.initDpi(), targetSizeW, targetSizeH, targetDpi, def);
             int sizeIdx = 0;
             for (int i = 0; i < scaleSizeOptions.size(); i++) {
                 var o = scaleSizeOptions.get(i);
@@ -807,11 +810,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                     break;
                 }
             }
-            int targetDpi = scale.customDpi() ? scale.baseDpi() : 0;
-            int dpiIdx = 0;
-            for (int i = 0; i < scaleDensityOptions.size(); i++) {
-                if (scaleDensityOptions.get(i).density() == targetDpi) { dpiIdx = i; break; }
-            }
+            int dpiIdx = DexScaleController.selectDensityIndex(scaleDensityOptions, targetDpi);
             syncing = true;
             data(scaleRatio, scaleRatioOptions.stream().map(r -> r.label(def, scale.initWidth(), scale.initHeight()))
                     .collect(java.util.stream.Collectors.toList()), ratioIdx);
@@ -858,6 +857,33 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         data(scaleSize, scaleSizeOptions.stream().map(DexScaleController.SizeOption::label)
                 .collect(java.util.stream.Collectors.toList()), pickIdx);
         syncing = false;
+        onScaleSizeChanged();
+    }
+
+    private void onScaleSizeChanged() {
+        DexScaleController.Info scale = currentExternalScaleInfo();
+        if (scale == null || scaleSizeOptions.isEmpty() || scaleDensity == null) return;
+        int sIdx = scaleSize.getSelectedItemPosition();
+        if (sIdx < 0 || sIdx >= scaleSizeOptions.size()) return;
+        var chosenSize = scaleSizeOptions.get(sIdx);
+        int targetW = chosenSize.width() > 0 ? chosenSize.width() : scale.initWidth();
+        int targetH = chosenSize.height() > 0 ? chosenSize.height() : scale.initHeight();
+        int selectedDpi = 0;
+        int dIdx = scaleDensity.getSelectedItemPosition();
+        if (dIdx >= 0 && dIdx < scaleDensityOptions.size()) {
+            selectedDpi = scaleDensityOptions.get(dIdx).density();
+        }
+        String def = host.getString(R.string.display_scale_default);
+        List<DexScaleController.DensityOption> nextOptions =
+                DexScaleController.densityOptions(scale.initDpi(), targetW, targetH, selectedDpi, def);
+        if (!nextOptions.equals(scaleDensityOptions)) {
+            scaleDensityOptions = nextOptions;
+            int nextIdx = DexScaleController.selectDensityIndex(scaleDensityOptions, selectedDpi);
+            syncing = true;
+            data(scaleDensity, scaleDensityOptions.stream().map(DexScaleController.DensityOption::label)
+                    .collect(java.util.stream.Collectors.toList()), nextIdx);
+            syncing = false;
+        }
     }
 
     private void applyCombined() {

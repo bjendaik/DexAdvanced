@@ -31,6 +31,7 @@ final class ServiceMessageLocalizer {
             case "Đã giữ mode màn hình mới" -> "Kept the new display mode";
             case "Đã giữ cấu hình đang chạy" -> "Kept the current display configuration";
             case "Đã khôi phục Scale mặc định" -> "Restored default DeX Scale";
+            case "Đã khôi phục Scale mặc định cho màn hình ngoài" -> "Restored default DeX Scale for external display";
             case "Đã tắt Samsung High Refresh" -> "Samsung High Refresh turned off";
             case "Đã tắt Phone Panel Pacing và khôi phục panel điện thoại" -> "Turned off Phone Panel Pacing and restored phone panel";
             case "High Refresh đã tắt" -> "High Refresh is off";
@@ -91,6 +92,10 @@ final class ServiceMessageLocalizer {
         }
         if (line.startsWith("Đã đổi Scale DeX · ")) {
             return "Applied DeX Scale · " + line.substring("Đã đổi Scale DeX · ".length());
+        }
+        if (line.startsWith("Đã áp dụng Scale DeX · ")) {
+            return ("Applied DeX Scale · " + line.substring("Đã áp dụng Scale DeX · ".length()))
+                    .replace("Mặc định", "Default");
         }
         if (line.startsWith("Đã tắt High Refresh (được bật từ bên ngoài) qua ")) {
             return "Turned off external High Refresh via "

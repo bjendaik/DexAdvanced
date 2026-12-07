@@ -35,7 +35,9 @@ final class DisplayCapability {
     static boolean shouldUseLegacyPhonePacing(boolean externalPacesetter, boolean dmsModeControl,
                                              boolean samsungApi, boolean qualcommApi,
                                              boolean phonePanelPacing) {
-        return !externalPacesetter && !(samsungApi && qualcommApi) && phonePanelPacing;
+        return (!externalPacesetter || (!dmsModeControl && !qualcommApi))
+                && !(samsungApi && qualcommApi)
+                && phonePanelPacing;
     }
 
     static boolean canAutoApplyExternal(boolean autoApplySetting, boolean wiredSingle, boolean recovering,

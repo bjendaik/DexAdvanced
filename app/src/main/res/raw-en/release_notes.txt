@@ -1,3 +1,4 @@
-0.4.50-dev
-- Unlock the High Refresh toggle button across all wired external displays when Shizuku is ready (like HzUnlock 1.3.0): try Samsung Binder / Legacy Provider -> External Pacesetter -> Phone Panel Pacing automatically, and report hardware limits cleanly if no >60 Hz mode exists instead of disabling the button upfront.
-- Allow `shouldUseLegacyPhonePacing` fallback on devices without Samsung High Refresh API or Qualcomm HAL even when `DisplayManager.requestDisplayModes` is available.
+0.4.51-dev
+- Expand full Samsung device compatibility across both Snapdragon (Qualcomm HAL) and Exynos (`DisplayManager` + Phone Panel Pacing fallback when `RESTRICT_DISPLAY_MODES` is unavailable).
+- Fix DPI jumping randomly to 75% (160 DPI) after switching resolutions; preserve the active/selected DPI (or fall back safely to 100% Default instead of index 0).
+- Add higher DPI steps up to 480 / 532 / 640 DPI for 2K+ external displays, dynamically shown as soon as a 2K/4K resolution is picked.

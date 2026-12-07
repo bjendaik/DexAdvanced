@@ -1,3 +1,4 @@
-0.4.50-dev
-- Mở nút bật High Refresh cho mọi thiết bị đã kết nối màn hình ngoài có dây (khi Shizuku sẵn sàng) giống cơ chế fallback của HzUnlock 1.3.0: tự thử lần lượt Samsung Binder / Legacy Provider -> External Pacesetter -> Phone Panel Pacing, hoặc báo rõ nếu phần cứng không có mức >60 Hz thay vì khóa mờ nút từ đầu.
-- Mở rộng `shouldUseLegacyPhonePacing` để hỗ trợ cả các máy thiếu Samsung API / Qualcomm HAL nhưng có `DisplayManager.requestDisplayModes`.
+0.4.51-dev
+- Hoàn thiện hỗ trợ đồng thời cả máy Samsung chip Snapdragon (Qualcomm HAL) và Exynos (DisplayManager / Phone Panel Pacing khi thiếu `RESTRICT_DISPLAY_MODES`), tránh kẹt ở danh sách 1 mode 60 Hz trên Exynos.
+- Sửa lỗi tự nhảy sai DPI về 75% (160 DPI) khi đổi độ phân giải hoặc tỉ lệ màn hình; luôn giữ nguyên DPI đang dùng/chọn (kể cả mức lẻ của hệ thống) và đưa về 100% Mặc định thay vì mục đầu danh sách.
+- Mở rộng danh sách DPI cao hơn lên tới 480 / 532 / 640 DPI cho màn hình 2K trở lên (hiển thị ngay khi chọn độ phân giải 2K/4K).
