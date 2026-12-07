@@ -15,6 +15,14 @@ final class SurfaceFlingerController {
     private static final Pattern SCHEDULER_LINE = Pattern.compile(
             "(?i)scheduler|pacesetter|activeMode|refreshRateSelector");
 
+    enum PacesetterOwnership {
+        UNSUPPORTED,
+        UNKNOWN,
+        IDLE,
+        OWNED,
+        CONFLICT
+    }
+
     String scheduler() {
         try {
             return dump();
@@ -23,19 +31,35 @@ final class SurfaceFlingerController {
         }
     }
 
-    boolean idleForModeChange() {
-        String lines = scheduler();
-        if (lines.isEmpty()) return false;
-        var match = FORCED.matcher(lines);
-        if (!match.find()) {
-            // On Samsung an unreadable forced-pacesetter field leaves ownership unknown.
-            return !"samsung".equalsIgnoreCase(android.os.Build.MANUFACTURER);
+    PacesetterOwnership ownership(String ownForcedPhysical) {
+        return classifyOwnership(scheduler(), ownForcedPhysical);
+    }
+
+    static PacesetterOwnership classifyOwnership(String schedulerDump, String ownForcedPhysical) {
+        if (schedulerDump == null || schedulerDump.trim().isEmpty()) {
+            return PacesetterOwnership.UNKNOWN;
         }
+        var match = FORCED.matcher(schedulerDump);
+        if (!match.find()) {
+            // Absent forcedPacesetterDisplayId means the firmware does not expose it, not a foreign conflict.
+            return PacesetterOwnership.UNSUPPORTED;
+        }
+        boolean owned = false;
         do {
             String value = match.group(1);
-            if (!value.matches("(?i)none|null|nullopt|unset|invalid|n/a|-1")) return false;
+            if (value.matches("(?i)none|null|nullopt|unset|invalid|n/a|-1")) continue;
+            if (ownForcedPhysical != null && !ownForcedPhysical.isEmpty() && value.equals(ownForcedPhysical)) {
+                owned = true;
+            } else {
+                return PacesetterOwnership.CONFLICT;
+            }
         } while (match.find());
-        return true;
+        return owned ? PacesetterOwnership.OWNED : PacesetterOwnership.IDLE;
+    }
+
+    boolean idleForModeChange() {
+        PacesetterOwnership state = ownership("");
+        return state == PacesetterOwnership.IDLE || state == PacesetterOwnership.UNSUPPORTED;
     }
 
     ModeSpec activeMode(String physical) {

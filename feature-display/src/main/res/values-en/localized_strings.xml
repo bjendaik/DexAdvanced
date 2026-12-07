@@ -10,6 +10,16 @@
     <string name="display_app_pacing">App frame pacing</string>
     <string name="display_high_refresh_on">Turn on Samsung High Refresh</string>
     <string name="display_high_refresh_off">Turn off Samsung High Refresh</string>
+    <string name="display_high_refresh_legacy_on">Turn on High Refresh (Phone Panel)</string>
+    <string name="display_high_refresh_legacy_off">Turn off High Refresh (Phone Panel)</string>
+    <string name="display_phone_rate_prefix">\nPhone Hz · </string>
+    <string name="display_capability_prefix">\nCapability · </string>
+    <string name="display_pacing_source_prefix">\nPacing source · </string>
+    <string name="display_source_external">External Monitor</string>
+    <string name="display_source_phone">Phone Panel</string>
+    <string name="display_source_none">Android Default</string>
+    <string name="display_phone_off_pacing_warning">⚠ Phone Panel Pacing requires the phone screen to remain active to keep DeX High Refresh; turning the phone screen off may drop FPS back to 60 Hz.</string>
+    <string name="display_phone_off_pacing_dropped">⚠ Phone screen is off or panel pacing dropped — wake the phone screen to keep DeX High Refresh via Phone Panel Pacing.</string>
     <string name="display_resolution">Resolution</string>
     <string name="display_refresh_rate">Refresh rate</string>
     <string name="display_apply">Apply</string>

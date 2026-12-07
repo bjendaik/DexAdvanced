@@ -1,5 +1,4 @@
-0.4.26
-- Switched external display refresh rate updates to direct single-flash switching (100µs StartModeRacer timing), filtered cluttered EDID timings, and kept Samsung High Refresh state tracking stable.
-- Locked external physical monitor resolution to native defaults and added zero-flash DeX Scale (DeX Resolution, Aspect Ratio, and DPI).
-- Arranged external display controls into a clean 2×2 grid: DeX Resolution | Aspect Ratio on top, Refresh rate | DPI below, with unified Apply and Default scale buttons.
-- Marked each monitor's native/default option with (Default) on the right across all 4 selectors (kept clean Hz labels on the phone screen) and fixed dropdown loss on view recreation.
+0.4.43-dev
+- Added Android 13 / One UI 5.1 support (when Samsung High Refresh API, External Pacesetter, and Qualcomm HAL are unavailable) via Legacy Phone Panel Pacing (supporting both Legacy and Modern DesiredDisplayModeSpecs plus getDynamicDisplayInfo(IBinder) fallback).
+- Added live API probing, SurfaceFlinger ownership states (UNSUPPORTED, UNKNOWN, IDLE, OWNED, CONFLICT), FULL / PARTIAL / LIMITED / UNSUPPORTED capability reporting, and External Monitor / Phone Panel pacing-source display.
+- Updated the High Refresh toggle and background auto-apply to support Phone Panel Pacing on DeX connect, and added warnings when turning off the physical phone screen could reduce DeX FPS.

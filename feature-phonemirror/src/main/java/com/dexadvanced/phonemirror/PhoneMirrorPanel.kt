@@ -80,6 +80,7 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
         shizuku: ShizukuStatus,
         onManageShizuku: () -> Unit,
         heading: @Composable () -> Unit,
+        phonePanelPacingNotice: Boolean = false,
     ) {
         val context = LocalContext.current
         val hostView = LocalView.current
@@ -743,6 +744,13 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (phonePanelPacingNotice && (keepPhoneScreenOff || dexAlwaysOff || phoneState != Display.STATE_ON || physicalScreenOffActive)) {
+                        Text(
+                            text = stringResource(R.string.pm_phone_panel_pacing_warning),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
                         )
                     }
                 }

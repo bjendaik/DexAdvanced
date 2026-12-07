@@ -33,6 +33,15 @@ final class SamsungHighRefresh {
                 new Class<?>[]{boolean.class}, enabled);
     }
 
+    static boolean available() {
+        try {
+            binder();
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     static String probe() {
         try {
             binder();

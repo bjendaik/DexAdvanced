@@ -56,4 +56,5 @@
     <string name="pm_dex_screen_off_notif_body">Giữ màn hình điện thoại tắt trong khi chạy DeX (tự sáng khi cần sinh trắc học)</string>
     <string name="pm_dex_screen_off_turn_on">Gạt tắt &amp; bật màn ĐT</string>
     <string name="pm_dex_screen_off_locked_toast">Đang bật công tắc Tắt màn hình khi chạy DeX ở mục Màn hình.</string>
+    <string name="pm_phone_panel_pacing_warning">⚠ DeX đang dùng Phone Panel Pacing: tắt màn hình vật lý điện thoại có thể làm giảm nhịp DeX về 60 Hz.</string>
 </resources>

@@ -24,7 +24,17 @@ public final class DisplayModule {
         boolean canAnswer(long now) { return !answering && now < deadline; }
     }
     public record State(Boolean wiredDisplayConnected, Signal signal, boolean highRefreshOn,
-                        boolean canToggle, List<String> events) {}
+                        boolean canToggle, List<String> events, String capability,
+                        String pacingSource, boolean legacyPhonePacing) {
+        public State(Boolean wiredDisplayConnected, Signal signal, boolean highRefreshOn,
+                     boolean canToggle, List<String> events) {
+            this(wiredDisplayConnected, signal, highRefreshOn, canToggle, events, "UNKNOWN", "NONE", false);
+        }
+
+        public boolean usesPhonePanelPacing() {
+            return DisplayCapability.PacingSource.PHONE_PANEL.name().equals(pacingSource) || legacyPhonePacing;
+        }
+    }
 
     DisplayModule(DexApplication app) { this.app = app; }
 
@@ -54,8 +64,12 @@ public final class DisplayModule {
             ModeSpec timing = ModeSpec.parse(screen.getString("composerTiming", ""));
             if (timing != null) signal = new Signal(screen.getInt("id"), timing.width(), timing.height(), timing.hz());
         }
-        return new State(wiredDisplayConnected, signal,
-                snapshot.getBoolean("samsungSession"), canToggle(quickTarget(snapshot)), app.diagnostics.recentEvents());
+        boolean activeHighRefresh = snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession");
+        return new State(wiredDisplayConnected, signal, activeHighRefresh,
+                canToggle(quickTarget(snapshot)), app.diagnostics.recentEvents(),
+                snapshot.getString("capability", "UNKNOWN"),
+                snapshot.getString("pacingSource", DisplayCapability.PacingSource.NONE.name()),
+                snapshot.getBoolean("legacyPacingSupported"));
     }
 
     Trial trial() {
@@ -82,10 +96,13 @@ public final class DisplayModule {
         Bundle snapshot = app.shizuku.snapshot();
         if (changingHighRefresh || !app.shizuku.connected() || !snapshot.getBoolean("journal")
                 || snapshot.getBoolean("recovering") || !snapshot.getString("token", "").isEmpty()) return false;
-        return snapshot.getBoolean("samsungSession") || screen != null
-                && screen.getInt("type") == DisplayDetectionManager.EXTERNAL
-                && !screen.getString("identity", "").isEmpty() && !screen.getString("physical", "").isEmpty()
-                && app.settings.on(SettingsRepository.WIRED);
+        if (snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession")) return true;
+        if (screen == null || screen.getInt("type") != DisplayDetectionManager.EXTERNAL
+                || screen.getString("identity", "").isEmpty() || !app.settings.on(SettingsRepository.WIRED)) return false;
+        if (snapshot.getBoolean("samsungApiSupported")) {
+            return !screen.getString("physical", "").isEmpty();
+        }
+        return snapshot.getBoolean("legacyPacingSupported");
     }
 
     void toggleHighRefresh(Activity host, Bundle screen, Consumer<Bundle> callback) {
@@ -93,7 +110,7 @@ public final class DisplayModule {
         var snapshot = app.shizuku.snapshot();
         changingHighRefresh = true;
         app.shizuku.changed();
-        if (snapshot.getBoolean("samsungSession")) {
+        if (snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession")) {
             app.shizuku.submit(IDisplayControl::disableSamsungHighRefresh, result -> finishToggle(result, callback));
         } else {
             FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);

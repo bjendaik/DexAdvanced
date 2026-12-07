@@ -32,6 +32,15 @@ final class QualcommModeController {
         return new QualcommModeController(binder);
     }
 
+    static boolean available() {
+        try {
+            open();
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     boolean connected() throws Exception {
         int result = scalar(CONNECTED, EXTERNAL);
         if (result != 0 && result != 1) throw new IllegalStateException("Trạng thái Qualcomm không hợp lệ");

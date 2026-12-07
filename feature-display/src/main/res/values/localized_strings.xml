@@ -10,6 +10,16 @@
     <string name="display_app_pacing">Nhịp vẽ ứng dụng</string>
     <string name="display_high_refresh_on">Bật Samsung High Refresh</string>
     <string name="display_high_refresh_off">Tắt Samsung High Refresh</string>
+    <string name="display_high_refresh_legacy_on">Bật High Refresh (Phone Panel)</string>
+    <string name="display_high_refresh_legacy_off">Tắt High Refresh (Phone Panel)</string>
+    <string name="display_phone_rate_prefix">\nHz điện thoại · </string>
+    <string name="display_capability_prefix">\nKhả năng · </string>
+    <string name="display_pacing_source_prefix">\nNguồn nhịp · </string>
+    <string name="display_source_external">External Monitor</string>
+    <string name="display_source_phone">Phone Panel</string>
+    <string name="display_source_none">Mặc định Android</string>
+    <string name="display_phone_off_pacing_warning">⚠ Chế độ Phone Panel Pacing cần màn hình điện thoại hoạt động để giữ High Refresh trên DeX; tắt màn hình điện thoại có thể làm giảm FPS về 60 Hz.</string>
+    <string name="display_phone_off_pacing_dropped">⚠ Màn hình điện thoại đang tắt hoặc nhịp đã giảm — bật sáng màn hình điện thoại để giữ High Refresh qua Phone Panel Pacing.</string>
     <string name="display_resolution">Độ phân giải</string>
     <string name="display_refresh_rate">Tần số</string>
     <string name="display_apply">Áp dụng</string>

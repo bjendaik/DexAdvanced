@@ -14,8 +14,11 @@ final class AppPacingController {
     record PanelMode(int id, ModeSpec timing) {}
 
     static List<PanelMode> panelModes(String physical) throws Exception {
-        Object info = HiddenApi.call(null, SURFACE, "getDynamicDisplayInfo",
-                new Class<?>[]{long.class}, Long.parseUnsignedLong(physical));
+        return parsePanelModes(dynamicDisplayInfo(physical));
+    }
+
+    static List<PanelMode> parsePanelModes(Object info) throws Exception {
+        if (info == null) throw new IllegalStateException("SurfaceControl không trả về thông tin panel");
         Object modes = HiddenApi.field(info, "supportedDisplayModes");
         var result = new ArrayList<PanelMode>();
         for (int i = 0; i < Array.getLength(modes); i++) {
@@ -29,10 +32,26 @@ final class AppPacingController {
         return result;
     }
 
+    private static Object dynamicDisplayInfo(String physical) throws Exception {
+        long id = Long.parseUnsignedLong(physical);
+        try {
+            return HiddenApi.call(null, SURFACE, "getDynamicDisplayInfo", new Class<?>[]{long.class}, id);
+        } catch (NoSuchMethodException fallback) {
+            IBinder token = token(physical);
+            return HiddenApi.call(null, SURFACE, "getDynamicDisplayInfo", new Class<?>[]{IBinder.class}, token);
+        }
+    }
+
     static Policy forPanelMode(PanelMode mode) {
+        return forPanelMode(mode, false);
+    }
+
+    static Policy forPanelMode(PanelMode mode, boolean legacy) {
         int min = Float.floatToIntBits(mode.timing().hz() - .5f);
         int max = Float.floatToIntBits(mode.timing().hz() + .5f);
-        return new Policy(mode.id(), List.of(min, max, min, max, min, max, min, max));
+        return legacy
+                ? new Policy(mode.id(), List.of(min, max, min, max), true)
+                : new Policy(mode.id(), List.of(min, max, min, max, min, max, min, max), false);
     }
 
     record Backup(String externalIdentity, String panelPhysical, Policy original, Policy applied, int appHz,
@@ -47,47 +66,140 @@ final class AppPacingController {
     }
 
     // Encode float bounds as raw bits so unbounded ranges survive the recovery journal.
-    record Policy(int mode, List<Integer> bounds) {
+    record Policy(int mode, List<Integer> bounds, boolean legacy) {
+        Policy(int mode, List<Integer> bounds) {
+            this(mode, bounds, bounds.size() == 4);
+        }
+
+        Policy {
+            bounds = List.copyOf(bounds);
+        }
+
         String encode() {
-            return mode + ":" + bounds.stream().map(String::valueOf)
+            String raw = bounds.stream().map(String::valueOf)
                     .collect(java.util.stream.Collectors.joining(","));
+            return (legacy ? "L:" : "") + mode + ":" + raw;
         }
 
         static Policy decode(String text) {
-            String[] fields = text.split(":", 2);
+            if (text == null || text.isEmpty()) throw new IllegalArgumentException("Chính sách Hz trống");
+            boolean explicitLegacy = false;
+            boolean explicitModern = false;
+            String body = text;
+            if (body.startsWith("L:")) {
+                explicitLegacy = true;
+                body = body.substring(2);
+            } else if (body.startsWith("M:")) {
+                explicitModern = true;
+                body = body.substring(2);
+            }
+            String[] fields = body.split(":", 2);
+            if (fields.length != 2) throw new IllegalArgumentException("Chính sách Hz không hợp lệ");
             var bounds = new ArrayList<Integer>();
             for (String number : fields[1].split(",")) bounds.add(Integer.parseInt(number));
-            if (bounds.size() != 8) throw new IllegalArgumentException("Chính sách Hz không hợp lệ");
-            return new Policy(Integer.parseInt(fields[0]), bounds);
+            boolean isLegacy = explicitLegacy || (!explicitModern && bounds.size() == 4);
+            int expected = isLegacy ? 4 : 8;
+            if (bounds.size() != expected) throw new IllegalArgumentException("Chính sách Hz không hợp lệ");
+            return new Policy(Integer.parseInt(fields[0]), bounds, isLegacy);
         }
-
     }
 
     static Policy read(String physical) throws Exception {
-        Object specs = specs(token(physical));
-        var bounds = new ArrayList<Integer>(8);
-        for (String group : GROUPS) {
-            for (String kind : KINDS) {
-                Object range = HiddenApi.field(HiddenApi.field(specs, group), kind);
-                for (String bound : BOUNDS) bounds.add(Float.floatToIntBits((float) HiddenApi.field(range, bound)));
+        return readFromSpecs(specs(token(physical)));
+    }
+
+    static Policy readFromSpecs(Object specs) throws Exception {
+        int mode = readDefaultMode(specs);
+        if (hasModernRanges(specs)) {
+            var bounds = new ArrayList<Integer>(8);
+            for (String group : GROUPS) {
+                for (String kind : KINDS) {
+                    Object range = HiddenApi.field(HiddenApi.field(specs, group), kind);
+                    for (String bound : BOUNDS) bounds.add(Float.floatToIntBits((float) HiddenApi.field(range, bound)));
+                }
             }
+            return new Policy(mode, bounds, false);
         }
-        return new Policy((int) HiddenApi.field(specs, "defaultMode"), bounds);
+        if (hasLegacyRanges(specs)) {
+            var bounds = new ArrayList<Integer>(4);
+            bounds.add(Float.floatToIntBits((float) HiddenApi.field(specs, "primaryRefreshRateMin")));
+            bounds.add(Float.floatToIntBits((float) HiddenApi.field(specs, "primaryRefreshRateMax")));
+            bounds.add(Float.floatToIntBits((float) HiddenApi.field(specs, "appRequestRefreshRateMin")));
+            bounds.add(Float.floatToIntBits((float) HiddenApi.field(specs, "appRequestRefreshRateMax")));
+            return new Policy(mode, bounds, true);
+        }
+        throw new IllegalStateException("Firmware dùng cấu trúc DesiredDisplayModeSpecs không hỗ trợ");
+    }
+
+    static void applyToSpecs(Object specs, Policy policy) throws Exception {
+        writeDefaultMode(specs, policy.mode());
+        if (hasModernRanges(specs)) {
+            List<Integer> b = policy.legacy()
+                    ? List.of(policy.bounds().get(0), policy.bounds().get(1),
+                              policy.bounds().get(0), policy.bounds().get(1),
+                              policy.bounds().get(2), policy.bounds().get(3),
+                              policy.bounds().get(2), policy.bounds().get(3))
+                    : policy.bounds();
+            int i = 0;
+            for (String group : GROUPS) {
+                for (String kind : KINDS) {
+                    Object range = HiddenApi.field(HiddenApi.field(specs, group), kind);
+                    for (String bound : BOUNDS) {
+                        range.getClass().getField(bound).setFloat(range, Float.intBitsToFloat(b.get(i++)));
+                    }
+                }
+            }
+            return;
+        }
+        if (hasLegacyRanges(specs)) {
+            List<Integer> b = policy.legacy()
+                    ? policy.bounds()
+                    : List.of(policy.bounds().get(0), policy.bounds().get(1),
+                              policy.bounds().get(4), policy.bounds().get(5));
+            specs.getClass().getField("primaryRefreshRateMin").setFloat(specs, Float.intBitsToFloat(b.get(0)));
+            specs.getClass().getField("primaryRefreshRateMax").setFloat(specs, Float.intBitsToFloat(b.get(1)));
+            specs.getClass().getField("appRequestRefreshRateMin").setFloat(specs, Float.intBitsToFloat(b.get(2)));
+            specs.getClass().getField("appRequestRefreshRateMax").setFloat(specs, Float.intBitsToFloat(b.get(3)));
+            return;
+        }
+        throw new IllegalStateException("Firmware dùng cấu trúc DesiredDisplayModeSpecs không hỗ trợ");
+    }
+
+    private static boolean hasField(Object target, String name) {
+        try {
+            target.getClass().getField(name);
+            return true;
+        } catch (NoSuchFieldException ignored) {
+            return false;
+        }
+    }
+
+    static boolean hasModernRanges(Object specs) {
+        return specs != null && hasField(specs, "primaryRanges") && hasField(specs, "appRequestRanges");
+    }
+
+    static boolean hasLegacyRanges(Object specs) {
+        return specs != null
+                && hasField(specs, "primaryRefreshRateMin")
+                && hasField(specs, "primaryRefreshRateMax")
+                && hasField(specs, "appRequestRefreshRateMin")
+                && hasField(specs, "appRequestRefreshRateMax");
+    }
+
+    private static int readDefaultMode(Object specs) throws Exception {
+        try { return (int) HiddenApi.field(specs, "defaultMode"); }
+        catch (NoSuchFieldException fallback) { return (int) HiddenApi.field(specs, "defaultConfig"); }
+    }
+
+    private static void writeDefaultMode(Object specs, int mode) throws Exception {
+        try { specs.getClass().getField("defaultMode").setInt(specs, mode); }
+        catch (NoSuchFieldException fallback) { specs.getClass().getField("defaultConfig").setInt(specs, mode); }
     }
 
     static void write(String physical, Policy policy) throws Exception {
         IBinder token = token(physical);
         Object specs = specs(token);
-        specs.getClass().getField("defaultMode").setInt(specs, policy.mode);
-        int i = 0;
-        for (String group : GROUPS) {
-            for (String kind : KINDS) {
-                Object range = HiddenApi.field(HiddenApi.field(specs, group), kind);
-                for (String bound : BOUNDS) {
-                    range.getClass().getField(bound).setFloat(range, Float.intBitsToFloat(policy.bounds.get(i++)));
-                }
-            }
-        }
+        applyToSpecs(specs, policy);
         var surface = Class.forName(SURFACE);
         for (var method : surface.getMethods()) {
             if (!method.getName().equals("setDesiredDisplayModeSpecs") || method.getParameterCount() != 2
