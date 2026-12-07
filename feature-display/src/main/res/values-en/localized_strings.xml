@@ -100,9 +100,8 @@
     <string name="display_widget_multiple_external">Multiple external displays</string>
     <string name="display_source_another_app">Other app</string>
     <string name="display_source_another_app_suffix"> (From another app)</string>
-    <string name="display_claim_pacesetter">Claim pacesetter control</string>
-    <string name="display_claim_pacesetter_title">Take over pacesetter control?</string>
-    <string name="display_claim_pacesetter_body">Another app currently holds SurfaceFlinger pacing (forcedPacesetterDisplayId=%1$s). Continuing resets and transfers pacesetter ownership to DexAdvanced; the other app may lose its automatic rollback state.</string>
-    <string name="display_claim_pacesetter_action">Claim pacesetter</string>
     <string name="display_pacing_external_active">Synced with another app (%1$s). DexAdvanced will not overwrite or reset that app\'s session.</string>
+    <string name="display_logical_prefix"> · Logical </string>
+    <string name="shizuku_user_service_disconnected">Shizuku UserService not connected</string>
+    <string name="shizuku_request_failed">Request failed · %1$s</string>
 </resources>

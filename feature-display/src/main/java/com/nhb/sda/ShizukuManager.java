@@ -77,7 +77,7 @@ final class ShizukuManager {
 
     String label() {
         var status = ShizukuAccess.INSTANCE.status();
-        if (status != ShizukuStatus.READY) return status.getLabel();
+        if (status != ShizukuStatus.READY) return status.getLabel(context);
         if (!connected()) return context.getString(R.string.shizuku_waiting_service);
         if (!snapshot.getBoolean("journal")) return context.getString(R.string.shizuku_connected_no_recovery);
         return context.getString(R.string.shizuku_connected_uid, snapshot.getInt("uid"));
@@ -120,10 +120,10 @@ final class ShizukuManager {
             Bundle response;
             IDisplayControl api = service;
             try {
-                response = api == null ? DisplayUserService.response(false, "Chưa kết nối Shizuku UserService")
+                response = api == null ? DisplayUserService.response(false, context.getString(R.string.shizuku_user_service_disconnected))
                         : command.run(api);
             } catch (Exception e) {
-                response = DisplayUserService.response(false, "Không hoàn thành yêu cầu · " + e.getClass().getSimpleName());
+                response = DisplayUserService.response(false, context.getString(R.string.shizuku_request_failed, e.getClass().getSimpleName()));
                 if (api != null && !api.asBinder().isBinderAlive()) main.post(this::disconnected);
             }
             Bundle output = response;

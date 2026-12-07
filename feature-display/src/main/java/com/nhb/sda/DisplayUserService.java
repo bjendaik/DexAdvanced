@@ -1260,54 +1260,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     }
 
     @Override public Bundle appPacing(String identity, String timing, boolean savedProfile, String savedPhoneTiming) {
-        return work(() -> applyExternalPacing(identity, timing, savedProfile, savedPhoneTiming));
-    }
-
-    @Override public Bundle claimPacesetter(String identity, String timing) {
         return work(() -> {
-            requireJournal();
-            if (pacingCodes == null) {
-                return response(false, "Firmware không hỗ trợ External Pacesetter AIDL");
-            }
-            if (externalPacingRestore || samsungRestore || phoneTrial != null
-                    || (state != null && (state.pending() || state.rollback()))) {
-                return response(false, "Đang có thay đổi màn hình hoặc quá trình khôi phục");
-            }
-            var screens = displays.list();
-            var target = unique(screens, identity);
-            if (target == null || !target.wired()
-                    || screens.stream().filter(DisplayDetectionManager.Screen::external).count() != 1
-                    || target.physical.isEmpty()) {
-                return response(false, "Cần đúng một màn hình ngoài có dây đã xác minh");
-            }
-            var currentPolicy = ExternalPacesetter.state(surface.scheduler());
-            if (currentPolicy != null && !currentPolicy.forced().isEmpty()
-                    && (externalPacing == null || !currentPolicy.forced().equals(externalPacing.physical()))) {
-                ExternalPacesetter.send(pacingCodes, null);
-                var cleared = ExternalPacesetter.state(surface.scheduler());
-                if (cleared == null || !cleared.forced().isEmpty()) {
-                    throw new IllegalStateException("SurfaceFlinger chưa xác nhận gỡ quyền giữ nhịp của ứng dụng khác");
-                }
-            }
-            String desired = timing == null ? "" : timing;
-            if (desired.isEmpty()) {
-                ModeSpec active = surface.activeMode(target.physical);
-                if (active == null) active = ModeSpec.of(target.active);
-                if (active == null) {
-                    return response(false, "Chưa đọc được timing màn hình ngoài để nhận quyền nhịp");
-                }
-                desired = active.encode();
-            }
-            Bundle claimed = applyExternalPacing(identity, desired, false, "");
-            if (claimed.getBoolean("ok")) {
-                message = "Đã tiếp nhận quyền điều khiển nhịp cho DexAdvanced · " + claimed.getString("message", "");
-                claimed.putString("message", message);
-            }
-            return claimed;
-        });
-    }
-
-    private Bundle applyExternalPacing(String identity, String timing, boolean savedProfile, String savedPhoneTiming) throws Exception {
             if (identity.startsWith("phone:")) return phonePacing(identity, timing);
             if ("".equals(timing)) {
                 resetExternalPacing();
@@ -1410,6 +1363,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             } else out.putString("message", "SurfaceFlinger lấy nhịp từ màn hình ngoài · " + rate + " Hz");
             out.putString("message", out.getString("message", "") + reapplyPhone(savedPhoneTiming, identity));
             return out;
+        });
     }
 
     private record LegacyContext(DisplayDetectionManager.Screen target, DisplayDetectionManager.Screen panel,

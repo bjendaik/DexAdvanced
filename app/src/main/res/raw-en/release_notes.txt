@@ -1,4 +1,3 @@
-0.4.48-dev
-- Detect and synchronize display status when another app holds SurfaceFlinger pacing (`forcedPacesetterDisplayId`): identify whether it targets the external monitor or phone panel, show its live rate, and never overwrite or reset that app's session automatically.
-- Add an explicit "Claim pacesetter control" confirmation flow to transfer SurfaceFlinger pacing ownership to DexAdvanced on demand.
-- Fix remaining hardcoded Vietnamese UI labels when switched to English (wired display transport labels, CPU/GPU info, Shizuku status labels, background status, and Telemetry Widget).
+0.4.49-dev
+- Remove the pacesetter takeover button and AIDL claim flow while keeping safe read-only detection and display sync when another app holds SurfaceFlinger pacing.
+- Fix remaining Vietnamese strings on English UI across DisplayUserService status/pacing messages, Shizuku status label (using localized getLabel(context)), background notifications, and Display panel labels.

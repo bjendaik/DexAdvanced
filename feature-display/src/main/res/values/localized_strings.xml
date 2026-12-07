@@ -100,9 +100,8 @@
     <string name="display_widget_multiple_external">Có nhiều màn hình ngoài</string>
     <string name="display_source_another_app">Ứng dụng khác</string>
     <string name="display_source_another_app_suffix"> (Từ ứng dụng khác)</string>
-    <string name="display_claim_pacesetter">Chiếm quyền điều khiển nhịp</string>
-    <string name="display_claim_pacesetter_title">Chiếm quyền điều khiển nhịp?</string>
-    <string name="display_claim_pacesetter_body">Ứng dụng khác đang giữ nguồn nhịp SurfaceFlinger (forcedPacesetterDisplayId=%1$s). Tiếp tục sẽ đặt lại và chuyển quyền điều khiển nhịp về DexAdvanced; ứng dụng kia có thể mất điểm khôi phục tự động của nó.</string>
-    <string name="display_claim_pacesetter_action">Chiếm quyền nhịp</string>
     <string name="display_pacing_external_active">Đang đồng bộ hiển thị theo ứng dụng khác (%1$s). DexAdvanced không tự ghi đè hoặc khôi phục phiên của ứng dụng kia.</string>
+    <string name="display_logical_prefix"> · Logic </string>
+    <string name="shizuku_user_service_disconnected">Chưa kết nối Shizuku UserService</string>
+    <string name="shizuku_request_failed">Không hoàn thành yêu cầu · %1$s</string>
 </resources>

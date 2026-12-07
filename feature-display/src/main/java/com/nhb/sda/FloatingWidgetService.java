@@ -110,7 +110,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         }
         reapplySavedProfile(state);
         boolean hasScreen = RefreshRateMonitor.screens(state).stream().anyMatch(RefreshRateMonitor::external);
-        String notifBody = profileMessage;
+        String notifBody = ServiceMessageLocalizer.localize(this, profileMessage);
         if (state.getBoolean("phonePanelPacingDropped") && hasScreen) {
             notifBody = getString(R.string.display_phone_off_pacing_dropped);
         }

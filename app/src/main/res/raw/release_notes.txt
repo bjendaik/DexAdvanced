@@ -1,4 +1,3 @@
-0.4.48-dev
-- Đồng bộ nhận diện và hiển thị khi ứng dụng khác đang giữ nguồn nhịp SurfaceFlinger (`forcedPacesetterDisplayId`): phân biệt rõ app ngoài đang ép theo màn hình ngoài hay panel điện thoại, đồng bộ Hz thực tế và tuyệt đối không tự ghi đè hoặc khôi phục phiên của ứng dụng kia.
-- Bổ sung nút xác nhận "Chiếm quyền điều khiển nhịp" để người dùng chủ động chuyển quyền kiểm soát SurfaceFlinger về DexAdvanced khi cần.
-- Sửa các chuỗi tiếng Việt còn cứng khi chuyển sang giao diện tiếng Anh (loại kết nối cổng màn hình, CPU/GPU, trạng thái Shizuku, thông báo nền và Telemetry Widget).
+0.4.49-dev
+- Gỡ bỏ nút và luồng "Chiếm quyền điều khiển nhịp" khỏi giao diện và AIDL, giữ nguyên phần nhận diện/đồng bộ hiển thị an toàn khi ứng dụng khác đang giữ nhịp (không ghi đè, không tự reset).
+- Sửa triệt để các dòng thông báo trạng thái trả về từ UserService, trạng thái Shizuku (gọi getLabel(context)), thông báo nền và nhãn Logic sang tiếng Anh đầy đủ khi người dùng chọn ngôn ngữ English.

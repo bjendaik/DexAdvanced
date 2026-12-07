@@ -1,0 +1,132 @@
+package com.nhb.sda;
+
+import android.content.Context;
+import java.util.Locale;
+
+final class ServiceMessageLocalizer {
+    private ServiceMessageLocalizer() {}
+
+    static String localize(Context context, String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        if (context == null) return raw;
+        Locale locale = context.getResources().getConfiguration().getLocales().get(0);
+        if (locale != null && "vi".equalsIgnoreCase(locale.getLanguage())) {
+            return raw;
+        }
+        return toEnglish(raw);
+    }
+
+    static String toEnglish(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String[] lines = raw.split("\\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            lines[i] = translateLine(lines[i]);
+        }
+        return String.join("\n", lines);
+    }
+
+    private static String translateLine(String line) {
+        if (line.isEmpty()) return line;
+        return switch (line) {
+            case "Đã giữ mode màn hình mới" -> "Kept the new display mode";
+            case "Đã giữ cấu hình đang chạy" -> "Kept the current display configuration";
+            case "Đã khôi phục Scale mặc định" -> "Restored default DeX Scale";
+            case "Đã tắt Samsung High Refresh" -> "Samsung High Refresh turned off";
+            case "Đã tắt Phone Panel Pacing và khôi phục panel điện thoại" -> "Turned off Phone Panel Pacing and restored phone panel";
+            case "High Refresh đã tắt" -> "High Refresh is off";
+            case "High Refresh đã được tắt từ bên ngoài" -> "High Refresh was turned off externally";
+            case "High Refresh đang được DexAdvanced quản lý" -> "High Refresh is managed by DexAdvanced";
+            case "High Refresh đang được quản lý cho màn hình khác" -> "High Refresh is managed for another display";
+            case "Đã trả quyền điều chỉnh nhịp vẽ về Android" -> "Restored app frame pacing to Android";
+            case "Đã áp lại cấu hình đã lưu" -> "Reapplied saved display profile";
+            case "Mode và nguồn nhịp đã được áp dụng" -> "Mode and pacing source applied";
+            case "Đã xác minh mode sau khi khôi phục" -> "Verified display mode after restore";
+            case "Đã gửi yêu cầu khôi phục; đang chờ Android xác minh mode" -> "Restore requested; waiting for Android to verify mode";
+            case "Đã xác minh mode Qualcomm sau khi khôi phục" -> "Verified Qualcomm timing after restore";
+            case "Đã yêu cầu khôi phục mode Qualcomm; đang chờ xác minh" -> "Qualcomm timing restore requested; waiting for verification";
+            case "Chưa xác minh được mode cũ; High Refresh vẫn bật" -> "Could not verify previous mode; High Refresh remains on";
+            case "Đang chờ xác minh khôi phục" -> "Waiting to verify restore";
+            case "Đang có thay đổi màn hình hoặc quá trình khôi phục" -> "A display change or restore is in progress";
+            case "Cần đúng một màn hình ngoài có dây đã xác minh" -> "Requires exactly one verified wired external display";
+            case "Nguồn nhịp do bên khác điều khiển hoặc chưa xác minh được" -> "Pacing is controlled by another app or could not be verified";
+            case "SurfaceFlinger đang bị phiên hoặc ứng dụng khác điều khiển nguồn nhịp" -> "SurfaceFlinger pacing is controlled by another session or app";
+            case "Chưa xác minh phiên DeX hoặc đang đổi mode" -> "DeX session unverified or mode change in progress";
+            case "Chưa đọc được timing màn hình ngoài" -> "Could not read external monitor timing";
+            case "Chưa xác minh được panel điện thoại để tạo nhịp" -> "Could not verify phone panel for pacing";
+            case "Thông số tần số không hợp lệ" -> "Invalid refresh rate setting";
+            case "Màn hình ngoài không còn hỗ trợ mode đã chọn" -> "External display no longer supports the selected mode";
+            case "Mode không còn khả dụng" -> "Display mode is no longer available";
+            case "Không xác minh được mode màn hình ngoài" -> "Could not verify external display mode";
+            case "Đang chờ xác nhận mode điện thoại" -> "Waiting for phone mode confirmation";
+            case "Timing Qualcomm và SurfaceFlinger chưa khớp" -> "Qualcomm timing does not match SurfaceFlinger yet";
+            case "Chưa kết nối Shizuku UserService" -> "Shizuku UserService not connected";
+            case "Legacy SettingsProvider chỉ cho phép đọc dưới Shizuku UID 2000; hãy bật trực tiếp trong Good Lock MultiStar" ->
+                    "Legacy SettingsProvider is read-only under Shizuku UID 2000; enable it directly in Good Lock MultiStar";
+            case "Firmware không có backend Samsung High Refresh khả dụng; hãy chọn trực tiếp Tần số nếu màn hình hỗ trợ" ->
+                    "Firmware has no writable Samsung High Refresh backend; select Refresh rate directly if supported";
+            case "Cần mode DeX chuẩn đã xác minh và SurfaceFlinger không bị ứng dụng khác điều khiển" ->
+                    "Requires a verified standard DeX mode and idle SurfaceFlinger pacing";
+            case "Cảnh báo: Màn hình điện thoại đang tắt; Phone Panel Pacing có thể giảm về 60 Hz." ->
+                    "Warning: Phone screen is off; Phone Panel Pacing may drop to 60 Hz.";
+            case "Áp lại cấu hình đã quá hạn. Đã yêu cầu khôi phục." ->
+                    "Profile reapply timed out. Restore requested.";
+            default -> translateParameterized(line);
+        };
+    }
+
+    private static String translateParameterized(String line) {
+        if (line.startsWith("Mode đang chạy · ")) {
+            return "Active mode · " + line.substring("Mode đang chạy · ".length());
+        }
+        if (line.startsWith("SurfaceFlinger lấy nhịp từ màn hình ngoài · ")) {
+            return "SurfaceFlinger pacing from external monitor · "
+                    + line.substring("SurfaceFlinger lấy nhịp từ màn hình ngoài · ".length());
+        }
+        if (line.startsWith("Tín hiệu màn hình · ")) {
+            return ("Display signal · " + line.substring("Tín hiệu màn hình · ".length()))
+                    .replace(" · Panel ĐT · ", " · Phone panel · ");
+        }
+        if (line.startsWith("Đã đổi Scale DeX · ")) {
+            return "Applied DeX Scale · " + line.substring("Đã đổi Scale DeX · ".length());
+        }
+        if (line.startsWith("Đã tắt High Refresh (được bật từ bên ngoài) qua ")) {
+            return "Turned off external High Refresh via "
+                    + line.substring("Đã tắt High Refresh (được bật từ bên ngoài) qua ".length());
+        }
+        if (line.startsWith("Đã gửi lệnh bật High Refresh (")) {
+            return line.replace("Đã gửi lệnh bật High Refresh (", "Sent High Refresh enable command (")
+                    .replace("). Khi màn hình kết nối lại, chọn độ phân giải và Hz để thử.",
+                            "). Reconnect or choose resolution and refresh rate to test.");
+        }
+        if (line.startsWith("High Refresh đã được bật từ bên ngoài")) {
+            return line.replace("High Refresh đã được bật từ bên ngoài", "High Refresh is already enabled externally")
+                    .replace(". Bạn có thể chọn trực tiếp độ phân giải và tần số bên dưới.",
+                            ". Select resolution and refresh rate directly below.");
+        }
+        if (line.startsWith("Màn hình ngoài đang chạy sẵn trên 60 Hz")) {
+            return line.replace("Màn hình ngoài đang chạy sẵn trên 60 Hz", "External display is already running above 60 Hz")
+                    .replace(". Có thể chọn trực tiếp tần số bên dưới mà không cần bật lại API Samsung.",
+                            ". Select refresh rate directly below without toggling Samsung API.");
+        }
+        if (line.startsWith("Đã đổi mode và nguồn nhịp. Chọn Giữ thay đổi trong ")) {
+            return line.replace("Đã đổi mode và nguồn nhịp. Chọn Giữ thay đổi trong ", "Mode and pacing switched. Select Keep changes within ")
+                    .replace(" giây.", " seconds.");
+        }
+        if (line.startsWith("Đã xác minh Phone Panel Pacing (")) {
+            return "Verified Phone Panel Pacing (" + line.substring("Đã xác minh Phone Panel Pacing (".length());
+        }
+        if (line.startsWith("Điện thoại · ")) {
+            return "Phone · " + line.substring("Điện thoại · ".length());
+        }
+        if (line.startsWith("Không áp lại được mode điện thoại · ")) {
+            return "Could not reapply phone mode · " + line.substring("Không áp lại được mode điện thoại · ".length());
+        }
+        if (line.startsWith("Không hoàn thành yêu cầu · ")) {
+            return "Request failed · " + line.substring("Không hoàn thành yêu cầu · ".length());
+        }
+        if (line.startsWith("Chế độ này không dùng cho ")) {
+            return "This mode is not available for " + line.substring("Chế độ này không dùng cho ".length());
+        }
+        return line;
+    }
+}

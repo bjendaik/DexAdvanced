@@ -185,7 +185,13 @@ public final class DisplayModule {
     }
 
     private void completed(Bundle result, Consumer<Bundle> callback) {
-        app.diagnostics.log(result.getString("message"));
+        String rawMessage = result.getString("message");
+        app.diagnostics.log(rawMessage);
+        if (rawMessage != null && !rawMessage.isEmpty()) {
+            Bundle localized = new Bundle(result);
+            localized.putString("message", ServiceMessageLocalizer.localize(app, rawMessage));
+            result = localized;
+        }
         app.shizuku.changed();
         app.shizuku.refresh();
         callback.accept(result);
