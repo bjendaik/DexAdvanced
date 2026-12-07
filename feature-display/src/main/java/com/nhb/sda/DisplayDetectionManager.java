@@ -73,6 +73,7 @@ final class DisplayDetectionManager {
             screen.pnp = product.getManufacturerPnpId();
             screen.product = product.getProductId();
             screen.model = product.getName();
+            screen.connectionToSinkType = product.getConnectionToSinkType();
         }
         if (screen.id == Display.DEFAULT_DISPLAY) screen.type = INTERNAL;
         if (!privileged) return screen;
@@ -143,7 +144,7 @@ final class DisplayDetectionManager {
     }
 
     static final class Screen {
-        int id, type, width, height, displayState = Display.STATE_UNKNOWN;
+        int id, type, width, height, displayState = Display.STATE_UNKNOWN, connectionToSinkType = -1;
         String name, identity = "", physical = "", pnp = "", product = "", model = "";
         String physicalSource = "";
         float reported, overrideHz = Float.NaN, renderHz = Float.NaN;

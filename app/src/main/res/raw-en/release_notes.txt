@@ -1,3 +1,3 @@
-0.4.46-dev
-- Fix High Refresh always showing "Unverified" on S24 Ultra: immediately report "On · DexAdvanced" while DexAdvanced manages an active Samsung High Refresh or Phone Panel Pacing session instead of staying Unverified before a higher mode switch.
-- Expand system state detection (MultiStar) across Settings Global/Secure/System, framework binder getters, and full dumpsys window/display/multiwindow scans; display "System-controlled · Ready" when Samsung Binder works normally but firmware hides an external read getter.
+0.4.47-dev
+- Improve physical display connector identification (HDMI / DisplayPort via USB-C) using product-based EDID matching, single external DRM connector status, extcon state (`DP=1`/`HDMI=1`), and `DeviceProductInfo` sink topology instead of the confusing unverified-port fallback message.
+- Includes 0.4.46-dev High Refresh status improvements ("On · DexAdvanced" and "System-controlled · Ready").

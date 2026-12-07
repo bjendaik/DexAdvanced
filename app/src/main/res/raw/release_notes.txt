@@ -1,3 +1,3 @@
-0.4.46-dev
-- Sửa lỗi trạng thái High Refresh trên S24 Ultra luôn báo "Chưa xác minh": ghi nhận ngay trạng thái "Bật · DexAdvanced" sau khi bật phiên Samsung High Refresh hoặc Phone Panel Pacing, thay vì chờ chuyển mode mới xác minh.
-- Mở rộng dò trạng thái hệ thống (MultiStar) qua Settings Global/Secure/System, các setter/getter hệ thống và dumpsys window/display/multiwindow; hiển thị "Theo hệ thống · Sẵn sàng" khi Samsung Binder khả dụng nhưng firmware không công khai getter đọc từ bên ngoài.
+0.4.47-dev
+- Cải thiện nhận diện cổng kết nối vật lý (HDMI / DisplayPort qua USB-C) bằng cách đối chiếu thêm EDID theo mã hãng/sản phẩm, cổng DRM ngoại vi đang kết nối, trạng thái extcon (`DP=1`/`HDMI=1`) và kiểu kết nối `DeviceProductInfo`, thay thế thông báo dễ gây hiểu nhầm "Android chưa xác minh cổng vật lý".
+- Gộp đầy đủ các nâng cấp từ 0.4.46-dev: hiển thị "Bật · DexAdvanced" ngay khi bật High Refresh và "Theo hệ thống · Sẵn sàng" khi Samsung Binder sẵn sàng.
