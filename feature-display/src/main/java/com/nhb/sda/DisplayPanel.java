@@ -444,7 +444,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         boolean externalOwned = "EXTERNAL".equals(state.getString("highRefreshOwnership"));
         boolean legacyButton = !state.getBoolean("samsungApiSupported")
                 && !"SAMSUNG_BINDER".equals(state.getString("highRefreshBackend"))
-                && state.getBoolean("legacyPacingSupported");
+                && !"LEGACY_PROVIDER".equals(state.getString("highRefreshBackend"));
         samsungRefresh.setText(activeHighRefresh && externalOwned
                 ? host.getString(R.string.display_high_refresh_off_external)
                 : legacyButton

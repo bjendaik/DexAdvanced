@@ -87,4 +87,11 @@ public class DisplayCapabilityTest {
         assertEquals(SurfaceFlingerController.PacesetterOwnership.OWNED, ownManaged.ownership());
         assertEquals(DisplayCapability.PacingSource.NONE, ownManaged.foreignSource());
     }
+
+    @Test public void allowsLegacyPhonePacingFallbackWithoutSamsungOrQualcommApis() {
+        assertTrue(DisplayCapability.shouldUseLegacyPhonePacing(false, false, false, false, true));
+        assertTrue(DisplayCapability.shouldUseLegacyPhonePacing(false, true, false, false, true));
+        assertFalse(DisplayCapability.shouldUseLegacyPhonePacing(false, true, true, true, true));
+        assertFalse(DisplayCapability.shouldUseLegacyPhonePacing(true, true, false, false, true));
+    }
 }

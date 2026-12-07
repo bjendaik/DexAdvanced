@@ -729,13 +729,28 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             if (hrInspect.backend() == SamsungHighRefresh.Backend.UNKNOWN
                     || hrInspect.capability() == SamsungHighRefresh.Capability.READ_ONLY
                     || hrInspect.capability() == SamsungHighRefresh.Capability.UNSUPPORTED) {
-                if (pacingCodes == null) {
-                    return enableLegacyHighRefresh(screens, target, identity);
-                }
                 if (hrInspect.capability() == SamsungHighRefresh.Capability.READ_ONLY) {
                     return response(false, "Legacy SettingsProvider chỉ cho phép đọc dưới Shizuku UID 2000; hãy bật trực tiếp trong Good Lock MultiStar");
                 }
-                return response(false, "Firmware không có backend Samsung High Refresh khả dụng; hãy chọn trực tiếp Tần số nếu màn hình hỗ trợ");
+                if (pacingCodes != null && !target.physical.isEmpty() && modeUnavailable.isEmpty()
+                        && surface.idleForModeChange()) {
+                    ModeSpec baseExt = activeSignal != null ? activeSignal : ModeSpec.of(target.active);
+                    ModeSpec highestExt = null;
+                    if (baseExt != null && target.modes != null) {
+                        for (Display.Mode candidateMode : target.modes) {
+                            ModeSpec spec = ModeSpec.of(candidateMode);
+                            if (spec != null && spec.width() == baseExt.width() && spec.height() == baseExt.height()
+                                    && spec.hz() > Math.max(60.5f, baseExt.hz() + 0.5f)
+                                    && (highestExt == null || spec.hz() > highestExt.hz())) {
+                                highestExt = spec;
+                            }
+                        }
+                    }
+                    if (highestExt != null) {
+                        return appPacing(identity, highestExt.encode(), false, "");
+                    }
+                }
+                return enableLegacyHighRefresh(screens, target, identity);
             }
             if (target.physical.isEmpty()) {
                 return response(false, "Cần đúng một màn hình ngoài có dây đã xác minh");

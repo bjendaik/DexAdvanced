@@ -137,13 +137,8 @@ public final class DisplayModule {
         if (changingHighRefresh || !app.shizuku.connected() || !snapshot.getBoolean("journal")
                 || snapshot.getBoolean("recovering") || !snapshot.getString("token", "").isEmpty()) return false;
         if (snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession")) return true;
-        if (screen == null || screen.getInt("type") != DisplayDetectionManager.EXTERNAL
-                || screen.getString("identity", "").isEmpty() || !app.settings.on(SettingsRepository.WIRED)) return false;
-        if (snapshot.getBoolean("samsungApiSupported")
-                || "SUPPORTED".equals(snapshot.getString("highRefreshCapability"))) {
-            return !screen.getString("physical", "").isEmpty() || snapshot.getBoolean("legacyPacingSupported");
-        }
-        return snapshot.getBoolean("legacyPacingSupported");
+        return screen != null && screen.getInt("type") == DisplayDetectionManager.EXTERNAL
+                && !screen.getString("identity", "").isEmpty() && app.settings.on(SettingsRepository.WIRED);
     }
 
     void toggleHighRefresh(Activity host, Bundle screen, Consumer<Bundle> callback) {

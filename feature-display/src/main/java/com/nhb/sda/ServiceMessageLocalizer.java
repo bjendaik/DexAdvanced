@@ -60,6 +60,9 @@ final class ServiceMessageLocalizer {
             case "Đang chờ xác nhận mode điện thoại" -> "Waiting for phone mode confirmation";
             case "Timing Qualcomm và SurfaceFlinger chưa khớp" -> "Qualcomm timing does not match SurfaceFlinger yet";
             case "Chưa kết nối Shizuku UserService" -> "Shizuku UserService not connected";
+            case "Chưa đọc được tín hiệu màn hình ngoài" -> "Could not read external monitor signal";
+            case "Chưa đọc được mode hiện tại của panel điện thoại" -> "Could not read current phone panel mode";
+            case "Panel điện thoại chưa công bố mức Hz phù hợp" -> "Phone panel does not advertise a compatible refresh rate";
             case "Legacy SettingsProvider chỉ cho phép đọc dưới Shizuku UID 2000; hãy bật trực tiếp trong Good Lock MultiStar" ->
                     "Legacy SettingsProvider is read-only under Shizuku UID 2000; enable it directly in Good Lock MultiStar";
             case "Firmware không có backend Samsung High Refresh khả dụng; hãy chọn trực tiếp Tần số nếu màn hình hỗ trợ" ->
@@ -123,6 +126,11 @@ final class ServiceMessageLocalizer {
         }
         if (line.startsWith("Không hoàn thành yêu cầu · ")) {
             return "Request failed · " + line.substring("Không hoàn thành yêu cầu · ".length());
+        }
+        if (line.startsWith("Tín hiệu màn hình ngoài (")) {
+            return line.replace("Tín hiệu màn hình ngoài (", "External signal (")
+                    .replace(") hoặc panel điện thoại không có mức Hz cao hơn 60 Hz",
+                            ") and phone panel have no refresh rate above 60 Hz");
         }
         if (line.startsWith("Chế độ này không dùng cho ")) {
             return "This mode is not available for " + line.substring("Chế độ này không dùng cho ".length());
