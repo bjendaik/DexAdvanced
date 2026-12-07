@@ -1,2 +1,6 @@
-0.4.54-dev
-- Bổ sung phần trăm `%` nhất quán cho các mức DPI tùy chỉnh đang áp dụng (như `160 DPI`) trong danh sách DPI ở tab Màn hình.
+0.4.27
+- Hỗ trợ bật High Refresh cho Samsung DeX trên tất cả thiết bị Samsung và mọi màn hình gắn dây (kể cả máy chạy Snapdragon lẫn Exynos, Android 13 / One UI 5.1 trở lên) với cơ chế tự chuyển fallback sang Samsung Binder, Legacy Provider hoặc Phone Panel Pacing khi phần cứng/cáp không mở khóa trực tiếp chế độ màn hình ngoài.
+- Nhận diện và đồng bộ chính xác trạng thái High Refresh khi được bật từ bên ngoài (ví dụ Good Lock MultiStar), tách bạch dòng trạng thái `High Refresh`, `Backend`, `Khả năng`, và `Nguồn nhịp` cùng hộp thoại xác nhận khi tắt cấu hình bên ngoài.
+- Cải thiện Scale DeX: giữ nguyên mức DPI đang chọn khi thay đổi độ phân giải, bổ sung các mức DPI cao lên tới 640 DPI cho màn hình 2K/4K, và hiển thị đầy đủ `%` cho mọi mức DPI (kể cả DPI tùy chỉnh).
+- Bổ sung chú thích nổi (hover tooltip) có độ trễ 1 giây trên toàn bộ các module (Tổng quan, Màn hình, Bảo vệ pin, PhoneMirror, DeX Web, S Pen Air Mouse, Cài đặt) không chặn thao tác bấm/kéo, kèm công tắc bật/tắt trong Cài đặt.
+- Đồng bộ đầy đủ bản dịch Tiếng Việt & English cho các thông báo dịch vụ và giao diện.
