@@ -39,6 +39,7 @@ public final class DexService extends Service implements LanServer.Desktop {
     static final String STOP = "dev.dexweb.STOP";
     static volatile DexService current;
     static volatile String lastFailure = "";
+    static volatile boolean wirelessDisplayBusy;
     private static final Set<Runnable> observers = new CopyOnWriteArraySet<>();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final IBinder lifetime = new Binder();
@@ -80,6 +81,7 @@ public final class DexService extends Service implements LanServer.Desktop {
         descriptor = getString(R.string.web_open_display);
         current = this;
         lastFailure = "";
+        wirelessDisplayBusy = false;
         notifyObservers();
         ActivityNotifications.start(this, Slot.WEB, notification(getString(R.string.web_open_display)), 0);
         String address = intent.getStringExtra(NETWORK);
@@ -161,6 +163,16 @@ public final class DexService extends Service implements LanServer.Desktop {
                 Journal.add("Khởi động " + mode + " · " + Build.MODEL + " · Android "
                         + Build.VERSION.RELEASE + " · " + Build.DISPLAY);
                 opened = access.start(output, lifetime, virtualWidth, virtualHeight);
+                if (opened.getBoolean(ShellDisplay.WIRELESS_DISPLAY_BUSY)) {
+                    String reason = getString(R.string.web_wireless_display_busy);
+                    synchronized (resources) {
+                        if (!live || !lastFailure.isEmpty()) return;
+                        lastFailure = reason;
+                        wirelessDisplayBusy = true;
+                    }
+                    finish(reason);
+                    return;
+                }
                 started = true;
             }
             String detail = opened.getString("displayLabel", "");

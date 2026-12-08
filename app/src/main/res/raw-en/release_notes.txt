@@ -1,2 +1,2 @@
-0.4.65-dev
-Remove the phone mouse switch from Multi Monitor. Allow starting Internal Wireless DeX in DeX Web with a wired display connected.
+0.4.66-dev
+Offer a virtual display in DeX Web while Miracast is using Wireless Display.

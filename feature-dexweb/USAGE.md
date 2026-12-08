@@ -18,6 +18,8 @@ Phiên tự dừng sau 60 giây nếu chưa có trình duyệt kết nối, ho�
 
 Bạn có thể mở **Wireless DeX nội bộ** khi đang cắm màn hình có dây. Khả năng chạy hai màn hình cùng lúc phụ thuộc firmware Samsung. Samsung thương lượng độ phân giải, DPI, FPS và bitrate của luồng Wireless DeX. Nếu phiên dừng do lỗi, ứng dụng hiển thị lý do bên dưới nút phiên.
 
+Nếu Multi Monitor đã kết nối Miracast, bấm **Mở màn hình ảo (30 FPS)** khi DeX Web báo Wireless Display đang bận. Chế độ này tạo màn hình Android phụ cho Chrome và giữ phiên Miracast đang chạy.
+
 ## Truyền file
 
 - **Máy tính → điện thoại.** Sau khi ghép nối, thả một tệp vào ô trong cột **Truyền tệp** bên phải trên Chrome. Cửa sổ hẹp đặt khu vực này dưới video. Bật **Tự động nhận tệp** để lưu ngay tệp từ trình duyệt đã ghép nối vào `Download/DeX Web`, kể cả khi màn hình tắt. Khi công tắc tắt, chọn **Lưu vào Tải về** hoặc **Từ chối** ngay trên trang DeX Web của điện thoại.

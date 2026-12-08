@@ -2,6 +2,8 @@
 <resources>
     <string name="web_wireless">Wireless DeX nội bộ</string>
     <string name="web_virtual_mode">Màn hình ảo (30 FPS)</string>
+    <string name="web_wireless_display_busy">Đang có phiên Wireless Display. Bạn có thể mở thêm màn hình ảo trên Chrome và giữ phiên hiện tại.</string>
+    <string name="web_open_virtual_instead">Mở màn hình ảo (30 FPS)</string>
     <string name="web_subtitle">Wireless DeX và màn hình ảo qua Chrome</string>
     <string name="web_session">Phiên DeX Web</string>
     <string name="web_server_address">Địa chỉ máy chủ</string>

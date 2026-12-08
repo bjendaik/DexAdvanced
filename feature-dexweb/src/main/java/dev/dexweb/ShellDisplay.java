@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Callable;
 
 public final class ShellDisplay extends IShellDisplay.Stub {
+    static final String WIRELESS_DISPLAY_BUSY = "wirelessDisplayBusy";
     private final Context context;
     private final int ownerUid;
     private volatile PlatformDisplays displays;
@@ -91,6 +92,12 @@ public final class ShellDisplay extends IShellDisplay.Stub {
                 if (nativeDex != null) nativeDex.close();
             } catch (Exception cleanup) {
                 throw new IllegalStateException(describe(error) + "\nDọn phiên display: " + describe(cleanup), error);
+            }
+            if (error instanceof NativeDex.WirelessDisplayBusyException) {
+                output.close();
+                Bundle response = new Bundle();
+                response.putBoolean(WIRELESS_DISPLAY_BUSY, true);
+                return response;
             }
             throw new IllegalStateException(describe(error), error);
         }

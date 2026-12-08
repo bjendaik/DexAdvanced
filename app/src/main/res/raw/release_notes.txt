@@ -1,2 +1,2 @@
-0.4.65-dev
-Bỏ công tắc chuột cho màn hình điện thoại trong Multi Monitor. Cho phép mở Wireless DeX nội bộ trong DeX Web khi đang cắm màn hình có dây.
+0.4.66-dev
+Cho mở màn hình ảo từ DeX Web khi Miracast đang dùng Wireless Display.

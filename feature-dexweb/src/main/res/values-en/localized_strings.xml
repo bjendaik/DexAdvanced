@@ -2,6 +2,8 @@
 <resources>
     <string name="web_wireless">Local Wireless DeX</string>
     <string name="web_virtual_mode">Virtual display (30 FPS)</string>
+    <string name="web_wireless_display_busy">A Wireless Display session is already active. Open a virtual display in Chrome to keep the current session.</string>
+    <string name="web_open_virtual_instead">Open virtual display (30 FPS)</string>
     <string name="web_subtitle">Wireless DeX and virtual displays in Chrome</string>
     <string name="web_session">DeX Web session</string>
     <string name="web_server_address">Server address</string>

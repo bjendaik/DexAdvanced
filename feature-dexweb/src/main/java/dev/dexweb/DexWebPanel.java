@@ -78,6 +78,7 @@ public final class DexWebPanel {
     private VirtualResolution.Ratio selectedRatio;
     private LinearLayout resolutionRow;
     private Button start;
+    private Button openVirtual;
     private Switch directAccess;
     private Button copyLink;
     private Button files;
@@ -185,6 +186,12 @@ public final class DexWebPanel {
         start = PhoneUi.button(session, host.getString(R.string.web_open), true, this::toggleSession);
         HoverTooltips.bind(start, host.getString(R.string.tip_web_start));
         sessionState = PhoneUi.text(session, "", 15);
+        openVirtual = PhoneUi.button(session, host.getString(R.string.web_open_virtual_instead), () -> {
+            selectedMode = VIRTUAL_MODE;
+            renderChoices();
+            startSession();
+            renderAfterInteraction();
+        });
         address = PhoneUi.text(session, "", 17);
         address.setTextIsSelectable(true);
         address.setVisibility(View.GONE);
@@ -517,7 +524,11 @@ public final class DexWebPanel {
             selectedRatio = Objects.requireNonNull(actual.ratio());
             renderChoices();
         }
-        String detail = !hasSession ? DexService.lastFailure : active.streaming() ? "" : active.descriptor();
+        boolean canOpenVirtual = !hasSession && !launching && shellReady && selectedMode == WIRELESS_MODE
+                && DexService.wirelessDisplayBusy;
+        openVirtual.setVisibility(canOpenVirtual ? View.VISIBLE : View.GONE);
+        String failure = DexService.wirelessDisplayBusy && selectedMode == VIRTUAL_MODE ? "" : DexService.lastFailure;
+        String detail = !hasSession ? failure : active.streaming() ? "" : active.descriptor();
         PhoneUi.setText(sessionState, detail);
         sessionState.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
         LanServer server = hasSession ? active.server() : null;

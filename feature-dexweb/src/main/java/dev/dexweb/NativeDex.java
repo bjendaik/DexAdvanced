@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
 
 @TargetApi(34) // Only used by the Android 14+ DeX Web components.
 final class NativeDex implements AutoCloseable {
+    static final class WirelessDisplayBusyException extends IllegalStateException { }
     private static final int RTSP_PORT = 7236;
     private static final int MODE_WIRELESS_DEX = 2;
     private static final String CRLF = "\r\n";
@@ -67,8 +68,7 @@ final class NativeDex implements AutoCloseable {
     }
 
     PlatformDisplays.Info activate(PlatformDisplays displays, Wire.Guard allowed) throws Exception {
-        Object status = status();
-        if (activeState(status) != 0) throw new IllegalStateException("Đã có Wireless Display; hãy chọn display đó nếu phù hợp.");
+        requireIdle();
         Set<Integer> previous = displays.list().stream().map(PlatformDisplays.Info::id).collect(Collectors.toSet());
         try (ServerSocket probe = new ServerSocket()) {
             probe.bind(new InetSocketAddress(localhost, RTSP_PORT));
@@ -87,9 +87,8 @@ final class NativeDex implements AutoCloseable {
         Object config = builderType.getMethod("build").invoke(builder);
         Class<?> callback = Class.forName("android.hardware.display.IWifiDisplayConnectionCallback");
         Method connect = displayService.getMethod("connectWifiDisplayWithConfig", config.getClass(), callback);
-        if (activeState(status()) != 0 || !allowed.active()) {
-            throw new IOException("Wireless Display đã bận hoặc phiên đã dừng.");
-        }
+        if (!allowed.active()) throw new IOException("Đã hủy khởi tạo Wireless DeX.");
+        requireIdle();
         requested = true;
         connect.invoke(manager, config, null);
 
@@ -368,8 +367,10 @@ final class NativeDex implements AutoCloseable {
         return status;
     }
 
-    private static int activeState(Object status) throws Exception {
-        return (Integer) status.getClass().getMethod("getActiveDisplayState").invoke(status);
+    private void requireIdle() throws Exception {
+        Object current = status();
+        int state = (int) current.getClass().getMethod("getActiveDisplayState").invoke(current);
+        if (state != 0) throw new WirelessDisplayBusyException();
     }
 
     private boolean owns(Object status) throws Exception {
