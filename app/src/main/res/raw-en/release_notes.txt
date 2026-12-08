@@ -1,2 +1,2 @@
-0.4.56-dev
-Request Wireless Display activation through Shizuku when Samsung reports it is off. Journal the previous setting and start discovery only after firmware reports it is on.
+0.4.57-dev
+Keep discovery registered during Wi-Fi Direct connection setup and include focused diagnostics on connection failures.

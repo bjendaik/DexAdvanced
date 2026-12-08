@@ -38,6 +38,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private boolean scanning;
     private WirelessDisplaySetting wirelessSetting;
     private long enableDeadline;
+    private long lastConnectMillis;
     private Set<String> wiredBeforeEnable = Set.of();
 
     private static final class Attempt {
@@ -246,9 +247,13 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             if (!request.wired.isEmpty() && !experimentalDualDex) {
                 throw new IllegalStateException("Enable Experimental Dual DeX first");
             }
-            stopOwnScan();
+            // Let Samsung suspend discovery as it starts P2P negotiation. An earlier
+            // stopPeerDiscovery request can interfere with the connection request.
+            worker.removeCallbacks(endScan);
             attempt = request;
-            event("connecting", "Wi-Fi Direct, Samsung Wireless DeX mode, wired=" + request.wired);
+            lastConnectMillis = System.currentTimeMillis();
+            event("connecting", "Wi-Fi Direct, Samsung Wireless DeX mode, ownScan=" + scanning
+                    + ", scanState=" + status.scan() + ", wired=" + request.wired);
             try {
                 controller.connect(address, () -> worker.post(() -> acknowledge(request)),
                         code -> worker.post(() -> reject(request, code)));
@@ -280,7 +285,9 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             report.append("DeX Advanced Multi Monitor\n")
                     .append(java.time.Instant.now()).append(" | UID=").append(Process.myUid()).append('\n')
                     .append("Fingerprint: ").append(android.os.Build.FINGERPRINT).append('\n');
+            long connectionMillis;
             synchronized (this) {
+                connectionMillis = lastConnectMillis;
                 for (String event : events) report.append(event).append('\n');
                 var controller = platform();
                 try {
@@ -298,6 +305,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 }
                 report.append("\nRuntime methods (presence only)\n").append(controller.capabilities());
             }
+            appendConnectionDiagnostic(report, connectionMillis);
             appendDump(report, "display");
             appendDump(report, "desktopmode");
             appendDump(report, "SurfaceFlinger", "--display-id");
@@ -350,6 +358,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                     var screen = ownedScreen(request, status, screens);
                     if (screen != null) {
                         request.verified = screen;
+                        finishScan();
                         event("connected", screen.toString());
                         log("Mode and task layout still require on-device verification");
                     } else if (SystemClock.elapsedRealtime() >= request.deadline) {
@@ -385,7 +394,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         try {
             stopOwnScan();
         } catch (Exception | LinkageError error) {
-            event("failed", error.toString());
+            log("Wireless Display scan cleanup: " + error);
         }
     }
 
@@ -404,6 +413,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private void finish(String state, String message) {
         worker.removeCallbacks(poll);
         attempt = null;
+        finishScan();
         event(state, message);
         scheduleRestore();
     }
@@ -451,6 +461,47 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             rows.add(row);
         }
         return rows;
+    }
+
+    private static void appendConnectionDiagnostic(StringBuilder output, long connectionMillis) {
+        if (connectionMillis == 0) return;
+        output.append("\nWi-Fi Direct connection diagnostics\n");
+        var failure = java.util.regex.Pattern.compile(
+                "^\\s*(\\d+)(?:\\.\\d+)?\\s+.*Failed to initiate connection to Wifi display: .*reason=(\\d+)");
+        var group = java.util.regex.Pattern.compile(
+                "^\\s*(\\d+)(?:\\.\\d+)?\\s+.*Aborting connection to Wifi display because the current P2P group");
+        try {
+            var process = new ProcessBuilder("/system/bin/timeout", "4", "/system/bin/logcat",
+                    "-d", "-v", "epoch", "-t", "2500", "WifiDisplayController:V", "*:S")
+                    .redirectErrorStream(true).start();
+            try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(
+                    process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                int matches = 0;
+                while ((line = reader.readLine()) != null) {
+                    var failed = failure.matcher(line);
+                    var mismatch = group.matcher(line);
+                    if (matches >= 10) continue;
+                    if (failed.find() && Long.parseLong(failed.group(1)) >= connectionMillis / 1000) {
+                        output.append("Wi-Fi P2P connect initiation rejected (reason ")
+                                .append(failed.group(2)).append(")\n");
+                        matches++;
+                    } else if (mismatch.find() && Long.parseLong(mismatch.group(1)) >= connectionMillis / 1000) {
+                        output.append("The Wi-Fi P2P group did not contain the selected display\n");
+                        matches++;
+                    }
+                }
+                int exit = process.waitFor();
+                if (exit != 0) output.append("Filtered logcat exited with ").append(exit).append('\n');
+                else if (matches == 0) output.append("No matching controller entries in the recent log buffer\n");
+            } finally {
+                process.destroy();
+            }
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        } catch (Exception error) {
+            output.append(error).append('\n');
+        }
     }
 
     private static void appendDump(StringBuilder output, String... args) {

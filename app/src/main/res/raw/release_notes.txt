@@ -1,2 +1,2 @@
-0.4.56-dev
-Cho phép yêu cầu bật Wireless Display qua Shizuku khi Samsung đang báo tắt. Ghi nhật ký trước khi đổi cài đặt và chỉ quét khi firmware xác nhận đã bật.
+0.4.57-dev
+Giữ phiên quét khi bắt đầu kết nối Wi-Fi Direct và thêm chẩn đoán chuyên biệt khi kết nối bị từ chối.
