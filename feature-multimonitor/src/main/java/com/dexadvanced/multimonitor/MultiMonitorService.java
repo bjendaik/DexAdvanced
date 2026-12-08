@@ -1,0 +1,363 @@
+package com.dexadvanced.multimonitor;
+
+import android.content.Context;
+import android.os.Binder;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Process;
+import android.os.SystemClock;
+
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.stream.Collectors;
+
+public final class MultiMonitorService extends IMultiMonitor.Stub {
+    private static final long ATTEMPT_MS = 35_000;
+    private static final long SCAN_MS = 20_000;
+    private static final int REPORT_SECTION_LIMIT = 24_000;
+    private final int ownerUid;
+    private final Handler worker;
+    private final Runnable poll = this::observeAttempt;
+    private final Runnable endScan = this::finishScan;
+    private final ArrayDeque<String> events = new ArrayDeque<>();
+    private MiracastPlatform platform;
+    private String phase = "idle";
+    private String details = "";
+    private Attempt attempt;
+    private boolean scanning;
+
+    private static final class Attempt {
+        final String address;
+        final long deadline = SystemClock.elapsedRealtime() + ATTEMPT_MS;
+        final Set<String> wired;
+        final Set<String> baseline;
+        boolean acknowledged;
+        MiracastPlatform.Screen verified;
+
+        Attempt(String address, List<MiracastPlatform.Screen> screens) {
+            this.address = address;
+            wired = screens.stream().filter(MiracastPlatform.Screen::wired)
+                    .map(MiracastPlatform.Screen::uniqueId).collect(Collectors.toSet());
+            baseline = screens.stream().map(MiracastPlatform.Screen::uniqueId).collect(Collectors.toSet());
+        }
+    }
+
+    public MultiMonitorService(Context context) {
+        ownerUid = context.getApplicationInfo().uid;
+        HandlerThread thread = new HandlerThread("dex-miracast");
+        thread.start();
+        worker = new Handler(thread.getLooper());
+    }
+
+    @Override public synchronized Bundle snapshot() {
+        return asShell(() -> {
+            MiracastPlatform controller = platform();
+            var screens = controller.screens();
+            Bundle result = new Bundle();
+            result.putParcelableArrayList("screens", screenRows(screens));
+            result.putString("phase", phase);
+            result.putString("details", details);
+            result.putBoolean("scanning", scanning);
+            result.putBoolean("pending", attempt != null && attempt.verified == null);
+            try {
+                var status = controller.status();
+                result.putInt("feature", status.feature());
+                result.putInt("activeState", status.activeState());
+                result.putString("activeName", status.active() == null ? "" : status.active().name());
+                result.putBoolean("canDisconnect", attempt != null
+                        && sameIdentity(ownedScreen(attempt, status, screens), attempt.verified));
+                var receivers = new ArrayList<Bundle>();
+                for (var receiver : status.receivers()) {
+                    if (!receiver.available()) continue;
+                    Bundle row = new Bundle();
+                    row.putString("address", receiver.address());
+                    row.putString("name", receiver.name());
+                    row.putBoolean("canConnect", receiver.connectable());
+                    receivers.add(row);
+                }
+                result.putParcelableArrayList("receivers", receivers);
+            } catch (Exception | LinkageError error) {
+                result.putString("statusError", error.toString());
+            }
+            return result;
+        });
+    }
+
+    @Override public synchronized void scan() {
+        asShell(() -> {
+            var controller = platform();
+            if (controller.status().activeState() != MiracastPlatform.WFD_IDLE || attempt != null) {
+                throw new IllegalStateException("Wireless Display is busy");
+            }
+            if (!scanning) controller.scan();
+            scanning = true;
+            worker.removeCallbacks(endScan);
+            worker.postDelayed(endScan, SCAN_MS);
+            event("scan", "Wi-Fi Display");
+            return null;
+        });
+    }
+
+    @Override public synchronized void connect(String address, boolean experimentalDualDex) {
+        asShell(() -> {
+            var controller = platform();
+            if (attempt != null) throw new IllegalStateException("A request is already active");
+            if (address == null || !address.matches("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}")) {
+                throw new IllegalArgumentException("Invalid Wi-Fi Direct address");
+            }
+            var status = controller.status();
+            if (status.activeState() != MiracastPlatform.WFD_IDLE || status.active() != null) {
+                throw new IllegalStateException("Wireless Display is busy");
+            }
+            if (status.receivers().stream().noneMatch(r -> r.address().equalsIgnoreCase(address)
+                    && r.available() && r.connectable())) {
+                throw new IllegalStateException("Receiver is no longer available");
+            }
+            Attempt request = new Attempt(address, controller.screens());
+            if (request.wired.contains(null) || request.wired.contains("")) {
+                throw new IllegalStateException("Wired display identity unavailable");
+            }
+            if (!request.wired.isEmpty() && !experimentalDualDex) {
+                throw new IllegalStateException("Enable Experimental Dual DeX first");
+            }
+            stopOwnScan();
+            attempt = request;
+            event("connecting", "Wi-Fi Direct, Samsung Wireless DeX mode, wired=" + request.wired);
+            try {
+                controller.connect(address, () -> worker.post(() -> acknowledge(request)),
+                        code -> worker.post(() -> reject(request, code)));
+            } catch (Exception | LinkageError error) {
+                finish("failed", error.toString());
+                throw error;
+            }
+            worker.post(poll);
+            return null;
+        });
+    }
+
+    @Override public synchronized void disconnect() {
+        asShell(() -> {
+            var controller = platform();
+            var screen = ownedScreen(attempt, controller.status(), controller.screens());
+            if (attempt == null || !sameIdentity(screen, attempt.verified)) {
+                throw new IllegalStateException("Ownership of the current Wireless Display cannot be verified");
+            }
+            controller.disconnect();
+            finish("disconnecting", "Requested disconnect for " + screen.uniqueId());
+            return null;
+        });
+    }
+
+    @Override public String report() {
+        return asShell(() -> {
+            StringBuilder report = new StringBuilder();
+            report.append("DeX Advanced Multi Monitor\n")
+                    .append(java.time.Instant.now()).append(" | UID=").append(Process.myUid()).append('\n')
+                    .append("Fingerprint: ").append(android.os.Build.FINGERPRINT).append('\n');
+            synchronized (this) {
+                for (String event : events) report.append(event).append('\n');
+                var controller = platform();
+                try {
+                    report.append("\nLogical displays / active layer stack\n");
+                    for (var screen : controller.screens()) report.append(screen).append('\n');
+                    report.append("\nWifiDisplayStatus\n").append(controller.status().raw()).append('\n');
+                } catch (Exception | LinkageError error) {
+                    report.append(error).append('\n');
+                }
+                report.append("\nRuntime methods (presence only)\n").append(controller.capabilities());
+            }
+            appendDump(report, "display");
+            appendDump(report, "desktopmode");
+            appendDump(report, "SurfaceFlinger", "--display-id");
+            appendDump(report, "SurfaceFlinger");
+            appendDump(report, "window", "displays");
+            appendDump(report, "activity", "activities");
+            return report.toString();
+        });
+    }
+
+    @Override public synchronized void destroy() {
+        int caller = Binder.getCallingUid();
+        if (Process.myUid() != 2000 || (caller != ownerUid && caller != 2000)) {
+            throw new SecurityException("Unexpected user service shutdown caller");
+        }
+        long identity = Binder.clearCallingIdentity();
+        try {
+            stopOwnScan();
+        } catch (Exception | LinkageError error) {
+            log(error.toString());
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+            worker.removeCallbacksAndMessages(null);
+            worker.getLooper().quitSafely();
+            Process.killProcess(Process.myPid());
+        }
+    }
+
+    private synchronized void acknowledge(Attempt request) {
+        if (attempt != request) return;
+        request.acknowledged = true;
+        log("Samsung connection callback acknowledged the request");
+    }
+
+    private synchronized void reject(Attempt request, int reason) {
+        if (attempt == request && request.verified == null) finish("failed", "Samsung callback reason " + reason);
+    }
+
+    private synchronized void observeAttempt() {
+        Attempt request = attempt;
+        if (request == null) return;
+        try {
+            var controller = platform();
+            var screens = controller.screens();
+            var status = controller.status();
+            if (request.verified == null) {
+                if (screens.stream().filter(MiracastPlatform.Screen::wired)
+                        .map(MiracastPlatform.Screen::uniqueId).collect(Collectors.toSet()).containsAll(request.wired)) {
+                    var screen = ownedScreen(request, status, screens);
+                    if (screen != null) {
+                        request.verified = screen;
+                        event("connected", screen.toString());
+                        log("Mode and task layout still require on-device verification");
+                    } else if (SystemClock.elapsedRealtime() >= request.deadline) {
+                        finish("timeout", "No verified Wireless Display. No global disconnect was requested.");
+                    }
+                } else {
+                    finish("wiredLost", "Previously present wired display disappeared. Stopped the experiment.");
+                }
+            } else {
+                var current = ownedScreen(request, status, screens);
+                if (!sameIdentity(current, request.verified)) {
+                    finish("ended", "Wireless Display changed or disconnected");
+                }
+            }
+        } catch (Exception | LinkageError error) {
+            finish("failed", error.toString());
+        }
+        if (attempt != null) worker.postDelayed(poll, attempt.verified == null ? 750 : 2000);
+    }
+
+    private static MiracastPlatform.Screen ownedScreen(Attempt request, MiracastPlatform.Status status,
+                                                       List<MiracastPlatform.Screen> screens) {
+        if (request == null) return null;
+        return WirelessOwnership.match(request.address, request.acknowledged, request.baseline, status, screens);
+    }
+
+    private static boolean sameIdentity(MiracastPlatform.Screen current, MiracastPlatform.Screen original) {
+        return current != null && original != null && current.id() == original.id()
+                && current.uniqueId().equals(original.uniqueId());
+    }
+
+    private synchronized void finishScan() {
+        try {
+            stopOwnScan();
+        } catch (Exception | LinkageError error) {
+            event("failed", error.toString());
+        }
+    }
+
+    private void stopOwnScan() throws Exception {
+        worker.removeCallbacks(endScan);
+        if (!scanning) return;
+        scanning = false;
+        platform().stopScan();
+    }
+
+    private MiracastPlatform platform() throws Exception {
+        if (platform == null) platform = new MiracastPlatform();
+        return platform;
+    }
+
+    private void finish(String state, String message) {
+        worker.removeCallbacks(poll);
+        attempt = null;
+        event(state, message);
+    }
+
+    private void event(String state, String message) {
+        phase = state;
+        details = message;
+        log(state + " | " + message);
+    }
+
+    private void log(String message) {
+        if (events.size() == 24) events.removeFirst();
+        events.addLast(java.time.Instant.now() + " | " + message);
+    }
+
+    private <T> T asShell(Callable<T> call) {
+        if (Process.myUid() != 2000 || Binder.getCallingUid() != ownerUid) {
+            throw new SecurityException("Expected app caller and Shizuku shell UID 2000");
+        }
+        long identity = Binder.clearCallingIdentity();
+        try {
+            return call.call();
+        } catch (Exception | LinkageError error) {
+            synchronized (this) { log(error.toString()); }
+            throw new IllegalStateException(error.toString());
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    private static ArrayList<Bundle> screenRows(List<MiracastPlatform.Screen> screens) {
+        var rows = new ArrayList<Bundle>();
+        for (var screen : screens) {
+            var row = new Bundle();
+            row.putInt("id", screen.id());
+            row.putString("uniqueId", screen.uniqueId());
+            row.putString("name", screen.name());
+            row.putInt("type", screen.type());
+            row.putInt("stack", screen.layerStack());
+            row.putInt("width", screen.width());
+            row.putInt("height", screen.height());
+            row.putInt("dpi", screen.dpi());
+            row.putFloat("hz", screen.hz());
+            row.putInt("state", screen.state());
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private static void appendDump(StringBuilder output, String... args) {
+        // dumpsys enforces a per-service deadline. Drain stdout even when the report reaches its cap.
+        output.append("\n$ dumpsys ").append(String.join(" ", args)).append('\n');
+        String[] command = new String[args.length + 5];
+        command[0] = "/system/bin/timeout";
+        command[1] = "7";
+        command[2] = "/system/bin/dumpsys";
+        command[3] = "-t";
+        command[4] = "5";
+        System.arraycopy(args, 0, command, 5, args.length);
+        try {
+            var process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            try (InputStream input = process.getInputStream()) {
+                var text = new java.io.ByteArrayOutputStream();
+                var buffer = new byte[4096];
+                boolean truncated = false;
+                int read;
+                while ((read = input.read(buffer)) != -1) {
+                    int count = Math.min(read, REPORT_SECTION_LIMIT - text.size());
+                    text.write(buffer, 0, count);
+                    truncated |= count < read;
+                }
+                output.append(text.toString(StandardCharsets.UTF_8.name()));
+                if (truncated) output.append("\n[Section truncated at ").append(REPORT_SECTION_LIMIT).append(" bytes]\n");
+                output.append("\n[exit ").append(process.waitFor()).append("]\n");
+            } finally {
+                process.destroy();
+            }
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            output.append(error).append('\n');
+        } catch (Exception error) {
+            output.append(error).append('\n');
+        }
+    }
+}

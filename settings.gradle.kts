@@ -19,4 +19,4 @@ dependencyResolutionManagement {
 rootProject.name = "DeXAdvanced"
 include(":app", ":core-shizuku", ":core-notifications", ":feature-spen", ":feature-display")
 include(":feature-bypass", ":charging-data", ":charging-presentation")
-include(":feature-dexweb", ":feature-phonemirror")
+include(":feature-dexweb", ":feature-phonemirror", ":feature-multimonitor")

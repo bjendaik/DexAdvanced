@@ -1,0 +1,36 @@
+<resources>
+    <string name="mm_experimental">Dual DeX thử nghiệm</string>
+    <string name="mm_experiment_note">Bật để thử kết nối Miracast khi đang có màn hình cắm dây. Hãy xác nhận trên thiết bị nhận nếu được yêu cầu.</string>
+    <string name="mm_bind">Kiểm tra kết nối Shizuku</string>
+    <string name="mm_unavailable">Wireless Display đang tắt hoặc không khả dụng. Kiểm tra cài đặt màn hình không dây và firmware.</string>
+    <string name="mm_connecting">Đang chờ phản hồi từ Samsung và thiết bị nhận</string>
+    <string name="mm_connected">Đã kết nối Wireless Display. Hãy kiểm tra giao diện DeX trên thiết bị nhận.</string>
+    <string name="mm_timeout">Hết thời gian xác minh màn hình không dây</string>
+    <string name="mm_wired_lost">Màn hình có dây biến mất. Đã dừng thử nghiệm.</string>
+    <string name="mm_failed">Yêu cầu kết nối Samsung thất bại</string>
+    <string name="mm_ended">Phiên không dây đã kết thúc</string>
+    <string name="mm_disconnecting">Đã yêu cầu ngắt kết nối</string>
+    <string name="mm_external_session">Wireless Display đang được sử dụng · %1$s</string>
+    <string name="mm_topology_note">Đã thấy hai màn hình có dây và không dây. Kiểm tra tác vụ ứng dụng riêng trên từng màn hình để xác nhận hai desktop độc lập.</string>
+    <string name="mm_shared_layer">Hai màn hình ngoài báo cùng layer stack. Hãy kiểm tra xem thiết bị nhận có đang phản chiếu hay không.</string>
+    <string name="mm_receivers">Thiết bị nhận Miracast</string>
+    <string name="mm_scanning">Đang tìm…</string>
+    <string name="mm_scan">Tìm màn hình không dây</string>
+    <string name="mm_connect">Kết nối</string>
+    <string name="mm_disconnect">Ngắt màn hình không dây</string>
+    <string name="mm_displays">Thông tin màn hình</string>
+    <string name="mm_display_id">Display ID %1$d · Loại %2$d · Layer stack %3$d</string>
+    <string name="mm_display_metrics">%1$d × %2$d · %3$d DPI · %4$.2f Hz</string>
+    <string name="mm_display_state">%1$s · Unique ID %2$s</string>
+    <string name="mm_on">Đang bật</string>
+    <string name="mm_off">Đang tắt</string>
+    <string name="mm_unknown">Không xác định</string>
+    <string name="mm_report_note">Báo cáo có địa chỉ thiết bị nhận và thông tin ứng dụng đang chạy. Chỉ chia sẻ với người bạn tin cậy.</string>
+    <string name="mm_working">Đang xử lý…</string>
+    <string name="mm_report">Thu thập chẩn đoán</string>
+    <string name="mm_copy">Sao chép</string>
+    <string name="mm_export">Xuất TXT</string>
+    <string name="mm_phone">Điện thoại</string>
+    <string name="mm_wired">Có dây</string>
+    <string name="mm_wireless">Không dây</string>
+</resources>

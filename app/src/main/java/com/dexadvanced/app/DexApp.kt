@@ -64,6 +64,7 @@ enum class Destination(@StringRes val labelRes: Int, @DrawableRes val icon: Int)
     SPEN(R.string.nav_spen, R.drawable.ic_pen),
     DEX_WEB(R.string.nav_dex_web, R.drawable.ic_dex_web),
     PHONE_MIRROR(R.string.nav_phone_mirror, R.drawable.ic_phone_mirror),
+    MULTI_MONITOR(R.string.nav_multi_monitor, R.drawable.ic_multi_monitor),
     CHARGING(R.string.nav_charging, R.drawable.ic_battery),
     SETTINGS(R.string.nav_settings, R.drawable.ic_settings)
 }
@@ -124,6 +125,7 @@ internal fun DexApp(
     makeDexWebView: (Context) -> View,
     releaseDexWebView: (View) -> Unit,
     phoneMirrorContent: @Composable () -> Unit,
+    multiMonitorContent: @Composable () -> Unit,
     activityLog: List<String>
 ) {
     var savedPage by rememberSaveable { mutableStateOf(Destination.OVERVIEW) }
@@ -187,6 +189,7 @@ internal fun DexApp(
                                     )
                                 }
                                 Destination.PHONE_MIRROR -> phoneMirrorContent()
+                                Destination.MULTI_MONITOR -> multiMonitorContent()
                                 Destination.CHARGING -> chargingContent()
                                 Destination.SETTINGS -> SettingsPage(
                                     appearance, shizuku, notificationsEnabled, displayControls,

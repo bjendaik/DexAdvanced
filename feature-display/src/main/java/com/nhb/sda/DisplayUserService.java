@@ -488,11 +488,14 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 out.putString("requested", state.requested().encode());
             }
             ModeSpec composerTiming = null;
-            if (external.size() == 1 && external.get(0).wired() && !external.get(0).physical.isEmpty()) {
+            var wired = external.stream().filter(DisplayDetectionManager.Screen::wired)
+                    .collect(java.util.stream.Collectors.toList());
+            var singleWired = wired.size() == 1 ? wired.get(0) : null;
+            if (singleWired != null && !singleWired.physical.isEmpty()) {
                 try {
                     composerTiming = QualcommModeController.open().currentTiming();
                     if (composerTiming != null
-                            && displays.external(external.get(0).id, external.get(0).identity) == null) {
+                            && displays.external(singleWired.id, singleWired.identity) == null) {
                         composerTiming = null;
                     }
                 } catch (Exception ignored) {
@@ -509,7 +512,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 if (screen.external()) {
                     DexScaleController.writeToBundle(data, DexScaleController.readForScreen(screen));
                 }
-                if (composerTiming != null && screen.id == external.get(0).id) {
+                if (composerTiming != null && screen.id == singleWired.id) {
                     data.putString("composerTiming", composerTiming.encode());
                 }
                 if (state != null && state.pending() && state.identity().equals(screen.identity)) {

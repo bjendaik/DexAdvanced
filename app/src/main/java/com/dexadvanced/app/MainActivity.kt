@@ -31,6 +31,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.chargingdisplay.test.ChargingFeature
 import com.chargingdisplay.test.ChargingPanel
+import com.dexadvanced.multimonitor.MultiMonitorPage
 import com.dexadvanced.phonemirror.DexScreenOffService
 import com.dexadvanced.phonemirror.PhoneMirrorPanel
 import com.dexadvanced.shizuku.ShizukuAccess
@@ -207,6 +208,9 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
                         heading = { PageHeading(Destination.PHONE_MIRROR) },
                         phonePanelPacingNotice = displayControls?.usesPhonePanelPacing() == true,
                     )
+                },
+                multiMonitorContent = {
+                    MultiMonitorPage(shizukuStatus) { PageHeading(Destination.MULTI_MONITOR) }
                 },
                 activityLog = activityLog
             )

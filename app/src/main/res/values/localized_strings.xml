@@ -144,4 +144,5 @@
     <string name="hover_tooltips_title">Chú thích khi di chuột</string>
     <string name="hover_tooltips_toggle">Hiện giải thích khi trỏ chuột hoặc S Pen (trễ 1 giây)</string>
     <string name="hover_tooltips_hint">Tắt tùy chọn này nếu bạn không muốn hộp giải thích nổi tự động xuất hiện khi di con trỏ qua các nút và thông số.</string>
+    <string name="nav_multi_monitor">Đa màn hình</string>
 </resources>

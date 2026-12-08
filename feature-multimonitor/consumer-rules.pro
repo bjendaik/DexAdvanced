@@ -1,0 +1,1 @@
+-keep public class com.dexadvanced.multimonitor.MultiMonitorService { public <init>(android.content.Context); }

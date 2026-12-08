@@ -1,6 +1,2 @@
-0.4.27
-- Enable DeX High Refresh across all Samsung devices and wired external displays (including Snapdragon and Exynos, Android 13 / One UI 5.1+), with automatic fallback to Samsung Binder, Legacy Provider, or Phone Panel Pacing when direct external monitor unlock is unsupported.
-- Detect and synchronize externally enabled High Refresh states (such as Good Lock MultiStar), split `High Refresh`, `Backend`, `Capability`, and `Pacing source` status lines, and confirm before turning off external configurations.
-- Improve DeX Scale: preserve the selected DPI when changing resolution, add higher DPI presets up to 640 DPI for 2K/4K monitors, and display `%` consistently for custom DPI entries.
-- Add non-blocking hover tooltips with a 1-second delay across all modules (Overview, Display, Battery Protection, PhoneMirror, DeX Web, S Pen Air Mouse, Settings), plus a Settings toggle to enable or disable them.
-- Complete Vietnamese and English localization across service diagnostics and UI screens.
+0.4.55-dev
+Add an experimental Multi Monitor page for Miracast discovery, Wireless DeX requests over Wi-Fi Direct, and diagnostic export. Separate desktops require device verification.

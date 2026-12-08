@@ -144,4 +144,5 @@
     <string name="hover_tooltips_title">Hover tooltips</string>
     <string name="hover_tooltips_toggle">Show explanations on mouse or S Pen hover (1s delay)</string>
     <string name="hover_tooltips_hint">Turn this off if you do not want floating explanation tooltips to appear when hovering over controls and metrics.</string>
+    <string name="nav_multi_monitor">Multi Monitor</string>
 </resources>
