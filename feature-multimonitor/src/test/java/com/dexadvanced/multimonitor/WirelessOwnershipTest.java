@@ -30,7 +30,7 @@ public final class WirelessOwnershipTest {
     }
 
     private static MiracastPlatform.Screen screen(int id, String uniqueId) {
-        return new MiracastPlatform.Screen(id, uniqueId, "TV", 3, id, 1920, 1080, 160, 60, 2);
+        return new MiracastPlatform.Screen(id, uniqueId, "TV", 3, id, 1920, 1080, 160, 60, 2, 0);
     }
 
     private static MiracastPlatform.Status status(int state, String address) {

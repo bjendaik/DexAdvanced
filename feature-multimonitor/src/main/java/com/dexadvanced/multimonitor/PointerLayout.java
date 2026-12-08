@@ -2,6 +2,7 @@ package com.dexadvanced.multimonitor;
 
 import android.graphics.PointF;
 import android.os.Bundle;
+import android.view.Display;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -20,21 +21,24 @@ final class PointerLayout {
     }
 
     private record Layout(Object topology, int primary, Map<Integer, Tile> saved,
-                          Map<Integer, Tile> live, Map<Integer, MiracastPlatform.Screen> screens) {
+                          Map<Integer, Tile> live, Map<Integer, MiracastPlatform.Screen> screens,
+                          Map<Integer, MiracastPlatform.Screen> observed) {
         String revision() {
-            // Include display identity and geometry, not refresh-rate or power-state changes.
+            // Include identity and geometry for topology members and newly connected displays.
             var result = new StringBuilder().append(primary).append(new TreeMap<>(saved));
-            new TreeMap<>(screens).forEach((id, screen) -> result.append('|').append(id)
+            new TreeMap<>(observed).forEach((id, screen) -> result.append('|').append(id)
                     .append(':').append(screen.uniqueId()).append(':').append(screen.type())
                     .append(':').append(screen.layerStack()).append(':').append(screen.width())
-                    .append('x').append(screen.height()).append('@').append(screen.dpi()));
+                    .append('x').append(screen.height()).append('@').append(screen.dpi())
+                    .append('/').append(screen.displayGroup()).append('/')
+                    .append(saved.containsKey(id) ? "" : screen.state()));
             return result.toString();
         }
 
         boolean editable(int id) {
             var screen = screens.get(id);
             return screen != null && screen.uniqueId() != null && !screen.uniqueId().isEmpty()
-                    && screens.values().stream().noneMatch(other -> other.id() != id
+                    && observed.values().stream().noneMatch(other -> other.id() != id
                     && other.layerStack() == screen.layerStack());
         }
 
@@ -74,7 +78,11 @@ final class PointerLayout {
 
     static void apply(MiracastPlatform platform, String revision, int movedId, float x, float y) throws Exception {
         Layout layout = inspect(platform, platform.screens());
-        if (!layout.revision().equals(revision) || layout.screens().size() < 2) throw stale();
+        boolean refresh = movedId == REFRESH;
+        boolean refreshCurrent = refresh && (revision == null || revision.isEmpty());
+        String initialRevision = layout.revision();
+        if (!refreshCurrent && !initialRevision.equals(revision)) throw stale();
+        if (!refresh && layout.screens().size() < 2) throw stale();
 
         Object topology = layout.topology();
         if (movedId != REFRESH || layout.resized()) {
@@ -92,15 +100,30 @@ final class PointerLayout {
             platform.rearrangeTopology(topology, positions);
         }
 
+        var expected = new LinkedHashMap<>(layout.live());
+        int primary = layout.primary();
+        if (refresh) {
+            for (var screen : new TreeMap<>(layout.observed()).values()) {
+                if (expected.containsKey(screen.id()) || !initializable(screen, layout.observed().values())) continue;
+                if (screen.id() == Display.DEFAULT_DISPLAY && !expected.isEmpty()) continue;
+                Tile tile = currentSize(new Tile(screen.id(), 0f, 0f, 0f, 0f), screen);
+                platform.addTopologyDisplay(topology, tile);
+                if (expected.isEmpty()) primary = screen.id();
+                expected.put(screen.id(), tile);
+            }
+        }
         var candidate = tiles(topology);
-        if (!sameSizes(layout.live(), candidate) || primary(topology) != layout.primary()) {
+        if (candidate.keySet().stream().filter(layout.observed()::containsKey).count() < 2) {
+            throw new UnsupportedOperationException("Android has not made two independent displays available for mouse sharing");
+        }
+        if (!sameSizes(expected, candidate) || primary(topology) != primary) {
             throw new IllegalStateException("Android could not preserve the displays in the mouse layout");
         }
-        if (!inspect(platform, platform.screens()).revision().equals(revision)) throw stale();
+        if (!inspect(platform, platform.screens()).revision().equals(initialRevision)) throw stale();
         platform.writeTopology(topology);
 
         Object readback = platform.readTopology();
-        if (primary(readback) != layout.primary() || !sameArrangement(candidate, tiles(readback), layout.primary())) {
+        if (primary(readback) != primary || !sameArrangement(candidate, tiles(readback), primary)) {
             throw new IllegalStateException("Firmware did not retain the requested mouse layout");
         }
     }
@@ -114,13 +137,15 @@ final class PointerLayout {
         var saved = tiles(nativeLayout);
         var live = new LinkedHashMap<>(saved);
         var visible = new LinkedHashMap<Integer, MiracastPlatform.Screen>();
+        var observed = new LinkedHashMap<Integer, MiracastPlatform.Screen>();
         for (var screen : screens) {
+            observed.put(screen.id(), screen);
             Tile tile = live.get(screen.id());
             if (tile == null) continue;
             visible.put(screen.id(), screen);
             live.put(screen.id(), currentSize(tile, screen));
         }
-        return new Layout(nativeLayout, primary(nativeLayout), saved, live, visible);
+        return new Layout(nativeLayout, primary(nativeLayout), saved, live, visible, observed);
     }
 
     private static Object rebuildTopology(Layout layout) throws Exception {
@@ -134,6 +159,18 @@ final class PointerLayout {
             if (tile.id() != first.id()) add.invoke(fresh, tile.id(), tile.width(), tile.height());
         }
         return fresh;
+    }
+
+    static boolean initializable(MiracastPlatform.Screen screen,
+                                 java.util.Collection<MiracastPlatform.Screen> observed) {
+        // Android only admits displays in the default display group to this global pointer topology.
+        boolean phone = screen.id() == Display.DEFAULT_DISPLAY && screen.type() == 1;
+        boolean external = screen.type() == MiracastPlatform.TYPE_WIRED || screen.type() == MiracastPlatform.TYPE_WIFI;
+        return screen.displayGroup() == 0 && (phone || external && screen.state() == Display.STATE_ON)
+                && screen.id() >= 0 && screen.uniqueId() != null && !screen.uniqueId().isEmpty()
+                && screen.width() > 0 && screen.height() > 0 && screen.dpi() > 0
+                && observed.stream().noneMatch(other -> other.id() != screen.id()
+                && other.layerStack() == screen.layerStack());
     }
 
     static Tile currentSize(Tile tile, MiracastPlatform.Screen screen) {

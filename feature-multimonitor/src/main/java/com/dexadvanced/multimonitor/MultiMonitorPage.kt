@@ -235,8 +235,9 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
 
         if (screens.size >= 2) MonitorCard {
             val layout = snapshot.getBundle("pointerLayout")
+            val canEditLayout = remote != null && !working
             if (layout != null) {
-                PointerLayoutPanel(layout, enabled = remote != null && !working && !pending, error = operationError) {
+                PointerLayoutPanel(layout, enabled = canEditLayout, error = operationError) {
                     revision, displayId, x, y ->
                     action { service -> service.applyPointerLayout(revision, displayId, x, y) }
                 }
@@ -244,6 +245,11 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 Text(stringResource(R.string.mm_arrangement), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.mm_arrange_unavailable))
                 snapshot.getString("pointerLayoutError")?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (operationError.isNotEmpty()) Text(operationError, color = MaterialTheme.colorScheme.error)
+                Button(
+                    onClick = { action { it.applyPointerLayout("", PointerLayout.REFRESH, 0f, 0f) } },
+                    enabled = canEditLayout
+                ) { Text(stringResource(if (working) R.string.mm_working else R.string.mm_arrange_refresh)) }
             }
         }
 

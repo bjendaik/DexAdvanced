@@ -41,3 +41,5 @@ In **Multi Monitor**, drag any available display tile with the mouse or touch. T
 The editor keeps the same primary display and all existing topology members. Android can move other tiles when normalizing the layout to keep displays connected. Displays that share a layer stack or are no longer available are shown as fixed. Connected displays left outside the firmware topology are listed by ID.
 
 Test by dragging one screen to another edge, then crossing the shared edge with a physical mouse. Repeat for a third display if available. The app changes display topology through Shizuku and leaves the physical display mode unchanged.
+
+If Android reports an independent external display before it appears in the editor, press **Refresh mouse layout**. The app can add a reported and active wired or wireless screen from the default display group to the topology. It then checks whether Android retained the screen before showing it in the editor.

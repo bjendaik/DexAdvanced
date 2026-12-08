@@ -1,2 +1,2 @@
-0.4.60-dev
-Drag and drop multiple displays in the mouse layout. Apply and read back the Android arrangement on drop.
+0.4.61-dev
+Make mouse layout refresh available as soon as two displays are detected, even while Android has yet to include a new display in its layout.

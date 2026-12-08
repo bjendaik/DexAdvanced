@@ -1,2 +1,2 @@
-0.4.60-dev
-Kéo thả nhiều màn hình trong sơ đồ bố cục chuột. Tự gửi và đọc lại bố cục từ Android khi thả.
+0.4.61-dev
+Nút làm mới bố cục chuột khả dụng ngay khi phát hiện hai màn, kể cả khi Android chưa đưa màn mới vào bố cục.
