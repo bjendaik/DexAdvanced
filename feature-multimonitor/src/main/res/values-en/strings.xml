@@ -46,8 +46,5 @@
     <string name="mm_arrange_excluded">Outside the Android mouse layout: %1$s</string>
     <string name="mm_arrange_other">Display</string>
     <string name="mm_arrange_size_changed">A display size changed. Drag a display or refresh the layout to synchronize.</string>
-    <string name="mm_phone_pointer">Allow mouse on phone screen</string>
-    <string name="mm_phone_pointer_note">Turn off to keep the mouse on external displays. The phone remains available when used by itself.</string>
-    <string name="mm_phone_pointer_system">Android controls which displays share the mouse on this device. The switch shows the current state.</string>
     <string name="mm_wired_disconnected">Wired display removed. Miracast disconnect requested.</string>
 </resources>

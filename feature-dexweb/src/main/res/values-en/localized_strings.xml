@@ -65,7 +65,6 @@
     <string name="web_browser_revoked">The phone revoked this device\'s access for this session.</string>
     <string name="web_session_unavailable">Could not open the session. Check the device list on the phone.</string>
     <string name="web_device_limit">Busy or the device list is full. Try again later or revoke a device.</string>
-    <string name="web_wired_blocks_wireless">A wired display is connected. Local Wireless DeX is blocked; choose Virtual display (30 FPS) instead.</string>
     <string name="tip_web_network">Select the phone\'s LAN or hotspot IPv4 address for Chrome on another device to connect.</string>
     <string name="tip_web_mode">Choose local Wireless DeX streaming or a standalone 30 FPS Virtual display over LAN.</string>
     <string name="tip_web_ratio">Select the aspect ratio for the Chrome Virtual display.</string>

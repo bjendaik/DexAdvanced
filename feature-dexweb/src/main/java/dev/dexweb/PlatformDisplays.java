@@ -58,13 +58,6 @@ final class PlatformDisplays {
         return result;
     }
 
-    boolean hasWiredExternal() throws Exception {
-        for (Info row : list()) {
-            if (row.id() > 0 && row.type() == 2) return true;
-        }
-        return false;
-    }
-
     Info get(int id) throws Exception {
         Object data = info.invoke(global, id);
         if (data == null) return null;

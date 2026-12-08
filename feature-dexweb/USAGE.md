@@ -16,7 +16,7 @@ Phiên tự dừng sau 60 giây nếu chưa có trình duyệt kết nối, ho�
 
 **Virtual display (30 FPS)** tạo màn hình Android phụ. Chọn tỷ lệ rồi chọn độ phân giải cụ thể. Mặc định là 16:9 ở 1920×1080. Danh sách 16:9 có từ 1280×720 đến 3840×2160 (4K UHD). Có thêm 16:10 và 21:9. Ô chọn tỷ lệ và độ phân giải nằm cùng hàng. Chế độ này dùng 240 DPI, H.264 và giới hạn 30 FPS. Khả năng mở từng độ phân giải phụ thuộc encoder phần cứng. Trong trình duyệt đã ghép nối, chọn tỷ lệ và độ phân giải rồi bấm **Áp dụng** để đổi kích thước màn hình ảo trong phiên. Màn hình có thể gián đoạn trong lúc chuyển bộ mã hóa.
 
-Samsung thương lượng độ phân giải, DPI, FPS và bitrate của luồng Wireless DeX. Nếu phiên dừng do lỗi, ứng dụng hiển thị lý do bên dưới nút phiên.
+Bạn có thể mở **Wireless DeX nội bộ** khi đang cắm màn hình có dây. Khả năng chạy hai màn hình cùng lúc phụ thuộc firmware Samsung. Samsung thương lượng độ phân giải, DPI, FPS và bitrate của luồng Wireless DeX. Nếu phiên dừng do lỗi, ứng dụng hiển thị lý do bên dưới nút phiên.
 
 ## Truyền file
 

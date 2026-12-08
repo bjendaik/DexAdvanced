@@ -51,21 +51,15 @@ public final class PointerLayoutTest {
         assertFalse(PointerLayout.initializable(inactive, List.of(wired, inactive)));
     }
 
-    @Test public void addsPublicVirtualDisplayAndRespectsPhoneToggle() {
+    @Test public void addsPublicExternalDisplaysAndPreservesNativePhoneMembership() {
         var phone = new MiracastPlatform.Screen(0, "local:phone", "Phone", 1, 0, 1200, 2400, 320, 60, 2, 0, 0);
         var wired = new MiracastPlatform.Screen(7, "local:hdmi", "Monitor", 2, 7, 1920, 1080, 160, 60, 2, 0, 0);
         var virtual = new MiracastPlatform.Screen(9, "virtual:public", "Desktop", 5, 9, 1920, 1080, 160, 60, 2, 0, 0);
         var privateDisplay = new MiracastPlatform.Screen(10, "virtual:private", "Private", 5, 10, 1920, 1080, 160, 60, 2, 0, 4);
         var observed = Map.of(0, phone, 7, wired, 9, virtual, 10, privateDisplay);
-        var prior = Map.of(0, primary, 7, right);
-        assertEquals(java.util.Set.of(0, 7, 9), PointerLayout.membership(prior, observed, true).keySet());
-        assertEquals(java.util.Set.of(7, 9), PointerLayout.membership(prior, observed, false).keySet());
-        assertEquals(java.util.Set.of(0), PointerLayout.membership(Map.of(), Map.of(0, phone), false).keySet());
-    }
-
-    @Test public void doesNotAddScreenWhilePhoneIsOff() {
-        var phone = new MiracastPlatform.Screen(0, "local:phone", "Phone", 1, 0, 1080, 2340, 420, 60, 1, 0, 0);
-        assertEquals(Map.of(7, right), PointerLayout.membership(Map.of(7, right), Map.of(0, phone), true));
+        assertEquals(java.util.Set.of(0, 7, 9), PointerLayout.membership(Map.of(0, primary, 7, right), observed).keySet());
+        assertEquals(java.util.Set.of(7, 9), PointerLayout.membership(Map.of(7, right), observed).keySet());
+        assertTrue(PointerLayout.membership(Map.of(), Map.of(0, phone)).isEmpty());
     }
 
     @Test public void recognizesFirmwareThatOwnsTopologyGeometry() {

@@ -69,7 +69,6 @@ final class PointerLayout {
         var result = new Bundle();
         result.putString("revision", layout.revision());
         result.putBoolean("sizeChanged", layout.resized());
-        result.putBoolean("includesPhone", layout.saved().containsKey(Display.DEFAULT_DISPLAY));
         result.putParcelableArrayList("tiles", rows);
         result.putIntegerArrayList("excluded", new ArrayList<>(screens.stream().filter(screen ->
                 screen.id() != 0 && !layout.screens().containsKey(screen.id()))
@@ -78,7 +77,7 @@ final class PointerLayout {
     }
 
     static boolean apply(MiracastPlatform platform, String revision, int movedId, float x, float y,
-                         boolean phoneEnabled, boolean automatic) throws Exception {
+                         boolean automatic) throws Exception {
         Layout layout = inspect(platform, platform.screens());
         boolean refresh = movedId == REFRESH;
         boolean refreshCurrent = refresh && (revision == null || revision.isEmpty());
@@ -88,7 +87,7 @@ final class PointerLayout {
 
         Object topology = layout.topology();
         var expected = refresh && !platform.systemManagesPointerGeometry()
-                ? membership(layout.live(), layout.observed(), phoneEnabled)
+                ? membership(layout.live(), layout.observed())
                 : new LinkedHashMap<>(layout.live());
         if (expected.isEmpty()) return false;
         boolean geometryChanged = !expected.keySet().equals(layout.saved().keySet()) || layout.resized();
@@ -122,7 +121,7 @@ final class PointerLayout {
         }
         if (!inspect(platform, platform.screens()).revision().equals(initialRevision)) throw stale();
         if (!platform.writeTopology(topology, geometryChanged)) {
-            return apply(platform, revision, movedId, x, y, phoneEnabled, automatic);
+            return apply(platform, revision, movedId, x, y, automatic);
         }
 
         Object readback = platform.readTopology();
@@ -133,20 +132,13 @@ final class PointerLayout {
     }
 
     static Map<Integer, Tile> membership(Map<Integer, Tile> current,
-                                        Map<Integer, MiracastPlatform.Screen> observed, boolean phoneEnabled) {
+                                        Map<Integer, MiracastPlatform.Screen> observed) {
         var expected = new LinkedHashMap<>(current);
         for (var screen : new TreeMap<>(observed).values()) {
             if (!expected.containsKey(screen.id()) && initializable(screen, observed.values())) {
                 expected.put(screen.id(), currentSize(new Tile(screen.id(), 0f, 0f, 0f, 0f), screen));
             }
         }
-        boolean hasOtherPointerTarget = observed.values().stream().anyMatch(screen ->
-                screen.id() != Display.DEFAULT_DISPLAY && expected.containsKey(screen.id())
-                        && screen.state() == Display.STATE_ON
-                        && (screen.flags() & Display.FLAG_PRIVATE) == 0
-                        && observed.values().stream().noneMatch(other -> other.id() != screen.id()
-                        && other.layerStack() == screen.layerStack()));
-        if (!phoneEnabled && hasOtherPointerTarget) expected.remove(Display.DEFAULT_DISPLAY);
         return expected;
     }
 
@@ -215,7 +207,7 @@ final class PointerLayout {
         // DeX can place its public displays in a separate display group.
         return screen.state() == Display.STATE_ON
                 && (screen.flags() & Display.FLAG_PRIVATE) == 0
-                && screen.id() >= 0 && screen.uniqueId() != null && !screen.uniqueId().isEmpty()
+                && screen.id() > Display.DEFAULT_DISPLAY && screen.uniqueId() != null && !screen.uniqueId().isEmpty()
                 && screen.width() > 0 && screen.height() > 0 && screen.dpi() > 0
                 && observed.stream().noneMatch(other -> other.id() != screen.id()
                 && other.layerStack() == screen.layerStack());

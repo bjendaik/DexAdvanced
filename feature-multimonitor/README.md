@@ -6,7 +6,7 @@ If Samsung leaves Wireless Display off while the cable is connected, turn on **E
 
 ## Connection and ownership
 
-DeX Web's Internal Wireless DeX registers an AP-style receiver at `127.0.0.1` and negotiates RTSP/RTP. Commit `680be14` added its wired-display guard to both session start and the ongoing session check. That commit does not record a firmware requirement for the guard. Both checks remain in place for the existing DeX Web transport.
+DeX Web's Internal Wireless DeX registers an AP-style receiver at `127.0.0.1` and negotiates RTSP/RTP. A wired monitor can stay connected while DeX Web requests a Wireless DeX session. Samsung firmware decides whether the two displays can run together.
 
 This module uses `DisplayManagerGlobal.startWifiDisplayScan()`, which handles the framework callback registration required for scanning. It reads `WifiDisplayStatus` and submits the discovered Wi-Fi Direct address to Samsung's `SemWifiDisplayConfig.Builder.setP2pConnection()` with `MODE_WIRELESS_DEX`. The system manages Wi-Fi Direct, transport setup, receiver consent and any PIN exchange. AP/infrastructure has a separate IP/port/identity setup. The module does not try the generic `connectWifiDisplay(address)` path on failure because it does not carry the DeX mode.
 
@@ -42,8 +42,8 @@ The editor keeps the same primary display and all existing topology members. And
 
 Test by dragging one screen to another edge, then crossing the shared edge with a physical mouse. Repeat for a third display if available. The app changes display topology through Shizuku and leaves the physical display mode unchanged.
 
-If Android reports an independent external display before it appears in the editor, press **Refresh mouse layout**. The app can add a reported and active wired or wireless screen from the default display group to the topology. It then checks whether Android retained the screen before showing it in the editor.
+If Android reports an independent external display before it appears in the editor, press **Refresh mouse layout**. Firmware that supports adding displays to the topology can accept an active external display. The app checks whether Android retained the screen before showing it in the editor.
 
-When Shizuku is ready, the app also updates the mouse layout after displays connect, disconnect or change size. Public, independent displays in Android's default display group are eligible. **Allow mouse on phone screen** is saved per installation. Turn it off to exclude the phone while at least one independent external display is available. While the phone is the only mouse target, Android can still route the pointer to it.
+When Shizuku is ready, the app also updates the mouse layout after displays connect, disconnect or change size. Android manages the phone screen's membership in the mouse layout.
 
 Use **Disconnect Miracast** to end a session started and verified by the app. If that session coexists with a wired display, the app also disconnects it when the last wired display disappears. It confirms the current receiver identity before disconnecting and leaves independently started sessions alone.

@@ -1,2 +1,2 @@
-0.4.64-dev
-Sửa báo hết thời gian chờ và nút ngắt kết nối cho màn Miracast chạy DeX. Cho phép kéo bố cục chuột trên các màn Android đã đưa vào sơ đồ khi firmware quản lý danh sách màn hình.
+0.4.65-dev
+Bỏ công tắc chuột cho màn hình điện thoại trong Multi Monitor. Cho phép mở Wireless DeX nội bộ trong DeX Web khi đang cắm màn hình có dây.

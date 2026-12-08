@@ -1,2 +1,2 @@
-0.4.64-dev
-Fix false connection timeouts and the disconnect button for Miracast displays running DeX. Preserve drag-to-arrange when Android manages which displays share the mouse.
+0.4.65-dev
+Remove the phone mouse switch from Multi Monitor. Allow starting Internal Wireless DeX in DeX Web with a wired display connected.

@@ -59,7 +59,6 @@ public final class DexWebPanel {
                 if (ShellAccess.ready() == null) ShellAccess.connect(host.getApplicationContext());
                 refreshNetwork();
             }
-            refreshWiredExternal();
             renderSession();
             handler.postDelayed(this, 700);
         }
@@ -101,7 +100,6 @@ public final class DexWebPanel {
     private long launchingUntil;
     private long refreshAfter;
     private List<NetworkChoice> shownNetworks;
-    private boolean wiredExternalConnected;
 
     public DexWebPanel(Activity host, Bundle state, Runnable openFilePicker) {
         this.host = host;
@@ -359,11 +357,6 @@ public final class DexWebPanel {
             return;
         }
         boolean useVirtual = selectedMode == VIRTUAL_MODE;
-        if (!useVirtual && refreshWiredExternal()) {
-            toast(host.getString(R.string.web_wired_blocks_wireless));
-            renderAfterInteraction();
-            return;
-        }
         VirtualResolution selected = selectedResolution;
         preferences.edit().putBoolean("virtual_mode", useVirtual)
                 .putInt(SAVED_WIDTH, selected.width()).putInt(SAVED_HEIGHT, selected.height()).apply();
@@ -513,8 +506,7 @@ public final class DexWebPanel {
         String action = stopping ? host.getString(R.string.web_stopping) : hasSession ? host.getString(R.string.web_stop)
                 : launching ? host.getString(R.string.web_opening) : host.getString(R.string.web_open);
         PhoneUi.setText(start, action);
-        boolean blockedByWired = !hasSession && selectedMode == WIRELESS_MODE && wiredExternalConnected;
-        start.setEnabled(!stopping && (hasSession || (!launching && shellReady && !blockedByWired)));
+        start.setEnabled(!stopping && (hasSession || (!launching && shellReady)));
         mode.setEnabled(!hasSession && !launching);
         ratio.setEnabled(mode.isEnabled());
         resolution.setEnabled(mode.isEnabled());
@@ -525,8 +517,7 @@ public final class DexWebPanel {
             selectedRatio = Objects.requireNonNull(actual.ratio());
             renderChoices();
         }
-        String detail = blockedByWired ? host.getString(R.string.web_wired_blocks_wireless)
-                : !hasSession ? DexService.lastFailure : active.streaming() ? "" : active.descriptor();
+        String detail = !hasSession ? DexService.lastFailure : active.streaming() ? "" : active.descriptor();
         PhoneUi.setText(sessionState, detail);
         sessionState.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
         LanServer server = hasSession ? active.server() : null;
@@ -560,20 +551,6 @@ public final class DexWebPanel {
             PhoneUi.button(pairing, host.getString(R.string.web_revoke, device.address(), device.id()),
                     () -> { server.revoke(device.id()); renderAfterInteraction(); });
         }
-    }
-
-    private boolean refreshWiredExternal() {
-        IShellDisplay shell = ShellAccess.ready();
-        if (shell == null) {
-            wiredExternalConnected = false;
-            return false;
-        }
-        try {
-            wiredExternalConnected = shell.hasWiredExternal();
-        } catch (Exception ignored) {
-            wiredExternalConnected = false;
-        }
-        return wiredExternalConnected;
     }
 
     private void toast(String value) {

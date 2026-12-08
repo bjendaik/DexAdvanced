@@ -48,7 +48,6 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private long enableDeadline;
     private long lastConnectMillis;
     private Set<String> wiredBeforeEnable = Set.of();
-    private boolean phonePointerEnabled = true;
     private boolean pointerListenerRegistered;
     private String pointerSyncError = "";
 
@@ -78,6 +77,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         HandlerThread thread = new HandlerThread("dex-miracast");
         thread.start();
         worker = new Handler(thread.getLooper());
+        worker.post(this::startPointerSync);
     }
 
     @Override public synchronized Bundle snapshot() {
@@ -86,8 +86,6 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             var screens = controller.screens();
             Bundle result = new Bundle();
             result.putParcelableArrayList("screens", screenRows(screens));
-            result.putBoolean("phonePointerEnabled", phonePointerEnabled);
-            result.putBoolean("systemManagesPointerGeometry", controller.systemManagesPointerGeometry());
             result.putString("pointerSyncError", pointerSyncError);
             if (!pointerListenerRegistered) schedulePointerSync();
             if (screens.size() >= 2) {
@@ -297,7 +295,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     @Override public synchronized void applyPointerLayout(String revision, int movedDisplayId, float x, float y) {
         asShell(() -> {
-            PointerLayout.apply(platform(), revision, movedDisplayId, x, y, phonePointerEnabled, false);
+            PointerLayout.apply(platform(), revision, movedDisplayId, x, y, false);
             pointerSyncError = "";
             log(movedDisplayId == PointerLayout.REFRESH ? "Verified refreshed pointer topology"
                     : "Verified pointer topology after moving display #" + movedDisplayId);
@@ -305,20 +303,16 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         });
     }
 
-    @Override public synchronized void setPhonePointerEnabled(boolean enabled) {
-        asShell(() -> {
-            phonePointerEnabled = enabled;
-            if (!pointerListenerRegistered && displayManager != null) {
-                try {
-                    displayManager.registerDisplayListener(pointerDisplays, worker);
-                    pointerListenerRegistered = true;
-                } catch (RuntimeException error) {
-                    log("Display listener unavailable: " + error);
-                }
+    private synchronized void startPointerSync() {
+        if (displayManager != null) {
+            try {
+                displayManager.registerDisplayListener(pointerDisplays, worker);
+                pointerListenerRegistered = true;
+            } catch (RuntimeException error) {
+                log("Display listener unavailable: " + error);
             }
-            schedulePointerSync();
-            return null;
-        });
+        }
+        schedulePointerSync();
     }
 
     private void schedulePointerSync() {
@@ -328,8 +322,8 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private synchronized void syncPointerLayout() {
         if (attempt != null && attempt.verified == null) return;
         try {
-            if (PointerLayout.apply(platform(), "", PointerLayout.REFRESH, 0f, 0f, phonePointerEnabled, true)) {
-                log("Synchronized pointer displays; phone preference=" + phonePointerEnabled);
+            if (PointerLayout.apply(platform(), "", PointerLayout.REFRESH, 0f, 0f, true)) {
+                log("Synchronized pointer displays");
             }
             pointerSyncError = "";
         } catch (Exception | LinkageError error) {

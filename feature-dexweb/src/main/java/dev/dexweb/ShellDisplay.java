@@ -71,9 +71,6 @@ public final class ShellDisplay extends IShellDisplay.Stub {
                 virtual = new VirtualCapture(context, VirtualResolution.requireSupported(virtualWidth, virtualHeight));
                 source = virtual.awaitDisplay(displays, allowed);
             } else {
-                if (displays.hasWiredExternal()) {
-                    throw new IllegalStateException(context.getString(R.string.web_wired_blocks_wireless));
-                }
                 nativeDex = new NativeDex();
                 source = nativeDex.activate(displays, allowed);
             }
@@ -133,10 +130,6 @@ public final class ShellDisplay extends IShellDisplay.Stub {
             session.pendingResize = VirtualResolution.requireSupported(width, height);
             return true;
         });
-    }
-
-    @Override public boolean hasWiredExternal() {
-        return asShell(() -> displays.hasWiredExternal());
     }
 
     @Override public synchronized void destroy() {
@@ -200,12 +193,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
 
         boolean active() throws Exception {
             if (stopped) return false;
-            if (nativeDex != null) {
-                if (displays.hasWiredExternal()) {
-                    throw new IllegalStateException(context.getString(R.string.web_wired_blocks_wireless));
-                }
-                nativeDex.checkActive();
-            }
+            if (nativeDex != null) nativeDex.checkActive();
             PlatformDisplays.Info current = displays.get(source.id());
             if (!source.sameTarget(current)) {
                 throw new IllegalStateException("Display đích đã đổi. Trước: " + describeDisplay(source)

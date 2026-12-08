@@ -234,28 +234,9 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
             }
         }
 
-        if (screens.isNotEmpty()) MonitorCard {
+        if (screens.size >= 2) MonitorCard {
             val layout = snapshot.getBundle("pointerLayout")
             val canEditLayout = remote != null && !working
-            val systemManagesGeometry = snapshot.getBoolean("systemManagesPointerGeometry")
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(stringResource(R.string.mm_phone_pointer), Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleSmall)
-                Switch(
-                    checked = if (systemManagesGeometry) layout?.getBoolean("includesPhone") == true
-                        else snapshot.getBoolean("phonePointerEnabled", true),
-                    enabled = canEditLayout && !systemManagesGeometry,
-                    onCheckedChange = { allow ->
-                        action { service -> MultiMonitorClient.setPhonePointerEnabled(app, service, allow) }
-                    }
-                )
-            }
-            Text(stringResource(if (systemManagesGeometry) R.string.mm_phone_pointer_system
-                else R.string.mm_phone_pointer_note), style = MaterialTheme.typography.bodySmall)
             snapshot.getString("pointerSyncError")?.takeIf { it.isNotEmpty() }?.let {
                 Text(it, color = MaterialTheme.colorScheme.error)
             }
@@ -264,7 +245,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                     revision, displayId, x, y ->
                     action { service -> service.applyPointerLayout(revision, displayId, x, y) }
                 }
-            } else if (screens.size >= 2) {
+            } else {
                 Text(stringResource(R.string.mm_arrangement), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.mm_arrange_unavailable))
                 snapshot.getString("pointerLayoutError")?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
