@@ -233,6 +233,26 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
             }
         }
 
+        if (wired.size == 1 && wireless.size == 1) MonitorCard {
+            val layout = snapshot.getBundle("pointerLayout")
+            val cable = wired.single()
+            val wifi = wireless.single()
+            if (layout != null) {
+                PointerLayoutPanel(layout, cable, wifi, enabled = remote != null && !working && !pending) { side, alignment ->
+                    action { service ->
+                        service.arrangePointerDisplays(
+                            cable.getInt("id"), cable.getString("uniqueId"),
+                            wifi.getInt("id"), wifi.getString("uniqueId"), side, alignment
+                        )
+                    }
+                }
+            } else {
+                Text(stringResource(R.string.mm_arrangement), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.mm_arrange_unavailable))
+                snapshot.getString("pointerLayoutError")?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+
         if (screens.isNotEmpty()) MonitorCard {
             Text(stringResource(R.string.mm_displays), style = MaterialTheme.typography.titleMedium)
             screens.forEachIndexed { index, screen ->

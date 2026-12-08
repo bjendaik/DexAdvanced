@@ -38,4 +38,16 @@
     <string name="mm_enable_scan">Bật Wireless Display và tìm màn hình</string>
     <string name="mm_enable_timeout">Firmware chưa bật Wireless Display. Xem báo cáo chẩn đoán.</string>
     <string name="mm_restore">Khôi phục cài đặt Wireless Display trước đó</string>
+    <string name="mm_arrangement">Sắp xếp màn hình DeX</string>
+    <string name="mm_arrange_description">Chọn vị trí màn không dây so với màn có dây. Sau khi áp dụng, rê chuột qua cạnh tiếp giáp để đổi màn.</string>
+    <string name="mm_arrange_unavailable">Bố cục hiện tại của firmware chưa cho phép chia sẻ chuột giữa hai màn hình này.</string>
+    <string name="mm_arrange_preview">Xem trước</string>
+    <string name="mm_arrange_applied">Bố cục Android hiện tại</string>
+    <string name="mm_left">Bên trái</string>
+    <string name="mm_right">Bên phải</string>
+    <string name="mm_above">Bên trên</string>
+    <string name="mm_below">Bên dưới</string>
+    <string name="mm_align_vertical">Căn theo chiều dọc</string>
+    <string name="mm_align_horizontal">Căn theo chiều ngang</string>
+    <string name="mm_arrange_apply">Áp dụng bố cục chuột</string>
 </resources>

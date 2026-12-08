@@ -1,2 +1,2 @@
-0.4.57-dev
-Giữ phiên quét khi bắt đầu kết nối Wi-Fi Direct và thêm chẩn đoán chuyên biệt khi kết nối bị từ chối.
+0.4.58-dev
+Thêm sơ đồ và tùy chọn sắp xếp hai màn DeX để di chuyển chuột qua cạnh tiếp giáp trên firmware hỗ trợ bố cục màn hình Android.

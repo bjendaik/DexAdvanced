@@ -1,2 +1,2 @@
-0.4.57-dev
-Keep discovery registered during Wi-Fi Direct connection setup and include focused diagnostics on connection failures.
+0.4.58-dev
+Add a preview and arrangement controls for moving the mouse across the shared edge of two DeX displays on firmware that supports Android display topology.

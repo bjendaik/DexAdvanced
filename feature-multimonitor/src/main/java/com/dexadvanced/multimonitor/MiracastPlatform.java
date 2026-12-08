@@ -54,6 +54,20 @@ final class MiracastPlatform {
         return screens;
     }
 
+    Object readTopology() throws Exception {
+        Object topology = call(displayInterface, displayManager, "getDisplayTopology", new Class<?>[]{});
+        if (topology == null) throw new UnsupportedOperationException("Firmware display topology is disabled");
+        return topology;
+    }
+
+    void rearrangeTopology(Object topology, java.util.Map<Integer, android.graphics.PointF> positions) throws Exception {
+        call(topology, "rearrange", new Class<?>[]{java.util.Map.class}, positions);
+    }
+
+    void writeTopology(Object topology) throws Exception {
+        call(displayInterface, displayManager, "setDisplayTopology", new Class<?>[]{topology.getClass()}, topology);
+    }
+
     Status status() throws Exception {
         Object status = call(displayInterface, displayManager, "getWifiDisplayStatus", new Class<?>[]{});
         if (status == null) throw new IllegalStateException("WifiDisplayStatus unavailable");
@@ -99,7 +113,7 @@ final class MiracastPlatform {
                     String name = method.getName();
                     if (name.contains("WifiDisplay") || name.contains("P2p") || name.equals("setApConnection")
                             || name.equals("setMode") || name.equals("discoverPeers") || name.equals("connect")
-                            || name.contains("DesktopMode") || name.equals("onSuccess") || name.equals("onFailure")) {
+                            || name.contains("DisplayTopology") || name.contains("DesktopMode") || name.equals("onSuccess") || name.equals("onFailure")) {
                         result.append("  ").append(method.toGenericString()).append('\n');
                     }
                 }
@@ -161,7 +175,7 @@ final class MiracastPlatform {
         return call(receiver.getClass(), receiver, name, types, args);
     }
 
-    private static Object call(Object receiver, String name) throws Exception {
+    static Object call(Object receiver, String name) throws Exception {
         return call(receiver, name, new Class<?>[]{});
     }
 

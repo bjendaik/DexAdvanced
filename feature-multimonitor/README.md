@@ -31,4 +31,11 @@ Display tuning remains in the existing module with its own RecoveryJournal. Mult
 
 **Collect diagnostics** includes the most recent baseline and a fresh report, with physical and logical display IDs, layer stacks, desktop and task state, Wi-Fi Display status and API or permission errors. Long sections are capped and marked. **Copy** and **Export TXT** are explicit actions. Dumps may include receiver addresses, running app details and device information.
 
-App launch on a selected display, moving tasks, changing input routing, and dual-display tuning require separate device validation. `ActivityOptions.setLaunchDisplayId()` requests a target display subject to Android placement policy. ActivityTaskManager and WindowContainerTransaction are privileged paths with independent permission and task-ownership checks.
+App launch on a selected display, moving tasks, and dual-display tuning require separate device validation. `ActivityOptions.setLaunchDisplayId()` requests a target display subject to Android placement policy. ActivityTaskManager and WindowContainerTransaction are privileged paths with independent permission and task-ownership checks.
+
+
+## Arrange the mouse across displays
+
+Open **Arrange DeX displays** once one wired and one Wi-Fi display with different layer stacks are visible. Choose the side of the wireless monitor, adjust the overlap and apply. The panel reads and writes Android's display topology via Shizuku, checks the display identities and verifies the layout readback. If the TV overlaps the phone in the previewed topology, the phone can be placed on the opposite side to make room. The app does not inject pointer events or send input streams between displays.
+
+Firmware must include both external logical displays in its pointer topology and allow managing it from the shell process. API presence or a readback alone does not prove pointer crossing on a particular device. If the firmware omits either display, the panel reports the limitation. With both displays connected, move a physical mouse through the shared segment in both directions and click an app on each display.
