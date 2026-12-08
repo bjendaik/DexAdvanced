@@ -172,9 +172,15 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 "failed" -> R.string.mm_failed
                 "ended" -> R.string.mm_ended
                 "disconnecting" -> R.string.mm_disconnecting
+                "wiredDisconnected" -> R.string.mm_wired_disconnected
                 else -> null
             }
             if (status != null) Text(stringResource(status))
+            if (snapshot.getBoolean("canDisconnect")) {
+                OutlinedButton(onClick = { action { it.disconnect() } }, enabled = !working) {
+                    Text(stringResource(R.string.mm_disconnect))
+                }
+            }
             if (active > 0 && !snapshot.getBoolean("canDisconnect") && !pending) {
                 Text(stringResource(R.string.mm_external_session, snapshot.getString("activeName").orEmpty()))
             }
@@ -226,22 +232,36 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                     ) { Text(stringResource(R.string.mm_connect)) }
                 }
             }
-            if (snapshot.getBoolean("canDisconnect")) {
-                OutlinedButton(onClick = { action { it.disconnect() } }, enabled = !working) {
-                    Text(stringResource(R.string.mm_disconnect))
-                }
-            }
         }
 
-        if (screens.size >= 2) MonitorCard {
+        if (screens.isNotEmpty()) MonitorCard {
             val layout = snapshot.getBundle("pointerLayout")
             val canEditLayout = remote != null && !working
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(stringResource(R.string.mm_phone_pointer), Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall)
+                Switch(
+                    checked = snapshot.getBoolean("phonePointerEnabled", true),
+                    enabled = canEditLayout,
+                    onCheckedChange = { allow ->
+                        action { service -> MultiMonitorClient.setPhonePointerEnabled(app, service, allow) }
+                    }
+                )
+            }
+            Text(stringResource(R.string.mm_phone_pointer_note), style = MaterialTheme.typography.bodySmall)
+            snapshot.getString("pointerSyncError")?.takeIf { it.isNotEmpty() }?.let {
+                Text(it, color = MaterialTheme.colorScheme.error)
+            }
             if (layout != null) {
                 PointerLayoutPanel(layout, enabled = canEditLayout, error = operationError) {
                     revision, displayId, x, y ->
                     action { service -> service.applyPointerLayout(revision, displayId, x, y) }
                 }
-            } else {
+            } else if (screens.size >= 2) {
                 Text(stringResource(R.string.mm_arrangement), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.mm_arrange_unavailable))
                 snapshot.getString("pointerLayoutError")?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

@@ -30,7 +30,7 @@ final class PointerLayout {
                     .append(':').append(screen.uniqueId()).append(':').append(screen.type())
                     .append(':').append(screen.layerStack()).append(':').append(screen.width())
                     .append('x').append(screen.height()).append('@').append(screen.dpi())
-                    .append('/').append(screen.displayGroup()).append('/')
+                    .append('/').append(screen.displayGroup()).append('/').append(screen.flags()).append('/')
                     .append(saved.containsKey(id) ? "" : screen.state()));
             return result.toString();
         }
@@ -38,7 +38,7 @@ final class PointerLayout {
         boolean editable(int id) {
             var screen = screens.get(id);
             return screen != null && screen.uniqueId() != null && !screen.uniqueId().isEmpty()
-                    && observed.values().stream().noneMatch(other -> other.id() != id
+                    && (screen.flags() & Display.FLAG_PRIVATE) == 0 && observed.values().stream().noneMatch(other -> other.id() != id
                     && other.layerStack() == screen.layerStack());
         }
 
@@ -47,8 +47,8 @@ final class PointerLayout {
 
     static Bundle read(MiracastPlatform platform, List<MiracastPlatform.Screen> screens) throws Exception {
         Layout layout = inspect(platform, screens);
-        if (layout.screens().size() < 2) {
-            throw new UnsupportedOperationException("Fewer than two active displays are in the Android mouse topology");
+        if (layout.screens().isEmpty()) {
+            throw new UnsupportedOperationException("No active displays are in the Android mouse topology");
         }
 
         var rows = new ArrayList<Bundle>();
@@ -76,7 +76,8 @@ final class PointerLayout {
         return result;
     }
 
-    static void apply(MiracastPlatform platform, String revision, int movedId, float x, float y) throws Exception {
+    static boolean apply(MiracastPlatform platform, String revision, int movedId, float x, float y,
+                         boolean phoneEnabled, boolean automatic) throws Exception {
         Layout layout = inspect(platform, platform.screens());
         boolean refresh = movedId == REFRESH;
         boolean refreshCurrent = refresh && (revision == null || revision.isEmpty());
@@ -85,37 +86,33 @@ final class PointerLayout {
         if (!refresh && layout.screens().size() < 2) throw stale();
 
         Object topology = layout.topology();
-        if (movedId != REFRESH || layout.resized()) {
+        var expected = refresh ? membership(layout.live(), layout.observed(), phoneEnabled)
+                : new LinkedHashMap<>(layout.live());
+        if (expected.isEmpty()) return false;
+        boolean membersChanged = !expected.keySet().equals(layout.live().keySet());
+        if (automatic && !membersChanged && !layout.resized()) return false;
+
+        int primary = expected.containsKey(layout.primary()) ? layout.primary() : expected.keySet().iterator().next();
+        if (membersChanged || layout.resized()) topology = rebuildTopology(topology, expected, primary);
+
+        if (membersChanged || layout.resized() || !refresh) {
             var positions = new LinkedHashMap<Integer, PointF>();
-            layout.live().forEach((id, tile) -> positions.put(id, new PointF(tile.x(), tile.y())));
-            if (movedId != REFRESH) {
+            for (Tile tile : tiles(topology).values()) {
+                Tile previous = layout.live().getOrDefault(tile.id(), tile);
+                positions.put(tile.id(), new PointF(previous.x(), previous.y()));
+            }
+            if (!refresh) {
                 if (!layout.editable(movedId)) throw new IllegalStateException("This display cannot be moved");
                 if (!Float.isFinite(x) || !Float.isFinite(y) || Math.abs(x) > 1_000_000 || Math.abs(y) > 1_000_000) {
                     throw new IllegalArgumentException("Invalid display coordinates");
                 }
-                Tile moved = snap(layout.live().get(movedId).at(x, y), List.copyOf(layout.live().values()));
+                Tile moved = snap(expected.get(movedId).at(x, y), List.copyOf(expected.values()));
                 positions.put(movedId, new PointF(moved.x(), moved.y()));
             }
-            if (layout.resized()) topology = rebuildTopology(layout);
             platform.rearrangeTopology(topology, positions);
         }
 
-        var expected = new LinkedHashMap<>(layout.live());
-        int primary = layout.primary();
-        if (refresh) {
-            for (var screen : new TreeMap<>(layout.observed()).values()) {
-                if (expected.containsKey(screen.id()) || !initializable(screen, layout.observed().values())) continue;
-                if (screen.id() == Display.DEFAULT_DISPLAY && !expected.isEmpty()) continue;
-                Tile tile = currentSize(new Tile(screen.id(), 0f, 0f, 0f, 0f), screen);
-                platform.addTopologyDisplay(topology, tile);
-                if (expected.isEmpty()) primary = screen.id();
-                expected.put(screen.id(), tile);
-            }
-        }
         var candidate = tiles(topology);
-        if (candidate.keySet().stream().filter(layout.observed()::containsKey).count() < 2) {
-            throw new UnsupportedOperationException("Android has not made two independent displays available for mouse sharing");
-        }
         if (!sameSizes(expected, candidate) || primary(topology) != primary) {
             throw new IllegalStateException("Android could not preserve the displays in the mouse layout");
         }
@@ -126,6 +123,25 @@ final class PointerLayout {
         if (primary(readback) != primary || !sameArrangement(candidate, tiles(readback), primary)) {
             throw new IllegalStateException("Firmware did not retain the requested mouse layout");
         }
+        return true;
+    }
+
+    static Map<Integer, Tile> membership(Map<Integer, Tile> current,
+                                        Map<Integer, MiracastPlatform.Screen> observed, boolean phoneEnabled) {
+        var expected = new LinkedHashMap<>(current);
+        for (var screen : new TreeMap<>(observed).values()) {
+            if (!expected.containsKey(screen.id()) && initializable(screen, observed.values())) {
+                expected.put(screen.id(), currentSize(new Tile(screen.id(), 0f, 0f, 0f, 0f), screen));
+            }
+        }
+        boolean hasOtherPointerTarget = observed.values().stream().anyMatch(screen ->
+                screen.id() != Display.DEFAULT_DISPLAY && expected.containsKey(screen.id())
+                        && screen.state() == Display.STATE_ON
+                        && (screen.flags() & Display.FLAG_PRIVATE) == 0
+                        && observed.values().stream().noneMatch(other -> other.id() != screen.id()
+                        && other.layerStack() == screen.layerStack()));
+        if (!phoneEnabled && hasOtherPointerTarget) expected.remove(Display.DEFAULT_DISPLAY);
+        return expected;
     }
 
     private static IllegalStateException stale() {
@@ -148,14 +164,13 @@ final class PointerLayout {
         return new Layout(nativeLayout, primary(nativeLayout), saved, live, visible, observed);
     }
 
-    private static Object rebuildTopology(Layout layout) throws Exception {
-        Class<?> type = layout.topology().getClass();
+    private static Object rebuildTopology(Object topology, Map<Integer, Tile> requested, int primary) throws Exception {
+        Class<?> type = topology.getClass();
         Object fresh = type.getConstructor().newInstance();
         var add = type.getMethod("addDisplay", int.class, float.class, float.class);
-        Tile first = layout.live().get(layout.primary());
-        if (first == null) throw new IllegalStateException("Android primary display unavailable");
+        Tile first = requested.get(primary);
         add.invoke(fresh, first.id(), first.width(), first.height());
-        for (Tile tile : layout.live().values()) {
+        for (Tile tile : requested.values()) {
             if (tile.id() != first.id()) add.invoke(fresh, tile.id(), tile.width(), tile.height());
         }
         return fresh;
@@ -163,10 +178,10 @@ final class PointerLayout {
 
     static boolean initializable(MiracastPlatform.Screen screen,
                                  java.util.Collection<MiracastPlatform.Screen> observed) {
-        // Android only admits displays in the default display group to this global pointer topology.
+        // The global Android pointer topology is shared by public displays in the default group.
         boolean phone = screen.id() == Display.DEFAULT_DISPLAY && screen.type() == 1;
-        boolean external = screen.type() == MiracastPlatform.TYPE_WIRED || screen.type() == MiracastPlatform.TYPE_WIFI;
-        return screen.displayGroup() == 0 && (phone || external && screen.state() == Display.STATE_ON)
+        return screen.displayGroup() == 0 && (phone || screen.state() == Display.STATE_ON)
+                && (screen.flags() & Display.FLAG_PRIVATE) == 0
                 && screen.id() >= 0 && screen.uniqueId() != null && !screen.uniqueId().isEmpty()
                 && screen.width() > 0 && screen.height() > 0 && screen.dpi() > 0
                 && observed.stream().noneMatch(other -> other.id() != screen.id()

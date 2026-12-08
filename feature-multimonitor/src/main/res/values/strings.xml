@@ -17,7 +17,7 @@
     <string name="mm_scanning">Đang tìm…</string>
     <string name="mm_scan">Tìm màn hình không dây</string>
     <string name="mm_connect">Kết nối</string>
-    <string name="mm_disconnect">Ngắt màn hình không dây</string>
+    <string name="mm_disconnect">Ngắt Miracast</string>
     <string name="mm_displays">Thông tin màn hình</string>
     <string name="mm_display_id">Display ID %1$d · Loại %2$d · Layer stack %3$d</string>
     <string name="mm_display_metrics">%1$d × %2$d · %3$d DPI · %4$.2f Hz</string>
@@ -46,4 +46,7 @@
     <string name="mm_arrange_excluded">Màn hình nằm ngoài bố cục chuột của Android: %1$s</string>
     <string name="mm_arrange_other">Màn hình</string>
     <string name="mm_arrange_size_changed">Kích thước màn hình đã đổi. Kéo một màn hoặc bấm làm mới để đồng bộ.</string>
+    <string name="mm_phone_pointer">Cho chuột vào màn hình điện thoại</string>
+    <string name="mm_phone_pointer_note">Tắt để giữ chuột trên các màn hình ngoài. Nếu dùng riêng điện thoại, chuột vẫn hoạt động trên điện thoại.</string>
+    <string name="mm_wired_disconnected">Đã mất màn có dây. App đã yêu cầu ngắt Miracast.</string>
 </resources>

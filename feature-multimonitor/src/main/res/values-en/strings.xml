@@ -17,7 +17,7 @@
     <string name="mm_scanning">Scanning…</string>
     <string name="mm_scan">Find wireless displays</string>
     <string name="mm_connect">Connect</string>
-    <string name="mm_disconnect">Disconnect wireless</string>
+    <string name="mm_disconnect">Disconnect Miracast</string>
     <string name="mm_displays">Display details</string>
     <string name="mm_display_id">Display ID %1$d · Type %2$d · Layer stack %3$d</string>
     <string name="mm_display_metrics">%1$d × %2$d · %3$d DPI · %4$.2f Hz</string>
@@ -46,4 +46,7 @@
     <string name="mm_arrange_excluded">Outside the Android mouse layout: %1$s</string>
     <string name="mm_arrange_other">Display</string>
     <string name="mm_arrange_size_changed">A display size changed. Drag a display or refresh the layout to synchronize.</string>
+    <string name="mm_phone_pointer">Allow mouse on phone screen</string>
+    <string name="mm_phone_pointer_note">Turn off to keep the mouse on external displays. The phone remains available when used by itself.</string>
+    <string name="mm_wired_disconnected">Wired display removed. Miracast disconnect requested.</string>
 </resources>

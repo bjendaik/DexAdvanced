@@ -32,6 +32,7 @@ import androidx.lifecycle.lifecycleScope
 import com.chargingdisplay.test.ChargingFeature
 import com.chargingdisplay.test.ChargingPanel
 import com.dexadvanced.multimonitor.MultiMonitorPage
+import com.dexadvanced.multimonitor.syncMultiMonitor
 import com.dexadvanced.phonemirror.DexScreenOffService
 import com.dexadvanced.phonemirror.PhoneMirrorPanel
 import com.dexadvanced.shizuku.ShizukuAccess
@@ -139,6 +140,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
             }
         }
         setContent {
+            LaunchedEffect(shizukuStatus) { syncMultiMonitor(applicationContext, shizukuStatus) }
             val dark = when (appearance.theme) {
                 AppTheme.SYSTEM -> isSystemInDarkTheme()
                 AppTheme.LIGHT -> false

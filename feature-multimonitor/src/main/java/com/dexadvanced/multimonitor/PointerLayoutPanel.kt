@@ -116,7 +116,7 @@ internal fun PointerLayoutPanel(
                         foreground,
                     )
                 }
-                if (enabled && pxPerUnit > 0f) for (tile in tiles.filter { it.editable }) {
+                if (enabled && tiles.size >= 2 && pxPerUnit > 0f) for (tile in tiles.filter { it.editable }) {
                     val box = tile.geometry
                     // Keep the hit area fixed while its preview moves so drag deltas stay in one coordinate space.
                     Box(Modifier.offset(((box.x() - originX) * scale).dp, ((box.y() - originY) * scale).dp)
@@ -147,7 +147,7 @@ internal fun PointerLayoutPanel(
     if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
     Button(
         onClick = { apply(revision, PointerLayout.REFRESH, 0f, 0f) },
-        enabled = enabled && tiles.size >= 2
+        enabled = enabled && tiles.isNotEmpty()
     ) { Text(stringResource(if (drag?.released == true && !enabled) R.string.mm_working else R.string.mm_arrange_refresh)) }
 }
 

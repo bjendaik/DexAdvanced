@@ -1,2 +1,2 @@
-0.4.61-dev
-Make mouse layout refresh available as soon as two displays are detected, even while Android has yet to include a new display in its layout.
+0.4.62-dev
+Add eligible screens to the mouse layout automatically, add a phone-screen toggle and a Miracast disconnect button, and disconnect the app-owned Miracast session when the wired display is removed.

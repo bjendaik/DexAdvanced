@@ -1,2 +1,2 @@
-0.4.61-dev
-Nút làm mới bố cục chuột khả dụng ngay khi phát hiện hai màn, kể cả khi Android chưa đưa màn mới vào bố cục.
+0.4.62-dev
+Tự thêm các màn hình đủ điều kiện vào bố cục chuột, có công tắc cho màn hình điện thoại và nút ngắt Miracast. Khi rút màn có dây, app tự ngắt phiên Miracast do app quản lý.

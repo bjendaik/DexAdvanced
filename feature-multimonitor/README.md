@@ -43,3 +43,7 @@ The editor keeps the same primary display and all existing topology members. And
 Test by dragging one screen to another edge, then crossing the shared edge with a physical mouse. Repeat for a third display if available. The app changes display topology through Shizuku and leaves the physical display mode unchanged.
 
 If Android reports an independent external display before it appears in the editor, press **Refresh mouse layout**. The app can add a reported and active wired or wireless screen from the default display group to the topology. It then checks whether Android retained the screen before showing it in the editor.
+
+When Shizuku is ready, the app also updates the mouse layout after displays connect, disconnect or change size. Public, independent displays in Android's default display group are eligible. **Allow mouse on phone screen** is saved per installation. Turn it off to exclude the phone while at least one independent external display is available. While the phone is the only mouse target, Android can still route the pointer to it.
+
+Use **Disconnect Miracast** to end a session started and verified by the app. If that session coexists with a wired display, the app also disconnects it when the last wired display disappears. It confirms the current receiver identity before disconnecting and leaves independently started sessions alone.

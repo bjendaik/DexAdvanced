@@ -21,7 +21,7 @@ final class MiracastPlatform {
     static final int WFD_CONNECTED = 2;
 
     record Screen(int id, String uniqueId, String name, int type, int layerStack,
-                  int width, int height, int dpi, float hz, int state, int displayGroup) {
+                  int width, int height, int dpi, float hz, int state, int displayGroup, int flags) {
         boolean wired() { return id > Display.DEFAULT_DISPLAY && type == TYPE_WIRED; }
     }
     record Receiver(String address, String name, boolean available, boolean connectable) {}
@@ -49,7 +49,7 @@ final class MiracastPlatform {
             screens.add(new Screen(id, (String) field(info, "uniqueId"), (String) field(info, "name"),
                     (int) field(info, "type"), (int) field(info, "layerStack"),
                     (int) field(info, "logicalWidth"), (int) field(info, "logicalHeight"),
-                    (int) field(info, "logicalDensityDpi"), mode.getRefreshRate(), (int) field(info, "state"), displayGroup(info)));
+                    (int) field(info, "logicalDensityDpi"), mode.getRefreshRate(), (int) field(info, "state"), displayGroup(info), (int) field(info, "flags")));
         }
         return screens;
     }
@@ -60,11 +60,6 @@ final class MiracastPlatform {
         } catch (ReflectiveOperationException | SecurityException unavailable) {
             return -1;
         }
-    }
-
-    void addTopologyDisplay(Object topology, PointerLayout.Tile tile) throws Exception {
-        call(topology, "addDisplay", new Class<?>[]{int.class, float.class, float.class},
-                tile.id(), tile.width(), tile.height());
     }
 
     Object readTopology() throws Exception {

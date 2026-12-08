@@ -1,6 +1,7 @@
 package com.dexadvanced.multimonitor;
 
 import android.content.Context;
+import android.hardware.display.DisplayManager;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
@@ -26,6 +27,13 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private final int ownerUid;
     private final String packageName;
     private final Handler worker;
+    private final DisplayManager displayManager;
+    private final Runnable pointerSync = this::syncPointerLayout;
+    private final DisplayManager.DisplayListener pointerDisplays = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) { schedulePointerSync(); }
+        @Override public void onDisplayChanged(int id) { schedulePointerSync(); }
+        @Override public void onDisplayRemoved(int id) { schedulePointerSync(); }
+    };
     private final Runnable poll = this::observeAttempt;
     private final Runnable endScan = this::finishScan;
     private final Runnable waitForEnabled = this::observeEnable;
@@ -40,6 +48,9 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private long enableDeadline;
     private long lastConnectMillis;
     private Set<String> wiredBeforeEnable = Set.of();
+    private boolean phonePointerEnabled = true;
+    private boolean pointerListenerRegistered;
+    private String pointerSyncError = "";
 
     private static final class Attempt {
         final String address;
@@ -47,12 +58,15 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         final Set<String> wired;
         final Set<String> baseline;
         boolean acknowledged;
+        boolean hadWired;
+        long wiredMissingSince = -1;
         MiracastPlatform.Screen verified;
 
         Attempt(String address, List<MiracastPlatform.Screen> screens) {
             this.address = address;
             wired = screens.stream().filter(MiracastPlatform.Screen::wired)
                     .map(MiracastPlatform.Screen::uniqueId).collect(Collectors.toSet());
+            hadWired = !wired.isEmpty();
             baseline = screens.stream().map(MiracastPlatform.Screen::uniqueId).collect(Collectors.toSet());
         }
     }
@@ -60,6 +74,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     public MultiMonitorService(Context context) {
         ownerUid = context.getApplicationInfo().uid;
         packageName = context.getPackageName();
+        displayManager = context.getSystemService(DisplayManager.class);
         HandlerThread thread = new HandlerThread("dex-miracast");
         thread.start();
         worker = new Handler(thread.getLooper());
@@ -71,6 +86,9 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             var screens = controller.screens();
             Bundle result = new Bundle();
             result.putParcelableArrayList("screens", screenRows(screens));
+            result.putBoolean("phonePointerEnabled", phonePointerEnabled);
+            result.putString("pointerSyncError", pointerSyncError);
+            if (!pointerListenerRegistered) schedulePointerSync();
             if (screens.size() >= 2) {
                 try {
                     result.putBundle("pointerLayout", PointerLayout.read(controller, screens));
@@ -275,11 +293,45 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     @Override public synchronized void applyPointerLayout(String revision, int movedDisplayId, float x, float y) {
         asShell(() -> {
-            PointerLayout.apply(platform(), revision, movedDisplayId, x, y);
+            PointerLayout.apply(platform(), revision, movedDisplayId, x, y, phonePointerEnabled, false);
+            pointerSyncError = "";
             log(movedDisplayId == PointerLayout.REFRESH ? "Verified refreshed pointer topology"
                     : "Verified pointer topology after moving display #" + movedDisplayId);
             return null;
         });
+    }
+
+    @Override public synchronized void setPhonePointerEnabled(boolean enabled) {
+        asShell(() -> {
+            phonePointerEnabled = enabled;
+            if (!pointerListenerRegistered && displayManager != null) {
+                try {
+                    displayManager.registerDisplayListener(pointerDisplays, worker);
+                    pointerListenerRegistered = true;
+                } catch (RuntimeException error) {
+                    log("Display listener unavailable: " + error);
+                }
+            }
+            schedulePointerSync();
+            return null;
+        });
+    }
+
+    private void schedulePointerSync() {
+        if (!worker.hasCallbacks(pointerSync)) worker.postDelayed(pointerSync, 450);
+    }
+
+    private synchronized void syncPointerLayout() {
+        try {
+            if (PointerLayout.apply(platform(), "", PointerLayout.REFRESH, 0f, 0f, phonePointerEnabled, true)) {
+                log("Synchronized pointer displays; phone preference=" + phonePointerEnabled);
+            }
+            pointerSyncError = "";
+        } catch (Exception | LinkageError error) {
+            String message = error.toString();
+            if (!pointerSyncError.equals(message)) log("Pointer topology sync: " + message);
+            pointerSyncError = message;
+        }
     }
 
     @Override public synchronized void disconnect() {
@@ -345,6 +397,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         }
         long identity = Binder.clearCallingIdentity();
         try {
+            if (pointerListenerRegistered) displayManager.unregisterDisplayListener(pointerDisplays);
             stopOwnScan();
             if (attempt == null) restoreIfIdle();
         } catch (Exception | LinkageError error) {
@@ -374,31 +427,44 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             var controller = platform();
             var screens = controller.screens();
             var status = controller.status();
+            long now = SystemClock.elapsedRealtime();
+            if (screens.stream().anyMatch(MiracastPlatform.Screen::wired)) {
+                request.hadWired = true;
+                request.wiredMissingSince = -1;
+            } else if (request.hadWired && request.wiredMissingSince < 0) {
+                request.wiredMissingSince = now;
+            }
+
+            var current = ownedScreen(request, status, screens);
             if (request.verified == null) {
-                if (screens.stream().filter(MiracastPlatform.Screen::wired)
-                        .map(MiracastPlatform.Screen::uniqueId).collect(Collectors.toSet()).containsAll(request.wired)) {
-                    var screen = ownedScreen(request, status, screens);
-                    if (screen != null) {
-                        request.verified = screen;
-                        finishScan();
-                        event("connected", screen.toString());
-                        log("Mode and task layout still require on-device verification");
-                    } else if (SystemClock.elapsedRealtime() >= request.deadline) {
-                        finish("timeout", "No verified Wireless Display. No global disconnect was requested.");
-                    }
-                } else {
-                    finish("wiredLost", "Previously present wired display disappeared. Stopped the experiment.");
+                if (current != null) {
+                    request.verified = current;
+                    finishScan();
+                    event("connected", current.toString());
+                    schedulePointerSync();
+                } else if (now >= request.deadline) {
+                    finish(request.wiredMissingSince >= 0 ? "wiredLost" : "timeout",
+                            "No verified Wireless Display. No global disconnect was requested.");
                 }
-            } else {
-                var current = ownedScreen(request, status, screens);
-                if (!sameIdentity(current, request.verified)) {
-                    finish("ended", "Wireless Display changed or disconnected");
+            } else if (!sameIdentity(current, request.verified)) {
+                finish("ended", "Wireless Display changed or disconnected");
+            }
+
+            if (attempt == request && request.verified != null && sameIdentity(current, request.verified)
+                    && request.wiredMissingSince >= 0 && now - request.wiredMissingSince >= 1500) {
+                var latestScreens = controller.screens();
+                if (latestScreens.stream().noneMatch(MiracastPlatform.Screen::wired)
+                        && sameIdentity(ownedScreen(request, controller.status(), latestScreens), request.verified)) {
+                    controller.disconnect();
+                    finish("wiredDisconnected", "Wired display removed; requested disconnect of app-owned Miracast");
                 }
             }
         } catch (Exception | LinkageError error) {
             finish("failed", error.toString());
         }
-        if (attempt != null) worker.postDelayed(poll, attempt.verified == null ? 750 : 2000);
+        if (attempt != null) {
+            worker.postDelayed(poll, attempt.verified == null || attempt.wiredMissingSince >= 0 ? 750 : 2000);
+        }
     }
 
     private static MiracastPlatform.Screen ownedScreen(Attempt request, MiracastPlatform.Status status,
