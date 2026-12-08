@@ -11,11 +11,14 @@ final class WirelessOwnership {
         if (!acknowledged || status.activeState() != MiracastPlatform.WFD_CONNECTED || status.active() == null
                 || !address.equalsIgnoreCase(status.active().address())) return null;
 
+        String wifiId = "wifi:" + address;
+        String desktopId = "wifi:desktop:" + address;
         MiracastPlatform.Screen match = null;
         for (var screen : screens) {
+            String id = screen.uniqueId();
             if (screen.type() != MiracastPlatform.TYPE_WIFI
-                    || !("wifi:" + address).equalsIgnoreCase(screen.uniqueId())
-                    || baseline.contains(screen.uniqueId())) continue;
+                    || !(wifiId.equalsIgnoreCase(id) || desktopId.equalsIgnoreCase(id))
+                    || baseline.stream().anyMatch(previous -> id.equalsIgnoreCase(previous))) continue;
             if (match != null) return null;
             match = screen;
         }

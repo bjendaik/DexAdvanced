@@ -1,2 +1,2 @@
-0.4.63-dev
-Sửa tương thích bố cục chuột với firmware Android mới. Chỉ cho kết nối Miracast khi đang quét và chờ kết nối xong trước khi tự đồng bộ bố cục.
+0.4.64-dev
+Sửa báo hết thời gian chờ và nút ngắt kết nối cho màn Miracast chạy DeX. Cho phép kéo bố cục chuột trên các màn Android đã đưa vào sơ đồ khi firmware quản lý danh sách màn hình.

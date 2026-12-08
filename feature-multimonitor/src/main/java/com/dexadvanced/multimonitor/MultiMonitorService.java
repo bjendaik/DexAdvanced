@@ -87,6 +87,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             Bundle result = new Bundle();
             result.putParcelableArrayList("screens", screenRows(screens));
             result.putBoolean("phonePointerEnabled", phonePointerEnabled);
+            result.putBoolean("systemManagesPointerGeometry", controller.systemManagesPointerGeometry());
             result.putString("pointerSyncError", pointerSyncError);
             if (!pointerListenerRegistered) schedulePointerSync();
             if (screens.size() >= 2) {
@@ -392,6 +393,8 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 try {
                     Object topology = controller.readTopology();
                     report.append("\nAndroid pointer topology\n").append(topology).append('\n');
+                    report.append("Geometry managed by Android: ")
+                            .append(controller.systemManagesPointerGeometry()).append('\n');
                 } catch (Exception | LinkageError error) {
                     report.append("Pointer topology: ").append(error).append('\n');
                 }

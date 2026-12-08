@@ -63,6 +63,19 @@ public final class PointerLayoutTest {
         assertEquals(java.util.Set.of(0), PointerLayout.membership(Map.of(), Map.of(0, phone), false).keySet());
     }
 
+    @Test public void doesNotAddScreenWhilePhoneIsOff() {
+        var phone = new MiracastPlatform.Screen(0, "local:phone", "Phone", 1, 0, 1080, 2340, 420, 60, 1, 0, 0);
+        assertEquals(Map.of(7, right), PointerLayout.membership(Map.of(7, right), Map.of(0, phone), true));
+    }
+
+    @Test public void recognizesFirmwareThatOwnsTopologyGeometry() {
+        assertTrue(MiracastPlatform.isGeometryRestriction(new IllegalArgumentException(
+                "Newly set topology cannot add or remove displays")));
+        assertTrue(MiracastPlatform.isGeometryRestriction(new IllegalArgumentException(
+                "Newly set topology cannot change a display's density or size")));
+        assertFalse(MiracastPlatform.isGeometryRestriction(new IllegalArgumentException("Invalid display offset")));
+    }
+
     @Test public void currentMiracastModeUpdatesDpSizeWithoutMovingItsOrigin() {
         var stale = new PointerLayout.Tile(27, -1280, 0, 1280, 720);
         var screen = new MiracastPlatform.Screen(27, "wifi:test", "TV", 3, 27, 1920, 1080, 240, 60, 2, 0, 0);

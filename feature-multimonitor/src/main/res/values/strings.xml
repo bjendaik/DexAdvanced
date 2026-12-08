@@ -48,5 +48,6 @@
     <string name="mm_arrange_size_changed">Kích thước màn hình đã đổi. Kéo một màn hoặc bấm làm mới để đồng bộ.</string>
     <string name="mm_phone_pointer">Cho chuột vào màn hình điện thoại</string>
     <string name="mm_phone_pointer_note">Tắt để giữ chuột trên các màn hình ngoài. Nếu dùng riêng điện thoại, chuột vẫn hoạt động trên điện thoại.</string>
+    <string name="mm_phone_pointer_system">Android quyết định màn hình nào dùng chung chuột trên thiết bị này. Công tắc hiển thị trạng thái hiện tại.</string>
     <string name="mm_wired_disconnected">Đã mất màn có dây. App đã yêu cầu ngắt Miracast.</string>
 </resources>

@@ -69,6 +69,7 @@ final class PointerLayout {
         var result = new Bundle();
         result.putString("revision", layout.revision());
         result.putBoolean("sizeChanged", layout.resized());
+        result.putBoolean("includesPhone", layout.saved().containsKey(Display.DEFAULT_DISPLAY));
         result.putParcelableArrayList("tiles", rows);
         result.putIntegerArrayList("excluded", new ArrayList<>(screens.stream().filter(screen ->
                 screen.id() != 0 && !layout.screens().containsKey(screen.id()))
@@ -86,18 +87,19 @@ final class PointerLayout {
         if (!refresh && layout.screens().size() < 2) throw stale();
 
         Object topology = layout.topology();
-        var expected = refresh ? membership(layout.live(), layout.observed(), phoneEnabled)
+        var expected = refresh && !platform.systemManagesPointerGeometry()
+                ? membership(layout.live(), layout.observed(), phoneEnabled)
                 : new LinkedHashMap<>(layout.live());
         if (expected.isEmpty()) return false;
-        boolean membersChanged = !expected.keySet().equals(layout.live().keySet());
-        if (automatic && !membersChanged && !layout.resized()) return false;
+        boolean geometryChanged = !expected.keySet().equals(layout.saved().keySet()) || layout.resized();
+        if (automatic && !geometryChanged) return false;
 
         int primary = expected.containsKey(layout.primary()) ? layout.primary() : expected.keySet().iterator().next();
-        if (membersChanged || layout.resized()) {
+        if (geometryChanged) {
             topology = rebuildTopology(topology, expected, layout.observed(), primary);
         }
 
-        if (membersChanged || layout.resized() || !refresh) {
+        if (geometryChanged || !refresh) {
             var positions = new LinkedHashMap<Integer, PointF>();
             for (Tile tile : tiles(topology).values()) {
                 Tile previous = layout.live().getOrDefault(tile.id(), tile);
@@ -119,7 +121,9 @@ final class PointerLayout {
             throw new IllegalStateException("Android could not preserve the displays in the mouse layout");
         }
         if (!inspect(platform, platform.screens()).revision().equals(initialRevision)) throw stale();
-        platform.writeTopology(topology);
+        if (!platform.writeTopology(topology, geometryChanged)) {
+            return apply(platform, revision, movedId, x, y, phoneEnabled, automatic);
+        }
 
         Object readback = platform.readTopology();
         if (primary(readback) != primary || !sameArrangement(candidate, tiles(readback), primary)) {
@@ -161,7 +165,7 @@ final class PointerLayout {
             Tile tile = live.get(screen.id());
             if (tile == null) continue;
             visible.put(screen.id(), screen);
-            live.put(screen.id(), currentSize(tile, screen));
+            if (!platform.systemManagesPointerGeometry()) live.put(screen.id(), currentSize(tile, screen));
         }
         return new Layout(nativeLayout, primary(nativeLayout), saved, live, visible, observed);
     }
@@ -209,8 +213,7 @@ final class PointerLayout {
     static boolean initializable(MiracastPlatform.Screen screen,
                                  java.util.Collection<MiracastPlatform.Screen> observed) {
         // DeX can place its public displays in a separate display group.
-        boolean phone = screen.id() == Display.DEFAULT_DISPLAY && screen.type() == 1;
-        return (phone || screen.state() == Display.STATE_ON)
+        return screen.state() == Display.STATE_ON
                 && (screen.flags() & Display.FLAG_PRIVATE) == 0
                 && screen.id() >= 0 && screen.uniqueId() != null && !screen.uniqueId().isEmpty()
                 && screen.width() > 0 && screen.height() > 0 && screen.dpi() > 0

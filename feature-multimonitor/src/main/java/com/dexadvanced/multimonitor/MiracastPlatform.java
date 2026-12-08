@@ -33,6 +33,7 @@ final class MiracastPlatform {
     private final Class<?> displayInterface = Class.forName("android.hardware.display.IDisplayManager");
     private final Object displayManager;
     private final Object global;
+    private boolean systemManagesPointerGeometry;
 
     MiracastPlatform() throws Exception {
         IBinder binder = (IBinder) Class.forName("android.os.ServiceManager")
@@ -75,8 +76,23 @@ final class MiracastPlatform {
         call(topology, "rearrange", new Class<?>[]{java.util.Map.class}, positions);
     }
 
-    void writeTopology(Object topology) throws Exception {
-        call(displayInterface, displayManager, "setDisplayTopology", new Class<?>[]{topology.getClass()}, topology);
+    boolean systemManagesPointerGeometry() { return systemManagesPointerGeometry; }
+
+    boolean writeTopology(Object topology, boolean geometryChanged) throws Exception {
+        try {
+            call(displayInterface, displayManager, "setDisplayTopology", new Class<?>[]{topology.getClass()}, topology);
+            return true;
+        } catch (IllegalArgumentException rejection) {
+            if (!geometryChanged || !isGeometryRestriction(rejection)) throw rejection;
+            systemManagesPointerGeometry = true;
+            return false;
+        }
+    }
+
+    static boolean isGeometryRestriction(IllegalArgumentException rejection) {
+        String message = rejection.getMessage();
+        return message != null && (message.contains("Newly set topology cannot add or remove displays")
+                || message.contains("Newly set topology cannot change a display's density or size"));
     }
 
     Status status() throws Exception {

@@ -237,6 +237,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
         if (screens.isNotEmpty()) MonitorCard {
             val layout = snapshot.getBundle("pointerLayout")
             val canEditLayout = remote != null && !working
+            val systemManagesGeometry = snapshot.getBoolean("systemManagesPointerGeometry")
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -245,14 +246,16 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 Text(stringResource(R.string.mm_phone_pointer), Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall)
                 Switch(
-                    checked = snapshot.getBoolean("phonePointerEnabled", true),
-                    enabled = canEditLayout,
+                    checked = if (systemManagesGeometry) layout?.getBoolean("includesPhone") == true
+                        else snapshot.getBoolean("phonePointerEnabled", true),
+                    enabled = canEditLayout && !systemManagesGeometry,
                     onCheckedChange = { allow ->
                         action { service -> MultiMonitorClient.setPhonePointerEnabled(app, service, allow) }
                     }
                 )
             }
-            Text(stringResource(R.string.mm_phone_pointer_note), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(if (systemManagesGeometry) R.string.mm_phone_pointer_system
+                else R.string.mm_phone_pointer_note), style = MaterialTheme.typography.bodySmall)
             snapshot.getString("pointerSyncError")?.takeIf { it.isNotEmpty() }?.let {
                 Text(it, color = MaterialTheme.colorScheme.error)
             }

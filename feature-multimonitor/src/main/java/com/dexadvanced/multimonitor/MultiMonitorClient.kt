@@ -57,7 +57,7 @@ internal object MultiMonitorClient {
         binding = true
         bindingError.value = ""
         val target = ComponentName(context.packageName, MultiMonitorService::class.java.name)
-        runCatching { ShizukuAccess.bind(ShizukuAccess.service(target, "multi_monitor", 7), connection) }
+        runCatching { ShizukuAccess.bind(ShizukuAccess.service(target, "multi_monitor", 8), connection) }
             .onFailure {
                 binding = false
                 bindingError.value = it.toString()

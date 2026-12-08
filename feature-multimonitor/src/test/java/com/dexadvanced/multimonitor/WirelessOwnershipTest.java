@@ -3,6 +3,7 @@ package com.dexadvanced.multimonitor;
 import org.junit.Test;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import static org.junit.Assert.assertNull;
@@ -27,6 +28,17 @@ public final class WirelessOwnershipTest {
     @Test public void rejectsConnectingReceiverAndUnmatchedUniqueId() {
         assertNull(WirelessOwnership.match(ADDRESS, true, Set.of(), status(1, ADDRESS), List.of(TV)));
         assertNull(WirelessOwnership.match(ADDRESS, true, Set.of(), CONNECTED, List.of(screen(4, "wifi:other"))));
+    }
+
+    @Test public void recognizesSamsungDesktopDisplayWithoutWeakeningOwnershipChecks() {
+        var desktop = screen(40, "wifi:desktop:" + ADDRESS);
+        assertSame(desktop, WirelessOwnership.match(ADDRESS, true, Set.of("local:1"), CONNECTED, List.of(desktop)));
+        assertNull(WirelessOwnership.match(ADDRESS, false, Set.of(), CONNECTED, List.of(desktop)));
+        assertNull(WirelessOwnership.match(ADDRESS, true, Set.of(desktop.uniqueId().toUpperCase(Locale.ROOT)),
+                CONNECTED, List.of(desktop)));
+        assertNull(WirelessOwnership.match(ADDRESS, true, Set.of(), CONNECTED, List.of(TV, desktop)));
+        assertNull(WirelessOwnership.match(ADDRESS, true, Set.of(), CONNECTED,
+                List.of(screen(40, "wifi:other:" + ADDRESS))));
     }
 
     private static MiracastPlatform.Screen screen(int id, String uniqueId) {

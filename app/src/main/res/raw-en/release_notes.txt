@@ -1,2 +1,2 @@
-0.4.63-dev
-Fix mouse layout compatibility with newer Android firmware. Require an active scan to connect to Miracast and defer automatic layout sync while connecting.
+0.4.64-dev
+Fix false connection timeouts and the disconnect button for Miracast displays running DeX. Preserve drag-to-arrange when Android manages which displays share the mouse.
