@@ -15,6 +15,8 @@ import java.util.function.IntConsumer;
 final class MiracastPlatform {
     static final int TYPE_WIRED = 2;
     static final int TYPE_WIFI = 3;
+    static final int WFD_OFF = 2;
+    static final int WFD_ON = 3;
     static final int WFD_IDLE = 0;
     static final int WFD_CONNECTED = 2;
 

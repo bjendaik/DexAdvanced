@@ -1,2 +1,2 @@
-0.4.55-dev
-Thêm mục Đa màn hình thử nghiệm để quét Miracast, thử kết nối Wireless DeX bằng Wi-Fi Direct và xuất chẩn đoán. Chế độ hai desktop cần xác minh trên thiết bị thật.
+0.4.56-dev
+Cho phép yêu cầu bật Wireless Display qua Shizuku khi Samsung đang báo tắt. Ghi nhật ký trước khi đổi cài đặt và chỉ quét khi firmware xác nhận đã bật.

@@ -2,6 +2,8 @@
 
 Use the dev build with Shizuku started through ADB or wireless debugging. Open **Multi Monitor**, run **Find wireless displays** and select a receiver that accepts Miracast. To try connecting while HDMI or DisplayPort is active, turn on **Experimental Dual DeX**. Accept any prompts on the TV and phone. An active Wireless Display session can also be observed after opening it via Samsung's system UI.
 
+If Samsung leaves Wireless Display off while the cable is connected, turn on **Experimental Dual DeX** and choose **Enable Wireless Display and scan**. The shell service saves the previous `wifi_display_on` setting, writes `1` on explicit request and waits up to eight seconds for feature state 3 before scanning. On failure or after the scan window, it restores the setting only when there is no active or connecting Wi-Fi display and no existing scan. If recovery is deferred, use **Restore previous Wireless Display setting** after all Wi-Fi display sessions have ended. The diagnostics include the flag and the firmware response.
+
 ## Connection and ownership
 
 DeX Web's Internal Wireless DeX registers an AP-style receiver at `127.0.0.1` and negotiates RTSP/RTP. Commit `680be14` added its wired-display guard to both session start and the ongoing session check. That commit does not record a firmware requirement for the guard. Both checks remain in place for the existing DeX Web transport.

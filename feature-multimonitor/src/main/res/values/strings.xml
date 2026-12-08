@@ -33,4 +33,9 @@
     <string name="mm_phone">Điện thoại</string>
     <string name="mm_wired">Có dây</string>
     <string name="mm_wireless">Không dây</string>
+    <string name="mm_enable_hint">Wireless Display đang tắt. Bật Dual DeX thử nghiệm để yêu cầu kích hoạt trước khi quét.</string>
+    <string name="mm_enabling">Đang chờ Wireless Display…</string>
+    <string name="mm_enable_scan">Bật Wireless Display và tìm màn hình</string>
+    <string name="mm_enable_timeout">Firmware chưa bật Wireless Display. Xem báo cáo chẩn đoán.</string>
+    <string name="mm_restore">Khôi phục cài đặt Wireless Display trước đó</string>
 </resources>

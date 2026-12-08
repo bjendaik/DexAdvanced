@@ -1,2 +1,2 @@
-0.4.55-dev
-Add an experimental Multi Monitor page for Miracast discovery, Wireless DeX requests over Wi-Fi Direct, and diagnostic export. Separate desktops require device verification.
+0.4.56-dev
+Request Wireless Display activation through Shizuku when Samsung reports it is off. Journal the previous setting and start discovery only after firmware reports it is on.

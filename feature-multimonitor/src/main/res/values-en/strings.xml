@@ -33,4 +33,9 @@
     <string name="mm_phone">Phone</string>
     <string name="mm_wired">Wired</string>
     <string name="mm_wireless">Wireless</string>
+    <string name="mm_enable_hint">Wireless Display is off. Enable Experimental Dual DeX to request activation before scanning.</string>
+    <string name="mm_enabling">Waiting for Wireless Display…</string>
+    <string name="mm_enable_scan">Enable Wireless Display and scan</string>
+    <string name="mm_enable_timeout">Firmware did not enable Wireless Display. See diagnostics.</string>
+    <string name="mm_restore">Restore previous Wireless Display setting</string>
 </resources>

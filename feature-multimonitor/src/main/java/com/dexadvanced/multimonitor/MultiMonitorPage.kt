@@ -119,7 +119,11 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
     val phase = snapshot.getString("phase").orEmpty()
     val active = snapshot.getInt("activeState", -1)
     val pending = snapshot.getBoolean("pending")
-    val canRequest = remote != null && !working && !pending && active == 0
+    val preparing = snapshot.getBoolean("preparing")
+    val scanning = snapshot.getBoolean("scanning")
+    val feature = snapshot.getInt("feature", -1)
+    val featureOff = feature == MiracastPlatform.WFD_OFF
+    val canRequest = remote != null && !working && !pending && !preparing && active == 0
     val statusError = snapshot.getString("statusError").orEmpty()
 
     Column(
@@ -147,7 +151,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(R.string.mm_experimental), Modifier.weight(1f))
-                Switch(checked = experimental, enabled = !working && !pending, onCheckedChange = { experimental = it })
+                Switch(checked = experimental, enabled = !working && !pending && !preparing, onCheckedChange = { experimental = it })
             }
             Text(stringResource(R.string.mm_experiment_note))
             if (shizuku != ShizukuStatus.READY) Text(shizuku.getLabel(context))
@@ -156,8 +160,11 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                     Text(stringResource(R.string.mm_bind))
                 }
             }
-            if (snapshot.getInt("feature", -1) in 0..2) Text(stringResource(R.string.mm_unavailable))
+            if (feature in 0..1) Text(stringResource(R.string.mm_unavailable))
+            if (featureOff && !experimental) Text(stringResource(R.string.mm_enable_hint))
             val status = when (phase) {
+                "enabling" -> R.string.mm_enabling
+                "enableTimeout" -> R.string.mm_enable_timeout
                 "connecting" -> R.string.mm_connecting
                 "connected" -> R.string.mm_connected
                 "timeout" -> R.string.mm_timeout
@@ -177,18 +184,31 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 }
                 Text(stringResource(if (sharedStack) R.string.mm_shared_layer else R.string.mm_topology_note))
             }
-            listOf(bindingError, statusError, operationError).filter { it.isNotEmpty() }.forEach {
+            listOf(bindingError, statusError, operationError, snapshot.getString("recoveryError").orEmpty()).filter { it.isNotEmpty() }.forEach {
                 Text(it, color = MaterialTheme.colorScheme.error)
             }
-            if (phase in listOf("failed", "wiredLost", "timeout")) Text(snapshot.getString("details").orEmpty())
+            if (phase in listOf("failed", "wiredLost", "timeout", "enableTimeout")) Text(snapshot.getString("details").orEmpty())
         }
 
         MonitorCard {
             Text(stringResource(R.string.mm_receivers), style = MaterialTheme.typography.titleMedium)
             Button(
-                onClick = { action { it.scan() } },
-                enabled = canRequest && snapshot.getInt("feature") == 3 && !snapshot.getBoolean("scanning")
-            ) { Text(stringResource(if (snapshot.getBoolean("scanning")) R.string.mm_scanning else R.string.mm_scan)) }
+                onClick = { action { it.scan(experimental) } },
+                enabled = canRequest && !scanning && (feature == MiracastPlatform.WFD_ON || featureOff && experimental)
+            ) {
+                Text(stringResource(when {
+                    preparing -> R.string.mm_enabling
+                    scanning -> R.string.mm_scanning
+                    featureOff -> R.string.mm_enable_scan
+                    else -> R.string.mm_scan
+                }))
+            }
+            if (snapshot.getBoolean("canRestore")) {
+                OutlinedButton(
+                    onClick = { action { it.restoreWirelessDisplay() } },
+                    enabled = canRequest && !scanning
+                ) { Text(stringResource(R.string.mm_restore)) }
+            }
             snapshot.rows("receivers").forEach { receiver ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
