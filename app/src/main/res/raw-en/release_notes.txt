@@ -1,2 +1,2 @@
-0.4.59-dev
-Refresh the mouse layout and synchronize the logical dimensions of both DeX displays without changing resolution.
+0.4.60-dev
+Drag and drop multiple displays in the mouse layout. Apply and read back the Android arrangement on drop.

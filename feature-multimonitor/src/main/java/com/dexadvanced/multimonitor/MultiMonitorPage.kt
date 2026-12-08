@@ -233,18 +233,12 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
             }
         }
 
-        if (wired.size == 1 && wireless.size == 1) MonitorCard {
+        if (screens.size >= 2) MonitorCard {
             val layout = snapshot.getBundle("pointerLayout")
-            val cable = wired.single()
-            val wifi = wireless.single()
             if (layout != null) {
-                PointerLayoutPanel(layout, cable, wifi, enabled = remote != null && !working && !pending) { side, alignment ->
-                    action { service ->
-                        service.arrangePointerDisplays(
-                            cable.getInt("id"), cable.getString("uniqueId"),
-                            wifi.getInt("id"), wifi.getString("uniqueId"), side, alignment
-                        )
-                    }
+                PointerLayoutPanel(layout, enabled = remote != null && !working && !pending, error = operationError) {
+                    revision, displayId, x, y ->
+                    action { service -> service.applyPointerLayout(revision, displayId, x, y) }
                 }
             } else {
                 Text(stringResource(R.string.mm_arrangement), style = MaterialTheme.typography.titleMedium)
@@ -319,4 +313,4 @@ private fun screenKind(type: Int): Int = when (type) {
 }
 
 @Suppress("DEPRECATION")
-private fun Bundle.rows(key: String): List<Bundle> = getParcelableArrayList<Bundle>(key).orEmpty()
+internal fun Bundle.rows(key: String): List<Bundle> = getParcelableArrayList<Bundle>(key).orEmpty()

@@ -36,8 +36,8 @@ App launch on a selected display, moving tasks, and dual-display tuning require 
 
 ## Arrange the mouse across displays
 
-Open **Arrange DeX displays** once one wired and one Wi-Fi display with different layer stacks are visible. Choose the side of the wireless monitor, adjust the overlap and apply. The panel reads and writes Android's display topology via Shizuku, checks the display identities and verifies the layout readback. If the TV overlaps the phone in the previewed topology, the phone can be placed on the opposite side to make room. The app does not inject pointer events or send input streams between displays.
+In **Multi Monitor**, drag any available display tile with the mouse or touch. The layout includes every display Android exposes in its mouse topology. Drop a tile close to a neighboring edge. The app submits the arrangement and refreshes mouse routing on drop, then renders the positions Android reports. The separate refresh button re-sends the current layout with up-to-date logical dimensions.
 
-Firmware must include both external logical displays in its pointer topology and allow managing it from the shell process. API presence or a readback alone does not prove pointer crossing on a particular device. If the firmware omits either display, the panel reports the limitation. With both displays connected, move a physical mouse through the shared segment in both directions and click an app on each display.
+The editor keeps the same primary display and all existing topology members. Android can move other tiles when normalizing the layout to keep displays connected. Displays that share a layer stack or are no longer available are shown as fixed. Connected displays left outside the firmware topology are listed by ID.
 
-Use **Refresh mouse layout** if the pointer stays on one screen even though the arrangement is already correct. The app re-sends the topology to Android using the current logical display sizes. This action does not change the display mode. The diagnostic report includes the pointer topology so it can be compared with the live display sizes.
+Test by dragging one screen to another edge, then crossing the shared edge with a physical mouse. Repeat for a third display if available. The app changes display topology through Shizuku and leaves the physical display mode unchanged.

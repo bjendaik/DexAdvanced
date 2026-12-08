@@ -3,201 +3,210 @@ package com.dexadvanced.multimonitor;
 import android.graphics.PointF;
 import android.os.Bundle;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 final class PointerLayout {
+    static final int REFRESH = -1;
     private static final float EPSILON = 1.5f;
 
     record Tile(int id, float x, float y, float width, float height) {
         float right() { return x + width; }
         float bottom() { return y + height; }
+        Tile at(float x, float y) { return new Tile(id, x, y, width, height); }
     }
 
-    record Placement(String side, float alignment) {}
-
-    static Bundle read(MiracastPlatform platform, MiracastPlatform.Screen wired, MiracastPlatform.Screen wifi)
-            throws Exception {
-        Map<Integer, Tile> tiles = tiles(platform.readTopology());
-        Tile a = requireTile(tiles, wired.id());
-        Tile b = requireTile(tiles, wifi.id());
-        Placement current = placement(a, b);
-        Bundle result = new Bundle();
-        Tile liveWired = currentSize(a, wired);
-        Tile liveWifi = currentSize(b, wifi);
-        result.putFloat("wiredWidth", liveWired.width());
-        result.putFloat("wiredHeight", liveWired.height());
-        result.putFloat("wirelessWidth", liveWifi.width());
-        result.putFloat("wirelessHeight", liveWifi.height());
-        result.putBoolean("sizeChanged", !sameSize(a, liveWired) || !sameSize(b, liveWifi));
-        if (current != null) {
-            result.putString("side", current.side());
-            result.putFloat("alignment", current.alignment());
+    private record Layout(Object topology, int primary, Map<Integer, Tile> saved,
+                          Map<Integer, Tile> live, Map<Integer, MiracastPlatform.Screen> screens) {
+        String revision() {
+            // Include display identity and geometry, not refresh-rate or power-state changes.
+            var result = new StringBuilder().append(primary).append(new TreeMap<>(saved));
+            new TreeMap<>(screens).forEach((id, screen) -> result.append('|').append(id)
+                    .append(':').append(screen.uniqueId()).append(':').append(screen.type())
+                    .append(':').append(screen.layerStack()).append(':').append(screen.width())
+                    .append('x').append(screen.height()).append('@').append(screen.dpi()));
+            return result.toString();
         }
+
+        boolean editable(int id) {
+            var screen = screens.get(id);
+            return screen != null && screen.uniqueId() != null && !screen.uniqueId().isEmpty()
+                    && screens.values().stream().noneMatch(other -> other.id() != id
+                    && other.layerStack() == screen.layerStack());
+        }
+
+        boolean resized() { return !saved.equals(live); }
+    }
+
+    static Bundle read(MiracastPlatform platform, List<MiracastPlatform.Screen> screens) throws Exception {
+        Layout layout = inspect(platform, screens);
+        if (layout.screens().size() < 2) {
+            throw new UnsupportedOperationException("Fewer than two active displays are in the Android mouse topology");
+        }
+
+        var rows = new ArrayList<Bundle>();
+        for (Tile tile : layout.live().values()) {
+            var screen = layout.screens().get(tile.id());
+            var row = new Bundle();
+            row.putInt("id", tile.id());
+            row.putString("name", screen == null ? "" : screen.name());
+            row.putBoolean("editable", layout.editable(tile.id()));
+            row.putInt("type", screen == null ? 0 : screen.type());
+            row.putFloat("x", tile.x());
+            row.putFloat("y", tile.y());
+            row.putFloat("width", tile.width());
+            row.putFloat("height", tile.height());
+            rows.add(row);
+        }
+
+        var result = new Bundle();
+        result.putString("revision", layout.revision());
+        result.putBoolean("sizeChanged", layout.resized());
+        result.putParcelableArrayList("tiles", rows);
+        result.putIntegerArrayList("excluded", new ArrayList<>(screens.stream().filter(screen ->
+                screen.id() != 0 && !layout.screens().containsKey(screen.id()))
+                .map(MiracastPlatform.Screen::id).collect(java.util.stream.Collectors.toList())));
         return result;
     }
 
-    static void apply(MiracastPlatform platform, MiracastPlatform.Screen wired, MiracastPlatform.Screen wifi,
-                      String side, float alignment) throws Exception {
-        if (!Float.isFinite(alignment) || alignment < 0f || alignment > 1f) {
-            throw new IllegalArgumentException("Invalid display alignment");
-        }
+    static void apply(MiracastPlatform platform, String revision, int movedId, float x, float y) throws Exception {
+        Layout layout = inspect(platform, platform.screens());
+        if (!layout.revision().equals(revision) || layout.screens().size() < 2) throw stale();
 
-        Object topology = platform.readTopology();
-        var original = tiles(topology);
-        Tile oldWired = requireTile(original, wired.id());
-        Tile oldWifi = requireTile(original, wifi.id());
-        Tile a = currentSize(oldWired, wired);
-        Tile b = currentSize(oldWifi, wifi);
-        Tile desired = place(a, b, side, alignment);
-        boolean sizeChanged = !sameSize(a, oldWired) || !sameSize(b, oldWifi);
-
-        if (sizeChanged || !matches(original, a.id(), desired, a)) {
+        Object topology = layout.topology();
+        if (movedId != REFRESH || layout.resized()) {
             var positions = new LinkedHashMap<Integer, PointF>();
-            original.forEach((id, tile) -> positions.put(id, new PointF(tile.x(), tile.y())));
-            positions.put(b.id(), new PointF(desired.x(), desired.y()));
-            Tile phone = original.get(0);
-            if (phone != null && (overlaps(phone, desired) || overlaps(phone, a))) {
-                String otherSide = switch (side) {
-                    case "left" -> "right";
-                    case "right" -> "left";
-                    case "top" -> "bottom";
-                    default -> "top";
-                };
-                Tile relocated = place(a, phone, otherSide, .5f);
-                positions.put(phone.id(), new PointF(relocated.x(), relocated.y()));
+            layout.live().forEach((id, tile) -> positions.put(id, new PointF(tile.x(), tile.y())));
+            if (movedId != REFRESH) {
+                if (!layout.editable(movedId)) throw new IllegalStateException("This display cannot be moved");
+                if (!Float.isFinite(x) || !Float.isFinite(y) || Math.abs(x) > 1_000_000 || Math.abs(y) > 1_000_000) {
+                    throw new IllegalArgumentException("Invalid display coordinates");
+                }
+                Tile moved = snap(layout.live().get(movedId).at(x, y), List.copyOf(layout.live().values()));
+                positions.put(movedId, new PointF(moved.x(), moved.y()));
             }
-            if (sizeChanged) {
-                var resized = new LinkedHashMap<>(original);
-                resized.put(a.id(), a);
-                resized.put(b.id(), b);
-                topology = rebuildTopology(topology, resized);
-            }
+            if (layout.resized()) topology = rebuildTopology(layout);
             platform.rearrangeTopology(topology, positions);
-            if (!matches(tiles(topology), a.id(), desired, a)) {
-                throw new IllegalStateException("Android could not fit that arrangement alongside the other displays");
-            }
         }
-        verifyIdentity(platform, wired, wifi);
-        if (!original.equals(tiles(platform.readTopology()))) {
-            throw new IllegalStateException("Display topology changed. Apply again after the displays settle.");
+
+        var candidate = tiles(topology);
+        if (!sameSizes(layout.live(), candidate) || primary(topology) != layout.primary()) {
+            throw new IllegalStateException("Android could not preserve the displays in the mouse layout");
         }
+        if (!inspect(platform, platform.screens()).revision().equals(revision)) throw stale();
         platform.writeTopology(topology);
 
-        var applied = tiles(platform.readTopology());
-        if (!original.keySet().equals(applied.keySet()) || !matches(applied, a.id(), desired, a)
-                || !sameSize(applied.get(a.id()), a) || !sameSize(applied.get(b.id()), b)) {
-            throw new IllegalStateException("Firmware did not report the requested display arrangement");
+        Object readback = platform.readTopology();
+        if (primary(readback) != layout.primary() || !sameArrangement(candidate, tiles(readback), layout.primary())) {
+            throw new IllegalStateException("Firmware did not retain the requested mouse layout");
         }
     }
 
-    private static Object rebuildTopology(Object topology, Map<Integer, Tile> tiles) throws Exception {
-        int primary = (int) MiracastPlatform.call(topology, "getPrimaryDisplayId");
-        Class<?> type = topology.getClass();
+    private static IllegalStateException stale() {
+        return new IllegalStateException("The displays changed while editing. Try again when they settle.");
+    }
+
+    private static Layout inspect(MiracastPlatform platform, List<MiracastPlatform.Screen> screens) throws Exception {
+        Object nativeLayout = platform.readTopology();
+        var saved = tiles(nativeLayout);
+        var live = new LinkedHashMap<>(saved);
+        var visible = new LinkedHashMap<Integer, MiracastPlatform.Screen>();
+        for (var screen : screens) {
+            Tile tile = live.get(screen.id());
+            if (tile == null) continue;
+            visible.put(screen.id(), screen);
+            live.put(screen.id(), currentSize(tile, screen));
+        }
+        return new Layout(nativeLayout, primary(nativeLayout), saved, live, visible);
+    }
+
+    private static Object rebuildTopology(Layout layout) throws Exception {
+        Class<?> type = layout.topology().getClass();
         Object fresh = type.getConstructor().newInstance();
         var add = type.getMethod("addDisplay", int.class, float.class, float.class);
-        Tile first = requireTile(tiles, primary);
+        Tile first = layout.live().get(layout.primary());
+        if (first == null) throw new IllegalStateException("Android primary display unavailable");
         add.invoke(fresh, first.id(), first.width(), first.height());
-        for (Tile tile : tiles.values()) {
-            if (tile.id() != primary) add.invoke(fresh, tile.id(), tile.width(), tile.height());
-        }
-        if ((int) MiracastPlatform.call(fresh, "getPrimaryDisplayId") != primary) {
-            throw new IllegalStateException("Could not preserve the primary display");
+        for (Tile tile : layout.live().values()) {
+            if (tile.id() != first.id()) add.invoke(fresh, tile.id(), tile.width(), tile.height());
         }
         return fresh;
     }
 
     static Tile currentSize(Tile tile, MiracastPlatform.Screen screen) {
         if (screen.width() <= 0 || screen.height() <= 0 || screen.dpi() <= 0) return tile;
-        return new Tile(tile.id(), tile.x(), tile.y(),
-                screen.width() * 160f / screen.dpi(), screen.height() * 160f / screen.dpi());
+        float width = screen.width() * 160f / screen.dpi();
+        float height = screen.height() * 160f / screen.dpi();
+        if (close(tile.width(), width) && close(tile.height(), height)) return tile;
+        return new Tile(tile.id(), tile.x(), tile.y(), width, height);
     }
 
-    private static boolean sameSize(Tile a, Tile b) {
-        return a != null && close(a.width(), b.width()) && close(a.height(), b.height());
-    }
-
-    static Tile place(Tile a, Tile b, String side, float alignment) {
-        float horizontal = offset(a.height(), b.height(), alignment);
-        float vertical = offset(a.width(), b.width(), alignment);
-        return switch (side) {
-            case "left" -> new Tile(b.id(), a.x() - b.width(), a.y() + horizontal, b.width(), b.height());
-            case "right" -> new Tile(b.id(), a.right(), a.y() + horizontal, b.width(), b.height());
-            case "top" -> new Tile(b.id(), a.x() + vertical, a.y() - b.height(), b.width(), b.height());
-            case "bottom" -> new Tile(b.id(), a.x() + vertical, a.bottom(), b.width(), b.height());
-            default -> throw new IllegalArgumentException("Invalid display edge");
-        };
-    }
-
-    private static boolean matches(Map<Integer, Tile> tiles, int wiredId, Tile desired, Tile originalWired) {
-        Tile wired = tiles.get(wiredId);
-        Tile wifi = tiles.get(desired.id());
-        return wired != null && wifi != null && placement(wired, wifi) != null
-                && close(wifi.x() - wired.x(), desired.x() - originalWired.x())
-                && close(wifi.y() - wired.y(), desired.y() - originalWired.y());
-    }
-
-    static Placement placement(Tile a, Tile b) {
-        float overlapX = Math.min(a.right(), b.right()) - Math.max(a.x(), b.x());
-        float overlapY = Math.min(a.bottom(), b.bottom()) - Math.max(a.y(), b.y());
-        if (overlapY > EPSILON) {
-            float alignment = alignment(a.height(), b.height(), b.y() - a.y());
-            if (close(a.x(), b.right())) return new Placement("left", alignment);
-            if (close(a.right(), b.x())) return new Placement("right", alignment);
+    static Tile snap(Tile moved, List<Tile> tiles) {
+        Tile best = moved;
+        double distance = Double.POSITIVE_INFINITY;
+        for (Tile neighbor : tiles) {
+            if (neighbor.id() == moved.id()) continue;
+            float horizontalOverlap = minimumOverlap(neighbor.width(), moved.width());
+            float verticalOverlap = minimumOverlap(neighbor.height(), moved.height());
+            float y = clamp(moved.y(), neighbor.y() + verticalOverlap - moved.height(),
+                    neighbor.bottom() - verticalOverlap);
+            float x = clamp(moved.x(), neighbor.x() + horizontalOverlap - moved.width(),
+                    neighbor.right() - horizontalOverlap);
+            for (Tile candidate : List.of(moved.at(neighbor.x() - moved.width(), y),
+                    moved.at(neighbor.right(), y), moved.at(x, neighbor.y() - moved.height()),
+                    moved.at(x, neighbor.bottom()))) {
+                if (tiles.stream().anyMatch(other -> other.id() != moved.id() && overlaps(other, candidate))) continue;
+                double dx = candidate.x() - moved.x();
+                double dy = candidate.y() - moved.y();
+                double squared = dx * dx + dy * dy;
+                if (squared < distance) {
+                    distance = squared;
+                    best = candidate;
+                }
+            }
         }
-        if (overlapX > EPSILON) {
-            float alignment = alignment(a.width(), b.width(), b.x() - a.x());
-            if (close(a.y(), b.bottom())) return new Placement("top", alignment);
-            if (close(a.bottom(), b.y())) return new Placement("bottom", alignment);
-        }
-        return null;
+        return best;
     }
 
     private static float minimumOverlap(float a, float b) {
         return Math.min(24f, Math.min(a, b) / 2f);
     }
 
-    private static float offset(float a, float b, float alignment) {
-        float overlap = minimumOverlap(a, b);
-        return overlap - b + (a + b - 2f * overlap) * alignment;
+    private static float clamp(float value, float min, float max) {
+        return Math.max(min, Math.min(value, max));
     }
 
-    private static float alignment(float a, float b, float offset) {
-        float overlap = minimumOverlap(a, b);
-        float ratio = (offset + b - overlap) / (a + b - 2f * overlap);
-        return Float.isFinite(ratio) ? Math.max(0f, Math.min(1f, ratio)) : .5f;
+    private static boolean sameSizes(Map<Integer, Tile> expected, Map<Integer, Tile> actual) {
+        return expected.keySet().equals(actual.keySet()) && expected.values().stream().allMatch(tile -> {
+            Tile current = actual.get(tile.id());
+            return close(tile.width(), current.width()) && close(tile.height(), current.height());
+        });
     }
 
-    private static boolean close(float a, float b) {
-        return Math.abs(a - b) <= EPSILON;
+    static boolean sameArrangement(Map<Integer, Tile> expected, Map<Integer, Tile> actual, int primary) {
+        if (!sameSizes(expected, actual)) return false;
+        Tile anchor = expected.get(primary);
+        Tile currentAnchor = actual.get(primary);
+        if (anchor == null || currentAnchor == null) return false;
+        return expected.values().stream().allMatch(tile -> {
+            Tile current = actual.get(tile.id());
+            return close(tile.x() - anchor.x(), current.x() - currentAnchor.x())
+                    && close(tile.y() - anchor.y(), current.y() - currentAnchor.y());
+        });
     }
 
-    private static void verifyIdentity(MiracastPlatform platform, MiracastPlatform.Screen wired,
-                                       MiracastPlatform.Screen wifi) throws Exception {
-        var screens = platform.screens();
-        if (screens.stream().noneMatch(screen -> sameScreen(wired, screen))
-                || screens.stream().noneMatch(screen -> sameScreen(wifi, screen))) {
-            throw new IllegalStateException("Wired or wireless display changed before applying the layout");
-        }
-    }
-
-    private static boolean sameScreen(MiracastPlatform.Screen before, MiracastPlatform.Screen now) {
-        return before.id() == now.id() && java.util.Objects.equals(before.uniqueId(), now.uniqueId())
-                && before.type() == now.type() && before.layerStack() == now.layerStack()
-                && before.width() == now.width() && before.height() == now.height() && before.dpi() == now.dpi();
-    }
+    private static boolean close(float a, float b) { return Math.abs(a - b) <= EPSILON; }
 
     private static boolean overlaps(Tile a, Tile b) {
         return Math.min(a.right(), b.right()) - Math.max(a.x(), b.x()) > EPSILON
                 && Math.min(a.bottom(), b.bottom()) - Math.max(a.y(), b.y()) > EPSILON;
     }
 
-    private static Tile requireTile(Map<Integer, Tile> tiles, int id) {
-        if (!tiles.containsKey(id)) {
-            throw new UnsupportedOperationException("Display #" + id + " is outside the firmware mouse topology");
-        }
-        return tiles.get(id);
+    private static int primary(Object topology) throws Exception {
+        return (int) MiracastPlatform.call(topology, "getPrimaryDisplayId");
     }
 
     private static Map<Integer, Tile> tiles(Object topology) throws Exception {
@@ -222,10 +231,10 @@ final class PointerLayout {
             int position = (int) MiracastPlatform.call(node, "getPosition");
             if (!Float.isFinite(offset)) throw new IllegalStateException("Invalid display offset");
             tile = switch (position) {
-                case 0 -> new Tile(id, parent.x() - width, parent.y() + offset, width, height);
-                case 1 -> new Tile(id, parent.x() + offset, parent.y() - height, width, height);
-                case 2 -> new Tile(id, parent.right(), parent.y() + offset, width, height);
-                case 3 -> new Tile(id, parent.x() + offset, parent.bottom(), width, height);
+                case 0 -> tile.at(parent.x() - width, parent.y() + offset);
+                case 1 -> tile.at(parent.x() + offset, parent.y() - height);
+                case 2 -> tile.at(parent.right(), parent.y() + offset);
+                case 3 -> tile.at(parent.x() + offset, parent.bottom());
                 default -> throw new IllegalStateException("Unknown framework display edge");
             };
         }

@@ -9,7 +9,6 @@ interface IMultiMonitor {
     void disconnect() = 3;
     String report() = 4;
     void restoreWirelessDisplay() = 5;
-    void arrangePointerDisplays(int wiredId, String wiredKey, int wirelessId, String wirelessKey,
-                                String side, float alignment) = 6;
+    void applyPointerLayout(String revision, int movedDisplayId, float x, float y) = 7;
     void destroy() = 16777114;
 }

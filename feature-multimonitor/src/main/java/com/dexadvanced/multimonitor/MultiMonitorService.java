@@ -71,12 +71,9 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             var screens = controller.screens();
             Bundle result = new Bundle();
             result.putParcelableArrayList("screens", screenRows(screens));
-            var wired = screens.stream().filter(MiracastPlatform.Screen::wired).collect(Collectors.toList());
-            var wifi = screens.stream().filter(screen -> screen.type() == MiracastPlatform.TYPE_WIFI)
-                    .collect(Collectors.toList());
-            if (wired.size() == 1 && wifi.size() == 1 && wired.get(0).layerStack() != wifi.get(0).layerStack()) {
+            if (screens.size() >= 2) {
                 try {
-                    result.putBundle("pointerLayout", PointerLayout.read(controller, wired.get(0), wifi.get(0)));
+                    result.putBundle("pointerLayout", PointerLayout.read(controller, screens));
                 } catch (Exception | LinkageError error) {
                     result.putString("pointerLayoutError", error.toString());
                 }
@@ -276,22 +273,11 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         });
     }
 
-    @Override public synchronized void arrangePointerDisplays(int wiredId, String wiredKey, int wirelessId,
-                                                              String wirelessKey, String side, float alignment) {
+    @Override public synchronized void applyPointerLayout(String revision, int movedDisplayId, float x, float y) {
         asShell(() -> {
-            var controller = platform();
-            var screens = controller.screens();
-            var wired = screens.stream().filter(screen -> screen.wired() && screen.id() == wiredId
-                    && wiredKey != null && wiredKey.equals(screen.uniqueId())).findFirst().orElseThrow(
-                            () -> new IllegalStateException("Wired display changed"));
-            var wifi = screens.stream().filter(screen -> screen.type() == MiracastPlatform.TYPE_WIFI
-                    && screen.id() == wirelessId && wirelessKey != null && wirelessKey.equals(screen.uniqueId()))
-                    .findFirst().orElseThrow(() -> new IllegalStateException("Wireless display changed"));
-            if (wired.layerStack() == wifi.layerStack()) {
-                throw new IllegalStateException("Wired and wireless displays use the same layer stack");
-            }
-            PointerLayout.apply(controller, wired, wifi, side, alignment);
-            log("Verified pointer topology: wireless #" + wirelessId + " " + side + " of wired #" + wiredId);
+            PointerLayout.apply(platform(), revision, movedDisplayId, x, y);
+            log(movedDisplayId == PointerLayout.REFRESH ? "Verified refreshed pointer topology"
+                    : "Verified pointer topology after moving display #" + movedDisplayId);
             return null;
         });
     }

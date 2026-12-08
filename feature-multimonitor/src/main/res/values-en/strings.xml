@@ -39,17 +39,11 @@
     <string name="mm_enable_timeout">Firmware did not enable Wireless Display. See diagnostics.</string>
     <string name="mm_restore">Restore previous Wireless Display setting</string>
     <string name="mm_arrangement">Arrange DeX displays</string>
-    <string name="mm_arrange_description">Choose where the wireless screen sits relative to the wired screen. Move the mouse through the shared edge after applying.</string>
-    <string name="mm_arrange_unavailable">The current firmware topology does not expose both displays for mouse sharing.</string>
-    <string name="mm_arrange_preview">Preview</string>
-    <string name="mm_arrange_applied">Current Android arrangement</string>
-    <string name="mm_left">Left</string>
-    <string name="mm_right">Right</string>
-    <string name="mm_above">Above</string>
-    <string name="mm_below">Below</string>
-    <string name="mm_align_vertical">Vertical alignment</string>
-    <string name="mm_align_horizontal">Horizontal alignment</string>
-    <string name="mm_arrange_apply">Apply mouse layout</string>
     <string name="mm_arrange_refresh">Refresh mouse layout</string>
-    <string name="mm_arrange_size_changed">The display size has changed. Apply to update the mouse layout.</string>
+    <string name="mm_arrange_unavailable">Android does not expose enough displays for mouse sharing in this setup.</string>
+    <string name="mm_arrange_drag">Drag a display with the mouse or touch to match its physical position. Release to apply the layout.</string>
+    <string name="mm_arrange_fixed_tiles">Some displays in the diagram cannot be moved because they are mirrored or unavailable.</string>
+    <string name="mm_arrange_excluded">Outside the Android mouse layout: %1$s</string>
+    <string name="mm_arrange_other">Display</string>
+    <string name="mm_arrange_size_changed">A display size changed. Drag a display or refresh the layout to synchronize.</string>
 </resources>

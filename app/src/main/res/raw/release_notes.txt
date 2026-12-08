@@ -1,2 +1,2 @@
-0.4.59-dev
-Thêm làm mới bố cục chuột và đồng bộ kích thước logic của hai màn DeX mà không đổi độ phân giải.
+0.4.60-dev
+Kéo thả nhiều màn hình trong sơ đồ bố cục chuột. Tự gửi và đọc lại bố cục từ Android khi thả.

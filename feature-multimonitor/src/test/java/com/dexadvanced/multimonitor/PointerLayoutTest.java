@@ -2,29 +2,40 @@ package com.dexadvanced.multimonitor;
 
 import org.junit.Test;
 
+import java.util.List;
+import java.util.Map;
+
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public final class PointerLayoutTest {
-    private final PointerLayout.Tile wired = new PointerLayout.Tile(15, 64, -192, 1600, 900);
-    private final PointerLayout.Tile wireless = new PointerLayout.Tile(27, 0, 0, 1280, 720);
+    private final PointerLayout.Tile primary = new PointerLayout.Tile(0, 0, 0, 100, 100);
+    private final PointerLayout.Tile right = new PointerLayout.Tile(7, 100, 0, 100, 100);
+    private final PointerLayout.Tile bottom = new PointerLayout.Tile(9, 0, 100, 100, 100);
 
-    @Test public void roundTripsFourEdgesWithDifferentDisplaySizes() {
-        for (String side : new String[]{"left", "right", "top", "bottom"}) {
-            for (float alignment : new float[]{0f, .25f, .5f, 1f}) {
-                var placed = PointerLayout.place(wired, wireless, side, alignment);
-                var read = PointerLayout.placement(wired, placed);
-                assertEquals(side, read.side());
-                assertEquals(alignment, read.alignment(), .001f);
-            }
-        }
+    @Test public void thirdMonitorSnapsToClosestFreeEdge() {
+        var moved = bottom.at(-96, 8);
+        assertEquals(bottom.at(-100, 8), PointerLayout.snap(moved, List.of(primary, right, bottom)));
     }
 
-    @Test public void extremeOffsetReservesAUsableSharedEdge() {
-        var lowest = PointerLayout.place(wired, wireless, "right", 1f);
-        assertEquals(wired.right(), lowest.x(), .001f);
-        assertTrue(wired.bottom() - lowest.y() >= 24f);
+    @Test public void movingPrimaryUsesAnotherDisplayAsNeighbor() {
+        var moved = primary.at(200, 10);
+        assertEquals(primary.at(200, 10), PointerLayout.snap(moved, List.of(primary, right, bottom)));
+    }
+
+    @Test public void occupiedEdgeLeadsToAnUnobstructedPlacement() {
+        var moved = bottom.at(98, -3);
+        var snapped = PointerLayout.snap(moved, List.of(primary, right, bottom));
+        assertEquals(bottom.at(98, -100), snapped);
+    }
+
+    @Test public void readbackMayTranslateAllDisplaysButCannotMoveOneIndependently() {
+        var expected = Map.of(0, primary, 7, right, 9, bottom);
+        var translated = Map.of(0, primary.at(40, -20), 7, right.at(140, -20), 9, bottom.at(40, 80));
+        assertTrue(PointerLayout.sameArrangement(expected, translated, 0));
+        assertFalse(PointerLayout.sameArrangement(expected,
+                Map.of(0, primary.at(40, -20), 7, right.at(141, 0), 9, bottom.at(40, 80)), 0));
     }
 
     @Test public void currentMiracastModeUpdatesDpSizeWithoutMovingItsOrigin() {
@@ -33,12 +44,5 @@ public final class PointerLayoutTest {
         assertEquals(stale, PointerLayout.currentSize(stale, screen));
         var newer = new MiracastPlatform.Screen(27, "wifi:test", "TV", 3, 27, 1920, 1080, 160, 60, 2);
         assertEquals(new PointerLayout.Tile(27, -1280, 0, 1920, 1080), PointerLayout.currentSize(stale, newer));
-    }
-
-    @Test public void displayGapOrCornerAloneDoesNotFormAPointerCrossing() {
-        assertNull(PointerLayout.placement(wired,
-                new PointerLayout.Tile(27, wired.right() + 40, wired.y(), 1280, 720)));
-        assertNull(PointerLayout.placement(wired,
-                new PointerLayout.Tile(27, wired.right(), wired.bottom(), 1280, 720)));
     }
 }
