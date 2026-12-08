@@ -333,6 +333,12 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 } catch (Exception | LinkageError error) {
                     report.append(error).append('\n');
                 }
+                try {
+                    Object topology = controller.readTopology();
+                    report.append("\nAndroid pointer topology\n").append(topology).append('\n');
+                } catch (Exception | LinkageError error) {
+                    report.append("Pointer topology: ").append(error).append('\n');
+                }
                 report.append("\nRuntime methods (presence only)\n").append(controller.capabilities());
             }
             appendConnectionDiagnostic(report, connectionMillis);

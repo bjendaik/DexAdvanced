@@ -50,4 +50,6 @@
     <string name="mm_align_vertical">Vertical alignment</string>
     <string name="mm_align_horizontal">Horizontal alignment</string>
     <string name="mm_arrange_apply">Apply mouse layout</string>
+    <string name="mm_arrange_refresh">Refresh mouse layout</string>
+    <string name="mm_arrange_size_changed">The display size has changed. Apply to update the mouse layout.</string>
 </resources>

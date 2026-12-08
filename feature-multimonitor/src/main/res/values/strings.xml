@@ -50,4 +50,6 @@
     <string name="mm_align_vertical">Căn theo chiều dọc</string>
     <string name="mm_align_horizontal">Căn theo chiều ngang</string>
     <string name="mm_arrange_apply">Áp dụng bố cục chuột</string>
+    <string name="mm_arrange_refresh">Làm mới bố cục chuột</string>
+    <string name="mm_arrange_size_changed">Kích thước màn hình đã thay đổi. Bấm áp dụng để cập nhật bố cục chuột.</string>
 </resources>

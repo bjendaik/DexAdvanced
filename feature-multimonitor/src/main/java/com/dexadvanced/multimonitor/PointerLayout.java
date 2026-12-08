@@ -24,10 +24,13 @@ final class PointerLayout {
         Tile b = requireTile(tiles, wifi.id());
         Placement current = placement(a, b);
         Bundle result = new Bundle();
-        result.putFloat("wiredWidth", a.width());
-        result.putFloat("wiredHeight", a.height());
-        result.putFloat("wirelessWidth", b.width());
-        result.putFloat("wirelessHeight", b.height());
+        Tile liveWired = currentSize(a, wired);
+        Tile liveWifi = currentSize(b, wifi);
+        result.putFloat("wiredWidth", liveWired.width());
+        result.putFloat("wiredHeight", liveWired.height());
+        result.putFloat("wirelessWidth", liveWifi.width());
+        result.putFloat("wirelessHeight", liveWifi.height());
+        result.putBoolean("sizeChanged", !sameSize(a, liveWired) || !sameSize(b, liveWifi));
         if (current != null) {
             result.putString("side", current.side());
             result.putFloat("alignment", current.alignment());
@@ -43,28 +46,38 @@ final class PointerLayout {
 
         Object topology = platform.readTopology();
         var original = tiles(topology);
-        Tile a = requireTile(original, wired.id());
-        Tile b = requireTile(original, wifi.id());
+        Tile oldWired = requireTile(original, wired.id());
+        Tile oldWifi = requireTile(original, wifi.id());
+        Tile a = currentSize(oldWired, wired);
+        Tile b = currentSize(oldWifi, wifi);
         Tile desired = place(a, b, side, alignment);
-        var positions = new LinkedHashMap<Integer, PointF>();
-        original.forEach((id, tile) -> positions.put(id, new PointF(tile.x(), tile.y())));
-        positions.put(b.id(), new PointF(desired.x(), desired.y()));
-        Tile phone = original.get(0);
-        if (phone != null && overlaps(phone, desired)) {
-            String otherSide = switch (side) {
-                case "left" -> "right";
-                case "right" -> "left";
-                case "top" -> "bottom";
-                default -> "top";
-            };
-            Tile relocated = place(a, phone, otherSide, .5f);
-            positions.put(phone.id(), new PointF(relocated.x(), relocated.y()));
-        }
-        platform.rearrangeTopology(topology, positions);
-        var candidate = tiles(topology);
+        boolean sizeChanged = !sameSize(a, oldWired) || !sameSize(b, oldWifi);
 
-        if (!matches(candidate, a.id(), desired, a)) {
-            throw new IllegalStateException("Android could not fit that arrangement alongside the other displays");
+        if (sizeChanged || !matches(original, a.id(), desired, a)) {
+            var positions = new LinkedHashMap<Integer, PointF>();
+            original.forEach((id, tile) -> positions.put(id, new PointF(tile.x(), tile.y())));
+            positions.put(b.id(), new PointF(desired.x(), desired.y()));
+            Tile phone = original.get(0);
+            if (phone != null && (overlaps(phone, desired) || overlaps(phone, a))) {
+                String otherSide = switch (side) {
+                    case "left" -> "right";
+                    case "right" -> "left";
+                    case "top" -> "bottom";
+                    default -> "top";
+                };
+                Tile relocated = place(a, phone, otherSide, .5f);
+                positions.put(phone.id(), new PointF(relocated.x(), relocated.y()));
+            }
+            if (sizeChanged) {
+                var resized = new LinkedHashMap<>(original);
+                resized.put(a.id(), a);
+                resized.put(b.id(), b);
+                topology = rebuildTopology(topology, resized);
+            }
+            platform.rearrangeTopology(topology, positions);
+            if (!matches(tiles(topology), a.id(), desired, a)) {
+                throw new IllegalStateException("Android could not fit that arrangement alongside the other displays");
+            }
         }
         verifyIdentity(platform, wired, wifi);
         if (!original.equals(tiles(platform.readTopology()))) {
@@ -73,9 +86,36 @@ final class PointerLayout {
         platform.writeTopology(topology);
 
         var applied = tiles(platform.readTopology());
-        if (!original.keySet().equals(applied.keySet()) || !matches(applied, a.id(), desired, a)) {
+        if (!original.keySet().equals(applied.keySet()) || !matches(applied, a.id(), desired, a)
+                || !sameSize(applied.get(a.id()), a) || !sameSize(applied.get(b.id()), b)) {
             throw new IllegalStateException("Firmware did not report the requested display arrangement");
         }
+    }
+
+    private static Object rebuildTopology(Object topology, Map<Integer, Tile> tiles) throws Exception {
+        int primary = (int) MiracastPlatform.call(topology, "getPrimaryDisplayId");
+        Class<?> type = topology.getClass();
+        Object fresh = type.getConstructor().newInstance();
+        var add = type.getMethod("addDisplay", int.class, float.class, float.class);
+        Tile first = requireTile(tiles, primary);
+        add.invoke(fresh, first.id(), first.width(), first.height());
+        for (Tile tile : tiles.values()) {
+            if (tile.id() != primary) add.invoke(fresh, tile.id(), tile.width(), tile.height());
+        }
+        if ((int) MiracastPlatform.call(fresh, "getPrimaryDisplayId") != primary) {
+            throw new IllegalStateException("Could not preserve the primary display");
+        }
+        return fresh;
+    }
+
+    static Tile currentSize(Tile tile, MiracastPlatform.Screen screen) {
+        if (screen.width() <= 0 || screen.height() <= 0 || screen.dpi() <= 0) return tile;
+        return new Tile(tile.id(), tile.x(), tile.y(),
+                screen.width() * 160f / screen.dpi(), screen.height() * 160f / screen.dpi());
+    }
+
+    private static boolean sameSize(Tile a, Tile b) {
+        return a != null && close(a.width(), b.width()) && close(a.height(), b.height());
     }
 
     static Tile place(Tile a, Tile b, String side, float alignment) {

@@ -1,2 +1,2 @@
-0.4.58-dev
-Thêm sơ đồ và tùy chọn sắp xếp hai màn DeX để di chuyển chuột qua cạnh tiếp giáp trên firmware hỗ trợ bố cục màn hình Android.
+0.4.59-dev
+Thêm làm mới bố cục chuột và đồng bộ kích thước logic của hai màn DeX mà không đổi độ phân giải.

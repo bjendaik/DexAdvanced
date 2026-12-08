@@ -54,7 +54,8 @@ internal fun PointerLayoutPanel(
     val wifiTile = PointerLayout.Tile(wireless.getInt("id"), 0f, 0f,
         layout.getFloat("wirelessWidth"), layout.getFloat("wirelessHeight"))
     val preview = PointerLayout.place(wiredTile, wifiTile, side, alignment)
-    val dirty = currentSide != side || abs(currentAlignment - alignment) > .001f
+    val sizeChanged = layout.getBoolean("sizeChanged")
+    val dirty = sizeChanged || currentSide != side || abs(currentAlignment - alignment) > .001f
 
     Text(stringResource(R.string.mm_arrangement), style = MaterialTheme.typography.titleMedium)
     Text(stringResource(R.string.mm_arrange_description))
@@ -63,6 +64,7 @@ internal fun PointerLayoutPanel(
     Text(stringResource(
         if (dirty) R.string.mm_arrange_preview else R.string.mm_arrange_applied
     ), style = MaterialTheme.typography.bodySmall)
+    if (sizeChanged) Text(stringResource(R.string.mm_arrange_size_changed))
     Column {
         listOf(
             listOf("left" to R.string.mm_left, "right" to R.string.mm_right),
@@ -86,8 +88,8 @@ internal fun PointerLayoutPanel(
     }
     Text(stringResource(if (side == "left" || side == "right") R.string.mm_align_vertical else R.string.mm_align_horizontal))
     Slider(value = alignment, onValueChange = { alignment = it }, enabled = enabled)
-    Button(onClick = { onApply(side, alignment) }, enabled = enabled && dirty) {
-        Text(stringResource(R.string.mm_arrange_apply))
+    Button(onClick = { onApply(side, alignment) }, enabled = enabled) {
+        Text(stringResource(if (dirty) R.string.mm_arrange_apply else R.string.mm_arrange_refresh))
     }
 }
 

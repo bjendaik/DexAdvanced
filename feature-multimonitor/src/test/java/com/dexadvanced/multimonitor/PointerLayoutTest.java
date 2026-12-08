@@ -27,6 +27,14 @@ public final class PointerLayoutTest {
         assertTrue(wired.bottom() - lowest.y() >= 24f);
     }
 
+    @Test public void currentMiracastModeUpdatesDpSizeWithoutMovingItsOrigin() {
+        var stale = new PointerLayout.Tile(27, -1280, 0, 1280, 720);
+        var screen = new MiracastPlatform.Screen(27, "wifi:test", "TV", 3, 27, 1920, 1080, 240, 60, 2);
+        assertEquals(stale, PointerLayout.currentSize(stale, screen));
+        var newer = new MiracastPlatform.Screen(27, "wifi:test", "TV", 3, 27, 1920, 1080, 160, 60, 2);
+        assertEquals(new PointerLayout.Tile(27, -1280, 0, 1920, 1080), PointerLayout.currentSize(stale, newer));
+    }
+
     @Test public void displayGapOrCornerAloneDoesNotFormAPointerCrossing() {
         assertNull(PointerLayout.placement(wired,
                 new PointerLayout.Tile(27, wired.right() + 40, wired.y(), 1280, 720)));

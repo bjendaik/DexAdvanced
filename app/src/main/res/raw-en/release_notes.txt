@@ -1,2 +1,2 @@
-0.4.58-dev
-Add a preview and arrangement controls for moving the mouse across the shared edge of two DeX displays on firmware that supports Android display topology.
+0.4.59-dev
+Refresh the mouse layout and synchronize the logical dimensions of both DeX displays without changing resolution.
