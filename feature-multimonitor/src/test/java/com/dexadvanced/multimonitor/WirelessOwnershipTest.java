@@ -35,6 +35,6 @@ public final class WirelessOwnershipTest {
 
     private static MiracastPlatform.Status status(int state, String address) {
         return new MiracastPlatform.Status(3, 0, state,
-                new MiracastPlatform.Receiver(address, "TV", true, true), List.of(), "");
+                new MiracastPlatform.Receiver(address, "TV", true, true), List.of());
     }
 }

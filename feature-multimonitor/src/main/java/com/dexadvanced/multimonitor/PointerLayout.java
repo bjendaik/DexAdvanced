@@ -93,7 +93,9 @@ final class PointerLayout {
         if (automatic && !membersChanged && !layout.resized()) return false;
 
         int primary = expected.containsKey(layout.primary()) ? layout.primary() : expected.keySet().iterator().next();
-        if (membersChanged || layout.resized()) topology = rebuildTopology(topology, expected, primary);
+        if (membersChanged || layout.resized()) {
+            topology = rebuildTopology(topology, expected, layout.observed(), primary);
+        }
 
         if (membersChanged || layout.resized() || !refresh) {
             var positions = new LinkedHashMap<Integer, PointF>();
@@ -164,23 +166,51 @@ final class PointerLayout {
         return new Layout(nativeLayout, primary(nativeLayout), saved, live, visible, observed);
     }
 
-    private static Object rebuildTopology(Object topology, Map<Integer, Tile> requested, int primary) throws Exception {
+    static Object rebuildTopology(Object topology, Map<Integer, Tile> requested,
+                                  Map<Integer, MiracastPlatform.Screen> observed, int primary) throws Exception {
         Class<?> type = topology.getClass();
         Object fresh = type.getConstructor().newInstance();
-        var add = type.getMethod("addDisplay", int.class, float.class, float.class);
-        Tile first = requested.get(primary);
-        add.invoke(fresh, first.id(), first.width(), first.height());
-        for (Tile tile : requested.values()) {
-            if (tile.id() != first.id()) add.invoke(fresh, tile.id(), tile.width(), tile.height());
+        var ordered = new LinkedHashMap<Integer, Tile>();
+        ordered.put(primary, requested.get(primary));
+        ordered.putAll(requested);
+        java.lang.reflect.Method add;
+        try {
+            add = type.getMethod("addDisplay", int.class, int.class, int.class, int.class);
+        } catch (NoSuchMethodException legacy) {
+            add = type.getMethod("addDisplay", int.class, float.class, float.class);
+            for (Tile tile : ordered.values()) add.invoke(fresh, tile.id(), tile.width(), tile.height());
+            return fresh;
+        }
+
+        Object root = MiracastPlatform.call(topology, "getRoot");
+        for (int id : ordered.keySet()) {
+            var screen = observed.get(id);
+            if (screen != null && screen.width() > 0 && screen.height() > 0 && screen.dpi() > 0) {
+                add.invoke(fresh, id, screen.width(), screen.height(), screen.dpi());
+                continue;
+            }
+            Object node = findNode(root, id);
+            if (node == null) throw stale();
+            add.invoke(fresh, id, MiracastPlatform.call(node, "getLogicalWidth"),
+                    MiracastPlatform.call(node, "getLogicalHeight"), MiracastPlatform.call(node, "getLogicalDensity"));
         }
         return fresh;
     }
 
+    private static Object findNode(Object node, int id) throws Exception {
+        if (node == null || (int) MiracastPlatform.call(node, "getDisplayId") == id) return node;
+        for (Object child : (List<?>) MiracastPlatform.call(node, "getChildren")) {
+            Object match = findNode(child, id);
+            if (match != null) return match;
+        }
+        return null;
+    }
+
     static boolean initializable(MiracastPlatform.Screen screen,
                                  java.util.Collection<MiracastPlatform.Screen> observed) {
-        // The global Android pointer topology is shared by public displays in the default group.
+        // DeX can place its public displays in a separate display group.
         boolean phone = screen.id() == Display.DEFAULT_DISPLAY && screen.type() == 1;
-        return screen.displayGroup() == 0 && (phone || screen.state() == Display.STATE_ON)
+        return (phone || screen.state() == Display.STATE_ON)
                 && (screen.flags() & Display.FLAG_PRIVATE) == 0
                 && screen.id() >= 0 && screen.uniqueId() != null && !screen.uniqueId().isEmpty()
                 && screen.width() > 0 && screen.height() > 0 && screen.dpi() > 0

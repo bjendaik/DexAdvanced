@@ -19,13 +19,16 @@ final class MiracastPlatform {
     static final int WFD_ON = 3;
     static final int WFD_IDLE = 0;
     static final int WFD_CONNECTED = 2;
+    static final int WFD_SCANNING = 1;
 
     record Screen(int id, String uniqueId, String name, int type, int layerStack,
                   int width, int height, int dpi, float hz, int state, int displayGroup, int flags) {
         boolean wired() { return id > Display.DEFAULT_DISPLAY && type == TYPE_WIRED; }
     }
     record Receiver(String address, String name, boolean available, boolean connectable) {}
-    record Status(int feature, int scan, int activeState, Receiver active, List<Receiver> receivers, String raw) {}
+    record Status(int feature, int scan, int activeState, Receiver active, List<Receiver> receivers) {
+        boolean discoveryActive() { return feature == WFD_ON && scan == WFD_SCANNING; }
+    }
 
     private final Class<?> displayInterface = Class.forName("android.hardware.display.IDisplayManager");
     private final Object displayManager;
@@ -83,7 +86,7 @@ final class MiracastPlatform {
         for (Object receiver : (Object[]) call(status, "getDisplays")) receivers.add(receiver(receiver));
         return new Status((int) call(status, "getFeatureState"), (int) call(status, "getScanState"),
                 (int) call(status, "getActiveDisplayState"), receiver(call(status, "getActiveDisplay")),
-                receivers, status.toString());
+                receivers);
     }
 
     void scan() throws Exception { call(global, "startWifiDisplayScan"); }
@@ -111,6 +114,8 @@ final class MiracastPlatform {
     String capabilities() {
         StringBuilder result = new StringBuilder();
         for (String component : List.of(displayInterface.getName(),
+                "android.hardware.display.DisplayTopology",
+                "android.hardware.display.DisplayTopology$TreeNode",
                 "android.hardware.display.SemWifiDisplayConfig$Builder",
                 "android.hardware.display.IWifiDisplayConnectionCallback",
                 "android.net.wifi.p2p.WifiP2pManager",
@@ -121,6 +126,7 @@ final class MiracastPlatform {
                     String name = method.getName();
                     if (name.contains("WifiDisplay") || name.contains("P2p") || name.equals("setApConnection")
                             || name.equals("setMode") || name.equals("discoverPeers") || name.equals("connect")
+                            || name.equals("addDisplay") || name.startsWith("getLogical") || name.equals("rearrange")
                             || name.contains("DisplayTopology") || name.contains("DesktopMode") || name.equals("onSuccess") || name.equals("onFailure")) {
                         result.append("  ").append(method.toGenericString()).append('\n');
                     }

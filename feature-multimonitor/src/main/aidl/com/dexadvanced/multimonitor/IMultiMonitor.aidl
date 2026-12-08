@@ -11,5 +11,6 @@ interface IMultiMonitor {
     void restoreWirelessDisplay() = 5;
     void applyPointerLayout(String revision, int movedDisplayId, float x, float y) = 7;
     void setPhonePointerEnabled(boolean enabled) = 8;
+    String connectionBaseline() = 9;
     void destroy() = 16777114;
 }

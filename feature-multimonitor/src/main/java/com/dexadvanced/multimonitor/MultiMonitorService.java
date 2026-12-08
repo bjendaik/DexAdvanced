@@ -119,7 +119,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                     Bundle row = new Bundle();
                     row.putString("address", receiver.address());
                     row.putString("name", receiver.name());
-                    row.putBoolean("canConnect", receiver.connectable());
+                    row.putBoolean("canConnect", status.discoveryActive() && receiver.connectable());
                     receivers.add(row);
                 }
                 result.putParcelableArrayList("receivers", receivers);
@@ -261,6 +261,9 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             if (status.activeState() != MiracastPlatform.WFD_IDLE || status.active() != null) {
                 throw new IllegalStateException("Wireless Display is busy");
             }
+            if (!status.discoveryActive()) {
+                throw new IllegalStateException("Discovery ended. Scan for the receiver again.");
+            }
             if (status.receivers().stream().noneMatch(r -> r.address().equalsIgnoreCase(address)
                     && r.available() && r.connectable())) {
                 throw new IllegalStateException("Receiver is no longer available");
@@ -322,6 +325,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     }
 
     private synchronized void syncPointerLayout() {
+        if (attempt != null && attempt.verified == null) return;
         try {
             if (PointerLayout.apply(platform(), "", PointerLayout.REFRESH, 0f, 0f, phonePointerEnabled, true)) {
                 log("Synchronized pointer displays; phone preference=" + phonePointerEnabled);
@@ -348,6 +352,14 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     }
 
     @Override public String report() {
+        return report(true);
+    }
+
+    @Override public String connectionBaseline() {
+        return report(false);
+    }
+
+    private String report(boolean includeSystemDumps) {
         return asShell(() -> {
             StringBuilder report = new StringBuilder();
             report.append("DeX Advanced Multi Monitor\n")
@@ -367,7 +379,13 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 try {
                     report.append("\nLogical displays / active layer stack\n");
                     for (var screen : controller.screens()) report.append(screen).append('\n');
-                    report.append("\nWifiDisplayStatus\n").append(controller.status().raw()).append('\n');
+                    var status = controller.status();
+                    report.append("\nWifiDisplayStatus: feature=").append(status.feature())
+                            .append(" scan=").append(status.scan()).append(" activeState=").append(status.activeState())
+                            .append(" active=").append(status.active()).append('\n');
+                    for (var receiver : status.receivers()) {
+                        if (receiver.available()) report.append(receiver).append('\n');
+                    }
                 } catch (Exception | LinkageError error) {
                     report.append(error).append('\n');
                 }
@@ -379,6 +397,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 }
                 report.append("\nRuntime methods (presence only)\n").append(controller.capabilities());
             }
+            if (!includeSystemDumps) return report.toString();
             appendConnectionDiagnostic(report, connectionMillis);
             appendDump(report, "display");
             appendDump(report, "desktopmode");
@@ -503,6 +522,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         attempt = null;
         finishScan();
         event(state, message);
+        schedulePointerSync();
         scheduleRestore();
     }
 
@@ -558,6 +578,8 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 "^\\s*(\\d+)(?:\\.\\d+)?\\s+.*Failed to initiate connection to Wifi display: .*reason=(\\d+)");
         var group = java.util.regex.Pattern.compile(
                 "^\\s*(\\d+)(?:\\.\\d+)?\\s+.*Aborting connection to Wifi display because the current P2P group");
+        var timeout = java.util.regex.Pattern.compile(
+                "^\\s*(\\d+)(?:\\.\\d+)?\\s+.*Timed out waiting for Wifi display (RTSP )?connection");
         try {
             var process = new ProcessBuilder("/system/bin/timeout", "4", "/system/bin/logcat",
                     "-d", "-v", "epoch", "-t", "2500", "WifiDisplayController:V", "*:S")
@@ -569,6 +591,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 while ((line = reader.readLine()) != null) {
                     var failed = failure.matcher(line);
                     var mismatch = group.matcher(line);
+                    var expired = timeout.matcher(line);
                     if (matches >= 10) continue;
                     if (failed.find() && Long.parseLong(failed.group(1)) >= connectionMillis / 1000) {
                         output.append("Wi-Fi P2P connect initiation rejected (reason ")
@@ -576,6 +599,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                         matches++;
                     } else if (mismatch.find() && Long.parseLong(mismatch.group(1)) >= connectionMillis / 1000) {
                         output.append("The Wi-Fi P2P group did not contain the selected display\n");
+                        matches++;
+                    } else if (expired.find() && Long.parseLong(expired.group(1)) >= connectionMillis / 1000) {
+                        output.append(expired.group(2) == null ? "Wi-Fi Direct connection timed out\n"
+                                : "Miracast RTSP connection timed out\n");
                         matches++;
                     }
                 }

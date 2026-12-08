@@ -2,6 +2,7 @@ package com.dexadvanced.multimonitor;
 
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -38,7 +39,7 @@ public final class PointerLayoutTest {
                 Map.of(0, primary.at(40, -20), 7, right.at(141, 0), 9, bottom.at(40, 80)), 0));
     }
 
-    @Test public void refreshPreparesOnlyIndependentActiveDisplaysInTheDefaultGroup() {
+    @Test public void refreshPreparesIndependentActiveDisplaysAcrossDexGroups() {
         var wired = new MiracastPlatform.Screen(7, "local:test", "Monitor", 2, 7, 1920, 1080, 160, 60, 2, 0, 0);
         var wifi = new MiracastPlatform.Screen(9, "wifi:test", "TV", 3, 9, 1920, 1080, 160, 60, 2, 0, 0);
         var mirror = new MiracastPlatform.Screen(9, "wifi:test", "TV", 3, 7, 1920, 1080, 160, 60, 2, 0, 0);
@@ -46,7 +47,7 @@ public final class PointerLayoutTest {
         var inactive = new MiracastPlatform.Screen(9, "wifi:test", "TV", 3, 9, 1920, 1080, 160, 60, 1, 0, 0);
         assertTrue(PointerLayout.initializable(wifi, List.of(wired, wifi)));
         assertFalse(PointerLayout.initializable(mirror, List.of(wired, mirror)));
-        assertFalse(PointerLayout.initializable(otherGroup, List.of(wired, otherGroup)));
+        assertTrue(PointerLayout.initializable(otherGroup, List.of(wired, otherGroup)));
         assertFalse(PointerLayout.initializable(inactive, List.of(wired, inactive)));
     }
 
@@ -68,5 +69,54 @@ public final class PointerLayoutTest {
         assertEquals(stale, PointerLayout.currentSize(stale, screen));
         var newer = new MiracastPlatform.Screen(27, "wifi:test", "TV", 3, 27, 1920, 1080, 160, 60, 2, 0, 0);
         assertEquals(new PointerLayout.Tile(27, -1280, 0, 1920, 1080), PointerLayout.currentSize(stale, newer));
+    }
+
+    @Test public void rebuildPassesLogicalPixelsAndDensityAndKeepsPrimaryFirst() throws Exception {
+        var wired = new MiracastPlatform.Screen(7, "local:hdmi", "Monitor", 2, 7, 2560, 1440, 160, 60, 2, 2, 0);
+        var phone = new MiracastPlatform.Screen(0, "local:phone", "Phone", 1, 0, 1080, 2340, 420, 60, 2, 0, 0);
+        var source = new DensityTopology();
+        source.root = new DensityNode(9, 1920, 1080, 240);
+        var rebuilt = (DensityTopology) PointerLayout.rebuildTopology(source, Map.of(0, primary, 7, right, 9, bottom),
+                Map.of(0, phone, 7, wired), 7);
+        assertEquals(new DensityNode(7, 2560, 1440, 160), rebuilt.added.get(0));
+        assertTrue(rebuilt.added.contains(new DensityNode(0, 1080, 2340, 420)));
+        assertTrue(rebuilt.added.contains(source.root));
+    }
+
+    @Test public void rebuildRetainsDpOverloadOnOlderFirmware() throws Exception {
+        var rebuilt = (LegacyTopology) PointerLayout.rebuildTopology(new LegacyTopology(),
+                Map.of(0, primary, 7, right), Map.of(), 7);
+        assertEquals(List.of(7, 0), rebuilt.ids);
+        assertEquals(List.of(right.width(), right.height(), primary.width(), primary.height()), rebuilt.dimensions);
+    }
+
+    public static final class DensityTopology {
+        final List<DensityNode> added = new ArrayList<>();
+        DensityNode root;
+
+        public DensityNode getRoot() { return root; }
+
+        public void addDisplay(int id, int width, int height, int dpi) {
+            added.add(new DensityNode(id, width, height, dpi));
+        }
+    }
+
+    public record DensityNode(int id, int width, int height, int dpi) {
+        public int getDisplayId() { return id; }
+        public int getLogicalWidth() { return width; }
+        public int getLogicalHeight() { return height; }
+        public int getLogicalDensity() { return dpi; }
+        public List<DensityNode> getChildren() { return List.of(); }
+    }
+
+    public static final class LegacyTopology {
+        final List<Integer> ids = new ArrayList<>();
+        final List<Float> dimensions = new ArrayList<>();
+
+        public void addDisplay(int id, float width, float height) {
+            ids.add(id);
+            dimensions.add(width);
+            dimensions.add(height);
+        }
     }
 }

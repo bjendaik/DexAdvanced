@@ -1,2 +1,2 @@
-0.4.62-dev
-Tự thêm các màn hình đủ điều kiện vào bố cục chuột, có công tắc cho màn hình điện thoại và nút ngắt Miracast. Khi rút màn có dây, app tự ngắt phiên Miracast do app quản lý.
+0.4.63-dev
+Sửa tương thích bố cục chuột với firmware Android mới. Chỉ cho kết nối Miracast khi đang quét và chờ kết nối xong trước khi tự đồng bộ bố cục.

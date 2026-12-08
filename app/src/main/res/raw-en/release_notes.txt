@@ -1,2 +1,2 @@
-0.4.62-dev
-Add eligible screens to the mouse layout automatically, add a phone-screen toggle and a Miracast disconnect button, and disconnect the app-owned Miracast session when the wired display is removed.
+0.4.63-dev
+Fix mouse layout compatibility with newer Android firmware. Require an active scan to connect to Miracast and defer automatic layout sync while connecting.
