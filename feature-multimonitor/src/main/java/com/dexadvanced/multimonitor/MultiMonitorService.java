@@ -8,12 +8,10 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
 import android.os.SystemClock;
+import android.util.Log;
 
 import com.dexadvanced.shizuku.WiredDisplayRecovery;
 
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +25,6 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private static final long ENABLE_MS = 8_000;
     private static final long RESTORE_DELAY_MS = 3000;
     private static final long RESTORE_MS = 90_000;
-    private static final int REPORT_SECTION_LIMIT = 24_000;
     private final int ownerUid;
     private final String packageName;
     private final Handler worker;
@@ -43,7 +40,6 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private final Runnable scanProgress = this::observeDiscovery;
     private final Runnable waitForEnabled = this::observeEnable;
     private final Runnable restoreSetting = this::tryRestore;
-    private final ArrayDeque<String> events = new ArrayDeque<>();
     private final ReceiverDiscovery discovery = new ReceiverDiscovery();
     private MiracastPlatform platform;
     private String phase = "idle";
@@ -59,7 +55,6 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private WirelessDisplaySetting wirelessSetting;
     private boolean restoreFailed;
     private long enableDeadline;
-    private long lastConnectMillis;
     private Set<String> wiredBeforeEnable = Set.of();
     private boolean pointerListenerRegistered;
     private String pointerSyncError = "";
@@ -372,7 +367,6 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         scanEndsAt = 0;
         connectTarget = null;
         attempt = request;
-        lastConnectMillis = System.currentTimeMillis();
         event("connecting", "Wi-Fi Direct, Samsung Wireless DeX mode, ownScan=" + scanning
                 + ", scanState=" + status.scan() + ", wired=" + request.wired);
         try {
@@ -503,66 +497,6 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         });
     }
 
-    @Override public String report() {
-        return report(true);
-    }
-
-    @Override public String connectionBaseline() {
-        return report(false);
-    }
-
-    private String report(boolean includeSystemDumps) {
-        return asShell(() -> {
-            StringBuilder report = new StringBuilder();
-            report.append("DeX Advanced Multi Monitor\n")
-                    .append(java.time.Instant.now()).append(" | UID=").append(Process.myUid()).append('\n')
-                    .append("Fingerprint: ").append(android.os.Build.FINGERPRINT).append('\n');
-            long connectionMillis;
-            synchronized (this) {
-                connectionMillis = lastConnectMillis;
-                for (String event : events) report.append(event).append('\n');
-                var controller = platform();
-                try {
-                    report.append("wifi_display_on=").append(setting().readValue())
-                            .append(" recovery=").append(setting().hasBackup()).append('\n');
-                } catch (Exception error) {
-                    report.append(error).append('\n');
-                }
-                try {
-                    report.append("\nLogical displays / active layer stack\n");
-                    for (var screen : controller.screens()) report.append(screen).append('\n');
-                    var status = controller.status();
-                    report.append("\nWifiDisplayStatus: feature=").append(status.feature())
-                            .append(" scan=").append(status.scan()).append(" activeState=").append(status.activeState())
-                            .append(" active=").append(status.active()).append('\n');
-                    for (var receiver : status.receivers()) {
-                        if (receiver.available()) report.append(receiver).append('\n');
-                    }
-                } catch (Exception | LinkageError error) {
-                    report.append(error).append('\n');
-                }
-                try {
-                    Object topology = controller.readTopology();
-                    report.append("\nAndroid pointer topology\n").append(topology).append('\n');
-                    report.append("Geometry managed by Android: ")
-                            .append(controller.systemManagesPointerGeometry()).append('\n');
-                } catch (Exception | LinkageError error) {
-                    report.append("Pointer topology: ").append(error).append('\n');
-                }
-                report.append("\nRuntime methods (presence only)\n").append(controller.capabilities());
-            }
-            if (!includeSystemDumps) return report.toString();
-            appendConnectionDiagnostic(report, connectionMillis);
-            appendDump(report, "display");
-            appendDump(report, "desktopmode");
-            appendDump(report, "SurfaceFlinger", "--display-id");
-            appendDump(report, "SurfaceFlinger");
-            appendDump(report, "window", "displays");
-            appendDump(report, "activity", "activities");
-            return report.toString();
-        });
-    }
-
     @Override public synchronized void destroy() {
         int caller = Binder.getCallingUid();
         if (Process.myUid() != 2000 || (caller != ownerUid && caller != 2000)) {
@@ -661,11 +595,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     }
 
     private void recoverWiredDisplay(WiredDisplayRecovery.Target target) {
-        WiredDisplayRecovery.afterWirelessEnds(target, message -> worker.post(() -> {
-            synchronized (this) {
-                log(message);
-            }
-        }));
+        WiredDisplayRecovery.afterWirelessEnds(target, this::log);
     }
 
     private synchronized void finishScan() {
@@ -705,12 +635,11 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private void event(String state, String message) {
         phase = state;
         details = message;
-        log(state + " | " + message);
+        log(state);
     }
 
     private void log(String message) {
-        if (events.size() == 24) events.removeFirst();
-        events.addLast(java.time.Instant.now() + " | " + message);
+        Log.d("DeXMultiMonitor", message);
     }
 
     private <T> T asShell(Callable<T> call) {
@@ -721,7 +650,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         try {
             return call.call();
         } catch (Exception | LinkageError error) {
-            synchronized (this) { log(error.toString()); }
+            log(error.toString());
             throw new IllegalStateException(error.toString());
         } finally {
             Binder.restoreCallingIdentity(identity);
@@ -744,89 +673,5 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             rows.add(row);
         }
         return rows;
-    }
-
-    private static void appendConnectionDiagnostic(StringBuilder output, long connectionMillis) {
-        if (connectionMillis == 0) return;
-        output.append("\nWi-Fi Direct connection diagnostics\n");
-        var failure = java.util.regex.Pattern.compile(
-                "^\\s*(\\d+)(?:\\.\\d+)?\\s+.*Failed to initiate connection to Wifi display: .*reason=(\\d+)");
-        var group = java.util.regex.Pattern.compile(
-                "^\\s*(\\d+)(?:\\.\\d+)?\\s+.*Aborting connection to Wifi display because the current P2P group");
-        var timeout = java.util.regex.Pattern.compile(
-                "^\\s*(\\d+)(?:\\.\\d+)?\\s+.*Timed out waiting for Wifi display (RTSP )?connection");
-        try {
-            var process = new ProcessBuilder("/system/bin/timeout", "4", "/system/bin/logcat",
-                    "-d", "-v", "epoch", "-t", "2500", "WifiDisplayController:V", "*:S")
-                    .redirectErrorStream(true).start();
-            try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(
-                    process.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                int matches = 0;
-                while ((line = reader.readLine()) != null) {
-                    var failed = failure.matcher(line);
-                    var mismatch = group.matcher(line);
-                    var expired = timeout.matcher(line);
-                    if (matches >= 10) continue;
-                    if (failed.find() && Long.parseLong(failed.group(1)) >= connectionMillis / 1000) {
-                        output.append("Wi-Fi P2P connect initiation rejected (reason ")
-                                .append(failed.group(2)).append(")\n");
-                        matches++;
-                    } else if (mismatch.find() && Long.parseLong(mismatch.group(1)) >= connectionMillis / 1000) {
-                        output.append("The Wi-Fi P2P group did not contain the selected display\n");
-                        matches++;
-                    } else if (expired.find() && Long.parseLong(expired.group(1)) >= connectionMillis / 1000) {
-                        output.append(expired.group(2) == null ? "Wi-Fi Direct connection timed out\n"
-                                : "Miracast RTSP connection timed out\n");
-                        matches++;
-                    }
-                }
-                int exit = process.waitFor();
-                if (exit != 0) output.append("Filtered logcat exited with ").append(exit).append('\n');
-                else if (matches == 0) output.append("No matching controller entries in the recent log buffer\n");
-            } finally {
-                process.destroy();
-            }
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-        } catch (Exception error) {
-            output.append(error).append('\n');
-        }
-    }
-
-    private static void appendDump(StringBuilder output, String... args) {
-        // dumpsys enforces a per-service deadline. Drain stdout even when the report reaches its cap.
-        output.append("\n$ dumpsys ").append(String.join(" ", args)).append('\n');
-        String[] command = new String[args.length + 5];
-        command[0] = "/system/bin/timeout";
-        command[1] = "7";
-        command[2] = "/system/bin/dumpsys";
-        command[3] = "-t";
-        command[4] = "5";
-        System.arraycopy(args, 0, command, 5, args.length);
-        try {
-            var process = new ProcessBuilder(command).redirectErrorStream(true).start();
-            try (InputStream input = process.getInputStream()) {
-                var text = new java.io.ByteArrayOutputStream();
-                var buffer = new byte[4096];
-                boolean truncated = false;
-                int read;
-                while ((read = input.read(buffer)) != -1) {
-                    int count = Math.min(read, REPORT_SECTION_LIMIT - text.size());
-                    text.write(buffer, 0, count);
-                    truncated |= count < read;
-                }
-                output.append(text.toString(StandardCharsets.UTF_8.name()));
-                if (truncated) output.append("\n[Section truncated at ").append(REPORT_SECTION_LIMIT).append(" bytes]\n");
-                output.append("\n[exit ").append(process.waitFor()).append("]\n");
-            } finally {
-                process.destroy();
-            }
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            output.append(error).append('\n');
-        } catch (Exception error) {
-            output.append(error).append('\n');
-        }
     }
 }

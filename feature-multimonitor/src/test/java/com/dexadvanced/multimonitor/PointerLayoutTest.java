@@ -8,8 +8,6 @@ import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public final class PointerLayoutTest {
@@ -31,42 +29,6 @@ public final class PointerLayoutTest {
         var moved = bottom.at(98, -3);
         var snapped = PointerLayout.snap(moved, List.of(primary, right, bottom));
         assertEquals(bottom.at(98, -100), snapped);
-    }
-
-    @Test public void snapsToEitherSideWithoutForcingVerticalAlignment() {
-        var wired = new PointerLayout.Tile(38, 0, 0, 2560, 1440);
-        var wireless = new PointerLayout.Tile(40, 2560, 360, 1920, 1080);
-        for (float offset : new float[]{0, 180, 360}) {
-            assertEquals(wireless.at(2560, offset),
-                    PointerLayout.snap(wireless.at(2520, offset), List.of(wired, wireless)));
-            assertEquals(wireless.at(-1920, offset),
-                    PointerLayout.snap(wireless.at(-1960, offset), List.of(wired, wireless)));
-        }
-    }
-
-    @Test public void writesRequestedEdgeOffsetsWithoutChangingTheOriginalTopology() {
-        var wired = new PointerLayout.Tile(38, 0, 0, 2560, 1440);
-        var wireless = new PointerLayout.Tile(40, 2560, 360, 1920, 1080);
-        var root = new PlacementNode(wired, 0, 0);
-        root.mChildren.add(new PlacementNode(wireless, 2, 360));
-        var original = new PlacementTopology(root);
-
-        for (float offset : new float[]{0, 180, 360, -120}) {
-            var left = (PlacementTopology) PointerLayout.exactPlacement(original,
-                    Map.of(38, wired, 40, wireless.at(-1920, offset)), 38);
-            assertNotNull(left);
-            var node = left.getRoot().getChildren().get(0);
-            assertEquals(0, node.getPosition());
-            assertEquals(offset, node.getOffset(), 0f);
-        }
-        var above = (PlacementTopology) PointerLayout.exactPlacement(original,
-                Map.of(38, wired, 40, wireless.at(320, -1080)), 38);
-        assertNotNull(above);
-        assertEquals(1, above.getRoot().getChildren().get(0).getPosition());
-        assertEquals(320f, above.getRoot().getChildren().get(0).getOffset(), 0f);
-        assertNull(PointerLayout.exactPlacement(original, Map.of(38, wired, 40, wireless.at(3000, 0)), 38));
-        assertEquals(2, root.getChildren().get(0).getPosition());
-        assertEquals(360f, root.getChildren().get(0).getOffset(), 0f);
     }
 
     @Test public void readbackMayTranslateAllDisplaysButCannotMoveOneIndependently() {
@@ -159,38 +121,6 @@ public final class PointerLayoutTest {
 
         public void addDisplay(int id, int width, int height, int dpi) {
             added.add(new DensityNode(id, width, height, dpi));
-        }
-    }
-
-    public record PlacementTopology(PlacementNode root) {
-        public PlacementNode getRoot() { return root; }
-        public int getPrimaryDisplayId() { return root.getDisplayId(); }
-        public PlacementTopology copy() { return new PlacementTopology(root.copy()); }
-    }
-
-    public static final class PlacementNode {
-        private final PointerLayout.Tile tile;
-        private int mPosition;
-        private float mOffset;
-        private final List<PlacementNode> mChildren = new ArrayList<>();
-
-        PlacementNode(PointerLayout.Tile tile, int position, float offset) {
-            this.tile = tile;
-            mPosition = position;
-            mOffset = offset;
-        }
-
-        public int getDisplayId() { return tile.id(); }
-        public float getWidth() { return tile.width(); }
-        public float getHeight() { return tile.height(); }
-        public int getPosition() { return mPosition; }
-        public float getOffset() { return mOffset; }
-        public List<PlacementNode> getChildren() { return List.copyOf(mChildren); }
-
-        PlacementNode copy() {
-            var copy = new PlacementNode(tile, mPosition, mOffset);
-            for (var child : mChildren) copy.mChildren.add(child.copy());
-            return copy;
         }
     }
 

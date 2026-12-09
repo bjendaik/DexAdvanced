@@ -101,10 +101,10 @@ final class PointerLayout {
         }
 
         if (geometryChanged || !refresh) {
-            var positions = new LinkedHashMap<Integer, Tile>();
+            var positions = new LinkedHashMap<Integer, PointF>();
             for (Tile tile : tiles(topology).values()) {
                 Tile previous = layout.live().getOrDefault(tile.id(), tile);
-                positions.put(tile.id(), tile.at(previous.x(), previous.y()));
+                positions.put(tile.id(), new PointF(previous.x(), previous.y()));
             }
             if (!refresh) {
                 if (!layout.editable(movedId)) throw new IllegalStateException("This display cannot be moved");
@@ -112,9 +112,9 @@ final class PointerLayout {
                     throw new IllegalArgumentException("Invalid display coordinates");
                 }
                 Tile moved = snap(expected.get(movedId).at(x, y), List.copyOf(expected.values()));
-                positions.put(movedId, moved);
+                positions.put(movedId, new PointF(moved.x(), moved.y()));
             }
-            topology = arrange(platform, topology, positions, primary, !refresh);
+            platform.rearrangeTopology(topology, positions);
         }
 
         if (!writeVerified(platform, layout, topology, expected, primary, geometryChanged)) {
@@ -173,88 +173,11 @@ final class PointerLayout {
         var restored = restorePositions(displays, saved);
         if (sameArrangement(restored, layout.live(), layout.primary())) return new Restore(membership, false);
 
-        Object arranged = arrange(platform, layout.topology(), restored, layout.primary(), true);
-        boolean changed = writeVerified(platform, layout, arranged, layout.live(), layout.primary(), false);
-        return new Restore(membership, changed);
-    }
-
-    private static Object arrange(MiracastPlatform platform, Object topology, Map<Integer, Tile> desired,
-                                  int primary, boolean preserveOffsets) throws Exception {
-        if (preserveOffsets) {
-            Object exact = exactPlacement(topology, desired, primary);
-            if (exact != null) return exact;
-        }
         var positions = new LinkedHashMap<Integer, PointF>();
-        desired.forEach((id, tile) -> positions.put(id, new PointF(tile.x(), tile.y())));
-        platform.rearrangeTopology(topology, positions);
-        return topology;
-    }
-
-    private record Edge(int position, float offset) {}
-
-    // Use the requested edges directly when all displays form a valid connected layout.
-    // Working on a copy leaves Android's original topology available for the fallback.
-    @SuppressWarnings("unchecked")
-    static Object exactPlacement(Object topology, Map<Integer, Tile> desired, int primary) {
-        try {
-            Object copy = MiracastPlatform.call(topology, "copy");
-            if (copy == null || copy == topology) return null;
-            Object root = MiracastPlatform.call(copy, "getRoot");
-            if (root == null || !sameSizes(desired, tiles(copy))) return null;
-            int rootId = (int) MiracastPlatform.call(root, "getDisplayId");
-            Class<?> nodeType = root.getClass();
-            var children = nodeType.getDeclaredField("mChildren");
-            var position = nodeType.getDeclaredField("mPosition");
-            var offset = nodeType.getDeclaredField("mOffset");
-            children.setAccessible(true);
-            position.setAccessible(true);
-            offset.setAccessible(true);
-
-            var nodes = new LinkedHashMap<Integer, Object>();
-            for (int id : desired.keySet()) nodes.put(id, findNode(root, id));
-            for (Object node : nodes.values()) ((List<?>) children.get(node)).clear();
-
-            var remaining = new TreeMap<>(desired);
-            var attached = new ArrayList<Tile>();
-            attached.add(remaining.remove(rootId));
-            for (int i = 0; i < attached.size() && !remaining.isEmpty(); i++) {
-                Tile parent = attached.get(i);
-                var pending = remaining.values().iterator();
-                while (pending.hasNext()) {
-                    Tile child = pending.next();
-                    Edge edge = touchingEdge(parent, child);
-                    if (edge == null) continue;
-                    Object childNode = nodes.get(child.id());
-                    position.setInt(childNode, edge.position());
-                    offset.setFloat(childNode, edge.offset());
-                    ((List<Object>) children.get(nodes.get(parent.id()))).add(childNode);
-                    attached.add(child);
-                    pending.remove();
-                }
-            }
-            if (!remaining.isEmpty() || primary(copy) != primary
-                    || !sameArrangement(desired, tiles(copy), primary)) return null;
-            for (int i = 0; i < attached.size(); i++) {
-                for (int j = i + 1; j < attached.size(); j++) {
-                    if (overlaps(attached.get(i), attached.get(j))) return null;
-                }
-            }
-            return copy;
-        } catch (Exception | LinkageError unavailable) {
-            return null;
-        }
-    }
-
-    private static Edge touchingEdge(Tile parent, Tile child) {
-        if (child.bottom() >= parent.y() - EPSILON && child.y() <= parent.bottom() + EPSILON) {
-            if (close(child.right(), parent.x())) return new Edge(0, child.y() - parent.y());
-            if (close(child.x(), parent.right())) return new Edge(2, child.y() - parent.y());
-        }
-        if (child.right() >= parent.x() - EPSILON && child.x() <= parent.right() + EPSILON) {
-            if (close(child.bottom(), parent.y())) return new Edge(1, child.x() - parent.x());
-            if (close(child.y(), parent.bottom())) return new Edge(3, child.x() - parent.x());
-        }
-        return null;
+        restored.forEach((id, tile) -> positions.put(id, new PointF(tile.x(), tile.y())));
+        platform.rearrangeTopology(layout.topology(), positions);
+        boolean changed = writeVerified(platform, layout, layout.topology(), layout.live(), layout.primary(), false);
+        return new Restore(membership, changed);
     }
 
     private static Map<String, Tile> byIdentity(Layout layout) {

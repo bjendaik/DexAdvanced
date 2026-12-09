@@ -14,10 +14,6 @@
     <string name="mm_scan">Search</string>
     <string name="mm_connect">Connect</string>
     <string name="mm_disconnect">Disconnect</string>
-    <string name="mm_working">Working…</string>
-    <string name="mm_report">Collect diagnostics</string>
-    <string name="mm_copy">Copy</string>
-    <string name="mm_export">Export TXT</string>
     <string name="mm_phone">Phone</string>
     <string name="mm_wired">Wired</string>
     <string name="mm_wireless">Wireless</string>

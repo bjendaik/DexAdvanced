@@ -1,4 +1,4 @@
-• Giữ vị trí kéo dọc theo mép màn hình trong bố cục DeX, hiển thị trước chỗ sẽ đặt và bỏ dòng ghi chú dưới phần chẩn đoán.
+• Dùng bảng màu S Pen cho Đa màn hình, khôi phục cách kéo bố cục của 0.4.85-dev và bỏ tính năng Thu thập chẩn đoán.
 • Tách danh sách màn hình đã kết nối thành thẻ riêng, bố trí Đa màn hình thành hai cột trên màn hình rộng và cho mỗi danh sách cuộn riêng.
 • Hiển thị tiến độ tìm Miracast trong nút Tìm kiếm, làm mới kết quả mỗi lượt và khôi phục bố cục đã lưu khi màn hình kết nối lại.
 • Tự kết nối lại màn hình có dây sau khi ngắt Wireless DeX nội bộ hoặc Miracast.

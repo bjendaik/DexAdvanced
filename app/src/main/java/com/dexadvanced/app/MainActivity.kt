@@ -17,6 +17,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -25,8 +26,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.chargingdisplay.test.ChargingFeature
@@ -50,6 +55,7 @@ import org.json.JSONObject
 import vn.spenairmouse.dex.SpenConfiguration
 import vn.spenairmouse.dex.SpenPanelActivity
 import vn.spenairmouse.dex.SpenStatus
+import vn.spenairmouse.dex.R as SpenResources
 
 class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     override fun attachBaseContext(newBase: Context) {
@@ -222,7 +228,25 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
                     )
                 },
                 multiMonitorContent = {
-                    MultiMonitorPage(shizukuStatus) { PageHeading(Destination.MULTI_MONITOR) }
+                    val context = LocalContext.current
+                    val configuration = LocalConfiguration.current
+                    val monitorColors = remember(context, configuration, dark, colors) {
+                        val night = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                        val spenContext = context.createConfigurationContext(Configuration(configuration).apply {
+                            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
+                        })
+                        val stroke = Color(spenContext.getColor(SpenResources.color.stroke))
+                        colors.copy(
+                            surface = Color(spenContext.getColor(SpenResources.color.panel)),
+                            onSurface = Color(spenContext.getColor(SpenResources.color.ink)),
+                            onSurfaceVariant = Color(spenContext.getColor(SpenResources.color.muted)),
+                            outline = stroke,
+                            outlineVariant = stroke,
+                        )
+                    }
+                    MaterialTheme(colorScheme = monitorColors) {
+                        MultiMonitorPage(shizukuStatus) { PageHeading(Destination.MULTI_MONITOR) }
+                    }
                 },
                 activityLog = activityLog
             )

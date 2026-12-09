@@ -152,33 +152,6 @@ final class MiracastPlatform {
         call(displayInterface, displayManager, "disconnectWifiDisplay", new Class<?>[]{});
     }
 
-    String capabilities() {
-        StringBuilder result = new StringBuilder();
-        for (String component : List.of(displayInterface.getName(),
-                "android.hardware.display.DisplayTopology",
-                "android.hardware.display.DisplayTopology$TreeNode",
-                "android.hardware.display.SemWifiDisplayConfig$Builder",
-                "android.hardware.display.IWifiDisplayConnectionCallback",
-                "android.net.wifi.p2p.WifiP2pManager",
-                "com.samsung.android.desktopmode.SemDesktopModeManager")) {
-            result.append(component).append('\n');
-            try {
-                for (Method method : Class.forName(component).getDeclaredMethods()) {
-                    String name = method.getName();
-                    if (name.contains("WifiDisplay") || name.contains("P2p") || name.equals("setApConnection")
-                            || name.equals("setMode") || name.equals("discoverPeers") || name.equals("connect")
-                            || name.equals("addDisplay") || name.startsWith("getLogical") || name.equals("rearrange")
-                            || name.contains("DisplayTopology") || name.contains("DesktopMode") || name.equals("onSuccess") || name.equals("onFailure")) {
-                        result.append("  ").append(method.toGenericString()).append('\n');
-                    }
-                }
-            } catch (Exception | LinkageError error) {
-                result.append("  ").append(error).append('\n');
-            }
-        }
-        return result.toString();
-    }
-
     private static Object connectionCallback(Class<?> type, Runnable success, IntConsumer failure) throws Exception {
         Class<?> stub = Class.forName(type.getName() + "$Stub");
         var name = stub.getMethod("getDefaultTransactionName", int.class);

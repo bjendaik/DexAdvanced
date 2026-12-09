@@ -1,11 +1,8 @@
 package com.dexadvanced.multimonitor
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.os.Bundle
 import android.os.SystemClock
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -21,13 +18,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,7 +62,6 @@ import kotlinx.coroutines.withContext
 @Composable
 fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
     val context = LocalContext.current
-    val app = context.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     val remote by MultiMonitorClient.service.collectAsState()
@@ -73,21 +71,6 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
     var refreshError by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     var startingSearch by remember { mutableStateOf(false) }
-    var report by remember { mutableStateOf("") }
-    val writer = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        if (uri != null && report.isNotEmpty()) scope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    checkNotNull(app.contentResolver.openOutputStream(uri)).bufferedWriter(Charsets.UTF_8).use {
-                        it.write(report)
-                    }
-                }
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                operationError = error.toString()
-            }
-        }
-    }
     LaunchedEffect(shizuku) {
         if (shizuku == ShizukuStatus.READY) MultiMonitorClient.ensureBound(context)
         else MultiMonitorClient.unavailable()
@@ -145,7 +128,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
     val wirelessAvailable = feature == MiracastPlatform.WFD_ON || feature == MiracastPlatform.WFD_OFF
     val resultsListState = rememberLazyListState()
     val savedListState = rememberLazyListState()
-    val connect: (String) -> Unit = { address -> action { MultiMonitorClient.connect(app, it, address) } }
+    val connect: (String) -> Unit = { address -> action { it.connect(address) } }
     val disconnect: (String) -> Unit = { address -> action { it.disconnect(address) } }
 
     val arrangementCard: @Composable () -> Unit = {
@@ -267,36 +250,6 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                     arrangementCard()
                     receiverCard()
                     savedCard()
-                }
-            }
-        }
-
-        MonitorCard {
-            OutlinedButton(
-                onClick = {
-                    val service = remote ?: return@OutlinedButton
-                    working = true
-                    operationError = ""
-                    scope.launch {
-                        try {
-                            report = withContext(Dispatchers.IO) { MultiMonitorClient.report(app, service) }
-                        } catch (error: Exception) {
-                            if (error is CancellationException) throw error
-                            operationError = error.toString()
-                        } finally {
-                            working = false
-                        }
-                    }
-                },
-                enabled = remote != null && !working
-            ) { Text(stringResource(if (working) R.string.mm_working else R.string.mm_report)) }
-            if (report.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    context.getSystemService(ClipboardManager::class.java)
-                        .setPrimaryClip(ClipData.newPlainText("DeX Multi Monitor", report))
-                }) { Text(stringResource(R.string.mm_copy)) }
-                OutlinedButton(onClick = { writer.launch("DeXAdvanced-MultiMonitor.txt") }) {
-                    Text(stringResource(R.string.mm_export))
                 }
             }
         }
@@ -428,8 +381,14 @@ private fun ReceiverRow(
 
 @Composable
 private fun MonitorCard(content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.outlinedCardColors(containerColor = colors.surface, contentColor = colors.onSurface),
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             content()
         }
     }
