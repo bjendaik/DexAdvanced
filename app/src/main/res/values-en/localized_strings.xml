@@ -6,6 +6,9 @@
     <string name="nav_dex_web">DeX Web</string>
     <string name="nav_phone_mirror">PhoneMirror</string>
     <string name="open_dex_web">Open DeX Web</string>
+    <string name="open_phone_mirror">Open PhoneMirror</string>
+    <string name="open_multi_monitor">Open Multi Monitor</string>
+    <string name="overview_phone_mirror_pinned">Mirroring in a floating window</string>
     <string name="nav_charging">Battery protection</string>
     <string name="nav_settings">Settings</string>
     <string name="expand_menu">Expand menu</string>
@@ -133,6 +136,8 @@
     <string name="tip_overview_spen">Connection status for Samsung S Pen Air Actions and the virtual system pointer.</string>
     <string name="tip_overview_shizuku">Status of Shizuku ADB shell (UID 2000) service providing non-root system control.</string>
     <string name="tip_overview_dex_web">Stream Wireless DeX or a virtual display to Chrome over your local network.</string>
+    <string name="tip_overview_phone_mirror">Open the page for mirroring and controlling the phone from DeX.</string>
+    <string name="tip_overview_multi_monitor">Open the page for connecting Miracast and arranging DeX displays.</string>
     <string name="tip_settings_language">Switch the application UI language between Vietnamese and English.</string>
     <string name="tip_settings_update">Check for updates and verify APK signatures directly from GitHub Releases.</string>
     <string name="tip_settings_shizuku">Open Shizuku manager to grant or revoke shell UID 2000 permissions.</string>

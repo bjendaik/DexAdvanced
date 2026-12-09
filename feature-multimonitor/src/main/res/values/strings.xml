@@ -3,6 +3,10 @@
     <string name="mm_unavailable">Wireless Display đang tắt hoặc không khả dụng. Kiểm tra cài đặt màn hình không dây và firmware.</string>
     <string name="mm_connecting">Đang kết nối…</string>
     <string name="mm_connected">Đã kết nối</string>
+    <string name="mm_overview_connected">Miracast đã kết nối với %1$s</string>
+    <string name="mm_overview_idle">Chưa kết nối Miracast</string>
+    <string name="mm_overview_in_use">Wireless Display đang được sử dụng</string>
+    <string name="mm_overview_unknown">Chưa đọc được trạng thái Miracast</string>
     <string name="mm_timeout">Hết thời gian xác minh màn hình không dây</string>
     <string name="mm_wired_lost">Màn hình có dây đã ngắt trong lúc kết nối Miracast.</string>
     <string name="mm_failed">Yêu cầu kết nối Samsung thất bại</string>

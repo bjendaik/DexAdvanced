@@ -1,3 +1,4 @@
+• Add status cards and shortcuts for PhoneMirror and Multi Monitor to Overview.
 • Add on-device bug analysis, last-crash details, and GitHub issue drafts in Settings.
 • Add Multi Monitor hover tooltips that share the Overview and S Pen tooltip preference.
 • The Multi Monitor Search button turns on Wi-Fi when needed before looking for Miracast receivers.

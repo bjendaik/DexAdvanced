@@ -6,6 +6,9 @@
     <string name="nav_dex_web">DeX Web</string>
     <string name="nav_phone_mirror">PhoneMirror</string>
     <string name="open_dex_web">Mở DeX Web</string>
+    <string name="open_phone_mirror">Mở PhoneMirror</string>
+    <string name="open_multi_monitor">Mở Đa màn hình</string>
+    <string name="overview_phone_mirror_pinned">Đang phản chiếu trong cửa sổ nổi</string>
     <string name="nav_charging">Bảo vệ pin</string>
     <string name="nav_settings">Cài đặt</string>
     <string name="expand_menu">Mở rộng menu</string>
@@ -133,6 +136,8 @@
     <string name="tip_overview_spen">Trạng thái kết nối Samsung S Pen Air Actions và con trỏ chuột ảo hệ thống.</string>
     <string name="tip_overview_shizuku">Trạng thái dịch vụ Shizuku ADB shell (UID 2000) cấp quyền hệ thống không cần root.</string>
     <string name="tip_overview_dex_web">Phát Wireless DeX hoặc màn hình ảo qua trình duyệt Chrome trên mạng LAN.</string>
+    <string name="tip_overview_phone_mirror">Mở trang phản chiếu và điều khiển màn hình điện thoại từ DeX.</string>
+    <string name="tip_overview_multi_monitor">Mở trang kết nối Miracast và sắp xếp vị trí các màn hình DeX.</string>
     <string name="tip_settings_language">Đổi ngôn ngữ giao diện ứng dụng giữa Tiếng Việt và English.</string>
     <string name="tip_settings_update">Kiểm tra, tải xuống và xác minh chữ ký APK phát hành mới từ GitHub Releases.</string>
     <string name="tip_settings_shizuku">Mở Shizuku để cấp hoặc thu hồi quyền chạy tiến trình shell UID 2000.</string>

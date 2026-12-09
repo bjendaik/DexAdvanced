@@ -174,7 +174,7 @@ internal fun DexApp(
                                 Destination.OVERVIEW -> OverviewPage(
                                     displayStatus, displayControls, battery, protection, pen, shizuku,
                                     onToggleDisplay, onToggleSpen, onToggleProtection,
-                                    onOpenDexWeb = { savedPage = Destination.DEX_WEB }
+                                    onOpenFeature = { savedPage = it }
                                 )
                                 Destination.DISPLAY -> key(dark, LocalDensity.current) {
                                     AndroidView(factory = makeDisplayView, modifier = Modifier.fillMaxSize())

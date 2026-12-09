@@ -3,6 +3,10 @@
     <string name="mm_unavailable">Wireless Display is off or unavailable. Check the wireless display settings and firmware.</string>
     <string name="mm_connecting">Connecting…</string>
     <string name="mm_connected">Connected</string>
+    <string name="mm_overview_connected">Miracast connected to %1$s</string>
+    <string name="mm_overview_idle">No Miracast connection</string>
+    <string name="mm_overview_in_use">Wireless Display is in use</string>
+    <string name="mm_overview_unknown">Miracast status unavailable</string>
     <string name="mm_timeout">Timed out while verifying the wireless display</string>
     <string name="mm_wired_lost">The wired display disconnected while connecting to Miracast.</string>
     <string name="mm_failed">The Samsung connection request failed</string>

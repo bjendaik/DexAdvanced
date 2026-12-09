@@ -38,6 +38,7 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,7 +60,10 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.chargingdisplay.test.BatteryProtectionStatus
 import com.chargingdisplay.test.LogEntry
+import com.dexadvanced.multimonitor.multiMonitorOverviewStatus
 import com.dexadvanced.notifications.HoverTooltips
+import com.dexadvanced.phonemirror.PhoneMirrorOverlayService
+import com.dexadvanced.phonemirror.R as PhoneMirrorResources
 import com.dexadvanced.shizuku.ShizukuStatus
 import com.nhb.sda.DisplayModule
 import dev.dexweb.DexWeb
@@ -78,7 +82,7 @@ fun OverviewPage(
     onToggleDisplay: () -> Unit,
     onToggleSpen: () -> Unit,
     onToggleProtection: () -> Unit,
-    onOpenDexWeb: () -> Unit,
+    onOpenFeature: (Destination) -> Unit,
 ) {
     val context = LocalContext.current
     val unknown = stringResource(R.string.unknown_status)
@@ -265,12 +269,55 @@ fun OverviewPage(
                 status = DexWeb.sessionStatus(context)
                 onDispose { observer.close() }
             }
-            Panel(stringResource(R.string.nav_dex_web)) {
-                Text(status)
-                HoverTooltip(stringResource(R.string.tip_overview_dex_web)) {
-                    OutlinedButton(onOpenDexWeb) { Text(stringResource(R.string.open_dex_web)) }
+            OverviewFeaturePanel(
+                title = stringResource(R.string.nav_dex_web),
+                status = status,
+                actionLabel = stringResource(R.string.open_dex_web),
+                tooltip = stringResource(R.string.tip_overview_dex_web),
+                onOpen = { onOpenFeature(Destination.DEX_WEB) },
+            )
+        }
+        PairedPanels(
+            first = {
+                val pinned by PhoneMirrorOverlayService.activeFlow.collectAsState()
+                val status = when {
+                    pinned -> stringResource(R.string.overview_phone_mirror_pinned)
+                    shizuku != ShizukuStatus.READY -> shizuku.getLabel(context)
+                    else -> stringResource(PhoneMirrorResources.string.pm_idle_title)
                 }
-            }
+                OverviewFeaturePanel(
+                    title = stringResource(R.string.nav_phone_mirror),
+                    status = status,
+                    actionLabel = stringResource(R.string.open_phone_mirror),
+                    tooltip = stringResource(R.string.tip_overview_phone_mirror),
+                    onOpen = { onOpenFeature(Destination.PHONE_MIRROR) },
+                )
+            },
+            second = {
+                OverviewFeaturePanel(
+                    title = stringResource(R.string.nav_multi_monitor),
+                    status = multiMonitorOverviewStatus(shizuku, displays.external.map(ScreenStatus::id).toSet()),
+                    actionLabel = stringResource(R.string.open_multi_monitor),
+                    tooltip = stringResource(R.string.tip_overview_multi_monitor),
+                    onOpen = { onOpenFeature(Destination.MULTI_MONITOR) },
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun OverviewFeaturePanel(
+    title: String,
+    status: String,
+    actionLabel: String,
+    tooltip: String,
+    onOpen: () -> Unit,
+) {
+    Panel(title) {
+        Text(status)
+        HoverTooltip(tooltip) {
+            OutlinedButton(onOpen) { Text(actionLabel) }
         }
     }
 }
