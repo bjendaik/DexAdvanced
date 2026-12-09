@@ -132,6 +132,7 @@ internal fun DexApp(
     releaseDexWebView: (View) -> Unit,
     phoneMirrorContent: @Composable () -> Unit,
     multiMonitorContent: @Composable () -> Unit,
+    onAnalyzeBug: suspend (Context) -> BugReport,
     activityLog: List<String>
 ) {
     var savedPage by rememberSaveable { mutableStateOf(Destination.OVERVIEW) }
@@ -200,7 +201,8 @@ internal fun DexApp(
                                 Destination.SETTINGS -> SettingsPage(
                                     appearance, shizuku, notificationsEnabled, displayControls,
                                     activityLog, chargingLog, onAppearance, onLanguage, onShizuku, onRevokeShizuku,
-                                    onNotificationSettings, onExport, onImport, updateState, onSoftwareUpdate
+                                    onNotificationSettings, onExport, onImport, updateState, onSoftwareUpdate,
+                                    onAnalyzeBug
                                 )
                             }
                         }

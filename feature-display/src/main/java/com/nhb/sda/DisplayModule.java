@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
+import androidx.annotation.Nullable;
 import java.util.List;
 import java.util.function.Consumer;
 import org.json.JSONException;
@@ -19,6 +20,7 @@ public final class DisplayModule {
     private boolean answeringTrial;
     private String answeredToken = "";
 
+    public enum Operation { HIGH_REFRESH, MODE_TRIAL, SCALE, APP_PACING }
     public record Signal(int displayId, int width, int height, float rate) {}
     record Trial(String token, long deadline, boolean verified, String mode, boolean answering) {
         boolean canAnswer(long now) { return !answering && now < deadline; }
@@ -112,6 +114,9 @@ public final class DisplayModule {
                 snapshot.getBoolean("pacingExternal"));
     }
 
+    @Nullable
+    public Operation lastFailedOperation() { return app.diagnostics.lastFailedOperation(); }
+
     Trial trial() {
         Bundle snapshot = app.shizuku.snapshot();
         String token = snapshot.getString("token", "");
@@ -158,7 +163,7 @@ public final class DisplayModule {
 
     private void finishToggle(Bundle result, Consumer<Bundle> callback) {
         changingHighRefresh = false;
-        completed(result, callback);
+        completed(Operation.HIGH_REFRESH, result, callback);
     }
 
     void finishTrial(String token, boolean keep, Consumer<Bundle> callback) {
@@ -175,13 +180,13 @@ public final class DisplayModule {
                 }
             }
             answeringTrial = false;
-            completed(result, callback);
+            completed(Operation.MODE_TRIAL, result, callback);
         });
     }
 
-    private void completed(Bundle result, Consumer<Bundle> callback) {
+    private void completed(Operation operation, Bundle result, Consumer<Bundle> callback) {
         String rawMessage = result.getString("message");
-        app.diagnostics.log(rawMessage);
+        app.diagnostics.recordResult(operation, result);
         if (rawMessage != null && !rawMessage.isEmpty()) {
             Bundle localized = new Bundle(result);
             localized.putString("message", ServiceMessageLocalizer.localize(app, rawMessage));

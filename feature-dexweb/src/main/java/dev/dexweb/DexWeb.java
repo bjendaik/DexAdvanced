@@ -27,6 +27,14 @@ public final class DexWeb {
         return activeVirtualSession() != null;
     }
 
+    public enum SessionFailure {
+        NONE, PHONE_LOCKED, SHIZUKU_DISCONNECTED, WIRELESS_BUSY, START, VIDEO, INPUT
+    }
+
+    public static SessionFailure lastSessionFailure() {
+        return DexService.lastSessionFailure;
+    }
+
     static DexService activeVirtualSession() {
         DexService active = DexService.current;
         return active != null && active.streaming() && active.virtualPreset() != null ? active : null;

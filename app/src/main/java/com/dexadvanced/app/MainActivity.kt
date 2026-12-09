@@ -251,6 +251,13 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
                         ) { PageHeading(Destination.MULTI_MONITOR) }
                     }
                 },
+                onAnalyzeBug = { context ->
+                    analyzeBugReport(
+                        context, shizukuStatus, displayStatus.external.size, displayModule.lastFailedOperation(),
+                        dexScreenOffState.error.isNotEmpty(),
+                        pen.takeIf { spenHardwareAvailable }, protection, chargingLog,
+                    )
+                },
                 activityLog = activityLog
             )
         }

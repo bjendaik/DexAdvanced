@@ -40,12 +40,14 @@ public final class DexService extends Service implements LanServer.Desktop {
     static final String STOP = "dev.dexweb.STOP";
     static volatile DexService current;
     static volatile String lastFailure = "";
+    static volatile DexWeb.SessionFailure lastSessionFailure = DexWeb.SessionFailure.NONE;
     static volatile boolean wirelessDisplayBusy;
     private static final Set<Runnable> observers = new CopyOnWriteArraySet<>();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final IBinder lifetime = new Binder();
     private final Object resources = new Object();
-    private final IBinder.DeathRecipient disconnected = () -> failCapture(getString(R.string.web_shizuku_disconnected));
+    private final IBinder.DeathRecipient disconnected = () ->
+            failCapture(DexWeb.SessionFailure.SHIZUKU_DISCONNECTED, getString(R.string.web_shizuku_disconnected));
     private volatile boolean live = true;
     private volatile LanServer server;
     private volatile ParcelFileDescriptor reader;
@@ -87,6 +89,7 @@ public final class DexService extends Service implements LanServer.Desktop {
         descriptor = getString(R.string.web_open_display);
         current = this;
         lastFailure = "";
+        lastSessionFailure = DexWeb.SessionFailure.NONE;
         wirelessDisplayBusy = false;
         notifyObservers();
         ActivityNotifications.start(this, Slot.WEB, notification(getString(R.string.web_open_display)), 0);
@@ -94,7 +97,7 @@ public final class DexService extends Service implements LanServer.Desktop {
         if (address == null) {
             finish(getString(R.string.web_no_config));
         } else if (!DexWeb.isPhoneUnlocked(this)) {
-            failCapture(getString(R.string.web_unlock_required));
+            failCapture(DexWeb.SessionFailure.PHONE_LOCKED, getString(R.string.web_unlock_required));
         } else {
             int virtualWidth = intent.getIntExtra(VIRTUAL_WIDTH, 0);
             int virtualHeight = intent.getIntExtra(VIRTUAL_HEIGHT, 0);
@@ -104,7 +107,7 @@ public final class DexService extends Service implements LanServer.Desktop {
                 acquireWakeLock();
                 new Thread(() -> run(address, virtualWidth, virtualHeight, virtualDpi, directAccess), "dex-web-session").start();
             } catch (RuntimeException error) {
-                failCapture(ShellDisplay.describe(error));
+                failCapture(DexWeb.SessionFailure.START, ShellDisplay.describe(error));
             }
         }
         return START_NOT_STICKY;
@@ -175,6 +178,7 @@ public final class DexService extends Service implements LanServer.Desktop {
                     synchronized (resources) {
                         if (!live || !lastFailure.isEmpty()) return;
                         lastFailure = reason;
+                        lastSessionFailure = DexWeb.SessionFailure.WIRELESS_BUSY;
                         wirelessDisplayBusy = true;
                     }
                     finish(reason);
@@ -194,11 +198,13 @@ public final class DexService extends Service implements LanServer.Desktop {
             }
             notifyObservers();
             readFrames(pipe[0], Objects.requireNonNull(server));
-            if (live) failCapture(getString(R.string.web_video_ended));
+            if (live) failCapture(DexWeb.SessionFailure.VIDEO, getString(R.string.web_video_ended));
         } catch (EOFException e) {
-            if (live) failCapture(getString(R.string.web_video_service_ended));
+            if (live) failCapture(started ? DexWeb.SessionFailure.VIDEO : DexWeb.SessionFailure.START,
+                    getString(R.string.web_video_service_ended));
         } catch (Exception e) {
-            if (live) failCapture(ShellDisplay.describe(e));
+            if (live) failCapture(started ? DexWeb.SessionFailure.VIDEO : DexWeb.SessionFailure.START,
+                    ShellDisplay.describe(e));
         } finally {
             if (started) {
                 try { access.stop(); } catch (Exception ignored) { }
@@ -278,11 +284,12 @@ public final class DexService extends Service implements LanServer.Desktop {
         }
     }
 
-    private void failCapture(String reason) {
+    private void failCapture(DexWeb.SessionFailure failure, String reason) {
         LanServer active;
         synchronized (resources) {
             if (!live || !lastFailure.isEmpty()) return;
             lastFailure = reason;
+            lastSessionFailure = failure;
             descriptor = getString(R.string.web_stopped_reason, reason);
             Journal.add(reason);
             active = server;
@@ -415,7 +422,7 @@ public final class DexService extends Service implements LanServer.Desktop {
             IShellDisplay access = shell;
             if (access != null && !resizingVirtual() && lastFailure.isEmpty() && canShare()) access.input(event);
         } catch (Exception e) {
-            failCapture("Đã dừng sau lỗi input: " + ShellDisplay.describe(e));
+            failCapture(DexWeb.SessionFailure.INPUT, "Đã dừng sau lỗi input: " + ShellDisplay.describe(e));
         }
     }
 

@@ -1225,6 +1225,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         app.shizuku.submit(api -> api.scaleDisplay(id, identity, reqWidth, reqHeight, reqDensity), result -> {
             pacingBusy = false;
             scaleFingerprint = "";
+            app.diagnostics.recordResult(DisplayModule.Operation.SCALE, result);
             if (visible && !host.isDestroyed()) {
                 completed(result);
             }
@@ -1303,7 +1304,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             if (timing.isEmpty() && ok) app.profiles.forgetPhoneMode(target);
             pacingBusy = false;
             if (alsoScale) scaleFingerprint = "";
-            app.diagnostics.log(result.getString("message"));
+            app.diagnostics.recordResult(DisplayModule.Operation.APP_PACING, result);
             if (ok) {
                 pacingKey = null;
                 draftMode = null;

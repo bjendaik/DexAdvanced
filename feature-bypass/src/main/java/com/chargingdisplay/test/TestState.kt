@@ -49,6 +49,8 @@ data class Session(
 )
 
 data class LogEntry(val time: String, val scope: String, val evidence: Evidence, val detail: String) {
+    val isFailure: Boolean get() = evidence == Evidence.ERROR || evidence == Evidence.DENIED
+
     override fun toString() = "$time  [${evidence.label}]  $scope · $detail"
 }
 

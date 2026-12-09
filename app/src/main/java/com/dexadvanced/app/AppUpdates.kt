@@ -178,7 +178,7 @@ private class InvalidUpdate(message: String) : IOException(message)
 
 internal object ReleaseUpdates {
     const val OPEN_SETTINGS = "com.dexadvanced.app.OPEN_UPDATES"
-    private const val REPOSITORY = "bjendaik/DexAdvanced"
+    const val REPOSITORY = "bjendaik/DexAdvanced"
     private const val NOTIFICATION_ID = 0x445855
     private const val CHECK_JOB_ID = 0x44554A
     private const val MAX_APK_BYTES = 128L * 1024L * 1024L

@@ -13,8 +13,8 @@ android {
         applicationId = "com.dexadvanced.app"
         minSdk = 31
         targetSdk = 35
-        versionCode = 97
-        versionName = "0.4.89-dev"
+        versionCode = 98
+        versionName = "0.4.90-dev"
         ndk.abiFilters += listOf("arm64-v8a", "x86_64")
     }
 
@@ -43,4 +43,5 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
     implementation("androidx.compose.material3:material3")
+    testImplementation("junit:junit:4.13.2")
 }

@@ -8,6 +8,7 @@ import java.util.ArrayDeque;
 final class DiagnosticsManager {
     private final Context context;
     private final ArrayDeque<String> events = new ArrayDeque<>();
+    private DisplayModule.Operation lastFailedOperation;
 
     DiagnosticsManager(Context context) { this.context = context; }
 
@@ -18,6 +19,13 @@ final class DiagnosticsManager {
     }
 
     synchronized java.util.List<String> recentEvents() { return java.util.List.copyOf(events); }
+
+    synchronized void recordResult(DisplayModule.Operation operation, Bundle result) {
+        log(result.getString("message"));
+        if (result.containsKey("ok")) lastFailedOperation = result.getBoolean("ok") ? null : operation;
+    }
+
+    synchronized DisplayModule.Operation lastFailedOperation() { return lastFailedOperation; }
 
     synchronized String report(Bundle state) {
         var app = DexApplication.from(context);

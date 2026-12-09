@@ -3,7 +3,7 @@ package com.nhb.sda;
 import android.app.Application;
 import android.content.Context;
 
-public final class DexApplication extends Application {
+public class DexApplication extends Application {
     SettingsRepository settings;
     DisplayProfileManager profiles;
     ShizukuManager shizuku;

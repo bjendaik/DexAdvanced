@@ -39,6 +39,7 @@
     <string name="mm_no_saved_receivers">No saved displays yet.</string>
     <string name="mm_remove_receiver">Remove</string>
     <string name="mm_saved_receivers_error">Could not read or save previously connected displays.</string>
+    <string name="mm_report_status_unavailable">Could not read the Miracast service status. Open Multi Monitor and run the analysis again.</string>
     <string name="tip_mm_arrangement">Drag a display tile to choose the edge the pointer crosses. Its position is saved for the next connection.</string>
     <string name="tip_mm_scan">Start a new Miracast search. Wi-Fi turns on automatically if needed.</string>
     <string name="tip_mm_connect">Open a second DeX display on this device over Miracast.</string>

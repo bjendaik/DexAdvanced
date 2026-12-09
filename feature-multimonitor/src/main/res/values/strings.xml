@@ -39,6 +39,7 @@
     <string name="mm_no_saved_receivers">Chưa có màn hình nào được lưu.</string>
     <string name="mm_remove_receiver">Loại bỏ</string>
     <string name="mm_saved_receivers_error">Chưa đọc hoặc lưu được danh sách màn hình đã kết nối.</string>
+    <string name="mm_report_status_unavailable">Chưa đọc được trạng thái dịch vụ Miracast. Mở Đa màn hình rồi phân tích lại.</string>
     <string name="tip_mm_arrangement">Kéo ô màn hình để chọn mép chuột đi qua. Vị trí được lưu cho lần kết nối tiếp theo.</string>
     <string name="tip_mm_scan">Bắt đầu lượt dò Miracast mới. Wi-Fi sẽ tự bật nếu đang tắt.</string>
     <string name="tip_mm_connect">Mở màn hình DeX thứ hai trên thiết bị này qua Miracast.</string>

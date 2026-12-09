@@ -202,16 +202,9 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
             }
 
             val status = when (phase) {
-                "wifiEnableFailed" -> R.string.mm_wifi_enable_failed
-                "wifiEnableTimeout" -> R.string.mm_wifi_enable_timeout
-                "enableTimeout" -> R.string.mm_enable_timeout
-                "timeout" -> R.string.mm_timeout
-                "receiverNotFound" -> R.string.mm_receiver_not_found
-                "wiredLost" -> R.string.mm_wired_lost
-                "failed" -> R.string.mm_failed
                 "ended" -> R.string.mm_ended
                 "wiredDisconnected" -> R.string.mm_wired_disconnected
-                else -> null
+                else -> connectionProblemMessage(phase)
             }
             if (status != null) Text(stringResource(status))
             if (phase in listOf("failed", "wiredLost", "timeout", "enableTimeout", "wifiEnableFailed")) {

@@ -1,5 +1,6 @@
 package com.dexadvanced.app
 
+import android.content.Context
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -291,6 +292,7 @@ internal fun SettingsPage(
     onImport: () -> Unit,
     updateState: UpdateState,
     onSoftwareUpdate: () -> Unit,
+    onAnalyzeBug: suspend (Context) -> BugReport,
 ) {
     var showLog by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
@@ -384,6 +386,9 @@ internal fun SettingsPage(
                 OutlinedButton(onExport) { Text(stringResource(R.string.backup_export)) }
                 OutlinedButton(onImport) { Text(stringResource(R.string.backup_import)) }
             }
+        }
+        Panel(stringResource(R.string.bug_report_title)) {
+            BugReportContent(onAnalyzeBug)
         }
         Panel(stringResource(R.string.activity_log)) {
             HoverTooltip(stringResource(R.string.tip_settings_log)) {
