@@ -10,7 +10,6 @@
     <string name="web_server_hint">HTTP port 8080. Use on a trusted private network.</string>
     <string name="web_display_mode">Display mode</string>
     <string name="web_virtual_settings_title">DeX Web virtual display</string>
-    <string name="web_virtual_settings_hint">The saved configuration is used when you start a virtual display session.</string>
     <string name="web_open_virtual_settings">Virtual display settings · %1$s</string>
     <string name="web_no_address">No address</string>
     <string name="web_inactive">No active session</string>
@@ -78,11 +77,10 @@
     <string name="tip_web_copy">Copy the active DeX Web URL to clipboard for opening in Chrome.</string>
     <string name="tip_web_files">Pick a file from your phone to send directly to the connected Chrome browser.</string>
     <string name="web_virtual_target_refresh">Target refresh rate · %1$d Hz (fixed)</string>
-    <string name="web_virtual_preset_saved">Saved for the next virtual display session.</string>
     <string name="web_virtual_resizing">Changing resolution…</string>
     <string name="web_virtual_active_preset">Current resolution · %1$s · %2$d DPI</string>
     <string name="web_virtual_scale_dpi">%1$d%% · %2$d DPI</string>
     <string name="web_virtual_default_dpi">100%% · %1$d DPI (Default)</string>
-    <string name="tip_web_virtual_dpi">Adjust the interface density of the DeX Web virtual display.</string>
+    <string name="tip_web_virtual_dpi">The virtual display keeps its current DPI when you change its resolution.</string>
     <string name="tip_web_virtual_refresh">The DeX Web virtual display uses a 30 Hz target refresh rate.</string>
 </resources>

@@ -1,3 +1,4 @@
+• The virtual display appears in Choose display while its session is active. It shares the display layout with locked refresh rate and DPI.
 • Matched the wired and DeX Web virtual display settings layouts and added DPI controls.
 • Added the DeX Web virtual display to the display picker and enabled resolution changes during a session.
 • Moved DeX Web virtual display aspect ratio and resolution settings to the Display tab.

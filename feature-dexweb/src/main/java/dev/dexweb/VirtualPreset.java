@@ -1,11 +1,11 @@
 package dev.dexweb;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 
 record VirtualPreset(VirtualResolution resolution, int dpi) {
     static final int DEFAULT_DPI = 240;
-    static final VirtualPreset DEFAULT = new VirtualPreset(VirtualResolution.DEFAULT, DEFAULT_DPI);
 
     private static final List<Integer> DENSITIES = List.of(180, 204, DEFAULT_DPI, 276, 312, 360, 420, 480, 540, 600, 640);
 
@@ -29,6 +29,17 @@ record VirtualPreset(VirtualResolution resolution, int dpi) {
     VirtualPreset withResolution(VirtualResolution size) {
         var allowed = densities(size);
         return new VirtualPreset(size, Math.min(dpi, allowed.get(allowed.size() - 1)));
+    }
+
+    static List<VirtualResolution> resolutionsAtDpi(VirtualResolution.Ratio ratio, int dpi) {
+        return ratio.resolutions.stream().filter(size -> densities(size).contains(dpi)).collect(Collectors.toList());
+    }
+
+    static VirtualPreset atFixedDpi(VirtualResolution.Ratio ratio, int height, int dpi) {
+        VirtualResolution size = resolutionsAtDpi(ratio, dpi).stream()
+                .min(Comparator.comparingInt(option -> Math.abs(option.height() - height)))
+                .orElseThrow();
+        return new VirtualPreset(size, dpi);
     }
 
     int width() { return resolution.width(); }

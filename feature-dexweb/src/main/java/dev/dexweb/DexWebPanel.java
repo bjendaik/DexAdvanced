@@ -274,13 +274,11 @@ public final class DexWebPanel {
     }
 
     private void renderVirtualSettings() {
-        var active = DexService.current;
-        var running = active == null ? null : active.virtualResolution();
-        boolean show = selectedMode == VIRTUAL_MODE || running != null;
-        virtualSettings.setVisibility(show ? View.VISIBLE : View.GONE);
-        if (show) {
-            var size = running != null ? running : VirtualDisplaySettings.load(preferences).resolution();
-            PhoneUi.setText(virtualSettings, host.getString(R.string.web_open_virtual_settings, size));
+        var active = DexWeb.activeVirtualSession();
+        virtualSettings.setVisibility(active == null ? View.GONE : View.VISIBLE);
+        if (active != null) {
+            PhoneUi.setText(virtualSettings,
+                    host.getString(R.string.web_open_virtual_settings, active.virtualResolution()));
         }
     }
 

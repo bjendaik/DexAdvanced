@@ -105,6 +105,9 @@
     <string name="shizuku_user_service_disconnected">Chưa kết nối Shizuku UserService</string>
     <string name="shizuku_request_failed">Không hoàn thành yêu cầu · %1$s</string>
     <string name="tip_display_choose">Chọn màn hình đích (màn hình ngoài DeX hoặc màn hình điện thoại) để xem thông số và chỉnh tần số.</string>
+    <string name="tip_display_virtual_fps">Tốc độ khung hình đo từ luồng video DeX Web.</string>
+    <string name="tip_display_virtual_signal">Tần số quét mục tiêu của màn hình ảo DeX Web.</string>
+    <string name="tip_display_virtual_info">Độ phân giải và DPI của màn hình ảo đang chạy.</string>
     <string name="tip_display_fps">FPS ứng dụng đo thực tế theo thời gian thực qua Choreographer trên màn hình đang chọn.</string>
     <string name="tip_display_signal">Tần số quét tín hiệu vật lý đang xuất ra màn hình (từ Qualcomm IDisplayConfig hoặc Android Display).</string>
     <string name="tip_display_info">Loại kết nối, mode vật lý hiện tại, độ phân giải logic của DeX, mức Hz tối đa ở độ phân giải này và Hz panel điện thoại.</string>

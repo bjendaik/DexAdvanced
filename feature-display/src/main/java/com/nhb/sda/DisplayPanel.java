@@ -55,8 +55,9 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private int measuringId = -1;
     private final Runnable readFrameRate = this::renderMeasuredRate;
     private Spinner displays;
-    private LinearLayout physicalInfo, physicalOptions, physicalFooter, virtualInfo, virtualOptions;
+    private LinearLayout physicalOptions, virtualOptions;
     private String virtualDisplayName;
+    private BooleanSupplier virtualDisplayActive;
     private boolean virtualSelected;
     private List<Bundle> available = new ArrayList<>();
     private MaterialButton samsungRefresh;
@@ -158,9 +159,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     public View createView(Context context, boolean dark, int accent, int onAccent, int surface, int pageIcon,
-                           String virtualName, Consumer<VirtualControls> virtualSettings) {
+                           String virtualName, BooleanSupplier isVirtualActive, Consumer<VirtualControls> virtualSettings) {
         hide();
         virtualDisplayName = virtualSettings == null ? null : virtualName;
+        virtualDisplayActive = isVirtualActive;
+        virtualSelected = false;
         Configuration configuration = new Configuration(context.getResources().getConfiguration());
         configuration.uiMode = (configuration.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
                 | (dark ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
@@ -215,11 +218,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         Ui.heading(card, host.getString(R.string.display_device), 20);
         displays = spinner(card, host.getString(R.string.display_choose), this::selectDisplay);
         HoverTooltips.bind(displays, host.getString(R.string.tip_display_choose));
-        virtualInfo = Ui.column(panelContext);
-        card.addView(virtualInfo);
-        physicalInfo = Ui.column(panelContext);
-        card.addView(physicalInfo);
-        card = physicalInfo;
         Ui.text(card, host.getString(R.string.display_measured_pacing), 13);
         externalHz = Ui.heading(card, "— fps", 34);
         HoverTooltips.bind(externalHz, host.getString(R.string.tip_display_fps));
@@ -246,25 +244,22 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
         LinearLayout pacingCard = Ui.card(columns.right, surface);
         Ui.heading(pacingCard, host.getString(R.string.display_app_pacing), 20);
+        samsungRefresh = Ui.button(pacingCard, host.getString(R.string.display_high_refresh_on), accent, this::samsungHighRefresh);
+        HoverTooltips.bind(samsungRefresh, host.getString(R.string.tip_display_high_refresh_btn));
+        status = Ui.text(pacingCard, "", 14);
+        Ui.space(pacingCard, 12);
         virtualOptions = Ui.column(panelContext);
         pacingCard.addView(virtualOptions);
         physicalOptions = Ui.column(panelContext);
         pacingCard.addView(physicalOptions);
         if (virtualSettings != null) {
-            Ui.text(virtualInfo, host.getString(R.string.display_measured_pacing), 13);
-            TextView measured = Ui.heading(virtualInfo, "— fps", 34);
-            TextView targetRate = Ui.text(virtualInfo, "", 14);
-            TextView displayMode = Ui.text(virtualInfo, "", 14);
             ScaleFields fields = scaleFields(virtualOptions, accent, () -> {}, () -> {}, () -> {}, () -> {}, () -> {});
             TextView feedback = Ui.text(virtualOptions, "", 14);
-            virtualSettings.accept(new VirtualControls(measured, targetRate, displayMode, fields.resolution(),
-                    fields.ratio(), fields.refreshRate(), fields.density(), fields.apply(), fields.reset(), feedback));
+            virtualSettings.accept(new VirtualControls(externalHz, signalHz, externalInfo, fields.resolution(),
+                    fields.ratio(), fields.refreshRate(), fields.density(), fields.apply(), fields.reset(), feedback,
+                    this::render));
         }
         card = physicalOptions;
-        samsungRefresh = Ui.button(card, host.getString(R.string.display_high_refresh_on), accent, this::samsungHighRefresh);
-        HoverTooltips.bind(samsungRefresh, host.getString(R.string.tip_display_high_refresh_btn));
-        status = Ui.text(card, "", 14);
-        Ui.space(card, 12);
         phoneSizeBox = Ui.column(panelContext);
         phoneSizeBox.setVisibility(View.GONE);
         pacingSize = spinner(phoneSizeBox, host.getString(R.string.display_resolution), this::updatePacingRates);
@@ -299,9 +294,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         keepMode = Ui.button(answers, host.getString(R.string.display_keep), accent, () -> finishMode(true));
         cancelMode.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         keepMode.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        physicalFooter = Ui.column(panelContext);
-        pacingCard.addView(physicalFooter);
-        card = physicalFooter;
+        card = Ui.column(panelContext);
+        pacingCard.addView(card);
         pacingStatus = Ui.text(card, host.getString(R.string.display_no_pacing), 14);
         phoneDefault = Ui.button(card, host.getString(R.string.display_restore_phone), accent, () -> requestPacing(""));
         HoverTooltips.bind(phoneDefault, host.getString(R.string.tip_display_phone_default));
@@ -345,7 +339,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     public record VirtualControls(TextView frameRate, TextView targetRate, TextView currentMode,
                                   Spinner resolution, Spinner ratio, Spinner refreshRate, Spinner density,
-                                  Button apply, Button reset, TextView feedback) {}
+                                  Button apply, Button reset, TextView feedback, Runnable refreshDisplays) {}
 
     private record ScaleFields(LinearLayout topRow, LinearLayout refreshCell, LinearLayout densityCell,
                                Spinner resolution, Spinner ratio, Spinner refreshRate, Spinner density,
@@ -432,7 +426,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 available.add(phone);
             }
         }
-        if (virtualDisplayName != null) {
+        if (virtualDisplayName != null && virtualDisplayActive.getAsBoolean()) {
             Bundle virtual = new Bundle();
             virtual.putString("identity", DEX_WEB_DISPLAY);
             virtual.putString("name", virtualDisplayName);
@@ -483,12 +477,20 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void showDisplay(Bundle choice) {
-        virtualSelected = isVirtualDisplay(choice);
+        boolean virtual = isVirtualDisplay(choice);
+        if (virtual != virtualSelected) {
+            HoverTooltips.bind(externalHz, host.getString(virtual ? R.string.tip_display_virtual_fps : R.string.tip_display_fps));
+            HoverTooltips.bind(signalHz, host.getString(virtual ? R.string.tip_display_virtual_signal : R.string.tip_display_signal));
+            HoverTooltips.bind(externalInfo, host.getString(virtual ? R.string.tip_display_virtual_info : R.string.tip_display_info));
+            if (virtual) {
+                externalHz.setText("— fps");
+                signalHz.setText("");
+                externalInfo.setText("");
+            }
+        }
+        virtualSelected = virtual;
         selected = virtualSelected ? null : choice;
-        physicalInfo.setVisibility(virtualSelected ? View.GONE : View.VISIBLE);
         physicalOptions.setVisibility(virtualSelected ? View.GONE : View.VISIBLE);
-        physicalFooter.setVisibility(virtualSelected ? View.GONE : View.VISIBLE);
-        virtualInfo.setVisibility(virtualSelected ? View.VISIBLE : View.GONE);
         virtualOptions.setVisibility(virtualSelected ? View.VISIBLE : View.GONE);
     }
 
@@ -505,14 +507,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private void renderExternal() {
         var state = app.shizuku.snapshot();
-        if (selected == null) {
+        if (selected == null && !virtualSelected) {
             signalHz.setText(host.getString(R.string.display_signal_missing));
             externalInfo.setText(host.getString(R.string.display_external_missing));
-            if (highRefreshInfo != null) highRefreshInfo.setVisibility(View.GONE);
-            if (backendInfo != null) backendInfo.setVisibility(View.GONE);
-            if (capabilityInfo != null) capabilityInfo.setVisibility(View.GONE);
-            if (pacingSourceInfo != null) pacingSourceInfo.setVisibility(View.GONE);
-        } else {
+        } else if (selected != null) {
             String androidHz = RefreshRateMonitor.hz(selected.getFloat("reported")) + " Hz";
             ModeSpec composer = ModeSpec.parse(selected.getString("composerTiming", ""));
             signalHz.setText((host.getString(R.string.display_signal_prefix) + " ") + (composer == null
@@ -526,12 +524,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             if (!Float.isFinite(phoneHz)) {
                 phoneHz = RefreshRateMonitor.reported(RefreshRateMonitor.display(host, Display.DEFAULT_DISPLAY));
             }
-            String capabilityText = state.getString("capability", "");
-            String sourceName = localizedPacingSource(
-                    state.getString("pacingSource", ""),
-                    state.getString("pacingOwnership", "NONE"));
-            String highRefreshLine = localizedHighRefreshSummary(state);
-            String backendLine = localizedHighRefreshBackend(state);
             externalInfo.setText(localizedTransport(selected) + "\n"
                     + (wireless ? (host.getString(R.string.display_virtual_mode) + " ") : (host.getString(R.string.display_physical_mode) + " ")) + RefreshRateMonitor.resolution(RefreshRateMonitor.active(selected))
                     + host.getString(R.string.display_logical_prefix) + selected.getInt("width") + " × " + selected.getInt("height")
@@ -540,14 +532,24 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                             : "\nQualcomm · " + composer.width() + " × " + composer.height()
                                     + (host.getString(R.string.display_android_reported) + " ") + androidHz)
                     + (Float.isFinite(phoneHz) ? host.getString(R.string.display_phone_rate_prefix) + RefreshRateMonitor.hz(phoneHz) + " Hz" : ""));
-            bindInfoRow(highRefreshInfo, host.getString(R.string.display_high_refresh_prefix), highRefreshLine,
+        }
+        if (selected != null || virtualSelected) {
+            String capabilityText = state.getString("capability", "");
+            String sourceName = localizedPacingSource(state.getString("pacingSource", ""),
+                    state.getString("pacingOwnership", "NONE"));
+            bindInfoRow(highRefreshInfo, host.getString(R.string.display_high_refresh_prefix), localizedHighRefreshSummary(state),
                     tooltipForHighRefresh(state));
-            bindInfoRow(backendInfo, host.getString(R.string.display_high_refresh_backend_prefix), backendLine,
+            bindInfoRow(backendInfo, host.getString(R.string.display_high_refresh_backend_prefix), localizedHighRefreshBackend(state),
                     host.getString(R.string.tip_display_backend));
             bindInfoRow(capabilityInfo, host.getString(R.string.display_capability_prefix), capabilityText,
                     tooltipForCapability(state, capabilityText));
             bindInfoRow(pacingSourceInfo, host.getString(R.string.display_pacing_source_prefix), sourceName,
                     tooltipForPacingSource(state));
+        } else {
+            highRefreshInfo.setVisibility(View.GONE);
+            backendInfo.setVisibility(View.GONE);
+            capabilityInfo.setVisibility(View.GONE);
+            pacingSourceInfo.setVisibility(View.GONE);
         }
         boolean activeHighRefresh = state.getBoolean("highRefreshActive")
                 || "ON".equals(state.getString("highRefreshSystemState"))
@@ -578,6 +580,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private void renderMeasuredRate() {
         handler.removeCallbacks(readFrameRate);
+        if (virtualSelected) return;
         int target = selected == null ? -1 : selected.getInt("id");
         long now = android.os.SystemClock.elapsedRealtime();
         double fps = target >= 0 && target == measuringId && now - localFpsAt < 1800

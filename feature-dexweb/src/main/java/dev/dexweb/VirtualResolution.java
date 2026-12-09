@@ -27,16 +27,6 @@ record VirtualResolution(int width, int height) {
             this.resolutions = List.of(resolutions);
         }
 
-        VirtualResolution closestToHeight(int height) {
-            VirtualResolution closest = resolutions.get(0);
-            for (VirtualResolution option : resolutions) {
-                if (Math.abs(option.height() - height) < Math.abs(closest.height() - height)) {
-                    closest = option;
-                }
-            }
-            return closest;
-        }
-
         @Override public String toString() { return label; }
     }
 

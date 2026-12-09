@@ -105,6 +105,9 @@
     <string name="shizuku_user_service_disconnected">Shizuku UserService not connected</string>
     <string name="shizuku_request_failed">Request failed · %1$s</string>
     <string name="tip_display_choose">Choose the target display (wired/wireless DeX or internal phone screen) to inspect metrics and refresh rate controls.</string>
+    <string name="tip_display_virtual_fps">Frame rate measured from the DeX Web video stream.</string>
+    <string name="tip_display_virtual_signal">Target refresh rate for the DeX Web virtual display.</string>
+    <string name="tip_display_virtual_info">Resolution and DPI of the active virtual display.</string>
     <string name="tip_display_fps">Real-time app rendering frame rate measured via Choreographer on the selected display.</string>
     <string name="tip_display_signal">Physical display refresh timing sent over the cable (reported by Qualcomm IDisplayConfig or Android Display).</string>
     <string name="tip_display_info">Connection transport, active physical mode, logical DeX resolution, maximum supported Hz at this size, and phone panel rate.</string>

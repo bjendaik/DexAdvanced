@@ -385,6 +385,10 @@ public final class DexService extends Service implements LanServer.Desktop {
         if (!live || access == null || current == null || current.equals(preset) || !lastFailure.isEmpty()) return false;
         var request = new ResizeRequest(preset, savePreset);
         if (!virtualResize.compareAndSet(null, request)) return false;
+        if (savePreset && virtualPreset.dpi() != preset.dpi()) {
+            virtualResize.compareAndSet(request, null);
+            return false;
+        }
         boolean accepted = false;
         try {
             accepted = access.resizeVirtual(preset.width(), preset.height(), preset.dpi());

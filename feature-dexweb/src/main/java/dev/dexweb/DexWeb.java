@@ -23,6 +23,15 @@ public final class DexWeb {
         return Build.VERSION.SDK_INT >= 34;
     }
 
+    public static boolean hasVirtualDisplay() {
+        return activeVirtualSession() != null;
+    }
+
+    static DexService activeVirtualSession() {
+        DexService active = DexService.current;
+        return active != null && active.streaming() && active.virtualPreset() != null ? active : null;
+    }
+
     public static String sessionStatus(Context context) {
         DexService active = DexService.current;
         if (active != null) {
