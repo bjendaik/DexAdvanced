@@ -7,6 +7,7 @@ import android.view.Display;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -116,20 +117,107 @@ final class PointerLayout {
             platform.rearrangeTopology(topology, positions);
         }
 
+        if (!writeVerified(platform, layout, topology, expected, primary, geometryChanged)) {
+            return apply(platform, revision, movedId, x, y, connectedDisplayId);
+        }
+        return true;
+    }
+
+    private static boolean writeVerified(MiracastPlatform platform, Layout layout, Object topology,
+                                         Map<Integer, Tile> expected, int primary, boolean geometryChanged) throws Exception {
         var candidate = tiles(topology);
         if (!sameSizes(expected, candidate) || primary(topology) != primary) {
             throw new IllegalStateException("Android could not preserve the displays in the mouse layout");
         }
-        if (!inspect(platform, platform.screens()).revision().equals(initialRevision)) throw stale();
-        if (!platform.writeTopology(topology, geometryChanged)) {
-            return apply(platform, revision, movedId, x, y, connectedDisplayId);
-        }
+        if (!inspect(platform, platform.screens()).revision().equals(layout.revision())) throw stale();
+        if (!platform.writeTopology(topology, geometryChanged)) return false;
 
         Object readback = platform.readTopology();
         if (primary(readback) != primary || !sameArrangement(candidate, tiles(readback), primary)) {
             throw new IllegalStateException("Firmware did not retain the requested mouse layout");
         }
         return true;
+    }
+
+    static void remember(MiracastPlatform platform, PointerLayoutStore store) throws Exception {
+        Layout layout = inspect(platform, platform.screens());
+        Map<String, Tile> displays = byIdentity(layout);
+        remember(layout, displays, store);
+    }
+
+    private static void remember(Layout layout, Map<String, Tile> displays, PointerLayoutStore store) throws Exception {
+        Tile anchor = layout.live().get(layout.primary());
+        if (displays.size() < 2 || anchor == null) return;
+
+        var positions = new LinkedHashMap<String, PointerLayoutStore.Position>();
+        displays.forEach((identity, tile) -> positions.put(identity,
+                new PointerLayoutStore.Position(tile.x() - anchor.x(), tile.y() - anchor.y())));
+        store.remember(positions);
+    }
+
+    record Restore(String membership, boolean changed) {}
+
+    static Restore restoreSaved(MiracastPlatform platform, PointerLayoutStore store, String previous) throws Exception {
+        Layout layout = inspect(platform, platform.screens());
+        Map<String, Tile> displays = byIdentity(layout);
+        if (displays.size() < 2) return new Restore("", false);
+        String membership = new TreeMap<>(displays).entrySet().stream()
+                .map(entry -> entry.getKey() + "=" + entry.getValue().id())
+                .collect(java.util.stream.Collectors.joining("|"));
+        if (membership.equals(previous)) return new Restore(membership, false);
+        var saved = store.find(displays.keySet());
+        if (saved.isEmpty()) {
+            remember(layout, displays, store);
+            return new Restore(membership, false);
+        }
+        var restored = restorePositions(displays, saved);
+        if (sameArrangement(restored, layout.live(), layout.primary())) return new Restore(membership, false);
+
+        var positions = new LinkedHashMap<Integer, PointF>();
+        restored.forEach((id, tile) -> positions.put(id, new PointF(tile.x(), tile.y())));
+        platform.rearrangeTopology(layout.topology(), positions);
+        boolean changed = writeVerified(platform, layout, layout.topology(), layout.live(), layout.primary(), false);
+        return new Restore(membership, changed);
+    }
+
+    private static Map<String, Tile> byIdentity(Layout layout) {
+        var displays = new LinkedHashMap<String, Tile>();
+        for (Tile tile : layout.live().values()) {
+            if (!layout.editable(tile.id())) return Map.of();
+            String identity = stableIdentity(layout.observed().get(tile.id()));
+            if (identity.isEmpty() || displays.putIfAbsent(identity, tile) != null) return Map.of();
+        }
+        return displays;
+    }
+
+    static String stableIdentity(MiracastPlatform.Screen screen) {
+        String uniqueId = screen.uniqueId();
+        if (uniqueId == null) return "";
+        if (screen.wired() || screen.id() == Display.DEFAULT_DISPLAY) {
+            return uniqueId.startsWith("local:") ? uniqueId : "";
+        }
+        if (screen.type() != MiracastPlatform.TYPE_WIFI) return "";
+        String id = uniqueId.toLowerCase(Locale.ROOT);
+        String prefix = id.startsWith("wifi:desktop:") ? "wifi:desktop:" : "wifi:";
+        if (!id.startsWith(prefix)) return "";
+        String receiver = MiracastPlatform.receiverKey(id.substring(prefix.length()));
+        if (receiver.isEmpty()) return "";
+        String name = screen.name();
+        if (name != null && name.matches("DeX Web [0-9a-f]{10}")
+                && receiver.replace(":", "").equals("02" + name.substring("DeX Web ".length()))) {
+            return "dexweb:internal";
+        }
+        return "wifi:" + receiver;
+    }
+
+    static Map<Integer, Tile> restorePositions(Map<String, Tile> displays,
+                                               Map<String, PointerLayoutStore.Position> saved) {
+        var restored = new LinkedHashMap<Integer, Tile>();
+        displays.forEach((identity, tile) -> {
+            var position = saved.get(identity);
+            restored.put(tile.id(), tile.at(position.x(), position.y()));
+        });
+        return restored;
     }
 
     static Map<Integer, Tile> membership(Map<Integer, Tile> current,

@@ -37,6 +37,20 @@ public final class ReceiverSelectionTest {
         assertEquals(List.of(TARGET, OTHER), List.copyOf(discovery.results().keySet()));
     }
 
+    @Test public void newSearchClearsOldResultsAndDropsTheFrameworksStaleReceiver() {
+        var discovery = new ReceiverDiscovery();
+        var old = new MiracastPlatform.Receiver(TARGET, "Laptop", true, true);
+        var fresh = new MiracastPlatform.Receiver(OTHER, "TV", true, true);
+        discovery.observe(status(1, old));
+
+        discovery.beginRound(status(0, old));
+        assertTrue(discovery.results().isEmpty());
+        discovery.observe(status(1, old, fresh));
+        discovery.observe(status(1, fresh));
+        discovery.observe(status(0));
+        assertEquals(List.of(OTHER), List.copyOf(discovery.results().keySet()));
+    }
+
     @Test public void importsRememberedMiracastDisplaysAndSkipsDeXWebIdentities() {
         assertTrue(ReceiverHistory.isPreviouslyConnected(
                 new MiracastPlatform.Receiver(TARGET, "Laptop", false, false, true)));

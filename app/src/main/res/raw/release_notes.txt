@@ -1,3 +1,4 @@
+• Hiển thị tiến độ tìm Miracast trong nút Tìm kiếm, làm mới kết quả mỗi lượt và khôi phục bố cục đã lưu khi màn hình kết nối lại.
 • Tự kết nối lại màn hình có dây sau khi ngắt Wireless DeX nội bộ hoặc Miracast.
 • Hiển thị độ phân giải, tỉ lệ, DPI và tần số quét của Wireless DeX nội bộ dưới dạng chỉ đọc.
 • Hiển thị tỷ lệ và DPI hiện tại của màn hình điện thoại dưới dạng chỉ đọc.

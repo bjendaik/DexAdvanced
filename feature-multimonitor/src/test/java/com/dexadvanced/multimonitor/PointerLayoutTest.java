@@ -39,6 +39,20 @@ public final class PointerLayoutTest {
                 Map.of(0, primary.at(40, -20), 7, right.at(141, 0), 9, bottom.at(40, 80)), 0));
     }
 
+    @Test public void restoresSavedPlacementWhenAndroidAssignsDifferentDisplayIds() {
+        var wired = new MiracastPlatform.Screen(38, "local:123", "Monitor", 2, 38, 1920, 1080, 160, 60, 2, 2, 0);
+        var wifi = new MiracastPlatform.Screen(40, "wifi:desktop:02:AA:BB:CC:DD:01", "TV", 3, 40, 1920, 1080, 160, 60, 2, 2, 0);
+        String wiredIdentity = PointerLayout.stableIdentity(wired);
+        String wirelessIdentity = PointerLayout.stableIdentity(wifi);
+        assertEquals("wifi:02:aa:bb:cc:dd:01", wirelessIdentity);
+        var displays = Map.of(wiredIdentity, new PointerLayout.Tile(38, 0, 0, 1920, 1080),
+                wirelessIdentity, new PointerLayout.Tile(40, 1920, 0, 1280, 720));
+        var saved = Map.of("local:123", new PointerLayoutStore.Position(0, 0),
+                "wifi:02:aa:bb:cc:dd:01", new PointerLayoutStore.Position(-1280, 90));
+        assertEquals(new PointerLayout.Tile(40, -1280, 90, 1280, 720),
+                PointerLayout.restorePositions(displays, saved).get(40));
+    }
+
     @Test public void refreshPreparesIndependentActiveDisplaysAcrossDexGroups() {
         var wired = new MiracastPlatform.Screen(7, "local:test", "Monitor", 2, 7, 1920, 1080, 160, 60, 2, 0, 0);
         var wifi = new MiracastPlatform.Screen(9, "wifi:test", "TV", 3, 9, 1920, 1080, 160, 60, 2, 0, 0);

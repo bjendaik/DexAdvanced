@@ -3,6 +3,7 @@ package com.dexadvanced.multimonitor
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -14,8 +15,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -27,12 +30,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +68,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
     var operationError by remember { mutableStateOf("") }
     var refreshError by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
+    var startingSearch by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf("") }
     val writer = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null && report.isNotEmpty()) scope.launch {
@@ -91,15 +101,16 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                     if (error is CancellationException) throw error
                     refreshError = error.toString()
                 }
-                delay(1000)
+                delay(if (snapshot.getLong("scanEndsAt") > 0 || snapshot.getBoolean("preparing")) 300 else 1000)
             }
         }
     }
 
-    fun action(block: suspend (IMultiMonitor) -> Unit) {
+    fun action(search: Boolean = false, block: suspend (IMultiMonitor) -> Unit) {
         val service = remote ?: return
         if (working) return
         working = true
+        startingSearch = search
         operationError = ""
         scope.launch {
             try {
@@ -109,6 +120,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 if (error is CancellationException) throw error
                 operationError = error.toString()
             } finally {
+                startingSearch = false
                 working = false
             }
         }
@@ -118,13 +130,14 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
     val active = snapshot.getInt("activeState", -1)
     val pending = snapshot.getBoolean("pending")
     val preparing = snapshot.getBoolean("preparing")
-    val scanning = snapshot.getBoolean("scanning")
+    val scanStartedAt = snapshot.getLong("scanStartedAt")
+    val scanEndsAt = snapshot.getLong("scanEndsAt")
     val feature = snapshot.getInt("feature", -1)
     val canRequest = remote != null && refreshError.isEmpty() && !working && !pending && !preparing && active == 0 &&
         !snapshot.getBoolean("wirelessDisplayBusy")
-    val receivers = snapshot.rows("receivers")
+    val receivers = if (startingSearch) emptyList() else snapshot.rows("receivers")
     val saved = snapshot.rows("savedReceivers")
-    val searching = scanning || preparing
+    val searching = startingSearch || scanEndsAt > 0 || preparing
     val wirelessAvailable = feature == MiracastPlatform.WFD_ON || feature == MiracastPlatform.WFD_OFF
 
     Column(
@@ -158,12 +171,13 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
             ) {
                 Text(stringResource(R.string.mm_receivers), Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium)
-                Button(
-                    onClick = { action { it.scan() } },
-                    enabled = canRequest && !searching && wirelessAvailable
-                ) {
-                    Text(stringResource(if (searching) R.string.mm_scanning else R.string.mm_scan))
-                }
+                SearchButton(
+                    searching = searching,
+                    startedAt = scanStartedAt,
+                    endsAt = scanEndsAt,
+                    enabled = canRequest && wirelessAvailable,
+                    onSearch = { action(search = true) { it.scan() } },
+                )
             }
             if (shizuku != ShizukuStatus.READY) Text(shizuku.getLabel(context))
             if (shizuku == ShizukuStatus.READY && remote == null) {
@@ -275,6 +289,42 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SearchButton(
+    searching: Boolean,
+    startedAt: Long,
+    endsAt: Long,
+    enabled: Boolean,
+    onSearch: () -> Unit,
+) {
+    if (!searching) {
+        Button(onClick = onSearch, enabled = enabled) { Text(stringResource(R.string.mm_scan)) }
+        return
+    }
+
+    var now by remember(startedAt, endsAt) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(startedAt, endsAt) {
+        while (startedAt > 0 && now < endsAt) {
+            delay(40)
+            now = SystemClock.elapsedRealtime()
+        }
+    }
+    val duration = endsAt - startedAt
+    val progress = if (startedAt > 0 && duration > 0) ((now - startedAt).toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val colors = MaterialTheme.colorScheme
+    Button(
+        onClick = onSearch,
+        enabled = false,
+        colors = ButtonDefaults.buttonColors(disabledContainerColor = Color.Transparent, disabledContentColor = colors.onPrimary),
+        modifier = Modifier.progressSemantics(progress).clip(ButtonDefaults.shape).drawBehind {
+            drawRect(lerp(colors.primary, colors.surface, .18f))
+            drawRect(colors.primary, size = Size(size.width * progress, size.height))
+        },
+    ) {
+        Text(stringResource(R.string.mm_scanning))
     }
 }
 

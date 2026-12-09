@@ -51,8 +51,11 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private Attempt attempt;
     private String connectTarget;
     private ReceiverHistory receiverHistory;
+    private PointerLayoutStore pointerLayoutStore;
     private boolean historyWriteFailed;
     private boolean scanning;
+    private long scanStartedAt;
+    private long scanEndsAt;
     private WirelessDisplaySetting wirelessSetting;
     private boolean restoreFailed;
     private long enableDeadline;
@@ -62,6 +65,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private String pointerSyncError = "";
     private MiracastPlatform.Screen refreshedWirelessDisplay;
     private int pointerRetries;
+    private String restoredPointerMembership = "";
 
     private static final class Attempt {
         final String address;
@@ -111,6 +115,8 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             result.putString("phase", phase);
             result.putString("details", details);
             result.putBoolean("scanning", scanning);
+            result.putLong("scanStartedAt", scanStartedAt);
+            result.putLong("scanEndsAt", scanEndsAt);
             result.putBoolean("preparing", enableDeadline != 0);
             boolean hasRecovery = false;
             try {
@@ -129,7 +135,6 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 result.putBoolean("canRetryRestore", restoreFailed && hasRecovery && idle(status)
                         && status.scan() == 0 && screens.stream().noneMatch(screen -> screen.type() == MiracastPlatform.TYPE_WIFI));
                 boolean owned = attempt != null && sameIdentity(ownedScreen(attempt, status, screens), attempt.verified);
-                discovery.observe(status);
                 result.putParcelableArrayList("receivers", receiverRows(discovery.results(), status, owned));
                 try {
                     result.putParcelableArrayList("savedReceivers", receiverRows(history().read(status), status, owned));
@@ -151,6 +156,8 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         asShell(() -> {
             var status = platform().status();
             requireIdleRequest(status);
+            stopOwnScan();
+            discovery.beginRound(status);
             beginDiscovery(status);
             return null;
         });
@@ -199,10 +206,12 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private void startScan() throws Exception {
         if (!scanning) platform().scan();
         scanning = true;
+        scanStartedAt = SystemClock.elapsedRealtime();
+        scanEndsAt = scanStartedAt + SCAN_MS;
         worker.removeCallbacks(endScan);
         worker.removeCallbacks(scanProgress);
         worker.postDelayed(endScan, SCAN_MS);
-        worker.post(scanProgress);
+        worker.postDelayed(scanProgress, connectTarget != null ? 0 : 750);
         event("scan", "Wi-Fi Display");
     }
 
@@ -266,6 +275,13 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         if (connectTarget != null) {
             finish("receiverNotFound", "Receiver was not available during discovery");
         } else {
+            try {
+                var status = platform().status();
+                if (status.discoveryActive()) discovery.observe(status);
+                else discovery.dropStaleResults(status);
+            } catch (Exception | LinkageError error) {
+                log("Final Wi-Fi Display scan: " + error);
+            }
             finishScan();
         }
     }
@@ -352,6 +368,8 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         // Samsung suspends discovery when P2P negotiation starts.
         worker.removeCallbacks(endScan);
         worker.removeCallbacks(scanProgress);
+        scanStartedAt = 0;
+        scanEndsAt = 0;
         connectTarget = null;
         attempt = request;
         lastConnectMillis = System.currentTimeMillis();
@@ -372,6 +390,19 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         return receiverHistory;
     }
 
+    private PointerLayoutStore pointerLayouts() throws Exception {
+        if (pointerLayoutStore == null) pointerLayoutStore = new PointerLayoutStore(packageName);
+        return pointerLayoutStore;
+    }
+
+    private void savePointerLayout() {
+        try {
+            PointerLayout.remember(platform(), pointerLayouts());
+        } catch (Exception | LinkageError error) {
+            log("Save pointer layout: " + error);
+        }
+    }
+
     @Override public synchronized void removeSavedReceiver(String address) {
         asShell(() -> {
             String target = MiracastPlatform.receiverKey(address);
@@ -389,6 +420,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         asShell(() -> {
             if (movedDisplayId < 0) throw new IllegalArgumentException("Invalid display ID");
             PointerLayout.apply(platform(), revision, movedDisplayId, x, y, null);
+            savePointerLayout();
             pointerSyncError = "";
             log("Verified pointer topology after moving display #" + movedDisplayId);
             return null;
@@ -436,6 +468,13 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                     log("Synchronized pointer displays");
                 }
             }
+            if (!waitingForWireless) {
+                waitingForWireless = true;
+                var restored = PointerLayout.restoreSaved(controller, pointerLayouts(), restoredPointerMembership);
+                restoredPointerMembership = restored.membership();
+                if (restored.changed()) log("Restored saved display positions");
+                waitingForWireless = false;
+            }
             pointerSyncError = "";
         } catch (Exception | LinkageError error) {
             String message = error.toString();
@@ -455,6 +494,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             if (attempt == null || !attempt.address.equalsIgnoreCase(address) || !sameIdentity(screen, attempt.verified)) {
                 throw new IllegalStateException("Ownership of the current Wireless Display cannot be verified");
             }
+            savePointerLayout();
             var wired = WiredDisplayRecovery.capture();
             controller.disconnect();
             finish("disconnecting", "Requested disconnect for " + screen.uniqueId());
@@ -639,6 +679,8 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private void stopOwnScan() throws Exception {
         worker.removeCallbacks(endScan);
         worker.removeCallbacks(scanProgress);
+        scanStartedAt = 0;
+        scanEndsAt = 0;
         if (!scanning) return;
         scanning = false;
         platform().stopScan();
@@ -651,6 +693,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     private void finish(String state, String message) {
         worker.removeCallbacks(poll);
+        if (attempt != null && attempt.verified != null) restoredPointerMembership = "";
         attempt = null;
         connectTarget = null;
         finishScan();
