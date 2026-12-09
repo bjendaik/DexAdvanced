@@ -1,23 +1,8 @@
-• Mở trang tải chính thức qua Thiết lập Shizuku khi điện thoại chưa cài Shizuku.
-• Thêm nút Cấp quyền Shizuku trong Tổng quan khi ứng dụng chưa được cấp quyền.
-• Thêm thẻ trạng thái và nút mở nhanh PhoneMirror, Đa màn hình trong Tổng quan.
-• Thêm Báo cáo lỗi trong Cài đặt để phân tích sự cố trên máy, xem lần ứng dụng bị văng gần nhất và mở bản nháp issue GitHub.
-• Thêm chú thích khi rê chuột trong Đa màn hình, dùng chung tùy chọn chú thích với Tổng quan và S Pen.
-• Nút Tìm kiếm trong Đa màn hình tự bật Wi-Fi khi đang tắt rồi dò Miracast.
-• Dùng bảng màu S Pen cho Đa màn hình, khôi phục cách kéo bố cục của 0.4.85-dev và bỏ tính năng Thu thập chẩn đoán.
-• Tách danh sách màn hình đã kết nối thành thẻ riêng, bố trí Đa màn hình thành hai cột trên màn hình rộng và cho mỗi danh sách cuộn riêng.
-• Hiển thị tiến độ tìm Miracast trong nút Tìm kiếm, làm mới kết quả mỗi lượt và khôi phục bố cục đã lưu khi màn hình kết nối lại.
-• Tự kết nối lại màn hình có dây sau khi ngắt Wireless DeX nội bộ hoặc Miracast.
-• Hiển thị độ phân giải, tỉ lệ, DPI và tần số quét của Wireless DeX nội bộ dưới dạng chỉ đọc.
-• Hiển thị tỷ lệ và DPI hiện tại của màn hình điện thoại dưới dạng chỉ đọc.
-• Màn hình điện thoại dùng độ phân giải và tần số quét do Samsung cung cấp. Nút Mặc định trả điều khiển về Android.
-• Đổi tên nút đặt lại thành Mặc định trong tab Màn hình.
-• Sửa lỗi ứng dụng đóng khi mở tab Màn hình lúc chưa có danh sách tần số quét.
-• Màn hình ảo chỉ xuất hiện trong Chọn màn hình khi phiên đang chạy. Giữ bố cục chung và khóa tần số quét, DPI.
-• Dùng chung bố cục cài đặt màn hình có dây và màn hình ảo DeX Web, thêm tùy chọn DPI.
-• Thêm Màn hình ảo DeX Web vào danh sách Chọn màn hình, hỗ trợ áp dụng độ phân giải trong phiên.
-• Chuyển cài đặt tỷ lệ và độ phân giải màn hình ảo DeX Web sang tab Màn hình.
-• Giữ kết quả tìm kiếm Miracast và thêm danh sách màn hình đã kết nối với nút Kết nối và Loại bỏ.
-• Giữ chế độ Màn hình ảo trong DeX Web và ẩn màn hình ảo khỏi bố cục Đa màn hình.
-0.4.70-dev
-Trong Đa màn hình, nút khôi phục Wireless Display chỉ hiện khi app tự khôi phục gặp lỗi.
+0.4.28
+- Đa màn hình kết nối thêm màn hình DeX qua Miracast trên thiết bị được hỗ trợ. Tìm kiếm tự bật Wi-Fi khi cần, hiển thị tiến độ và giữ kết quả cho đến lượt dò tiếp theo.
+- Dùng lại các màn hình đã kết nối từ danh sách lưu. Kéo để sắp xếp màn hình và đổi hướng di chuột. Bố cục tự làm mới khi kết nối và khôi phục vị trí đã lưu khi kết nối lại.
+- Miracast và Wireless DeX nội bộ dùng chung một phiên Wireless Display. Màn hình ảo DeX Web có thể chạy cùng Miracast. Ứng dụng thử kết nối lại màn hình có dây nếu mất hình khi ngắt phiên không dây.
+- Mục Màn hình dùng chung bộ chọn cho màn hình điện thoại, có dây và các màn hình DeX Web đang chạy. Điện thoại dùng độ phân giải và tần số do Samsung công bố. Màn hình ảo chỉnh được độ phân giải và tỷ lệ, còn thông số của Wireless DeX nội bộ được hiển thị để xem.
+- Tổng quan có thẻ PhoneMirror và Đa màn hình, cùng các nút thiết lập và cấp quyền Shizuku. Thanh điều hướng dưới có thể vuốt ngang trên màn hình nhỏ.
+- Cài đặt có Báo cáo lỗi để xem lỗi ứng dụng phát hiện trên máy, lần ứng dụng bị văng gần nhất và mở bản nháp issue GitHub.
+- Bổ sung chú thích khi rê chuột và cập nhật các thông báo tiếng Việt, tiếng Anh.

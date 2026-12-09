@@ -1,6 +1,8 @@
 # DeX Advanced
 
-**DeX Advanced** (`com.dexadvanced.app`) is an Android app built for **non-rooted devices** running **Android 12 (API 31) or later** (`arm64-v8a` and `x86_64`). It brings **DeX Auto Hz**, **PhoneMirror**, **S Pen Air Mouse**, **Battery protection**, and **DeX Web** together into a single APK.
+**DeX Advanced** (`com.dexadvanced.app`) is an Android app built for **non-rooted devices** running **Android 12 (API 31) or later** (`arm64-v8a` and `x86_64`). It brings **DeX Auto Hz**, **Multi Monitor**, **PhoneMirror**, **S Pen Air Mouse**, **Battery protection**, and **DeX Web** together into a single APK.
+
+[Download the latest stable APK from GitHub Releases](https://github.com/bjendaik/DexAdvanced/releases/latest)
 
 ---
 
@@ -14,6 +16,7 @@
 | Feature / Module | Required Device & Android Version | Compatibility Notes |
 |---|---|---|
 | **DeX Auto Hz** (`:feature-display`) | Android 12+, Samsung device with **wired Samsung DeX** | Uses `SamsungHighRefresh` (`IMultiTaskingBinder`), `SurfaceFlinger`, and `IDisplayManager`. Reading/changing **Qualcomm** display timings requires a Qualcomm Snapdragon device exposing `vendor.qti.hardware.display.config.IDisplayConfig`. Exynos/MediaTek devices or firmware that restricts `requestDisplayModes` / `RESTRICT_DISPLAY_MODES` for shell UID `2000` cannot force external display modes. Wireless DeX reports Android Miracast modes only. |
+| **Multi Monitor** (`:feature-multimonitor`) | Samsung Wireless DeX, a compatible **Miracast receiver**, and Shizuku | Samsung firmware determines whether wired and wireless DeX can run together. Pointer movement between screens uses the display topology exposed by Android. |
 | **PhoneMirror** (`:feature-phonemirror`) | Android 12+, active **Samsung DeX** session (wired, wireless, or DeX Web) | Mirrors and controls your phone screen inside DeX (in-app panel or bottom-right floating PiP window). Includes a switch to keep the physical phone screen off during DeX while automatically waking for biometric prompts (`BiometricPrompt`). Floating PiP requires the "Display over other apps" permission. |
 | **DeX Web** (`:feature-dexweb`) | **Android 14 (API 34) or later** | **Internal Wireless DeX** mode requires a Samsung device with Wireless DeX (`SemWifiDisplayConfig`). It streams H.264 to Chrome over LAN. |
 | **S Pen Air Mouse** (`:feature-spen`) | Android 12+, Samsung device with `com.sec.feature.spen_usp` and an **Air Actions (BLE) S Pen** | The **S Pen** menu appears only on devices reporting Samsung's S Pen feature flag (hidden automatically on non-S Pen devices). Requires an APK built with the two Samsung S Pen Remote SDK JARs, **Air actions** enabled in One UI, plus **Nearby devices** and **Notifications** permissions. |
@@ -37,11 +40,38 @@ You **do not need root** to use DeX Advanced. Instead, privileged system actions
 - **Battery protection:** Safely reads and updates Samsung Battery protection settings with a recovery journal that restores original values when unplugging or stopping.
 
 ### Quick Setup on a Non-Rooted Phone
-1. Install **Shizuku** (v13 or later) from [shizuku.rikka.app/download](https://shizuku.rikka.app/download).
+1. In DeX Advanced, open **Overview → Shizuku → Set up Shizuku**. If Shizuku is missing, the button opens the official download page. Install Shizuku v13 or later. [Official Shizuku downloads](https://shizuku.rikka.app/download)
 2. Enable **Developer options** on your phone and turn on **Wireless debugging** (or use USB debugging from a PC).
 3. Open Shizuku and choose **Start via Wireless debugging** (or start it via `adb`) so Shizuku runs as **ADB shell (UID 2000)**. See the [Shizuku setup guide](https://shizuku.rikka.app/guide/setup/).
-4. Open **DeX Advanced** → go to **Settings → Shizuku → Manage Shizuku access** → tap **Allow**.
+4. Return to **Overview → Shizuku**, tap **Grant Shizuku access**, then tap **Allow** in the Shizuku prompt.
 5. *(Recommended on One UI)* Set battery usage to **Unrestricted** for both **Shizuku** and **DeX Advanced** so One UI does not kill background services when the phone screen turns off.
+
+## Using DeX Advanced
+
+### Multi Monitor and DeX Web
+
+1. Open **Multi Monitor → Search** and select **Connect** beside a Miracast receiver. Search turns on Wi-Fi if needed and keeps the current results visible until the next search.
+2. Drag the display tiles in **Arrange DeX displays** to match your physical setup. The app refreshes the pointer layout after connection and restores saved arrangements when displays reconnect. Use **Previously connected displays** for quick reconnection or removal.
+3. Disconnect from the same receiver row. If an app-managed wireless session disrupts the wired display as it ends, DeX Advanced attempts to reconnect the wired display.
+
+Miracast and DeX Web's **Internal Wireless DeX** use the same Wireless Display service. End the active wireless session before switching between these modes. DeX Web's **Virtual display** mode can run alongside Miracast. [DeX Web Usage Guide (VI)](feature-dexweb/USAGE.md)
+
+### Display Settings
+
+Use **Display → Choose display** to switch between the phone, wired screens, and active DeX Web displays.
+
+| Display | Available controls |
+|---|---|
+| **Phone** | Set a Samsung-supported resolution and refresh rate. Aspect ratio and DPI show the current values. **Default** returns display control to Android. |
+| **Wired DeX** | Change resolution, aspect ratio, DPI, and refresh rate as supported by the device and monitor. |
+| **DeX Web virtual display** | While the session is active, set resolution and aspect ratio. Refresh rate and DPI are read-only. |
+| **Internal Wireless DeX** | View resolution, aspect ratio, DPI, and refresh rate as negotiated by the session. |
+
+### Overview and Bug Reports
+
+**Overview** shows display information, Shizuku status, and cards for PhoneMirror, Multi Monitor, DeX Web, and S Pen on supported devices. Swipe the bottom navigation horizontally on compact screens to see the remaining tabs. Hover explanations are managed in **Settings → Hover tooltips**.
+
+If something fails, open **Settings → Report a bug → Analyze problems on this device**. Review the detected feature errors and the app's last recorded crash. Select **Copy report** or **Open GitHub issue** to fill in a draft, then add the steps to reproduce before submitting it. [GitHub Issues](https://github.com/bjendaik/DexAdvanced/issues)
 
 ---
 
@@ -49,7 +79,7 @@ You **do not need root** to use DeX Advanced. Instead, privileged system actions
 
 Based on test logs and documentation in this repository:
 
-- **Samsung Galaxy S24 Ultra (`SM-S928B`):** Primary real-device test hardware for the full app — covering **DeX Auto Hz** (wired DeX, wireless DeX, 15-second confirmation rollback, cable disconnect restore), **PhoneMirror** (in-app view & floating PiP, phone screen-off toggle, biometric auto-wake), **S Pen Air Mouse**, **Battery protection** (20%–100%), and **DeX Web** (confirmed working on `SM-S928B` running **Android 17** since standalone DeX Web 0.1.1).
+- **Samsung Galaxy S24 Ultra (`SM-S928B`):** Primary real-device test hardware for **DeX Auto Hz**, **Multi Monitor** with a wired display and Miracast receiver on Android 17, **PhoneMirror** (in-app view, floating PiP, phone screen-off, and biometric wake), **S Pen Air Mouse**, **Battery protection**, and **DeX Web**.
 - **Variant reference:** Qualcomm `IDisplayConfig` AIDL handling also references research documented for the **Galaxy S24 Ultra (`SM-S928U`)**.
 - **Other Samsung Galaxy / Android devices:** No direct on-device test results are recorded in this repository yet. Other Galaxy devices (One UI 5.1+ / Android 12+) may work partially depending on firmware, SoC, and permissions granted to `UID 2000`.
 
@@ -57,7 +87,7 @@ Based on test logs and documentation in this repository:
 
 ## Automated GitHub Releases
 
-Open the project from the repository root. To publish a new release, bump both `versionCode` and `versionName` in `app/build.gradle.kts`, then commit and push to `main`. The **Publish DeX Advanced APK** workflow runs unit tests and Android Lint, builds the release APK, verifies the signing certificate, and publishes the APK to [GitHub Releases](https://github.com/bjendaik/DexAdvanced/releases) using `versionName` as the tag. If the tag already has a release, the workflow only runs build and checks.
+To publish a release, bump `versionCode` and `versionName` in `app/build.gradle.kts`, then commit and push. The **Publish DeX Advanced APK** workflow publishes stable releases from `main` and prereleases from `dev`. It runs unit tests and Android Lint, builds the APK, verifies the signing certificate, and uses `versionName` as the tag. If a release already exists for that tag, the workflow runs the build and checks. [GitHub Releases](https://github.com/bjendaik/DexAdvanced/releases)
 
 Run the one-time setup below using the GitHub CLI (signed in with permission to manage repository Actions secrets). Use the same keystore that signed earlier DeX Advanced releases so updates can install over existing builds, and point the last argument to the folder containing the two Samsung S Pen SDK JARs:
 
@@ -80,6 +110,7 @@ Copy `.github/workflows/android-release.yml`, `.github/workflows/publish-apk.yml
 | Module | Source | Notes |
 |---|---|---|
 | **DeX Auto Hz** | `SDA-1.10.3-source.zip` | Java, AIDL, JNI (`libdexddc.so`), widget, and background service in `:feature-display`. Powers the **Display** page. |
+| **Multi Monitor** | Built in `:feature-multimonitor` | Miracast discovery and connection, saved receivers, and native Android pointer layout. |
 | **PhoneMirror** | Built in `:feature-phonemirror` | Mirrors and controls the phone screen on DeX (in-app or floating PiP), supports always-off phone screen on DeX and automatic wake on biometric prompts. |
 | **S Pen Air Mouse** | `S-Pen-Air-Mouse-DeX-1.3.7-Chuyen-Du-An.zip` ([bjendaik/S-Pen-Air-Mouse-Dex @ 1c2bf04](https://github.com/bjendaik/S-Pen-Air-Mouse-Dex/tree/1c2bf0455f28de50ddaead3303c0b1de1269881c)) | Kotlin, AIDL, JNI, and unit tests in `:feature-spen`. Packages the two Samsung SDK JARs. |
 | **Battery protection** | `SamsungChargingDisplayTest.zip` v0.6 | Maximum battery protection controller, `BatteryManager` reader, widget, overlay, notifications, and diagnostics across `:feature-bypass`, `:charging-data`, and `:charging-presentation`. |
@@ -115,7 +146,7 @@ Gradle expects `feature-spen/libs/sdk-v1.0.0.jar` and `feature-spen/libs/spenrem
 3. Run unit tests, Lint, and build/install the debug APK (`-PrequireSpenSdk=true` fails the build if either JAR is missing):
 
 ```bash
-./gradlew -PrequireSpenSdk=true :feature-display:testDebugUnitTest :feature-spen:testDebugUnitTest :feature-bypass:testDebugUnitTest :app:lintDebug :app:assembleDebug
+./gradlew -PrequireSpenSdk=true testDebugUnitTest :app:lintDebug :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -129,3 +160,6 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 4. Test **S Pen Air Mouse** across navigation, minimize/restore, Shizuku reconnect, pointer buttons, sensitivity, and auto-start on pen removal (and verify the S Pen tab stays hidden on non-S Pen devices).
 5. Export settings to JSON, change preferences, and re-import to verify full state restoration.
 6. On the primary Android user, test **Battery protection** limits (20%, 40%, an odd percentage, and 100%) across USB plug/unplug and monitor-only disconnect while a dock still supplies power.
+7. With wired DeX active, search for and connect a Miracast receiver from **Multi Monitor**. Check pointer movement, rearrange the screens, then verify that reconnecting restores the saved layout.
+8. In **DeX Web**, start a virtual display and change its resolution from **Display**. Test **Internal Wireless DeX** after ending Miracast, then verify wired output recovers when the wireless session ends.
+9. Check Shizuku setup and permission buttons in **Overview**, and preview a bug report from **Settings**.

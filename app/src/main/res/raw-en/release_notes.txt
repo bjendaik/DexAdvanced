@@ -1,23 +1,8 @@
-• Open the official download page from Set up Shizuku when the app is missing.
-• Show a Shizuku permission button in Overview when access is needed.
-• Add status cards and shortcuts for PhoneMirror and Multi Monitor to Overview.
-• Add on-device bug analysis, last-crash details, and GitHub issue drafts in Settings.
-• Add Multi Monitor hover tooltips that share the Overview and S Pen tooltip preference.
-• The Multi Monitor Search button turns on Wi-Fi when needed before looking for Miracast receivers.
-• Match Multi Monitor to the S Pen palette, restore the 0.4.85-dev drag behavior, and remove diagnostic reports.
-• Give saved displays their own card, use two columns on wide screens, and scroll the two receiver lists independently.
-• Show Miracast scan progress in the Search button, clear old results on each search, and restore saved display positions when screens reconnect.
-• Reconnect the wired display after disconnecting Internal Wireless DeX or Miracast.
-• Show resolution, aspect ratio, DPI, and refresh rate as read-only for Internal Wireless DeX.
-• Show the current phone display aspect ratio and DPI as read-only values.
-• Phone display uses Samsung's supported resolutions and refresh rates. The Default button returns control to Android.
-• Renamed the reset button to Default across the Display tab.
-• Fixed a crash when opening Display before refresh rates are available.
-• The virtual display appears in Choose display while its session is active. It shares the display layout with locked refresh rate and DPI.
-• Matched the wired and DeX Web virtual display settings layouts and added DPI controls.
-• Added the DeX Web virtual display to the display picker and enabled resolution changes during a session.
-• Moved DeX Web virtual display aspect ratio and resolution settings to the Display tab.
-• Kept Miracast search results and added previously connected displays with Connect and Remove actions.
-• Restored Virtual Display in DeX Web and hid virtual displays from the Multi Monitor layout.
-0.4.70-dev
-Show the Wireless Display restore button in Multi Monitor only when automatic recovery fails.
+0.4.28
+- Multi Monitor adds a DeX screen over Miracast on supported devices. Search turns on Wi-Fi when needed, shows progress, and keeps results visible until the next search.
+- Reconnect to saved receivers from the connection history. Drag displays to arrange pointer movement. The app refreshes the layout on connection and restores saved positions on reconnect.
+- Miracast and Internal Wireless DeX share one Wireless Display session. DeX Web's virtual display can run alongside Miracast. The app attempts to reconnect the wired display if it goes blank when a wireless session ends.
+- Display uses one picker for the phone, wired screens, and active DeX Web displays. Phone resolution and refresh rate come from Samsung. Virtual displays support resolution and aspect ratio controls. Internal Wireless DeX shows the negotiated values.
+- Overview adds PhoneMirror and Multi Monitor cards and Shizuku setup and permission buttons. The bottom navigation scrolls horizontally on compact screens.
+- Report a bug in Settings shows on-device findings and the last recorded app crash and can open a draft GitHub issue.
+- Added hover tooltips and updated English and Vietnamese status messages.
