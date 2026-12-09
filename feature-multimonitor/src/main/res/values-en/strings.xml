@@ -14,7 +14,6 @@
     <string name="mm_scan">Search</string>
     <string name="mm_connect">Connect</string>
     <string name="mm_disconnect">Disconnect</string>
-    <string name="mm_report_note">Reports contain receiver addresses and running app details. Share them only with people you trust.</string>
     <string name="mm_working">Working…</string>
     <string name="mm_report">Collect diagnostics</string>
     <string name="mm_copy">Copy</string>

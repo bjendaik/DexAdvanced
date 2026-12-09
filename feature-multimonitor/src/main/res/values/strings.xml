@@ -14,7 +14,6 @@
     <string name="mm_scan">Tìm kiếm</string>
     <string name="mm_connect">Kết nối</string>
     <string name="mm_disconnect">Ngắt kết nối</string>
-    <string name="mm_report_note">Báo cáo có địa chỉ thiết bị nhận và thông tin ứng dụng đang chạy. Chỉ chia sẻ với người bạn tin cậy.</string>
     <string name="mm_working">Đang xử lý…</string>
     <string name="mm_report">Thu thập chẩn đoán</string>
     <string name="mm_copy">Sao chép</string>

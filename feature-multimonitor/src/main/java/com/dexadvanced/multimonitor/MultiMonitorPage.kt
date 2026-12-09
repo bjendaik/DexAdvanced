@@ -272,7 +272,6 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
         }
 
         MonitorCard {
-            Text(stringResource(R.string.mm_report_note))
             OutlinedButton(
                 onClick = {
                     val service = remote ?: return@OutlinedButton

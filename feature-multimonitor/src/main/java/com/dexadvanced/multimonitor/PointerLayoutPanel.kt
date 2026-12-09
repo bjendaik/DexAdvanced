@@ -56,6 +56,7 @@ internal fun PointerLayoutPanel(
     }
     val apply by rememberUpdatedState(onApply)
     var drag by remember(revision) { mutableStateOf<DraggedTile?>(null) }
+    val geometry = remember(tiles) { tiles.map { it.geometry } }
 
     LaunchedEffect(enabled) {
         if (enabled && drag?.released == true) drag = null
@@ -94,8 +95,9 @@ internal fun PointerLayoutPanel(
                 for (tile in tiles) {
                     val box = tile.geometry
                     val moving = drag?.takeIf { it.id == box.id() }
-                    val dx = moving?.offset?.x ?: 0f
-                    val dy = moving?.offset?.y ?: 0f
+                    val preview = if (moving == null) box else PointerLayout.snap(
+                        box.at(box.x() + moving.offset.x, box.y() + moving.offset.y), geometry
+                    )
                     val background = when {
                         moving != null -> colors.primaryContainer
                         !tile.editable -> colors.surfaceContainer
@@ -108,7 +110,7 @@ internal fun PointerLayoutPanel(
                     }
                     DisplayTile(
                         tile,
-                        Modifier.offset(((box.x() - originX + dx) * scale).dp, ((box.y() - originY + dy) * scale).dp)
+                        Modifier.offset(((preview.x() - originX) * scale).dp, ((preview.y() - originY) * scale).dp)
                             .size((box.width() * scale).dp, (box.height() * scale).dp)
                             .zIndex(if (moving == null) 0f else 1f),
                         background,
