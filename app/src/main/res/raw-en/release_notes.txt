@@ -1,2 +1,2 @@
-0.4.69-dev
-Swipe the bottom navigation on small screens to see more destinations.
+0.4.70-dev
+Show the Wireless Display restore button in Multi Monitor only when automatic recovery fails.

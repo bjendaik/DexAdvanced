@@ -25,6 +25,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private static final long ATTEMPT_MS = 35_000;
     private static final long SCAN_MS = 20_000;
     private static final long ENABLE_MS = 8_000;
+    private static final long RESTORE_DELAY_MS = 3000;
     private static final long RESTORE_MS = 90_000;
     private static final int REPORT_SECTION_LIMIT = 24_000;
     private final int ownerUid;
@@ -49,6 +50,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private Attempt attempt;
     private boolean scanning;
     private WirelessDisplaySetting wirelessSetting;
+    private boolean restoreFailed;
     private long enableDeadline;
     private long lastConnectMillis;
     private Set<String> wiredBeforeEnable = Set.of();
@@ -84,6 +86,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         thread.start();
         worker = new Handler(thread.getLooper());
         worker.post(this::startPointerSync);
+        worker.postDelayed(restoreSetting, RESTORE_DELAY_MS);
     }
 
     @Override public synchronized Bundle snapshot() {
@@ -104,8 +107,9 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             result.putString("details", details);
             result.putBoolean("scanning", scanning);
             result.putBoolean("preparing", enableDeadline != 0);
+            boolean hasRecovery = false;
             try {
-                result.putBoolean("canRestore", setting().hasBackup());
+                hasRecovery = setting().hasBackup();
             } catch (Exception error) {
                 result.putString("recoveryError", error.toString());
             }
@@ -116,6 +120,8 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 result.putInt("activeState", status.activeState());
                 result.putBoolean("wirelessDisplayBusy", !idle(status));
                 result.putString("activeName", status.active() == null ? "" : status.active().name());
+                result.putBoolean("canRetryRestore", restoreFailed && hasRecovery && idle(status)
+                        && status.scan() == 0 && screens.stream().noneMatch(screen -> screen.type() == MiracastPlatform.TYPE_WIFI));
                 boolean owned = attempt != null && sameIdentity(ownedScreen(attempt, status, screens), attempt.verified);
                 result.putParcelableArrayList("receivers", receiverRows(status, owned));
             } catch (Exception | LinkageError error) {
@@ -205,18 +211,24 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     }
 
     private synchronized void tryRestore() {
+        if (attempt != null || enableDeadline != 0) return;
         try {
-            if (attempt == null && enableDeadline == 0 && !scanning) restoreIfIdle();
+            if (scanning || !restoreIfIdle()) worker.postDelayed(restoreSetting, RESTORE_MS);
         } catch (Exception | LinkageError error) {
+            restoreFailed = true;
             log("Wireless Display restore: " + error);
         }
     }
 
     private boolean restoreIfIdle() throws Exception {
-        if (!setting().hasBackup()) return true;
+        if (!setting().hasBackup()) {
+            restoreFailed = false;
+            return true;
+        }
         var status = platform().status();
         if (!idle(status) || status.scan() != 0 || hasLogicalWireless()) return false;
         setting().restore();
+        restoreFailed = false;
         log("Finished Wireless Display setting recovery");
         return true;
     }
@@ -224,7 +236,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private void scheduleRestore() {
         if (wirelessSetting == null || !wirelessSetting.hasBackup()) return;
         worker.removeCallbacks(restoreSetting);
-        worker.postDelayed(restoreSetting, 3000);
+        worker.postDelayed(restoreSetting, RESTORE_DELAY_MS);
     }
 
     private static boolean idle(MiracastPlatform.Status status) {

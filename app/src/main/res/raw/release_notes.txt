@@ -1,2 +1,2 @@
-0.4.69-dev
-Vuốt ngang thanh điều hướng dưới cùng trên màn hình nhỏ để xem thêm các mục.
+0.4.70-dev
+Trong Đa màn hình, nút khôi phục Wireless Display chỉ hiện khi app tự khôi phục gặp lỗi.

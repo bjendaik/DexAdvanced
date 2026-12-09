@@ -2,7 +2,7 @@
 
 Use the dev build with Shizuku started through ADB or wireless debugging. Open **Multi Monitor** and select **Search** under **Miracast receivers**. Select **Connect** on the receiver you want to use. Accept any prompts on the TV and phone. You can keep HDMI or DisplayPort connected while starting Miracast.
 
-If Samsung leaves Wireless Display off, **Search** also requests that Android enable it. The shell service saves the previous `wifi_display_on` setting, writes `1` on explicit request and waits up to eight seconds for feature state 3 before scanning. On failure or after the scan window, it restores the setting only when there is no active or connecting Wi-Fi display and no existing scan. If recovery is deferred, use **Restore previous Wireless Display setting** after all Wi-Fi display sessions have ended. The diagnostics include the flag and the firmware response.
+If Samsung leaves Wireless Display off, **Search** also requests that Android enable it. The shell service saves the previous `wifi_display_on` setting, writes `1` on explicit request and waits up to eight seconds for feature state 3 before scanning. It automatically restores the setting when discovery has ended and Wireless Display is idle. **Restore previous Wireless Display setting** appears if automatic recovery fails and the backup is still available. The diagnostics include the flag and the firmware response.
 
 ## Connection and ownership
 

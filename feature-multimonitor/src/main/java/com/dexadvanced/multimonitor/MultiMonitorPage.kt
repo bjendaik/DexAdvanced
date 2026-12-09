@@ -235,7 +235,8 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 snapshot.getString("recoveryError").orEmpty()).filter { it.isNotEmpty() }.forEach {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
-            if (snapshot.getBoolean("canRestore") && canRequest && !searching) {
+            if (snapshot.getBoolean("canRetryRestore") && canRequest && !searching) {
+                Text(stringResource(R.string.mm_restore_failed), style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = { action { it.restoreWirelessDisplay() } }) {
                     Text(stringResource(R.string.mm_restore))
                 }
