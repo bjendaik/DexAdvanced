@@ -33,10 +33,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private AppPacingController.Backup phoneBeforeTrial;
     private ModeSpec phoneTrialExternalMode;
     private RecoveryJournal.PhoneScale phoneScaleBackup;
-    private PhoneScaleTrial phoneScaleTrial;
-
-    private record PhoneScaleTrial(DisplaySafetyManager.State confirmation, PhoneScaleController.Config requested,
-                                   boolean includesPacing) {}
     private AppPacingController.Backup externalPolicy;
     private SystemRefreshPolicy.Backup systemRefresh;
     private ExternalPacesetter.Codes pacingCodes;
@@ -160,17 +156,13 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             } catch (Exception pacingError) {
                 message = describe(pacingError);
             }
-            try {
-                if (phoneScaleTrial != null && (now >= phoneScaleTrial.confirmation().deadline()
-                        || phoneScaleTrial.includesPacing() && phoneTrial == null)) {
-                    rollbackPhoneScaleTrial();
-                    message = "Đã khôi phục cài đặt màn hình điện thoại";
-                } else if (phoneScaleTrial == null && phoneScaleBackup != null) {
+            if (phoneScaleBackup != null) {
+                try {
                     restorePhoneScale();
                     message = "Đã khôi phục cài đặt màn hình điện thoại";
+                } catch (Exception error) {
+                    message = describe(error);
                 }
-            } catch (Exception error) {
-                message = describe(error);
             }
             if (samsung != null) {
                 var target = unique(screens, samsung.identity());
@@ -237,8 +229,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             if (pacing != null && !phonePacing() && !pacingRestore) delay = Math.min(delay, 700);
             if (phoneTrial != null) delay = Math.min(delay, Math.max(0,
                     Math.min(500, phoneTrial.deadline() - SystemClock.elapsedRealtime())));
-            if (phoneScaleTrial != null) delay = Math.min(delay, Math.max(0,
-                    Math.min(500, phoneScaleTrial.confirmation().deadline() - SystemClock.elapsedRealtime())));
             handler.postDelayed(watchdog, delay);
         }
     }
@@ -475,7 +465,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             boolean lightRecovery = screens.stream().anyMatch(screen -> restoreLights.contains(screen.identity));
             out.putBoolean("recovering", (state != null && state.rollback()) || samsungRestore
                     || externalPacingRestore || pacingRestore || phoneDisplayRestore || lightRecovery
-                    || phoneScaleBackup != null && phoneScaleTrial == null);
+                    || phoneScaleBackup != null);
             out.putBoolean("samsungSession", samsungSession);
             if (panel != null) {
                 ModeSpec phoneActiveMode = surface.activeMode(panel.physical);
@@ -533,9 +523,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 }
                 if (screen.external()) {
                     DexScaleController.writeToBundle(data, DexScaleController.readForScreen(screen));
-                } else if (screen == panel) {
-                    try { DexScaleController.writeToBundle(data, PhoneScaleController.read()); }
-                    catch (Exception ignored) { }
                 }
                 if (composerTiming != null && screen.id == singleWired.id) {
                     data.putString("composerTiming", composerTiming.encode());
@@ -592,20 +579,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     String prefix = phoneTrial.identity().startsWith("phone:") ? "Điện thoại · " : "Panel ĐT · ";
                     out.putString("verifiedMode", prefix + displayMode.width() + " × "
                             + displayMode.height() + " · " + RefreshRateMonitor.hz(requested.hz()) + " Hz");
-                }
-            }
-            if (phoneScaleTrial != null) {
-                var trial = phoneScaleTrial.confirmation();
-                out.remove("confirmed");
-                out.putString("target", trial.identity());
-                out.putString("token", trial.token());
-                out.putLong("deadline", trial.deadline());
-                boolean verified = phoneScaleVerified();
-                out.putBoolean("verified", verified);
-                if (verified) {
-                    var actual = PhoneScaleController.read();
-                    out.putString("verifiedMode", actual.baseWidth() + " × " + actual.baseHeight()
-                            + " · " + actual.baseDpi() + " DPI · " + RefreshRateMonitor.hz(trial.requested().hz()) + " Hz");
                 }
             }
             if (diagnostics) {
@@ -957,22 +930,9 @@ public final class DisplayUserService extends IDisplayControl.Stub {
 
     @Override public Bundle finishTrial(String token, boolean keep) {
         return work(() -> {
-            boolean confirmedPhoneScale = false;
-            if (phoneScaleTrial != null && phoneScaleTrial.confirmation().token().equals(token)) {
-                var trial = phoneScaleTrial;
-                if (!keep || SystemClock.elapsedRealtime() >= trial.confirmation().deadline() || !phoneScaleVerified()) {
-                    rollbackPhoneScaleTrial();
-                    return response(!keep, "Đã khôi phục cài đặt màn hình điện thoại");
-                }
-                journal.savePhoneScale(null);
-                phoneScaleBackup = null;
-                phoneScaleTrial = null;
-                if (!trial.includesPacing()) return response(true, "Đã lưu cài đặt màn hình điện thoại");
-                confirmedPhoneScale = true;
-            }
             if (phoneTrial != null && phoneTrial.token().equals(token)) {
                 var trial = phoneTrial;
-                boolean accepted = keep && (confirmedPhoneScale || SystemClock.elapsedRealtime() < trial.deadline());
+                boolean accepted = keep && SystemClock.elapsedRealtime() < trial.deadline();
                 settlePhoneTrial(accepted);
                 if (!accepted) return response(!keep, keep
                         ? "Phiên xác nhận đã hết hạn"
@@ -1331,7 +1291,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
 
     @Override public Bundle appPacing(String identity, String timing, boolean savedProfile, String savedPhoneTiming) {
         return work(() -> {
-            if (timing != null && phoneScaleTrial != null) {
+            if (timing != null && phoneScaleBackup != null) {
                 return response(false, "Đang có thay đổi màn hình chưa kết thúc");
             }
             if (identity.startsWith("phone:")) return phonePacing(identity, timing);
@@ -1655,87 +1615,15 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         });
     }
 
-    @Override public Bundle phoneDisplaySettings(String identity, String timing, int width, int height, int density) {
-        return work(() -> {
-            requireJournal();
-            if (phoneTrial != null || phoneScaleBackup != null || pacingRestore || samsungRestore
-                    || state != null && (state.pending() || state.rollback())) {
-                return response(false, "Đang có thay đổi màn hình chưa kết thúc");
-            }
-            var panel = phonePanel(displays.list());
-            if (panel == null || !("phone:" + panel.physical).equals(identity)) {
-                return response(false, "Chưa xác minh được panel điện thoại");
-            }
-
-            int userId = PhoneScaleController.user();
-            var before = PhoneScaleController.read();
-            var requested = new PhoneScaleController.Config(width, height, density);
-            PhoneScaleController.validate(requested, before);
-            if (requested.matches(before)) {
-                return timing == null ? response(true, "Đã giữ cấu hình đang chạy") : phonePacing(identity, timing);
-            }
-            ModeSpec active = surface.activeMode(panel.physical);
-            if (active == null) active = ModeSpec.of(panel.active);
-            if (active == null) return response(false, "Chưa đọc được mode vật lý của điện thoại");
-
-            boolean changesRate = timing != null && !timing.isEmpty();
-            if (changesRate) {
-                Bundle result = phonePacing(identity, timing);
-                if (!result.getBoolean("ok")) return result;
-            }
-            var confirmation = changesRate ? phoneTrial
-                    : DisplaySafetyManager.begin(null, identity, active, active, SystemClock.elapsedRealtime());
-            try {
-                var backup = new RecoveryJournal.PhoneScale(identity, userId, PhoneScaleController.backup(before));
-                journal.savePhoneScale(backup);
-                phoneScaleBackup = backup;
-                phoneScaleTrial = new PhoneScaleTrial(confirmation, requested, changesRate);
-                PhoneScaleController.apply(requested, userId);
-            } catch (Exception error) {
-                try {
-                    if (phoneScaleTrial != null) rollbackPhoneScaleTrial();
-                    else if (changesRate) settlePhoneTrial(false);
-                } catch (Exception recovery) {
-                    error.addSuppressed(recovery);
-                }
-                throw error;
-            }
-            return response(true, "Đã áp dụng cài đặt màn hình điện thoại. Hãy xác nhận để giữ thay đổi.");
-        });
-    }
-
-    private boolean phoneScaleVerified() {
-        try {
-            var trial = phoneScaleTrial;
-            var phone = phonePanel(displays.list());
-            return trial != null && phone != null && ("phone:" + phone.physical).equals(trial.confirmation().identity())
-                    && PhoneScaleController.user() == phoneScaleBackup.userId()
-                    && trial.requested().matches(PhoneScaleController.read())
-                    && (!trial.includesPacing() || phoneTrial != null && verifiedPhone(trial.confirmation().requested()));
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
-    private void rollbackPhoneScaleTrial() throws Exception {
-        var trial = phoneScaleTrial;
-        phoneScaleTrial = null;
-        try {
-            if (trial.includesPacing() && phoneTrial != null) settlePhoneTrial(false);
-        } finally {
-            restorePhoneScale();
-        }
-    }
-
+    // Recover an unfinished phone scale change left by versions 0.4.78 and 0.4.79.
     private void restorePhoneScale() throws Exception {
         var backup = phoneScaleBackup;
-        if (backup == null) return;
         var panel = phonePanel(displays.list());
         if (panel == null || !("phone:" + panel.physical).equals(backup.identity())) {
             throw new IllegalStateException("Chưa xác minh được panel điện thoại");
         }
         PhoneScaleController.apply(backup.original(), backup.userId());
-        journal.savePhoneScale(null);
+        journal.clearPhoneScale();
         phoneScaleBackup = null;
     }
 
@@ -1767,7 +1655,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     @Override public Bundle restore() { return work(this::beginRestore); }
 
     private Bundle beginRestore() throws Exception {
-        if (phoneScaleTrial != null) rollbackPhoneScaleTrial();
         for (int id : new ArrayList<>(scaledDisplayIds)) DexScaleController.clear(id);
         scaledDisplayIds.clear();
         pacingRestore = pacing != null;
@@ -1792,7 +1679,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private void requestRestoreOnDeath() {
         handler.post(() -> {
             try {
-                if (phoneScaleTrial != null) rollbackPhoneScaleTrial();
                 if (phoneTrial != null) settlePhoneTrial(false);
                 if (state != null && state.pending()) {
                     store(DisplaySafetyManager.rollback(state, false));

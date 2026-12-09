@@ -20,6 +20,18 @@ public class DisplayOptionsTest {
         assertTrue(DisplayOptions.compatible(modes, 3840, 2160).isEmpty());
     }
 
+    @Test public void phoneRatesFollowTheSamsungPanelResolution() {
+        var fullHd = new ModeSpec(1080, 2340, 120);
+        var quadHd = new ModeSpec(1440, 3120, 60);
+        var quadHdHigh = new ModeSpec(1440, 3120, 80);
+        var timings = List.of(fullHd, quadHd, quadHdHigh);
+        var rates = DisplayOptions.compatible(timings, 1440, 3120);
+
+        assertEquals(List.of(quadHd, quadHdHigh), rates);
+        assertEquals(quadHdHigh, rates.get(DisplayOptions.ratePickerIndex(rates, fullHd, fullHd, true)));
+        assertTrue(DisplayOptions.compatible(timings, 1080, 1920).isEmpty());
+    }
+
     @Test public void savedModesAreAppliedOnlyWhenCompatible() {
         assertEquals(large, DisplayOptions.choose(modes, active, large, true));
         assertEquals(active, DisplayOptions.choose(modes, active, large, false));

@@ -13,7 +13,6 @@ interface IDisplayControl {
     Bundle appPacing(String identity, String timing, boolean savedProfile, String savedPhoneTiming) = 7;
     Bundle disableSamsungHighRefresh() = 8;
     Bundle scaleDisplay(int displayId, String identity, int width, int height, int density) = 9;
-    Bundle phoneDisplaySettings(String identity, String timing, int width, int height, int density) = 10;
     const int DESTROY_TRANSACTION = 16777114;
     void destroy() = 16777114;
 }

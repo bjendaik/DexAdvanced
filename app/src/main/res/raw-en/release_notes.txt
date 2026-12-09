@@ -1,5 +1,6 @@
+• Phone display uses Samsung's supported resolutions and refresh rates. The Default button returns control to Android.
+• Renamed the reset button to Default across the Display tab.
 • Fixed a crash when opening Display before refresh rates are available.
-• Added resolution, aspect ratio, refresh rate, and DPI controls for the phone display.
 • The virtual display appears in Choose display while its session is active. It shares the display layout with locked refresh rate and DPI.
 • Matched the wired and DeX Web virtual display settings layouts and added DPI controls.
 • Added the DeX Web virtual display to the display picker and enabled resolution changes during a session.

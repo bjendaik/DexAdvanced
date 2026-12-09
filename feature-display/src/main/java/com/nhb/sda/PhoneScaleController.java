@@ -12,18 +12,12 @@ final class PhoneScaleController {
                     && info.baseHeight() == (height == 0 ? info.initHeight() : height)
                     && info.baseDpi() == (dpi == 0 ? info.initDpi() : dpi);
         }
-
-        boolean isDefault() { return width == 0 && height == 0 && dpi == 0; }
     }
 
     private PhoneScaleController() {}
 
-    static int user() throws Exception {
+    private static int user() throws Exception {
         return (int) HiddenApi.call(null, "android.app.ActivityManager", "getCurrentUser", new Class<?>[0]);
-    }
-
-    static DexScaleController.Info read() throws Exception {
-        return read(DexScaleController.wm());
     }
 
     private static DexScaleController.Info read(Object service) throws Exception {
@@ -39,24 +33,6 @@ final class PhoneScaleController {
             throw new IllegalStateException("Chưa đọc được kích thước và DPI của màn hình điện thoại");
         }
         return new DexScaleController.Info(initial.x, initial.y, current.x, current.y, originalDpi, dpi);
-    }
-
-    static Config backup(DexScaleController.Info info) {
-        boolean size = info.customSize();
-        return new Config(size ? info.baseWidth() : 0, size ? info.baseHeight() : 0, info.customDpi() ? info.baseDpi() : 0);
-    }
-
-    static void validate(Config requested, DexScaleController.Info info) {
-        if (requested.isDefault()) return;
-        int width = requested.width() == 0 ? info.initWidth() : requested.width();
-        int height = requested.height() == 0 ? info.initHeight() : requested.height();
-        int dpi = requested.dpi() == 0 ? info.initDpi() : requested.dpi();
-        if ((requested.width() == 0) != (requested.height() == 0)
-                || (requested.width() != 0 && (width < 480 || height < 480
-                    || width > info.initWidth() || height > info.initHeight()))
-                || dpi < 96 || dpi > 640 || (long) Math.min(width, height) * 160 < 320L * dpi) {
-            throw new IllegalArgumentException("Kích thước hoặc DPI điện thoại nằm ngoài phạm vi hỗ trợ");
-        }
     }
 
     static void apply(Config target, int userId) throws Exception {

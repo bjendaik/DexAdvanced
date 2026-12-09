@@ -41,10 +41,8 @@ final class RecoveryJournal {
                 new PhoneScaleController.Config(data.getInt("width"), data.getInt("height"), data.getInt("dpi")));
     }
 
-    void savePhoneScale(PhoneScale value) throws Exception {
-        if (value == null) phoneScaleFile.delete();
-        else write(phoneScaleFile, new JSONObject().put("display", value.identity()).put("user", value.userId())
-                .put("width", value.original().width()).put("height", value.original().height()).put("dpi", value.original().dpi()));
+    void clearPhoneScale() {
+        phoneScaleFile.delete();
     }
 
     DisplaySafetyManager.State mode() throws Exception {

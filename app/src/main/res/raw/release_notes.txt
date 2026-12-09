@@ -1,5 +1,6 @@
+• Màn hình điện thoại dùng độ phân giải và tần số quét do Samsung cung cấp. Nút Mặc định trả điều khiển về Android.
+• Đổi tên nút đặt lại thành Mặc định trong tab Màn hình.
 • Sửa lỗi ứng dụng đóng khi mở tab Màn hình lúc chưa có danh sách tần số quét.
-• Thêm độ phân giải, tỷ lệ, tần số quét và DPI cho màn hình điện thoại trong tab Màn hình.
 • Màn hình ảo chỉ xuất hiện trong Chọn màn hình khi phiên đang chạy. Giữ bố cục chung và khóa tần số quét, DPI.
 • Dùng chung bố cục cài đặt màn hình có dây và màn hình ảo DeX Web, thêm tùy chọn DPI.
 • Thêm Màn hình ảo DeX Web vào danh sách Chọn màn hình, hỗ trợ áp dụng độ phân giải trong phiên.
