@@ -10,7 +10,7 @@
     <string name="web_server_hint">HTTP cổng 8080. Dùng trên mạng riêng đáng tin cậy.</string>
     <string name="web_display_mode">Chế độ hiển thị</string>
     <string name="web_virtual_settings_title">Màn hình ảo DeX Web</string>
-    <string name="web_virtual_settings_hint">Tỷ lệ và độ phân giải áp dụng khi mở phiên màn hình ảo tiếp theo.</string>
+    <string name="web_virtual_settings_hint">Cấu hình đã lưu áp dụng khi mở phiên màn hình ảo.</string>
     <string name="web_open_virtual_settings">Cài màn hình ảo · %1$s</string>
     <string name="web_virtual_ratio">Tỷ lệ</string>
     <string name="web_virtual_resolution">Độ phân giải</string>
@@ -79,4 +79,10 @@
     <string name="tip_web_start">Mở hoặc dừng máy chủ phát DeX Web trên cổng 8080.</string>
     <string name="tip_web_copy">Sao chép đường dẫn URL DeX Web hiện tại vào bộ nhớ tạm để mở trên Chrome.</string>
     <string name="tip_web_files">Chọn tệp từ điện thoại để gửi trực tiếp sang trình duyệt Chrome đang kết nối.</string>
+    <string name="web_virtual_measured_rate">Tốc độ khung hình đo được</string>
+    <string name="web_virtual_active_size">Độ phân giải đang dùng · %1$s</string>
+    <string name="web_virtual_target_refresh">Tần số quét mục tiêu · %1$d Hz (cố định)</string>
+    <string name="web_virtual_apply">Áp dụng</string>
+    <string name="web_virtual_preset_saved">Đã lưu cho lần mở màn hình ảo tiếp theo.</string>
+    <string name="web_virtual_resizing">Đang đổi độ phân giải…</string>
 </resources>

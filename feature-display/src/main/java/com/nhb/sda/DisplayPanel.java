@@ -29,10 +29,12 @@ import com.google.android.material.materialswitch.MaterialSwitch;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 public final class DisplayPanel implements DisplayManager.DisplayListener {
+    private static final String DEX_WEB_DISPLAY = "dexweb:virtual";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable onState = this::render;
     private final Activity host;
@@ -53,6 +55,9 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private int measuringId = -1;
     private final Runnable readFrameRate = this::renderMeasuredRate;
     private Spinner displays;
+    private LinearLayout physicalInfo, physicalOptions, physicalFooter, virtualInfo, virtualOptions;
+    private String virtualDisplayName;
+    private boolean virtualSelected;
     private List<Bundle> available = new ArrayList<>();
     private MaterialButton samsungRefresh;
     private Spinner pacingSize, pacingRate;
@@ -147,11 +152,15 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         host.getSystemService(DisplayManager.class).unregisterDisplayListener(this);
     }
 
-    public void resetScrollPosition() { scrollPosition = 0; }
+    public void selectVirtualDisplay() {
+        displayPreference = DEX_WEB_DISPLAY;
+        scrollPosition = 0;
+    }
 
     public View createView(Context context, boolean dark, int accent, int onAccent, int surface, int pageIcon,
-                           Consumer<LinearLayout> virtualSettings) {
+                           String virtualName, BiConsumer<LinearLayout, LinearLayout> virtualSettings) {
         hide();
+        virtualDisplayName = virtualSettings == null ? null : virtualName;
         Configuration configuration = new Configuration(context.getResources().getConfiguration());
         configuration.uiMode = (configuration.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
                 | (dark ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
@@ -200,14 +209,17 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         androidRates = Ui.text(root, "", 14);
         Ui.space(root, 16);
 
-        if (virtualSettings != null) virtualSettings.accept(Ui.card(root, surface));
-
         var columns = new DisplayColumns(panelContext);
         root.addView(columns);
         LinearLayout card = Ui.card(columns.left, surface);
         Ui.heading(card, host.getString(R.string.display_device), 20);
         displays = spinner(card, host.getString(R.string.display_choose), this::selectDisplay);
         HoverTooltips.bind(displays, host.getString(R.string.tip_display_choose));
+        virtualInfo = Ui.column(panelContext);
+        card.addView(virtualInfo);
+        physicalInfo = Ui.column(panelContext);
+        card.addView(physicalInfo);
+        card = physicalInfo;
         Ui.text(card, host.getString(R.string.display_measured_pacing), 13);
         externalHz = Ui.heading(card, "— fps", 34);
         HoverTooltips.bind(externalHz, host.getString(R.string.tip_display_fps));
@@ -232,8 +244,14 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         hardwareInfo = Ui.text(card, "", 14);
         HoverTooltips.bind(hardwareInfo, host.getString(R.string.tip_display_hardware));
 
-        card = Ui.card(columns.right, surface);
-        Ui.heading(card, host.getString(R.string.display_app_pacing), 20);
+        LinearLayout pacingCard = Ui.card(columns.right, surface);
+        Ui.heading(pacingCard, host.getString(R.string.display_app_pacing), 20);
+        virtualOptions = Ui.column(panelContext);
+        pacingCard.addView(virtualOptions);
+        physicalOptions = Ui.column(panelContext);
+        pacingCard.addView(physicalOptions);
+        if (virtualSettings != null) virtualSettings.accept(virtualInfo, virtualOptions);
+        card = physicalOptions;
         samsungRefresh = Ui.button(card, host.getString(R.string.display_high_refresh_on), accent, this::samsungHighRefresh);
         HoverTooltips.bind(samsungRefresh, host.getString(R.string.tip_display_high_refresh_btn));
         status = Ui.text(card, "", 14);
@@ -273,7 +291,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
         confirmation = Ui.column(panelContext);
         confirmation.setVisibility(View.GONE);
-        card.addView(confirmation);
+        pacingCard.addView(confirmation);
         confirmationTime = Ui.text(confirmation, "", 14);
         LinearLayout answers = new LinearLayout(panelContext);
         confirmation.addView(answers);
@@ -281,6 +299,9 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         keepMode = Ui.button(answers, host.getString(R.string.display_keep), accent, () -> finishMode(true));
         cancelMode.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         keepMode.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        physicalFooter = Ui.column(panelContext);
+        pacingCard.addView(physicalFooter);
+        card = physicalFooter;
         pacingStatus = Ui.text(card, host.getString(R.string.display_no_pacing), 14);
         phoneDefault = Ui.button(card, host.getString(R.string.display_restore_phone), accent, () -> requestPacing(""));
         HoverTooltips.bind(phoneDefault, host.getString(R.string.tip_display_phone_default));
@@ -380,6 +401,12 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 available.add(phone);
             }
         }
+        if (virtualDisplayName != null) {
+            Bundle virtual = new Bundle();
+            virtual.putString("identity", DEX_WEB_DISPLAY);
+            virtual.putString("name", virtualDisplayName);
+            available.add(virtual);
+        }
         int index = 0;
         for (int i = 0; i < available.size(); i++) {
             if (displayPreference.equals(displayIdentity(available.get(i)))) {
@@ -390,7 +417,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         String newFingerprint = available.stream()
                 .map(b -> b.getString("identity") + "/" + b.getInt("id") + "/" + b.getString("name"))
                 .collect(java.util.stream.Collectors.joining(";"));
-        selected = available.isEmpty() ? null : available.get(index);
+        showDisplay(available.isEmpty() ? null : available.get(index));
         if (!fingerprint.equals(newFingerprint) || displays.getAdapter() == null) {
             fingerprint = newFingerprint;
             syncing = true;
@@ -418,10 +445,24 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private void selectDisplay() {
         int i = displays.getSelectedItemPosition();
         Bundle next = i >= 0 && i < available.size() ? available.get(i) : null;
-        if (selected == next) return;
-        selected = next;
+        if (isVirtualDisplay(next) ? virtualSelected : !virtualSelected && selected == next) return;
         if (next != null) displayPreference = displayIdentity(next);
+        showDisplay(next);
         renderExternal();
+    }
+
+    private void showDisplay(Bundle choice) {
+        virtualSelected = isVirtualDisplay(choice);
+        selected = virtualSelected ? null : choice;
+        physicalInfo.setVisibility(virtualSelected ? View.GONE : View.VISIBLE);
+        physicalOptions.setVisibility(virtualSelected ? View.GONE : View.VISIBLE);
+        physicalFooter.setVisibility(virtualSelected ? View.GONE : View.VISIBLE);
+        virtualInfo.setVisibility(virtualSelected ? View.VISIBLE : View.GONE);
+        virtualOptions.setVisibility(virtualSelected ? View.VISIBLE : View.GONE);
+    }
+
+    private static boolean isVirtualDisplay(Bundle screen) {
+        return screen != null && DEX_WEB_DISPLAY.equals(screen.getString("identity"));
     }
 
     private static String displayIdentity(Bundle screen) {

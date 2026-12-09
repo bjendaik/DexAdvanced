@@ -27,7 +27,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 public final class DexService extends Service implements LanServer.Desktop {
     private static final int NOTIFICATION_ID = 0x445857;
@@ -52,7 +52,10 @@ public final class DexService extends Service implements LanServer.Desktop {
     private volatile String descriptor = "";
     private volatile boolean videoReady;
     private volatile VirtualResolution virtualSize;
-    private final AtomicBoolean resizingVirtual = new AtomicBoolean();
+    private record ResizeRequest(VirtualResolution size, boolean savePreset) {}
+    private record StreamRate(float framesPerSecond, long sampledAt) {}
+    private final AtomicReference<ResizeRequest> virtualResize = new AtomicReference<>();
+    private volatile StreamRate virtualRate;
     private PowerManager.WakeLock wakeLock;
     private final Runnable stopIdle = () -> {
         LanServer active = server;
@@ -229,8 +232,12 @@ public final class DexService extends Service implements LanServer.Desktop {
                         destination.video(packet, kind == Wire.TIMED_KEYFRAME, true);
                         if (resized != null && kind == Wire.TIMED_KEYFRAME) {
                             virtualSize = resized;
+                            ResizeRequest request = virtualResize.get();
+                            if (request != null && request.savePreset() && request.size().equals(resized)) {
+                                VirtualDisplaySettings.savePreset(getSharedPreferences(DexWeb.PREFERENCES, MODE_PRIVATE), resized);
+                            }
                             resized = null;
-                            resizingVirtual.set(false);
+                            virtualResize.set(null);
                             destination.virtualStateChanged(getString(R.string.web_resize_applied));
                             notifyObservers();
                         }
@@ -243,14 +250,19 @@ public final class DexService extends Service implements LanServer.Desktop {
                     }
                     case Wire.RESIZE_FAILED -> {
                         Journal.add(new String(packet, StandardCharsets.UTF_8));
-                        resizingVirtual.set(false);
+                        virtualResize.set(null);
                         destination.virtualStateChanged(getString(R.string.web_resize_unavailable));
                     }
                     case Wire.STATS -> {
                         long now = System.nanoTime();
-                        if (now - lastLogged >= TimeUnit.SECONDS.toNanos(8)) {
-                            Journal.add(new String(packet, StandardCharsets.UTF_8));
-                            lastLogged = now;
+                        boolean log = now - lastLogged >= TimeUnit.SECONDS.toNanos(8);
+                        if (log || virtualSize != null) {
+                            String stats = new String(packet, StandardCharsets.UTF_8);
+                            if (virtualSize != null) updateVirtualRate(stats);
+                            if (log) {
+                                Journal.add(stats);
+                                lastLogged = now;
+                            }
                         }
                     }
                     case Wire.ERROR -> throw new IllegalStateException(new String(packet, StandardCharsets.UTF_8));
@@ -338,22 +350,46 @@ public final class DexService extends Service implements LanServer.Desktop {
 
     @Override public VirtualResolution virtualResolution() { return virtualSize; }
 
-    @Override public boolean resizingVirtual() { return resizingVirtual.get(); }
+    @Override public boolean resizingVirtual() { return virtualResize.get() != null; }
+
+    private void updateVirtualRate(String stats) {
+        int end = stats.indexOf(" FPS ·");
+        if (end < 1) return;
+        try {
+            float fps = Float.parseFloat(stats.substring(0, end));
+            if (Float.isFinite(fps) && fps >= 0) virtualRate = new StreamRate(fps, android.os.SystemClock.elapsedRealtime());
+        } catch (NumberFormatException ignored) { }
+    }
+
+    float virtualFps() {
+        StreamRate rate = virtualRate;
+        return streaming() && rate != null && android.os.SystemClock.elapsedRealtime() - rate.sampledAt() < 4500
+                ? rate.framesPerSecond() : Float.NaN;
+    }
 
     @Override public boolean resizeVirtual(VirtualResolution size) {
+        return resizeVirtual(size, false);
+    }
+
+    boolean resizeVirtual(VirtualResolution size, boolean savePreset) {
         IShellDisplay access = shell;
         VirtualResolution currentSize = virtualSize;
-        if (!live || access == null || currentSize == null || currentSize.equals(size) || !lastFailure.isEmpty()
-                || !resizingVirtual.compareAndSet(false, true)) return false;
+        if (!live || access == null || currentSize == null || currentSize.equals(size) || !lastFailure.isEmpty()) return false;
+        var request = new ResizeRequest(size, savePreset);
+        if (!virtualResize.compareAndSet(null, request)) return false;
         boolean accepted = false;
         try {
             accepted = access.resizeVirtual(size.width(), size.height());
+            if (accepted && savePreset) {
+                LanServer active = server;
+                if (active != null) active.virtualStateChanged("");
+            }
             return accepted;
         } catch (Exception error) {
             Journal.add("Virtual display resize: " + ShellDisplay.describe(error));
             return false;
         } finally {
-            if (!accepted) resizingVirtual.set(false);
+            if (!accepted) virtualResize.compareAndSet(request, null);
         }
     }
 

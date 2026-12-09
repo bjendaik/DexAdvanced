@@ -10,7 +10,7 @@
     <string name="web_server_hint">HTTP port 8080. Use on a trusted private network.</string>
     <string name="web_display_mode">Display mode</string>
     <string name="web_virtual_settings_title">DeX Web virtual display</string>
-    <string name="web_virtual_settings_hint">Aspect ratio and resolution apply the next time you start a virtual display session.</string>
+    <string name="web_virtual_settings_hint">The saved configuration is used when you start a virtual display session.</string>
     <string name="web_open_virtual_settings">Virtual display settings · %1$s</string>
     <string name="web_virtual_ratio">Aspect ratio</string>
     <string name="web_virtual_resolution">Resolution</string>
@@ -79,4 +79,10 @@
     <string name="tip_web_start">Start or stop the local DeX Web HTTP server on port 8080.</string>
     <string name="tip_web_copy">Copy the active DeX Web URL to clipboard for opening in Chrome.</string>
     <string name="tip_web_files">Pick a file from your phone to send directly to the connected Chrome browser.</string>
+    <string name="web_virtual_measured_rate">Measured stream frame rate</string>
+    <string name="web_virtual_active_size">Current resolution · %1$s</string>
+    <string name="web_virtual_target_refresh">Target refresh rate · %1$d Hz (fixed)</string>
+    <string name="web_virtual_apply">Apply</string>
+    <string name="web_virtual_preset_saved">Saved for the next virtual display session.</string>
+    <string name="web_virtual_resizing">Changing resolution…</string>
 </resources>

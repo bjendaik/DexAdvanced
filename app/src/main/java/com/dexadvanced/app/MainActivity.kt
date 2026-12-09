@@ -110,7 +110,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
                 this, savedInstanceState?.getBundle("dexWeb"),
                 { pickDexWebFile.launch(arrayOf("*/*")) },
                 {
-                    displayPanel.resetScrollPosition()
+                    displayPanel.selectVirtualDisplay()
                     requestedPage = Destination.DISPLAY
                 },
             )
@@ -183,7 +183,8 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
                 makeDisplayView = { context ->
                     displayPanel.createView(context, dark, colors.primary.toArgb(),
                         colors.onPrimary.toArgb(), colors.surface.toArgb(), Destination.DISPLAY.icon,
-                        if (DexWeb.isSupported()) java.util.function.Consumer(VirtualDisplaySettings::addTo) else null)
+                        context.getString(dev.dexweb.R.string.web_virtual_settings_title),
+                        if (DexWeb.isSupported()) java.util.function.BiConsumer(VirtualDisplaySettings::addTo) else null)
                 },
                 onToggleSpen = { toggleSpenSession() },
                 onToggleProtection = { chargingFeature.toggleProtection(this) },
