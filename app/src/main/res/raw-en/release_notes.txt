@@ -1,3 +1,4 @@
+• Reconnect the wired display after disconnecting Internal Wireless DeX or Miracast.
 • Show resolution, aspect ratio, DPI, and refresh rate as read-only for Internal Wireless DeX.
 • Show the current phone display aspect ratio and DPI as read-only values.
 • Phone display uses Samsung's supported resolutions and refresh rates. The Default button returns control to Android.

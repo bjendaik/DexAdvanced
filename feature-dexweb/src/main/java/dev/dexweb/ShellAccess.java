@@ -48,7 +48,7 @@ final class ShellAccess {
         if (binding && now - bindingSince < 8000) return;
         if (args == null) {
             args = ShizukuAccess.INSTANCE.service(new ComponentName(context, ShellDisplay.class),
-                    "display_shell", 16);
+                    "display_shell", 17);
         }
         status = context.getString(R.string.web_bind_shizuku);
         try {

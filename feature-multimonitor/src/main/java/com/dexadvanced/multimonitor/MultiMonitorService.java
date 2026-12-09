@@ -9,6 +9,8 @@ import android.os.HandlerThread;
 import android.os.Process;
 import android.os.SystemClock;
 
+import com.dexadvanced.shizuku.WiredDisplayRecovery;
+
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
@@ -70,6 +72,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         boolean hadWired;
         long wiredMissingSince = -1;
         MiracastPlatform.Screen verified;
+        WiredDisplayRecovery.Target wiredForRecovery;
 
         Attempt(String address, List<MiracastPlatform.Screen> screens) {
             this.address = address;
@@ -452,8 +455,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             if (attempt == null || !attempt.address.equalsIgnoreCase(address) || !sameIdentity(screen, attempt.verified)) {
                 throw new IllegalStateException("Ownership of the current Wireless Display cannot be verified");
             }
+            var wired = WiredDisplayRecovery.capture();
             controller.disconnect();
             finish("disconnecting", "Requested disconnect for " + screen.uniqueId());
+            recoverWiredDisplay(wired);
             return null;
         });
     }
@@ -567,6 +572,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             if (request.verified == null) {
                 if (current != null) {
                     request.verified = current;
+                    request.wiredForRecovery = WiredDisplayRecovery.capture();
                     finishScan();
                     try {
                         history().remember(status.active(), status);
@@ -583,6 +589,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 }
             } else if (!sameIdentity(current, request.verified)) {
                 finish("ended", "Wireless Display changed or disconnected");
+                if (idle(status)) recoverWiredDisplay(request.wiredForRecovery);
             }
 
             if (attempt == request && request.verified != null && sameIdentity(current, request.verified)
@@ -611,6 +618,14 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private static boolean sameIdentity(MiracastPlatform.Screen current, MiracastPlatform.Screen original) {
         return current != null && original != null && current.id() == original.id()
                 && current.uniqueId().equals(original.uniqueId());
+    }
+
+    private void recoverWiredDisplay(WiredDisplayRecovery.Target target) {
+        WiredDisplayRecovery.afterWirelessEnds(target, message -> worker.post(() -> {
+            synchronized (this) {
+                log(message);
+            }
+        }));
     }
 
     private synchronized void finishScan() {

@@ -4,6 +4,8 @@ import android.annotation.TargetApi;
 import android.os.IBinder;
 import android.view.Display;
 
+import com.dexadvanced.shizuku.WiredDisplayRecovery;
+
 import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -55,6 +57,8 @@ final class NativeDex implements AutoCloseable {
     private volatile Exception rtspError;
     private boolean requested;
     private boolean closeStarted;
+    private boolean verifiedDisplay;
+    private WiredDisplayRecovery.Target wiredForRecovery;
 
     NativeDex() throws Exception {
         byte[] identity = new byte[5];
@@ -117,7 +121,11 @@ final class NativeDex implements AutoCloseable {
                 for (PlatformDisplays.Info candidate : displays.list()) {
                     if (!previous.contains(candidate.id()) && candidate.selectable()
                             && candidate.layerStack() > 0 && candidate.state() == Display.STATE_ON
-                            && candidate.name().equals(receiverName)) return candidate;
+                            && candidate.name().equals(receiverName)) {
+                        verifiedDisplay = true;
+                        wiredForRecovery = WiredDisplayRecovery.capture();
+                        return candidate;
+                    }
                 }
             }
             Thread.sleep(100);
@@ -394,13 +402,27 @@ final class NativeDex implements AutoCloseable {
     @Override public synchronized void close() throws Exception {
         if (closeStarted) return;
         closeStarted = true;
+        var wired = verifiedDisplay ? WiredDisplayRecovery.capture() : null;
+        boolean ended = false;
         try {
-            if (requested && owns(status())) displayService.getMethod("disconnectWifiDisplay").invoke(manager);
+            if (requested) {
+                Object status = status();
+                if (owns(status)) {
+                    displayService.getMethod("disconnectWifiDisplay").invoke(manager);
+                    ended = true;
+                } else {
+                    ended = !isWirelessDisplayBusy(status);
+                }
+            }
         } finally {
             closed = true;
             if (rtp != null) rtp.close();
             if (rtcp != null) rtcp.close();
             if (rtsp != null) rtsp.close();
+            if (verifiedDisplay && ended) {
+                WiredDisplayRecovery.afterWirelessEnds(wired != null ? wired : wiredForRecovery,
+                        message -> android.util.Log.i("DeXWeb", message));
+            }
         }
     }
 }
