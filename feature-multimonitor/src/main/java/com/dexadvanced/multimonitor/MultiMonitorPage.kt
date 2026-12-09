@@ -12,8 +12,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.verticalScroll
@@ -29,7 +34,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -139,12 +143,12 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
     val saved = snapshot.rows("savedReceivers")
     val searching = startingSearch || scanEndsAt > 0 || preparing
     val wirelessAvailable = feature == MiracastPlatform.WFD_ON || feature == MiracastPlatform.WFD_OFF
+    val resultsListState = rememberLazyListState()
+    val savedListState = rememberLazyListState()
+    val connect: (String) -> Unit = { address -> action { MultiMonitorClient.connect(app, it, address) } }
+    val disconnect: (String) -> Unit = { address -> action { it.disconnect(address) } }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        heading()
+    val arrangementCard: @Composable () -> Unit = {
         MonitorCard {
             val layout = snapshot.getBundle("pointerLayout")
             if (layout != null) {
@@ -160,9 +164,9 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
 
-        if (operationError.isNotEmpty()) Text(operationError, color = MaterialTheme.colorScheme.error)
-
+    val receiverCard: @Composable () -> Unit = {
         MonitorCard {
             Row(
                 Modifier.fillMaxWidth(),
@@ -176,7 +180,10 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                     startedAt = scanStartedAt,
                     endsAt = scanEndsAt,
                     enabled = canRequest && wirelessAvailable,
-                    onSearch = { action(search = true) { it.scan() } },
+                    onSearch = {
+                        resultsListState.requestScrollToItem(0)
+                        action(search = true) { it.scan() }
+                    },
                 )
             }
             if (shizuku != ShizukuStatus.READY) Text(shizuku.getLabel(context))
@@ -192,19 +199,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 Text(stringResource(R.string.mm_external_session, snapshot.getString("activeName").orEmpty()))
             }
 
-            receivers.forEachIndexed { index, receiver ->
-                val address = receiver.getString("address").orEmpty()
-                key(address) {
-                    if (index > 0) HorizontalDivider()
-                    ReceiverRow(
-                        receiver = receiver,
-                        canConnect = canRequest && wirelessAvailable,
-                        working = working,
-                        onConnect = { action { MultiMonitorClient.connect(app, it, address) } },
-                        onDisconnect = { action { it.disconnect(address) } },
-                    )
-                }
-            }
+            ReceiverList(receivers, resultsListState, canRequest && wirelessAvailable, working, connect, disconnect)
             if (receivers.isEmpty() && phase == "scan" && !searching) {
                 Text(stringResource(R.string.mm_no_receivers), style = MaterialTheme.typography.bodySmall)
             }
@@ -235,26 +230,43 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                     Text(stringResource(R.string.mm_restore))
                 }
             }
+        }
+    }
 
-            HorizontalDivider()
+    val savedCard: @Composable () -> Unit = {
+        MonitorCard {
             Text(stringResource(R.string.mm_saved_receivers), style = MaterialTheme.typography.titleMedium)
             if (snapshot.getBoolean("historyUnavailable") || snapshot.getBoolean("historyWriteFailed")) {
                 Text(stringResource(R.string.mm_saved_receivers_error), color = MaterialTheme.colorScheme.error)
             } else if (saved.isEmpty()) {
                 Text(stringResource(R.string.mm_no_saved_receivers), style = MaterialTheme.typography.bodySmall)
             }
-            saved.forEachIndexed { index, receiver ->
-                val address = receiver.getString("address").orEmpty()
-                key(address) {
-                    if (index > 0) HorizontalDivider()
-                    ReceiverRow(
-                        receiver = receiver,
-                        canConnect = canRequest && wirelessAvailable,
-                        working = working,
-                        onConnect = { action { MultiMonitorClient.connect(app, it, address) } },
-                        onDisconnect = { action { it.disconnect(address) } },
-                        onRemove = { action { it.removeSavedReceiver(address) } },
-                    )
+            ReceiverList(saved, savedListState, canRequest && wirelessAvailable, working, connect, disconnect,
+                onRemove = { address -> action { it.removeSavedReceiver(address) } })
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        heading()
+        if (operationError.isNotEmpty()) Text(operationError, color = MaterialTheme.colorScheme.error)
+
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 740.dp) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(Modifier.weight(1f)) { arrangementCard() }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        receiverCard()
+                        savedCard()
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    arrangementCard()
+                    receiverCard()
+                    savedCard()
                 }
             }
         }
@@ -287,6 +299,39 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 OutlinedButton(onClick = { writer.launch("DeXAdvanced-MultiMonitor.txt") }) {
                     Text(stringResource(R.string.mm_export))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReceiverList(
+    receivers: List<Bundle>,
+    state: LazyListState,
+    canConnect: Boolean,
+    working: Boolean,
+    onConnect: (String) -> Unit,
+    onDisconnect: (String) -> Unit,
+    onRemove: ((String) -> Unit)? = null,
+) {
+    if (receivers.isEmpty()) return
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
+        state = state,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(receivers, key = { _, receiver -> receiver.getString("address").orEmpty() }) { index, receiver ->
+            val address = receiver.getString("address").orEmpty()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (index > 0) HorizontalDivider()
+                ReceiverRow(
+                    receiver = receiver,
+                    canConnect = canConnect,
+                    working = working,
+                    onConnect = { onConnect(address) },
+                    onDisconnect = { onDisconnect(address) },
+                    onRemove = onRemove?.let { remove -> { remove(address) } },
+                )
             }
         }
     }
