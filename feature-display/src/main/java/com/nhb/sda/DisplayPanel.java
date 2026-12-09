@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.DisplayMetrics;
 import android.view.ContextThemeWrapper;
 import android.view.Display;
 import android.view.Gravity;
@@ -72,6 +73,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private MaterialButton cancelMode, keepMode;
     private LinearLayout phoneSizeBox, scaleTopRow, bottomRightCell;
     private Spinner scaleSize, scaleRatio, scaleDensity;
+    private TextView phoneRatioValue, phoneDensityValue, densityLabel;
     private MaterialButton scaleReset;
     private List<DexScaleController.AspectRatio> scaleRatioOptions = new ArrayList<>();
     private List<DexScaleController.SizeOption> scaleSizeOptions = new ArrayList<>();
@@ -260,10 +262,16 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                     this::render));
         }
         card = physicalOptions;
-        phoneSizeBox = Ui.column(panelContext);
+        phoneSizeBox = twoColRow();
         phoneSizeBox.setVisibility(View.GONE);
-        pacingSize = spinner(phoneSizeBox, host.getString(R.string.display_resolution), this::updatePacingRates);
+        pacingSize = spinner(twoColCell(phoneSizeBox, true), host.getString(R.string.display_resolution),
+                this::updatePacingRates);
         HoverTooltips.bind(pacingSize, host.getString(R.string.tip_display_phone_resolution));
+        LinearLayout phoneRatioCell = twoColCell(phoneSizeBox, false);
+        TextView ratioLabel = Ui.text(phoneRatioCell,
+                host.getString(R.string.display_readonly_field, host.getString(R.string.display_scale_ratio)), 13);
+        phoneRatioValue = readOnlyValue(phoneRatioCell);
+        ratioLabel.setLabelFor(phoneRatioValue.getId());
         card.addView(phoneSizeBox);
 
         ScaleFields fields = scaleFields(card, accent, this::onScaleSizeChanged, this::onScaleRatioChanged,
@@ -275,13 +283,16 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         scaleRatio = fields.ratio();
         pacingRate = fields.refreshRate();
         scaleDensity = fields.density();
+        densityLabel = fields.densityLabel();
+        phoneDensityValue = readOnlyValue(bottomRightCell);
         pacingApply = fields.apply();
         scaleReset = fields.reset();
         HoverTooltips.bind(scaleSize, host.getString(R.string.tip_display_scale_size));
         HoverTooltips.bind(scaleRatio, host.getString(R.string.tip_display_scale_ratio));
         HoverTooltips.bind(pacingRate, host.getString(R.string.tip_display_pacing_rate));
         HoverTooltips.bind(scaleDensity, host.getString(R.string.tip_display_scale_density));
-        HoverTooltips.bind(pacingApply, host.getString(R.string.tip_display_apply));
+        HoverTooltips.bind(pacingApply, () -> host.getString(phoneSelected()
+                ? R.string.tip_display_phone_modes_apply : R.string.tip_display_apply));
         HoverTooltips.bind(scaleReset, () -> host.getString(phoneSelected()
                 ? R.string.tip_display_phone_default : R.string.tip_display_scale_reset));
 
@@ -340,7 +351,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                                   Spinner resolution, Spinner ratio, Spinner refreshRate, Spinner density,
                                   Button apply, Button reset, TextView feedback, Runnable refreshDisplays) {}
 
-    private record ScaleFields(LinearLayout topRow, LinearLayout densityCell,
+    private record ScaleFields(LinearLayout topRow, LinearLayout densityCell, TextView densityLabel,
                                Spinner resolution, Spinner ratio, Spinner refreshRate, Spinner density,
                                MaterialButton apply, MaterialButton reset) {}
 
@@ -355,7 +366,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         LinearLayout refreshCell = twoColCell(bottom, true);
         LinearLayout densityCell = twoColCell(bottom, false);
         Spinner refresh = spinner(refreshCell, host.getString(R.string.display_refresh_rate), changeRate);
-        Spinner density = spinner(densityCell, host.getString(R.string.display_scale_density), () -> {});
+        TextView densityLabel = Ui.text(densityCell, host.getString(R.string.display_scale_density), 13);
+        Spinner density = spinner(densityCell, densityLabel, () -> {});
         card.addView(bottom);
 
         var buttons = new LinearLayout(panelContext);
@@ -364,7 +376,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         applyButton.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         resetButton.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(buttons);
-        return new ScaleFields(top, densityCell, resolution, ratio, refresh, density, applyButton, resetButton);
+        return new ScaleFields(top, densityCell, densityLabel, resolution, ratio, refresh, density, applyButton, resetButton);
     }
 
     private LinearLayout twoColRow() {
@@ -383,7 +395,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private Spinner spinner(LinearLayout card, String label, Runnable change) {
-        TextView field = Ui.text(card, label, 13);
+        return spinner(card, Ui.text(card, label, 13), change);
+    }
+
+    private Spinner spinner(LinearLayout card, TextView field, Runnable change) {
         Spinner spinner = new Spinner(panelContext, Spinner.MODE_DROPDOWN);
         spinner.setId(View.generateViewId());
         field.setLabelFor(spinner.getId());
@@ -395,6 +410,14 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             @Override public void onNothingSelected(AdapterView<?> a) {}
         });
         return spinner;
+    }
+
+    private TextView readOnlyValue(LinearLayout cell) {
+        TextView value = Ui.text(cell, "—", 16);
+        value.setId(View.generateViewId());
+        value.setMinHeight(Ui.dp(panelContext, 46));
+        value.setGravity(Gravity.CENTER_VERTICAL);
+        return value;
     }
 
     private void data(Spinner spinner, List<String> labels, int index) {
@@ -938,10 +961,17 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private void renderDexScale(Bundle state) {
         if (scaleTopRow == null || bottomRightCell == null) return;
+        boolean phone = phoneSelected();
         DexScaleController.Info scale = currentExternalScaleInfo();
         boolean visibleScale = scale != null && app.shizuku.connected();
         scaleTopRow.setVisibility(visibleScale ? View.VISIBLE : View.GONE);
-        bottomRightCell.setVisibility(visibleScale ? View.VISIBLE : View.GONE);
+        bottomRightCell.setVisibility(phone || visibleScale ? View.VISIBLE : View.GONE);
+        scaleDensity.setVisibility(phone ? View.GONE : View.VISIBLE);
+        phoneDensityValue.setVisibility(phone ? View.VISIBLE : View.GONE);
+        String dpiTitle = host.getString(R.string.display_scale_density);
+        densityLabel.setText(phone ? host.getString(R.string.display_readonly_field, dpiTitle) : dpiTitle);
+        densityLabel.setLabelFor(phone ? phoneDensityValue.getId() : scaleDensity.getId());
+        if (phone) renderPhoneDisplayInfo();
         if (!visibleScale) {
             setPacingEnabled(state);
             return;
@@ -990,6 +1020,22 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             syncing = false;
         }
         setPacingEnabled(state);
+    }
+
+    private void renderPhoneDisplayInfo() {
+        ModeSpec active = ModeSpec.parse(selected.getString("pacingTiming", ""));
+        if (active == null) active = ModeSpec.of(RefreshRateMonitor.active(selected));
+        String ratio = active == null ? "" : DexScaleController.simplifiedRatio(active.width(), active.height());
+        phoneRatioValue.setText(ratio.isEmpty() ? "—" : ratio);
+
+        var metrics = new DisplayMetrics();
+        Display display = RefreshRateMonitor.display(host.getApplicationContext(), Display.DEFAULT_DISPLAY);
+        int dpi = 0;
+        if (display != null && display.isValid()) {
+            display.getRealMetrics(metrics);
+            dpi = metrics.densityDpi;
+        }
+        phoneDensityValue.setText(dpi > 0 ? host.getString(R.string.display_current_dpi, dpi) : "—");
     }
 
     private void onScaleRatioChanged() {

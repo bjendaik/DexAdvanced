@@ -32,6 +32,8 @@
     <string name="display_scale_size">DeX resolution</string>
     <string name="display_scale_ratio">Aspect ratio</string>
     <string name="display_scale_density">DPI</string>
+    <string name="display_readonly_field">%1$s (read-only)</string>
+    <string name="display_current_dpi">%1$d DPI</string>
     <string name="display_scale_apply">Apply DeX Scale</string>
     <string name="display_scale_reset">Default</string>
     <string name="display_scale_default">Default</string>
@@ -137,4 +139,5 @@
     <string name="tip_display_auto_apply">Automatically reapply your saved refresh profile whenever this exact DeX display reconnects.</string>
     <string name="tip_display_dex_screen_off">Keep the phone\'s physical screen off while DeX runs (auto-wakes briefly for biometric prompts).</string>
     <string name="tip_display_phone_resolution">Choose a resolution supported by the phone display.</string>
+    <string name="tip_display_phone_modes_apply">Apply the selected resolution and refresh rate to the phone display.</string>
 </resources>

@@ -1,3 +1,4 @@
+• Show the current phone display aspect ratio and DPI as read-only values.
 • Phone display uses Samsung's supported resolutions and refresh rates. The Default button returns control to Android.
 • Renamed the reset button to Default across the Display tab.
 • Fixed a crash when opening Display before refresh rates are available.

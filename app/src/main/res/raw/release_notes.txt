@@ -1,3 +1,4 @@
+• Hiển thị tỷ lệ và DPI hiện tại của màn hình điện thoại dưới dạng chỉ đọc.
 • Màn hình điện thoại dùng độ phân giải và tần số quét do Samsung cung cấp. Nút Mặc định trả điều khiển về Android.
 • Đổi tên nút đặt lại thành Mặc định trong tab Màn hình.
 • Sửa lỗi ứng dụng đóng khi mở tab Màn hình lúc chưa có danh sách tần số quét.
