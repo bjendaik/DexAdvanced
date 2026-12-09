@@ -1,2 +1,2 @@
-0.4.68-dev
-Đưa bố cục lên đầu Multi Monitor và bỏ thẻ thông tin màn hình. Dual DeX bật mặc định. Tìm thiết bị Miracast, kết nối và ngắt kết nối ngay trên dòng thiết bị.
+0.4.69-dev
+Vuốt ngang thanh điều hướng dưới cùng trên màn hình nhỏ để xem thêm các mục.

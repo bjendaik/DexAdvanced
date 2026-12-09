@@ -1,2 +1,2 @@
-0.4.68-dev
-Move the layout to the top of Multi Monitor and remove the separate display details. Enable Dual DeX by default and connect or disconnect from the receiver's row.
+0.4.69-dev
+Swipe the bottom navigation on small screens to see more destinations.

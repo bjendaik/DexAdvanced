@@ -6,6 +6,10 @@ import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -201,23 +207,74 @@ internal fun DexApp(
                     }
                 }
                 if (!left) {
-                    NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
-                        destinations.forEach { item ->
-                            NavigationBarItem(
-                                selected = item == selected,
-                                onClick = { savedPage = item },
-                                icon = { DestinationIcon(item) },
-                                label = {
-                                    Text(stringResource(item.labelRes), color = MaterialTheme.colorScheme.onBackground,
-                                        fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            )
-                        }
-                    }
+                    BottomNavigation(destinations, selected) { savedPage = it }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun BottomNavigation(
+    destinations: List<Destination>,
+    selected: Destination,
+    onSelect: (Destination) -> Unit
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val visibleCount = if (maxWidth < 400.dp) 4 else 5
+        val scrollable = maxWidth < 600.dp && destinations.size > visibleCount
+        val itemWidth = (maxWidth / (visibleCount + 0.5f)).coerceAtLeast(60.dp)
+        NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
+            if (scrollable) {
+                val listState = rememberLazyListState()
+                LaunchedEffect(selected, destinations, itemWidth) {
+                    val selectedIndex = destinations.indexOf(selected)
+                    if (selectedIndex < 0) return@LaunchedEffect
+                    val layout = listState.layoutInfo
+                    val item = layout.visibleItemsInfo.firstOrNull { it.key == selected.name }
+                    if (item == null) {
+                        listState.animateScrollToItem(selectedIndex)
+                    } else if (item.offset < layout.viewportStartOffset) {
+                        listState.animateScrollBy((item.offset - layout.viewportStartOffset).toFloat())
+                    } else if (item.offset + item.size > layout.viewportEndOffset) {
+                        listState.animateScrollBy((item.offset + item.size - layout.viewportEndOffset).toFloat())
+                    }
+                }
+                LazyRow(modifier = Modifier.fillMaxWidth(), state = listState) {
+                    items(destinations, key = { it.name }) { item ->
+                        Row(Modifier.width(itemWidth)) {
+                            DestinationBarItem(item, selected, onSelect, wrapLabel = true)
+                        }
+                    }
+                }
+            } else {
+                destinations.forEach { DestinationBarItem(it, selected, onSelect) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.DestinationBarItem(
+    item: Destination,
+    selected: Destination,
+    onSelect: (Destination) -> Unit,
+    wrapLabel: Boolean = false
+) {
+    NavigationBarItem(
+        selected = item == selected,
+        onClick = { onSelect(item) },
+        icon = { DestinationIcon(item) },
+        label = {
+            Text(
+                stringResource(item.labelRes), color = MaterialTheme.colorScheme.onBackground,
+                fontSize = if (wrapLabel) 11.sp else 10.sp,
+                maxLines = if (wrapLabel) 2 else 1,
+                textAlign = TextAlign.Center,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    )
 }
 
 @Composable
