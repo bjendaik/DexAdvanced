@@ -174,6 +174,7 @@ internal fun DexApp(
                                 Destination.OVERVIEW -> OverviewPage(
                                     displayStatus, displayControls, battery, protection, pen, shizuku,
                                     onToggleDisplay, onToggleSpen, onToggleProtection,
+                                    onShizuku = onShizuku,
                                     onOpenFeature = { savedPage = it }
                                 )
                                 Destination.DISPLAY -> key(dark, LocalDensity.current) {

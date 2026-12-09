@@ -38,6 +38,7 @@
     <string name="revoke_shizuku_hint">In Shizuku, open Authorized apps and turn off DeX Advanced.</string>
     <string name="revoke_shizuku">Revoke access in Shizuku</string>
     <string name="manage_shizuku">Manage Shizuku access</string>
+    <string name="grant_shizuku">Grant Shizuku access</string>
     <string name="notifications">Notifications</string>
     <string name="notifications_on">Android allows notifications</string>
     <string name="notifications_off">Notifications are off in Android</string>

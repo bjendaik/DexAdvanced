@@ -82,6 +82,7 @@ fun OverviewPage(
     onToggleDisplay: () -> Unit,
     onToggleSpen: () -> Unit,
     onToggleProtection: () -> Unit,
+    onShizuku: () -> Unit,
     onOpenFeature: (Destination) -> Unit,
 ) {
     val context = LocalContext.current
@@ -244,7 +245,12 @@ fun OverviewPage(
         )
         val shizukuPanel: @Composable () -> Unit = {
             HoverTooltip(stringResource(R.string.tip_overview_shizuku)) {
-                Panel("Shizuku") { Text(shizuku.getLabel(context)) }
+                Panel("Shizuku") {
+                    Text(shizuku.getLabel(context))
+                    if (shizuku == ShizukuStatus.PERMISSION_NEEDED) {
+                        OutlinedButton(onShizuku) { Text(stringResource(R.string.grant_shizuku)) }
+                    }
+                }
             }
         }
         if (pen == null) shizukuPanel()

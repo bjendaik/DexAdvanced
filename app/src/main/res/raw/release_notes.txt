@@ -1,3 +1,4 @@
+• Thêm nút Cấp quyền Shizuku trong Tổng quan khi ứng dụng chưa được cấp quyền.
 • Thêm thẻ trạng thái và nút mở nhanh PhoneMirror, Đa màn hình trong Tổng quan.
 • Thêm Báo cáo lỗi trong Cài đặt để phân tích sự cố trên máy, xem lần ứng dụng bị văng gần nhất và mở bản nháp issue GitHub.
 • Thêm chú thích khi rê chuột trong Đa màn hình, dùng chung tùy chọn chú thích với Tổng quan và S Pen.

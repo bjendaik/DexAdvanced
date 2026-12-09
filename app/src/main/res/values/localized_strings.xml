@@ -38,6 +38,7 @@
     <string name="revoke_shizuku_hint">Trong Shizuku, mở Quản lí ứng dụng rồi tắt DeX Advanced.</string>
     <string name="revoke_shizuku">Thu hồi quyền trong Shizuku</string>
     <string name="manage_shizuku">Quản lý quyền Shizuku</string>
+    <string name="grant_shizuku">Cấp quyền Shizuku</string>
     <string name="notifications">Thông báo</string>
     <string name="notifications_on">Android cho phép thông báo</string>
     <string name="notifications_off">Thông báo đã tắt trong Android</string>
