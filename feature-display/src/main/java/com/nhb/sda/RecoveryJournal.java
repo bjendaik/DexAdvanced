@@ -16,6 +16,7 @@ final class RecoveryJournal {
     private final AtomicFile externalPacingFile;
     private final AtomicFile externalPolicyFile;
     private final AtomicFile systemRefreshFile;
+    private final AtomicFile phoneScaleFile;
 
     RecoveryJournal(String packageName) throws Exception {
         File directory = new File("/data/local/tmp", packageName + "-display-recovery");
@@ -29,6 +30,21 @@ final class RecoveryJournal {
         externalPacingFile = new AtomicFile(new File(directory, "external-pacing.json"));
         externalPolicyFile = new AtomicFile(new File(directory, "external-policy.json"));
         systemRefreshFile = new AtomicFile(new File(directory, "system-refresh.json"));
+        phoneScaleFile = new AtomicFile(new File(directory, "phone-scale.json"));
+    }
+
+    record PhoneScale(String identity, int userId, PhoneScaleController.Config original) {}
+
+    PhoneScale phoneScale() throws Exception {
+        JSONObject data = read(phoneScaleFile);
+        return data == null ? null : new PhoneScale(data.getString("display"), data.getInt("user"),
+                new PhoneScaleController.Config(data.getInt("width"), data.getInt("height"), data.getInt("dpi")));
+    }
+
+    void savePhoneScale(PhoneScale value) throws Exception {
+        if (value == null) phoneScaleFile.delete();
+        else write(phoneScaleFile, new JSONObject().put("display", value.identity()).put("user", value.userId())
+                .put("width", value.original().width()).put("height", value.original().height()).put("dpi", value.original().dpi()));
     }
 
     DisplaySafetyManager.State mode() throws Exception {

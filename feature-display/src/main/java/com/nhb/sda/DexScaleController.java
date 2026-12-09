@@ -14,7 +14,7 @@ import java.util.Map;
  * ({@code wm size} / {@code wm density} equivalent) with zero HDMI reconnect flashes.
  */
 final class DexScaleController {
-    private static final String WMS = "android.view.IWindowManager";
+    static final String WMS = "android.view.IWindowManager";
 
     record Info(int initWidth, int initHeight, int baseWidth, int baseHeight, int initDpi, int baseDpi) {
         boolean customSize() {
@@ -64,7 +64,7 @@ final class DexScaleController {
 
     private DexScaleController() {}
 
-    private static Object wm() throws Exception {
+    static Object wm() throws Exception {
         IBinder binder = (IBinder) HiddenApi.call(null, "android.os.ServiceManager", "getService",
                 new Class<?>[]{String.class}, "window");
         if (binder == null) throw new IllegalStateException("Không kết nối được WindowManagerService");

@@ -74,6 +74,10 @@ final class ServiceMessageLocalizer {
                     "Warning: Phone screen is off; Phone Panel Pacing may drop to 60 Hz.";
             case "Áp lại cấu hình đã quá hạn. Đã yêu cầu khôi phục." ->
                     "Profile reapply timed out. Restore requested.";
+            case "Đã áp dụng cài đặt màn hình điện thoại. Hãy xác nhận để giữ thay đổi." ->
+                    "Phone display settings applied. Confirm to keep the changes.";
+            case "Đã khôi phục cài đặt màn hình điện thoại" -> "Restored the previous phone display settings";
+            case "Đã lưu cài đặt màn hình điện thoại" -> "Saved the phone display settings";
             default -> translateParameterized(line);
         };
     }

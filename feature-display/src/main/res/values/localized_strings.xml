@@ -137,4 +137,7 @@
     <string name="tip_display_phone_default">Trả chính sách tần số màn hình điện thoại về mặc định của Android.</string>
     <string name="tip_display_auto_apply">Tự động áp lại cấu hình Hz/mode đã lưu ngay khi kết nối lại đúng màn hình DeX này.</string>
     <string name="tip_display_dex_screen_off">Tự tắt ánh sáng màn hình điện thoại trong lúc dùng DeX (tự sáng tạm khi cần sinh trắc học).</string>
+    <string name="tip_display_phone_scale">Chọn độ phân giải logic, tỷ lệ hoặc mật độ giao diện (DPI) của màn hình điện thoại.</string>
+    <string name="tip_display_phone_settings_apply">Áp dụng cấu hình điện thoại. Nếu không xác nhận trong 15 giây, ứng dụng sẽ khôi phục cấu hình trước.</string>
+    <string name="tip_display_phone_scale_reset">Khôi phục độ phân giải logic và DPI mặc định của màn hình điện thoại.</string>
 </resources>

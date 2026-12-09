@@ -137,4 +137,7 @@
     <string name="tip_display_phone_default">Restore Android\'s default refresh rate policy for the built-in phone panel.</string>
     <string name="tip_display_auto_apply">Automatically reapply your saved refresh profile whenever this exact DeX display reconnects.</string>
     <string name="tip_display_dex_screen_off">Keep the phone\'s physical screen off while DeX runs (auto-wakes briefly for biometric prompts).</string>
+    <string name="tip_display_phone_scale">Choose the phone display’s logical resolution, aspect ratio, or interface density (DPI).</string>
+    <string name="tip_display_phone_settings_apply">Apply the phone display settings. The previous configuration is restored if you do not confirm within 15 seconds.</string>
+    <string name="tip_display_phone_scale_reset">Restore the phone display’s default logical resolution and DPI.</string>
 </resources>
