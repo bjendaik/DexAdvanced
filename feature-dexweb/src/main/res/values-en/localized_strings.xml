@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="web_wireless">Local Wireless DeX</string>
-    <string name="web_wireless_display_busy">Wireless Display is in use. Disconnect Miracast before opening Local Wireless DeX.</string>
-    <string name="web_subtitle">Local Wireless DeX in Chrome</string>
+    <string name="web_virtual_mode">Virtual display (30 FPS)</string>
+    <string name="web_wireless_display_busy">A Wireless Display session is already active. Open a virtual display in Chrome to keep the current session.</string>
+    <string name="web_open_virtual_instead">Open virtual display (30 FPS)</string>
+    <string name="web_subtitle">Wireless DeX and virtual displays in Chrome</string>
     <string name="web_session">DeX Web session</string>
     <string name="web_server_address">Server address</string>
     <string name="web_server_hint">HTTP port 8080. Use on a trusted private network.</string>
+    <string name="web_display_mode">Display mode</string>
+    <string name="web_virtual_ratio">Aspect ratio</string>
+    <string name="web_virtual_resolution">Resolution</string>
     <string name="web_no_address">No address</string>
     <string name="web_inactive">No active session</string>
     <string name="web_open">Start session</string>
@@ -44,10 +49,13 @@
     <string name="web_unlock_required">Unlock the phone before starting a DeX Web session.</string>
     <string name="web_shizuku_not_ready">Shizuku is not ready.</string>
     <string name="web_address_lost">The selected address is no longer available on the phone.</string>
+    <string name="web_open_virtual">Opening virtual display session</string>
     <string name="web_open_wireless">Opening Wireless DeX session</string>
     <string name="web_video_ended">The video stream ended.</string>
     <string name="web_video_service_ended">Shizuku UserService closed the video stream.</string>
     <string name="web_running">DeX session is running</string>
+    <string name="web_resize_applied">Virtual Display resolution changed.</string>
+    <string name="web_resize_unavailable">Could not change the Virtual Display resolution.</string>
     <string name="web_stopped_reason">DeX session stopped. %1$s</string>
     <string name="web_manage_shizuku">Manage access under Settings → Shizuku.</string>
     <string name="web_shizuku_connected">Shizuku UserService connected (shell UID 2000).</string>
@@ -60,6 +68,9 @@
     <string name="web_session_unavailable">Could not open the session. Check the device list on the phone.</string>
     <string name="web_device_limit">Busy or the device list is full. Try again later or revoke a device.</string>
     <string name="tip_web_network">Select the phone\'s LAN or hotspot IPv4 address for Chrome on another device to connect.</string>
+    <string name="tip_web_mode">Choose local Wireless DeX streaming or a standalone 30 FPS Virtual display over LAN.</string>
+    <string name="tip_web_ratio">Select the aspect ratio for the Chrome Virtual display.</string>
+    <string name="tip_web_resolution">Select the virtual resolution for the DeX Web stream.</string>
     <string name="tip_web_direct">Allow browser connections directly without prompting for pairing confirmation each time.</string>
     <string name="tip_web_auto_receive">Automatically accept and save incoming files from Chrome into Download/DeX Web.</string>
     <string name="tip_web_start">Start or stop the local DeX Web HTTP server on port 8080.</string>

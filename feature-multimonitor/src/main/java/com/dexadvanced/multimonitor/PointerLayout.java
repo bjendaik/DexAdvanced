@@ -53,7 +53,8 @@ final class PointerLayout {
 
         var rows = new ArrayList<Bundle>();
         for (Tile tile : layout.live().values()) {
-            var screen = layout.screens().get(tile.id());
+            var screen = layout.observed().get(tile.id());
+            if (screen != null && screen.virtual()) continue;
             var row = new Bundle();
             row.putInt("id", tile.id());
             row.putString("name", screen == null ? "" : screen.name());
@@ -71,7 +72,7 @@ final class PointerLayout {
         result.putBoolean("sizeChanged", layout.resized());
         result.putParcelableArrayList("tiles", rows);
         result.putIntegerArrayList("excluded", new ArrayList<>(screens.stream().filter(screen ->
-                screen.id() != 0 && !layout.screens().containsKey(screen.id()))
+                screen.id() != 0 && !screen.virtual() && !layout.screens().containsKey(screen.id()))
                 .map(MiracastPlatform.Screen::id).collect(java.util.stream.Collectors.toList())));
         return result;
     }
@@ -156,7 +157,7 @@ final class PointerLayout {
             observed.put(screen.id(), screen);
             Tile tile = live.get(screen.id());
             if (tile == null) continue;
-            visible.put(screen.id(), screen);
+            if (!screen.virtual()) visible.put(screen.id(), screen);
             if (!platform.systemManagesPointerGeometry()) live.put(screen.id(), currentSize(tile, screen));
         }
         return new Layout(nativeLayout, primary(nativeLayout), saved, live, visible, observed);
@@ -205,7 +206,7 @@ final class PointerLayout {
     static boolean initializable(MiracastPlatform.Screen screen,
                                  java.util.Collection<MiracastPlatform.Screen> observed) {
         // DeX can place its public displays in a separate display group.
-        return screen.state() == Display.STATE_ON
+        return !screen.virtual() && screen.state() == Display.STATE_ON
                 && (screen.flags() & Display.FLAG_PRIVATE) == 0
                 && screen.id() > Display.DEFAULT_DISPLAY && screen.uniqueId() != null && !screen.uniqueId().isEmpty()
                 && screen.width() > 0 && screen.height() > 0 && screen.dpi() > 0

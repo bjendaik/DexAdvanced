@@ -51,14 +51,16 @@ public final class PointerLayoutTest {
         assertFalse(PointerLayout.initializable(inactive, List.of(wired, inactive)));
     }
 
-    @Test public void addsPublicExternalDisplaysAndPreservesNativePhoneMembership() {
+    @Test public void keepsExistingTopologyMembersAndDoesNotAddVirtualDisplays() {
         var phone = new MiracastPlatform.Screen(0, "local:phone", "Phone", 1, 0, 1200, 2400, 320, 60, 2, 0, 0);
         var wired = new MiracastPlatform.Screen(7, "local:hdmi", "Monitor", 2, 7, 1920, 1080, 160, 60, 2, 0, 0);
         var virtual = new MiracastPlatform.Screen(9, "virtual:public", "Desktop", 5, 9, 1920, 1080, 160, 60, 2, 0, 0);
         var privateDisplay = new MiracastPlatform.Screen(10, "virtual:private", "Private", 5, 10, 1920, 1080, 160, 60, 2, 0, 4);
         var observed = Map.of(0, phone, 7, wired, 9, virtual, 10, privateDisplay);
-        assertEquals(java.util.Set.of(0, 7, 9), PointerLayout.membership(Map.of(0, primary, 7, right), observed).keySet());
-        assertEquals(java.util.Set.of(7, 9), PointerLayout.membership(Map.of(7, right), observed).keySet());
+        assertEquals(java.util.Set.of(0, 7), PointerLayout.membership(Map.of(0, primary, 7, right), observed).keySet());
+        assertEquals(java.util.Set.of(7), PointerLayout.membership(Map.of(7, right), observed).keySet());
+        var existing = Map.of(7, right, 9, bottom);
+        assertEquals(existing, PointerLayout.membership(existing, observed));
         assertTrue(PointerLayout.membership(Map.of(), Map.of(0, phone)).isEmpty());
     }
 

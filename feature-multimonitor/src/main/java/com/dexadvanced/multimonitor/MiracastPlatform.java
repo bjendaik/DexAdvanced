@@ -15,6 +15,7 @@ import java.util.function.IntConsumer;
 final class MiracastPlatform {
     static final int TYPE_WIRED = 2;
     static final int TYPE_WIFI = 3;
+    private static final int TYPE_VIRTUAL = 5;
     static final int WFD_OFF = 2;
     static final int WFD_ON = 3;
     static final int WFD_IDLE = 0;
@@ -24,6 +25,7 @@ final class MiracastPlatform {
     record Screen(int id, String uniqueId, String name, int type, int layerStack,
                   int width, int height, int dpi, float hz, int state, int displayGroup, int flags) {
         boolean wired() { return id > Display.DEFAULT_DISPLAY && type == TYPE_WIRED; }
+        boolean virtual() { return type == TYPE_VIRTUAL; }
     }
     record Receiver(String address, String name, boolean available, boolean connectable) {}
     record Status(int feature, int scan, int activeState, Receiver active, List<Receiver> receivers) {

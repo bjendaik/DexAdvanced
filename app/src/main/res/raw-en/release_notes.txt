@@ -1,2 +1,3 @@
+• Restored Virtual Display in DeX Web and hid virtual displays from the Multi Monitor layout.
 0.4.70-dev
 Show the Wireless Display restore button in Multi Monitor only when automatic recovery fails.

@@ -21,16 +21,20 @@ import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.EOFException;
 import java.net.SocketException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class DexService extends Service implements LanServer.Desktop {
     private static final int NOTIFICATION_ID = 0x445857;
     private static final long IDLE_TIMEOUT_MS = 60_000;
     static final String DIRECT_ACCESS = "directAccess";
+    static final String VIRTUAL_WIDTH = "virtualWidth";
+    static final String VIRTUAL_HEIGHT = "virtualHeight";
     static final String NETWORK = "network";
     static final String STOP = "dev.dexweb.STOP";
     static volatile DexService current;
@@ -47,6 +51,8 @@ public final class DexService extends Service implements LanServer.Desktop {
     private volatile IShellDisplay shell;
     private volatile String descriptor = "";
     private volatile boolean videoReady;
+    private volatile VirtualResolution virtualSize;
+    private final AtomicBoolean resizingVirtual = new AtomicBoolean();
     private PowerManager.WakeLock wakeLock;
     private final Runnable stopIdle = () -> {
         LanServer active = server;
@@ -84,10 +90,12 @@ public final class DexService extends Service implements LanServer.Desktop {
         } else if (!DexWeb.isPhoneUnlocked(this)) {
             failCapture(getString(R.string.web_unlock_required));
         } else {
+            int virtualWidth = intent.getIntExtra(VIRTUAL_WIDTH, 0);
+            int virtualHeight = intent.getIntExtra(VIRTUAL_HEIGHT, 0);
             boolean directAccess = intent.getBooleanExtra(DIRECT_ACCESS, false);
             try {
                 acquireWakeLock();
-                new Thread(() -> run(address, directAccess), "dex-web-session").start();
+                new Thread(() -> run(address, virtualWidth, virtualHeight, directAccess), "dex-web-session").start();
             } catch (RuntimeException error) {
                 failCapture(ShellDisplay.describe(error));
             }
@@ -116,11 +124,13 @@ public final class DexService extends Service implements LanServer.Desktop {
                 new Notification.Action.Builder(null, getString(R.string.web_stop), stop).build());
     }
 
-    private void run(String address, boolean directAccess) {
+    private void run(String address, int virtualWidth, int virtualHeight, boolean directAccess) {
+        boolean useVirtual = virtualWidth != 0 || virtualHeight != 0;
         IShellDisplay access = ShellAccess.ready();
         boolean linked = false;
         boolean started = false;
         try {
+            if (useVirtual) virtualSize = VirtualResolution.requireSupported(virtualWidth, virtualHeight);
             if (access == null) throw new IllegalStateException(getString(R.string.web_shizuku_not_ready));
             NetworkChoice network = NetworkChoice.available().stream()
                     .filter(item -> item.authority().equals(address)).findFirst()
@@ -148,9 +158,11 @@ public final class DexService extends Service implements LanServer.Desktop {
                     }
                     reader = pipe[0];
                 }
-                Journal.add("Khởi động Samsung Wireless DeX · " + Build.MODEL + " · Android "
+                String mode = useVirtual ? "virtual display " + virtualWidth + " × " + virtualHeight + " · 30 FPS"
+                        : "Samsung Wireless DeX";
+                Journal.add("Khởi động " + mode + " · " + Build.MODEL + " · Android "
                         + Build.VERSION.RELEASE + " · " + Build.DISPLAY);
-                opened = access.start(output, lifetime);
+                opened = access.start(output, lifetime, virtualWidth, virtualHeight);
                 if (opened.getBoolean(ShellDisplay.WIRELESS_DISPLAY_BUSY)) {
                     String reason = getString(R.string.web_wireless_display_busy);
                     synchronized (resources) {
@@ -163,8 +175,14 @@ public final class DexService extends Service implements LanServer.Desktop {
                 }
                 started = true;
             }
-            descriptor = getString(R.string.web_open_wireless);
-            Journal.add("Wireless DeX RTSP PLAY · H.264 RTP/MPEG-TS · " + opened.getString("displayLabel", ""));
+            String detail = opened.getString("displayLabel", "");
+            if (useVirtual) {
+                descriptor = getString(R.string.web_open_virtual);
+                Journal.add(descriptor + " · H.264 " + opened.getString("encoder", "") + " · " + detail);
+            } else {
+                descriptor = getString(R.string.web_open_wireless);
+                Journal.add("Wireless DeX RTSP PLAY · H.264 RTP/MPEG-TS · " + detail);
+            }
             notifyObservers();
             readFrames(pipe[0], Objects.requireNonNull(server));
             if (live) failCapture(getString(R.string.web_video_ended));
@@ -182,6 +200,7 @@ public final class DexService extends Service implements LanServer.Desktop {
 
     private void readFrames(ParcelFileDescriptor pipe, LanServer destination) throws Exception {
         String codec = null;
+        VirtualResolution resized = null;
         long lastLogged = 0;
         try (DataInputStream input = new DataInputStream(new BufferedInputStream(new ParcelFileDescriptor.AutoCloseInputStream(pipe)))) {
             while (canShare()) {
@@ -204,7 +223,29 @@ public final class DexService extends Service implements LanServer.Desktop {
                             notifyObservers();
                         }
                     }
-                    case Wire.VIDEO, Wire.KEYFRAME -> destination.video(packet, kind == Wire.KEYFRAME);
+                    case Wire.VIDEO, Wire.KEYFRAME -> destination.video(packet, kind == Wire.KEYFRAME, false);
+                    case Wire.TIMED_VIDEO, Wire.TIMED_KEYFRAME -> {
+                        if (packet.length <= Wire.TIMING_BYTES) throw new IllegalStateException("Invalid timed frame.");
+                        destination.video(packet, kind == Wire.TIMED_KEYFRAME, true);
+                        if (resized != null && kind == Wire.TIMED_KEYFRAME) {
+                            virtualSize = resized;
+                            resized = null;
+                            resizingVirtual.set(false);
+                            destination.virtualStateChanged(getString(R.string.web_resize_applied));
+                            notifyObservers();
+                        }
+                    }
+                    case Wire.RESIZED -> {
+                        if (length != 8) throw new IllegalStateException("Invalid virtual display size.");
+                        var dimensions = ByteBuffer.wrap(packet);
+                        resized = VirtualResolution.requireSupported(dimensions.getInt(), dimensions.getInt());
+                        codec = null;
+                    }
+                    case Wire.RESIZE_FAILED -> {
+                        Journal.add(new String(packet, StandardCharsets.UTF_8));
+                        resizingVirtual.set(false);
+                        destination.virtualStateChanged(getString(R.string.web_resize_unavailable));
+                    }
                     case Wire.STATS -> {
                         long now = System.nanoTime();
                         if (now - lastLogged >= TimeUnit.SECONDS.toNanos(8)) {
@@ -295,10 +336,31 @@ public final class DexService extends Service implements LanServer.Desktop {
         notifyObservers();
     }
 
+    @Override public VirtualResolution virtualResolution() { return virtualSize; }
+
+    @Override public boolean resizingVirtual() { return resizingVirtual.get(); }
+
+    @Override public boolean resizeVirtual(VirtualResolution size) {
+        IShellDisplay access = shell;
+        VirtualResolution currentSize = virtualSize;
+        if (!live || access == null || currentSize == null || currentSize.equals(size) || !lastFailure.isEmpty()
+                || !resizingVirtual.compareAndSet(false, true)) return false;
+        boolean accepted = false;
+        try {
+            accepted = access.resizeVirtual(size.width(), size.height());
+            return accepted;
+        } catch (Exception error) {
+            Journal.add("Virtual display resize: " + ShellDisplay.describe(error));
+            return false;
+        } finally {
+            if (!accepted) resizingVirtual.set(false);
+        }
+    }
+
     @Override public void input(Bundle event) {
         try {
             IShellDisplay access = shell;
-            if (access != null && lastFailure.isEmpty() && canShare()) access.input(event);
+            if (access != null && !resizingVirtual() && lastFailure.isEmpty() && canShare()) access.input(event);
         } catch (Exception e) {
             failCapture("Đã dừng sau lỗi input: " + ShellDisplay.describe(e));
         }
