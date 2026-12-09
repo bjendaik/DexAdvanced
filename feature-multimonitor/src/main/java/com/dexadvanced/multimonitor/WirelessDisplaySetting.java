@@ -13,12 +13,16 @@ final class WirelessDisplaySetting {
     private final AtomicFile journal;
 
     WirelessDisplaySetting(String packageName) throws Exception {
+        journal = new AtomicFile(new File(storageDirectory(packageName), "wireless-display"));
+    }
+
+    static File storageDirectory(String packageName) throws Exception {
         File directory = new File("/data/local/tmp", packageName + "-multimonitor-recovery");
         if ((!directory.isDirectory() && !directory.mkdir()) || !directory.getCanonicalFile().equals(directory)) {
             throw new IOException("Wireless Display recovery directory unavailable");
         }
         Os.chmod(directory.getPath(), 0700);
-        journal = new AtomicFile(new File(directory, "wireless-display"));
+        return directory;
     }
 
     boolean hasBackup() {

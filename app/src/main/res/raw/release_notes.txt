@@ -1,3 +1,4 @@
+• Giữ kết quả tìm kiếm Miracast và thêm danh sách màn hình đã kết nối với nút Kết nối và Loại bỏ.
 • Giữ chế độ Màn hình ảo trong DeX Web và ẩn màn hình ảo khỏi bố cục Đa màn hình.
 0.4.70-dev
 Trong Đa màn hình, nút khôi phục Wireless Display chỉ hiện khi app tự khôi phục gặp lỗi.

@@ -35,5 +35,9 @@
     <string name="mm_wired_disconnected">Wired display removed. Miracast disconnect requested.</string>
     <string name="mm_arrange_waiting">Connect another display to arrange the layout.</string>
     <string name="mm_no_receivers">No Miracast receivers found.</string>
-    <string name="mm_scan_again">Select Search to update the receiver list.</string>
+    <string name="mm_receiver_not_found">Could not find this display. Check that the receiver is on and try again.</string>
+    <string name="mm_saved_receivers">Previously connected displays</string>
+    <string name="mm_no_saved_receivers">No saved displays yet.</string>
+    <string name="mm_remove_receiver">Remove</string>
+    <string name="mm_saved_receivers_error">Could not read or save previously connected displays.</string>
 </resources>

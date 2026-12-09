@@ -10,6 +10,8 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
 import java.util.function.IntConsumer;
 
 final class MiracastPlatform {
@@ -27,9 +29,28 @@ final class MiracastPlatform {
         boolean wired() { return id > Display.DEFAULT_DISPLAY && type == TYPE_WIRED; }
         boolean virtual() { return type == TYPE_VIRTUAL; }
     }
-    record Receiver(String address, String name, boolean available, boolean connectable) {}
+    record Receiver(String address, String name, boolean available, boolean connectable, boolean remembered) {
+        Receiver(String address, String name, boolean available, boolean connectable) {
+            this(address, name, available, connectable, false);
+        }
+
+        String key() { return receiverKey(address); }
+    }
+    private static final Pattern RECEIVER_ADDRESS = Pattern.compile("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}");
+
+    static String receiverKey(String address) {
+        return address != null && RECEIVER_ADDRESS.matcher(address).matches() ? address.toLowerCase(Locale.ROOT) : "";
+    }
     record Status(int feature, int scan, int activeState, Receiver active, List<Receiver> receivers) {
         boolean discoveryActive() { return feature == WFD_ON && scan == WFD_SCANNING; }
+
+        Receiver connectableReceiver(String address) {
+            if (!discoveryActive()) return null;
+            for (var receiver : receivers) {
+                if (receiver.available() && receiver.connectable() && address.equals(receiver.key())) return receiver;
+            }
+            return null;
+        }
     }
 
     private final Class<?> displayInterface = Class.forName("android.hardware.display.IDisplayManager");
@@ -101,7 +122,9 @@ final class MiracastPlatform {
         Object status = call(displayInterface, displayManager, "getWifiDisplayStatus", new Class<?>[]{});
         if (status == null) throw new IllegalStateException("WifiDisplayStatus unavailable");
         List<Receiver> receivers = new ArrayList<>();
-        for (Object receiver : (Object[]) call(status, "getDisplays")) receivers.add(receiver(receiver));
+        for (Object display : (Object[]) call(status, "getDisplays")) {
+            if (display != null) receivers.add(receiver(display));
+        }
         return new Status((int) call(status, "getFeatureState"), (int) call(status, "getScanState"),
                 (int) call(status, "getActiveDisplayState"), receiver(call(status, "getActiveDisplay")),
                 receivers);
@@ -196,7 +219,8 @@ final class MiracastPlatform {
     private static Receiver receiver(Object value) throws Exception {
         if (value == null) return null;
         return new Receiver((String) call(value, "getDeviceAddress"), (String) call(value, "getFriendlyDisplayName"),
-                (boolean) call(value, "isAvailable"), (boolean) call(value, "canConnect"));
+                (boolean) call(value, "isAvailable"), (boolean) call(value, "canConnect"),
+                (boolean) call(value, "isRemembered"));
     }
 
     private static Object field(Object instance, String name) throws ReflectiveOperationException {

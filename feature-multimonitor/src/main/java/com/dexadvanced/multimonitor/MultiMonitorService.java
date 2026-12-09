@@ -13,10 +13,8 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
@@ -39,15 +37,19 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         @Override public void onDisplayRemoved(int id) { schedulePointerSync(); }
     };
     private final Runnable poll = this::observeAttempt;
-    private final Runnable endScan = this::finishScan;
+    private final Runnable endScan = this::finishDiscovery;
+    private final Runnable scanProgress = this::observeDiscovery;
     private final Runnable waitForEnabled = this::observeEnable;
     private final Runnable restoreSetting = this::tryRestore;
     private final ArrayDeque<String> events = new ArrayDeque<>();
-    private final LinkedHashMap<String, MiracastPlatform.Receiver> discoveredReceivers = new LinkedHashMap<>();
+    private final ReceiverDiscovery discovery = new ReceiverDiscovery();
     private MiracastPlatform platform;
     private String phase = "idle";
     private String details = "";
     private Attempt attempt;
+    private String connectTarget;
+    private ReceiverHistory receiverHistory;
+    private boolean historyWriteFailed;
     private boolean scanning;
     private WirelessDisplaySetting wirelessSetting;
     private boolean restoreFailed;
@@ -113,7 +115,8 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             } catch (Exception error) {
                 result.putString("recoveryError", error.toString());
             }
-            result.putBoolean("pending", attempt != null && attempt.verified == null);
+            result.putBoolean("pending", connectTarget != null || attempt != null && attempt.verified == null);
+            result.putBoolean("historyWriteFailed", historyWriteFailed);
             try {
                 var status = controller.status();
                 result.putInt("feature", status.feature());
@@ -123,9 +126,19 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 result.putBoolean("canRetryRestore", restoreFailed && hasRecovery && idle(status)
                         && status.scan() == 0 && screens.stream().noneMatch(screen -> screen.type() == MiracastPlatform.TYPE_WIFI));
                 boolean owned = attempt != null && sameIdentity(ownedScreen(attempt, status, screens), attempt.verified);
-                result.putParcelableArrayList("receivers", receiverRows(status, owned));
+                discovery.observe(status);
+                result.putParcelableArrayList("receivers", receiverRows(discovery.results(), status, owned));
+                try {
+                    result.putParcelableArrayList("savedReceivers", receiverRows(history().read(status), status, owned));
+                } catch (Exception error) {
+                    result.putBoolean("historyUnavailable", true);
+                }
             } catch (Exception | LinkageError error) {
                 result.putString("statusError", error.toString());
+                result.putParcelableArrayList("receivers", receiverRows(discovery.results(), null, false));
+                if (receiverHistory != null) {
+                    result.putParcelableArrayList("savedReceivers", receiverRows(receiverHistory.cached(), null, false));
+                }
             }
             return result;
         });
@@ -133,40 +146,47 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     @Override public synchronized void scan() {
         asShell(() -> {
-            var controller = platform();
-            var status = controller.status();
-            if (!idle(status) || attempt != null || enableDeadline != 0) {
-                throw new IllegalStateException("Wireless Display is busy");
-            }
-            if (status.feature() == MiracastPlatform.WFD_ON) {
-                startScan();
-                return null;
-            }
-            if (status.feature() != MiracastPlatform.WFD_OFF || status.scan() != 0 || hasLogicalWireless()) {
-                throw new IllegalStateException("Wireless Display cannot be enabled for this scan");
-            }
-            wiredBeforeEnable = wiredIds();
-            if (wiredBeforeEnable.contains(null) || wiredBeforeEnable.contains("")) {
-                throw new IllegalStateException("Wired display identity unavailable");
-            }
-            try {
-                setting().enable();
-            } catch (Exception error) {
-                scheduleRestore();
-                throw error;
-            }
-            enableDeadline = SystemClock.elapsedRealtime() + ENABLE_MS;
-            event("enabling", "Requested wifi_display_on=1; waiting for feature state 3");
-            worker.removeCallbacks(restoreSetting);
-            worker.postDelayed(restoreSetting, RESTORE_MS);
-            worker.post(waitForEnabled);
+            var status = platform().status();
+            requireIdleRequest(status);
+            beginDiscovery(status);
             return null;
         });
     }
 
+    private void requireIdleRequest(MiracastPlatform.Status status) {
+        if (!idle(status) || attempt != null || connectTarget != null || enableDeadline != 0) {
+            throw new IllegalStateException("Wireless Display is busy");
+        }
+    }
+
+    private void beginDiscovery(MiracastPlatform.Status status) throws Exception {
+        if (status.feature() == MiracastPlatform.WFD_ON) {
+            startScan();
+            return;
+        }
+        if (status.feature() != MiracastPlatform.WFD_OFF || status.scan() != 0 || hasLogicalWireless()) {
+            throw new IllegalStateException("Wireless Display cannot be enabled for this scan");
+        }
+        wiredBeforeEnable = wiredIds();
+        if (wiredBeforeEnable.contains(null) || wiredBeforeEnable.contains("")) {
+            throw new IllegalStateException("Wired display identity unavailable");
+        }
+        try {
+            setting().enable();
+        } catch (Exception error) {
+            scheduleRestore();
+            throw error;
+        }
+        enableDeadline = SystemClock.elapsedRealtime() + ENABLE_MS;
+        event("enabling", "Requested wifi_display_on=1; waiting for feature state 3");
+        worker.removeCallbacks(restoreSetting);
+        worker.postDelayed(restoreSetting, RESTORE_MS);
+        worker.post(waitForEnabled);
+    }
+
     @Override public synchronized void restoreWirelessDisplay() {
         asShell(() -> {
-            if (attempt != null || enableDeadline != 0) throw new IllegalStateException("Wireless Display is busy");
+            if (attempt != null || connectTarget != null || enableDeadline != 0) throw new IllegalStateException("Wireless Display is busy");
             stopOwnScan();
             if (!restoreIfIdle()) throw new IllegalStateException("Wireless Display is still in use");
             return null;
@@ -175,10 +195,11 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     private void startScan() throws Exception {
         if (!scanning) platform().scan();
-        discoveredReceivers.clear();
         scanning = true;
         worker.removeCallbacks(endScan);
+        worker.removeCallbacks(scanProgress);
         worker.postDelayed(endScan, SCAN_MS);
+        worker.post(scanProgress);
         event("scan", "Wi-Fi Display");
     }
 
@@ -207,11 +228,47 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             enableDeadline = 0;
             event("failed", error.toString());
         }
+        connectTarget = null;
         scheduleRestore();
     }
 
+    private synchronized void observeDiscovery() {
+        if (!scanning || attempt != null) return;
+        try {
+            var controller = platform();
+            var status = controller.status();
+            discovery.observe(status);
+            if (connectTarget != null) {
+                if (!idle(status)) {
+                    finish("failed", "Another Wireless Display session started");
+                    return;
+                }
+                var receiver = status.connectableReceiver(connectTarget);
+                if (receiver != null) {
+                    connectDiscovered(controller, receiver, status);
+                    return;
+                }
+            }
+        } catch (Exception | LinkageError error) {
+            if (connectTarget != null) {
+                finish("failed", error.toString());
+                return;
+            }
+            log("Wi-Fi Display scan: " + error);
+        }
+        if (scanning) worker.postDelayed(scanProgress, 500);
+    }
+
+    private synchronized void finishDiscovery() {
+        if (connectTarget != null) {
+            finish("receiverNotFound", "Receiver was not available during discovery");
+        } else {
+            finishScan();
+        }
+    }
+
     private synchronized void tryRestore() {
-        if (attempt != null || enableDeadline != 0) return;
+        if (attempt != null || connectTarget != null || enableDeadline != 0) return;
         try {
             if (scanning || !restoreIfIdle()) worker.postDelayed(restoreSetting, RESTORE_MS);
         } catch (Exception | LinkageError error) {
@@ -259,41 +316,68 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     @Override public synchronized void connect(String address) {
         asShell(() -> {
+            String target = MiracastPlatform.receiverKey(address);
+            if (target.isEmpty()) throw new IllegalArgumentException("Invalid Wi-Fi Direct address");
             var controller = platform();
-            if (attempt != null || enableDeadline != 0) throw new IllegalStateException("A request is already active");
-            if (address == null || !address.matches("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}")) {
-                throw new IllegalArgumentException("Invalid Wi-Fi Direct address");
-            }
             var status = controller.status();
-            if (status.activeState() != MiracastPlatform.WFD_IDLE || status.active() != null) {
-                throw new IllegalStateException("Wireless Display is busy");
+            requireIdleRequest(status);
+            var receiver = status.connectableReceiver(target);
+            if (receiver != null) {
+                connectDiscovered(controller, receiver, status);
+            } else {
+                if (scanning && !status.discoveryActive()) stopOwnScan();
+                connectTarget = target;
+                try {
+                    beginDiscovery(status);
+                } catch (Exception | LinkageError error) {
+                    connectTarget = null;
+                    throw error;
+                }
             }
-            if (!status.discoveryActive()) {
-                throw new IllegalStateException("Discovery ended. Scan for the receiver again.");
+            return null;
+        });
+    }
+
+    private void connectDiscovered(MiracastPlatform controller, MiracastPlatform.Receiver receiver,
+                                   MiracastPlatform.Status status) throws Exception {
+        String address = receiver.key();
+        Attempt request = new Attempt(address, controller.screens());
+        if (request.wired.contains(null) || request.wired.contains("")) {
+            throw new IllegalStateException("Wired display identity unavailable");
+        }
+        discovery.remember(receiver);
+        // Samsung suspends discovery when P2P negotiation starts.
+        worker.removeCallbacks(endScan);
+        worker.removeCallbacks(scanProgress);
+        connectTarget = null;
+        attempt = request;
+        lastConnectMillis = System.currentTimeMillis();
+        event("connecting", "Wi-Fi Direct, Samsung Wireless DeX mode, ownScan=" + scanning
+                + ", scanState=" + status.scan() + ", wired=" + request.wired);
+        try {
+            controller.connect(address, () -> worker.post(() -> acknowledge(request)),
+                    code -> worker.post(() -> reject(request, code)));
+        } catch (Exception | LinkageError error) {
+            finish("failed", error.toString());
+            throw error;
+        }
+        worker.post(poll);
+    }
+
+    private ReceiverHistory history() throws Exception {
+        if (receiverHistory == null) receiverHistory = new ReceiverHistory(packageName);
+        return receiverHistory;
+    }
+
+    @Override public synchronized void removeSavedReceiver(String address) {
+        asShell(() -> {
+            String target = MiracastPlatform.receiverKey(address);
+            if (target.isEmpty()) throw new IllegalArgumentException("Invalid Wi-Fi Direct address");
+            if (target.equals(connectTarget) || attempt != null && attempt.verified == null && target.equals(attempt.address)) {
+                throw new IllegalStateException("Connection is still being verified");
             }
-            var receiver = status.receivers().stream().filter(r -> address.equalsIgnoreCase(r.address())
-                    && r.available() && r.connectable()).findFirst()
-                    .orElseThrow(() -> new IllegalStateException("Receiver is no longer available"));
-            Attempt request = new Attempt(address, controller.screens());
-            if (request.wired.contains(null) || request.wired.contains("")) {
-                throw new IllegalStateException("Wired display identity unavailable");
-            }
-            discoveredReceivers.put(address.toLowerCase(Locale.ROOT), receiver);
-            // Let Samsung suspend discovery as it starts P2P negotiation. An earlier
-            // stopPeerDiscovery request can interfere with the connection request.
-            worker.removeCallbacks(endScan);
-            attempt = request;
-            lastConnectMillis = System.currentTimeMillis();
-            event("connecting", "Wi-Fi Direct, Samsung Wireless DeX mode, ownScan=" + scanning
-                    + ", scanState=" + status.scan() + ", wired=" + request.wired);
-            try {
-                controller.connect(address, () -> worker.post(() -> acknowledge(request)),
-                        code -> worker.post(() -> reject(request, code)));
-            } catch (Exception | LinkageError error) {
-                finish("failed", error.toString());
-                throw error;
-            }
-            worker.post(poll);
+            history().remove(target, platform().status());
+            historyWriteFailed = false;
             return null;
         });
     }
@@ -484,6 +568,13 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 if (current != null) {
                     request.verified = current;
                     finishScan();
+                    try {
+                        history().remember(status.active(), status);
+                        historyWriteFailed = false;
+                    } catch (Exception error) {
+                        historyWriteFailed = true;
+                        log("Save Miracast receiver: " + error);
+                    }
                     event("connected", current.toString());
                     schedulePointerSync();
                 } else if (now >= request.deadline) {
@@ -532,6 +623,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     private void stopOwnScan() throws Exception {
         worker.removeCallbacks(endScan);
+        worker.removeCallbacks(scanProgress);
         if (!scanning) return;
         scanning = false;
         platform().stopScan();
@@ -545,6 +637,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private void finish(String state, String message) {
         worker.removeCallbacks(poll);
         attempt = null;
+        connectTarget = null;
         finishScan();
         event(state, message);
         schedulePointerSync();
@@ -577,24 +670,17 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         }
     }
 
-    private ArrayList<Bundle> receiverRows(MiracastPlatform.Status status, boolean owned) {
-        var connectable = new HashSet<String>();
-        if (status.discoveryActive()) for (var receiver : status.receivers()) {
-            if (!receiver.available() || receiver.address() == null || receiver.address().isEmpty()) continue;
-            String address = receiver.address().toLowerCase(Locale.ROOT);
-            discoveredReceivers.put(address, receiver);
-            if (receiver.connectable()) connectable.add(address);
-        }
-        String activeAddress = status.active() == null ? null : status.active().address();
+    private ArrayList<Bundle> receiverRows(Map<String, MiracastPlatform.Receiver> receivers,
+                                           MiracastPlatform.Status status, boolean owned) {
+        String activeAddress = status == null || status.active() == null ? null : status.active().address();
         var rows = new ArrayList<Bundle>();
-        for (var entry : discoveredReceivers.entrySet()) {
+        for (var entry : receivers.entrySet()) {
             String address = entry.getKey();
             boolean selected = attempt != null && address.equalsIgnoreCase(attempt.address);
             var row = new Bundle();
             row.putString("address", address);
             row.putString("name", entry.getValue().name());
-            row.putBoolean("canConnect", connectable.contains(address));
-            row.putBoolean("connecting", selected && attempt.verified == null);
+            row.putBoolean("connecting", address.equals(connectTarget) || selected && attempt.verified == null);
             row.putBoolean("canDisconnect", selected && owned);
             row.putBoolean("disconnecting", "disconnecting".equals(phase) && address.equalsIgnoreCase(activeAddress));
             rows.add(row);

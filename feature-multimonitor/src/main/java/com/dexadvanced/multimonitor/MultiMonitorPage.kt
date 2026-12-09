@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -55,6 +57,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
     val bindingError by MultiMonitorClient.bindingError.collectAsState()
     var snapshot by remember { mutableStateOf(Bundle.EMPTY) }
     var operationError by remember { mutableStateOf("") }
+    var refreshError by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf("") }
     val writer = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -78,15 +81,15 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
     LaunchedEffect(remote, lifecycle) {
         val service = remote
         snapshot = Bundle.EMPTY
+        refreshError = ""
         if (service != null) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 try {
                     snapshot = withContext(Dispatchers.IO) { service.snapshot() }
+                    refreshError = ""
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
-                    snapshot = Bundle.EMPTY
-                    operationError = error.toString()
-                    break
+                    refreshError = error.toString()
                 }
                 delay(1000)
             }
@@ -117,9 +120,10 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
     val preparing = snapshot.getBoolean("preparing")
     val scanning = snapshot.getBoolean("scanning")
     val feature = snapshot.getInt("feature", -1)
-    val canRequest = remote != null && !working && !pending && !preparing && active == 0 &&
+    val canRequest = remote != null && refreshError.isEmpty() && !working && !pending && !preparing && active == 0 &&
         !snapshot.getBoolean("wirelessDisplayBusy")
     val receivers = snapshot.rows("receivers")
+    val saved = snapshot.rows("savedReceivers")
     val searching = scanning || preparing
     val wirelessAvailable = feature == MiracastPlatform.WFD_ON || feature == MiracastPlatform.WFD_OFF
 
@@ -168,57 +172,33 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 }
             }
             if (feature in 0..1) Text(stringResource(R.string.mm_unavailable))
-            if (active > 0 && !pending && receivers.none { it.getBoolean("canDisconnect") || it.getBoolean("disconnecting") }) {
+            if (active > 0 && !pending && (receivers + saved).none {
+                    it.getBoolean("canDisconnect") || it.getBoolean("disconnecting")
+                }) {
                 Text(stringResource(R.string.mm_external_session, snapshot.getString("activeName").orEmpty()))
             }
 
             receivers.forEachIndexed { index, receiver ->
                 val address = receiver.getString("address").orEmpty()
-                val disconnect = receiver.getBoolean("canDisconnect")
-                val disconnecting = receiver.getBoolean("disconnecting")
-                val connecting = receiver.getBoolean("connecting")
                 key(address) {
                     if (index > 0) HorizontalDivider()
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(receiver.getString("name").orEmpty().ifEmpty { address },
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            if (disconnect) Text(stringResource(R.string.mm_connected),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                if (disconnect) action { it.disconnect(address) }
-                                else action { MultiMonitorClient.connect(app, it, address) }
-                            },
-                            modifier = Modifier.widthIn(min = 116.dp),
-                            enabled = !working && !connecting && !disconnecting &&
-                                (disconnect || canRequest && receiver.getBoolean("canConnect"))
-                        ) {
-                            Text(stringResource(when {
-                                disconnecting -> R.string.mm_disconnecting
-                                disconnect -> R.string.mm_disconnect
-                                connecting -> R.string.mm_connecting
-                                else -> R.string.mm_connect
-                            }))
-                        }
-                    }
+                    ReceiverRow(
+                        receiver = receiver,
+                        canConnect = canRequest && wirelessAvailable,
+                        working = working,
+                        onConnect = { action { MultiMonitorClient.connect(app, it, address) } },
+                        onDisconnect = { action { it.disconnect(address) } },
+                    )
                 }
             }
             if (receivers.isEmpty() && phase == "scan" && !searching) {
                 Text(stringResource(R.string.mm_no_receivers), style = MaterialTheme.typography.bodySmall)
-            } else if (receivers.isNotEmpty() && canRequest && !searching && receivers.none { it.getBoolean("canConnect") }) {
-                Text(stringResource(R.string.mm_scan_again), style = MaterialTheme.typography.bodySmall)
             }
 
             val status = when (phase) {
                 "enableTimeout" -> R.string.mm_enable_timeout
                 "timeout" -> R.string.mm_timeout
+                "receiverNotFound" -> R.string.mm_receiver_not_found
                 "wiredLost" -> R.string.mm_wired_lost
                 "failed" -> R.string.mm_failed
                 "ended" -> R.string.mm_ended
@@ -231,7 +211,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                     Text(it, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            listOf(bindingError, snapshot.getString("statusError").orEmpty(),
+            listOf(bindingError, refreshError, snapshot.getString("statusError").orEmpty(),
                 snapshot.getString("recoveryError").orEmpty()).filter { it.isNotEmpty() }.forEach {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
@@ -239,6 +219,28 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 Text(stringResource(R.string.mm_restore_failed), style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = { action { it.restoreWirelessDisplay() } }) {
                     Text(stringResource(R.string.mm_restore))
+                }
+            }
+
+            HorizontalDivider()
+            Text(stringResource(R.string.mm_saved_receivers), style = MaterialTheme.typography.titleMedium)
+            if (snapshot.getBoolean("historyUnavailable") || snapshot.getBoolean("historyWriteFailed")) {
+                Text(stringResource(R.string.mm_saved_receivers_error), color = MaterialTheme.colorScheme.error)
+            } else if (saved.isEmpty()) {
+                Text(stringResource(R.string.mm_no_saved_receivers), style = MaterialTheme.typography.bodySmall)
+            }
+            saved.forEachIndexed { index, receiver ->
+                val address = receiver.getString("address").orEmpty()
+                key(address) {
+                    if (index > 0) HorizontalDivider()
+                    ReceiverRow(
+                        receiver = receiver,
+                        canConnect = canRequest && wirelessAvailable,
+                        working = working,
+                        onConnect = { action { MultiMonitorClient.connect(app, it, address) } },
+                        onDisconnect = { action { it.disconnect(address) } },
+                        onRemove = { action { it.removeSavedReceiver(address) } },
+                    )
                 }
             }
         }
@@ -271,6 +273,60 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 OutlinedButton(onClick = { writer.launch("DeXAdvanced-MultiMonitor.txt") }) {
                     Text(stringResource(R.string.mm_export))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReceiverRow(
+    receiver: Bundle,
+    canConnect: Boolean,
+    working: Boolean,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
+    onRemove: (() -> Unit)? = null,
+) {
+    val connected = receiver.getBoolean("canDisconnect")
+    val disconnecting = receiver.getBoolean("disconnecting")
+    val connecting = receiver.getBoolean("connecting")
+    val address = receiver.getString("address").orEmpty()
+    val label: @Composable () -> Unit = {
+        Text(receiver.getString("name").orEmpty().ifEmpty { address },
+            style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (connected) Text(stringResource(R.string.mm_connected),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+    }
+    val actions: @Composable () -> Unit = {
+        OutlinedButton(
+            onClick = if (connected) onDisconnect else onConnect,
+            modifier = Modifier.widthIn(min = 116.dp),
+            enabled = !working && !connecting && !disconnecting && (connected || canConnect),
+        ) {
+            Text(stringResource(when {
+                disconnecting -> R.string.mm_disconnecting
+                connected -> R.string.mm_disconnect
+                connecting -> R.string.mm_connecting
+                else -> R.string.mm_connect
+            }))
+        }
+        if (onRemove != null) {
+            TextButton(onClick = onRemove, enabled = !working && !connecting && !disconnecting) {
+                Text(stringResource(R.string.mm_remove_receiver))
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (onRemove != null && maxWidth < 350.dp) {
+            Column {
+                label()
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically) { actions() }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) { label() }
+                actions()
             }
         }
     }

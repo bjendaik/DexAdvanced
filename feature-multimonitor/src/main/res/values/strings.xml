@@ -35,5 +35,9 @@
     <string name="mm_wired_disconnected">Đã mất màn có dây. App đã yêu cầu ngắt Miracast.</string>
     <string name="mm_arrange_waiting">Kết nối thêm màn hình để sắp xếp bố cục.</string>
     <string name="mm_no_receivers">Chưa tìm thấy thiết bị nhận Miracast.</string>
-    <string name="mm_scan_again">Bấm Tìm kiếm để cập nhật danh sách thiết bị nhận.</string>
+    <string name="mm_receiver_not_found">Không tìm thấy màn hình này. Kiểm tra thiết bị nhận đang bật rồi thử lại.</string>
+    <string name="mm_saved_receivers">Màn hình đã kết nối</string>
+    <string name="mm_no_saved_receivers">Chưa có màn hình nào được lưu.</string>
+    <string name="mm_remove_receiver">Loại bỏ</string>
+    <string name="mm_saved_receivers_error">Chưa đọc hoặc lưu được danh sách màn hình đã kết nối.</string>
 </resources>
