@@ -436,7 +436,8 @@ private fun SpenStatus.sessionLabel() = when {
 
 @Composable
 private fun SpenStatus.connectionLabel() =
-    if (sdkAvailable) connectionMessage else stringResource(R.string.pen_unsupported)
+    if (sdkAvailable) localizeSpenMessage(LocalContext.current, connectionMessage)
+    else stringResource(R.string.pen_unsupported)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

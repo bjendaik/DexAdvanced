@@ -255,7 +255,7 @@ abstract class SpenPanelActivity : PanelActivity() {
         sdkAvailable = SpenSource.packaged(),
         sessionRunning = SessionState.running,
         pointerReady = SessionState.mouseId != null,
-        connectionMessage = localizeSpen(SessionState.pen),
+        connectionMessage = SessionState.pen,
     )
 
     private fun localizeSpen(message: String) = localizeSpenMessage(this, message)

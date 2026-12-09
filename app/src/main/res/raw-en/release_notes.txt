@@ -1,2 +1,3 @@
+• Fixed a launch crash caused by loading S Pen translations before Android attached the activity context.
 • Added Vietnamese and English text for S Pen connection, phone display mode, and temporary display mode messages.
 • Reviewed status and log messages for Multi Monitor, DeX Web, Phone Mirror, and charging monitoring.
