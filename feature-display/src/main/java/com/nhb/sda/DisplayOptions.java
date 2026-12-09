@@ -91,4 +91,16 @@ final class DisplayOptions {
         return available.stream().filter(active::near).findFirst().orElse(null);
     }
 
+    static int ratePickerIndex(List<ModeSpec> rates, ModeSpec preferred, ModeSpec active, boolean phone) {
+        int index = preferred == null ? -1 : rates.indexOf(preferred);
+        if (index < 0 && active != null) index = rates.indexOf(active);
+        if (index >= 0 || !phone || rates.isEmpty()) return index;
+
+        float hz = preferred != null ? preferred.hz() : active != null ? active.hz() : 60;
+        int nearest = 0;
+        for (int i = 1; i < rates.size(); i++) {
+            if (Math.abs(rates.get(i).hz() - hz) < Math.abs(rates.get(nearest).hz() - hz)) nearest = i;
+        }
+        return nearest;
+    }
 }

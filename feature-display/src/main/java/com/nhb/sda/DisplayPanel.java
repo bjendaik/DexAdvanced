@@ -877,15 +877,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         pacingRates = size == null ? List.of() : pacingChoices.stream()
                 .filter(mode -> dimensions(mode).equals(dimensions(size)))
                 .collect(java.util.stream.Collectors.toList());
-        int index = pacingRates.indexOf(preferred);
-        if (index < 0) index = pacingRates.indexOf(pacingActive);
-        if (phone && index < 0 && !pacingRates.isEmpty()) {
-            float hz = preferred != null ? preferred.hz() : pacingActive != null ? pacingActive.hz() : 60;
-            index = 0;
-            for (int i = 1; i < pacingRates.size(); i++) {
-                if (Math.abs(pacingRates.get(i).hz() - hz) < Math.abs(pacingRates.get(index).hz() - hz)) index = i;
-            }
-        }
+        int index = DisplayOptions.ratePickerIndex(pacingRates, preferred, pacingActive, phone);
         String defaultLabel = phone ? "" : host.getString(R.string.display_scale_default);
         syncing = true;
         data(pacingRate, pacingRates.stream().map(mode -> DisplayOptions.rateLabel(mode.hz(), defaultLabel))

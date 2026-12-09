@@ -55,6 +55,16 @@ public class DisplayOptionsTest {
         assertEquals("120 Hz", DisplayOptions.rateLabel(120f, "Mặc định"));
     }
 
+    @Test public void refreshRatePickerOpensBeforeModeDataIsAvailable() {
+        var empty = List.<ModeSpec>of();
+        assertEquals(-1, DisplayOptions.ratePickerIndex(empty, null, null, true));
+        assertEquals(-1, DisplayOptions.ratePickerIndex(empty, null, null, false));
+        assertEquals(-1, DisplayOptions.ratePickerIndex(empty, high, null, false));
+        assertEquals(1, DisplayOptions.ratePickerIndex(modes, null, active, true));
+        assertEquals(0, DisplayOptions.ratePickerIndex(modes, high, active, true));
+        assertEquals(1, DisplayOptions.ratePickerIndex(modes, null, null, true));
+    }
+
     @Test public void filtersRealPanelModesAtCurrentResolutionAndExternalSignalCeiling() {
         var active = new ModeSpec(1440, 3088, 60f);
         var panelModes = List.of(
