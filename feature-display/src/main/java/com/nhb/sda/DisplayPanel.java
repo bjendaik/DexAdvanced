@@ -603,8 +603,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             case "WIFI" -> host.getString(R.string.display_transport_wifi);
             case "VIRTUAL" -> host.getString(R.string.display_transport_virtual);
             case "UNKNOWN" -> host.getString(R.string.display_transport_unknown);
-            default -> ServiceMessageLocalizer.localize(host,
-                    screen.getString("transport", host.getString(R.string.display_transport_unknown)));
+            default -> screen.getString("transport", host.getString(R.string.display_transport_unknown));
         };
     }
 
@@ -617,7 +616,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             cpuText = host.getString(R.string.display_cpu_cores, soc, cores)
                     + (cpuMhz > 0 ? " · " + cpuMhz + " MHz" : "");
         } else {
-            cpuText = ServiceMessageLocalizer.localize(host, state.getString("cpu", "—"));
+            cpuText = state.getString("cpu", "—");
         }
         String gpuModel = state.getString("gpuModel", "");
         long gpuMhz = state.getLong("gpuMhz", 0);
@@ -626,7 +625,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             gpuText = (gpuModel.isEmpty() ? host.getString(R.string.display_gpu_unknown) : gpuModel)
                     + (gpuMhz > 0 ? " · " + gpuMhz + " MHz" : "");
         } else {
-            gpuText = ServiceMessageLocalizer.localize(host, state.getString("gpu", "—"));
+            gpuText = state.getString("gpu", "—");
         }
         return "CPU · " + cpuText + "\nGPU · " + gpuText;
     }

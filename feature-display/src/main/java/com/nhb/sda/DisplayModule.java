@@ -13,9 +13,6 @@ import org.json.JSONObject;
 
 /** Process-wide state and commands for the native panel, overview, and widgets. */
 public final class DisplayModule {
-    public static String localizedMessage(Context context, String message) {
-        return ServiceMessageLocalizer.localize(context, message);
-    }
     public static final String OPEN_DISPLAY = "com.dexadvanced.app.OPEN_DISPLAY";
     private final DexApplication app;
     private boolean changingHighRefresh;

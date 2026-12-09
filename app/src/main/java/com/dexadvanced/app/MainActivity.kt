@@ -74,7 +74,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
     private var notificationsEnabled by mutableStateOf(false)
     private var requestedPage by mutableStateOf<Destination?>(null)
     private var displayControls by mutableStateOf<DisplayModule.State?>(null)
-    private var pen by mutableStateOf<SpenStatus?>(null)
+    private var pen by mutableStateOf(spenStatus())
     private var activityLog by mutableStateOf(emptyList<String>())
     private lateinit var appearanceObservation: AutoCloseable
     private lateinit var shizukuObservation: AutoCloseable
@@ -101,7 +101,6 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pen = spenStatus()
         enableEdgeToEdge()
         appUpdates.restore()
         ReleaseUpdates.schedule(this)

@@ -408,10 +408,10 @@ public final class DexWebPanel {
         files.setVisibility(server == null ? View.GONE : View.VISIBLE);
         files.setEnabled(!sending && server != null && server.hasFilePeer());
         if (server == null) sendMessage = "";
-        PhoneUi.setText(sendStatus, DexWeb.localized(host, sendMessage));
+        PhoneUi.setText(sendStatus, sendMessage);
         sendStatus.setVisibility(sendMessage.isEmpty() ? View.GONE : View.VISIBLE);
         String progress = server == null ? "" : server.fileStatus();
-        PhoneUi.setText(receivedStatus, DexWeb.localized(host, progress));
+        PhoneUi.setText(receivedStatus, progress);
         receivedStatus.setVisibility(progress.isEmpty() ? View.GONE : View.VISIBLE);
         FileTransfers.Offer offer = server == null ? null : server.incomingFile();
         String id = offer == null ? null : offer.id();
@@ -434,7 +434,7 @@ public final class DexWebPanel {
         if (page == null) return;
         boolean shellReady = ShellAccess.ready() != null;
         shellStatus.setVisibility(shellReady ? View.GONE : View.VISIBLE);
-        PhoneUi.setText(shellStatus, DexWeb.localized(host, ShellAccess.status));
+        PhoneUi.setText(shellStatus, ShellAccess.status);
         DexService active = DexService.current;
         boolean hasSession = active != null;
         boolean stopping = hasSession && !active.canShare();
@@ -448,7 +448,7 @@ public final class DexWebPanel {
         String detail = hasSession ? active.streaming() ? "" : active.descriptor()
                 : blocked ? host.getString(R.string.web_wireless_display_busy)
                 : DexService.wirelessDisplayBusy ? "" : DexService.lastFailure;
-        PhoneUi.setText(sessionState, DexWeb.localized(host, detail));
+        PhoneUi.setText(sessionState, detail);
         sessionState.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
         LanServer server = hasSession ? active.server() : null;
         if (server != null) directAccess.setChecked(server.directAccessEnabled());
@@ -504,6 +504,6 @@ public final class DexWebPanel {
     }
 
     private void toast(String value) {
-        Toast.makeText(host, DexWeb.localized(host, value), Toast.LENGTH_LONG).show();
+        Toast.makeText(host, value, Toast.LENGTH_LONG).show();
     }
 }

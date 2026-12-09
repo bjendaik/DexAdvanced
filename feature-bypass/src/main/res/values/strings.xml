@@ -1,5 +1,5 @@
 <resources>
-    <string name="bypass_feature_name" translatable="false">Samsung Charging Display Test</string>
+    <string name="bypass_feature_name">Samsung Charging Display Test</string>
     <style name="Theme.ChargingTest" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowActionModeOverlay">true</item>

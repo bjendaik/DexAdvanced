@@ -39,7 +39,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.dexadvanced.shizuku.ShizukuStatus
-import com.dexadvanced.shizuku.BilingualMessages
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -49,7 +48,6 @@ import kotlinx.coroutines.withContext
 @Composable
 fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
     val context = LocalContext.current
-    fun message(text: String) = BilingualMessages.localize(context, R.raw.multimonitor_messages, text)
     val app = context.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -142,11 +140,11 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                     else R.string.mm_arrange_waiting))
             }
             snapshot.getString("pointerSyncError")?.takeIf { it.isNotEmpty() }?.let {
-                Text(message(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         }
 
-        if (operationError.isNotEmpty()) Text(message(operationError), color = MaterialTheme.colorScheme.error)
+        if (operationError.isNotEmpty()) Text(operationError, color = MaterialTheme.colorScheme.error)
 
         MonitorCard {
             Row(
@@ -230,12 +228,12 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
             if (status != null) Text(stringResource(status))
             if (phase in listOf("failed", "wiredLost", "timeout", "enableTimeout")) {
                 snapshot.getString("details")?.takeIf { it.isNotEmpty() }?.let {
-                    Text(message(it), style = MaterialTheme.typography.bodySmall)
+                    Text(it, style = MaterialTheme.typography.bodySmall)
                 }
             }
             listOf(bindingError, snapshot.getString("statusError").orEmpty(),
                 snapshot.getString("recoveryError").orEmpty()).filter { it.isNotEmpty() }.forEach {
-                Text(message(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
             if (snapshot.getBoolean("canRetryRestore") && canRequest && !searching) {
                 Text(stringResource(R.string.mm_restore_failed), style = MaterialTheme.typography.bodySmall)

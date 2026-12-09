@@ -1,7 +1,6 @@
 package com.chargingdisplay.test
 
 import androidx.compose.ui.res.stringResource
-import com.dexadvanced.shizuku.BilingualMessages
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -148,7 +147,7 @@ class ChargingPanel(private val host: ComponentActivity) {
                 Text(when {
                     status.appliedLimit != null -> stringResource(R.string.charge_applied, status.appliedLimit)
                     status.detail.isEmpty() -> stringResource(R.string.charge_limit_inactive)
-                    else -> BilingualMessages.localize(host, R.raw.bypass_messages, status.detail)
+                    else -> status.detail
                 })
                 ChargingTooltip(stringResource(R.string.tip_charge_toggle)) {
                     OutlinedButton({ feature.toggleProtection(host) }, Modifier.fillMaxWidth(), enabled = !status.stopping) {

@@ -773,8 +773,6 @@ final class LanServer implements AutoCloseable {
         }
 
         void text(String type, String value, String description) {
-            if ("error".equals(type) || "file-error".equals(type)) value = DexWeb.localized(context, value);
-            if ("ready".equals(type)) description = DexWeb.localized(context, description);
             String data = "{\"type\":" + JSONObject.quote(type) + ",\"value\":" + JSONObject.quote(value)
                     + ",\"description\":" + JSONObject.quote(description) + "}";
             enqueue(new Message(1, data.getBytes(StandardCharsets.UTF_8)));

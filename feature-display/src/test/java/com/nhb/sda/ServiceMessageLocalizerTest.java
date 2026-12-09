@@ -5,10 +5,6 @@ import static org.junit.Assert.*;
 
 public class ServiceMessageLocalizerTest {
     @Test public void translatesCommonDisplayServiceMessagesToEnglish() {
-        assertEquals("Active phone mode · 1080 × 2340 · 60 Hz",
-                ServiceMessageLocalizer.toEnglish("Mode điện thoại đang chạy · 1080 × 2340 · 60 Hz"));
-        assertEquals("Display disconnected. Removed the temporary mode request",
-                ServiceMessageLocalizer.toEnglish("Màn hình đã ngắt; đã gỡ yêu cầu mode tạm thời"));
         assertEquals("Active mode · 2560 × 1440 · 120 Hz",
                 ServiceMessageLocalizer.toEnglish("Mode đang chạy · 2560 × 1440 · 120 Hz"));
         assertEquals("SurfaceFlinger pacing from external monitor · 120 Hz",

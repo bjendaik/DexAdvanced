@@ -10,8 +10,6 @@ import android.os.PowerManager;
 
 import androidx.annotation.ChecksSdkIntAtLeast;
 
-import com.dexadvanced.shizuku.BilingualMessages;
-
 /** Entry point for the DeX Web page from the session notification. */
 public final class DexWeb {
     public static final String OPEN_PAGE = "com.dexadvanced.app.OPEN_DEX_WEB";
@@ -28,14 +26,10 @@ public final class DexWeb {
     public static String sessionStatus(Context context) {
         DexService active = DexService.current;
         if (active != null) {
-            return active.canShare() ? localized(context, active.descriptor()) : context.getString(R.string.web_stopping);
+            return active.canShare() ? active.descriptor() : context.getString(R.string.web_stopping);
         }
         String failure = DexService.lastFailure;
-        return failure.isEmpty() ? context.getString(R.string.web_inactive) : localized(context, failure);
-    }
-
-    static String localized(Context context, String message) {
-        return BilingualMessages.localize(context, R.raw.web_messages, message);
+        return failure.isEmpty() ? context.getString(R.string.web_inactive) : failure;
     }
 
     public static AutoCloseable observeSession(Runnable changed) {

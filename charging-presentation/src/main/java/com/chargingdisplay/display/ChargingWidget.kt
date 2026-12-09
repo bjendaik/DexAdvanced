@@ -39,9 +39,9 @@ class ChargingWidget : AppWidgetProvider() {
 
         private fun views(context: Context, sample: ChargingSample?): RemoteViews =
             RemoteViews(context.packageName, R.layout.charging_widget).apply {
-                setTextViewText(R.id.widget_label, sample?.sourceLabel?.let { chargingMessage(context, it) } ?: context.getString(R.string.charging_widget_label))
+                setTextViewText(R.id.widget_label, sample?.sourceLabel ?: context.getString(R.string.charging_widget_label))
                 setTextViewText(R.id.widget_watts, sample?.wattText ?: "— W")
-                setTextViewText(R.id.widget_details, sample?.details?.let { chargingMessage(context, it) } ?: context.getString(R.string.charging_widget_idle))
+                setTextViewText(R.id.widget_details, sample?.details ?: context.getString(R.string.charging_widget_idle))
                 openPanel(context, 22)?.let { setOnClickPendingIntent(R.id.widget_root, it) }
             }
     }
