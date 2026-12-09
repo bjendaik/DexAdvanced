@@ -42,6 +42,7 @@ import com.nhb.sda.DisplayModule
 import com.nhb.sda.DisplayPanel
 import dev.dexweb.DexWeb
 import dev.dexweb.DexWebPanel
+import dev.dexweb.VirtualDisplaySettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -105,9 +106,14 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
         appUpdates.restore()
         ReleaseUpdates.schedule(this)
         if (DexWeb.isSupported()) {
-            dexWebPanel = DexWebPanel(this, savedInstanceState?.getBundle("dexWeb")) {
-                pickDexWebFile.launch(arrayOf("*/*"))
-            }
+            dexWebPanel = DexWebPanel(
+                this, savedInstanceState?.getBundle("dexWeb"),
+                { pickDexWebFile.launch(arrayOf("*/*")) },
+                {
+                    displayPanel.resetScrollPosition()
+                    requestedPage = Destination.DISPLAY
+                },
+            )
         }
         appearance = appearanceSettings.load()
         if (savedInstanceState == null) requestedPage = destination(intent)
@@ -176,7 +182,8 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
                 onToggleDisplay = { displayModule.toggleHighRefresh(this, ::showDisplayResult) },
                 makeDisplayView = { context ->
                     displayPanel.createView(context, dark, colors.primary.toArgb(),
-                        colors.onPrimary.toArgb(), colors.surface.toArgb(), Destination.DISPLAY.icon)
+                        colors.onPrimary.toArgb(), colors.surface.toArgb(), Destination.DISPLAY.icon,
+                        if (DexWeb.isSupported()) java.util.function.Consumer(VirtualDisplaySettings::addTo) else null)
                 },
                 onToggleSpen = { toggleSpenSession() },
                 onToggleProtection = { chargingFeature.toggleProtection(this) },

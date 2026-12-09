@@ -147,7 +147,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         host.getSystemService(DisplayManager.class).unregisterDisplayListener(this);
     }
 
-    public View createView(Context context, boolean dark, int accent, int onAccent, int surface, int pageIcon) {
+    public void resetScrollPosition() { scrollPosition = 0; }
+
+    public View createView(Context context, boolean dark, int accent, int onAccent, int surface, int pageIcon,
+                           Consumer<LinearLayout> virtualSettings) {
         hide();
         Configuration configuration = new Configuration(context.getResources().getConfiguration());
         configuration.uiMode = (configuration.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
@@ -196,6 +199,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         Ui.text(root, host.getString(R.string.display_android_rates), 13);
         androidRates = Ui.text(root, "", 14);
         Ui.space(root, 16);
+
+        if (virtualSettings != null) virtualSettings.accept(Ui.card(root, surface));
 
         var columns = new DisplayColumns(panelContext);
         root.addView(columns);

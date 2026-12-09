@@ -6,6 +6,7 @@ import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.text.TextUtils;
 import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.View;
@@ -13,9 +14,13 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+
+import java.util.List;
+import java.util.function.Consumer;
 
 final class PhoneUi {
     record Layout(ScrollView scroll, LinearLayout content) {}
@@ -152,6 +157,29 @@ final class PhoneUi {
         params.topMargin = dp(context, 6);
         container.addView(button, params);
         return button;
+    }
+
+    static Button selector(LinearLayout card, String title, Runnable openChoices) {
+        TextView label = text(card, title, 14);
+        Button control = button(card, "", openChoices);
+        control.setId(View.generateViewId());
+        control.setSingleLine(true);
+        control.setEllipsize(TextUtils.TruncateAt.END);
+        label.setLabelFor(control.getId());
+        return control;
+    }
+
+    static <T> PopupMenu choiceMenu(View anchor, List<T> options, T selection, Consumer<T> choose) {
+        var menu = new PopupMenu(anchor.getContext(), anchor);
+        for (int i = 0; i < options.size(); i++) {
+            T option = options.get(i);
+            menu.getMenu().add(0, i, i, option.toString()).setCheckable(true).setChecked(option.equals(selection));
+        }
+        menu.setOnMenuItemClickListener(item -> {
+            choose.accept(options.get(item.getItemId()));
+            return true;
+        });
+        return menu;
     }
 
     static Switch toggle(LinearLayout container, int label, boolean checked) {

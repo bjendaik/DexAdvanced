@@ -9,6 +9,9 @@
     <string name="web_server_address">Địa chỉ máy chủ</string>
     <string name="web_server_hint">HTTP cổng 8080. Dùng trên mạng riêng đáng tin cậy.</string>
     <string name="web_display_mode">Chế độ hiển thị</string>
+    <string name="web_virtual_settings_title">Màn hình ảo DeX Web</string>
+    <string name="web_virtual_settings_hint">Tỷ lệ và độ phân giải áp dụng khi mở phiên màn hình ảo tiếp theo.</string>
+    <string name="web_open_virtual_settings">Cài màn hình ảo · %1$s</string>
     <string name="web_virtual_ratio">Tỷ lệ</string>
     <string name="web_virtual_resolution">Độ phân giải</string>
     <string name="web_no_address">Chưa có địa chỉ</string>

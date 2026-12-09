@@ -1,3 +1,4 @@
+• Moved DeX Web virtual display aspect ratio and resolution settings to the Display tab.
 • Kept Miracast search results and added previously connected displays with Connect and Remove actions.
 • Restored Virtual Display in DeX Web and hid virtual displays from the Multi Monitor layout.
 0.4.70-dev
