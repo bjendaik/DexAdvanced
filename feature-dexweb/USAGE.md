@@ -6,7 +6,7 @@ DeX Web 0.1.8 tích hợp trong DeX Advanced để dùng Samsung Wireless DeX tr
 
 1. Khởi động Shizuku ≥13 bằng **Wireless debugging** rồi cấp quyền trong **Cài đặt → Shizuku** của DeX Advanced.
 2. Chọn **DeX Web** trong menu chính. **Địa chỉ máy chủ** mặc định ưu tiên WLAN khi có địa chỉ IPv4 phù hợp. Có thể chọn địa chỉ LAN khác nếu cần.
-3. Khi điện thoại đang mở khóa, chọn **Wireless DeX nội bộ** hoặc **Virtual display (30 FPS)** trong thẻ **Phiên DeX Web**, rồi nhấn **Mở phiên**. Cho phép thông báo rồi nhấn lại nếu Android vừa hiện hộp thoại xin quyền.
+3. Khi điện thoại đang mở khóa, nhấn **Mở phiên** trong thẻ **Phiên DeX Web**. Cho phép thông báo rồi nhấn lại nếu Android vừa hiện hộp thoại xin quyền.
 4. Mở URL cổng **8080** trong Chrome. Với chế độ mặc định, chọn **Yêu cầu ghép nối** và duyệt mã trùng khớp trên điện thoại. Để vào ngay, bật **Kết nối ngay** trước khi mở phiên, rồi mở địa chỉ `http://IP:8080` hiển thị trên điện thoại.
 5. Bấm vào video để dùng chuột và bàn phím. Bấm **Ngắt kết nối** trên Chrome để rời tab và giữ phiên chạy trên điện thoại. Nút **Mở phiên** đổi thành **Dừng phiên** khi server chạy. Bạn cũng có thể dừng từ thông báo.
 
@@ -14,11 +14,9 @@ Khi đổi mục trong ứng dụng hoặc tắt màn hình điện thoại, DeX
 
 Phiên tự dừng sau 60 giây nếu chưa có trình duyệt kết nối, hoặc sau 60 giây kể từ khi trình duyệt ngắt. Tab Chrome đã ghép nối sẽ tự thử kết nối lại khi có phiên mới tại cùng địa chỉ máy chủ.
 
-**Virtual display (30 FPS)** tạo màn hình Android phụ. Chọn tỷ lệ rồi chọn độ phân giải cụ thể. Mặc định là 16:9 ở 1920×1080. Danh sách 16:9 có từ 1280×720 đến 3840×2160 (4K UHD). Có thêm 16:10 và 21:9. Ô chọn tỷ lệ và độ phân giải nằm cùng hàng. Chế độ này dùng 240 DPI, H.264 và giới hạn 30 FPS. Khả năng mở từng độ phân giải phụ thuộc encoder phần cứng. Trong trình duyệt đã ghép nối, chọn tỷ lệ và độ phân giải rồi bấm **Áp dụng** để đổi kích thước màn hình ảo trong phiên. Màn hình có thể gián đoạn trong lúc chuyển bộ mã hóa.
-
 Bạn có thể mở **Wireless DeX nội bộ** khi đang cắm màn hình có dây. Khả năng chạy hai màn hình cùng lúc phụ thuộc firmware Samsung. Samsung thương lượng độ phân giải, DPI, FPS và bitrate của luồng Wireless DeX. Nếu phiên dừng do lỗi, ứng dụng hiển thị lý do bên dưới nút phiên.
 
-Nếu Multi Monitor đã kết nối Miracast, bấm **Mở màn hình ảo (30 FPS)** khi DeX Web báo Wireless Display đang bận. Chế độ này tạo màn hình Android phụ cho Chrome và giữ phiên Miracast đang chạy.
+Wireless DeX nội bộ và Miracast dùng chung Wireless Display. Hãy ngắt phiên đang chạy trước khi mở phiên còn lại.
 
 ## Truyền file
 
@@ -26,7 +24,7 @@ Nếu Multi Monitor đã kết nối Miracast, bấm **Mở màn hình ảo (30 
 - **Điện thoại → máy tính.** Bấm **Truyền file** trên DeX Web để mở trình chọn tệp Android. Chọn tệp rồi xác nhận gửi. Chrome hiện liên kết tải xuống có thể bấm hoặc kéo ra thư mục.
 - Mỗi lượt chuyển một file tối đa 256 MB. Tab Chrome cần giữ kết nối trong khi truyền. Lượt chờ bị hủy khi ngắt tab, thu hồi quyền hoặc dừng phiên.
 
-Từ 1100 px, cụm thông số nằm bên dưới khu vực **Truyền tệp** ở cột phải. Độ phân giải nằm trên tỷ lệ video, tốc độ gửi nằm trên tốc độ nhận. Tốc độ được tính mỗi hai giây dựa trên dữ liệu video, điều khiển và tệp của phiên. Độ trễ hình ảnh ước tính từ mốc ghi hình Virtual Display trên điện thoại đến thời điểm trình duyệt dự kiến đưa khung hình lên màn hình. Kết quả gồm thời gian mã hóa, truyền, đệm và giải mã. Wireless DeX hoặc trình duyệt thiếu mốc thời gian cần thiết sẽ hiển thị —.
+Từ 1100 px, cụm thông số nằm bên dưới khu vực **Truyền tệp** ở cột phải. Độ phân giải nằm trên tỷ lệ video, tốc độ gửi nằm trên tốc độ nhận. Tốc độ được tính mỗi hai giây dựa trên dữ liệu video, điều khiển và tệp của phiên.
 
 ## Kết nối
 

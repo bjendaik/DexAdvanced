@@ -14,7 +14,6 @@ import android.system.StructPollfd;
 import java.io.BufferedOutputStream;
 import java.io.DataOutputStream;
 import java.lang.reflect.InvocationTargetException;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Callable;
 
@@ -50,45 +49,34 @@ public final class ShellDisplay extends IShellDisplay.Stub {
         if (displays == null) displays = new PlatformDisplays();
     }
 
-    @Override public synchronized Bundle start(ParcelFileDescriptor output, IBinder lifetime, int virtualWidth,
-                                               int virtualHeight) {
+    @Override public synchronized Bundle start(ParcelFileDescriptor output, IBinder lifetime) {
         try {
-            return asShell(() -> open(output, lifetime, virtualWidth, virtualHeight));
+            return asShell(() -> open(output, lifetime));
         } catch (RuntimeException error) {
             try { output.close(); } catch (Exception ignored) { }
             throw error;
         }
     }
 
-    private Bundle open(ParcelFileDescriptor output, IBinder lifetime, int virtualWidth, int virtualHeight) throws Exception {
+    private Bundle open(ParcelFileDescriptor output, IBinder lifetime) throws Exception {
         if (session != null) throw new IllegalStateException("Phiên cũ vẫn đang đóng.");
         if (!initiallyUnlocked()) throw new IllegalStateException("Điện thoại cần được mở khóa.");
         NativeDex nativeDex = null;
-        VirtualCapture virtual = null;
         try {
-            Wire.Guard allowed = () -> pipeOpen(output);
-            PlatformDisplays.Info source;
-            if (virtualWidth != 0 || virtualHeight != 0) {
-                virtual = new VirtualCapture(context, VirtualResolution.requireSupported(virtualWidth, virtualHeight));
-                source = virtual.awaitDisplay(displays, allowed);
-            } else {
-                nativeDex = new NativeDex();
-                source = nativeDex.activate(displays, allowed);
-            }
+            nativeDex = new NativeDex();
+            PlatformDisplays.Info source = nativeDex.activate(displays, () -> pipeOpen(output));
             if (!pipeOpen(output)) throw new IllegalStateException("Phiên đã bị hủy.");
             Rect region = new Rect(0, 0, source.width(), source.height());
             DisplayInput input = new DisplayInput(source, region, source.width(), source.height());
-            Session opened = new Session(source, nativeDex, virtual, input, output, lifetime);
+            Session opened = new Session(source, nativeDex, input, output, lifetime);
             lifetime.linkToDeath(opened.death, 0);
             session = opened;
             opened.thread.start();
             Bundle response = new Bundle();
             response.putString("displayLabel", source.label());
-            if (virtual != null) response.putString("encoder", virtual.encoderName());
             return response;
         } catch (Exception | LinkageError error) {
             try {
-                if (virtual != null) virtual.close();
                 if (nativeDex != null) nativeDex.close();
             } catch (Exception cleanup) {
                 throw new IllegalStateException(describe(error) + "\nDọn phiên display: " + describe(cleanup), error);
@@ -105,7 +93,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
 
     @Override public synchronized void input(Bundle event) {
         asShell(() -> {
-            if (session != null && session.pendingResize == null && session.active()) session.input.accept(event);
+            if (session != null && session.active()) session.input.accept(event);
             return null;
         });
     }
@@ -119,7 +107,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
 
     @Override public synchronized void requestKeyframe() {
         asShell(() -> {
-            if (session != null && session.pendingResize == null && session.active()) session.requestKeyframe();
+            if (session != null && session.active()) session.requestKeyframe();
             return null;
         });
     }
@@ -131,12 +119,8 @@ public final class ShellDisplay extends IShellDisplay.Stub {
         });
     }
 
-    @Override public synchronized boolean resizeVirtual(int width, int height) {
-        return asShell(() -> {
-            if (session == null || session.virtual == null || session.pendingResize != null || !session.active()) return false;
-            session.pendingResize = VirtualResolution.requireSupported(width, height);
-            return true;
-        });
+    @Override public boolean wirelessDisplayBusy() {
+        return asShell(() -> displays.wirelessDisplayBusy());
     }
 
     @Override public synchronized void destroy() {
@@ -176,22 +160,19 @@ public final class ShellDisplay extends IShellDisplay.Stub {
     }
 
     private final class Session {
-        PlatformDisplays.Info source;
+        final PlatformDisplays.Info source;
         final NativeDex nativeDex;
-        final VirtualCapture virtual;
         final DisplayInput input;
         final ParcelFileDescriptor output;
         final IBinder lifetime;
         final IBinder.DeathRecipient death = this::stop;
         final Thread thread;
         volatile boolean stopped;
-        volatile VirtualResolution pendingResize;
 
-        Session(PlatformDisplays.Info source, NativeDex nativeDex, VirtualCapture virtual, DisplayInput input,
+        Session(PlatformDisplays.Info source, NativeDex nativeDex, DisplayInput input,
                 ParcelFileDescriptor output, IBinder lifetime) {
             this.source = source;
             this.nativeDex = nativeDex;
-            this.virtual = virtual;
             this.input = input;
             this.output = output;
             this.lifetime = lifetime;
@@ -200,7 +181,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
 
         boolean active() throws Exception {
             if (stopped) return false;
-            if (nativeDex != null) nativeDex.checkActive();
+            nativeDex.checkActive();
             PlatformDisplays.Info current = displays.get(source.id());
             if (!source.sameTarget(current)) {
                 throw new IllegalStateException("Display đích đã đổi. Trước: " + describeDisplay(source)
@@ -210,20 +191,15 @@ public final class ShellDisplay extends IShellDisplay.Stub {
         }
 
         void requestKeyframe() throws Exception {
-            if (virtual != null) virtual.requestKeyframe();
-            else nativeDex.requestKeyframe();
+            nativeDex.requestKeyframe();
         }
 
         void drain() {
             try (DataOutputStream stream = new DataOutputStream(new BufferedOutputStream(
                     new ParcelFileDescriptor.AutoCloseOutputStream(output)))) {
                 try {
-                    if (virtual != null) {
-                        drainVirtual(stream);
-                    } else {
-                        int fps = Math.max(15, Math.round(source.hz()));
-                        nativeDex.drain(stream, source.width(), source.height(), fps, this::active);
-                    }
+                    int fps = Math.max(15, Math.round(source.hz()));
+                    nativeDex.drain(stream, source.width(), source.height(), fps, this::active);
                 } catch (Exception e) {
                     if (!stopped) Wire.send(stream, Wire.ERROR, describe(e).getBytes(StandardCharsets.UTF_8));
                 }
@@ -233,41 +209,12 @@ public final class ShellDisplay extends IShellDisplay.Stub {
                 synchronized (ShellDisplay.this) {
                     releaseInput();
                     try {
-                        if (virtual != null) virtual.close();
-                        else nativeDex.close();
+                        nativeDex.close();
                     } catch (Exception e) {
                         android.util.Log.e("DeXWeb", "Display cleanup", e);
                     }
                     lifetime.unlinkToDeath(death, 0);
                     if (session == this) session = null;
-                }
-            }
-        }
-
-        private void drainVirtual(DataOutputStream stream) throws Exception {
-            while (!stopped) {
-                virtual.drain(stream, () -> pendingResize == null && active());
-                VirtualResolution next = pendingResize;
-                if (stopped || next == null) return;
-                String failure = null;
-                synchronized (ShellDisplay.this) {
-                    if (stopped || !pipeOpen(output)) return;
-                    releaseInput();
-                    try {
-                        source = virtual.resize(next, displays, source, () -> !stopped && pipeOpen(output));
-                        input.resize(source);
-                    } catch (VirtualCapture.ResizeRecoveryFailed error) {
-                        throw error;
-                    } catch (Exception | LinkageError error) {
-                        failure = describe(error);
-                    } finally {
-                        pendingResize = null;
-                    }
-                }
-                if (failure == null) {
-                    Wire.send(stream, Wire.RESIZED, ByteBuffer.allocate(8).putInt(next.width()).putInt(next.height()).array());
-                } else {
-                    Wire.send(stream, Wire.RESIZE_FAILED, failure.getBytes(StandardCharsets.UTF_8));
                 }
             }
         }

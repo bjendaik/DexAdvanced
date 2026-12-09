@@ -1,2 +1,2 @@
-0.4.66-dev
-Offer a virtual display in DeX Web while Miracast is using Wireless Display.
+0.4.67-dev
+Remove Virtual Display from DeX Web. Run Miracast or Local Wireless DeX one at a time and refresh the mouse layout automatically after connecting.

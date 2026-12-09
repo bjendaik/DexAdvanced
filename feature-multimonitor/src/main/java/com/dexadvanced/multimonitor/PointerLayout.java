@@ -77,7 +77,7 @@ final class PointerLayout {
     }
 
     static boolean apply(MiracastPlatform platform, String revision, int movedId, float x, float y,
-                         boolean automatic) throws Exception {
+                         Integer connectedDisplayId) throws Exception {
         Layout layout = inspect(platform, platform.screens());
         boolean refresh = movedId == REFRESH;
         boolean refreshCurrent = refresh && (revision == null || revision.isEmpty());
@@ -89,9 +89,9 @@ final class PointerLayout {
         var expected = refresh && !platform.systemManagesPointerGeometry()
                 ? membership(layout.live(), layout.observed())
                 : new LinkedHashMap<>(layout.live());
-        if (expected.isEmpty()) return false;
+        if (expected.isEmpty() || connectedDisplayId != null && !expected.containsKey(connectedDisplayId)) return false;
         boolean geometryChanged = !expected.keySet().equals(layout.saved().keySet()) || layout.resized();
-        if (automatic && !geometryChanged) return false;
+        if (refresh && connectedDisplayId == null && !geometryChanged) return false;
 
         int primary = expected.containsKey(layout.primary()) ? layout.primary() : expected.keySet().iterator().next();
         if (geometryChanged) {
@@ -121,7 +121,7 @@ final class PointerLayout {
         }
         if (!inspect(platform, platform.screens()).revision().equals(initialRevision)) throw stale();
         if (!platform.writeTopology(topology, geometryChanged)) {
-            return apply(platform, revision, movedId, x, y, automatic);
+            return apply(platform, revision, movedId, x, y, connectedDisplayId);
         }
 
         Object readback = platform.readTopology();

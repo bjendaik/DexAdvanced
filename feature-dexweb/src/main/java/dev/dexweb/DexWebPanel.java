@@ -29,14 +29,11 @@ import com.dexadvanced.notifications.HoverTooltips;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 public final class DexWebPanel {
-    private static final String SAVED_WIDTH = "virtual_width";
-    private static final String SAVED_HEIGHT = "virtual_height";
     private static final String PENDING_DOCUMENT = "pending_document";
-    private static final int WIRELESS_MODE = 0;
-    private static final int VIRTUAL_MODE = 1;
 
     private final Activity host;
     private final SharedPreferences preferences;
@@ -59,6 +56,7 @@ public final class DexWebPanel {
                 if (ShellAccess.ready() == null) ShellAccess.connect(host.getApplicationContext());
                 refreshNetwork();
             }
+            refreshWirelessDisplay();
             renderSession();
             handler.postDelayed(this, 700);
         }
@@ -68,17 +66,9 @@ public final class DexWebPanel {
     private boolean started;
     private boolean attached;
     private Button network;
-    private Button mode;
-    private Button ratio;
-    private Button resolution;
     private PopupMenu choiceMenu;
-    private int selectedMode;
     private NetworkChoice selectedNetwork;
-    private VirtualResolution selectedResolution;
-    private VirtualResolution.Ratio selectedRatio;
-    private LinearLayout resolutionRow;
     private Button start;
-    private Button openVirtual;
     private Switch directAccess;
     private Button copyLink;
     private Button files;
@@ -101,6 +91,8 @@ public final class DexWebPanel {
     private long launchingUntil;
     private long refreshAfter;
     private List<NetworkChoice> shownNetworks;
+    private boolean checkingWirelessDisplay;
+    private boolean wirelessDisplayBusy;
 
     public DexWebPanel(Activity host, Bundle state, Runnable openFilePicker) {
         this.host = host;
@@ -136,40 +128,7 @@ public final class DexWebPanel {
                 }));
         HoverTooltips.bind(network, host.getString(R.string.tip_web_network));
         PhoneUi.text(session, host.getString(R.string.web_server_hint), 14);
-        List<String> modes = List.of(host.getString(R.string.web_wireless), host.getString(R.string.web_virtual_mode));
-        selectedMode = draft.getBoolean("virtual_mode", preferences.getBoolean("virtual_mode", false))
-                ? VIRTUAL_MODE : WIRELESS_MODE;
-        mode = selector(session, host.getString(R.string.web_display_mode), () ->
-                showChoices(mode, modes, modes.get(selectedMode), value -> {
-                    selectedMode = modes.indexOf(value);
-                    renderChoices();
-                }));
-        HoverTooltips.bind(mode, host.getString(R.string.tip_web_mode));
-
-        Context rowContext = session.getContext();
-        resolutionRow = new LinearLayout(rowContext);
-        resolutionRow.setOrientation(LinearLayout.HORIZONTAL);
-        session.addView(resolutionRow, new LinearLayout.LayoutParams(-1, -2));
-        LinearLayout ratioColumn = PhoneUi.column(rowContext);
-        LinearLayout resolutionColumn = PhoneUi.column(rowContext);
-        var ratioLayout = new LinearLayout.LayoutParams(0, -2, 1f);
-        ratioLayout.setMarginEnd(PhoneUi.dp(rowContext, 10));
-        resolutionRow.addView(ratioColumn, ratioLayout);
-        resolutionRow.addView(resolutionColumn, new LinearLayout.LayoutParams(0, -2, 1.6f));
-
-        selectedResolution = VirtualResolution.restore(
-                draft.getInt(SAVED_WIDTH, preferences.getInt(SAVED_WIDTH, VirtualResolution.DEFAULT.width())),
-                draft.getInt(SAVED_HEIGHT, preferences.getInt(SAVED_HEIGHT, 0)));
-        selectedRatio = Objects.requireNonNull(selectedResolution.ratio());
-        ratio = selector(ratioColumn, host.getString(R.string.web_virtual_ratio), () ->
-                showChoices(ratio, List.of(VirtualResolution.Ratio.values()), selectedRatio, this::selectRatio));
-        HoverTooltips.bind(ratio, host.getString(R.string.tip_web_ratio));
-        resolution = selector(resolutionColumn, host.getString(R.string.web_virtual_resolution), () ->
-                showChoices(resolution, selectedRatio.resolutions, selectedResolution, value -> {
-                    selectedResolution = value;
-                    renderChoices();
-                }));
-        HoverTooltips.bind(resolution, host.getString(R.string.tip_web_resolution));
+        PhoneUi.text(session, host.getString(R.string.web_wireless), 16);
         renderChoices();
         directAccess = PhoneUi.toggle(session, R.string.dexweb_direct_access, draft.getBoolean(DexService.DIRECT_ACCESS));
         HoverTooltips.bind(directAccess, host.getString(R.string.tip_web_direct));
@@ -186,12 +145,6 @@ public final class DexWebPanel {
         start = PhoneUi.button(session, host.getString(R.string.web_open), true, this::toggleSession);
         HoverTooltips.bind(start, host.getString(R.string.tip_web_start));
         sessionState = PhoneUi.text(session, "", 15);
-        openVirtual = PhoneUi.button(session, host.getString(R.string.web_open_virtual_instead), () -> {
-            selectedMode = VIRTUAL_MODE;
-            renderChoices();
-            startSession();
-            renderAfterInteraction();
-        });
         address = PhoneUi.text(session, "", 17);
         address.setTextIsSelectable(true);
         address.setVisibility(View.GONE);
@@ -238,9 +191,6 @@ public final class DexWebPanel {
         else state.remove(PENDING_DOCUMENT);
         if (page == null) return state;
         state.putInt("scroll", page.getScrollY());
-        state.putBoolean("virtual_mode", selectedMode == VIRTUAL_MODE);
-        state.putInt(SAVED_WIDTH, selectedResolution.width());
-        state.putInt(SAVED_HEIGHT, selectedResolution.height());
         if (selectedNetwork != null) state.putString("network", selectedNetwork.authority());
         state.putBoolean(DexService.DIRECT_ACCESS, directAccess.isChecked());
         return state;
@@ -309,25 +259,9 @@ public final class DexWebPanel {
         menu.show();
     }
 
-    private void selectRatio(VirtualResolution.Ratio value) {
-        int previousHeight = selectedResolution.height();
-        selectedRatio = value;
-        selectedResolution = value.resolutions.get(0);
-        for (VirtualResolution option : value.resolutions) {
-            if (Math.abs(option.height() - previousHeight) < Math.abs(selectedResolution.height() - previousHeight)) {
-                selectedResolution = option;
-            }
-        }
-        renderChoices();
-    }
-
     private void renderChoices() {
         PhoneUi.setText(network, selectedNetwork == null ? host.getString(R.string.web_no_address) : selectedNetwork.toString());
         network.setEnabled(!shownNetworks.isEmpty());
-        PhoneUi.setText(mode, host.getString(selectedMode == VIRTUAL_MODE ? R.string.web_virtual_mode : R.string.web_wireless));
-        resolutionRow.setVisibility(selectedMode == VIRTUAL_MODE ? View.VISIBLE : View.GONE);
-        PhoneUi.setText(ratio, selectedRatio.toString());
-        PhoneUi.setText(resolution, selectedResolution.toString());
         redraw();
     }
 
@@ -354,6 +288,7 @@ public final class DexWebPanel {
 
     private void startSession() {
         if (ShellAccess.ready() == null) { toast(ShellAccess.status); return; }
+        if (wirelessDisplayBusy) { toast(host.getString(R.string.web_wireless_display_busy)); return; }
         refreshNetwork();
         if (selectedNetwork == null) {
             toast(host.getString(R.string.web_network_missing));
@@ -363,14 +298,8 @@ public final class DexWebPanel {
             host.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 22);
             return;
         }
-        boolean useVirtual = selectedMode == VIRTUAL_MODE;
-        VirtualResolution selected = selectedResolution;
-        preferences.edit().putBoolean("virtual_mode", useVirtual)
-                .putInt(SAVED_WIDTH, selected.width()).putInt(SAVED_HEIGHT, selected.height()).apply();
         launchingUntil = SystemClock.uptimeMillis() + 1200;
         host.startForegroundService(new Intent(host, DexService.class).putExtra(DexService.NETWORK, selectedNetwork.authority())
-                .putExtra(DexService.VIRTUAL_WIDTH, useVirtual ? selected.width() : 0)
-                .putExtra(DexService.VIRTUAL_HEIGHT, useVirtual ? selected.height() : 0)
                 .putExtra(DexService.DIRECT_ACCESS, directAccess.isChecked()));
     }
 
@@ -513,22 +442,12 @@ public final class DexWebPanel {
         String action = stopping ? host.getString(R.string.web_stopping) : hasSession ? host.getString(R.string.web_stop)
                 : launching ? host.getString(R.string.web_opening) : host.getString(R.string.web_open);
         PhoneUi.setText(start, action);
-        start.setEnabled(!stopping && (hasSession || (!launching && shellReady)));
-        mode.setEnabled(!hasSession && !launching);
-        ratio.setEnabled(mode.isEnabled());
-        resolution.setEnabled(mode.isEnabled());
-        directAccess.setEnabled(mode.isEnabled());
-        VirtualResolution actual = hasSession && active.streaming() ? active.virtualResolution() : null;
-        if (actual != null && !actual.equals(selectedResolution)) {
-            selectedResolution = actual;
-            selectedRatio = Objects.requireNonNull(actual.ratio());
-            renderChoices();
-        }
-        boolean canOpenVirtual = !hasSession && !launching && shellReady && selectedMode == WIRELESS_MODE
-                && DexService.wirelessDisplayBusy;
-        openVirtual.setVisibility(canOpenVirtual ? View.VISIBLE : View.GONE);
-        String failure = DexService.wirelessDisplayBusy && selectedMode == VIRTUAL_MODE ? "" : DexService.lastFailure;
-        String detail = !hasSession ? failure : active.streaming() ? "" : active.descriptor();
+        boolean blocked = !hasSession && shellReady && wirelessDisplayBusy;
+        start.setEnabled(!stopping && (hasSession || (!launching && shellReady && !blocked)));
+        directAccess.setEnabled(!hasSession && !launching);
+        String detail = hasSession ? active.streaming() ? "" : active.descriptor()
+                : blocked ? host.getString(R.string.web_wireless_display_busy)
+                : DexService.wirelessDisplayBusy ? "" : DexService.lastFailure;
         PhoneUi.setText(sessionState, detail);
         sessionState.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
         LanServer server = hasSession ? active.server() : null;
@@ -562,6 +481,26 @@ public final class DexWebPanel {
             PhoneUi.button(pairing, host.getString(R.string.web_revoke, device.address(), device.id()),
                     () -> { server.revoke(device.id()); renderAfterInteraction(); });
         }
+    }
+
+    private void refreshWirelessDisplay() {
+        IShellDisplay shell = ShellAccess.ready();
+        if (shell == null) wirelessDisplayBusy = false;
+        if (shell == null || DexService.current != null || checkingWirelessDisplay) return;
+        checkingWirelessDisplay = true;
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                return shell.wirelessDisplayBusy();
+            } catch (Exception error) {
+                return null;
+            }
+        }).thenAccept(busy -> handler.post(() -> {
+            checkingWirelessDisplay = false;
+            if (busy != null && ShellAccess.ready() == shell && visible()) {
+                wirelessDisplayBusy = busy;
+                renderSession();
+            }
+        }));
     }
 
     private void toast(String value) {

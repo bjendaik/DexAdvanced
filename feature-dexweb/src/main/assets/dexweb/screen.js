@@ -16,11 +16,6 @@ const streamRatio = byId('stream-ratio');
 const streamUpload = byId('stream-upload');
 const streamDownload = byId('stream-download');
 const streamLatency = byId('stream-latency');
-const virtualForm = byId('virtual-display');
-const virtualRatio = byId('virtual-ratio');
-const virtualSize = byId('virtual-size');
-const applyVirtual = byId('apply-virtual');
-const virtualStatus = byId('virtual-status');
 const rateNumber = new Intl.NumberFormat(document.documentElement.lang, {maximumFractionDigits: 1});
 const tokenKey = 'dex-web-session';
 
@@ -48,7 +43,6 @@ let hasFrame = false;
 let trafficSample;
 let pingSequence = 0;
 let pendingPing;
-let virtualDisplay;
 let frameCallback;
 let lastLatencyAt = -Infinity;
 const frameTimings = new Map();
@@ -134,38 +128,6 @@ function trackVideoLatency(activeMedia) {
     frameCallback = video.requestVideoFrameCallback(presented);
   }
   frameCallback = video.requestVideoFrameCallback(presented);
-}
-
-function renderVirtualOptions(data) {
-  const activeSize = `${data.width}x${data.height}`;
-  const proposed = data.changing && virtualSize.value ? virtualSize.value : activeSize;
-  const group = data.options.find(item => item.sizes.some(([w, h]) => `${w}x${h}` === proposed));
-  virtualDisplay = {...data, activeSize};
-  virtualForm.hidden = false;
-  virtualRatio.replaceChildren(...data.options.map(item => new Option(item.ratio, item.ratio)));
-  if (group) virtualRatio.value = group.ratio;
-  fillVirtualSizes(proposed);
-  virtualStatus.textContent = data.changing
-    ? dexText('Đang đổi độ phân giải…', 'Changing resolution…')
-    : data.message;
-}
-
-function fillVirtualSizes(preferred) {
-  const options = virtualDisplay.options.find(item => item.ratio === virtualRatio.value)?.sizes || [];
-  virtualSize.replaceChildren(...options.map(([w, h]) => new Option(`${w} × ${h}`, `${w}x${h}`)));
-  if (options.some(([w, h]) => `${w}x${h}` === preferred)) {
-    virtualSize.value = preferred;
-  } else if (options.length) {
-    const height = virtualDisplay.height;
-    const nearest = options.reduce((a, b) => Math.abs(b[1] - height) < Math.abs(a[1] - height) ? b : a);
-    virtualSize.value = nearest.join('x');
-  }
-  virtualRatio.disabled = virtualSize.disabled = virtualDisplay.changing;
-  updateVirtualApply();
-}
-
-function updateVirtualApply() {
-  applyVirtual.disabled = !virtualSize.value || virtualDisplay.changing || virtualSize.value === virtualDisplay.activeSize;
 }
 
 function show(title, description) {
@@ -304,9 +266,6 @@ function onText(data) {
       renderTraffic(data);
       synchronizeClock(data);
       break;
-    case 'virtual-display':
-      if (paired && Array.isArray(data.options)) renderVirtualOptions(data);
-      break;
     case 'starting':
       starting = true;
       show(dexText("Điện thoại đang mở DeX", "The phone is starting DeX"), dexText("Đã kết nối tới máy chủ. Đang đợi video từ điện thoại.", "Connected to the server. Waiting for video from the phone."));
@@ -424,8 +383,6 @@ function openSocket() {
     trafficSample = undefined;
     pendingPing = undefined;
     clockSamples.length = 0;
-    virtualDisplay = undefined;
-    virtualForm.hidden = true;
     streamUpload.textContent = streamDownload.textContent = '—';
     streamLatency.textContent = '—';
     resetInput();
@@ -442,23 +399,6 @@ function openSocket() {
     }
   });
 }
-
-virtualRatio.addEventListener('change', () => {
-  if (virtualDisplay) fillVirtualSizes(virtualDisplay.activeSize);
-});
-virtualSize.addEventListener('change', () => {
-  if (virtualDisplay) updateVirtualApply();
-});
-virtualForm.addEventListener('submit', event => {
-  event.preventDefault();
-  if (!paired || !virtualDisplay || applyVirtual.disabled) return;
-  const [width, height] = virtualSize.value.split('x').map(Number);
-  virtualDisplay.changing = true;
-  virtualRatio.disabled = virtualSize.disabled = applyVirtual.disabled = true;
-  virtualStatus.textContent = dexText('Đang đổi độ phân giải…', 'Changing resolution…');
-  resetInput();
-  send({type: 'resize-virtual', width, height});
-});
 
 function position(event) {
   const bounds = video.getBoundingClientRect();

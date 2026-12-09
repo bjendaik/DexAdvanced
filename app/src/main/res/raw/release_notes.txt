@@ -1,2 +1,2 @@
-0.4.66-dev
-Cho mở màn hình ảo từ DeX Web khi Miracast đang dùng Wireless Display.
+0.4.67-dev
+Bỏ Màn hình ảo khỏi DeX Web. Miracast và Wireless DeX nội bộ mở từng phiên một. Multi Monitor tự làm mới bố cục chuột khi kết nối thành công.

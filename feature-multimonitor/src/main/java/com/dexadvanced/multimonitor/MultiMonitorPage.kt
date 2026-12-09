@@ -123,7 +123,8 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
     val scanning = snapshot.getBoolean("scanning")
     val feature = snapshot.getInt("feature", -1)
     val featureOff = feature == MiracastPlatform.WFD_OFF
-    val canRequest = remote != null && !working && !pending && !preparing && active == 0
+    val canRequest = remote != null && !working && !pending && !preparing && active == 0 &&
+        !snapshot.getBoolean("wirelessDisplayBusy")
     val statusError = snapshot.getString("statusError").orEmpty()
 
     Column(
@@ -250,10 +251,6 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 Text(stringResource(R.string.mm_arrange_unavailable))
                 snapshot.getString("pointerLayoutError")?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (operationError.isNotEmpty()) Text(operationError, color = MaterialTheme.colorScheme.error)
-                Button(
-                    onClick = { action { it.applyPointerLayout("", PointerLayout.REFRESH, 0f, 0f) } },
-                    enabled = canEditLayout
-                ) { Text(stringResource(if (working) R.string.mm_working else R.string.mm_arrange_refresh)) }
             }
         }
 

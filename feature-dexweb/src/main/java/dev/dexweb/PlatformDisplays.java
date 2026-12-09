@@ -68,6 +68,11 @@ final class PlatformDisplays {
                 (int) field(data, "layerStack"), String.valueOf(field(data, "uniqueId")), (int) field(data, "state"));
     }
 
+    boolean wirelessDisplayBusy() throws Exception {
+        Object status = global.getClass().getMethod("getWifiDisplayStatus").invoke(global);
+        return NativeDex.isWirelessDisplayBusy(status);
+    }
+
     private static Object field(Object object, String name) throws Exception {
         Field f = object.getClass().getField(name);
         return f.get(object);

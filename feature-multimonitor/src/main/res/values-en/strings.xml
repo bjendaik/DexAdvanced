@@ -39,12 +39,11 @@
     <string name="mm_enable_timeout">Firmware did not enable Wireless Display. See diagnostics.</string>
     <string name="mm_restore">Restore previous Wireless Display setting</string>
     <string name="mm_arrangement">Arrange DeX displays</string>
-    <string name="mm_arrange_refresh">Refresh mouse layout</string>
     <string name="mm_arrange_unavailable">Android does not expose enough displays for mouse sharing in this setup.</string>
     <string name="mm_arrange_drag">Drag a display with the mouse or touch to match its physical position. Release to apply the layout.</string>
     <string name="mm_arrange_fixed_tiles">Some displays in the diagram cannot be moved because they are mirrored or unavailable.</string>
     <string name="mm_arrange_excluded">Outside the Android mouse layout: %1$s</string>
     <string name="mm_arrange_other">Display</string>
-    <string name="mm_arrange_size_changed">A display size changed. Drag a display or refresh the layout to synchronize.</string>
+    <string name="mm_arrange_size_changed">Updating the layout after a display size change.</string>
     <string name="mm_wired_disconnected">Wired display removed. Miracast disconnect requested.</string>
 </resources>

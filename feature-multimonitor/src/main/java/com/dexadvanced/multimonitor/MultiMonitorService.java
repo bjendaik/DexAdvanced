@@ -50,6 +50,8 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private Set<String> wiredBeforeEnable = Set.of();
     private boolean pointerListenerRegistered;
     private String pointerSyncError = "";
+    private MiracastPlatform.Screen refreshedWirelessDisplay;
+    private int pointerRetries;
 
     private static final class Attempt {
         final String address;
@@ -109,6 +111,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 var status = controller.status();
                 result.putInt("feature", status.feature());
                 result.putInt("activeState", status.activeState());
+                result.putBoolean("wirelessDisplayBusy", !idle(status));
                 result.putString("activeName", status.active() == null ? "" : status.active().name());
                 result.putBoolean("canDisconnect", attempt != null
                         && sameIdentity(ownedScreen(attempt, status, screens), attempt.verified));
@@ -295,10 +298,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     @Override public synchronized void applyPointerLayout(String revision, int movedDisplayId, float x, float y) {
         asShell(() -> {
-            PointerLayout.apply(platform(), revision, movedDisplayId, x, y, false);
+            if (movedDisplayId < 0) throw new IllegalArgumentException("Invalid display ID");
+            PointerLayout.apply(platform(), revision, movedDisplayId, x, y, null);
             pointerSyncError = "";
-            log(movedDisplayId == PointerLayout.REFRESH ? "Verified refreshed pointer topology"
-                    : "Verified pointer topology after moving display #" + movedDisplayId);
+            log("Verified pointer topology after moving display #" + movedDisplayId);
             return null;
         });
     }
@@ -315,21 +318,44 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         schedulePointerSync();
     }
 
-    private void schedulePointerSync() {
+    private synchronized void schedulePointerSync() {
+        pointerRetries = 8;
         if (!worker.hasCallbacks(pointerSync)) worker.postDelayed(pointerSync, 450);
     }
 
     private synchronized void syncPointerLayout() {
         if (attempt != null && attempt.verified == null) return;
+        boolean waitingForWireless = false;
         try {
-            if (PointerLayout.apply(platform(), "", PointerLayout.REFRESH, 0f, 0f, true)) {
-                log("Synchronized pointer displays");
+            var controller = platform();
+            var status = controller.status();
+            var screens = controller.screens();
+            var active = WirelessOwnership.findActive(status, screens.stream()
+                    .filter(screen -> screen.state() == android.view.Display.STATE_ON)
+                    .collect(Collectors.toList()), Set.of(), true);
+            if (status.activeState() == MiracastPlatform.WFD_IDLE) refreshedWirelessDisplay = null;
+            boolean refreshAfterConnect = active != null && !sameIdentity(active, refreshedWirelessDisplay);
+            waitingForWireless = refreshAfterConnect || active == null && (status.active() != null
+                    || screens.stream().anyMatch(screen -> screen.type() == MiracastPlatform.TYPE_WIFI));
+            if (PointerLayout.apply(controller, "", PointerLayout.REFRESH, 0f, 0f,
+                    refreshAfterConnect ? active.id() : null)) {
+                if (refreshAfterConnect) {
+                    refreshedWirelessDisplay = active;
+                    waitingForWireless = false;
+                    log("Verified pointer refresh after connecting display #" + active.id());
+                } else {
+                    log("Synchronized pointer displays");
+                }
             }
             pointerSyncError = "";
         } catch (Exception | LinkageError error) {
             String message = error.toString();
             if (!pointerSyncError.equals(message)) log("Pointer topology sync: " + message);
             pointerSyncError = message;
+        }
+        if (waitingForWireless && pointerRetries > 0) {
+            pointerRetries--;
+            worker.postDelayed(pointerSync, 750);
         }
     }
 

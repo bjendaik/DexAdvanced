@@ -26,7 +26,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -51,9 +50,6 @@ final class LanServer implements AutoCloseable {
         void releaseInput();
         void keyframe();
         String descriptor();
-        VirtualResolution virtualResolution();
-        boolean resizingVirtual();
-        boolean resizeVirtual(VirtualResolution size);
     }
 
     record Request(String code, String address, long deadline) {}
@@ -565,7 +561,6 @@ final class LanServer implements AutoCloseable {
         peer.permission = permission;
         peer.text("ready", permission.token, desktop.descriptor());
         peer.reportTraffic(0, 0);
-        sendVirtualState(peer, "");
         if (init != null) sendConfig(peer);
         desktop.keyframe();
         desktop.controllerChanged(true);
@@ -598,7 +593,6 @@ final class LanServer implements AutoCloseable {
         }
         if (peer != controller) {
             if (type.equals("hello") && peer != waiting) {
-                peer.timedFrames = json.optBoolean("timedVideo");
                 if (controller != null) {
                     peer.text("error", context.getString(R.string.web_browser_busy), "");
                     return;
@@ -637,19 +631,6 @@ final class LanServer implements AutoCloseable {
         }
         if (!allowed.containsKey(peer.permission.device.id)) {
             peer.close();
-            return;
-        }
-        if (type.equals("resize-virtual")) {
-            if (desktop.virtualResolution() == null) return;
-            VirtualResolution choice;
-            try {
-                choice = VirtualResolution.requireSupported(json.optInt("width"), json.optInt("height"));
-            } catch (IllegalArgumentException invalid) {
-                sendVirtualState(peer, context.getString(R.string.web_resize_unavailable));
-                return;
-            }
-            boolean accepted = desktop.resizeVirtual(choice);
-            sendVirtualState(peer, accepted ? "" : context.getString(R.string.web_resize_unavailable));
             return;
         }
         String owner = peer.permission.device.id;
@@ -741,35 +722,10 @@ final class LanServer implements AutoCloseable {
         peer.enqueue(new Message(2, init));
     }
 
-    synchronized void virtualStateChanged(String message) {
-        if (controller != null && !closed && !captureFailed) sendVirtualState(controller, message);
-    }
-
-    private void sendVirtualState(Peer peer, String message) {
-        VirtualResolution size = desktop.virtualResolution();
-        if (size == null) return;
-        var options = new StringBuilder("[");
-        for (VirtualResolution.Ratio ratio : VirtualResolution.Ratio.values()) {
-            if (options.length() > 1) options.append(',');
-            options.append("{\"ratio\":").append(JSONObject.quote(ratio.toString())).append(",\"sizes\":[");
-            for (int i = 0; i < ratio.resolutions.size(); i++) {
-                VirtualResolution option = ratio.resolutions.get(i);
-                if (i > 0) options.append(',');
-                options.append('[').append(option.width()).append(',').append(option.height()).append(']');
-            }
-            options.append("]}");
-        }
-        String state = "{\"type\":\"virtual-display\",\"width\":" + size.width() + ",\"height\":" + size.height()
-                + ",\"changing\":" + desktop.resizingVirtual() + ",\"message\":" + JSONObject.quote(message)
-                + ",\"options\":" + options.append(']') + "}";
-        peer.enqueue(new Message(1, state.getBytes(StandardCharsets.UTF_8)));
-    }
-
-    synchronized void video(byte[] fragment, boolean key, boolean timed) {
+    synchronized void video(byte[] fragment, boolean key) {
         if (captureFailed || controller == null || init == null || !desktop.canShare()) return;
         if (key) controller.started = true;
         if (!controller.started) return;
-        if (timed && !controller.timedFrames) fragment = Arrays.copyOfRange(fragment, Wire.TIMING_BYTES, fragment.length);
         if (!controller.enqueue(new Message(2, fragment))) {
             Journal.add("Đã ngắt trình duyệt vì hàng đợi video đầy hoặc socket đã đóng.");
         }
@@ -796,7 +752,6 @@ final class LanServer implements AutoCloseable {
         final AtomicLong downloadBytes = new AtomicLong();
         Permission permission;
         boolean started;
-        boolean timedFrames;
         int queuedBytes;
 
         Peer(Socket socket, DataInputStream input, DataOutputStream output) {

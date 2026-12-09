@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -145,10 +144,6 @@ internal fun PointerLayoutPanel(
     }
     if (sizeChanged) Text(stringResource(R.string.mm_arrange_size_changed), style = MaterialTheme.typography.bodySmall)
     if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-    Button(
-        onClick = { apply(revision, PointerLayout.REFRESH, 0f, 0f) },
-        enabled = enabled && tiles.isNotEmpty()
-    ) { Text(stringResource(if (drag?.released == true && !enabled) R.string.mm_working else R.string.mm_arrange_refresh)) }
 }
 
 @Composable

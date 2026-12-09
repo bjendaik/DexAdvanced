@@ -41,6 +41,16 @@ public final class WirelessOwnershipTest {
                 List.of(screen(40, "wifi:other:" + ADDRESS))));
     }
 
+    @Test public void findsLocalWebDisplayForPointerRefreshWithoutClaimingIt() {
+        String name = "DeX Web 123456789a";
+        var active = new MiracastPlatform.Receiver(ADDRESS, name, true, true);
+        var status = new MiracastPlatform.Status(3, 0, 2, active, List.of());
+        var web = new MiracastPlatform.Screen(8, "virtual:local-web", name, 5, 8, 1920, 1080, 160, 60, 2, 2, 0);
+        assertSame(web, WirelessOwnership.findActive(status, List.of(web), Set.of(), true));
+        assertNull(WirelessOwnership.match(ADDRESS, true, Set.of(), status, List.of(web)));
+        assertNull(WirelessOwnership.findActive(status(1, ADDRESS), List.of(web), Set.of(), true));
+    }
+
     private static MiracastPlatform.Screen screen(int id, String uniqueId) {
         return new MiracastPlatform.Screen(id, uniqueId, "TV", 3, id, 1920, 1080, 160, 60, 2, 0, 0);
     }

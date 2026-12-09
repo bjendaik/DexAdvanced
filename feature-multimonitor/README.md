@@ -36,13 +36,13 @@ App launch on a selected display, moving tasks, and dual-display tuning require 
 
 ## Arrange the mouse across displays
 
-In **Multi Monitor**, drag any available display tile with the mouse or touch. The layout includes every display Android exposes in its mouse topology. Drop a tile close to a neighboring edge. The app submits the arrangement and refreshes mouse routing on drop, then renders the positions Android reports. The separate refresh button re-sends the current layout with up-to-date logical dimensions.
+In **Multi Monitor**, drag any available display tile with the mouse or touch. The layout includes every display Android exposes in its mouse topology. Drop a tile close to a neighboring edge. The app submits the arrangement and refreshes mouse routing on drop, then renders the positions Android reports.
 
 The editor keeps the same primary display and all existing topology members. Android can move other tiles when normalizing the layout to keep displays connected. Displays that share a layer stack or are no longer available are shown as fixed. Connected displays left outside the firmware topology are listed by ID.
 
 Test by dragging one screen to another edge, then crossing the shared edge with a physical mouse. Repeat for a third display if available. The app changes display topology through Shizuku and leaves the physical display mode unchanged.
 
-If Android reports an independent external display before it appears in the editor, press **Refresh mouse layout**. Firmware that supports adding displays to the topology can accept an active external display. The app checks whether Android retained the screen before showing it in the editor.
+Multi Monitor refreshes mouse routing after Miracast or Local Wireless DeX connects. It waits briefly for Android to publish the connected display in the mouse topology and verifies the resulting layout.
 
 When Shizuku is ready, the app also updates the mouse layout after displays connect, disconnect or change size. Android manages the phone screen's membership in the mouse layout.
 

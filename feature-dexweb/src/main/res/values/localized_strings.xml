@@ -1,16 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="web_wireless">Wireless DeX nội bộ</string>
-    <string name="web_virtual_mode">Màn hình ảo (30 FPS)</string>
-    <string name="web_wireless_display_busy">Đang có phiên Wireless Display. Bạn có thể mở thêm màn hình ảo trên Chrome và giữ phiên hiện tại.</string>
-    <string name="web_open_virtual_instead">Mở màn hình ảo (30 FPS)</string>
-    <string name="web_subtitle">Wireless DeX và màn hình ảo qua Chrome</string>
+    <string name="web_wireless_display_busy">Wireless Display đang được sử dụng. Hãy ngắt Miracast trước khi mở Wireless DeX nội bộ.</string>
+    <string name="web_subtitle">Wireless DeX nội bộ trên Chrome</string>
     <string name="web_session">Phiên DeX Web</string>
     <string name="web_server_address">Địa chỉ máy chủ</string>
     <string name="web_server_hint">HTTP cổng 8080. Dùng trên mạng riêng đáng tin cậy.</string>
-    <string name="web_display_mode">Chế độ hiển thị</string>
-    <string name="web_virtual_ratio">Tỷ lệ</string>
-    <string name="web_virtual_resolution">Độ phân giải</string>
     <string name="web_no_address">Chưa có địa chỉ</string>
     <string name="web_inactive">Chưa mở phiên</string>
     <string name="web_open">Mở phiên</string>
@@ -49,13 +44,10 @@
     <string name="web_unlock_required">Mở khóa điện thoại trước khi bắt đầu phiên DeX Web.</string>
     <string name="web_shizuku_not_ready">Shizuku chưa sẵn sàng.</string>
     <string name="web_address_lost">Địa chỉ đã chọn không còn trên điện thoại.</string>
-    <string name="web_open_virtual">Đang mở phiên virtual display</string>
     <string name="web_open_wireless">Đang mở phiên Wireless DeX</string>
     <string name="web_video_ended">Luồng video đã kết thúc.</string>
     <string name="web_video_service_ended">Shizuku UserService đã đóng luồng video.</string>
     <string name="web_running">Phiên DeX đang chạy</string>
-    <string name="web_resize_applied">Đã đổi độ phân giải Virtual Display.</string>
-    <string name="web_resize_unavailable">Chưa đổi được độ phân giải Virtual Display.</string>
     <string name="web_stopped_reason">Phiên DeX đã dừng. %1$s</string>
     <string name="web_manage_shizuku">Quản lý quyền trong Cài đặt → Shizuku.</string>
     <string name="web_shizuku_connected">Shizuku UserService đã kết nối (shell UID 2000).</string>
@@ -68,9 +60,6 @@
     <string name="web_session_unavailable">Không thể mở phiên. Kiểm tra danh sách thiết bị trên điện thoại.</string>
     <string name="web_device_limit">Đang bận hoặc danh sách đã đầy. Thử lại sau hoặc thu hồi một thiết bị.</string>
     <string name="tip_web_network">Chọn địa chỉ IP LAN hoặc Hotspot của điện thoại để mở bằng Chrome trên thiết bị khác.</string>
-    <string name="tip_web_mode">Chọn phát Wireless DeX nội bộ hoặc tạo Màn hình ảo riêng ở tốc độ 30 FPS qua mạng LAN.</string>
-    <string name="tip_web_ratio">Chọn tỉ lệ khung hình cho Màn hình ảo phát lên trình duyệt Chrome.</string>
-    <string name="tip_web_resolution">Chọn độ phân giải cho Màn hình ảo của phiên DeX Web.</string>
     <string name="tip_web_direct">Cho phép trình duyệt truy cập trực tiếp không cần bấm xác nhận ghép nối mỗi lần.</string>
     <string name="tip_web_auto_receive">Tự động lưu tệp gửi từ Chrome vào thư mục Download/DeX Web mà không cần hỏi lại.</string>
     <string name="tip_web_start">Mở hoặc dừng máy chủ phát DeX Web trên cổng 8080.</string>

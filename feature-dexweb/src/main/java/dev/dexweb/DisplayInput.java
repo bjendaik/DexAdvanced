@@ -45,15 +45,6 @@ final class DisplayInput {
         setButton = MotionEvent.class.getMethod("setActionButton", int.class);
     }
 
-    void resize(PlatformDisplays.Info target) {
-        this.target = target;
-        frameWidth = target.width();
-        frameHeight = target.height();
-        activeArea.set(0, 0, frameWidth, frameHeight);
-        x = clamp(x, 0, frameWidth - 1);
-        y = clamp(y, 0, frameHeight - 1);
-    }
-
     void accept(Bundle event) throws Exception {
         String type = event.getString("type", "");
         if (type.equals("kd") || type.equals("ku")) {

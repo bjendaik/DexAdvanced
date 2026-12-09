@@ -368,9 +368,13 @@ final class NativeDex implements AutoCloseable {
     }
 
     private void requireIdle() throws Exception {
-        Object current = status();
-        int state = (int) current.getClass().getMethod("getActiveDisplayState").invoke(current);
-        if (state != 0) throw new WirelessDisplayBusyException();
+        if (isWirelessDisplayBusy(status())) throw new WirelessDisplayBusyException();
+    }
+
+    static boolean isWirelessDisplayBusy(Object status) throws Exception {
+        if (status == null) throw new IllegalStateException("WifiDisplayStatus unavailable");
+        return (int) status.getClass().getMethod("getActiveDisplayState").invoke(status) != 0
+                || status.getClass().getMethod("getActiveDisplay").invoke(status) != null;
     }
 
     private boolean owns(Object status) throws Exception {
