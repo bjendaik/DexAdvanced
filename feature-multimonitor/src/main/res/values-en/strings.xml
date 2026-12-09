@@ -39,4 +39,11 @@
     <string name="mm_no_saved_receivers">No saved displays yet.</string>
     <string name="mm_remove_receiver">Remove</string>
     <string name="mm_saved_receivers_error">Could not read or save previously connected displays.</string>
+    <string name="tip_mm_arrangement">Drag a display tile to choose the edge the pointer crosses. Its position is saved for the next connection.</string>
+    <string name="tip_mm_scan">Start a new Miracast search. Wi-Fi turns on automatically if needed.</string>
+    <string name="tip_mm_connect">Open a second DeX display on this device over Miracast.</string>
+    <string name="tip_mm_disconnect">End the Miracast session and return to the wired DeX display.</string>
+    <string name="tip_mm_saved">Choose a previously connected display to find and reconnect to it quickly.</string>
+    <string name="tip_mm_remove">Remove this display from the quick-connect list.</string>
+    <string name="tip_mm_restore">Retry restoring the Wireless Display setting to its state before the search.</string>
 </resources>

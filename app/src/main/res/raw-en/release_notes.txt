@@ -1,3 +1,4 @@
+• Add Multi Monitor hover tooltips that share the Overview and S Pen tooltip preference.
 • The Multi Monitor Search button turns on Wi-Fi when needed before looking for Miracast receivers.
 • Match Multi Monitor to the S Pen palette, restore the 0.4.85-dev drag behavior, and remove diagnostic reports.
 • Give saved displays their own card, use two columns on wide screens, and scroll the two receiver lists independently.

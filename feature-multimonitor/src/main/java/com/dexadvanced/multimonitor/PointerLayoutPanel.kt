@@ -61,7 +61,6 @@ internal fun PointerLayoutPanel(
         if (enabled && drag?.released == true) drag = null
     }
 
-    Text(stringResource(R.string.mm_arrangement), style = MaterialTheme.typography.titleMedium)
     Text(stringResource(if (tiles.size >= 2) R.string.mm_arrange_drag else R.string.mm_arrange_waiting))
     if (tiles.any { !it.editable }) Text(stringResource(R.string.mm_arrange_fixed_tiles), style = MaterialTheme.typography.bodySmall)
     if (excluded.isNotEmpty()) {

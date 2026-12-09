@@ -435,7 +435,7 @@ private fun SpenStatus.connectionLabel() =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HoverTooltip(tip: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun HoverTooltip(tip: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val context = LocalContext.current
     var enabled by remember(context) { mutableStateOf(HoverTooltips.isEnabled(context)) }
     DisposableEffect(context) {

@@ -245,7 +245,10 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
                         )
                     }
                     MaterialTheme(colorScheme = monitorColors) {
-                        MultiMonitorPage(shizukuStatus) { PageHeading(Destination.MULTI_MONITOR) }
+                        MultiMonitorPage(
+                            shizukuStatus,
+                            tooltip = { tip, content -> HoverTooltip(tip, content = content) },
+                        ) { PageHeading(Destination.MULTI_MONITOR) }
                     }
                 },
                 activityLog = activityLog

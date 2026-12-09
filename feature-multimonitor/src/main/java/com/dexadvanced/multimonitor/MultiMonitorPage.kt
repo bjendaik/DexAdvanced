@@ -59,8 +59,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private typealias MonitorTooltip = @Composable (String, @Composable () -> Unit) -> Unit
+
 @Composable
-fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
+fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @Composable () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -136,13 +138,15 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
 
     val arrangementCard: @Composable () -> Unit = {
         MonitorCard {
+            tooltip(stringResource(R.string.tip_mm_arrangement)) {
+                Text(stringResource(R.string.mm_arrangement), style = MaterialTheme.typography.titleMedium)
+            }
             val layout = snapshot.getBundle("pointerLayout")
             if (layout != null) {
                 PointerLayoutPanel(layout, enabled = remote != null && !working) { revision, displayId, x, y ->
                     action { it.applyPointerLayout(revision, displayId, x, y) }
                 }
             } else {
-                Text(stringResource(R.string.mm_arrangement), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(if (snapshot.containsKey("pointerLayoutError")) R.string.mm_arrange_unavailable
                     else R.string.mm_arrange_waiting))
             }
@@ -161,17 +165,19 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
             ) {
                 Text(stringResource(R.string.mm_receivers), Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium)
-                SearchButton(
-                    searching = searching,
-                    enablingWifi = enablingWifi,
-                    startedAt = scanStartedAt,
-                    endsAt = scanEndsAt,
-                    enabled = canRequest && canSearch,
-                    onSearch = {
-                        resultsListState.requestScrollToItem(0)
-                        action(search = true) { it.scan() }
-                    },
-                )
+                tooltip(stringResource(R.string.tip_mm_scan)) {
+                    SearchButton(
+                        searching = searching,
+                        enablingWifi = enablingWifi,
+                        startedAt = scanStartedAt,
+                        endsAt = scanEndsAt,
+                        enabled = canRequest && canSearch,
+                        onSearch = {
+                            resultsListState.requestScrollToItem(0)
+                            action(search = true) { it.scan() }
+                        },
+                    )
+                }
             }
             if (shizuku != ShizukuStatus.READY) Text(shizuku.getLabel(context))
             if (shizuku == ShizukuStatus.READY && remote == null) {
@@ -190,7 +196,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 Text(stringResource(R.string.mm_external_session, snapshot.getString("activeName").orEmpty()))
             }
 
-            ReceiverList(receivers, resultsListState, canRequest && wirelessAvailable, working, connect, disconnect)
+            ReceiverList(receivers, resultsListState, canRequest && wirelessAvailable, working, tooltip, connect, disconnect)
             if (receivers.isEmpty() && phase == "scan" && !searching) {
                 Text(stringResource(R.string.mm_no_receivers), style = MaterialTheme.typography.bodySmall)
             }
@@ -219,8 +225,10 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
             }
             if (snapshot.getBoolean("canRetryRestore") && canRequest && !searching) {
                 Text(stringResource(R.string.mm_restore_failed), style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { action { it.restoreWirelessDisplay() } }) {
-                    Text(stringResource(R.string.mm_restore))
+                tooltip(stringResource(R.string.tip_mm_restore)) {
+                    OutlinedButton(onClick = { action { it.restoreWirelessDisplay() } }) {
+                        Text(stringResource(R.string.mm_restore))
+                    }
                 }
             }
         }
@@ -228,13 +236,15 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
 
     val savedCard: @Composable () -> Unit = {
         MonitorCard {
-            Text(stringResource(R.string.mm_saved_receivers), style = MaterialTheme.typography.titleMedium)
+            tooltip(stringResource(R.string.tip_mm_saved)) {
+                Text(stringResource(R.string.mm_saved_receivers), style = MaterialTheme.typography.titleMedium)
+            }
             if (snapshot.getBoolean("historyUnavailable") || snapshot.getBoolean("historyWriteFailed")) {
                 Text(stringResource(R.string.mm_saved_receivers_error), color = MaterialTheme.colorScheme.error)
             } else if (saved.isEmpty()) {
                 Text(stringResource(R.string.mm_no_saved_receivers), style = MaterialTheme.typography.bodySmall)
             }
-            ReceiverList(saved, savedListState, canRequest && wirelessAvailable, working, connect, disconnect,
+            ReceiverList(saved, savedListState, canRequest && wirelessAvailable, working, tooltip, connect, disconnect,
                 onRemove = { address -> action { it.removeSavedReceiver(address) } })
         }
     }
@@ -272,6 +282,7 @@ private fun ReceiverList(
     state: LazyListState,
     canConnect: Boolean,
     working: Boolean,
+    tooltip: MonitorTooltip,
     onConnect: (String) -> Unit,
     onDisconnect: (String) -> Unit,
     onRemove: ((String) -> Unit)? = null,
@@ -290,6 +301,7 @@ private fun ReceiverList(
                     receiver = receiver,
                     canConnect = canConnect,
                     working = working,
+                    tooltip = tooltip,
                     onConnect = { onConnect(address) },
                     onDisconnect = { onDisconnect(address) },
                     onRemove = onRemove?.let { remove -> { remove(address) } },
@@ -341,6 +353,7 @@ private fun ReceiverRow(
     receiver: Bundle,
     canConnect: Boolean,
     working: Boolean,
+    tooltip: MonitorTooltip,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onRemove: (() -> Unit)? = null,
@@ -356,21 +369,26 @@ private fun ReceiverRow(
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
     val actions: @Composable () -> Unit = {
-        OutlinedButton(
-            onClick = if (connected) onDisconnect else onConnect,
-            modifier = Modifier.widthIn(min = 116.dp),
-            enabled = !working && !connecting && !disconnecting && (connected || canConnect),
-        ) {
-            Text(stringResource(when {
-                disconnecting -> R.string.mm_disconnecting
-                connected -> R.string.mm_disconnect
-                connecting -> R.string.mm_connecting
-                else -> R.string.mm_connect
-            }))
+        val connectionTip = if (connected || disconnecting) R.string.tip_mm_disconnect else R.string.tip_mm_connect
+        tooltip(stringResource(connectionTip)) {
+            OutlinedButton(
+                onClick = if (connected) onDisconnect else onConnect,
+                modifier = Modifier.widthIn(min = 116.dp),
+                enabled = !working && !connecting && !disconnecting && (connected || canConnect),
+            ) {
+                Text(stringResource(when {
+                    disconnecting -> R.string.mm_disconnecting
+                    connected -> R.string.mm_disconnect
+                    connecting -> R.string.mm_connecting
+                    else -> R.string.mm_connect
+                }))
+            }
         }
         if (onRemove != null) {
-            TextButton(onClick = onRemove, enabled = !working && !connecting && !disconnecting) {
-                Text(stringResource(R.string.mm_remove_receiver))
+            tooltip(stringResource(R.string.tip_mm_remove)) {
+                TextButton(onClick = onRemove, enabled = !working && !connecting && !disconnecting) {
+                    Text(stringResource(R.string.mm_remove_receiver))
+                }
             }
         }
     }
