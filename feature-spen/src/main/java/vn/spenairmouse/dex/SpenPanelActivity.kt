@@ -27,7 +27,11 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import com.dexadvanced.notifications.HoverTooltips
+import com.dexadvanced.shizuku.BilingualMessages
 import java.text.NumberFormat
+
+fun localizeSpenMessage(context: Context, message: String): String =
+    BilingualMessages.localize(context, R.raw.spen_messages, message)
 
 abstract class SpenPanelActivity : PanelActivity() {
     protected val spenHardwareAvailable by lazy { hasSpenHardware() }
@@ -204,12 +208,12 @@ abstract class SpenPanelActivity : PanelActivity() {
         autoPenStatus.visibility = if (settings.autoPenSession) View.VISIBLE else View.GONE
         autoPenStatus.setIfChanged(if (!hasPenPermission()) {
             getString(R.string.spen_auto_nearby)
-        } else SessionState.autoPenStatus)
+        } else localizeSpen(SessionState.autoPenStatus))
         penStatus.setIfChanged(when {
             !SpenSource.packaged() -> getString(R.string.spen_panel_missing_sdk)
             SessionState.penPowerMode == PenPowerMode.LIGHT_STANDBY -> getString(R.string.spen_light_standby)
             SessionState.penPowerMode == PenPowerMode.DEEP_STANDBY -> getString(R.string.spen_deep_standby)
-            else -> SessionState.pen
+            else -> localizeSpen(SessionState.pen)
         })
         rendering = false
     }
@@ -251,8 +255,10 @@ abstract class SpenPanelActivity : PanelActivity() {
         sdkAvailable = SpenSource.packaged(),
         sessionRunning = SessionState.running,
         pointerReady = SessionState.mouseId != null,
-        connectionMessage = SessionState.pen,
+        connectionMessage = localizeSpen(SessionState.pen),
     )
+
+    private fun localizeSpen(message: String) = localizeSpenMessage(this, message)
 
     protected open fun onSpenSnapshot(status: SpenStatus, log: List<String>) = Unit
 

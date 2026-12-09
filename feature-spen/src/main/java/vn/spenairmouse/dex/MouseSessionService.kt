@@ -29,6 +29,7 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 import com.dexadvanced.notifications.ActivityNotifications
 import com.dexadvanced.notifications.ActivityNotifications.Slot
+import com.dexadvanced.shizuku.BilingualMessages
 import com.dexadvanced.shizuku.ShizukuAccess
 import com.dexadvanced.shizuku.ShizukuStatus
 
@@ -960,12 +961,12 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
         val name = getString(R.string.spen_feature_name)
         if (!SessionState.running) {
             val disable = PendingIntent.getService(this, 4, Intent(this, javaClass).setAction(ACTION_DISABLE_AUTO), flags)
-            return ActivityNotifications.Entry(name, SessionState.autoPenStatus, open,
+            return ActivityNotifications.Entry(name, BilingualMessages.localize(this, R.raw.spen_messages, SessionState.autoPenStatus), open,
                 Notification.Action.Builder(null, getString(R.string.spen_disable_auto), disable).build())
         }
         val detail = getString(if (SessionState.scroll) R.string.spen_scroll_active else R.string.spen_session_active)
         val toggle = getString(if (SessionState.scroll) R.string.spen_pointer_mode else R.string.spen_scroll_mode)
-        return ActivityNotifications.Entry(name, detail, open,
+        return ActivityNotifications.Entry(name, BilingualMessages.localize(this, R.raw.spen_messages, detail), open,
             Notification.Action.Builder(null, toggle, scroll).build(),
             Notification.Action.Builder(null, getString(R.string.spen_disable), stop).build())
     }

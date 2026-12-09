@@ -65,6 +65,7 @@ import dev.dexweb.DexWeb
 import java.util.Locale
 import kotlinx.coroutines.delay
 import vn.spenairmouse.dex.SpenStatus
+import vn.spenairmouse.dex.localizeSpenMessage
 
 @Composable
 fun OverviewPage(
@@ -396,16 +397,20 @@ internal fun SettingsPage(
                 }
                 if (displayEvents.isNotEmpty()) {
                     Text(stringResource(R.string.nav_display), style = MaterialTheme.typography.labelLarge)
-                    displayEvents.asReversed().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    val messages = remember(context, displayEvents) {
+                        displayEvents.asReversed().map { DisplayModule.localizedMessage(context, it) }
+                    }
+                    messages.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
                 if (activityLog.isNotEmpty()) {
                     Text(stringResource(R.string.nav_spen), style = MaterialTheme.typography.labelLarge)
-                    activityLog.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    val messages = remember(context, activityLog) { activityLog.map { localizeSpenMessage(context, it) } }
+                    messages.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
                 if (chargingLog.isNotEmpty()) {
                     Text(stringResource(R.string.nav_charging), style = MaterialTheme.typography.labelLarge)
                     chargingLog.takeLast(30).asReversed().forEach {
-                        Text(it.toString(), style = MaterialTheme.typography.bodySmall)
+                        Text(it.localized(context), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }

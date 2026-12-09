@@ -1,0 +1,4 @@
+<resources>
+    <string name="charging_widget_label">Charging power</string>
+    <string name="charging_widget_idle">No active display session</string>
+</resources>

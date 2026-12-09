@@ -121,8 +121,8 @@ class ChargingOverlay(
                 OverlayAlignment.END -> Gravity.RIGHT
             }
             root.gravity = alignment
-            title.text = sample.title
-            subtitle.text = sample.displayDetails
+            title.text = chargingMessage(context, sample.title)
+            subtitle.text = chargingMessage(context, sample.displayDetails)
             title.typeface = Typeface.DEFAULT_BOLD
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, options.textSp.toFloat())
             subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, (options.textSp - 3).coerceAtLeast(11).toFloat())

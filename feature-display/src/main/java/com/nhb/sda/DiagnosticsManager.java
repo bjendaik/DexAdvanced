@@ -93,7 +93,7 @@ final class DiagnosticsManager {
                 .append("\n").append(state.getString("paceApi", "")).append("\n").append(state.getString("samsungApi", ""))
                 .append("\n\nNhật ký phiên\n");
         for (String event : events) out.append(event).append("\n");
-        return out.toString();
+        return ServiceMessageLocalizer.localize(context, out.toString());
     }
 
     private static String valueOrDash(String value) {

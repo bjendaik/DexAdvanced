@@ -1,0 +1,33 @@
+Wireless Display đang bận	Wireless Display is busy
+Không thể bật Wireless Display cho lần tìm này	Wireless Display cannot be enabled for this scan
+Không xác định được màn hình có dây	Wired display identity unavailable
+Wireless Display vẫn đang được sử dụng	Wireless Display is still in use
+Màn hình có dây đã mất kết nối trong khi chuẩn bị Wireless Display	Wired display disappeared while preparing Wireless Display
+Một phiên Wireless Display khác đã bắt đầu	Another Wireless Display session started
+Wireless Display chưa sẵn sàng (trạng thái {0})	Wireless Display did not reach state 3 (state {0})
+Đã có yêu cầu đang xử lý	A request is already active
+Địa chỉ Wi-Fi Direct không hợp lệ	Invalid Wi-Fi Direct address
+Đã kết thúc tìm kiếm. Hãy tìm lại thiết bị nhận.	Discovery ended. Scan for the receiver again.
+ID màn hình không hợp lệ	Invalid display ID
+Không xác minh được ứng dụng đang quản lý phiên Wireless Display hiện tại	Ownership of the current Wireless Display cannot be verified
+Samsung trả mã lỗi {0}	Samsung callback reason {0}
+Không xác minh được màn hình không dây. Ứng dụng chưa yêu cầu ngắt kết nối toàn cục.	No verified Wireless Display. No global disconnect was requested.
+Phiên Wireless Display đã thay đổi hoặc ngắt kết nối	Wireless Display changed or disconnected
+Không truy cập được thư mục khôi phục Wireless Display	Wireless Display recovery directory unavailable
+Hệ thống báo Wireless Display đang tắt, giá trị {0}	Wireless Display is off in the framework but {0}
+Cài đặt Wireless Display chưa thay đổi	Wireless Display setting did not change
+Giá trị khôi phục không hợp lệ	Invalid recovery value
+Chưa khôi phục được cài đặt Wireless Display	Wireless Display setting was not restored
+Bố cục chuột Android chưa có màn hình nào đang hoạt động	No active displays are in the Android mouse topology
+Không thể di chuyển màn hình này	This display cannot be moved
+Tọa độ màn hình không hợp lệ	Invalid display coordinates
+Android không giữ được danh sách màn hình trong bố cục chuột	Android could not preserve the displays in the mouse layout
+Phần mềm hệ thống không giữ được bố cục chuột đã yêu cầu	Firmware did not retain the requested mouse layout
+Bố cục màn hình của hệ thống không hợp lệ	Invalid framework display topology
+Độ lệch màn hình không hợp lệ	Invalid display offset
+Không nhận dạng được cạnh màn hình trong bố cục hệ thống	Unknown framework display edge
+Không truy cập được dịch vụ màn hình	Display service unavailable
+Phần mềm hệ thống đã tắt tính năng bố cục màn hình	Firmware display topology is disabled
+Không đọc được trạng thái WifiDisplayStatus	WifiDisplayStatus unavailable
+Không nhận dạng được phản hồi Wi-Fi Display của Samsung	Unknown Samsung Wi-Fi Display callback
+Không thể thêm hoặc xóa màn hình khi cập nhật bố cục	Newly set topology cannot add or remove displays

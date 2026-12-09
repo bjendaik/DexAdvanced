@@ -1,0 +1,11 @@
+Android không phản hồi khi mở trên màn hình #{0}.	Android did not respond when launching on display #{0}.
+Display đích không hợp lệ: #{0}	Invalid target display: #{0}
+DisplayManager từ chối tạo VirtualDisplay.	DisplayManager refused to create the virtual display.
+InputManager từ chối sự kiện cho màn hình điện thoại.	InputManager rejected the event for the phone display.
+Không lấy được DisplayManager từ shell.	Could not obtain DisplayManager from shell.
+Không thể mở PhoneMirror trên màn hình #{0}.	Could not open PhoneMirror on display #{0}.
+Không tìm thấy DisplayToken của màn hình điện thoại.	The phone display token was not found.
+Không đọc được thông tin màn hình điện thoại.	Could not read the phone display information.
+PhoneMirror yêu cầu Shizuku chạy bằng ADB shell (UID 2000).	PhoneMirror requires Shizuku to run through ADB shell (UID 2000).
+Thao tác điều hướng không hợp lệ: {0}	Invalid navigation action: {0}
+Tiến trình ứng dụng đã đóng trước khi bắt đầu phản chiếu.	The app closed before mirroring could start.

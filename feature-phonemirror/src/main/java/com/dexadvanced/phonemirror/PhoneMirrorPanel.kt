@@ -1,6 +1,7 @@
 package com.dexadvanced.phonemirror
 
 import android.content.Context
+import com.dexadvanced.shizuku.BilingualMessages
 import android.content.Intent
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
@@ -640,7 +641,7 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                                 }
                                 errorMessage.isNotEmpty() && !mirrorRunning -> {
                                     BlockingNoticeOverlay(
-                                        title = errorMessage,
+                                        title = BilingualMessages.localize(context, R.raw.mirror_messages, errorMessage),
                                         body = "",
                                         buttonLabel = stringResource(R.string.pm_retry),
                                         onAction = {

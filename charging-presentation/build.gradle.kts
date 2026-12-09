@@ -17,5 +17,6 @@ android {
 
 dependencies {
     api(project(":charging-data"))
+    implementation(project(":core-shizuku"))
     implementation("androidx.annotation:annotation:1.9.1")
 }

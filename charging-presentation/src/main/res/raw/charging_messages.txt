@@ -1,0 +1,47 @@
+Chưa có trạng thái sạc	Charging status unavailable
+Chưa cắm sạc	Unplugged
+Pin đã đầy	Battery full
+Đang cắm nguồn · pin đang xả	Plugged in · battery discharging
+Đang sạc	Charging
+Đang cắm nguồn · chưa nạp pin	Plugged in · battery not charging
+Đang cắm nguồn	Plugged in
+Ước tính tại pin · giả định mA	Estimated at the battery · assumes mA
+Ước tính tại pin	Estimated at the battery
+Qua điện lượng	From charge counter
+Dòng pin ước tính từ điện lượng	Battery current estimated from charge counter
+Dòng pin (giả định mA)	Battery current (assumes mA)
+Dòng pin trung bình	Average battery current
+Dòng pin	Battery current
+Dòng trung bình	Average current
+Đang đối chiếu với mức tăng điện lượng pin. Giữ ứng dụng mở khoảng 30 giây.	Checking changes in battery charge. Keep the app open for about 30 seconds.
+Android chưa báo điện áp pin.	Android has not reported battery voltage.
+Chưa thấy điện lượng pin tăng trong khoảng lấy mẫu.	Battery charge did not increase during sampling.
+Android báo 0 A. Chưa đủ dữ liệu để tính công suất sạc.	Android reports 0 A. There is insufficient data to calculate charging power.
+Android chưa báo dòng pin.	Android has not reported battery current.
+Sạc siêu nhanh 2.0	Super Fast Charging 2.0
+Còn {0} phút	{0} minutes remaining
+Pin {0}%	Battery {0}%
+Pin	Battery
+pin	battery
+điện áp	voltage
+API gọi thành công	API call succeeded
+Đã gửi tới hệ thống	Sent to system
+Người dùng xác nhận đã thấy	User confirmed visible
+Người dùng báo chưa thấy	User reported it was missing
+Không được cấp quyền	Permission denied
+Không hỗ trợ	Unsupported
+Chưa kiểm chứng	Unverified
+Lỗi	Error
+Thông tin	Information
+Cần quan sát vị trí và nội dung trên màn hình đích	Check the position and content on the target display
+Phiên theo dõi sạc	Charging monitoring session
+Công suất pin theo máy	Device battery power
+Live Updates theo máy	Device Live Updates
+Công suất sạc TEST	TEST charging power
+Đang theo dõi · Có thể dừng bất cứ lúc nào	Monitoring · Stop at any time
+Quyền POST_NOTIFICATIONS hoặc kênh {0} đang tắt	POST_NOTIFICATIONS or channel {0} is disabled
+Thông báo ·	Notification ·
+Dữ liệu TEST	TEST data
+Live Updates cần API 36 trở lên. Đã dùng thông báo thường.	Live Updates require API 36 or later. A standard notification was used.
+Dừng hiển thị	Stop display
+chưa đọc được	unavailable

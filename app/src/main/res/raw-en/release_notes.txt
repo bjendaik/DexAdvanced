@@ -1,2 +1,2 @@
-0.4.70-dev
-Show the Wireless Display restore button in Multi Monitor only when automatic recovery fails.
+• Added Vietnamese and English text for S Pen connection, phone display mode, and temporary display mode messages.
+• Reviewed status and log messages for Multi Monitor, DeX Web, Phone Mirror, and charging monitoring.

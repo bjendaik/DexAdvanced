@@ -1,0 +1,110 @@
+APK gốc không công khai tên tệp res/ có từ khóa phù hợp.	The original APK does not expose matching names in res/.
+Android báo pin không nạp	Android reports that the battery is not charging
+Android báo pin đang xả	Android reports that the battery is discharging
+Android báo pin đầy	Android reports that the battery is full
+Android báo đang nạp pin	Android reports that the battery is charging
+Android chỉ trả về display mặc định. Chưa có display phụ để thử cửa sổ nổi.	Android returned only the default display. There is no secondary display for the floating window.
+B dự phòng	B fallback
+Bảo vệ pin Tối đa đang đặt ở {0}%.	Maximum battery protection is set to {0}%.
+Bắt đầu hiển thị {0} · theo dõi cắm sạc={1}	Started showing {0} · watch plug events={1}
+C · Tên tệp resource SystemUI	C · SystemUI resource file names
+C · Vòng tròn và dòng sạc gốc	C · Native charging circle and text
+Chưa có trạng thái nạp pin	Battery charging state is unavailable
+Chưa có widget đã gắn vào launcher.	No widget has been added to the launcher.
+Chưa khôi phục được {0}.	Could not restore {0}.
+Chưa kiểm tra	Not checked
+Chưa tìm thấy API Android hoặc Samsung công khai để chèn nội dung vào AOD gốc.	No public Android or Samsung API was found for adding content to native AOD.
+Chưa tìm thấy API ghi công khai cho SystemUI Samsung. ADB shell chỉ đọc dữ liệu khảo sát.	No public Samsung SystemUI write API was found. The ADB shell can only read probe data.
+Chưa xác minh được hoàn nguyên pass_through.	Could not verify restoration of pass_through.
+Chưa đọc xong kết quả lệnh ADB.	Could not finish reading the ADB command result.
+Chưa đọc được chế độ và ngưỡng Bảo vệ pin. Kiểm tra Bảo vệ pin Tối đa trong cài đặt Samsung.	Could not read Battery protection mode and limit. Check Maximum battery protection in Samsung settings.
+Chưa đọc được phiên bản One UI. Phép đọc thuộc tính dùng Shizuku qua ADB.	Could not read the One UI version. The property is read through Shizuku over ADB.
+Chưa đọc được {0} để khôi phục.	Could not read {0} for restoration.
+Chờ UserService	Wait for UserService
+Có display phụ. Cần xác nhận đang dùng DeX và loại kết nối trên thiết bị.	A secondary display is available. Confirm that DeX is in use and check its connection type.
+Có thể là {0}.{1}.{2} · ro.build.version.oneui={3}	Possible version: {0}.{1}.{2} · ro.build.version.oneui={3}
+Cấu hình sạc từ bản trước đã được hoàn nguyên hoặc đổi bên ngoài.	Charging settings from the previous version were restored or changed outside the app.
+Cần hoàn nguyên giới hạn sạc của phiên trước.	The previous session's charging limit still needs to be restored.
+D · Cửa sổ nổi	D · Floating window
+Danh mục dịch vụ pin, nguồn, hiển thị	Battery, power and display service list
+Danh sách màn hình thay đổi · ID {0}	Display list changed · ID {0}
+DeX Advanced · Chẩn đoán sạc	DeX Advanced · Charging diagnostics
+Công suất TEST hoặc ước tính tại pin · giờ cục bộ của thiết bị	TEST wattage or battery estimate · device local time
+Display mặc định không khả kiến.	The default display is unavailable.
+Dừng UserService	Stop UserService
+E · Thông báo / Live Updates	E · Notifications / Live Updates
+E · Watt trên AOD gốc	E · Wattage on native AOD
+Hoàn nguyên cấu hình sạc	Restore charging settings
+Hẹn giờ	Timer
+Hết thời gian chờ lệnh (4 giây)	Command timed out after 4 seconds
+Keyguard bảo mật. Android không cung cấp trạng thái khu vực PIN/vân tay cho overlay.	Secure keyguard. Android does not expose the PIN or fingerprint area to overlays.
+Keyguard={0} · thiết bị khóa={1} · bảo mật={2} · màn hình tương tác={3}	Keyguard={0} · device locked={1} · secure={2} · display interactive={3}
+Khôi phục trạng thái chờ	Restore waiting state
+Không có đường dẫn APK trong kết quả pm path.	pm path did not return an APK path.
+Không khớp tên ứng viên trên gói hiện tại. Đây là tập tên dò tìm có giới hạn.	No candidate matched the current package. This probe checks a limited list of names.
+Không thể ghi nhật ký hoàn nguyên Bảo vệ pin.	Could not write the battery protection recovery journal.
+Không thể xóa nhật ký hoàn nguyên cũ.	Could not clear the previous recovery journal.
+Không tìm thấy mục liên quan trong phần kết quả đọc được.	No related entries were found in the readable output.
+Không tìm thấy tên liên quan trong danh mục.	No matching names were found in the list.
+Khả kiến gói Samsung AOD	Samsung AOD package visibility
+Khảo sát chỉ dùng UID ADB shell 2000.	The probe requires ADB shell UID 2000.
+Khởi chạy Foreground Service	Start foreground service
+Khởi chạy phiên sạc · {0}	Start the charging session · {0}
+Kết nối UserService	Connect to UserService
+Kết quả đọc lại không khớp chế độ Tối đa và ngưỡng {0}%.	The readback did not match Maximum mode and the {0}% limit.
+Nguồn ngoài	External power
+Ngưỡng Bảo vệ pin không hợp lệ	Invalid battery protection limit
+Ngưỡng Bảo vệ pin nằm ngoài phạm vi	The battery protection limit is out of range
+Phiên thử	Test session
+Phép thử chỉ dùng ADB shell UID 2000. Máy chủ hiện có UID {0}.	This test requires ADB shell UID 2000. The current server UID is {0}.
+Pin thiết bị	Device battery
+Quan sát riêng trên AOD. Firmware và cài đặt AOD quyết định những gì được hiển thị.	Check AOD separately. Firmware and AOD settings determine what appears.
+Quyền	Permissions
+Resource đọc được · {0} · chưa xác định mối liên hệ với vòng tròn Samsung.	Readable resources · {0} · relationship to the Samsung charging circle is unknown.
+Thiết bị	Device
+Thiếu quyền hiển thị trên ứng dụng khác.	Permission to display over other apps is missing.
+Thuộc tính phiên bản One UI	One UI version property
+Thông báo	Notification
+Thông báo={0} · overlay={1}	Notifications={0} · overlay={1}
+Tùy chọn tự bật theo màn hình có dây không hợp lệ	Invalid wired-display automation setting
+UserService mất kết nối	UserService disconnected
+UserService phải chạy bằng ADB shell UID 2000.	UserService must run through ADB shell UID 2000.
+Vừa cắm sạc	Power connected
+Vừa rút sạc	Power disconnected
+WindowManager từ chối hoặc gặp lỗi. Đang dùng thông báo dự phòng.	WindowManager refused the overlay or returned an error. Using a fallback notification.
+chưa xác định	undetermined
+cửa sổ {0} · dùng {1} ({2}) · {3}	window {0} · using {1} ({2}) · {3}
+dữ liệu TEST	TEST data
+không có tên tệp res/ khớp từ khóa	No matching file names in res/
+settings trả mã {0} · {1}	settings returned code {0} · {1}
+số liệu pin thiết bị	device battery data
+{0} giây	{0} seconds
+{0} vừa đổi bên ngoài trong lúc áp dụng ngưỡng.	{0} changed outside the app while applying the limit.
+{0} {1} · Android {2} · API {3} · bản dựng {4}	{0} {1} · Android {2} · API {3} · build {4}
+{0} · quá hạn kết nối Shizuku.	{0} · Shizuku connection timed out.
+{0} · Điều khiển sạc cần ADB shell UID 2000.	{0} · Charging control requires ADB shell UID 2000.
+· Còn cấu hình cần hoàn nguyên.	· Settings still need to be restored.
+· màn hình mặc định	· default display
+Áp dụng Bảo vệ pin	Apply battery protection
+Đang chờ Keyguard không bảo mật sáng màn hình.	Waiting for a non-secure keyguard with the screen on.
+Đang cắm	Plugged in
+Đang rút	Unplugged
+Điều khiển sạc USB	USB charging control
+Điều khiển sạc yêu cầu Shizuku chạy với UID ADB shell 2000.	Charging control requires Shizuku to run through ADB shell UID 2000.
+Đã bật chế độ chờ cắm sạc.	Waiting for the charger to be plugged in.
+Đã bật chế độ chờ. Rút và cắm lại để bắt đầu.	Waiting mode enabled. Unplug and reconnect power to start.
+Đã chọn thông báo dự phòng cho chế độ B.	Selected the fallback notification for mode B.
+Đã dừng và thu hồi bề mặt hiển thị của phiên.	Stopped and removed the session surfaces.
+Đã hoàn nguyên cấu hình sạc từ bản trước.	Restored charging settings from the previous version.
+Đã thử gắn gần dòng sạc. Hãy xác nhận trên màn hình khóa.	Tried placing the overlay near the charging text. Confirm it on the lock screen.
+Đã xóa thông báo của phiên đo sạc.	Removed the charging session notification.
+Đã xử lý hoàn nguyên các giá trị Bảo vệ pin do phiên này đổi.	Processed restoration for the battery protection values changed by this session.
+Đã đọc lại Bảo vệ pin Tối đa ở {0}%.	Confirmed Maximum battery protection at {0}%.
+Đã ẩn dữ liệu sạc, tiếp tục chờ cắm lại.	Charging data hidden. Waiting for the next plug-in.
+Đường dẫn APK SystemUI	SystemUI APK path
+Đặt lịch sau {0} giây · màn hình có thể tắt	Scheduled for {0} seconds from now · the screen can turn off
+Đọc BatteryManager	Read BatteryManager
+Đọc lại {0} không khớp giá trị vừa ghi.	Readback of {0} did not match the value written.
+điện áp	voltage
+Gói Samsung AOD khả kiến và bật=	Samsung AOD package visible and enabled=
+Chờ display đã chọn khả kiến và sẵn sàng hiển thị · ID	Waiting for the selected display to become visible and ready · ID

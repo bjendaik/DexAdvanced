@@ -15,6 +15,8 @@ import com.chargingdisplay.display.ChargingNotifications
 import com.chargingdisplay.display.DisplayLog
 import com.chargingdisplay.display.Evidence
 import com.chargingdisplay.display.OverlayOptions
+import com.chargingdisplay.display.chargingMessage
+import com.dexadvanced.shizuku.BilingualMessages
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +52,11 @@ data class Session(
 
 data class LogEntry(val time: String, val scope: String, val evidence: Evidence, val detail: String) {
     override fun toString() = "$time  [${evidence.label}]  $scope · $detail"
+
+    fun localized(context: Context): String {
+        val message = BilingualMessages.localize(context, R.raw.bypass_messages, toString())
+        return chargingMessage(context, message)
+    }
 }
 
 object TestState : DisplayLog {

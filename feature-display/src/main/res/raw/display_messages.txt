@@ -1,0 +1,232 @@
+). Khi màn hình kết nối lại, chọn độ phân giải và Hz để thử.	). When the display reconnects, select a resolution and refresh rate to test.
+. Bạn có thể chọn trực tiếp độ phân giải và tần số bên dưới.	. Select the resolution and refresh rate directly below.
+. Có thể chọn trực tiếp tần số bên dưới mà không cần bật lại API Samsung.	. Select the refresh rate below without toggling the Samsung API.
+0 · trường không áp dụng	0 · not applicable
+API độ sáng không trả về giá trị hợp lệ cho màn hình ngoài	The brightness API returned no valid value for the external display
+Android chưa xác nhận mode đã chọn	Android has not confirmed the selected mode
+Android không xác nhận độ sáng đã yêu cầu	Android did not confirm the requested brightness
+Android từ chối khởi động nền ·	Android refused to start the background service ·
+Android đã thay đổi chính sách nhịp vẽ	Android changed the frame pacing policy
+Backend đang sử dụng ·	Active backend ·
+Bên khác đổi mode; đã gỡ yêu cầu tạm của ứng dụng	Another component changed the mode. Removed the app's temporary request
+Chính sách Hz không hợp lệ	Invalid refresh rate policy
+Chính sách Hz trống	The refresh rate policy is empty
+Chính sách panel đã bị hệ thống hoặc ứng dụng khác thay đổi	The system or another app changed the panel policy
+Chính sách panel đã thay đổi	The panel policy has changed
+Chưa có dữ liệu UserService	No UserService data yet
+Chưa có khóa	Missing key
+Chưa khôi phục độ sáng do đường điều khiển đã thay đổi	Brightness was not restored because the control path changed
+Chưa xác minh Samsung DeX ở chế độ hai màn hình	Could not verify Samsung DeX dual-display mode
+Chưa xác minh phiên DeX hoặc đang đổi mode	DeX session unverified or mode change in progress
+Chưa xác minh được mode cũ; High Refresh vẫn bật	Could not verify the previous mode. High Refresh remains on
+Chưa xác minh được màn hình ngoài	Could not verify the external display
+Chưa xác minh được panel điện thoại	Could not verify the phone panel
+Chưa xác minh được panel điện thoại để tạo nhịp	Could not verify the phone panel for pacing
+Chưa xác nhận DeX hai màn hình (enabled=	DeX dual-display mode not confirmed (enabled=
+Chưa xác định	Unknown
+Chưa áp lại được mode điện thoại	Could not reapply the phone mode
+Chưa đọc được mode hiện tại của panel điện thoại	Could not read the phone panel's current mode
+Chưa đọc được mode vật lý của điện thoại	Could not read the phone panel's physical mode
+Chưa đọc được nguồn nhịp để khôi phục	Could not read the pacing source for restoration
+Chưa đọc được timing màn hình ngoài	Could not read external monitor timing
+Chưa đọc được tín hiệu màn hình ngoài	Could not read external monitor signal
+Chế độ Hz điện thoại	Phone refresh rate mode
+Chế độ Samsung	Samsung mode
+Chỉ hỗ trợ Shizuku khởi chạy bằng ADB (UID 2000)	Shizuku must run through ADB shell (UID 2000)
+Có API nguồn nhịp màn hình ngoài qua libgui	External display pacing API is available through libgui
+Có API pacesetter theo tên; không có giao thức xác minh quyền sở hữu và khôi phục	Pacesetter API is available by name. Ownership verification and restoration are unavailable
+Có dây · Kết nối ngoài	Wired · External connection
+Có dây · Kết nối trực tiếp	Wired · Direct connection
+Có dây · Qua bộ chuyển / Hub	Wired · Adapter or hub
+Cảnh báo: Màn hình điện thoại đang tắt khiến Phone Panel Pacing tạm hạ nhịp.	Warning: The phone screen is off, so Phone Panel Pacing may temporarily slow down.
+Cảnh báo: Màn hình điện thoại đang tắt; Phone Panel Pacing có thể giảm về 60 Hz.	Warning: The phone screen is off. Phone Panel Pacing may drop to 60 Hz.
+Cảnh báo: Màn hình điện thoại đang tắt; nhịp DeX có thể giảm khi panel tắt.	Warning: The phone screen is off. DeX pacing may slow while the panel is off.
+Cấu hình Màn hình không hợp lệ	Invalid Display configuration
+Cấu trúc mode Qualcomm không hợp lệ	Invalid Qualcomm mode structure
+Cần mode DeX chuẩn đã xác minh và SurfaceFlinger không bị ứng dụng khác điều khiển	Requires a verified standard DeX mode and idle SurfaceFlinger pacing
+Cần đúng một màn hình ngoài có dây và SurfaceFlinger không bị ghi đè	Requires exactly one wired external display and unmodified SurfaceFlinger pacing
+Cần đúng một màn hình ngoài có dây đã xác minh	Requires exactly one verified wired external display
+DDC/CI / Độ sáng ·	DDC/CI / Brightness ·
+Danh sách mode Qualcomm ngoài phạm vi	Qualcomm mode list is out of range
+DesktopMode SettingsProvider không tồn tại	DesktopMode SettingsProvider not found
+Display đích không hợp lệ	Invalid target display
+Display.getRefreshRate · tiến trình Shizuku	Display.getRefreshRate · Shizuku process
+Display.getRefreshRate · tiến trình ứng dụng	Display.getRefreshRate · app process
+DisplayPort (có thể qua USB-C)	DisplayPort (possibly over USB-C)
+Firmware chưa áp dụng mode điện thoại	Firmware has not applied the phone mode
+Firmware dùng cấu trúc DesiredDisplayModeSpecs không hỗ trợ	Firmware uses an unsupported DesiredDisplayModeSpecs structure
+Firmware không cung cấp API mode tạm thời theo Display ID	Firmware does not expose a temporary mode API by display ID
+Firmware không cung cấp API nguồn nhịp ngoài đã xác minh	Firmware does not expose a verified external pacing API
+Firmware không còn công bố mode điện thoại đã lưu	Firmware no longer advertises the saved phone mode
+Firmware không có backend Samsung High Refresh khả dụng	Firmware does not provide a working Samsung High Refresh backend
+Firmware không công khai chế độ	Firmware does not expose the mode
+Firmware không công khai cặp API pacesetter có thể xác minh	Firmware does not expose a verifiable pacesetter API pair
+Firmware không cấp API yêu cầu mode tạm thời theo màn hình cho Shizuku	Firmware does not grant Shizuku the per-display temporary mode API
+Firmware không cấp RESTRICT_DISPLAY_MODES cho Shizuku qua ADB	Firmware does not grant RESTRICT_DISPLAY_MODES to Shizuku over ADB
+Firmware thiếu API ghi chính sách nhịp vẽ	Firmware does not expose a frame pacing write API
+Giá trị provider không xác định	Unknown provider value
+High Refresh Hệ thống	System High Refresh
+High Refresh đang khôi phục hoặc thuộc màn hình khác	High Refresh is being restored or belongs to another display
+High Refresh đang được DexAdvanced quản lý	High Refresh is managed by DeX Advanced
+High Refresh đang được quản lý cho màn hình khác	High Refresh is managed for another display
+High Refresh đã tắt	High Refresh is off
+High Refresh đã được bật từ bên ngoài	High Refresh was enabled externally
+High Refresh đã được tắt từ bên ngoài	High Refresh was turned off externally
+Hz (tín hiệu màn hình ngoài giữ nguyên)	Hz (external display signal unchanged)
+Hz tối đa hệ thống công bố ở độ phân giải hiện tại ·	Maximum refresh rate advertised at the current resolution ·
+Hz · Panel ĐT ·	Hz · Phone panel ·
+Hz · tín hiệu màn hình ngoài giữ nguyên). Chọn Giữ thay đổi trong	Hz · external display signal unchanged). Select Keep changes within
+Hz) hoặc panel điện thoại không có mức Hz cao hơn 60 Hz	Hz) or the phone panel has no rate above 60 Hz
+Hệ thống hoặc ứng dụng khác đã đổi cấu hình tần số	The system or another app changed the refresh rate configuration
+Hồ sơ màn hình không hợp lệ	Invalid display profile
+IMultiTaskingBinder không cung cấp getter đọc trạng thái	IMultiTaskingBinder does not provide a state getter
+IMultiTaskingBinder thiếu getter	IMultiTaskingBinder has no getter
+IMultiTaskingBinder thiếu getter [	IMultiTaskingBinder has no getter [
+Không bắt được lần kết nối lại phù hợp	Could not detect a matching reconnect
+Không còn thay đổi chờ khôi phục	There are no pending changes to restore
+Không có	None
+Không có DDC/CI truy cập được hoặc API độ sáng theo màn hình	No accessible DDC/CI or per-display brightness API
+Không có nhật ký phục hồi khả dụng	No recovery journal is available
+Không có quyền	Permission denied
+Không có quyền đọc SettingsProvider	Permission to read SettingsProvider denied
+Không khả dụng (	Unavailable (
+Không kết nối được WindowManagerService	Could not connect to WindowManagerService
+Không nhận dạng được SurfaceFlinger AIDL	SurfaceFlinger AIDL could not be identified
+Không nhận được IMultiTaskingBinder	Could not obtain IMultiTaskingBinder
+Không thể tắt High Refresh được bật từ bên ngoài: backend chỉ đọc hoặc chưa được xác minh dưới Shizuku UID 2000	Could not turn off externally enabled High Refresh. The backend is read-only or unverified under Shizuku UID 2000
+Không tìm thấy dịch vụ	Service not found:
+Không tìm thấy giao diện Qualcomm IDisplayConfig	Qualcomm IDisplayConfig interface not found
+Không tạo được nhật ký phục hồi	Could not create the recovery journal
+Không tồn tại	Not found
+Không xác minh được Physical Display ID	Could not verify the physical display ID
+Không xác minh được mode màn hình ngoài	Could not verify external display mode
+Không xác minh được màn hình ngoài	Could not verify the external display
+Không xác minh được màn hình đích	Could not verify the target display
+Không xác minh được quyền quản lý SurfaceFlinger	Could not verify SurfaceFlinger control
+Không xác minh được quyền quản lý mode hiện tại	Could not verify ownership of the current mode
+Không áp lại được mode điện thoại ·	Could not reapply phone mode ·
+Không đọc được	Could not read
+Không đọc được Samsung desktopmode ·	Could not read Samsung desktopmode ·
+Không đọc được chế độ Samsung	Could not read the Samsung mode
+Không đọc được model	Could not read the model
+Không đối chiếu được active mode với SurfaceFlinger	Could not verify the active mode against SurfaceFlinger
+Không đối chiếu được mode đích và mode khôi phục với Qualcomm	Could not verify the target and rollback modes against Qualcomm
+Kết quả getter Samsung ·	Samsung getter result ·
+Legacy SettingsProvider chỉ cho phép đọc dưới Shizuku UID 2000; hãy bật trực tiếp trong Good Lock MultiStar	Legacy SettingsProvider is read-only under Shizuku UID 2000. Enable it in Good Lock MultiStar
+Legacy SettingsProvider không xác nhận sau khi ghi	Legacy SettingsProvider did not confirm the write
+Legacy SettingsProvider từ chối thay đổi sang	Legacy SettingsProvider refused the change to
+Luồng theo dõi kết nối Qualcomm chưa sẵn sàng	Qualcomm connection monitoring thread is not ready
+Mode không còn khả dụng	Display mode is no longer available
+Mode không còn được hỗ trợ	The mode is no longer supported
+Mode không hợp lệ	Invalid display mode
+Mode không được màn hình công bố	The display does not advertise this mode
+Mode mặc định không khớp mode hiện tại; không thể bảo đảm rollback	The default mode differs from the current mode, so rollback cannot be guaranteed
+Mode và nguồn nhịp đã được áp dụng	Mode and pacing source applied
+Mode đang chạy ·	Active mode ·
+Mode điện thoại đang chạy ·	Active phone mode ·
+Mode đã hoạt động	The mode is already active
+Màn hình không xác nhận giá trị VCP đã yêu cầu	The display did not confirm the requested VCP value
+Màn hình ngoài không còn hỗ trợ mode đã chọn	External display no longer supports the selected mode
+Màn hình ngoài đang chạy sẵn trên 60 Hz	The external display is already running above 60 Hz
+Màn hình tích hợp	Built-in display
+Màn hình điện thoại	Phone display
+Màn hình điện thoại không còn khả dụng	The phone display is no longer available
+Màn hình đã ngắt; đã gỡ yêu cầu mode tạm thời	Display disconnected. Removed the temporary mode request
+Màn hình đích đã ngắt hoặc thay đổi sau khi ghi độ sáng	The target display disconnected or changed after setting brightness
+Màn hình đích đã thay đổi	The target display changed
+Màn hình đích đã thay đổi trước khi ghi độ sáng	The target display changed before setting brightness
+Màn hình ảo	Virtual display
+Mặc định	Default
+Ngoài phạm vi ELF	Outside the ELF range
+Nguyên nhân không thể xác minh trạng thái ·	Why the state could not be verified ·
+Nguồn nhịp do bên khác điều khiển hoặc chưa xác minh được	Pacing is controlled by another app or could not be verified
+Nhật ký phiên	Session log
+Panel không công bố mode này	The panel does not advertise this mode
+Panel ĐT ·	Phone panel ·
+Panel điện thoại chưa công bố mức Hz phù hợp	The phone panel does not advertise a compatible refresh rate
+Panel điện thoại không hỗ trợ mức Hz này ở độ phân giải hiện tại hoặc vượt quá tín hiệu màn hình ngoài	The phone panel does not support this refresh rate at its current resolution, or the rate exceeds the external signal
+Panel đã đổi mode. Chọn Giữ thay đổi trong	The panel mode changed. Select Keep changes within
+Phiên xác nhận đã hết hạn	The confirmation window expired
+Phiên xác nhận đã kết thúc	The confirmation session has ended
+Phone Panel Pacing đã hoạt động ·	Phone Panel Pacing is active ·
+Provider trả về null	Provider returned null
+Qualcomm từ chối lệnh	Qualcomm rejected command
+Samsung High Refresh · Binder ghi khả dụng	Samsung High Refresh · Binder write available
+Samsung chưa áp dụng mode sau khi chuyển đổi	Samsung has not applied the mode after switching
+Samsung desktopmode không trả về trạng thái	Samsung desktopmode did not return a state
+Settings Global/Secure/System không có cờ High Refresh	Settings Global/Secure/System has no High Refresh flag
+SettingsProvider không trả giá trị (	SettingsProvider returned no value (
+SettingsProvider không tồn tại	SettingsProvider not found
+Shizuku UID 2000 chỉ đọc được Legacy SettingsProvider (thiếu quyền ghi setSettings)	Shizuku UID 2000 can only read Legacy SettingsProvider. The setSettings write permission is missing
+SurfaceControl không trả về mode vật lý	SurfaceControl did not return a physical mode
+SurfaceControl không trả về thông tin panel	SurfaceControl did not return panel information
+SurfaceFlinger chưa nhận màn hình ngoài làm nguồn nhịp	SurfaceFlinger has not accepted the external display as the pacing source
+SurfaceFlinger chưa xác nhận gỡ nguồn nhịp ngoài	SurfaceFlinger has not confirmed removal of the external pacing source
+SurfaceFlinger chưa xác nhận khôi phục nhịp vẽ	SurfaceFlinger has not confirmed pacing restoration
+SurfaceFlinger không trả về chính sách	SurfaceFlinger did not return a policy
+SurfaceFlinger lấy nhịp từ màn hình ngoài ·	SurfaceFlinger pacing from external monitor ·
+SurfaceFlinger từ chối chính sách nhịp vẽ	SurfaceFlinger rejected the frame pacing policy
+SurfaceFlinger từ chối đổi nguồn nhịp	SurfaceFlinger refused to change the pacing source
+SurfaceFlinger đang bị phiên hoặc ứng dụng khác điều khiển nguồn nhịp	SurfaceFlinger pacing is controlled by another session or app
+SurfaceFlinger đang bị ứng dụng khác điều khiển nguồn nhịp	SurfaceFlinger pacing is controlled by another app
+Thiếu Context	Missing context
+Thiếu DesktopMode SettingsProvider	Missing DesktopMode SettingsProvider
+Thiếu IMultiTaskingBinder	Missing IMultiTaskingBinder
+Thiếu dữ liệu mode Qualcomm	Missing Qualcomm mode data
+Thiếu kết quả Qualcomm	Missing Qualcomm result
+Thông số mode Qualcomm không hợp lệ	Invalid Qualcomm mode parameters
+Thông số tần số không hợp lệ	Invalid refresh rate setting
+Timing Qualcomm và SurfaceFlinger chưa khớp	Qualcomm timing does not match SurfaceFlinger yet
+Timing đang chạy · Qualcomm IDisplayConfig ·	Active timing · Qualcomm IDisplayConfig ·
+Trạng thái Qualcomm không hợp lệ	Invalid Qualcomm state
+Tín hiệu màn hình ngoài (	External display signal (
+Tín hiệu màn hình ·	Display signal ·
+Tạm hoãn truy vấn scheduler trong phiên thử mode	Scheduler query deferred during the mode trial
+UID dịch vụ	Service UID
+dumpsys không công khai cờ high_resolutions_for_external	dumpsys does not expose high_resolutions_for_external
+giây.	seconds.
+không có	none
+lõi khả dụng	available cores
+· Chẩn đoán	· Diagnostics
+· không có getter đọc trạng thái	· no state getter
+Áp lại cấu hình đã quá hạn. Đã yêu cầu khôi phục.	Profile reapply timed out. Restore requested.
+Đang chờ khôi phục độ sáng của màn hình	Waiting to restore display brightness
+Đang chờ xác minh khôi phục	Waiting to verify restore
+Đang chờ xác nhận hoặc khôi phục màn hình trước	Waiting for the previous display change to be confirmed or restored
+Đang chờ xác nhận mode điện thoại	Waiting for phone mode confirmation
+Đang có thay đổi màn hình chưa kết thúc	A display change is still in progress
+Đang có thay đổi màn hình hoặc quá trình khôi phục	A display change or restore is in progress
+Đang xử lý một thay đổi mode	A mode change is in progress
+Điện thoại ·	Phone ·
+Đã có lựa chọn mode từ hệ thống hoặc ứng dụng khác	The system or another app already requested a display mode
+Đã gửi lệnh bật High Refresh (	Sent the High Refresh enable command (
+Đã gửi yêu cầu khôi phục; đang chờ Android xác minh mode	Restore requested. Waiting for Android to verify the mode
+Đã hết hạn; đã trả panel điện thoại về chính sách trước đó	Timed out. Restored the previous phone panel policy
+Đã khôi phục Scale mặc định cho màn hình ngoài	Restored default DeX Scale for the external display
+Đã lưu cấu hình Phone Panel Pacing	Saved the Phone Panel Pacing configuration
+Đã lưu cấu hình màn hình ngoài	Saved the external display configuration
+Đã lưu cấu hình màn hình điện thoại	Saved the phone display configuration
+Đã trả mode điện thoại về Android	Restored phone mode control to Android
+Đã trả quyền điều chỉnh nhịp vẽ về Android	Restored app frame pacing to Android
+Đã tắt High Refresh (được bật từ bên ngoài) qua	Turned off external High Refresh via
+Đã tắt Phone Panel Pacing và khôi phục panel điện thoại	Turned off Phone Panel Pacing and restored the phone panel
+Đã tắt Samsung High Refresh	Samsung High Refresh turned off
+Đã tự áp dụng Phone Panel Pacing ·	Automatically applied Phone Panel Pacing ·
+Đã xác minh Phone Panel Pacing (	Verified Phone Panel Pacing (
+Đã xác minh mode Qualcomm sau khi khôi phục	Verified Qualcomm timing after restore
+Đã xác minh mode Qualcomm. Chọn Giữ thay đổi trong	Verified the Qualcomm mode. Select Keep changes within
+Đã xác minh mode sau khi khôi phục	Verified display mode after restore
+Đã xác minh mode. Chọn Giữ thay đổi trong	Verified the mode. Select Keep changes within
+Đã xác minh độ sáng sau khi khôi phục	Verified brightness after restore
+Đã xác nhận Samsung DeX hai màn hình	Samsung DeX dual-display mode confirmed
+Đã yêu cầu khôi phục mode	Mode restore requested
+Đã yêu cầu khôi phục mode Qualcomm; đang chờ xác minh	Qualcomm timing restore requested. Waiting for verification
+Đã yêu cầu về mode điện thoại trước đó	Requested restoration of the previous phone mode
+Đã áp dụng Scale DeX ·	Applied DeX Scale ·
+Đã áp lại cấu hình đã lưu	Reapplied saved display profile
+Đã đọc lại cấu hình độ phân giải và Hz trước khi dùng màn hình ngoài	Read back the resolution and refresh rate before using the external display
+Đã đổi mode và nguồn nhịp. Chọn Giữ thay đổi trong	Mode and pacing switched. Select Keep changes within
+Đường dẫn phục hồi không hợp lệ	Invalid recovery path
+Đường điều khiển độ sáng đã thay đổi	The brightness control path changed
+Độ sáng ngoài khoảng 0–100%	Brightness must be between 0 and 100%
+Độ sáng yêu cầu màn hình vật lý có định danh đã xác minh	Brightness control requires a verified physical display

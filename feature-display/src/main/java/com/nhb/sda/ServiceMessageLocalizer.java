@@ -1,7 +1,7 @@
 package com.nhb.sda;
 
 import android.content.Context;
-import java.util.Locale;
+import com.dexadvanced.shizuku.BilingualMessages;
 
 final class ServiceMessageLocalizer {
     private ServiceMessageLocalizer() {}
@@ -9,11 +9,8 @@ final class ServiceMessageLocalizer {
     static String localize(Context context, String raw) {
         if (raw == null || raw.isEmpty()) return "";
         if (context == null) return raw;
-        Locale locale = context.getResources().getConfiguration().getLocales().get(0);
-        if (locale != null && "vi".equalsIgnoreCase(locale.getLanguage())) {
-            return raw;
-        }
-        return toEnglish(raw);
+        return BilingualMessages.localize(context, R.raw.display_messages,
+                BilingualMessages.english(context) ? toEnglish(raw) : raw);
     }
 
     static String toEnglish(String raw) {
@@ -28,6 +25,7 @@ final class ServiceMessageLocalizer {
     private static String translateLine(String line) {
         if (line.isEmpty()) return line;
         return switch (line) {
+            case "Màn hình đã ngắt; đã gỡ yêu cầu mode tạm thời" -> "Display disconnected. Removed the temporary mode request";
             case "Đã giữ mode màn hình mới" -> "Kept the new display mode";
             case "Đã giữ cấu hình đang chạy" -> "Kept the current display configuration";
             case "Đã khôi phục Scale mặc định" -> "Restored default DeX Scale";
@@ -79,6 +77,9 @@ final class ServiceMessageLocalizer {
     }
 
     private static String translateParameterized(String line) {
+        if (line.startsWith("Mode điện thoại đang chạy · ")) {
+            return "Active phone mode · " + line.substring("Mode điện thoại đang chạy · ".length());
+        }
         if (line.startsWith("Mode đang chạy · ")) {
             return "Active mode · " + line.substring("Mode đang chạy · ".length());
         }

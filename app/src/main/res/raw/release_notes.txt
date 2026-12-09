@@ -1,2 +1,2 @@
-0.4.70-dev
-Trong Đa màn hình, nút khôi phục Wireless Display chỉ hiện khi app tự khôi phục gặp lỗi.
+• Bổ sung tiếng Việt và tiếng Anh cho thông báo kết nối S Pen, chế độ màn hình điện thoại và chế độ tạm thời.
+• Rà soát trạng thái và nhật ký của Đa màn hình, DeX Web, Phản chiếu điện thoại và theo dõi sạc.

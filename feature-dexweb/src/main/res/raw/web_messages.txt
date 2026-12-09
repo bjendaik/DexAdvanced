@@ -1,0 +1,55 @@
+. Hiện tại:	. Current:
+Chrome chưa kết nối.	Chrome is not connected.
+Chrome đã ngắt kết nối.	Chrome disconnected.
+Chưa tìm thấy display Wireless DeX đúng tên/địa chỉ phiên sau RTSP PLAY=	Could not find the Wireless DeX display for this session after RTSP PLAY=
+DeX Web yêu cầu Shizuku chạy bằng shell (UID 2000).	DeX Web requires Shizuku to run as shell (UID 2000).
+Display đích đã đổi. Trước:	The target display changed. Before:
+Dọn file tạm:	Temporary file cleanup:
+Dọn phiên display:	Display session cleanup:
+File nhận được chưa đủ dữ liệu.	The received file is incomplete.
+File vượt quá 256 MB.	The file exceeds 256 MB.
+Firmware không mở Wireless DeX RTSP trên 127.0.0.1.	Firmware did not open Wireless DeX RTSP on 127.0.0.1.
+Firmware không trả về WifiDisplayStatus.	Firmware did not return WifiDisplayStatus.
+Gói video không hợp lệ.	Invalid video packet.
+HTTP lắng nghe tại	HTTP listening at
+Hãy mở khóa điện thoại trước khi kết nối một trình duyệt mới.	Unlock the phone before connecting a new browser.
+Input yêu cầu màn hình phụ.	Input requires a secondary display.
+InputManager từ chối event cho display #	InputManager rejected the event for display #
+Không lưu được file.	Could not save the file.
+Không mở được file trong Downloads.	Could not open the file in Downloads.
+Không tạo được file trong Downloads.	Could not create a file in Downloads.
+Khởi động Samsung Wireless DeX ·	Starting Samsung Wireless DeX ·
+Loại gói video không hợp lệ.	Invalid video packet type.
+Lượt gửi đã bị hủy.	The transfer was canceled.
+Mỗi lượt nhận một file, tối đa 256 MB.	Only one file can be received at a time, up to 256 MB.
+Mở khóa điện thoại hoặc bật Tự động nhận tệp.	Unlock the phone or enable Automatically receive files.
+Nhả input:	Release input:
+Nhận file:	Receive file:
+PES H.264 vượt giới hạn.	H.264 PES exceeds the limit.
+PLAY Wireless DeX bị từ chối.	Wireless DeX PLAY was rejected.
+Phiên cũ vẫn đang đóng.	The previous session is still closing.
+Phiên đã bị hủy.	The session was canceled.
+SETUP Wireless DeX bị từ chối.	Wireless DeX SETUP was rejected.
+Samsung đã kết thúc Wireless DeX.	Samsung ended Wireless DeX.
+Shizuku UserService đã kết nối (shell UID 2000).	Shizuku UserService connected (shell UID 2000).
+Shizuku UserService đã ngắt.	Shizuku UserService disconnected.
+Trình duyệt đã ngắt; đã yêu cầu nhả input.	The browser disconnected. Input release was requested.
+Wireless DeX không có thêm khung H.264: UDP=	Wireless DeX stopped receiving H.264 frames: UDP=
+Wireless DeX trả về URI ngoài loopback hoặc sai định dạng.	Wireless DeX returned a malformed URI or a URI outside loopback.
+Yêu cầu keyframe:	Request keyframe:
+không còn DisplayInfo	DisplayInfo no longer available
+· đang khởi tạo display.	· Starting the display.
+Đang chờ Shizuku.	Waiting for Shizuku.
+Đang có file chờ tải xuống.	A file is already pending download.
+Điện thoại cần được mở khóa.	The phone must be unlocked.
+Đã dừng sau lỗi input:	Stopped after an input error:
+Đã ghép nối trình duyệt	Paired browser
+Đã hủy khởi tạo Wireless DeX.	Wireless DeX startup was canceled.
+Đã hủy truyền file.	File transfer canceled.
+Đã ngắt trình duyệt vì hàng đợi video đầy hoặc socket đã đóng.	The browser was disconnected because the video queue was full or the socket closed.
+Đã nhận cấu hình H.264	Received H.264 configuration
+Đã thu hồi trình duyệt	Revoked access for browser
+Đã đóng server sau lỗi khởi tạo.	Closed the server after a startup error.
+Đã đóng trang trạng thái.	Closed the status page.
+Đọc interface:	Read network interface:
+mất {0} gói RTP	lost {0} RTP packets
