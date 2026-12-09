@@ -85,6 +85,8 @@ final class DisplayDetectionManager {
             screen.type = (int) HiddenApi.field(info, "type");
             screen.width = (int) HiddenApi.field(info, "logicalWidth");
             screen.height = (int) HiddenApi.field(info, "logicalHeight");
+            try { screen.dpi = (int) HiddenApi.field(info, "logicalDensityDpi"); }
+            catch (Exception ignored) { }
             String unique = (String) HiddenApi.field(info, "uniqueId");
             if (screen.type == INTERNAL || screen.wired()) {
                 try {
@@ -144,7 +146,7 @@ final class DisplayDetectionManager {
     }
 
     static final class Screen {
-        int id, type, width, height, displayState = Display.STATE_UNKNOWN, connectionToSinkType = -1;
+        int id, type, width, height, dpi, displayState = Display.STATE_UNKNOWN, connectionToSinkType = -1;
         String name, identity = "", physical = "", pnp = "", product = "", model = "";
         String physicalSource = "";
         float reported, overrideHz = Float.NaN, renderHz = Float.NaN;
@@ -171,6 +173,7 @@ final class DisplayDetectionManager {
                             type == VIRTUAL ? "VIRTUAL" : "UNKNOWN");
             b.putInt("width", width);
             b.putInt("height", height);
+            b.putInt("dpi", dpi);
             b.putFloat("reported", reported);
             b.putFloat("overrideHz", overrideHz);
             b.putFloat("renderHz", renderHz);

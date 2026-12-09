@@ -31,6 +31,7 @@ import com.google.android.material.materialswitch.MaterialSwitch;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -56,9 +57,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private int measuringId = -1;
     private final Runnable readFrameRate = this::renderMeasuredRate;
     private Spinner displays;
-    private LinearLayout physicalOptions, virtualOptions;
+    private LinearLayout physicalOptions, virtualOptions, internalDexOptions;
+    private ScaleFields internalDexFields;
     private String virtualDisplayName;
     private BooleanSupplier virtualDisplayActive;
+    private BiPredicate<Integer, String> matchesInternalDex;
     private boolean virtualSelected;
     private List<Bundle> available = new ArrayList<>();
     private MaterialButton samsungRefresh;
@@ -161,10 +164,12 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     public View createView(Context context, boolean dark, int accent, int onAccent, int surface, int pageIcon,
-                           String virtualName, BooleanSupplier isVirtualActive, Consumer<VirtualControls> virtualSettings) {
+                           String virtualName, BooleanSupplier isVirtualActive,
+                           BiPredicate<Integer, String> matchesInternalDex, Consumer<VirtualControls> virtualSettings) {
         hide();
         virtualDisplayName = virtualSettings == null ? null : virtualName;
         virtualDisplayActive = isVirtualActive;
+        this.matchesInternalDex = matchesInternalDex;
         virtualSelected = false;
         Configuration configuration = new Configuration(context.getResources().getConfiguration());
         configuration.uiMode = (configuration.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
@@ -261,6 +266,16 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                     fields.ratio(), fields.refreshRate(), fields.density(), fields.apply(), fields.reset(), feedback,
                     this::render));
         }
+        internalDexOptions = Ui.column(panelContext);
+        internalDexOptions.setVisibility(View.GONE);
+        internalDexFields = scaleFields(internalDexOptions, accent, () -> {}, () -> {}, () -> {}, () -> {}, () -> {});
+        internalDexFields.resolution().setEnabled(false);
+        internalDexFields.ratio().setEnabled(false);
+        internalDexFields.refreshRate().setEnabled(false);
+        internalDexFields.density().setEnabled(false);
+        internalDexFields.apply().setEnabled(false);
+        internalDexFields.reset().setEnabled(false);
+        pacingCard.addView(internalDexOptions);
         card = physicalOptions;
         phoneSizeBox = twoColRow();
         phoneSizeBox.setVisibility(View.GONE);
@@ -512,8 +527,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         }
         virtualSelected = virtual;
         selected = virtualSelected ? null : choice;
-        physicalOptions.setVisibility(virtualSelected ? View.GONE : View.VISIBLE);
+        boolean internal = internalDexSelected();
+        physicalOptions.setVisibility(virtualSelected || internal ? View.GONE : View.VISIBLE);
         virtualOptions.setVisibility(virtualSelected ? View.VISIBLE : View.GONE);
+        internalDexOptions.setVisibility(internal ? View.VISIBLE : View.GONE);
     }
 
     private static boolean isVirtualDisplay(Bundle screen) {
@@ -641,6 +658,14 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private void renderPacing(Bundle state) {
         pacingStatus.setVisibility(selected == null ? View.GONE : View.VISIBLE);
+        if (internalDexSelected()) {
+            pacingScreen = "";
+            pacingKey = null;
+            pacingStatus.setText(R.string.display_internal_dex_readonly);
+            renderInternalDexInfo();
+            updatePhonePacingWarning(state);
+            return;
+        }
         String screen = screenKey();
         if (!screen.equals(pacingScreen)) {
             pacingScreen = screen;
@@ -875,6 +900,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         return selected != null && selected.getInt("type") == DisplayDetectionManager.INTERNAL;
     }
 
+    private boolean internalDexSelected() {
+        return selected != null && selected.getInt("id") > Display.DEFAULT_DISPLAY
+                && matchesInternalDex.test(selected.getInt("id"), selected.getString("name", ""));
+    }
+
     private void setPacingChoices(List<ModeSpec> choices, ModeSpec active, ModeSpec draft) {
         pacingChoices = choices;
         pacingActive = DisplayOptions.pickerMode(choices, active, null);
@@ -1038,6 +1068,32 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         phoneDensityValue.setText(dpi > 0 ? host.getString(R.string.display_current_dpi, dpi) : "—");
     }
 
+    private void renderInternalDexInfo() {
+        var active = RefreshRateMonitor.active(selected);
+        int width = selected.getInt("width");
+        int height = selected.getInt("height");
+        if ((width <= 0 || height <= 0) && active != null) {
+            width = active.getPhysicalWidth();
+            height = active.getPhysicalHeight();
+        }
+        int dpi = selected.getInt("dpi");
+        float rate = selected.getFloat("reported", Float.NaN);
+        if ((!Float.isFinite(rate) || rate <= 0) && active != null) rate = active.getRefreshRate();
+        String ratio = DexScaleController.simplifiedRatio(width, height);
+        setReadOnlyValue(internalDexFields.resolution(), width > 0 && height > 0 ? width + " × " + height : "—");
+        setReadOnlyValue(internalDexFields.ratio(), ratio.isEmpty() ? "—" : ratio);
+        setReadOnlyValue(internalDexFields.density(), dpi > 0 ? host.getString(R.string.display_current_dpi, dpi) : "—");
+        setReadOnlyValue(internalDexFields.refreshRate(), Float.isFinite(rate) && rate > 0
+                ? RefreshRateMonitor.hz(rate) + " Hz" : "—");
+    }
+
+    private void setReadOnlyValue(Spinner spinner, String label) {
+        var adapter = spinner.getAdapter();
+        if (adapter == null || adapter.getCount() != 1 || !label.equals(adapter.getItem(0))) {
+            data(spinner, List.of(label), 0);
+        }
+    }
+
     private void onScaleRatioChanged() {
         DexScaleController.Info scale = currentExternalScaleInfo();
         if (scale == null || scaleRatioOptions.isEmpty()) return;
@@ -1102,7 +1158,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void applyCombined() {
-        if (selected == null || pacingBusy) return;
+        if (selected == null || pacingBusy || internalDexSelected()) return;
         boolean phone = selected.getInt("type") == DisplayDetectionManager.INTERNAL;
         ModeSpec hzChoice = selectedPacing();
         if (phone) {
@@ -1145,7 +1201,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void applyDexScale(boolean reset) {
-        if (selected == null || pacingBusy) return;
+        if (selected == null || pacingBusy || internalDexSelected()) return;
         int id = selected.getInt("id");
         String identity = selected.getString("identity", "");
         if (id <= Display.DEFAULT_DISPLAY || identity.isEmpty()) return;

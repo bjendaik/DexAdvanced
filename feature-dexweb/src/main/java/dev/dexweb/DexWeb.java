@@ -32,6 +32,16 @@ public final class DexWeb {
         return active != null && active.streaming() && active.virtualPreset() != null ? active : null;
     }
 
+    static DexService.InternalDisplay internalDisplay() {
+        DexService active = DexService.current;
+        return active == null ? null : active.internalDisplay();
+    }
+
+    public static boolean isInternalDisplay(int displayId, String name) {
+        var display = internalDisplay();
+        return display != null && display.id() == displayId && display.name().equals(name);
+    }
+
     public static String sessionStatus(Context context) {
         DexService active = DexService.current;
         if (active != null) {

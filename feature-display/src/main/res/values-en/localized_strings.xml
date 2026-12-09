@@ -33,6 +33,7 @@
     <string name="display_scale_ratio">Aspect ratio</string>
     <string name="display_scale_density">DPI</string>
     <string name="display_readonly_field">%1$s (read-only)</string>
+    <string name="display_internal_dex_readonly">Internal Wireless DeX display settings are read-only.</string>
     <string name="display_current_dpi">%1$d DPI</string>
     <string name="display_scale_apply">Apply DeX Scale</string>
     <string name="display_scale_reset">Default</string>

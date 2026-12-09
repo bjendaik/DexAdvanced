@@ -33,6 +33,7 @@
     <string name="display_scale_ratio">Tỉ lệ màn hình</string>
     <string name="display_scale_density">DPI</string>
     <string name="display_readonly_field">%1$s (chỉ đọc)</string>
+    <string name="display_internal_dex_readonly">Các thông số của Wireless DeX nội bộ chỉ đọc.</string>
     <string name="display_current_dpi">%1$d DPI</string>
     <string name="display_scale_apply">Áp dụng Scale DeX</string>
     <string name="display_scale_reset">Mặc định</string>

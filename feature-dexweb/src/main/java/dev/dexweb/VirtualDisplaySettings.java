@@ -13,6 +13,7 @@ import com.dexadvanced.notifications.HoverTooltips;
 import com.nhb.sda.DisplayPanel;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
@@ -67,11 +68,14 @@ public final class VirtualDisplaySettings {
 
         Runnable update = new Runnable() {
             private boolean available = DexWeb.hasVirtualDisplay();
+            private DexService.InternalDisplay internalDisplay = DexWeb.internalDisplay();
 
             @Override public void run() {
                 boolean active = DexWeb.hasVirtualDisplay();
-                if (active != available) {
+                var currentInternalDisplay = DexWeb.internalDisplay();
+                if (active != available || !Objects.equals(internalDisplay, currentInternalDisplay)) {
                     available = active;
+                    internalDisplay = currentInternalDisplay;
                     views.refreshDisplays().run();
                 }
                 if (views.apply().isShown()) render();

@@ -53,6 +53,8 @@ public final class DexService extends Service implements LanServer.Desktop {
     private volatile String descriptor = "";
     private volatile boolean videoReady;
     private volatile VirtualPreset virtualPreset;
+    private volatile InternalDisplay internalDisplay;
+    record InternalDisplay(int id, String name) {}
     private record ResizeRequest(VirtualPreset preset, boolean savePreset) {}
     private record StreamRate(float framesPerSecond, long sampledAt) {}
     private final AtomicReference<ResizeRequest> virtualResize = new AtomicReference<>();
@@ -185,6 +187,8 @@ public final class DexService extends Service implements LanServer.Desktop {
                 descriptor = getString(R.string.web_open_virtual);
                 Journal.add(descriptor + " · H.264 " + opened.getString("encoder", "") + " · " + detail);
             } else {
+                internalDisplay = new InternalDisplay(opened.getInt("displayId", -1),
+                        opened.getString("displayName", ""));
                 descriptor = getString(R.string.web_open_wireless);
                 Journal.add("Wireless DeX RTSP PLAY · H.264 RTP/MPEG-TS · " + detail);
             }
@@ -329,6 +333,7 @@ public final class DexService extends Service implements LanServer.Desktop {
     }
 
     LanServer server() { return server; }
+    InternalDisplay internalDisplay() { return live ? internalDisplay : null; }
     boolean streaming() { return videoReady && live && lastFailure.isEmpty(); }
     @Override public String descriptor() { return descriptor; }
 

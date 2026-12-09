@@ -84,6 +84,8 @@ public final class ShellDisplay extends IShellDisplay.Stub {
             opened.thread.start();
             Bundle response = new Bundle();
             response.putString("displayLabel", source.label());
+            response.putInt("displayId", source.id());
+            response.putString("displayName", source.name());
             if (virtual != null) response.putString("encoder", virtual.encoderName());
             return response;
         } catch (Exception | LinkageError error) {
