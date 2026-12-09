@@ -16,6 +16,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
@@ -29,7 +30,6 @@ import com.google.android.material.materialswitch.MaterialSwitch;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -158,7 +158,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     public View createView(Context context, boolean dark, int accent, int onAccent, int surface, int pageIcon,
-                           String virtualName, BiConsumer<LinearLayout, LinearLayout> virtualSettings) {
+                           String virtualName, Consumer<VirtualControls> virtualSettings) {
         hide();
         virtualDisplayName = virtualSettings == null ? null : virtualName;
         Configuration configuration = new Configuration(context.getResources().getConfiguration());
@@ -250,7 +250,16 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         pacingCard.addView(virtualOptions);
         physicalOptions = Ui.column(panelContext);
         pacingCard.addView(physicalOptions);
-        if (virtualSettings != null) virtualSettings.accept(virtualInfo, virtualOptions);
+        if (virtualSettings != null) {
+            Ui.text(virtualInfo, host.getString(R.string.display_measured_pacing), 13);
+            TextView measured = Ui.heading(virtualInfo, "— fps", 34);
+            TextView targetRate = Ui.text(virtualInfo, "", 14);
+            TextView displayMode = Ui.text(virtualInfo, "", 14);
+            ScaleFields fields = scaleFields(virtualOptions, accent, () -> {}, () -> {}, () -> {}, () -> {}, () -> {});
+            TextView feedback = Ui.text(virtualOptions, "", 14);
+            virtualSettings.accept(new VirtualControls(measured, targetRate, displayMode, fields.resolution(),
+                    fields.ratio(), fields.refreshRate(), fields.density(), fields.apply(), fields.reset(), feedback));
+        }
         card = physicalOptions;
         samsungRefresh = Ui.button(card, host.getString(R.string.display_high_refresh_on), accent, this::samsungHighRefresh);
         HoverTooltips.bind(samsungRefresh, host.getString(R.string.tip_display_high_refresh_btn));
@@ -261,33 +270,24 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         pacingSize = spinner(phoneSizeBox, host.getString(R.string.display_resolution), this::updatePacingRates);
         card.addView(phoneSizeBox);
 
-        scaleTopRow = twoColRow();
+        ScaleFields fields = scaleFields(card, accent, this::onScaleSizeChanged, this::onScaleRatioChanged,
+                () -> setPacingEnabled(app.shizuku.snapshot()), this::applyCombined, () -> applyDexScale(true));
+        scaleTopRow = fields.topRow();
         scaleTopRow.setVisibility(View.GONE);
-        LinearLayout topLeftCell = twoColCell(scaleTopRow, true);
-        LinearLayout topRightCell = twoColCell(scaleTopRow, false);
-        scaleSize = spinner(topLeftCell, host.getString(R.string.display_scale_size), this::onScaleSizeChanged);
+        bottomLeftCell = fields.refreshCell();
+        bottomRightCell = fields.densityCell();
+        scaleSize = fields.resolution();
+        scaleRatio = fields.ratio();
+        pacingRate = fields.refreshRate();
+        scaleDensity = fields.density();
+        pacingApply = fields.apply();
+        scaleReset = fields.reset();
         HoverTooltips.bind(scaleSize, host.getString(R.string.tip_display_scale_size));
-        scaleRatio = spinner(topRightCell, host.getString(R.string.display_scale_ratio), this::onScaleRatioChanged);
         HoverTooltips.bind(scaleRatio, host.getString(R.string.tip_display_scale_ratio));
-        card.addView(scaleTopRow);
-
-        LinearLayout bottomRow = twoColRow();
-        bottomLeftCell = twoColCell(bottomRow, true);
-        bottomRightCell = twoColCell(bottomRow, false);
-        pacingRate = spinner(bottomLeftCell, host.getString(R.string.display_refresh_rate), () -> setPacingEnabled(app.shizuku.snapshot()));
         HoverTooltips.bind(pacingRate, host.getString(R.string.tip_display_pacing_rate));
-        scaleDensity = spinner(bottomRightCell, host.getString(R.string.display_scale_density), () -> {});
         HoverTooltips.bind(scaleDensity, host.getString(R.string.tip_display_scale_density));
-        card.addView(bottomRow);
-
-        LinearLayout actionButtons = new LinearLayout(panelContext);
-        pacingApply = Ui.button(actionButtons, host.getString(R.string.display_apply), accent, this::applyCombined);
         HoverTooltips.bind(pacingApply, host.getString(R.string.tip_display_apply));
-        scaleReset = Ui.button(actionButtons, host.getString(R.string.display_scale_reset), accent, () -> applyDexScale(true));
         HoverTooltips.bind(scaleReset, host.getString(R.string.tip_display_scale_reset));
-        pacingApply.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        scaleReset.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        card.addView(actionButtons);
 
         confirmation = Ui.column(panelContext);
         confirmation.setVisibility(View.GONE);
@@ -341,6 +341,37 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         });
         render();
         return page;
+    }
+
+    public record VirtualControls(TextView frameRate, TextView targetRate, TextView currentMode,
+                                  Spinner resolution, Spinner ratio, Spinner refreshRate, Spinner density,
+                                  Button apply, Button reset, TextView feedback) {}
+
+    private record ScaleFields(LinearLayout topRow, LinearLayout refreshCell, LinearLayout densityCell,
+                               Spinner resolution, Spinner ratio, Spinner refreshRate, Spinner density,
+                               MaterialButton apply, MaterialButton reset) {}
+
+    private ScaleFields scaleFields(LinearLayout card, int accent, Runnable changeResolution, Runnable changeRatio,
+                                    Runnable changeRate, Runnable apply, Runnable reset) {
+        LinearLayout top = twoColRow();
+        Spinner resolution = spinner(twoColCell(top, true), host.getString(R.string.display_scale_size), changeResolution);
+        Spinner ratio = spinner(twoColCell(top, false), host.getString(R.string.display_scale_ratio), changeRatio);
+        card.addView(top);
+
+        LinearLayout bottom = twoColRow();
+        LinearLayout refreshCell = twoColCell(bottom, true);
+        LinearLayout densityCell = twoColCell(bottom, false);
+        Spinner refresh = spinner(refreshCell, host.getString(R.string.display_refresh_rate), changeRate);
+        Spinner density = spinner(densityCell, host.getString(R.string.display_scale_density), () -> {});
+        card.addView(bottom);
+
+        var buttons = new LinearLayout(panelContext);
+        var applyButton = Ui.button(buttons, host.getString(R.string.display_apply), accent, apply);
+        var resetButton = Ui.button(buttons, host.getString(R.string.display_scale_reset), accent, reset);
+        applyButton.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        resetButton.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(buttons);
+        return new ScaleFields(top, refreshCell, densityCell, resolution, ratio, refresh, density, applyButton, resetButton);
     }
 
     private LinearLayout twoColRow() {

@@ -279,7 +279,7 @@ public final class DexWebPanel {
         boolean show = selectedMode == VIRTUAL_MODE || running != null;
         virtualSettings.setVisibility(show ? View.VISIBLE : View.GONE);
         if (show) {
-            var size = running != null ? running : VirtualDisplaySettings.load(preferences);
+            var size = running != null ? running : VirtualDisplaySettings.load(preferences).resolution();
             PhoneUi.setText(virtualSettings, host.getString(R.string.web_open_virtual_settings, size));
         }
     }
@@ -318,12 +318,13 @@ public final class DexWebPanel {
             return;
         }
         boolean useVirtual = selectedMode == VIRTUAL_MODE;
-        VirtualResolution selected = VirtualDisplaySettings.load(preferences);
+        VirtualPreset selected = VirtualDisplaySettings.load(preferences);
         preferences.edit().putBoolean("virtual_mode", useVirtual).apply();
         launchingUntil = SystemClock.uptimeMillis() + 1200;
         host.startForegroundService(new Intent(host, DexService.class).putExtra(DexService.NETWORK, selectedNetwork.authority())
                 .putExtra(DexService.VIRTUAL_WIDTH, useVirtual ? selected.width() : 0)
                 .putExtra(DexService.VIRTUAL_HEIGHT, useVirtual ? selected.height() : 0)
+                .putExtra(DexService.VIRTUAL_DPI, selected.dpi())
                 .putExtra(DexService.DIRECT_ACCESS, directAccess.isChecked()));
     }
 

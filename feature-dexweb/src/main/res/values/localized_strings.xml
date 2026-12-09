@@ -12,8 +12,6 @@
     <string name="web_virtual_settings_title">Màn hình ảo DeX Web</string>
     <string name="web_virtual_settings_hint">Cấu hình đã lưu áp dụng khi mở phiên màn hình ảo.</string>
     <string name="web_open_virtual_settings">Cài màn hình ảo · %1$s</string>
-    <string name="web_virtual_ratio">Tỷ lệ</string>
-    <string name="web_virtual_resolution">Độ phân giải</string>
     <string name="web_no_address">Chưa có địa chỉ</string>
     <string name="web_inactive">Chưa mở phiên</string>
     <string name="web_open">Mở phiên</string>
@@ -79,10 +77,12 @@
     <string name="tip_web_start">Mở hoặc dừng máy chủ phát DeX Web trên cổng 8080.</string>
     <string name="tip_web_copy">Sao chép đường dẫn URL DeX Web hiện tại vào bộ nhớ tạm để mở trên Chrome.</string>
     <string name="tip_web_files">Chọn tệp từ điện thoại để gửi trực tiếp sang trình duyệt Chrome đang kết nối.</string>
-    <string name="web_virtual_measured_rate">Tốc độ khung hình đo được</string>
-    <string name="web_virtual_active_size">Độ phân giải đang dùng · %1$s</string>
     <string name="web_virtual_target_refresh">Tần số quét mục tiêu · %1$d Hz (cố định)</string>
-    <string name="web_virtual_apply">Áp dụng</string>
     <string name="web_virtual_preset_saved">Đã lưu cho lần mở màn hình ảo tiếp theo.</string>
     <string name="web_virtual_resizing">Đang đổi độ phân giải…</string>
+    <string name="web_virtual_active_preset">Độ phân giải đang dùng · %1$s · %2$d DPI</string>
+    <string name="web_virtual_scale_dpi">%1$d%% · %2$d DPI</string>
+    <string name="web_virtual_default_dpi">100%% · %1$d DPI (Mặc định)</string>
+    <string name="tip_web_virtual_dpi">Đổi mật độ giao diện trên màn hình ảo DeX Web.</string>
+    <string name="tip_web_virtual_refresh">Màn hình ảo DeX Web dùng tần số mục tiêu 30 Hz.</string>
 </resources>

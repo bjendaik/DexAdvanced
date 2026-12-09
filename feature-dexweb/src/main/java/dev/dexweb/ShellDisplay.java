@@ -51,16 +51,16 @@ public final class ShellDisplay extends IShellDisplay.Stub {
     }
 
     @Override public synchronized Bundle start(ParcelFileDescriptor output, IBinder lifetime, int virtualWidth,
-                                               int virtualHeight) {
+                                               int virtualHeight, int virtualDpi) {
         try {
-            return asShell(() -> open(output, lifetime, virtualWidth, virtualHeight));
+            return asShell(() -> open(output, lifetime, virtualWidth, virtualHeight, virtualDpi));
         } catch (RuntimeException error) {
             try { output.close(); } catch (Exception ignored) { }
             throw error;
         }
     }
 
-    private Bundle open(ParcelFileDescriptor output, IBinder lifetime, int virtualWidth, int virtualHeight) throws Exception {
+    private Bundle open(ParcelFileDescriptor output, IBinder lifetime, int virtualWidth, int virtualHeight, int virtualDpi) throws Exception {
         if (session != null) throw new IllegalStateException("Phiên cũ vẫn đang đóng.");
         if (!initiallyUnlocked()) throw new IllegalStateException("Điện thoại cần được mở khóa.");
         NativeDex nativeDex = null;
@@ -69,7 +69,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
             Wire.Guard allowed = () -> pipeOpen(output);
             PlatformDisplays.Info source;
             if (virtualWidth != 0 || virtualHeight != 0) {
-                virtual = new VirtualCapture(context, VirtualResolution.requireSupported(virtualWidth, virtualHeight));
+                virtual = new VirtualCapture(context, VirtualPreset.requireSupported(virtualWidth, virtualHeight, virtualDpi));
                 source = virtual.awaitDisplay(displays, allowed);
             } else {
                 nativeDex = new NativeDex();
@@ -131,10 +131,10 @@ public final class ShellDisplay extends IShellDisplay.Stub {
         });
     }
 
-    @Override public synchronized boolean resizeVirtual(int width, int height) {
+    @Override public synchronized boolean resizeVirtual(int width, int height, int dpi) {
         return asShell(() -> {
             if (session == null || session.virtual == null || session.pendingResize != null || !session.active()) return false;
-            session.pendingResize = VirtualResolution.requireSupported(width, height);
+            session.pendingResize = VirtualPreset.requireSupported(width, height, dpi);
             return true;
         });
     }
@@ -189,7 +189,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
         final IBinder.DeathRecipient death = this::stop;
         final Thread thread;
         volatile boolean stopped;
-        volatile VirtualResolution pendingResize;
+        volatile VirtualPreset pendingResize;
 
         Session(PlatformDisplays.Info source, NativeDex nativeDex, VirtualCapture virtual, DisplayInput input,
                 ParcelFileDescriptor output, IBinder lifetime) {
@@ -251,7 +251,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
         private void drainVirtual(DataOutputStream stream) throws Exception {
             while (!stopped) {
                 virtual.drain(stream, () -> pendingResize == null && active());
-                VirtualResolution next = pendingResize;
+                VirtualPreset next = pendingResize;
                 if (stopped || next == null) return;
                 String failure = null;
                 synchronized (ShellDisplay.this) {
@@ -269,7 +269,7 @@ public final class ShellDisplay extends IShellDisplay.Stub {
                     }
                 }
                 if (failure == null) {
-                    Wire.send(stream, Wire.RESIZED, ByteBuffer.allocate(8).putInt(next.width()).putInt(next.height()).array());
+                    Wire.send(stream, Wire.RESIZED, ByteBuffer.allocate(12).putInt(next.width()).putInt(next.height()).putInt(next.dpi()).array());
                 } else {
                     Wire.send(stream, Wire.RESIZE_FAILED, failure.getBytes(StandardCharsets.UTF_8));
                 }

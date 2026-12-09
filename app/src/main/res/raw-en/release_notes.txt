@@ -1,3 +1,4 @@
+• Matched the wired and DeX Web virtual display settings layouts and added DPI controls.
 • Added the DeX Web virtual display to the display picker and enabled resolution changes during a session.
 • Moved DeX Web virtual display aspect ratio and resolution settings to the Display tab.
 • Kept Miracast search results and added previously connected displays with Connect and Remove actions.

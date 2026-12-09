@@ -35,6 +35,7 @@ public final class DexService extends Service implements LanServer.Desktop {
     static final String DIRECT_ACCESS = "directAccess";
     static final String VIRTUAL_WIDTH = "virtualWidth";
     static final String VIRTUAL_HEIGHT = "virtualHeight";
+    static final String VIRTUAL_DPI = "virtualDpi";
     static final String NETWORK = "network";
     static final String STOP = "dev.dexweb.STOP";
     static volatile DexService current;
@@ -51,8 +52,8 @@ public final class DexService extends Service implements LanServer.Desktop {
     private volatile IShellDisplay shell;
     private volatile String descriptor = "";
     private volatile boolean videoReady;
-    private volatile VirtualResolution virtualSize;
-    private record ResizeRequest(VirtualResolution size, boolean savePreset) {}
+    private volatile VirtualPreset virtualPreset;
+    private record ResizeRequest(VirtualPreset preset, boolean savePreset) {}
     private record StreamRate(float framesPerSecond, long sampledAt) {}
     private final AtomicReference<ResizeRequest> virtualResize = new AtomicReference<>();
     private volatile StreamRate virtualRate;
@@ -95,10 +96,11 @@ public final class DexService extends Service implements LanServer.Desktop {
         } else {
             int virtualWidth = intent.getIntExtra(VIRTUAL_WIDTH, 0);
             int virtualHeight = intent.getIntExtra(VIRTUAL_HEIGHT, 0);
+            int virtualDpi = intent.getIntExtra(VIRTUAL_DPI, VirtualPreset.DEFAULT_DPI);
             boolean directAccess = intent.getBooleanExtra(DIRECT_ACCESS, false);
             try {
                 acquireWakeLock();
-                new Thread(() -> run(address, virtualWidth, virtualHeight, directAccess), "dex-web-session").start();
+                new Thread(() -> run(address, virtualWidth, virtualHeight, virtualDpi, directAccess), "dex-web-session").start();
             } catch (RuntimeException error) {
                 failCapture(ShellDisplay.describe(error));
             }
@@ -127,13 +129,13 @@ public final class DexService extends Service implements LanServer.Desktop {
                 new Notification.Action.Builder(null, getString(R.string.web_stop), stop).build());
     }
 
-    private void run(String address, int virtualWidth, int virtualHeight, boolean directAccess) {
+    private void run(String address, int virtualWidth, int virtualHeight, int virtualDpi, boolean directAccess) {
         boolean useVirtual = virtualWidth != 0 || virtualHeight != 0;
         IShellDisplay access = ShellAccess.ready();
         boolean linked = false;
         boolean started = false;
         try {
-            if (useVirtual) virtualSize = VirtualResolution.requireSupported(virtualWidth, virtualHeight);
+            if (useVirtual) virtualPreset = VirtualPreset.requireSupported(virtualWidth, virtualHeight, virtualDpi);
             if (access == null) throw new IllegalStateException(getString(R.string.web_shizuku_not_ready));
             NetworkChoice network = NetworkChoice.available().stream()
                     .filter(item -> item.authority().equals(address)).findFirst()
@@ -165,7 +167,7 @@ public final class DexService extends Service implements LanServer.Desktop {
                         : "Samsung Wireless DeX";
                 Journal.add("Khởi động " + mode + " · " + Build.MODEL + " · Android "
                         + Build.VERSION.RELEASE + " · " + Build.DISPLAY);
-                opened = access.start(output, lifetime, virtualWidth, virtualHeight);
+                opened = access.start(output, lifetime, virtualWidth, virtualHeight, virtualDpi);
                 if (opened.getBoolean(ShellDisplay.WIRELESS_DISPLAY_BUSY)) {
                     String reason = getString(R.string.web_wireless_display_busy);
                     synchronized (resources) {
@@ -203,7 +205,7 @@ public final class DexService extends Service implements LanServer.Desktop {
 
     private void readFrames(ParcelFileDescriptor pipe, LanServer destination) throws Exception {
         String codec = null;
-        VirtualResolution resized = null;
+        VirtualPreset resized = null;
         long lastLogged = 0;
         try (DataInputStream input = new DataInputStream(new BufferedInputStream(new ParcelFileDescriptor.AutoCloseInputStream(pipe)))) {
             while (canShare()) {
@@ -231,9 +233,9 @@ public final class DexService extends Service implements LanServer.Desktop {
                         if (packet.length <= Wire.TIMING_BYTES) throw new IllegalStateException("Invalid timed frame.");
                         destination.video(packet, kind == Wire.TIMED_KEYFRAME, true);
                         if (resized != null && kind == Wire.TIMED_KEYFRAME) {
-                            virtualSize = resized;
+                            virtualPreset = resized;
                             ResizeRequest request = virtualResize.get();
-                            if (request != null && request.savePreset() && request.size().equals(resized)) {
+                            if (request != null && request.savePreset() && request.preset().equals(resized)) {
                                 VirtualDisplaySettings.savePreset(getSharedPreferences(DexWeb.PREFERENCES, MODE_PRIVATE), resized);
                             }
                             resized = null;
@@ -243,9 +245,9 @@ public final class DexService extends Service implements LanServer.Desktop {
                         }
                     }
                     case Wire.RESIZED -> {
-                        if (length != 8) throw new IllegalStateException("Invalid virtual display size.");
+                        if (length != 12) throw new IllegalStateException("Invalid virtual display configuration.");
                         var dimensions = ByteBuffer.wrap(packet);
-                        resized = VirtualResolution.requireSupported(dimensions.getInt(), dimensions.getInt());
+                        resized = VirtualPreset.requireSupported(dimensions.getInt(), dimensions.getInt(), dimensions.getInt());
                         codec = null;
                     }
                     case Wire.RESIZE_FAILED -> {
@@ -256,9 +258,9 @@ public final class DexService extends Service implements LanServer.Desktop {
                     case Wire.STATS -> {
                         long now = System.nanoTime();
                         boolean log = now - lastLogged >= TimeUnit.SECONDS.toNanos(8);
-                        if (log || virtualSize != null) {
+                        if (log || virtualPreset != null) {
                             String stats = new String(packet, StandardCharsets.UTF_8);
-                            if (virtualSize != null) updateVirtualRate(stats);
+                            if (virtualPreset != null) updateVirtualRate(stats);
                             if (log) {
                                 Journal.add(stats);
                                 lastLogged = now;
@@ -348,7 +350,12 @@ public final class DexService extends Service implements LanServer.Desktop {
         notifyObservers();
     }
 
-    @Override public VirtualResolution virtualResolution() { return virtualSize; }
+    VirtualPreset virtualPreset() { return virtualPreset; }
+
+    @Override public VirtualResolution virtualResolution() {
+        VirtualPreset preset = virtualPreset;
+        return preset == null ? null : preset.resolution();
+    }
 
     @Override public boolean resizingVirtual() { return virtualResize.get() != null; }
 
@@ -368,18 +375,19 @@ public final class DexService extends Service implements LanServer.Desktop {
     }
 
     @Override public boolean resizeVirtual(VirtualResolution size) {
-        return resizeVirtual(size, false);
+        VirtualPreset current = virtualPreset;
+        return current != null && resizeVirtual(current.withResolution(size), false);
     }
 
-    boolean resizeVirtual(VirtualResolution size, boolean savePreset) {
+    boolean resizeVirtual(VirtualPreset preset, boolean savePreset) {
         IShellDisplay access = shell;
-        VirtualResolution currentSize = virtualSize;
-        if (!live || access == null || currentSize == null || currentSize.equals(size) || !lastFailure.isEmpty()) return false;
-        var request = new ResizeRequest(size, savePreset);
+        VirtualPreset current = virtualPreset;
+        if (!live || access == null || current == null || current.equals(preset) || !lastFailure.isEmpty()) return false;
+        var request = new ResizeRequest(preset, savePreset);
         if (!virtualResize.compareAndSet(null, request)) return false;
         boolean accepted = false;
         try {
-            accepted = access.resizeVirtual(size.width(), size.height());
+            accepted = access.resizeVirtual(preset.width(), preset.height(), preset.dpi());
             if (accepted && savePreset) {
                 LanServer active = server;
                 if (active != null) active.virtualStateChanged("");

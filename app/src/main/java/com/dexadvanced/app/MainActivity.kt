@@ -184,7 +184,7 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
                     displayPanel.createView(context, dark, colors.primary.toArgb(),
                         colors.onPrimary.toArgb(), colors.surface.toArgb(), Destination.DISPLAY.icon,
                         context.getString(dev.dexweb.R.string.web_virtual_settings_title),
-                        if (DexWeb.isSupported()) java.util.function.BiConsumer(VirtualDisplaySettings::addTo) else null)
+                        if (DexWeb.isSupported()) java.util.function.Consumer(VirtualDisplaySettings::addTo) else null)
                 },
                 onToggleSpen = { toggleSpenSession() },
                 onToggleProtection = { chargingFeature.toggleProtection(this) },

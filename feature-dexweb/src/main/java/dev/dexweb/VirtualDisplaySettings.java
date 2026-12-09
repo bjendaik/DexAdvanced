@@ -5,107 +5,117 @@ import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.PopupMenu;
-import android.widget.TextView;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Spinner;
 
 import com.dexadvanced.notifications.HoverTooltips;
+import com.nhb.sda.DisplayPanel;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.stream.Collectors;
 
 public final class VirtualDisplaySettings {
     private static final String SAVED_WIDTH = "virtual_width";
     private static final String SAVED_HEIGHT = "virtual_height";
+    private static final String SAVED_DPI = "virtual_dpi";
+    private static final List<VirtualResolution.Ratio> RATIOS = List.of(VirtualResolution.Ratio.values());
+    private final DisplayPanel.VirtualControls views;
     private final Context context;
     private final SharedPreferences preferences;
-    private final Button ratio, resolution, apply;
-    private final TextView measuredRate, currentMode, feedback;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private VirtualResolution selected, pendingSize;
+    private VirtualPreset selected, pending;
     private DexService session;
-    private boolean edited, submitting;
+    private boolean edited, submitting, updating;
     private int message;
-    private PopupMenu menu;
 
-    public static void addTo(LinearLayout summary, LinearLayout controls) {
-        new VirtualDisplaySettings(summary, controls);
+    public static void addTo(DisplayPanel.VirtualControls controls) {
+        new VirtualDisplaySettings(controls);
     }
 
-    private VirtualDisplaySettings(LinearLayout summary, LinearLayout controls) {
-        context = controls.getContext();
+    private VirtualDisplaySettings(DisplayPanel.VirtualControls controls) {
+        views = controls;
+        context = views.apply().getContext();
         preferences = context.getSharedPreferences(DexWeb.PREFERENCES, Context.MODE_PRIVATE);
         selected = load(preferences);
-        PhoneUi.text(summary, context.getString(R.string.web_virtual_measured_rate), 13);
-        measuredRate = PhoneUi.text(summary, "", 26);
-        currentMode = PhoneUi.text(summary, "", 14);
-
-        var row = new LinearLayout(context);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        controls.addView(row, new LinearLayout.LayoutParams(-1, -2));
-        var ratioColumn = PhoneUi.column(context);
-        var ratioLayout = new LinearLayout.LayoutParams(0, -2, 1f);
-        ratioLayout.setMarginEnd(PhoneUi.dp(context, 10));
-        row.addView(ratioColumn, ratioLayout);
-        var resolutionColumn = PhoneUi.column(context);
-        row.addView(resolutionColumn, new LinearLayout.LayoutParams(0, -2, 1.6f));
-        ratio = PhoneUi.selector(ratioColumn, context.getString(R.string.web_virtual_ratio), this::chooseRatio);
-        HoverTooltips.bind(ratio, context.getString(R.string.tip_web_ratio));
-        resolution = PhoneUi.selector(resolutionColumn, context.getString(R.string.web_virtual_resolution),
-                this::chooseResolution);
-        HoverTooltips.bind(resolution, context.getString(R.string.tip_web_resolution));
-        PhoneUi.text(controls, context.getString(R.string.web_virtual_target_refresh, VirtualCapture.FPS), 14);
-        apply = PhoneUi.button(controls, context.getString(R.string.web_virtual_apply), this::apply);
-        feedback = PhoneUi.text(controls, "", 14);
+        HoverTooltips.bind(views.ratio(), context.getString(R.string.tip_web_ratio));
+        HoverTooltips.bind(views.resolution(), context.getString(R.string.tip_web_resolution));
+        HoverTooltips.bind(views.density(), context.getString(R.string.tip_web_virtual_dpi));
+        HoverTooltips.bind(views.refreshRate(), context.getString(R.string.tip_web_virtual_refresh));
+        setOptions(views.refreshRate(), List.of(VirtualCapture.FPS + " Hz"), 0);
+        views.refreshRate().setEnabled(false);
+        onSelected(views.ratio(), index -> {
+            if (index >= RATIOS.size()) return;
+            var ratio = RATIOS.get(index);
+            if (ratio != selected.resolution().ratio()) {
+                select(selected.withResolution(ratio.closestToHeight(selected.height())));
+            }
+        });
+        onSelected(views.resolution(), index -> {
+            var options = selected.resolution().ratio().resolutions;
+            if (index < options.size()) select(selected.withResolution(options.get(index)));
+        });
+        onSelected(views.density(), index -> {
+            var values = VirtualPreset.densities(selected.resolution());
+            if (index < values.size()) select(new VirtualPreset(selected.resolution(), values.get(index)));
+        });
+        views.apply().setOnClickListener(view -> apply());
+        views.reset().setOnClickListener(view -> {
+            select(VirtualPreset.DEFAULT);
+            apply();
+        });
         render();
 
         Runnable update = new Runnable() {
             @Override public void run() {
-                if (controls.isShown()) render();
+                if (views.apply().isShown()) render();
                 main.postDelayed(this, 500);
             }
         };
-        controls.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+        views.apply().addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View view) { main.post(update); }
-            @Override public void onViewDetachedFromWindow(View view) {
-                main.removeCallbacks(update);
-                if (menu != null) menu.dismiss();
-            }
+            @Override public void onViewDetachedFromWindow(View view) { main.removeCallbacks(update); }
         });
     }
 
-    static VirtualResolution load(SharedPreferences preferences) {
-        return VirtualResolution.restore(
+    static VirtualPreset load(SharedPreferences preferences) {
+        return VirtualPreset.restore(
                 preferences.getInt(SAVED_WIDTH, VirtualResolution.DEFAULT.width()),
-                preferences.getInt(SAVED_HEIGHT, 0));
+                preferences.getInt(SAVED_HEIGHT, 0),
+                preferences.getInt(SAVED_DPI, VirtualPreset.DEFAULT_DPI));
     }
 
-    static void savePreset(SharedPreferences preferences, VirtualResolution size) {
-        preferences.edit().putInt(SAVED_WIDTH, size.width()).putInt(SAVED_HEIGHT, size.height()).apply();
+    static void savePreset(SharedPreferences preferences, VirtualPreset preset) {
+        preferences.edit().putInt(SAVED_WIDTH, preset.width()).putInt(SAVED_HEIGHT, preset.height())
+                .putInt(SAVED_DPI, preset.dpi()).apply();
     }
 
-    private void chooseRatio() {
-        choose(ratio, List.of(VirtualResolution.Ratio.values()), selected.ratio(),
-                value -> select(value.closestToHeight(selected.height())));
-    }
-
-    private void chooseResolution() {
-        choose(resolution, selected.ratio().resolutions, selected, this::select);
-    }
-
-    private <T> void choose(View anchor, List<T> options, T selection, Consumer<T> listener) {
-        if (menu != null) menu.dismiss();
-        menu = PhoneUi.choiceMenu(anchor, options, selection, listener);
-        menu.setOnDismissListener(popup -> {
-            if (menu == popup) menu = null;
+    private void onSelected(Spinner spinner, IntConsumer change) {
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (!updating && spinner.isEnabled()) change.accept(position);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
         });
-        menu.show();
     }
 
-    private void select(VirtualResolution size) {
-        selected = size;
+    private static void setOptions(Spinner spinner, List<String> labels, int index) {
+        var current = spinner.getAdapter();
+        boolean same = current != null && current.getCount() == labels.size();
+        for (int i = 0; same && i < labels.size(); i++) same = labels.get(i).equals(current.getItem(i));
+        if (!same) {
+            var adapter = new ArrayAdapter<>(spinner.getContext(), android.R.layout.simple_spinner_item, labels);
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            spinner.setAdapter(adapter);
+        }
+        if (spinner.getSelectedItemPosition() != index) spinner.setSelection(index, false);
+    }
+
+    private void select(VirtualPreset preset) {
+        if (preset.equals(selected)) return;
+        selected = preset;
         edited = true;
         message = 0;
         render();
@@ -113,16 +123,16 @@ public final class VirtualDisplaySettings {
 
     private static DexService activeVirtualSession() {
         DexService active = DexService.current;
-        return active != null && active.canShare() && active.virtualResolution() != null ? active : null;
+        return active != null && active.canShare() && active.virtualPreset() != null ? active : null;
     }
 
     private void apply() {
         render();
-        if (!apply.isEnabled()) return;
+        if (!views.apply().isEnabled()) return;
         DexService active = session;
-        VirtualResolution size = selected;
-        if (active == null) {
-            savePreset(preferences, size);
+        VirtualPreset preset = selected;
+        if (active == null || preset.equals(active.virtualPreset())) {
+            savePreset(preferences, preset);
             edited = false;
             message = R.string.web_virtual_preset_saved;
             render();
@@ -130,15 +140,15 @@ public final class VirtualDisplaySettings {
         }
 
         submitting = true;
-        pendingSize = size;
+        pending = preset;
         message = 0;
         render();
-        CompletableFuture.supplyAsync(() -> active.resizeVirtual(size, true)).whenComplete((accepted, error) ->
+        CompletableFuture.supplyAsync(() -> active.resizeVirtual(preset, true)).whenComplete((accepted, error) ->
                 main.post(() -> {
-                    if (session != active || pendingSize != size) return;
+                    if (session != active || pending != preset) return;
                     submitting = false;
                     if (error != null || !Boolean.TRUE.equals(accepted)) {
-                        pendingSize = null;
+                        pending = null;
                         message = R.string.web_resize_unavailable;
                     }
                     render();
@@ -149,36 +159,56 @@ public final class VirtualDisplaySettings {
         DexService active = activeVirtualSession();
         if (session != active) {
             session = active;
-            pendingSize = null;
+            pending = null;
             edited = false;
             submitting = false;
             message = 0;
         }
-        VirtualResolution saved = load(preferences);
-        VirtualResolution actual = active == null ? null : active.virtualResolution();
+        VirtualPreset saved = load(preferences);
+        VirtualPreset actual = active == null ? null : active.virtualPreset();
+        VirtualPreset baseline = actual == null ? saved : actual;
         boolean changing = submitting || active != null && active.resizingVirtual();
-        if (pendingSize != null && !changing) {
-            boolean applied = pendingSize.equals(actual);
+        if (pending != null && !changing) {
+            boolean applied = pending.equals(actual);
             edited = !applied;
             message = applied ? R.string.web_resize_applied : R.string.web_resize_unavailable;
-            pendingSize = null;
+            pending = null;
         }
-        if (!edited) selected = actual == null ? saved : actual;
+        if (!edited) selected = baseline;
 
         float fps = active == null ? Float.NaN : active.virtualFps();
         var locale = context.getResources().getConfiguration().getLocales().get(0);
-        PhoneUi.setText(measuredRate, Float.isFinite(fps) ? String.format(locale, "%.1f fps", fps) : "— fps");
-        PhoneUi.setText(currentMode, active == null ? context.getString(R.string.web_inactive)
-                : context.getString(R.string.web_virtual_active_size, actual.toString()));
-        PhoneUi.setText(ratio, selected.ratio().toString());
-        PhoneUi.setText(resolution, selected.toString());
+        PhoneUi.setText(views.frameRate(), Float.isFinite(fps) ? String.format(locale, "%.1f fps", fps) : "— fps");
+        PhoneUi.setText(views.targetRate(), context.getString(R.string.web_virtual_target_refresh, VirtualCapture.FPS));
+        PhoneUi.setText(views.currentMode(), actual == null ? context.getString(R.string.web_inactive)
+                : context.getString(R.string.web_virtual_active_preset, actual.resolution().toString(), actual.dpi()));
+
+        var selectedRatio = selected.resolution().ratio();
+        var densities = VirtualPreset.densities(selected.resolution());
+        updating = true;
+        setOptions(views.ratio(), RATIOS.stream().map(Object::toString).collect(Collectors.toList()), RATIOS.indexOf(selectedRatio));
+        setOptions(views.resolution(), selectedRatio.resolutions.stream().map(Object::toString).collect(Collectors.toList()),
+                selectedRatio.resolutions.indexOf(selected.resolution()));
+        setOptions(views.density(), densities.stream().map(this::densityLabel).collect(Collectors.toList()),
+                densities.indexOf(selected.dpi()));
+        updating = false;
+
         boolean ready = !changing && (active == null || active.streaming());
-        ratio.setEnabled(ready);
-        resolution.setEnabled(ready);
-        apply.setEnabled(ready && !selected.equals(actual == null ? saved : actual));
+        views.ratio().setEnabled(ready);
+        views.resolution().setEnabled(ready && selectedRatio.resolutions.size() > 1);
+        views.density().setEnabled(ready && densities.size() > 1);
+        views.apply().setEnabled(ready && (!selected.equals(baseline) || !selected.equals(saved)));
+        views.reset().setEnabled(ready && (!VirtualPreset.DEFAULT.equals(selected) || !VirtualPreset.DEFAULT.equals(baseline)
+                || !VirtualPreset.DEFAULT.equals(saved)));
         int detail = changing ? R.string.web_virtual_resizing
                 : message != 0 ? message : active == null ? R.string.web_virtual_settings_hint : 0;
-        PhoneUi.setText(feedback, detail == 0 ? "" : context.getString(detail));
-        feedback.setVisibility(detail == 0 ? View.GONE : View.VISIBLE);
+        PhoneUi.setText(views.feedback(), detail == 0 ? "" : context.getString(detail));
+        views.feedback().setVisibility(detail == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    private String densityLabel(int dpi) {
+        int percent = Math.round(dpi * 100f / VirtualPreset.DEFAULT_DPI);
+        return dpi == VirtualPreset.DEFAULT_DPI ? context.getString(R.string.web_virtual_default_dpi, dpi)
+                : context.getString(R.string.web_virtual_scale_dpi, percent, dpi);
     }
 }

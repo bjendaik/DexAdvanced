@@ -22,5 +22,6 @@ android {
 dependencies {
     implementation(project(":core-notifications"))
     implementation(project(":core-shizuku"))
+    implementation(project(":feature-display"))
     compileOnly("androidx.annotation:annotation:1.3.0")
 }
