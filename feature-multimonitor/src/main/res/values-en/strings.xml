@@ -1,30 +1,19 @@
 <resources>
-    <string name="mm_experimental">Experimental Dual DeX</string>
-    <string name="mm_experiment_note">Enable to try a Miracast receiver while a wired display is connected. Approve the connection on the receiver if requested.</string>
     <string name="mm_bind">Check Shizuku connection</string>
     <string name="mm_unavailable">Wireless Display is off or unavailable. Check the wireless display settings and firmware.</string>
-    <string name="mm_connecting">Waiting for Samsung and the receiver</string>
-    <string name="mm_connected">Wireless Display connected. Verify the DeX desktop on the receiver.</string>
+    <string name="mm_connecting">Connecting…</string>
+    <string name="mm_connected">Connected</string>
     <string name="mm_timeout">Timed out while verifying the wireless display</string>
-    <string name="mm_wired_lost">Wired display disappeared. The experiment has stopped.</string>
+    <string name="mm_wired_lost">The wired display disconnected while connecting to Miracast.</string>
     <string name="mm_failed">The Samsung connection request failed</string>
     <string name="mm_ended">Wireless session ended</string>
-    <string name="mm_disconnecting">Disconnect requested</string>
+    <string name="mm_disconnecting">Disconnecting…</string>
     <string name="mm_external_session">Wireless Display in use · %1$s</string>
-    <string name="mm_topology_note">Wired and wireless displays are visible. Verify separate app tasks on both screens to confirm independent desktops.</string>
-    <string name="mm_shared_layer">Both external displays report the same layer stack. Check whether the receiver is mirroring.</string>
     <string name="mm_receivers">Miracast receivers</string>
     <string name="mm_scanning">Scanning…</string>
-    <string name="mm_scan">Find wireless displays</string>
+    <string name="mm_scan">Search</string>
     <string name="mm_connect">Connect</string>
-    <string name="mm_disconnect">Disconnect Miracast</string>
-    <string name="mm_displays">Display details</string>
-    <string name="mm_display_id">Display ID %1$d · Type %2$d · Layer stack %3$d</string>
-    <string name="mm_display_metrics">%1$d × %2$d · %3$d DPI · %4$.2f Hz</string>
-    <string name="mm_display_state">%1$s · Unique ID %2$s</string>
-    <string name="mm_on">On</string>
-    <string name="mm_off">Off</string>
-    <string name="mm_unknown">Unknown</string>
+    <string name="mm_disconnect">Disconnect</string>
     <string name="mm_report_note">Reports contain receiver addresses and running app details. Share them only with people you trust.</string>
     <string name="mm_working">Working…</string>
     <string name="mm_report">Collect diagnostics</string>
@@ -33,9 +22,6 @@
     <string name="mm_phone">Phone</string>
     <string name="mm_wired">Wired</string>
     <string name="mm_wireless">Wireless</string>
-    <string name="mm_enable_hint">Wireless Display is off. Enable Experimental Dual DeX to request activation before scanning.</string>
-    <string name="mm_enabling">Waiting for Wireless Display…</string>
-    <string name="mm_enable_scan">Enable Wireless Display and scan</string>
     <string name="mm_enable_timeout">Firmware did not enable Wireless Display. See diagnostics.</string>
     <string name="mm_restore">Restore previous Wireless Display setting</string>
     <string name="mm_arrangement">Arrange DeX displays</string>
@@ -46,4 +32,7 @@
     <string name="mm_arrange_other">Display</string>
     <string name="mm_arrange_size_changed">Updating the layout after a display size change.</string>
     <string name="mm_wired_disconnected">Wired display removed. Miracast disconnect requested.</string>
+    <string name="mm_arrange_waiting">Connect another display to arrange the layout.</string>
+    <string name="mm_no_receivers">No Miracast receivers found.</string>
+    <string name="mm_scan_again">Select Search to update the receiver list.</string>
 </resources>

@@ -40,7 +40,6 @@ private data class DraggedTile(val id: Int, val offset: Offset, val released: Bo
 internal fun PointerLayoutPanel(
     layout: Bundle,
     enabled: Boolean,
-    error: String,
     onApply: (String, Int, Float, Float) -> Unit,
 ) {
     val revision = layout.getString("revision").orEmpty()
@@ -63,7 +62,7 @@ internal fun PointerLayoutPanel(
     }
 
     Text(stringResource(R.string.mm_arrangement), style = MaterialTheme.typography.titleMedium)
-    Text(stringResource(R.string.mm_arrange_drag))
+    Text(stringResource(if (tiles.size >= 2) R.string.mm_arrange_drag else R.string.mm_arrange_waiting))
     if (tiles.any { !it.editable }) Text(stringResource(R.string.mm_arrange_fixed_tiles), style = MaterialTheme.typography.bodySmall)
     if (excluded.isNotEmpty()) {
         Text(stringResource(R.string.mm_arrange_excluded, excluded.joinToString { "#$it" }),
@@ -85,7 +84,8 @@ internal fun PointerLayoutPanel(
         ) {
             val boardWidth = width + 2 * xPadding
             val boardHeight = height + 2 * yPadding
-            val scale = minOf(maxWidth.value / boardWidth, 300f / boardHeight)
+            val maxBoardHeight = if (tiles.size == 1) 180f else 300f
+            val scale = minOf(maxWidth.value / boardWidth, maxBoardHeight / boardHeight)
             val pxPerUnit = with(LocalDensity.current) { scale.dp.toPx() }
             val originX = left - xPadding
             val originY = top - yPadding
@@ -143,7 +143,6 @@ internal fun PointerLayoutPanel(
         }
     }
     if (sizeChanged) Text(stringResource(R.string.mm_arrange_size_changed), style = MaterialTheme.typography.bodySmall)
-    if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
 }
 
 @Composable

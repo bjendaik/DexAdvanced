@@ -42,7 +42,7 @@ internal object MultiMonitorClient {
         binding = true
         bindingError.value = ""
         val target = ComponentName(context.packageName, MultiMonitorService::class.java.name)
-        runCatching { ShizukuAccess.bind(ShizukuAccess.service(target, "multi_monitor", 10), connection) }
+        runCatching { ShizukuAccess.bind(ShizukuAccess.service(target, "multi_monitor", 11), connection) }
             .onFailure {
                 binding = false
                 bindingError.value = it.toString()
@@ -55,7 +55,7 @@ internal object MultiMonitorClient {
         bindingError.value = ""
     }
 
-    suspend fun connect(context: Context, remote: IMultiMonitor, address: String, experimental: Boolean) {
+    suspend fun connect(context: Context, remote: IMultiMonitor, address: String) {
         actions.withLock {
             val before = remote.connectionBaseline()
             val journal = journal(context)
@@ -67,7 +67,7 @@ internal object MultiMonitorClient {
                 journal.failWrite(file)
                 throw error
             }
-            remote.connect(address, experimental)
+            remote.connect(address)
         }
     }
 

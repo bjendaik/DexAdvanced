@@ -1,2 +1,2 @@
-0.4.67-dev
-Bỏ Màn hình ảo khỏi DeX Web. Miracast và Wireless DeX nội bộ mở từng phiên một. Multi Monitor tự làm mới bố cục chuột khi kết nối thành công.
+0.4.68-dev
+Đưa bố cục lên đầu Multi Monitor và bỏ thẻ thông tin màn hình. Dual DeX bật mặc định. Tìm thiết bị Miracast, kết nối và ngắt kết nối ngay trên dòng thiết bị.

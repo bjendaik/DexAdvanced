@@ -13,7 +13,10 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
@@ -39,6 +42,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private final Runnable waitForEnabled = this::observeEnable;
     private final Runnable restoreSetting = this::tryRestore;
     private final ArrayDeque<String> events = new ArrayDeque<>();
+    private final LinkedHashMap<String, MiracastPlatform.Receiver> discoveredReceivers = new LinkedHashMap<>();
     private MiracastPlatform platform;
     private String phase = "idle";
     private String details = "";
@@ -87,10 +91,9 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             MiracastPlatform controller = platform();
             var screens = controller.screens();
             Bundle result = new Bundle();
-            result.putParcelableArrayList("screens", screenRows(screens));
             result.putString("pointerSyncError", pointerSyncError);
             if (!pointerListenerRegistered) schedulePointerSync();
-            if (screens.size() >= 2) {
+            if (!screens.isEmpty()) {
                 try {
                     result.putBundle("pointerLayout", PointerLayout.read(controller, screens));
                 } catch (Exception | LinkageError error) {
@@ -113,18 +116,8 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 result.putInt("activeState", status.activeState());
                 result.putBoolean("wirelessDisplayBusy", !idle(status));
                 result.putString("activeName", status.active() == null ? "" : status.active().name());
-                result.putBoolean("canDisconnect", attempt != null
-                        && sameIdentity(ownedScreen(attempt, status, screens), attempt.verified));
-                var receivers = new ArrayList<Bundle>();
-                for (var receiver : status.receivers()) {
-                    if (!receiver.available()) continue;
-                    Bundle row = new Bundle();
-                    row.putString("address", receiver.address());
-                    row.putString("name", receiver.name());
-                    row.putBoolean("canConnect", status.discoveryActive() && receiver.connectable());
-                    receivers.add(row);
-                }
-                result.putParcelableArrayList("receivers", receivers);
+                boolean owned = attempt != null && sameIdentity(ownedScreen(attempt, status, screens), attempt.verified);
+                result.putParcelableArrayList("receivers", receiverRows(status, owned));
             } catch (Exception | LinkageError error) {
                 result.putString("statusError", error.toString());
             }
@@ -132,7 +125,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         });
     }
 
-    @Override public synchronized void scan(boolean experimentalDualDex) {
+    @Override public synchronized void scan() {
         asShell(() -> {
             var controller = platform();
             var status = controller.status();
@@ -143,8 +136,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 startScan();
                 return null;
             }
-            if (status.feature() != MiracastPlatform.WFD_OFF || !experimentalDualDex
-                    || status.scan() != 0 || hasLogicalWireless()) {
+            if (status.feature() != MiracastPlatform.WFD_OFF || status.scan() != 0 || hasLogicalWireless()) {
                 throw new IllegalStateException("Wireless Display cannot be enabled for this scan");
             }
             wiredBeforeEnable = wiredIds();
@@ -177,6 +169,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     private void startScan() throws Exception {
         if (!scanning) platform().scan();
+        discoveredReceivers.clear();
         scanning = true;
         worker.removeCallbacks(endScan);
         worker.postDelayed(endScan, SCAN_MS);
@@ -252,7 +245,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         return wirelessSetting;
     }
 
-    @Override public synchronized void connect(String address, boolean experimentalDualDex) {
+    @Override public synchronized void connect(String address) {
         asShell(() -> {
             var controller = platform();
             if (attempt != null || enableDeadline != 0) throw new IllegalStateException("A request is already active");
@@ -266,17 +259,14 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             if (!status.discoveryActive()) {
                 throw new IllegalStateException("Discovery ended. Scan for the receiver again.");
             }
-            if (status.receivers().stream().noneMatch(r -> r.address().equalsIgnoreCase(address)
-                    && r.available() && r.connectable())) {
-                throw new IllegalStateException("Receiver is no longer available");
-            }
+            var receiver = status.receivers().stream().filter(r -> address.equalsIgnoreCase(r.address())
+                    && r.available() && r.connectable()).findFirst()
+                    .orElseThrow(() -> new IllegalStateException("Receiver is no longer available"));
             Attempt request = new Attempt(address, controller.screens());
             if (request.wired.contains(null) || request.wired.contains("")) {
                 throw new IllegalStateException("Wired display identity unavailable");
             }
-            if (!request.wired.isEmpty() && !experimentalDualDex) {
-                throw new IllegalStateException("Enable Experimental Dual DeX first");
-            }
+            discoveredReceivers.put(address.toLowerCase(Locale.ROOT), receiver);
             // Let Samsung suspend discovery as it starts P2P negotiation. An earlier
             // stopPeerDiscovery request can interfere with the connection request.
             worker.removeCallbacks(endScan);
@@ -359,11 +349,11 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         }
     }
 
-    @Override public synchronized void disconnect() {
+    @Override public synchronized void disconnect(String address) {
         asShell(() -> {
             var controller = platform();
             var screen = ownedScreen(attempt, controller.status(), controller.screens());
-            if (attempt == null || !sameIdentity(screen, attempt.verified)) {
+            if (attempt == null || !attempt.address.equalsIgnoreCase(address) || !sameIdentity(screen, attempt.verified)) {
                 throw new IllegalStateException("Ownership of the current Wireless Display cannot be verified");
             }
             controller.disconnect();
@@ -575,20 +565,26 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         }
     }
 
-    private static ArrayList<Bundle> screenRows(List<MiracastPlatform.Screen> screens) {
+    private ArrayList<Bundle> receiverRows(MiracastPlatform.Status status, boolean owned) {
+        var connectable = new HashSet<String>();
+        if (status.discoveryActive()) for (var receiver : status.receivers()) {
+            if (!receiver.available() || receiver.address() == null || receiver.address().isEmpty()) continue;
+            String address = receiver.address().toLowerCase(Locale.ROOT);
+            discoveredReceivers.put(address, receiver);
+            if (receiver.connectable()) connectable.add(address);
+        }
+        String activeAddress = status.active() == null ? null : status.active().address();
         var rows = new ArrayList<Bundle>();
-        for (var screen : screens) {
+        for (var entry : discoveredReceivers.entrySet()) {
+            String address = entry.getKey();
+            boolean selected = attempt != null && address.equalsIgnoreCase(attempt.address);
             var row = new Bundle();
-            row.putInt("id", screen.id());
-            row.putString("uniqueId", screen.uniqueId());
-            row.putString("name", screen.name());
-            row.putInt("type", screen.type());
-            row.putInt("stack", screen.layerStack());
-            row.putInt("width", screen.width());
-            row.putInt("height", screen.height());
-            row.putInt("dpi", screen.dpi());
-            row.putFloat("hz", screen.hz());
-            row.putInt("state", screen.state());
+            row.putString("address", address);
+            row.putString("name", entry.getValue().name());
+            row.putBoolean("canConnect", connectable.contains(address));
+            row.putBoolean("connecting", selected && attempt.verified == null);
+            row.putBoolean("canDisconnect", selected && owned);
+            row.putBoolean("disconnecting", "disconnecting".equals(phase) && address.equalsIgnoreCase(activeAddress));
             rows.add(row);
         }
         return rows;

@@ -1,2 +1,2 @@
-0.4.67-dev
-Remove Virtual Display from DeX Web. Run Miracast or Local Wireless DeX one at a time and refresh the mouse layout automatically after connecting.
+0.4.68-dev
+Move the layout to the top of Multi Monitor and remove the separate display details. Enable Dual DeX by default and connect or disconnect from the receiver's row.

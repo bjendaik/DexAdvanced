@@ -1,8 +1,8 @@
 # DeX Multi Monitor
 
-Use the dev build with Shizuku started through ADB or wireless debugging. Open **Multi Monitor**, run **Find wireless displays** and select a receiver that accepts Miracast. To try connecting while HDMI or DisplayPort is active, turn on **Experimental Dual DeX**. Accept any prompts on the TV and phone. An active Wireless Display session can also be observed after opening it via Samsung's system UI.
+Use the dev build with Shizuku started through ADB or wireless debugging. Open **Multi Monitor** and select **Search** under **Miracast receivers**. Select **Connect** on the receiver you want to use. Accept any prompts on the TV and phone. You can keep HDMI or DisplayPort connected while starting Miracast.
 
-If Samsung leaves Wireless Display off while the cable is connected, turn on **Experimental Dual DeX** and choose **Enable Wireless Display and scan**. The shell service saves the previous `wifi_display_on` setting, writes `1` on explicit request and waits up to eight seconds for feature state 3 before scanning. On failure or after the scan window, it restores the setting only when there is no active or connecting Wi-Fi display and no existing scan. If recovery is deferred, use **Restore previous Wireless Display setting** after all Wi-Fi display sessions have ended. The diagnostics include the flag and the firmware response.
+If Samsung leaves Wireless Display off, **Search** also requests that Android enable it. The shell service saves the previous `wifi_display_on` setting, writes `1` on explicit request and waits up to eight seconds for feature state 3 before scanning. On failure or after the scan window, it restores the setting only when there is no active or connecting Wi-Fi display and no existing scan. If recovery is deferred, use **Restore previous Wireless Display setting** after all Wi-Fi display sessions have ended. The diagnostics include the flag and the firmware response.
 
 ## Connection and ownership
 
@@ -22,7 +22,7 @@ Display tuning remains in the existing module with its own RecoveryJournal. Mult
 
 1. Inspect wired DeX by itself. Collect a baseline report.
 2. Unplug and connect a Miracast receiver by itself. Check that the receiver shows the DeX desktop.
-3. Repeat with wired DeX active first and dual mode enabled. Record any firmware rejection or wired disappearance.
+3. Repeat with wired DeX active first. Record any firmware rejection or wired disappearance.
 4. Start wireless first, then plug in wired DeX. Collect a fresh report.
 5. Show a different app on each monitor and compare Display IDs, layer stacks and separate task records in `dumpsys activity activities` and `dumpsys window displays`. Distinct Display IDs or stacks alone are insufficient proof of independent desktop composition.
 6. Unplug only the wired monitor and observe wireless. Reconnect wired, then disconnect wireless and observe wired.
@@ -46,4 +46,4 @@ Multi Monitor refreshes mouse routing after Miracast or Local Wireless DeX conne
 
 When Shizuku is ready, the app also updates the mouse layout after displays connect, disconnect or change size. Android manages the phone screen's membership in the mouse layout.
 
-Use **Disconnect Miracast** to end a session started and verified by the app. If that session coexists with a wired display, the app also disconnects it when the last wired display disappears. It confirms the current receiver identity before disconnecting and leaves independently started sessions alone.
+Use **Disconnect** on the receiver's row to end a session started and verified by the app. If that session coexists with a wired display, the app also disconnects it when the last wired display disappears. It confirms the current receiver identity before disconnecting and leaves independently started sessions alone.
