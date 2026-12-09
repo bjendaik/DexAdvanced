@@ -1,3 +1,4 @@
+• Nút Tìm kiếm trong Đa màn hình tự bật Wi-Fi khi đang tắt rồi dò Miracast.
 • Dùng bảng màu S Pen cho Đa màn hình, khôi phục cách kéo bố cục của 0.4.85-dev và bỏ tính năng Thu thập chẩn đoán.
 • Tách danh sách màn hình đã kết nối thành thẻ riêng, bố trí Đa màn hình thành hai cột trên màn hình rộng và cho mỗi danh sách cuộn riêng.
 • Hiển thị tiến độ tìm Miracast trong nút Tìm kiếm, làm mới kết quả mỗi lượt và khôi phục bố cục đã lưu khi màn hình kết nối lại.

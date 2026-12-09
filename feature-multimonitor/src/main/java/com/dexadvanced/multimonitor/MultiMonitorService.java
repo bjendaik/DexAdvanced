@@ -2,6 +2,7 @@ package com.dexadvanced.multimonitor;
 
 import android.content.Context;
 import android.hardware.display.DisplayManager;
+import android.net.wifi.WifiManager;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
@@ -22,6 +23,7 @@ import java.util.stream.Collectors;
 public final class MultiMonitorService extends IMultiMonitor.Stub {
     private static final long ATTEMPT_MS = 35_000;
     private static final long SCAN_MS = 20_000;
+    private static final long WIFI_ENABLE_MS = 12_000;
     private static final long ENABLE_MS = 8_000;
     private static final long RESTORE_DELAY_MS = 3000;
     private static final long RESTORE_MS = 90_000;
@@ -29,6 +31,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private final String packageName;
     private final Handler worker;
     private final DisplayManager displayManager;
+    private final WifiManager wifiManager;
     private final Runnable pointerSync = this::syncPointerLayout;
     private final DisplayManager.DisplayListener pointerDisplays = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int id) { schedulePointerSync(); }
@@ -86,6 +89,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         ownerUid = context.getApplicationInfo().uid;
         packageName = context.getPackageName();
         displayManager = context.getSystemService(DisplayManager.class);
+        wifiManager = context.getSystemService(WifiManager.class);
         HandlerThread thread = new HandlerThread("dex-miracast");
         thread.start();
         worker = new Handler(thread.getLooper());
@@ -123,7 +127,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             result.putBoolean("historyWriteFailed", historyWriteFailed);
             try {
                 var status = controller.status();
+                int wifiState = wifiState();
                 result.putInt("feature", status.feature());
+                result.putBoolean("canSearch", status.canSearch(wifiState));
+                result.putBoolean("searchNeedsWifi", WifiRadio.needsEnable(wifiState));
                 result.putInt("activeState", status.activeState());
                 result.putBoolean("wirelessDisplayBusy", !idle(status));
                 result.putString("activeName", status.active() == null ? "" : status.active().name());
@@ -151,11 +158,34 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         asShell(() -> {
             var status = platform().status();
             requireIdleRequest(status);
+            int wifiState = wifiState();
+            if (!status.canSearch(wifiState)) throw new IllegalStateException("Wireless Display cannot scan");
             stopOwnScan();
             discovery.beginRound(status);
-            beginDiscovery(status);
+            if (WifiRadio.needsEnable(wifiState)) {
+                checkReadyToEnable(status);
+                if (wifiState != WifiManager.WIFI_STATE_ENABLING) {
+                    try {
+                        WifiRadio.enable();
+                    } catch (Exception error) {
+                        event("wifiEnableFailed", error.toString());
+                        return null;
+                    }
+                }
+                waitForDiscovery("enablingWifi", "Waiting for Wi-Fi and Wireless Display", WIFI_ENABLE_MS);
+            } else {
+                beginDiscovery(status);
+            }
             return null;
         });
+    }
+
+    private int wifiState() {
+        try {
+            return wifiManager == null ? WifiManager.WIFI_STATE_UNKNOWN : wifiManager.getWifiState();
+        } catch (RuntimeException error) {
+            return WifiManager.WIFI_STATE_UNKNOWN;
+        }
     }
 
     private void requireIdleRequest(MiracastPlatform.Status status) {
@@ -169,21 +199,32 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             startScan();
             return;
         }
-        if (status.feature() != MiracastPlatform.WFD_OFF || status.scan() != 0 || hasLogicalWireless()) {
+        if (status.feature() != MiracastPlatform.WFD_OFF) {
             throw new IllegalStateException("Wireless Display cannot be enabled for this scan");
         }
-        wiredBeforeEnable = wiredIds();
-        if (wiredBeforeEnable.contains(null) || wiredBeforeEnable.contains("")) {
-            throw new IllegalStateException("Wired display identity unavailable");
-        }
+        checkReadyToEnable(status);
         try {
             setting().enable();
         } catch (Exception error) {
             scheduleRestore();
             throw error;
         }
-        enableDeadline = SystemClock.elapsedRealtime() + ENABLE_MS;
-        event("enabling", "Requested wifi_display_on=1; waiting for feature state 3");
+        waitForDiscovery("enabling", "Requested wifi_display_on=1; waiting for feature state 3", ENABLE_MS);
+    }
+
+    private void checkReadyToEnable(MiracastPlatform.Status status) throws Exception {
+        if (status.scan() != 0 || hasLogicalWireless()) {
+            throw new IllegalStateException("Wireless Display is still in use");
+        }
+        wiredBeforeEnable = wiredIds();
+        if (wiredBeforeEnable.contains(null) || wiredBeforeEnable.contains("")) {
+            throw new IllegalStateException("Wired display identity unavailable");
+        }
+    }
+
+    private void waitForDiscovery(String phase, String message, long timeoutMs) {
+        enableDeadline = SystemClock.elapsedRealtime() + timeoutMs;
+        event(phase, message);
         worker.removeCallbacks(restoreSetting);
         worker.postDelayed(restoreSetting, RESTORE_MS);
         worker.post(waitForEnabled);
@@ -214,13 +255,19 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         if (enableDeadline == 0) return;
         try {
             var status = platform().status();
+            boolean waitingForWifi = "enablingWifi".equals(phase);
+            int radio = waitingForWifi ? wifiState() : WifiManager.WIFI_STATE_UNKNOWN;
             if (!wiredIds().containsAll(wiredBeforeEnable)) {
                 enableDeadline = 0;
                 event("wiredLost", "Wired display disappeared while preparing Wireless Display");
             } else if (!idle(status)) {
                 enableDeadline = 0;
                 event("failed", "Another Wireless Display session started");
-            } else if (status.feature() == MiracastPlatform.WFD_ON) {
+            } else if (waitingForWifi && !WifiRadio.needsEnable(radio) && status.canDiscover()) {
+                enableDeadline = 0;
+                beginDiscovery(status);
+                return;
+            } else if (!waitingForWifi && status.feature() == MiracastPlatform.WFD_ON) {
                 enableDeadline = 0;
                 startScan();
                 return;
@@ -229,7 +276,11 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 return;
             } else {
                 enableDeadline = 0;
-                event("enableTimeout", "Wireless Display did not reach state 3 (state " + status.feature() + ")");
+                if (waitingForWifi && radio != WifiManager.WIFI_STATE_ENABLED) {
+                    event("wifiEnableTimeout", "Android did not report Wi-Fi enabled");
+                } else {
+                    event("enableTimeout", "Wireless Display did not become ready (state " + status.feature() + ")");
+                }
             }
         } catch (Exception | LinkageError error) {
             enableDeadline = 0;

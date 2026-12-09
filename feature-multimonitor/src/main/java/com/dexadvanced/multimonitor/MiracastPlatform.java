@@ -18,6 +18,7 @@ final class MiracastPlatform {
     static final int TYPE_WIRED = 2;
     static final int TYPE_WIFI = 3;
     private static final int TYPE_VIRTUAL = 5;
+    static final int WFD_DISABLED = 1;
     static final int WFD_OFF = 2;
     static final int WFD_ON = 3;
     static final int WFD_IDLE = 0;
@@ -42,6 +43,12 @@ final class MiracastPlatform {
         return address != null && RECEIVER_ADDRESS.matcher(address).matches() ? address.toLowerCase(Locale.ROOT) : "";
     }
     record Status(int feature, int scan, int activeState, Receiver active, List<Receiver> receivers) {
+        boolean canDiscover() { return feature == WFD_ON || feature == WFD_OFF; }
+
+        boolean canSearch(int wifiState) {
+            return canDiscover() || feature == WFD_DISABLED && WifiRadio.needsEnable(wifiState);
+        }
+
         boolean discoveryActive() { return feature == WFD_ON && scan == WFD_SCANNING; }
 
         Receiver connectableReceiver(String address) {

@@ -35,6 +35,7 @@ final class WirelessDisplaySetting {
 
     void enable() throws Exception {
         String before = readValue();
+        if ("1".equals(before)) return;
         if (!"0".equals(before) && !"null".equals(before)) {
             throw new IllegalStateException("Wireless Display is off in the framework but " + KEY + "=" + before);
         }

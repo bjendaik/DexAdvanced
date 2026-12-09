@@ -1,5 +1,7 @@
 package com.dexadvanced.multimonitor;
 
+import android.net.wifi.WifiManager;
+
 import org.junit.Test;
 
 import java.util.List;
@@ -12,6 +14,22 @@ import static org.junit.Assert.assertTrue;
 public final class ReceiverSelectionTest {
     private static final String TARGET = "02:aa:bb:cc:dd:01";
     private static final String OTHER = "02:aa:bb:cc:dd:02";
+
+    @Test public void searchCanStartWifiButDiscoveryWaitsForWirelessDisplay() {
+        var disabled = new MiracastPlatform.Status(MiracastPlatform.WFD_DISABLED, 0, 0, null, List.of());
+        assertTrue(disabled.canSearch(WifiManager.WIFI_STATE_DISABLED));
+        assertTrue(disabled.canSearch(WifiManager.WIFI_STATE_ENABLING));
+        assertFalse(disabled.canDiscover());
+        assertFalse(disabled.canSearch(WifiManager.WIFI_STATE_ENABLED));
+
+        var off = new MiracastPlatform.Status(MiracastPlatform.WFD_OFF, 0, 0, null, List.of());
+        assertTrue(off.canSearch(WifiManager.WIFI_STATE_ENABLED));
+        assertTrue(off.canDiscover());
+        assertTrue(status(0).canSearch(WifiManager.WIFI_STATE_ENABLED));
+
+        var unavailable = new MiracastPlatform.Status(0, 0, 0, null, List.of());
+        assertFalse(unavailable.canSearch(WifiManager.WIFI_STATE_DISABLED));
+    }
 
     @Test public void reconnectChecksTheSelectedAddressAgainstLiveDiscovery() {
         var other = new MiracastPlatform.Receiver(OTHER, "Other display", true, true);

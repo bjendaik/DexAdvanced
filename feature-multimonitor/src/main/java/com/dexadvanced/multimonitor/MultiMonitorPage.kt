@@ -125,6 +125,9 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
     val receivers = if (startingSearch) emptyList() else snapshot.rows("receivers")
     val saved = snapshot.rows("savedReceivers")
     val searching = startingSearch || scanEndsAt > 0 || preparing
+    val canSearch = snapshot.getBoolean("canSearch")
+    val searchNeedsWifi = snapshot.getBoolean("searchNeedsWifi")
+    val enablingWifi = (startingSearch && searchNeedsWifi) || phase == "enablingWifi"
     val wirelessAvailable = feature == MiracastPlatform.WFD_ON || feature == MiracastPlatform.WFD_OFF
     val resultsListState = rememberLazyListState()
     val savedListState = rememberLazyListState()
@@ -160,9 +163,10 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                     style = MaterialTheme.typography.titleMedium)
                 SearchButton(
                     searching = searching,
+                    enablingWifi = enablingWifi,
                     startedAt = scanStartedAt,
                     endsAt = scanEndsAt,
-                    enabled = canRequest && wirelessAvailable,
+                    enabled = canRequest && canSearch,
                     onSearch = {
                         resultsListState.requestScrollToItem(0)
                         action(search = true) { it.scan() }
@@ -175,7 +179,11 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                     Text(stringResource(R.string.mm_bind))
                 }
             }
-            if (feature in 0..1) Text(stringResource(R.string.mm_unavailable))
+            if (!searching && canSearch && searchNeedsWifi) {
+                Text(stringResource(R.string.mm_search_enables_wifi), style = MaterialTheme.typography.bodySmall)
+            } else if (!searching && !canSearch && feature in 0..MiracastPlatform.WFD_DISABLED) {
+                Text(stringResource(R.string.mm_unavailable))
+            }
             if (active > 0 && !pending && (receivers + saved).none {
                     it.getBoolean("canDisconnect") || it.getBoolean("disconnecting")
                 }) {
@@ -188,6 +196,8 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
             }
 
             val status = when (phase) {
+                "wifiEnableFailed" -> R.string.mm_wifi_enable_failed
+                "wifiEnableTimeout" -> R.string.mm_wifi_enable_timeout
                 "enableTimeout" -> R.string.mm_enable_timeout
                 "timeout" -> R.string.mm_timeout
                 "receiverNotFound" -> R.string.mm_receiver_not_found
@@ -198,7 +208,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, heading: @Composable () -> Unit) {
                 else -> null
             }
             if (status != null) Text(stringResource(status))
-            if (phase in listOf("failed", "wiredLost", "timeout", "enableTimeout")) {
+            if (phase in listOf("failed", "wiredLost", "timeout", "enableTimeout", "wifiEnableFailed")) {
                 snapshot.getString("details")?.takeIf { it.isNotEmpty() }?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall)
                 }
@@ -292,6 +302,7 @@ private fun ReceiverList(
 @Composable
 private fun SearchButton(
     searching: Boolean,
+    enablingWifi: Boolean,
     startedAt: Long,
     endsAt: Long,
     enabled: Boolean,
@@ -321,7 +332,7 @@ private fun SearchButton(
             drawRect(colors.primary, size = Size(size.width * progress, size.height))
         },
     ) {
-        Text(stringResource(R.string.mm_scanning))
+        Text(stringResource(if (enablingWifi) R.string.mm_enabling_wifi else R.string.mm_scanning))
     }
 }
 

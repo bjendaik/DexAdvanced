@@ -12,12 +12,16 @@
     <string name="mm_receivers">Miracast receivers</string>
     <string name="mm_scanning">Scanning…</string>
     <string name="mm_scan">Search</string>
+    <string name="mm_search_enables_wifi">Tap Search to turn on Wi-Fi and look for Miracast receivers.</string>
+    <string name="mm_enabling_wifi">Turning on Wi-Fi…</string>
+    <string name="mm_wifi_enable_failed">Could not turn on Wi-Fi. Turn it on in Settings and try again.</string>
+    <string name="mm_wifi_enable_timeout">Timed out waiting for Wi-Fi. Check Wi-Fi and try again.</string>
     <string name="mm_connect">Connect</string>
     <string name="mm_disconnect">Disconnect</string>
     <string name="mm_phone">Phone</string>
     <string name="mm_wired">Wired</string>
     <string name="mm_wireless">Wireless</string>
-    <string name="mm_enable_timeout">Firmware did not enable Wireless Display. See diagnostics.</string>
+    <string name="mm_enable_timeout">Wireless Display did not become ready. Try searching again.</string>
     <string name="mm_restore">Restore previous Wireless Display setting</string>
     <string name="mm_restore_failed">Could not automatically restore the Wireless Display setting.</string>
     <string name="mm_arrangement">Arrange DeX displays</string>
