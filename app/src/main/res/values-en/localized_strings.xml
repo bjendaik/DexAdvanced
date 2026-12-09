@@ -39,6 +39,7 @@
     <string name="revoke_shizuku">Revoke access in Shizuku</string>
     <string name="manage_shizuku">Manage Shizuku access</string>
     <string name="grant_shizuku">Grant Shizuku access</string>
+    <string name="setup_shizuku">Set up Shizuku</string>
     <string name="notifications">Notifications</string>
     <string name="notifications_on">Android allows notifications</string>
     <string name="notifications_off">Notifications are off in Android</string>

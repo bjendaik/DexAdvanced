@@ -247,8 +247,13 @@ fun OverviewPage(
             HoverTooltip(stringResource(R.string.tip_overview_shizuku)) {
                 Panel("Shizuku") {
                     Text(shizuku.getLabel(context))
-                    if (shizuku == ShizukuStatus.PERMISSION_NEEDED) {
-                        OutlinedButton(onShizuku) { Text(stringResource(R.string.grant_shizuku)) }
+                    val actionLabel = when (shizuku) {
+                        ShizukuStatus.READY -> null
+                        ShizukuStatus.PERMISSION_NEEDED -> R.string.grant_shizuku
+                        else -> R.string.setup_shizuku
+                    }
+                    if (actionLabel != null) {
+                        OutlinedButton(onShizuku) { Text(stringResource(actionLabel)) }
                     }
                 }
             }

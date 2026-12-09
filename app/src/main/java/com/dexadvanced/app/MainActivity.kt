@@ -1,5 +1,6 @@
 package com.dexadvanced.app
 
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -370,7 +371,12 @@ class MainActivity : SpenPanelActivity(), DisplayManager.DisplayListener {
 
     private fun showShizukuLaunchResult(result: ShizukuRequest) {
         val message = when (result) {
-            ShizukuRequest.MANAGER_MISSING -> getString(R.string.shizuku_install)
+            ShizukuRequest.MANAGER_MISSING -> try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download")))
+                null
+            } catch (_: ActivityNotFoundException) {
+                getString(R.string.shizuku_install)
+            }
             ShizukuRequest.FAILED -> getString(R.string.shizuku_open_failed)
             else -> null
         }

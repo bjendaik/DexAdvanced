@@ -1,3 +1,4 @@
+• Open the official download page from Set up Shizuku when the app is missing.
 • Show a Shizuku permission button in Overview when access is needed.
 • Add status cards and shortcuts for PhoneMirror and Multi Monitor to Overview.
 • Add on-device bug analysis, last-crash details, and GitHub issue drafts in Settings.
