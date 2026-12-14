@@ -101,6 +101,7 @@
     <string name="desc_multimonitor">Kết nối đa màn hình Miracast/Wireless DeX và sắp xếp vị trí con trỏ giữa các màn hình.</string>
     <string name="desc_dexweb">Phát Wireless DeX hoặc màn hình ảo qua trình duyệt trên mạng LAN cục bộ (Android 14+).</string>
     <string name="desc_spen">Dùng S Pen Air Actions làm chuột không dây hệ thống qua UHID/uinput.</string>
+    <string name="desc_camera">Xem trực tiếp camera trước và camera sau trên DeX hoặc trong cửa sổ nổi.</string>
     <string name="migration_title">Hoàn tất nâng cấp từ 0.4.28</string>
     <string name="migration_body">Toàn bộ cấu hình và nhật ký cũ đã được giữ nguyên. Cài bù cả %1$d module tính năng trong một phiên cài đặt Android để khôi phục đầy đủ chức năng.</string>
     <string name="migration_modules_list">Module cần cài bù: %1$s</string>

@@ -6,6 +6,7 @@
     <string name="pm_dist_title" translatable="false">PhoneMirror</string>
     <string name="mm_dist_title" translatable="false">Multi Monitor</string>
     <string name="dexweb_dist_title" translatable="false">DeX Web</string>
+    <string name="cam_dist_title" translatable="false">Camera Viewer</string>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowActionModeOverlay">true</item>

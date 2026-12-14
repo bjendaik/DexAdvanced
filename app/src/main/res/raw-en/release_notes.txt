@@ -1,6 +1,4 @@
-0.4.29
-- Migrate to the modular architecture with Core 1.4.1 (`coreApiVersion 2`) and 6 stable dynamic feature splits (`displaycontrol`, `bypass`, `phonemirror`, `multimonitor`, `dexweb`, `spen`) served via `ota-catalog`.
-- Add upgrade migration from monolithic releases `<= 0.4.28` (`versionCode <= 102`), preserving existing preferences and restoring all 6 stable modules after updating the Base APK.
-- GitHub Release attaches only the Base APK (`DeX-Advanced-0.4.29.apk`); feature modules are installed and updated directly from the in-app Module Center.
-- Real-device Samsung acceptance result: 16/16 criteria passed (`0.4.29` / `versionCode 103`).
-- Unverified scope note: fresh install from the Base APK alone and OTA upgrade via the legacy in-app updater (`<= 0.4.28`) have not yet been field-verified on a real device.
+0.4.30
+- Release DeX Advanced Base `0.4.30` (`versionCode 105`), preserving Core `1.4.1` (`coreApiVersion 2`), the persistent signing key, user preferences, and all 6 stable modules (`displaycontrol`, `bypass`, `phonemirror`, `multimonitor`, `dexweb`, `spen`).
+- Add host recognition for the 7th module **Camera Viewer** (`camera`, `0.1.0-dev.1`, `DEV` state). Uninstalled `DEV` modules stay hidden from regular users, appear only when Developer/Experimental mode is enabled (7 taps on version), and are never auto-installed during OTA updates from `0.4.29`.
+- GitHub Release attaches only the Base APK (`DeX-Advanced-0.4.30.apk`); feature modules are installed and updated via `ota-catalog` in Module Center.

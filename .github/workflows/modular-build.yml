@@ -80,7 +80,7 @@ jobs:
         run: |
           set -eo pipefail
           python3 -B -m unittest discover -s scripts -p 'test_*.py'
-          gradle --no-daemon --console=plain --stacktrace :checkFeatureIsolation :core-sdk:test :core-shizuku:testDebugUnitTest :app:testDebugUnitTest :bypass:testDebugUnitTest :displaycontrol:testDebugUnitTest :phonemirror:testDebugUnitTest :multimonitor:testDebugUnitTest :dexweb:testDebugUnitTest :spen:testDebugUnitTest :app:lintDebug 2>&1 | tee gradle-check.log
+          gradle --no-daemon --console=plain --stacktrace :checkFeatureIsolation :core-sdk:test :core-shizuku:testDebugUnitTest :app:testDebugUnitTest :bypass:testDebugUnitTest :displaycontrol:testDebugUnitTest :phonemirror:testDebugUnitTest :multimonitor:testDebugUnitTest :dexweb:testDebugUnitTest :spen:testDebugUnitTest :camera:testDebugUnitTest :app:lintDebug 2>&1 | tee gradle-check.log
       - name: Report check failures
         if: failure()
         shell: bash

@@ -18,6 +18,7 @@ internal enum class ModuleCategory(@StringRes val titleRes: Int) {
             "displaycontrol", "phonemirror", "multimonitor", "dexweb", "displayinventory" -> DISPLAY
             "bypass", "batterymonitor" -> BATTERY
             "spen" -> PEN
+            "camera" -> OTHER
             else -> OTHER
         }
     }
