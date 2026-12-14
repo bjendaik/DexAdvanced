@@ -1,7 +1,7 @@
 {
   "id": "camera",
   "title": "Camera Viewer",
-  "version": "0.1.0-dev.1",
+  "version": "0.1.0-dev.2",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "View front and back device cameras directly or in a floating DeX window.",

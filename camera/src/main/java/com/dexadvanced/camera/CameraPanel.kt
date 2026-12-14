@@ -147,6 +147,7 @@ class CameraPanel(private val host: ComponentActivity) {
         var flipV by remember(selectedSource?.sourceId) {
             mutableStateOf(selectedSource?.let { prefs.flipVertical(it.sourceId) } ?: false)
         }
+        var scaleMode by remember { mutableStateOf(prefs.scaleMode()) }
 
         var userPaused by remember { mutableStateOf(true) }
         var zoomExpanded by remember { mutableStateOf(false) }
@@ -279,6 +280,7 @@ class CameraPanel(private val host: ComponentActivity) {
         }
 
         fun syncFromPreferences(source: CameraSourceDescriptor?) {
+            scaleMode = prefs.scaleMode()
             if (source == null) return
             selectedSourceId = source.sourceId
             selectedResolution = engine.resolvePreferredResolution(source) ?: selectedResolution
@@ -333,7 +335,7 @@ class CameraPanel(private val host: ComponentActivity) {
             userRotationDegrees = userRotation,
         )
 
-        LaunchedEffect(selectedResolution, totalRotation, flipH, flipV) {
+        LaunchedEffect(selectedResolution, totalRotation, flipH, flipV, scaleMode) {
             activeSurfaceTexture?.setDefaultBufferSize(selectedResolution.width, selectedResolution.height)
             previewViewRef?.updateTransform(
                 streamWidth = selectedResolution.width,
@@ -341,6 +343,7 @@ class CameraPanel(private val host: ComponentActivity) {
                 totalRotationDegrees = totalRotation,
                 flipHorizontal = flipH,
                 flipVertical = flipV,
+                scaleMode = scaleMode,
             )
         }
 
@@ -374,6 +377,7 @@ class CameraPanel(private val host: ComponentActivity) {
                 totalRotationDegrees = totalRotation,
                 flipHorizontal = flipH,
                 flipVertical = flipV,
+                scaleMode = scaleMode,
             )
             engine.startPreview(
                 owner = CameraOwnerMode.PANEL,
@@ -672,6 +676,20 @@ class CameraPanel(private val host: ComponentActivity) {
                                     modifier = Modifier.focusProperties { canFocus = false },
                                 )
                             }
+
+                            tooltip(stringResource(R.string.tip_cam_scale_mode)) {
+                                FilterChip(
+                                    selected = scaleMode != CameraScaleMode.FIT,
+                                    enabled = !overlayActive,
+                                    onClick = {
+                                        val next = scaleMode.next()
+                                        scaleMode = next
+                                        prefs.saveScaleMode(next)
+                                    },
+                                    label = { Text(scaleModeLabel(context, scaleMode)) },
+                                    modifier = Modifier.focusProperties { canFocus = false },
+                                )
+                            }
                         }
                     }
                 }
@@ -693,8 +711,13 @@ class CameraPanel(private val host: ComponentActivity) {
                     val fittedW = if (availW / availH > safeRatio) availH * safeRatio else availW
                     val fittedH = fittedW / safeRatio
 
+                    val surfaceModifier = if (scaleMode == CameraScaleMode.FIT) {
+                        Modifier.size(fittedW, fittedH)
+                    } else {
+                        Modifier.fillMaxSize()
+                    }
                     ComposeSurface(
-                        modifier = Modifier.size(fittedW, fittedH),
+                        modifier = surfaceModifier,
                         shape = RoundedCornerShape(18.dp),
                         color = Color(0xFF0A0E17),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -741,6 +764,7 @@ class CameraPanel(private val host: ComponentActivity) {
                                         totalRotationDegrees = totalRotation,
                                         flipHorizontal = flipH,
                                         flipVertical = flipV,
+                                        scaleMode = scaleMode,
                                     )
                                 },
                                 onReset = null,

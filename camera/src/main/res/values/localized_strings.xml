@@ -14,6 +14,9 @@
     <string name="cam_rotate_label">Rotate %1$d°</string>
     <string name="cam_flip_h">Flip H</string>
     <string name="cam_flip_v">Flip V</string>
+    <string name="cam_scale_fit">Fit</string>
+    <string name="cam_scale_fill">Fill</string>
+    <string name="cam_scale_stretch">Stretch</string>
     <string name="cam_zoom_in">Expand</string>
     <string name="cam_zoom_out">Restore</string>
     <string name="cam_pip_button">Floating window</string>
@@ -61,4 +64,5 @@
     <string name="tip_cam_flip_v">Flip the camera image vertically.</string>
     <string name="tip_cam_zoom">Expand or restore the live preview area.</string>
     <string name="tip_cam_resolution">Choose a supported output resolution for the active camera.</string>
+    <string name="tip_cam_scale_mode">Switch display mode between Fit, Fill, and Stretch.</string>
 </resources>

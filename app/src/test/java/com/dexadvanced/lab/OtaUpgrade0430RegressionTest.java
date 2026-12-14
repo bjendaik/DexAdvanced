@@ -54,7 +54,7 @@ public class OtaUpgrade0430RegressionTest {
         assertNotNull(camera);
         assertFalse(ModuleRegistry.isPrincipal("camera"));
         assertEquals(ModuleReleaseState.DEV, camera.releaseState());
-        assertEquals("0.1.0-dev.1", camera.version());
+        assertEquals("0.1.0-dev.2", camera.version());
         assertFalse(ModuleRegistry.isVisibleInCatalog(camera, ModuleReleaseState.DEV, false, false));
         assertTrue(ModuleRegistry.isVisibleInCatalog(camera, ModuleReleaseState.DEV, true, false));
         assertFalse(LegacyUpgradeMigration.INSTANCE.getTARGET_MODULES().contains("camera"));

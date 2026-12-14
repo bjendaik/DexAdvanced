@@ -14,6 +14,9 @@
     <string name="cam_rotate_label">Xoay %1$d°</string>
     <string name="cam_flip_h">Lật ngang</string>
     <string name="cam_flip_v">Lật dọc</string>
+    <string name="cam_scale_fit">Vừa khung</string>
+    <string name="cam_scale_fill">Lấp đầy</string>
+    <string name="cam_scale_stretch">Kéo giãn</string>
     <string name="cam_zoom_in">Phóng to</string>
     <string name="cam_zoom_out">Thu gọn</string>
     <string name="cam_pip_button">Cửa sổ nổi</string>
@@ -61,4 +64,5 @@
     <string name="tip_cam_flip_v">Lật dọc hình ảnh camera.</string>
     <string name="tip_cam_zoom">Phóng to hoặc thu gọn khung xem trực tiếp.</string>
     <string name="tip_cam_resolution">Chọn độ phân giải được camera hỗ trợ.</string>
+    <string name="tip_cam_scale_mode">Chuyển chế độ hiển thị giữa Vừa khung, Lấp đầy và Kéo giãn.</string>
 </resources>

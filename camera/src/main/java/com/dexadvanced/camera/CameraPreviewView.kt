@@ -11,7 +11,7 @@ import android.widget.FrameLayout
 
 /**
  * Direct GPU-backed TextureView wrapper for Camera2 output.
- * Never steals keyboard/mouse focus and applies rotation/flip/aspect-fit transforms via Matrix without Bitmap copies.
+ * Never steals keyboard/mouse focus and applies rotation/flip/scale-mode transforms via Matrix without Bitmap copies.
  */
 @SuppressLint("ViewConstructor")
 class CameraPreviewView(
@@ -31,6 +31,7 @@ class CameraPreviewView(
     private var totalRotationDegrees = 0
     private var flipHorizontal = false
     private var flipVertical = false
+    private var scaleMode = CameraScaleMode.FIT
 
     init {
         isFocusable = false
@@ -52,6 +53,7 @@ class CameraPreviewView(
         totalRotationDegrees: Int,
         flipHorizontal: Boolean,
         flipVertical: Boolean,
+        scaleMode: CameraScaleMode = this.scaleMode,
     ) {
         if (streamWidth > 0 && streamHeight > 0) {
             this.bufferWidth = streamWidth
@@ -60,6 +62,7 @@ class CameraPreviewView(
         this.totalRotationDegrees = CameraGeometry.normalizeRotation(totalRotationDegrees)
         this.flipHorizontal = flipHorizontal
         this.flipVertical = flipVertical
+        this.scaleMode = scaleMode
         applyTransformNow()
     }
 
@@ -76,16 +79,12 @@ class CameraPreviewView(
                 totalRotationDegrees = totalRotationDegrees,
                 flipHorizontal = flipHorizontal,
                 flipVertical = flipVertical,
+                scaleMode = scaleMode,
             )
         ) {
             textureView.setTransform(transformMatrix)
         }
     }
-
-    fun currentSurfaceTexture(): SurfaceTexture? =
-        textureView.surfaceTexture?.takeIf { textureView.isAvailable }
-
-    fun currentSurface(): Surface? = previewSurface?.takeIf { it.isValid }
 
     fun releaseResources() {
         textureView.surfaceTextureListener = null
