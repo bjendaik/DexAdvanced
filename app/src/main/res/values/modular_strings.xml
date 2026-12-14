@@ -102,6 +102,7 @@
     <string name="desc_multimonitor">Connect Miracast / Wireless DeX displays and arrange multi-monitor pointer layout.</string>
     <string name="desc_dexweb">Stream Wireless DeX or a virtual display to Chrome over local LAN (Android 14+).</string>
     <string name="desc_spen">Use S Pen Air Actions as a system wireless mouse via UHID/uinput.</string>
+    <string name="desc_camera">Preview front and back device cameras on DeX directly or in a floating window.</string>
     <string name="migration_title">Complete upgrade from 0.4.28</string>
     <string name="migration_body">Your saved settings and recovery journals were kept. Install all %1$d feature modules in one Android install session to restore full functionality.</string>
     <string name="migration_modules_list">Modules to install: %1$s</string>

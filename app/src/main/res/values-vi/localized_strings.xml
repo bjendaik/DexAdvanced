@@ -5,9 +5,11 @@
     <string name="nav_spen">S Pen</string>
     <string name="nav_dex_web">DeX Web</string>
     <string name="nav_phone_mirror">PhoneMirror</string>
+    <string name="nav_camera">Camera Viewer</string>
     <string name="open_dex_web">Mở DeX Web</string>
     <string name="open_phone_mirror">Mở PhoneMirror</string>
     <string name="open_multi_monitor">Mở Đa màn hình</string>
+    <string name="open_camera">Mở Camera Viewer</string>
     <string name="overview_phone_mirror_pinned">Đang phản chiếu trong cửa sổ nổi</string>
     <string name="nav_charging">Bảo vệ pin</string>
     <string name="nav_settings">Cài đặt</string>

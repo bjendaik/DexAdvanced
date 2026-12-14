@@ -5,9 +5,11 @@
     <string name="nav_spen">S Pen</string>
     <string name="nav_dex_web">DeX Web</string>
     <string name="nav_phone_mirror">PhoneMirror</string>
+    <string name="nav_camera">Camera Viewer</string>
     <string name="open_dex_web">Open DeX Web</string>
     <string name="open_phone_mirror">Open PhoneMirror</string>
     <string name="open_multi_monitor">Open Multi Monitor</string>
+    <string name="open_camera">Open Camera Viewer</string>
     <string name="overview_phone_mirror_pinned">Mirroring in a floating window</string>
     <string name="nav_charging">Battery protection</string>
     <string name="nav_settings">Settings</string>

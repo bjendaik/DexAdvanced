@@ -158,6 +158,14 @@ public final class ModuleRegistry {
                     Set.of("BLUETOOTH_CONNECT", "Shizuku (UID 2000)", "POST_NOTIFICATIONS"),
                     Set.of("spen.air_mouse"),
                     Kind.MODULAR_FEATURE
+            ),
+            new Spec(
+                    "camera", "Camera Viewer", R.string.nav_camera, R.string.desc_camera, R.drawable.ic_camera,
+                    "com.dexadvanced.lab.camera.CameraFeatureEntry", null,
+                    Set.of(ResourceCatalog.CAMERA_PREVIEW),
+                    Set.of("CAMERA", "SYSTEM_ALERT_WINDOW", "FOREGROUND_SERVICE_CAMERA"),
+                    Set.of("camera.front", "camera.back", "camera.floating_overlay"),
+                    Kind.MODULAR_FEATURE
             )
     );
 

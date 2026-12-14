@@ -16,6 +16,7 @@ class ModuleCategoryTest {
             "bypass" to ModuleCategory.BATTERY,
             "batterymonitor" to ModuleCategory.BATTERY,
             "spen" to ModuleCategory.PEN,
+            "camera" to ModuleCategory.OTHER,
         )
         for ((id, category) in expected) {
             assertEquals(id, category, ModuleCategory.of(id))

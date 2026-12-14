@@ -1,0 +1,30 @@
+{
+  "id": "camera",
+  "title": "Camera Viewer",
+  "version": "0.1.0-dev.1",
+  "releaseState": "dev",
+  "distributionApproved": true,
+  "description": "View front and back device cameras directly or in a floating DeX window.",
+  "minSdk": 31,
+  "minCoreApiVersion": 2,
+  "requiredCapabilities": {
+    "overlay": 1,
+    "permissions": 1,
+    "resources": 2,
+    "diagnostics": 1
+  },
+  "resources": [
+    "camera.preview"
+  ],
+  "permissions": [
+    "CAMERA",
+    "SYSTEM_ALERT_WINDOW",
+    "FOREGROUND_SERVICE_CAMERA"
+  ],
+  "entryClass": "com.dexadvanced.lab.camera.CameraFeatureEntry",
+  "capabilities": [
+    "camera.front",
+    "camera.back",
+    "camera.floating_overlay"
+  ]
+}
