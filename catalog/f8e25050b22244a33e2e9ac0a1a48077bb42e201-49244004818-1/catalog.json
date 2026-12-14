@@ -1,0 +1,377 @@
+{
+  "schemaVersion": 3,
+  "hostId": "com.dexadvanced.app",
+  "sdkApiVersion": 1,
+  "buildId": "f8e25050b22244a33e2e9ac0a1a48077bb42e201-49244004818-1",
+  "hostVersionCode": 104,
+  "hostVersionName": "0.4.30-dev.1",
+  "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
+  "signingMode": "persistent",
+  "core": {
+    "coreVersion": "1.4.1",
+    "coreApiVersion": 2,
+    "capabilities": {
+      "shizuku": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "shizuku"
+      },
+      "display.management": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": ""
+      },
+      "display.dex_session": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "display.wired": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.virtual": {
+        "version": 1,
+        "minSdk": 34,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.power": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.injection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.virtual_mouse": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "bluetooth": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "bluetooth",
+        "access": "bluetooth.connect"
+      },
+      "battery.telemetry": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "battery",
+        "access": ""
+      },
+      "battery.protection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "overlay": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "overlay"
+      },
+      "permissions": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "notifications": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "notifications"
+      },
+      "resources": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "diagnostics": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "tutorial": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "recovery": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      }
+    }
+  },
+  "base": {
+    "filename": "DexAdvanced-base.apk",
+    "size": 19069662,
+    "sha256": "3a6cfb4f44279a56cc211e522264e0f7fdda6533fe89bc3caaa2716838b71c90"
+  },
+  "modules": [
+    {
+      "id": "bypass",
+      "title": "Bypass Charging",
+      "description": "Set charge limits and automate battery protection during wired DeX.",
+      "version": "1.0.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "battery.protection": 1,
+        "battery.telemetry": 1,
+        "display.wired": 1,
+        "resources": 2,
+        "recovery": 1,
+        "notifications": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "power.battery.protection"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [
+        "battery.power_monitor",
+        "battery.protection_limit",
+        "battery.wired_dex_auto"
+      ],
+      "filename": "DexAdvanced-bypass.apk",
+      "size": 139468,
+      "sha256": "e81a63859601ed8f12d452d6d47593b7d2146b6c0a757ff2896cd42487389238"
+    },
+    {
+      "id": "displaycontrol",
+      "title": "Display Control",
+      "description": "Manage display resolution, scaling, refresh rates, and brightness.",
+      "version": "1.0.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.management": 1,
+        "display.dex_session": 1,
+        "display.power": 1,
+        "resources": 2,
+        "recovery": 2,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.external.mode",
+        "display.external.scale",
+        "display.external.pacing",
+        "display.external.brightness",
+        "display.phone.refresh",
+        "display.phone.scale"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [
+        "display.mode",
+        "display.scale",
+        "display.refresh",
+        "display.ddc",
+        "display.high_refresh"
+      ],
+      "filename": "DexAdvanced-displaycontrol.apk",
+      "size": 5591234,
+      "sha256": "83310a0ff76b1c67a28f47f633385a33935d98cd90defdcc6162d21f1d9f2723"
+    },
+    {
+      "id": "phonemirror",
+      "title": "PhoneMirror",
+      "description": "Mirror and control your phone on a DeX display.",
+      "version": "1.0.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.power": 1,
+        "input.injection": 1,
+        "resources": 2,
+        "recovery": 1,
+        "overlay": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.virtual.mirror",
+        "input.injection.phone",
+        "overlay.window"
+      ],
+      "permissions": [
+        "SHIZUKU",
+        "SYSTEM_ALERT_WINDOW",
+        "FOREGROUND_SERVICE_SPECIAL_USE"
+      ],
+      "capabilities": [
+        "virtual_display_mirror",
+        "frame_capture_fallback",
+        "input_injection",
+        "pip_overlay",
+        "dex_screen_off_biometric_wake"
+      ],
+      "filename": "DexAdvanced-phonemirror.apk",
+      "size": 230254,
+      "sha256": "e6f60758d5d8fd6d8f1718013dcb2cac34c83cb2eb19b3a4a91a18db959b92e3"
+    },
+    {
+      "id": "multimonitor",
+      "title": "Multi Monitor",
+      "description": "Manage external displays and pointer layout.",
+      "version": "1.0.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.wired": 1,
+        "resources": 2,
+        "recovery": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.wireless.miracast",
+        "display.pointer.layout"
+      ],
+      "permissions": [
+        "SHIZUKU",
+        "ACCESS_WIFI_STATE"
+      ],
+      "capabilities": [
+        "miracast_discovery",
+        "wireless_dex_multi_display",
+        "pointer_layout_arrangement",
+        "wired_display_recovery"
+      ],
+      "filename": "DexAdvanced-multimonitor.apk",
+      "size": 295116,
+      "sha256": "80e03d1585ddae704c52fc320727f9c4bcbd4077b94534b022feae5f11b43d77"
+    },
+    {
+      "id": "dexweb",
+      "title": "DeX Web",
+      "description": "Stream a DeX session to a browser on your local network.",
+      "version": "1.0.2",
+      "releaseState": "stable",
+      "minSdk": 34,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.virtual": 1,
+        "input.injection": 1,
+        "input.virtual_mouse": 1,
+        "resources": 2,
+        "notifications": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.virtual.dexweb",
+        "display.wireless.miracast"
+      ],
+      "permissions": [
+        "SHIZUKU",
+        "INTERNET",
+        "POST_NOTIFICATIONS",
+        "FOREGROUND_SERVICE_SPECIAL_USE"
+      ],
+      "capabilities": [
+        "dexweb.lan_stream",
+        "dexweb.virtual_display",
+        "dexweb.file_transfer"
+      ],
+      "filename": "DexAdvanced-dexweb.apk",
+      "size": 246389,
+      "sha256": "9f1e7b5a25a2c4df976f40cbc0cea8ed0445a46b9e1ece8e3d32761910c08f0a"
+    },
+    {
+      "id": "camera",
+      "title": "Camera Viewer",
+      "description": "View front and back device cameras directly or in a floating DeX window.",
+      "version": "0.1.0-dev.1",
+      "releaseState": "dev",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "overlay": 1,
+        "permissions": 1,
+        "resources": 2,
+        "diagnostics": 1
+      },
+      "resources": [
+        "camera.preview"
+      ],
+      "permissions": [
+        "CAMERA",
+        "SYSTEM_ALERT_WINDOW",
+        "FOREGROUND_SERVICE_CAMERA"
+      ],
+      "capabilities": [
+        "camera.front",
+        "camera.back",
+        "camera.floating_overlay"
+      ],
+      "filename": "DexAdvanced-camera.apk",
+      "size": 275323,
+      "sha256": "b035062d7db6460da0e4ba6bdd4b359ba0bd7ae9da155e9ffe82c280542ae5a0"
+    },
+    {
+      "id": "spen",
+      "title": "S Pen Air Mouse",
+      "description": "Use a compatible Samsung S Pen as a pointer.",
+      "version": "1.0.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "bluetooth": 1,
+        "shizuku": 1,
+        "resources": 2,
+        "notifications": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "bluetooth.spen",
+        "input.virtual.mouse"
+      ],
+      "permissions": [
+        "BLUETOOTH_CONNECT",
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [],
+      "filename": "DexAdvanced-spen.apk",
+      "size": 225702,
+      "sha256": "8e9a97ced9a7b89da58e6362c38fcd5161af47db30990158a87bf3ab7b0e5437"
+    }
+  ]
+}
