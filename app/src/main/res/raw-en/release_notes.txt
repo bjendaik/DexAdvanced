@@ -1,4 +1,4 @@
-0.4.30
-- Release DeX Advanced Base `0.4.30` (`versionCode 105`), preserving Core `1.4.1` (`coreApiVersion 2`), the persistent signing key, user preferences, and all 6 stable modules (`displaycontrol`, `bypass`, `phonemirror`, `multimonitor`, `dexweb`, `spen`).
-- Add host recognition for the 7th module **Camera Viewer** (`camera`, `0.1.0-dev.1`, `DEV` state). Uninstalled `DEV` modules stay hidden from regular users, appear only when Developer/Experimental mode is enabled (7 taps on version), and are never auto-installed during OTA updates from `0.4.29`.
-- GitHub Release attaches only the Base APK (`DeX-Advanced-0.4.30.apk`); feature modules are installed and updated via `ota-catalog` in Module Center.
+0.4.31
+- Release DeX Advanced `0.4.31` (`versionCode 106`), preserving Core `1.4.1` (`coreApiVersion 2`), persistent signing, user preferences, and all 6 stable modules (`displaycontrol`, `bypass`, `phonemirror`, `multimonitor`, `dexweb`, `spen`).
+- Update the **Camera Viewer** (`camera`) module to `0.1.0-dev.2` (remaining in `DEV` state): adds free 4-edge and 4-corner resizing, three scale modes (`Fit`, `Fill`, `Stretch`), and smooth 3-second auto-hide fade for borders and controls without shifting the camera feed or stealing DeX keyboard focus.
+- Supports direct in-app OTA updates from `0.4.30` via `ota-catalog` without ADB, preserving existing data and installed modules.
