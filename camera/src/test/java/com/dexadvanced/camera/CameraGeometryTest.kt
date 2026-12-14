@@ -39,9 +39,11 @@ class CameraGeometryTest {
     }
 
     @Test
-    fun textureTransformPreservesAspectRatioAndAppliesFlips() {
+    fun textureTransformSupportsFitFillAndStretchModesWithRotationAndFlip() {
         assertNull(CameraGeometry.computeTextureTransform(0, 100, 1920, 1080, 0, false, false))
-        val rotated = CameraGeometry.computeTextureTransform(
+
+        // Oriented buffer is 1080x1920 inside 1000x1000 view.
+        val fit = CameraGeometry.computeTextureTransform(
             viewWidth = 1000,
             viewHeight = 1000,
             bufferWidth = 1920,
@@ -49,17 +51,41 @@ class CameraGeometryTest {
             totalRotationDegrees = 90,
             flipHorizontal = true,
             flipVertical = false,
-        )
-        assertNotNull(rotated)
-        rotated!!
-        assertEquals(90f, rotated.rotationDegrees, 0.001f)
-        assertEquals(1920f / 1000f, rotated.undoScaleX, 0.001f)
-        assertEquals(1080f / 1000f, rotated.undoScaleY, 0.001f)
-        // Oriented buffer is 1080x1920 inside 1000x1000 -> uniform fitScale = 1000 / 1920.
-        assertEquals(1000f / 1920f, abs(rotated.finalScaleX), 0.0001f)
-        assertEquals(1000f / 1920f, abs(rotated.finalScaleY), 0.0001f)
-        assertTrue(rotated.finalScaleX < 0f)
-        assertTrue(rotated.finalScaleY > 0f)
+            scaleMode = CameraScaleMode.FIT,
+        )!!
+        assertEquals(90f, fit.rotationDegrees, 0.001f)
+        assertEquals(1000f / 1920f, abs(fit.finalScaleX), 0.0001f)
+        assertEquals(1000f / 1920f, abs(fit.finalScaleY), 0.0001f)
+        assertTrue(fit.finalScaleX < 0f)
+        assertTrue(fit.finalScaleY > 0f)
+
+        val fill = CameraGeometry.computeTextureTransform(
+            viewWidth = 1000,
+            viewHeight = 1000,
+            bufferWidth = 1920,
+            bufferHeight = 1080,
+            totalRotationDegrees = 90,
+            flipHorizontal = false,
+            flipVertical = true,
+            scaleMode = CameraScaleMode.FILL,
+        )!!
+        assertEquals(1000f / 1080f, abs(fill.finalScaleX), 0.0001f)
+        assertEquals(1000f / 1080f, abs(fill.finalScaleY), 0.0001f)
+        assertTrue(fill.finalScaleX > 0f)
+        assertTrue(fill.finalScaleY < 0f)
+
+        val stretch = CameraGeometry.computeTextureTransform(
+            viewWidth = 800,
+            viewHeight = 400,
+            bufferWidth = 1920,
+            bufferHeight = 1080,
+            totalRotationDegrees = 90,
+            flipHorizontal = false,
+            flipVertical = false,
+            scaleMode = CameraScaleMode.STRETCH,
+        )!!
+        assertEquals(800f / 1080f, stretch.finalScaleX, 0.0001f)
+        assertEquals(400f / 1920f, stretch.finalScaleY, 0.0001f)
     }
 
     @Test
@@ -79,28 +105,62 @@ class CameraGeometryTest {
     }
 
     @Test
-    fun overlayViewportPreservesAspectRatioDuringCornerDragAndClampsOffsets() {
-        val viewport = CameraGeometry.computeOverlayViewportByLongEdge(
-            contentWidth = 1080,
-            contentHeight = 1920,
-            desiredLongEdgePx = 800,
-            minShortEdgePx = 200,
-            maxWidthPx = 1600,
-            maxHeightPx = 1000,
-        )
-        assertEquals(800, viewport.height)
-        assertEquals(450, viewport.width)
+    fun freeResizeHandlesAllEdgesAndCornersIndependentlyWithinBounds() {
+        val start = OverlayWindowBounds(x = 400, y = 300, width = 500, height = 400)
+        val minW = 200
+        val minH = 150
+        val dispW = 1920
+        val dispH = 1080
 
-        val dragged = CameraGeometry.computeOverlayLongEdgeFromDrag(
+        // Drag left edge left by 100 -> x=300, width=600, height unchanged.
+        assertEquals(
+            OverlayWindowBounds(300, 300, 600, 400),
+            CameraGeometry.resizeBounds(start, ResizeEdge.LEFT, -100, 99, minW, minH, dispW, dispH),
+        )
+        // Drag right edge past minW -> width clamps to 200, x stays 400.
+        assertEquals(
+            OverlayWindowBounds(400, 300, 200, 400),
+            CameraGeometry.resizeBounds(start, ResizeEdge.RIGHT, -450, 0, minW, minH, dispW, dispH),
+        )
+        // Drag top-left corner inward -> clamps to minW/minH while keeping bottom-right at (900, 700).
+        assertEquals(
+            OverlayWindowBounds(700, 550, 200, 150),
+            CameraGeometry.resizeBounds(start, ResizeEdge.TOP_LEFT, 500, 500, minW, minH, dispW, dispH),
+        )
+        // Drag bottom-right corner beyond display bounds -> clamps at display edge.
+        assertEquals(
+            OverlayWindowBounds(400, 300, 1520, 780),
+            CameraGeometry.resizeBounds(start, ResizeEdge.BOTTOM_RIGHT, 2000, 2000, minW, minH, dispW, dispH),
+        )
+        // Drag bottom-left and top-right corners independently.
+        assertEquals(
+            OverlayWindowBounds(350, 300, 550, 520),
+            CameraGeometry.resizeBounds(start, ResizeEdge.BOTTOM_LEFT, -50, 120, minW, minH, dispW, dispH),
+        )
+        assertEquals(
+            OverlayWindowBounds(400, 220, 650, 480),
+            CameraGeometry.resizeBounds(start, ResizeEdge.TOP_RIGHT, 150, -80, minW, minH, dispW, dispH),
+        )
+
+        // Move window clamps inside display bounds.
+        assertEquals(
+            OverlayWindowBounds(0, 680, 500, 400),
+            CameraGeometry.moveBounds(start, -999, 999, dispW, dispH),
+        )
+    }
+
+    @Test
+    fun legacyLongEdgeMigratesToIndependentBounds() {
+        val migrated = CameraGeometry.sizeFromLegacyLongEdge(
             contentWidth = 1080,
             contentHeight = 1920,
-            startWidthPx = 450,
-            startHeightPx = 800,
-            dragDeltaX = -20,
-            dragDeltaY = -100,
+            longEdgePx = 800,
+            minWidthPx = 220,
+            minHeightPx = 150,
+            displayWidthPx = 1920,
+            displayHeightPx = 1080,
         )
-        assertEquals(900, dragged)
-        assertEquals(0, CameraGeometry.clampBottomRightOffset(-50, 400, 1920))
-        assertEquals(1520, CameraGeometry.clampBottomRightOffset(2000, 400, 1920))
+        assertEquals(450, migrated.width)
+        assertEquals(800, migrated.height)
     }
 }

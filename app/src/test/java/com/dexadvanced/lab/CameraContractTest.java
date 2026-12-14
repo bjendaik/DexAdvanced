@@ -20,7 +20,7 @@ public class CameraContractTest {
         assertNotNull(camera);
         assertFalse(ModuleRegistry.isPrincipal("camera"));
         assertEquals(ModuleReleaseState.DEV, camera.releaseState());
-        assertEquals("0.1.0-dev.1", camera.version());
+        assertEquals("0.1.0-dev.2", camera.version());
         var req = camera.requirements();
         assertEquals(31, req.minSdk());
         assertEquals(2, req.minCoreApiVersion());

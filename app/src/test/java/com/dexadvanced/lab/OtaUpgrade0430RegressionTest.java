@@ -21,15 +21,15 @@ import static org.junit.Assert.assertTrue;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35)
 public class OtaUpgrade0430RegressionTest {
-    private static final String TEST_BUILD_ID = "a".repeat(40) + "-105-1";
+    private static final String TEST_BUILD_ID = "a".repeat(40) + "-106-1";
     private static final String TEST_SIGNER = "b".repeat(64);
     private static final Set<String> SIX_STABLE = Set.of(
             "bypass", "displaycontrol", "phonemirror", "multimonitor", "dexweb", "spen");
 
     @Test
-    public void host0430PreservesCore141AndSixStableModulesAndKeepsCameraDev() {
-        assertEquals("0.4.30", BuildConfig.VERSION_NAME);
-        assertEquals(105, BuildConfig.VERSION_CODE);
+    public void host0431PreservesCore141AndSixStableModulesAndKeepsCameraDev() {
+        assertEquals("0.4.31", BuildConfig.VERSION_NAME);
+        assertEquals(106, BuildConfig.VERSION_CODE);
         assertEquals("1.4.1", CoreContract.CURRENT.version());
         assertEquals(2, CoreContract.CURRENT.apiVersion());
 
@@ -54,23 +54,48 @@ public class OtaUpgrade0430RegressionTest {
         assertNotNull(camera);
         assertFalse(ModuleRegistry.isPrincipal("camera"));
         assertEquals(ModuleReleaseState.DEV, camera.releaseState());
-        assertEquals("0.1.0-dev.1", camera.version());
+        assertEquals("0.1.0-dev.2", camera.version());
         assertFalse(ModuleRegistry.isVisibleInCatalog(camera, ModuleReleaseState.DEV, false, false));
         assertTrue(ModuleRegistry.isVisibleInCatalog(camera, ModuleReleaseState.DEV, true, false));
         assertFalse(LegacyUpgradeMigration.INSTANCE.getTARGET_MODULES().contains("camera"));
     }
 
     @Test
-    public void otaFrom0429To0430PreservesSixStableSplitsAndNeverAutoInstallsCamera() throws Exception {
+    public void otaFrom0430To0431PreservesSixStableSplitsAndUpdatesInstalledCameraDev2WithoutAutoInstall() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
-        var catalog = ModuleCatalog.parseCatalog(buildCatalog0430Json());
+        var catalog = ModuleCatalog.parseCatalog(buildCatalog0431Json());
 
-        // Upgrading Base from 0.4.29 with the 6 stable splits installed preserves only those 6 splits.
-        var plan = CatalogPolicy.preserveSplits(SIX_STABLE, null,
+        // Upgrading Base from 0.4.30 with only the 6 stable splits installed preserves only those 6 splits.
+        var planWithoutCamera = CatalogPolicy.preserveSplits(SIX_STABLE, null,
                 id -> catalog.modules.containsKey(id) && catalog.modules.get(id).compatibleWith(catalog, 35));
-        assertEquals(SIX_STABLE, Set.copyOf(plan.included()));
-        assertTrue(plan.missing().isEmpty());
-        assertFalse(plan.included().contains("camera"));
+        assertEquals(SIX_STABLE, Set.copyOf(planWithoutCamera.included()));
+        assertTrue(planWithoutCamera.missing().isEmpty());
+        assertFalse(planWithoutCamera.included().contains("camera"));
+
+        // Upgrading from 0.4.30 with Camera 0.1.0-dev.1 already installed preserves & upgrades Camera to 0.1.0-dev.2.
+        var sevenInstalled = Set.of(
+                "bypass", "displaycontrol", "phonemirror", "multimonitor", "dexweb", "spen", "camera");
+        var planWithCamera = CatalogPolicy.preserveSplits(sevenInstalled, null,
+                id -> catalog.modules.containsKey(id) && catalog.modules.get(id).compatibleWith(catalog, 35));
+        assertEquals(sevenInstalled, Set.copyOf(planWithCamera.included()));
+        assertTrue(planWithCamera.missing().isEmpty());
+        assertTrue(ModuleVersion.newer("0.1.0-dev.2", "0.1.0-dev.1"));
+
+        var blockedWithCamera = CatalogPolicy.blockedReplacement(
+                sevenInstalled,
+                id -> {
+                    if ("camera".equals(id)) {
+                        return new CatalogPolicy.ModuleRevision("0.1.0-dev.1", ModuleReleaseState.DEV);
+                    }
+                    var spec = ModuleRegistry.find(id);
+                    return new CatalogPolicy.ModuleRevision(spec.version(), spec.releaseState());
+                },
+                id -> {
+                    var entry = catalog.modules.get(id);
+                    return new CatalogPolicy.ModuleRevision(entry.version, entry.releaseState);
+                },
+                false);
+        assertNull(blockedWithCamera);
 
         // None of the 6 stable splits are blocked from replacement on 0.4.29 -> 0.4.30.
         var blocked = CatalogPolicy.blockedReplacement(
@@ -108,7 +133,7 @@ public class OtaUpgrade0430RegressionTest {
         prefs.edit().clear().commit();
     }
 
-    private static String buildCatalog0430Json() throws Exception {
+    private static String buildCatalog0431Json() throws Exception {
         var coreCaps = new JSONObject();
         for (var e : CoreContract.CURRENT.capabilities().entrySet()) {
             coreCaps.put(e.getKey(), new JSONObject()
@@ -144,8 +169,8 @@ public class OtaUpgrade0430RegressionTest {
                 .put("hostId", ModuleRegistry.HOST)
                 .put("sdkApiVersion", CoreContract.LEGACY_CATALOG_API)
                 .put("buildId", TEST_BUILD_ID)
-                .put("hostVersionCode", 105)
-                .put("hostVersionName", "0.4.30")
+                .put("hostVersionCode", 106)
+                .put("hostVersionName", "0.4.31")
                 .put("hostSigningSha256", TEST_SIGNER)
                 .put("signingMode", "persistent")
                 .put("core", new JSONObject()

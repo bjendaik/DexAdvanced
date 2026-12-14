@@ -2,10 +2,47 @@ package com.dexadvanced.camera
 
 import android.graphics.Matrix
 import android.view.Surface
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+enum class CameraScaleMode {
+    FIT,
+    FILL,
+    STRETCH;
+
+    fun next(): CameraScaleMode = when (this) {
+        FIT -> FILL
+        FILL -> STRETCH
+        STRETCH -> FIT
+    }
+
+    companion object {
+        fun parse(raw: String?): CameraScaleMode = when (raw?.uppercase()) {
+            "FILL" -> FILL
+            "STRETCH" -> STRETCH
+            else -> FIT
+        }
+    }
+}
+
+enum class ResizeEdge {
+    LEFT,
+    TOP,
+    RIGHT,
+    BOTTOM,
+    TOP_LEFT,
+    TOP_RIGHT,
+    BOTTOM_LEFT,
+    BOTTOM_RIGHT,
+}
+
+data class OverlayWindowBounds(
+    val x: Int,
+    val y: Int,
+    val width: Int,
+    val height: Int,
+)
 
 data class CameraResolution(val width: Int, val height: Int) {
     val pixelCount: Long get() = width.toLong() * height.toLong()
@@ -26,11 +63,13 @@ data class CameraTransformSpec(
     val centerY: Float,
 )
 
-/** Pure geometry and transform calculations for Camera2 preview and floating overlay layout. */
+/** Pure geometry and transform calculations for Camera2 preview and free-resize floating overlay. */
 object CameraGeometry {
     const val DEFAULT_MAX_LONG_EDGE = 1920
-    const val OVERLAY_COMPACT_DP = 400
-    const val OVERLAY_LARGE_DP = 580
+    const val DEFAULT_OVERLAY_WIDTH_DP = 360
+    const val DEFAULT_OVERLAY_HEIGHT_DP = 270
+    const val MIN_OVERLAY_WIDTH_DP = 220
+    const val MIN_OVERLAY_HEIGHT_DP = 150
 
     fun normalizeRotation(degrees: Int): Int {
         val mod = ((degrees % 360) + 360) % 360
@@ -87,20 +126,30 @@ object CameraGeometry {
         totalRotationDegrees: Int,
         flipHorizontal: Boolean,
         flipVertical: Boolean,
+        scaleMode: CameraScaleMode = CameraScaleMode.FIT,
     ): CameraTransformSpec? {
         if (viewWidth <= 0 || viewHeight <= 0 || bufferWidth <= 0 || bufferHeight <= 0) return null
         val rot = normalizeRotation(totalRotationDegrees)
         val oriented = orientedSize(bufferWidth, bufferHeight, rot)
-        val fitScale = min(
-            viewWidth.toFloat() / oriented.width.toFloat(),
-            viewHeight.toFloat() / oriented.height.toFloat(),
-        )
+        val ratioX = viewWidth.toFloat() / oriented.width.toFloat()
+        val ratioY = viewHeight.toFloat() / oriented.height.toFloat()
+        val (baseScaleX, baseScaleY) = when (scaleMode) {
+            CameraScaleMode.FIT -> {
+                val fit = min(ratioX, ratioY)
+                fit to fit
+            }
+            CameraScaleMode.FILL -> {
+                val fill = max(ratioX, ratioY)
+                fill to fill
+            }
+            CameraScaleMode.STRETCH -> ratioX to ratioY
+        }
         return CameraTransformSpec(
             undoScaleX = bufferWidth.toFloat() / viewWidth.toFloat(),
             undoScaleY = bufferHeight.toFloat() / viewHeight.toFloat(),
             rotationDegrees = rot.toFloat(),
-            finalScaleX = fitScale * if (flipHorizontal) -1f else 1f,
-            finalScaleY = fitScale * if (flipVertical) -1f else 1f,
+            finalScaleX = baseScaleX * if (flipHorizontal) -1f else 1f,
+            finalScaleY = baseScaleY * if (flipVertical) -1f else 1f,
             centerX = viewWidth / 2f,
             centerY = viewHeight / 2f,
         )
@@ -115,6 +164,7 @@ object CameraGeometry {
         totalRotationDegrees: Int,
         flipHorizontal: Boolean,
         flipVertical: Boolean,
+        scaleMode: CameraScaleMode = CameraScaleMode.FIT,
     ): Boolean {
         val spec = computeTextureTransform(
             viewWidth = viewWidth,
@@ -124,6 +174,7 @@ object CameraGeometry {
             totalRotationDegrees = totalRotationDegrees,
             flipHorizontal = flipHorizontal,
             flipVertical = flipVertical,
+            scaleMode = scaleMode,
         ) ?: return false
         matrix.reset()
         matrix.postTranslate(-spec.centerX, -spec.centerY)
@@ -156,80 +207,113 @@ object CameraGeometry {
         return sorted.last()
     }
 
-    fun computeOverlayViewportSize(
+    fun sizeFromLegacyLongEdge(
         contentWidth: Int,
         contentHeight: Int,
-        maxWidthPx: Int,
-        maxHeightPx: Int,
+        longEdgePx: Int,
+        minWidthPx: Int,
+        minHeightPx: Int,
+        displayWidthPx: Int,
+        displayHeightPx: Int,
     ): CameraViewportSize {
-        if (contentWidth <= 0 || contentHeight <= 0 || maxWidthPx <= 0 || maxHeightPx <= 0) {
-            return CameraViewportSize(max(2, maxWidthPx), max(2, maxHeightPx))
-        }
-        val ratio = (contentWidth.toDouble() / contentHeight.toDouble()).coerceIn(0.25, 4.0)
+        val safeW = contentWidth.coerceAtLeast(1)
+        val safeH = contentHeight.coerceAtLeast(1)
+        val ratio = (safeW.toDouble() / safeH.toDouble()).coerceIn(0.25, 4.0)
         val w: Int
         val h: Int
-        if (maxWidthPx.toDouble() / maxHeightPx.toDouble() > ratio) {
-            h = maxHeightPx
-            w = (h * ratio).roundToInt()
-        } else {
-            w = maxWidthPx
+        if (safeW >= safeH) {
+            w = longEdgePx
             h = (w / ratio).roundToInt()
-        }
-        return CameraViewportSize(max(2, w), max(2, h))
-    }
-
-    fun computeOverlayViewportByLongEdge(
-        contentWidth: Int,
-        contentHeight: Int,
-        desiredLongEdgePx: Int,
-        minShortEdgePx: Int,
-        maxWidthPx: Int,
-        maxHeightPx: Int,
-    ): CameraViewportSize {
-        if (contentWidth <= 0 || contentHeight <= 0 || maxWidthPx <= 0 || maxHeightPx <= 0) {
-            return CameraViewportSize(max(2, maxWidthPx), max(2, maxHeightPx))
-        }
-        val ratio = (contentWidth.toDouble() / contentHeight.toDouble()).coerceIn(0.25, 4.0)
-        val maxFit = computeOverlayViewportSize(contentWidth, contentHeight, maxWidthPx, maxHeightPx)
-        val maxLong = max(maxFit.width, maxFit.height)
-        val minShort = max(2, minShortEdgePx)
-        val minLong = if (ratio >= 1.0) (minShort * ratio).roundToInt() else (minShort / ratio).roundToInt()
-        val clampedLong = desiredLongEdgePx.coerceIn(min(minLong, maxLong), maxLong)
-        val w: Int
-        val h: Int
-        if (contentWidth >= contentHeight) {
-            w = clampedLong
-            h = max(2, (w / ratio).roundToInt())
         } else {
-            h = clampedLong
-            w = max(2, (h * ratio).roundToInt())
+            h = longEdgePx
+            w = (h * ratio).roundToInt()
         }
-        return CameraViewportSize(min(w, maxFit.width), min(h, maxFit.height))
+        val clampedW = w.coerceIn(min(minWidthPx, displayWidthPx), max(1, displayWidthPx))
+        val clampedH = h.coerceIn(min(minHeightPx, displayHeightPx), max(1, displayHeightPx))
+        return CameraViewportSize(clampedW, clampedH)
     }
 
-    fun computeOverlayLongEdgeFromDrag(
-        contentWidth: Int,
-        contentHeight: Int,
-        startWidthPx: Int,
-        startHeightPx: Int,
+    fun clampWindowBounds(
+        x: Int,
+        y: Int,
+        width: Int,
+        height: Int,
+        minWidthPx: Int,
+        minHeightPx: Int,
+        displayWidthPx: Int,
+        displayHeightPx: Int,
+    ): OverlayWindowBounds {
+        val safeDisplayW = max(1, displayWidthPx)
+        val safeDisplayH = max(1, displayHeightPx)
+        val effectiveMinW = min(max(1, minWidthPx), safeDisplayW)
+        val effectiveMinH = min(max(1, minHeightPx), safeDisplayH)
+        val clampedW = width.coerceIn(effectiveMinW, safeDisplayW)
+        val clampedH = height.coerceIn(effectiveMinH, safeDisplayH)
+        val clampedX = x.coerceIn(0, max(0, safeDisplayW - clampedW))
+        val clampedY = y.coerceIn(0, max(0, safeDisplayH - clampedH))
+        return OverlayWindowBounds(clampedX, clampedY, clampedW, clampedH)
+    }
+
+    fun resizeBounds(
+        start: OverlayWindowBounds,
+        edge: ResizeEdge,
         dragDeltaX: Int,
         dragDeltaY: Int,
-    ): Int {
-        val ratio = if (contentWidth > 0 && contentHeight > 0) {
-            (contentWidth.toDouble() / contentHeight.toDouble()).coerceIn(0.25, 4.0)
-        } else {
-            1.0
+        minWidthPx: Int,
+        minHeightPx: Int,
+        displayWidthPx: Int,
+        displayHeightPx: Int,
+    ): OverlayWindowBounds {
+        val safeDisplayW = max(1, displayWidthPx)
+        val safeDisplayH = max(1, displayHeightPx)
+        val effectiveMinW = min(max(1, minWidthPx), safeDisplayW)
+        val effectiveMinH = min(max(1, minHeightPx), safeDisplayH)
+
+        var left = start.x.coerceIn(0, max(0, safeDisplayW - effectiveMinW))
+        var top = start.y.coerceIn(0, max(0, safeDisplayH - effectiveMinH))
+        var right = (start.x + start.width).coerceIn(left + effectiveMinW, safeDisplayW)
+        var bottom = (start.y + start.height).coerceIn(top + effectiveMinH, safeDisplayH)
+
+        when (edge) {
+            ResizeEdge.LEFT, ResizeEdge.TOP_LEFT, ResizeEdge.BOTTOM_LEFT -> {
+                left = (left + dragDeltaX).coerceIn(0, right - effectiveMinW)
+            }
+            ResizeEdge.RIGHT, ResizeEdge.TOP_RIGHT, ResizeEdge.BOTTOM_RIGHT -> {
+                right = (right + dragDeltaX).coerceIn(left + effectiveMinW, safeDisplayW)
+            }
+            ResizeEdge.TOP, ResizeEdge.BOTTOM -> Unit
         }
-        // Top-left resize handle anchored at bottom-right: moving left/up (negative delta) grows size.
-        val candidateW = max(2, startWidthPx - dragDeltaX)
-        val candidateH = max(2, startHeightPx - dragDeltaY)
-        val longFromW = if (contentWidth >= contentHeight) candidateW else (candidateW / ratio).roundToInt()
-        val longFromH = if (contentHeight > contentWidth) candidateH else (candidateH * ratio).roundToInt()
-        return if (abs(dragDeltaX) >= abs(dragDeltaY)) longFromW else longFromH
+
+        when (edge) {
+            ResizeEdge.TOP, ResizeEdge.TOP_LEFT, ResizeEdge.TOP_RIGHT -> {
+                top = (top + dragDeltaY).coerceIn(0, bottom - effectiveMinH)
+            }
+            ResizeEdge.BOTTOM, ResizeEdge.BOTTOM_LEFT, ResizeEdge.BOTTOM_RIGHT -> {
+                bottom = (bottom + dragDeltaY).coerceIn(top + effectiveMinH, safeDisplayH)
+            }
+            ResizeEdge.LEFT, ResizeEdge.RIGHT -> Unit
+        }
+
+        return OverlayWindowBounds(
+            x = left,
+            y = top,
+            width = right - left,
+            height = bottom - top,
+        )
     }
 
-    fun clampBottomRightOffset(offset: Int, windowSpan: Int, displaySpan: Int): Int {
-        val maxOffset = max(0, displaySpan - windowSpan)
-        return offset.coerceIn(0, maxOffset)
+    fun moveBounds(
+        start: OverlayWindowBounds,
+        dragDeltaX: Int,
+        dragDeltaY: Int,
+        displayWidthPx: Int,
+        displayHeightPx: Int,
+    ): OverlayWindowBounds {
+        val maxX = max(0, displayWidthPx - start.width)
+        val maxY = max(0, displayHeightPx - start.height)
+        return start.copy(
+            x = (start.x + dragDeltaX).coerceIn(0, maxX),
+            y = (start.y + dragDeltaY).coerceIn(0, maxY),
+        )
     }
 }

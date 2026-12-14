@@ -1,4 +1,4 @@
-0.4.30
-- Phát hành DeX Advanced Base `0.4.30` (`versionCode 105`), giữ nguyên Core `1.4.1` (`coreApiVersion 2`), chữ ký persistent, dữ liệu người dùng và toàn bộ 6 module ổn định (`displaycontrol`, `bypass`, `phonemirror`, `multimonitor`, `dexweb`, `spen`).
-- Tích hợp khả năng nhận diện module thứ 7 **Camera Viewer** (`camera`, `0.1.0-dev.1`, trạng thái `DEV`). Module chưa cài chỉ hiển thị khi bật chế độ Nhà phát triển (nhấn 7 lần vào phiên bản) và không tự động cài khi cập nhật Base qua OTA từ `0.4.29`.
-- Release GitHub chỉ đính kèm Base APK (`DeX-Advanced-0.4.30.apk`); các module được cài đặt và cập nhật qua `ota-catalog` trong Trung tâm module.
+0.4.31
+- Phát hành DeX Advanced `0.4.31` (`versionCode 106`), giữ nguyên Core `1.4.1` (`coreApiVersion 2`), chữ ký persistent, dữ liệu người dùng và toàn bộ 6 module ổn định (`displaycontrol`, `bypass`, `phonemirror`, `multimonitor`, `dexweb`, `spen`).
+- Cập nhật module **Camera Viewer** (`camera`) lên `0.1.0-dev.2` (vẫn ở trạng thái `DEV`): hỗ trợ kéo resize tự do 4 cạnh & 4 góc không khóa tỉ lệ, 3 chế độ hiển thị (`Vừa khung`, `Lấp đầy`, `Kéo giãn`), và tự động fade ẩn viền cùng thanh điều khiển sau 3 giây khi chuột rời cửa sổ.
+- Hỗ trợ cập nhật trực tiếp trong ứng dụng từ `0.4.30` qua `ota-catalog` mà không cần ADB, bảo toàn cấu hình và các module đang cài.

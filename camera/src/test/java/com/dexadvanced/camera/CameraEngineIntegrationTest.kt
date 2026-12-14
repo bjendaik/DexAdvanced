@@ -32,7 +32,14 @@ class CameraEngineIntegrationTest {
     }
 
     @Test
-    fun preferencesPersistCameraSourceResolutionTransformAndOverlayBounds() {
+    fun preferencesPersistIndependentOverlayBoundsScaleModeAndPreserveLegacyFields() {
+        val rawPrefs = context.getSharedPreferences(CameraPreferences.PREFS_NAME, Context.MODE_PRIVATE)
+        rawPrefs.edit()
+            .putInt("overlay_long_edge_dp", 460)
+            .putInt("overlay_x_px", 40)
+            .putInt("overlay_y_px", 60)
+            .commit()
+
         val prefs = CameraPreferences(context)
         val res = CameraResolution(1280, 720)
         prefs.setSelectedSourceId("camera2:1")
@@ -40,9 +47,8 @@ class CameraEngineIntegrationTest {
         prefs.saveRotationDegrees("camera2:1", 270)
         prefs.saveFlipHorizontal("camera2:1", false)
         prefs.saveFlipVertical("camera2:1", true)
-        prefs.saveOverlayLongEdgeDp(460)
-        prefs.saveOverlayCompact(false)
-        prefs.saveOverlayPosition(120, 84)
+        prefs.saveScaleMode(CameraScaleMode.FILL)
+        prefs.saveOverlayBoundsDp(xDp = 120, yDp = 84, widthDp = 520, heightDp = 310)
 
         val reloaded = CameraPreferences(context)
         assertEquals("camera2:1", reloaded.selectedSourceId())
@@ -50,11 +56,25 @@ class CameraEngineIntegrationTest {
         assertEquals(270, reloaded.rotationDegrees("camera2:1"))
         assertFalse(reloaded.flipHorizontal("camera2:1", defaultFlip = true))
         assertTrue(reloaded.flipVertical("camera2:1"))
-        assertEquals(460, reloaded.overlayLongEdgeDp())
-        assertFalse(reloaded.overlayCompact())
-        assertTrue(reloaded.hasOverlayPosition())
-        assertEquals(120, reloaded.overlayOffsetX(0))
-        assertEquals(84, reloaded.overlayOffsetY(0))
+        assertEquals(CameraScaleMode.FILL, reloaded.scaleMode())
+        assertTrue(reloaded.hasFreeOverlaySize())
+        assertTrue(reloaded.hasTopLeftOverlayPosition())
+        assertEquals(120, reloaded.overlayWinXDp())
+        assertEquals(84, reloaded.overlayWinYDp())
+        assertEquals(520, reloaded.overlayWidthDp())
+        assertEquals(310, reloaded.overlayHeightDp())
+        // Legacy keys remain readable during upgrade.
+        assertEquals(460, reloaded.legacyOverlayLongEdgeDp())
+        assertTrue(reloaded.hasLegacyOverlayPosition())
+    }
+
+    @Test
+    fun scaleModeCyclesCleanlyThroughFitFillAndStretch() {
+        assertEquals(CameraScaleMode.FILL, CameraScaleMode.FIT.next())
+        assertEquals(CameraScaleMode.STRETCH, CameraScaleMode.FILL.next())
+        assertEquals(CameraScaleMode.FIT, CameraScaleMode.STRETCH.next())
+        assertEquals(CameraScaleMode.FIT, CameraScaleMode.parse("unknown"))
+        assertEquals(CameraScaleMode.STRETCH, CameraScaleMode.parse("stretch"))
     }
 
     @Test

@@ -13,20 +13,26 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.util.DisplayMetrics
+import android.util.TypedValue
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.PointerIcon
 import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -52,39 +58,51 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * Always-on-top floating Camera Viewer overlay on the Samsung DeX display.
- * Uses FLAG_NOT_FOCUSABLE so DeX keyboard/mouse focus in other apps is never disturbed,
- * and uses Core's `camera.preview` lease without blocking PhoneMirror's `overlay.window`.
+ * Always-on-top floating Camera Viewer overlay on Samsung DeX.
+ * Supports free independent 4-edge & 4-corner resizing, Fit/Fill/Stretch scale modes,
+ * and automatic 3-second fade-out of borders/controls when idle without altering image size/ratio.
  */
 class CameraOverlayService : Service(), DisplayManager.DisplayListener {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val hideHandler = Handler(Looper.getMainLooper())
+
     private lateinit var engine: CameraEngine
     private lateinit var prefs: CameraPreferences
     private lateinit var displayManager: DisplayManager
     private var windowManager: WindowManager? = null
     private var windowContext: Context? = null
-    private var overlayRoot: LinearLayout? = null
+    private var overlayRoot: OverlayRootLayout? = null
     private var overlayParams: WindowManager.LayoutParams? = null
-    private var viewportFrame: FrameLayout? = null
+    private var chromeOverlay: FrameLayout? = null
     private var previewView: CameraPreviewView? = null
     private var titleView: TextView? = null
     private var statusText: TextView? = null
     private var flipHButton: ImageButton? = null
     private var flipVButton: ImageButton? = null
+    private var scaleModeButton: TextView? = null
 
     private var activeSurfaceTexture: SurfaceTexture? = null
     private var activeSurface: Surface? = null
     private var targetDisplayId = Display.INVALID_DISPLAY
-    private var compactSize = true
-    private var desiredLongEdgePx = 0
 
     private var currentSource: CameraSourceDescriptor? = null
     private var currentResolution = CameraResolution(1280, 720)
     private var userRotation = 0
     private var flipH = false
     private var flipV = false
+    private var scaleMode = CameraScaleMode.FIT
     private var foregroundStarted = false
     private var sessionJob: Job? = null
+
+    private var chromeVisible = true
+    private var pointerInsideWindow = false
+    private var activeInteractions = 0
+
+    private val hideChromeRunnable = Runnable {
+        if (activeInteractions == 0 && !pointerInsideWindow) {
+            setChromeVisible(visible = false, animate = true)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -160,6 +178,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
     }
 
     override fun onDestroy() {
+        hideHandler.removeCallbacksAndMessages(null)
         val tasks = serviceScope.coroutineContext[Job]?.children?.toList().orEmpty()
         serviceScope.cancel()
         runCatching { displayManager.unregisterDisplayListener(this) }
@@ -179,7 +198,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
 
     override fun onDisplayChanged(displayId: Int) {
         if (displayId == targetDisplayId && overlayRoot != null) {
-            updateViewportLayout()
+            clampCurrentWindowToDisplay()
             applyPreviewTransform()
         }
     }
@@ -196,6 +215,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         userRotation = prefs.rotationDegrees(source.sourceId)
         flipH = prefs.flipHorizontal(source.sourceId, source.isFrontFacing)
         flipV = prefs.flipVertical(source.sourceId)
+        scaleMode = prefs.scaleMode()
         prefs.setSelectedSourceId(source.sourceId)
     }
 
@@ -206,6 +226,71 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         return displayManager.displays.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
     }
 
+    private fun resolveInitialBounds(winCtx: Context): OverlayWindowBounds {
+        val metrics = currentDisplayMetrics(winCtx)
+        val minW = dp(winCtx, CameraGeometry.MIN_OVERLAY_WIDTH_DP)
+        val minH = dp(winCtx, CameraGeometry.MIN_OVERLAY_HEIGHT_DP)
+
+        val widthPx: Int
+        val heightPx: Int
+        if (prefs.hasFreeOverlaySize()) {
+            widthPx = dp(winCtx, prefs.overlayWidthDp())
+            heightPx = dp(winCtx, prefs.overlayHeightDp())
+        } else {
+            val legacyLongDp = prefs.legacyOverlayLongEdgeDp()
+            if (legacyLongDp > 0) {
+                val oriented = orientedStreamSize()
+                val migrated = CameraGeometry.sizeFromLegacyLongEdge(
+                    contentWidth = oriented.width,
+                    contentHeight = oriented.height,
+                    longEdgePx = dp(winCtx, legacyLongDp),
+                    minWidthPx = minW,
+                    minHeightPx = minH,
+                    displayWidthPx = metrics.widthPixels,
+                    displayHeightPx = metrics.heightPixels,
+                )
+                widthPx = migrated.width
+                heightPx = migrated.height
+            } else {
+                widthPx = dp(winCtx, CameraGeometry.DEFAULT_OVERLAY_WIDTH_DP)
+                heightPx = dp(winCtx, CameraGeometry.DEFAULT_OVERLAY_HEIGHT_DP)
+            }
+        }
+
+        val xPx: Int
+        val yPx: Int
+        if (prefs.hasTopLeftOverlayPosition()) {
+            xPx = dp(winCtx, prefs.overlayWinXDp())
+            yPx = dp(winCtx, prefs.overlayWinYDp())
+        } else if (prefs.hasLegacyOverlayPosition()) {
+            val margin = dp(winCtx, 16)
+            val legacyRightOffset = prefs.legacyOverlayOffsetXPx(margin)
+            val legacyBottomOffset = prefs.legacyOverlayOffsetYPx(margin)
+            xPx = metrics.widthPixels - legacyRightOffset - widthPx
+            yPx = metrics.heightPixels - legacyBottomOffset - heightPx
+        } else {
+            val margin = dp(winCtx, 16)
+            val rightOffset = if (CoreServices.resources().ownerOf(ResourceCatalog.OVERLAY_WINDOW) != null) {
+                dp(winCtx, 280)
+            } else {
+                margin
+            }
+            xPx = metrics.widthPixels - rightOffset - widthPx
+            yPx = metrics.heightPixels - margin - heightPx
+        }
+
+        return CameraGeometry.clampWindowBounds(
+            x = xPx,
+            y = yPx,
+            width = widthPx,
+            height = heightPx,
+            minWidthPx = minW,
+            minHeightPx = minH,
+            displayWidthPx = metrics.widthPixels,
+            displayHeightPx = metrics.heightPixels,
+        )
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun attachOverlay(display: Display) {
         removeOverlayView()
@@ -214,139 +299,45 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         val wm = checkNotNull(winCtx.getSystemService(WindowManager::class.java))
         windowManager = wm
 
-        compactSize = prefs.overlayCompact()
-        val savedDp = prefs.overlayLongEdgeDp()
-        if (savedDp > 0 && desiredLongEdgePx == 0) {
-            desiredLongEdgePx = dp(winCtx, savedDp)
-        }
+        val initialBounds = resolveInitialBounds(winCtx)
+        val cornerRadiusPx = dp(winCtx, 12).toFloat()
 
-        val container = LinearLayout(winCtx).apply {
-            orientation = LinearLayout.VERTICAL
+        val root = OverlayRootLayout(
+            context = winCtx,
+            isChromeVisible = { chromeVisible },
+            onPointerEnteredOrMoved = {
+                pointerInsideWindow = true
+                cancelHideTimer()
+                setChromeVisible(visible = true, animate = true)
+            },
+            onPointerExited = {
+                pointerInsideWindow = false
+                if (activeInteractions == 0) {
+                    scheduleHideTimer()
+                }
+            },
+            onTouchWakeChrome = {
+                cancelHideTimer()
+                setChromeVisible(visible = true, animate = true)
+            },
+            onTouchEnded = { insideWithMouse ->
+                pointerInsideWindow = insideWithMouse
+                if (activeInteractions == 0 && !pointerInsideWindow) {
+                    scheduleHideTimer()
+                }
+            },
+        ).apply {
+            setBackgroundColor(Color.parseColor("#0A0E17"))
             elevation = dp(winCtx, 12).toFloat()
-            val pad = dp(winCtx, 6)
-            setPadding(pad, dp(winCtx, 4), pad, dp(winCtx, 4))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(winCtx, 14).toFloat()
-                setColor(Color.parseColor("#EC101624"))
-                setStroke(dp(winCtx, 1), Color.parseColor("#44577A"))
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, cornerRadiusPx)
+                }
             }
+            clipToOutline = true
         }
 
-        val header = LinearLayout(winCtx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(winCtx, 32),
-            )
-        }
-
-        val resizeGrip = headerIconButton(winCtx, R.drawable.ic_cam_corner_resize, R.string.cam_pip_drag_resize) {}
-        var resizeStartRawX = 0f
-        var resizeStartRawY = 0f
-        var resizeStartW = 0
-        var resizeStartH = 0
-        resizeGrip.setOnTouchListener { _, event ->
-            val frame = viewportFrame ?: return@setOnTouchListener false
-            val oriented = orientedStreamSize()
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    resizeStartRawX = event.rawX
-                    resizeStartRawY = event.rawY
-                    resizeStartW = frame.width.takeIf { it > 0 } ?: frame.layoutParams.width
-                    resizeStartH = frame.height.takeIf { it > 0 } ?: frame.layoutParams.height
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - resizeStartRawX).roundToInt()
-                    val dy = (event.rawY - resizeStartRawY).roundToInt()
-                    desiredLongEdgePx = CameraGeometry.computeOverlayLongEdgeFromDrag(
-                        contentWidth = oriented.width,
-                        contentHeight = oriented.height,
-                        startWidthPx = resizeStartW,
-                        startHeightPx = resizeStartH,
-                        dragDeltaX = dx,
-                        dragDeltaY = dy,
-                    )
-                    updateViewportLayout()
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val currentW = frame.width.takeIf { it > 0 } ?: frame.layoutParams.width
-                    val currentH = frame.height.takeIf { it > 0 } ?: frame.layoutParams.height
-                    val longPx = kotlin.math.max(currentW, currentH)
-                    desiredLongEdgePx = longPx
-                    val density = winCtx.resources.displayMetrics.density.coerceAtLeast(1f)
-                    prefs.saveOverlayLongEdgeDp((longPx / density).roundToInt())
-                    true
-                }
-                else -> false
-            }
-        }
-        header.addView(resizeGrip)
-
-        val localizedStrings = AppLocales.localizedContext(this)
-        val title = TextView(winCtx).apply {
-            text = currentTitleText(localizedStrings)
-            textSize = 12f
-            setTextColor(Color.parseColor("#E6ECF8"))
-            setPadding(dp(winCtx, 4), 0, dp(winCtx, 4), 0)
-            maxLines = 1
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        titleView = title
-        header.addView(title)
-
-        header.addView(headerIconButton(winCtx, R.drawable.ic_cam_resize, R.string.cam_pip_resize) {
-            compactSize = !compactSize
-            val targetDp = if (compactSize) CameraGeometry.OVERLAY_COMPACT_DP else CameraGeometry.OVERLAY_LARGE_DP
-            desiredLongEdgePx = dp(winCtx, targetDp)
-            prefs.saveOverlayCompact(compactSize)
-            prefs.saveOverlayLongEdgeDp(targetDp)
-            updateViewportLayout()
-        })
-        header.addView(headerIconButton(winCtx, R.drawable.ic_cam_expand, R.string.cam_pip_expand) {
-            expandToFullApp()
-        })
-        header.addView(headerIconButton(winCtx, R.drawable.ic_cam_close, R.string.cam_pip_close) {
-            stopSelf()
-        })
-
-        var dragStartRawX = 0f
-        var dragStartRawY = 0f
-        var startParamX = 0
-        var startParamY = 0
-        title.setOnTouchListener { _, event ->
-            val lp = overlayParams ?: return@setOnTouchListener false
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    dragStartRawX = event.rawX
-                    dragStartRawY = event.rawY
-                    startParamX = lp.x
-                    startParamY = lp.y
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - dragStartRawX).roundToInt()
-                    val dy = (event.rawY - dragStartRawY).roundToInt()
-                    val metrics = currentDisplayMetrics(winCtx)
-                    val w = container.width.takeIf { it > 0 } ?: lp.width
-                    val h = container.height.takeIf { it > 0 } ?: lp.height
-                    lp.x = CameraGeometry.clampBottomRightOffset(startParamX - dx, w, metrics.widthPixels)
-                    lp.y = CameraGeometry.clampBottomRightOffset(startParamY - dy, h, metrics.heightPixels)
-                    runCatching { wm.updateViewLayout(container, lp) }
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    prefs.saveOverlayPosition(lp.x, lp.y)
-                    true
-                }
-                else -> false
-            }
-        }
-        container.addView(header)
-
+        // Camera preview ALWAYS occupies 100% of the window bounds so showing/hiding chrome never shifts it.
         val preview = CameraPreviewView(
             context = winCtx,
             onSurfaceAvailable = { st, surface ->
@@ -354,8 +345,8 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
                 activeSurface = surface
                 startCameraSession()
             },
-            onSurfaceSizeChanged = { st ->
-                st.setDefaultBufferSize(currentResolution.width, currentResolution.height)
+            onSurfaceSizeChanged = { _ ->
+                // Update GPU Matrix only; do not reallocate buffer or restart Camera2 during drag resize.
                 applyPreviewTransform()
             },
             onFrameRendered = {
@@ -370,13 +361,15 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
             onHostDisplayChanged = { _, _ -> },
         )
         previewView = preview
-        preview.setBackgroundColor(Color.parseColor("#0A0E17"))
+        root.addView(
+            preview,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
 
-        val frame = FrameLayout(winCtx)
-        frame.addView(preview, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT,
-        ))
+        val localizedStrings = AppLocales.localizedContext(this)
         val overlayStatus = TextView(winCtx).apply {
             text = localizedStrings.getString(
                 R.string.cam_status_starting,
@@ -385,23 +378,131 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
             textSize = 11f
             setTextColor(Color.parseColor("#CBD5E1"))
             gravity = Gravity.CENTER
-            setPadding(dp(winCtx, 8), dp(winCtx, 8), dp(winCtx, 8), dp(winCtx, 8))
+            setPadding(dp(winCtx, 12), dp(winCtx, 12), dp(winCtx, 12), dp(winCtx, 12))
         }
         statusText = overlayStatus
-        frame.addView(overlayStatus, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT,
-        ))
-        viewportFrame = frame
-        container.addView(frame, LinearLayout.LayoutParams(dp(winCtx, 220), dp(winCtx, 360)))
+        root.addView(
+            overlayStatus,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
 
+        // Chrome overlay layer (border + top drag/header bar + bottom control bar + 8 resize zones)
+        val chrome = FrameLayout(winCtx).apply {
+            alpha = 1f
+            visibility = View.VISIBLE
+        }
+        chromeOverlay = chrome
+
+        val borderView = View(winCtx).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = cornerRadiusPx
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(winCtx, 2), Color.parseColor("#9960A5FA"))
+            }
+        }
+        chrome.addView(
+            borderView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
+        val edgeHit = dp(winCtx, 10)
+        val cornerHit = dp(winCtx, 18)
+        val barHorizontalMargin = dp(winCtx, 10)
+        val barVerticalMargin = dp(winCtx, 8)
+
+        // Top floating header bar: [Drag Title] [Expand] [Close]
+        val header = LinearLayout(winCtx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val padH = dp(winCtx, 8)
+            setPadding(padH, dp(winCtx, 2), padH, dp(winCtx, 2))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(winCtx, 10).toFloat()
+                setColor(Color.parseColor("#CC101624"))
+                setStroke(dp(winCtx, 1), Color.parseColor("#4D5E7CE2"))
+            }
+        }
+        val title = TextView(winCtx).apply {
+            text = currentTitleText(localizedStrings)
+            textSize = 12f
+            setTextColor(Color.parseColor("#E6ECF8"))
+            setPadding(dp(winCtx, 4), 0, dp(winCtx, 4), 0)
+            maxLines = 1
+            pointerIcon = PointerIcon.getSystemIcon(winCtx, PointerIcon.TYPE_GRAB)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        titleView = title
+        header.addView(title)
+        header.addView(headerIconButton(winCtx, R.drawable.ic_cam_expand, R.string.cam_pip_expand) {
+            expandToFullApp()
+        })
+        header.addView(headerIconButton(winCtx, R.drawable.ic_cam_close, R.string.cam_pip_close) {
+            stopSelf()
+        })
+
+        var dragStartRawX = 0f
+        var dragStartRawY = 0f
+        var dragStartBounds = initialBounds
+        title.setOnTouchListener { _, event ->
+            val lp = overlayParams ?: return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    beginInteraction()
+                    dragStartRawX = event.rawX
+                    dragStartRawY = event.rawY
+                    dragStartBounds = OverlayWindowBounds(lp.x, lp.y, lp.width, lp.height)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val metrics = currentDisplayMetrics(winCtx)
+                    val dx = (event.rawX - dragStartRawX).roundToInt()
+                    val dy = (event.rawY - dragStartRawY).roundToInt()
+                    val moved = CameraGeometry.moveBounds(
+                        start = dragStartBounds,
+                        dragDeltaX = dx,
+                        dragDeltaY = dy,
+                        displayWidthPx = metrics.widthPixels,
+                        displayHeightPx = metrics.heightPixels,
+                    )
+                    applyWindowBounds(moved)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    saveCurrentBounds(winCtx)
+                    endInteraction()
+                    true
+                }
+                else -> false
+            }
+        }
+        chrome.addView(
+            header,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(winCtx, 32)).apply {
+                gravity = Gravity.TOP
+                setMargins(barHorizontalMargin, barVerticalMargin, barHorizontalMargin, 0)
+            },
+        )
+
+        // Bottom floating control bar: [Switch] [Rotate] [Flip H] [Flip V] [Fit/Fill/Stretch]
         val controlBar = LinearLayout(winCtx).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(winCtx, 36),
-            )
+            gravity = Gravity.CENTER_VERTICAL
+            val padH = dp(winCtx, 6)
+            setPadding(padH, dp(winCtx, 2), padH, dp(winCtx, 2))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(winCtx, 10).toFloat()
+                setColor(Color.parseColor("#CC101624"))
+                setStroke(dp(winCtx, 1), Color.parseColor("#4D5E7CE2"))
+            }
         }
         controlBar.addView(barIconButton(winCtx, R.drawable.ic_cam_switch, R.string.cam_switch) {
             switchToNextSource()
@@ -419,37 +520,304 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         }
         flipVButton = fvBtn
         controlBar.addView(fvBtn)
-        container.addView(controlBar)
 
-        val margin = dp(winCtx, 16)
-        // Offset slightly if PhoneMirror already owns the default bottom-right spot and no position was saved yet.
-        val defaultX = if (!prefs.hasOverlayPosition() &&
-            CoreServices.resources().ownerOf(ResourceCatalog.OVERLAY_WINDOW) != null
-        ) {
-            dp(winCtx, 280)
-        } else {
-            margin
+        val scaleBtn = TextView(winCtx).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(Color.parseColor("#E6ECF8"))
+            gravity = Gravity.CENTER
+            maxLines = 1
+            val padH = dp(winCtx, 8)
+            val padV = dp(winCtx, 4)
+            setPadding(padH, padV, padH, padV)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(winCtx, 8).toFloat()
+                setColor(Color.parseColor("#FF22304A"))
+                setStroke(dp(winCtx, 1), Color.parseColor("#6688B4FF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginStart = dp(winCtx, 4)
+            }
+            pointerIcon = PointerIcon.getSystemIcon(winCtx, PointerIcon.TYPE_HAND)
+            setOnClickListener { cycleScaleMode() }
         }
+        scaleModeButton = scaleBtn
+        controlBar.addView(scaleBtn)
+
+        chrome.addView(
+            controlBar,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(winCtx, 34)).apply {
+                gravity = Gravity.BOTTOM
+                setMargins(barHorizontalMargin, 0, barHorizontalMargin, barVerticalMargin)
+            },
+        )
+
+        // Add all 4 edges + 4 corners resize handles along the perimeter of chromeOverlay.
+        addResizeHandles(chrome, winCtx, edgeHit, cornerHit)
+
+        root.addView(
+            chrome,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            initialBounds.width,
+            initialBounds.height,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.END
-            x = prefs.overlayOffsetX(defaultX)
-            y = prefs.overlayOffsetY(margin)
+            gravity = Gravity.TOP or Gravity.START
+            x = initialBounds.x
+            y = initialBounds.y
         }
 
-        overlayRoot = container
+        overlayRoot = root
         overlayParams = params
-        wm.addView(container, params)
+        chromeVisible = true
+        wm.addView(root, params)
         updateHeaderAndTransform()
-        updateViewportLayout()
         observeEngineErrors()
+        scheduleHideTimer()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun addResizeHandles(
+        chrome: FrameLayout,
+        winCtx: Context,
+        edgeHit: Int,
+        cornerHit: Int,
+    ) {
+        fun addHandle(edge: ResizeEdge, params: FrameLayout.LayoutParams, pointerType: Int, cornerVisual: Boolean = false) {
+            val handle = View(winCtx).apply {
+                pointerIcon = PointerIcon.getSystemIcon(winCtx, pointerType)
+                if (cornerVisual) {
+                    val dotSize = dp(winCtx, 6)
+                    foreground = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setSize(dotSize, dotSize)
+                        setColor(Color.parseColor("#99E6ECF8"))
+                    }
+                    foregroundGravity = when (edge) {
+                        ResizeEdge.TOP_LEFT -> Gravity.TOP or Gravity.START
+                        ResizeEdge.TOP_RIGHT -> Gravity.TOP or Gravity.END
+                        ResizeEdge.BOTTOM_LEFT -> Gravity.BOTTOM or Gravity.START
+                        ResizeEdge.BOTTOM_RIGHT -> Gravity.BOTTOM or Gravity.END
+                        else -> Gravity.CENTER
+                    }
+                }
+            }
+            var startRawX = 0f
+            var startRawY = 0f
+            var startBounds = OverlayWindowBounds(0, 0, 0, 0)
+            handle.setOnTouchListener { _, event ->
+                val lp = overlayParams ?: return@setOnTouchListener false
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        beginInteraction()
+                        startRawX = event.rawX
+                        startRawY = event.rawY
+                        startBounds = OverlayWindowBounds(lp.x, lp.y, lp.width, lp.height)
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val metrics = currentDisplayMetrics(winCtx)
+                        val dx = (event.rawX - startRawX).roundToInt()
+                        val dy = (event.rawY - startRawY).roundToInt()
+                        val next = CameraGeometry.resizeBounds(
+                            start = startBounds,
+                            edge = edge,
+                            dragDeltaX = dx,
+                            dragDeltaY = dy,
+                            minWidthPx = dp(winCtx, CameraGeometry.MIN_OVERLAY_WIDTH_DP),
+                            minHeightPx = dp(winCtx, CameraGeometry.MIN_OVERLAY_HEIGHT_DP),
+                            displayWidthPx = metrics.widthPixels,
+                            displayHeightPx = metrics.heightPixels,
+                        )
+                        applyWindowBounds(next)
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        saveCurrentBounds(winCtx)
+                        endInteraction()
+                        true
+                    }
+                    else -> false
+                }
+            }
+            chrome.addView(handle, params)
+        }
+
+        // 4 Edges (span between corners)
+        addHandle(
+            ResizeEdge.LEFT,
+            FrameLayout.LayoutParams(edgeHit, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                gravity = Gravity.START
+                setMargins(0, cornerHit, 0, cornerHit)
+            },
+            PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW,
+        )
+        addHandle(
+            ResizeEdge.RIGHT,
+            FrameLayout.LayoutParams(edgeHit, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                gravity = Gravity.END
+                setMargins(0, cornerHit, 0, cornerHit)
+            },
+            PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW,
+        )
+        addHandle(
+            ResizeEdge.TOP,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, edgeHit).apply {
+                gravity = Gravity.TOP
+                setMargins(cornerHit, 0, cornerHit, 0)
+            },
+            PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW,
+        )
+        addHandle(
+            ResizeEdge.BOTTOM,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, edgeHit).apply {
+                gravity = Gravity.BOTTOM
+                setMargins(cornerHit, 0, cornerHit, 0)
+            },
+            PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW,
+        )
+
+        // 4 Corners
+        addHandle(
+            ResizeEdge.TOP_LEFT,
+            FrameLayout.LayoutParams(cornerHit, cornerHit, Gravity.TOP or Gravity.START),
+            PointerIcon.TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW,
+            cornerVisual = true,
+        )
+        addHandle(
+            ResizeEdge.TOP_RIGHT,
+            FrameLayout.LayoutParams(cornerHit, cornerHit, Gravity.TOP or Gravity.END),
+            PointerIcon.TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW,
+            cornerVisual = true,
+        )
+        addHandle(
+            ResizeEdge.BOTTOM_LEFT,
+            FrameLayout.LayoutParams(cornerHit, cornerHit, Gravity.BOTTOM or Gravity.START),
+            PointerIcon.TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW,
+            cornerVisual = true,
+        )
+        addHandle(
+            ResizeEdge.BOTTOM_RIGHT,
+            FrameLayout.LayoutParams(cornerHit, cornerHit, Gravity.BOTTOM or Gravity.END),
+            PointerIcon.TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW,
+            cornerVisual = true,
+        )
+    }
+
+    private fun beginInteraction() {
+        activeInteractions++
+        cancelHideTimer()
+        setChromeVisible(visible = true, animate = true)
+    }
+
+    private fun endInteraction() {
+        if (activeInteractions > 0) activeInteractions--
+        if (activeInteractions == 0 && !pointerInsideWindow) {
+            scheduleHideTimer()
+        }
+    }
+
+    private fun cancelHideTimer() {
+        hideHandler.removeCallbacks(hideChromeRunnable)
+    }
+
+    private fun scheduleHideTimer() {
+        hideHandler.removeCallbacks(hideChromeRunnable)
+        hideHandler.postDelayed(hideChromeRunnable, AUTO_HIDE_DELAY_MS)
+    }
+
+    private fun setChromeVisible(visible: Boolean, animate: Boolean) {
+        val chrome = chromeOverlay ?: return
+        if (chromeVisible == visible &&
+            ((visible && chrome.visibility == View.VISIBLE && chrome.alpha >= 0.99f) ||
+                (!visible && chrome.visibility == View.GONE))
+        ) {
+            return
+        }
+        chromeVisible = visible
+        chrome.animate().cancel()
+        if (visible) {
+            if (chrome.visibility != View.VISIBLE) {
+                chrome.alpha = 0f
+                chrome.visibility = View.VISIBLE
+            }
+            if (animate) {
+                chrome.animate()
+                    .alpha(1f)
+                    .setDuration(FADE_IN_MS)
+                    .setListener(null)
+                    .start()
+            } else {
+                chrome.alpha = 1f
+            }
+        } else {
+            if (animate) {
+                chrome.animate()
+                    .alpha(0f)
+                    .setDuration(FADE_OUT_MS)
+                    .withEndAction {
+                        if (!chromeVisible) {
+                            chrome.visibility = View.GONE
+                        }
+                    }
+                    .start()
+            } else {
+                chrome.alpha = 0f
+                chrome.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun applyWindowBounds(bounds: OverlayWindowBounds) {
+        val root = overlayRoot ?: return
+        val lp = overlayParams ?: return
+        if (lp.x == bounds.x && lp.y == bounds.y && lp.width == bounds.width && lp.height == bounds.height) return
+        lp.x = bounds.x
+        lp.y = bounds.y
+        lp.width = bounds.width
+        lp.height = bounds.height
+        runCatching { windowManager?.updateViewLayout(root, lp) }
+    }
+
+    private fun clampCurrentWindowToDisplay() {
+        val ctx = windowContext ?: return
+        val lp = overlayParams ?: return
+        val metrics = currentDisplayMetrics(ctx)
+        val clamped = CameraGeometry.clampWindowBounds(
+            x = lp.x,
+            y = lp.y,
+            width = lp.width,
+            height = lp.height,
+            minWidthPx = dp(ctx, CameraGeometry.MIN_OVERLAY_WIDTH_DP),
+            minHeightPx = dp(ctx, CameraGeometry.MIN_OVERLAY_HEIGHT_DP),
+            displayWidthPx = metrics.widthPixels,
+            displayHeightPx = metrics.heightPixels,
+        )
+        applyWindowBounds(clamped)
+    }
+
+    private fun saveCurrentBounds(winCtx: Context) {
+        val lp = overlayParams ?: return
+        val density = winCtx.resources.displayMetrics.density.coerceAtLeast(1f)
+        prefs.saveOverlayBoundsDp(
+            xDp = (lp.x / density).roundToInt(),
+            yDp = (lp.y / density).roundToInt(),
+            widthDp = (lp.width / density).roundToInt(),
+            heightDp = (lp.height / density).roundToInt(),
+        )
     }
 
     private fun observeEngineErrors() {
@@ -496,7 +864,6 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         if (next.sourceId == currentSource?.sourceId) return
         loadSourceSettings(next)
         updateHeaderAndTransform()
-        updateViewportLayout()
         startCameraSession()
     }
 
@@ -505,7 +872,6 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         userRotation = CameraGeometry.nextRotation(userRotation)
         prefs.saveRotationDegrees(source.sourceId, userRotation)
         updateHeaderAndTransform()
-        updateViewportLayout()
     }
 
     private fun toggleFlipH() {
@@ -519,6 +885,12 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         val source = currentSource ?: return
         flipV = !flipV
         prefs.saveFlipVertical(source.sourceId, flipV)
+        updateHeaderAndTransform()
+    }
+
+    private fun cycleScaleMode() {
+        scaleMode = scaleMode.next()
+        prefs.saveScaleMode(scaleMode)
         updateHeaderAndTransform()
     }
 
@@ -542,6 +914,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
             totalRotationDegrees = totalRotation(),
             flipHorizontal = flipH,
             flipVertical = flipV,
+            scaleMode = scaleMode,
         )
     }
 
@@ -550,49 +923,16 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         titleView?.text = currentTitleText(strings)
         flipHButton?.setColorFilter(Color.parseColor(if (flipH) "#60A5FA" else "#E6ECF8"))
         flipVButton?.setColorFilter(Color.parseColor(if (flipV) "#60A5FA" else "#E6ECF8"))
+        scaleModeButton?.apply {
+            text = scaleModeLabel(strings, scaleMode)
+            contentDescription = strings.getString(R.string.tip_cam_scale_mode)
+        }
         applyPreviewTransform()
     }
 
     private fun currentTitleText(strings: Context): String {
         val sourceName = currentSource?.localizedTitle(strings) ?: "Camera"
         return strings.getString(R.string.cam_pip_title, sourceName)
-    }
-
-    private fun updateViewportLayout() {
-        val ctx = windowContext ?: return
-        val frame = viewportFrame ?: return
-        val metrics = currentDisplayMetrics(ctx)
-        val chromeW = dp(ctx, 16)
-        val chromeH = dp(ctx, 84)
-        val maxAvailW = (metrics.widthPixels * 0.85f).roundToInt() - chromeW
-        val maxAvailH = (metrics.heightPixels * 0.85f).roundToInt() - chromeH
-        val defaultDp = if (compactSize) CameraGeometry.OVERLAY_COMPACT_DP else CameraGeometry.OVERLAY_LARGE_DP
-        val targetLong = if (desiredLongEdgePx > 0) desiredLongEdgePx else dp(ctx, defaultDp)
-        val minShort = dp(ctx, 140)
-        val oriented = orientedStreamSize()
-        val viewport = CameraGeometry.computeOverlayViewportByLongEdge(
-            contentWidth = oriented.width,
-            contentHeight = oriented.height,
-            desiredLongEdgePx = targetLong,
-            minShortEdgePx = minShort,
-            maxWidthPx = maxAvailW.coerceAtLeast(minShort),
-            maxHeightPx = maxAvailH.coerceAtLeast(minShort),
-        )
-        val lp = frame.layoutParams as? LinearLayout.LayoutParams ?: return
-        if (lp.width != viewport.width || lp.height != viewport.height) {
-            lp.width = viewport.width
-            lp.height = viewport.height
-            frame.layoutParams = lp
-        }
-        val root = overlayRoot
-        val params = overlayParams
-        if (root != null && params != null) {
-            val estTotalW = viewport.width + chromeW
-            val estTotalH = viewport.height + chromeH
-            params.x = CameraGeometry.clampBottomRightOffset(params.x, estTotalW, metrics.widthPixels)
-            params.y = CameraGeometry.clampBottomRightOffset(params.y, estTotalH, metrics.heightPixels)
-            runCatching { windowManager?.updateViewLayout(root, params) }
-        }
     }
 
     private fun expandToFullApp() {
@@ -612,15 +952,17 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
 
     private fun removeOverlayView() {
         previewView?.releaseResources()
+        chromeOverlay?.animate()?.cancel()
         val root = overlayRoot ?: return
         overlayRoot = null
         overlayParams = null
-        viewportFrame = null
+        chromeOverlay = null
         previewView = null
         titleView = null
         statusText = null
         flipHButton = null
         flipVButton = null
+        scaleModeButton = null
         runCatching { windowManager?.removeViewImmediate(root) }
         windowManager = null
         windowContext = null
@@ -755,6 +1097,9 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         private const val ACTION_STOP = "com.dexadvanced.camera.STOP_OVERLAY"
         private const val EXTRA_DISPLAY_ID = "display_id"
         private const val EXTRA_SOURCE_ID = "source_id"
+        private const val AUTO_HIDE_DELAY_MS = 3_000L
+        private const val FADE_IN_MS = 160L
+        private const val FADE_OUT_MS = 240L
 
         private val _active = MutableStateFlow(false)
         val activeFlow: StateFlow<Boolean> = _active
@@ -802,6 +1147,73 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
             context.stopService(Intent(context, CameraOverlayService::class.java))
         }
     }
+}
+
+/**
+ * Root non-focusable container tracking pointer hover & touch to auto-reveal/auto-hide overlay chrome.
+ */
+@SuppressLint("ViewConstructor")
+private class OverlayRootLayout(
+    context: Context,
+    private val isChromeVisible: () -> Boolean,
+    private val onPointerEnteredOrMoved: () -> Unit,
+    private val onPointerExited: () -> Unit,
+    private val onTouchWakeChrome: () -> Unit,
+    private val onTouchEnded: (insideWithMouse: Boolean) -> Unit,
+) : FrameLayout(context) {
+
+    private var wakeTapInProgress = false
+
+    init {
+        isFocusable = false
+        isFocusableInTouchMode = false
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER,
+            MotionEvent.ACTION_HOVER_MOVE -> onPointerEnteredOrMoved()
+            MotionEvent.ACTION_HOVER_EXIT -> onPointerExited()
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val wasHidden = !isChromeVisible()
+                onTouchWakeChrome()
+                if (wasHidden) {
+                    // Reveal chrome on first touch without triggering a previously hidden button.
+                    wakeTapInProgress = true
+                    return true
+                }
+                wakeTapInProgress = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (wakeTapInProgress) return true
+            }
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> {
+                val isMouse = event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE
+                val inside = event.x >= 0f && event.x < width && event.y >= 0f && event.y < height
+                onTouchEnded(isMouse && inside)
+                if (wakeTapInProgress) {
+                    wakeTapInProgress = false
+                    return true
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean = true
+}
+
+internal fun scaleModeLabel(context: Context, mode: CameraScaleMode): String = when (mode) {
+    CameraScaleMode.FIT -> context.getString(R.string.cam_scale_fit)
+    CameraScaleMode.FILL -> context.getString(R.string.cam_scale_fill)
+    CameraScaleMode.STRETCH -> context.getString(R.string.cam_scale_stretch)
 }
 
 internal fun formatCameraError(context: Context, error: CameraErrorInfo): String = when (error.code) {
