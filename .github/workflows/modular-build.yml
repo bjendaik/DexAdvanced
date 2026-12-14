@@ -1,27 +1,6 @@
 name: Modular Build and Catalog
 
 on:
-  push:
-    branches: [main, dev, migration/modular]
-    paths:
-      - '**.gradle'
-      - 'gradle.properties'
-      - 'lab-version.properties'
-      - 'app/**'
-      - 'core-bridge/**'
-      - 'core-sdk/**'
-      - 'core-shizuku/**'
-      - 'core-notifications/**'
-      - 'charging-data/**'
-      - 'charging-presentation/**'
-      - 'scripts/**'
-      - 'bypass/**'
-      - 'displaycontrol/**'
-      - 'phonemirror/**'
-      - 'multimonitor/**'
-      - 'dexweb/**'
-      - 'spen/**'
-      - '.github/workflows/modular-build.yml'
   workflow_dispatch:
     inputs:
       channel:
