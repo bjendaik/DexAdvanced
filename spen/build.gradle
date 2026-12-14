@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.dynamic-feature'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+def sdkDir = providers.gradleProperty('labSpenSdkDir').orElse(providers.environmentVariable('LAB_SPEN_SDK_DIR')).orNull
+def jars = sdkDir == null ? [] : ['sdk-v1.0.0.jar', 'spenremote-v1.0.1.jar'].collect { new File(sdkDir, it) }
+if (sdkDir != null && jars.any { !it.isFile() || it.length() == 0 }) {
+    throw new GradleException('LAB_SPEN_SDK_DIR must contain both original Samsung S Pen SDK JARs.')
+}
+
+android {
+    namespace 'vn.spenairmouse.dex'
+    compileSdk 36
+    ndkVersion '27.2.12479018'
+    defaultConfig {
+        minSdk 31
+        buildConfigField 'boolean', 'HAS_SPEN_SDK', (sdkDir != null).toString()
+        buildConfigField 'int', 'USER_SERVICE_VERSION', '16'
+    }
+    if (sdkDir != null) externalNativeBuild.ndkBuild.path = file('src/main/jni/Android.mk')
+    buildFeatures {
+        aidl true
+        buildConfig true
+        compose true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+}
+
+dependencies {
+    implementation project(':app')
+    implementation files(jars)
+    testImplementation 'junit:junit:4.13.2'
+}

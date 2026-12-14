@@ -86,7 +86,7 @@ object ShizukuAccess {
                 else -> openManager(activity)
             }
         }.getOrElse {
-            Log.w("DeXAdvanced", "Không mở được Shizuku", it)
+            DiagnosticLog.report(activity, "core", "shizuku.request-permission", it)
             ShizukuRequest.FAILED
         }
     }
@@ -99,7 +99,7 @@ object ShizukuAccess {
             ShizukuRequest.OPENED_MANAGER
         }
     }.getOrElse {
-        Log.w("DeXAdvanced", "Không mở được Shizuku", it)
+        DiagnosticLog.report(activity, "core", "shizuku.open-manager", it)
         ShizukuRequest.FAILED
     }
 

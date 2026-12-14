@@ -111,7 +111,7 @@ class ChargingOverlay(
         ).apply {
             gravity = Gravity.TOP or Gravity.LEFT
             setFitInsetsTypes(0)
-            setTitle("Charging Display")
+            setTitle(context.getString(R.string.charging_overlay_title))
         }
 
         fun render(sample: ChargingSample, options: OverlayOptions) {

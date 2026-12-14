@@ -1,45 +1,41 @@
-name: Build and release Android APK
+name: Promote and release modular APK
 
 on:
   workflow_call:
     inputs:
+      build_id:
+        type: string
+        required: true
       apk_name:
         type: string
-        required: true
+        default: 'DeX-Advanced'
       sdk_packages:
         type: string
-        required: true
+        default: 'build-tools;35.0.0'
       build_tools:
         type: string
         default: '35.0.0'
-      require_spen_sdk:
-        type: boolean
-        default: false
       certificate_sha256:
         type: string
-        default: ''
+        required: true
       prerelease:
         type: boolean
         default: false
-    secrets:
-      android_keystore:
-        required: true
-      android_store_password:
-        required: true
-      android_key_alias:
-        required: true
-      android_key_password:
-        required: true
-      spen_sdk:
-        required: false
+      update_latest_json:
+        type: boolean
+        default: true
 
 permissions:
   contents: write
 
 jobs:
-  android:
+  release:
+    if: github.repository == 'bjendaik/DexAdvanced'
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 15
+    concurrency:
+      group: ota-catalog-write
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -49,137 +45,167 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Prepare Samsung S Pen SDK
-        if: inputs.require_spen_sdk
-        env:
-          SPEN_SDK: ${{ secrets.spen_sdk }}
-        run: |
-          if [[ -z "$SPEN_SDK" ]]; then
-            echo "::error::Set the SPEN_SDK_BASE64 repository secret using the two original Samsung JARs."
-            exit 1
-          fi
-          sdk_archive="$(mktemp)"
-          trap 'rm -f "$sdk_archive"' EXIT
-          if ! printf '%s' "$SPEN_SDK" | tr -d '[:space:]' | base64 --decode > "$sdk_archive"; then
-            echo "::error::SPEN_SDK_BASE64 is not valid Base64. Copy the entire contents of SPEN_SDK_BASE64.txt into the repository secret."
-            exit 1
-          fi
-          if ! unzip -tq "$sdk_archive" > /dev/null 2>&1; then
-            echo "::error::SPEN_SDK_BASE64 does not decode to a complete SDK ZIP. Replace the secret with the entire Base64 value."
-            exit 1
-          fi
-          mkdir -p feature-spen/libs
-          for jar in sdk-v1.0.0.jar spenremote-v1.0.1.jar; do
-            if ! unzip -p "$sdk_archive" "$jar" > "feature-spen/libs/$jar" ||
-               ! unzip -tq "feature-spen/libs/$jar"; then
-              echo "::error::The SDK ZIP must contain the original $jar at the archive root."
-              exit 1
-            fi
-          done
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+      - name: Check out ota-catalog
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
+          ref: ota-catalog
+          path: ota-publication
 
-      - name: Set up Android SDK and install packages
+      - name: Set up Android SDK build-tools
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: ${{ inputs.sdk_packages }}
           log-accepted-android-sdk-licenses: 'false'
 
-      - name: Test and build the release APK
+      - name: Validate accepted modular catalog and stage Base APK
+        id: pkg
         env:
-          REQUIRE_SPEN_SDK: ${{ inputs.require_spen_sdk }}
-        run: |
-          ./gradlew --no-daemon --console=plain \
-            "-PrequireSpenSdk=$REQUIRE_SPEN_SDK" \
-            testDebugUnitTest :app:lintDebug :app:assembleRelease
-
-      - name: Read APK version and check for an existing release
-        id: apk
-        env:
+          BUILD_ID: ${{ inputs.build_id }}
           APK_NAME: ${{ inputs.apk_name }}
+          CERTIFICATE_SHA256: ${{ inputs.certificate_sha256 }}
+          BUILD_TOOLS: ${{ inputs.build_tools }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 <<'PY'
-          import json
-          import os
-          import re
-          from pathlib import Path
+          set -euo pipefail
+          python3 -B -m unittest discover -s scripts -p 'test_*.py'
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, re
 
-          folder = Path("app/build/outputs/apk/release")
-          metadata = json.loads((folder / "output-metadata.json").read_text())
-          element, = metadata["elements"]
-          apk = folder / element["outputFile"]
-          version = element["versionName"]
-          name = os.environ["APK_NAME"]
+          build_id = os.environ["BUILD_ID"]
+          apk_name = os.environ["APK_NAME"]
+          expected_signer = os.environ["CERTIFICATE_SHA256"]
+
+          if not re.fullmatch(r"[a-f0-9]{40}-[0-9]{1,20}-[0-9]{1,10}", build_id):
+              raise SystemExit(f"Invalid build_id: {build_id}")
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", apk_name):
+              raise SystemExit(f"Invalid apk_name: {apk_name}")
+          if not re.fullmatch(r"[a-f0-9]{64}", expected_signer):
+              raise SystemExit("certificate_sha256 must be a 64-character lowercase SHA-256 hex digest.")
+
+          catalog_dir = pathlib.Path("ota-publication/catalog") / build_id
+          catalog_path = catalog_dir / "catalog.json"
+          if not catalog_path.is_file():
+              raise SystemExit(f"Accepted catalog not found: {catalog_path}")
+
+          catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+          if catalog.get("buildId") != build_id or catalog.get("hostId") != "com.dexadvanced.app":
+              raise SystemExit("Catalog buildId or hostId mismatch.")
+          if catalog.get("signingMode") != "persistent":
+              raise SystemExit("Public release requires signingMode=persistent.")
+          if catalog.get("hostSigningSha256") != expected_signer:
+              raise SystemExit("Catalog hostSigningSha256 does not match certificate_sha256.")
+
+          props = dict(
+              line.split("=", 1)
+              for line in pathlib.Path("lab-version.properties").read_text(encoding="ascii").splitlines()
+              if line.strip() and not line.startswith("#")
+          )
+          version = catalog["hostVersionName"]
+          code = int(catalog["hostVersionCode"])
+          if version != props["hostVersionName"] or code != int(props["hostVersionCode"]):
+              raise SystemExit(
+                  f"Catalog version {version} ({code}) does not match lab-version.properties "
+                  f"{props['hostVersionName']} ({props['hostVersionCode']})."
+              )
           if not re.fullmatch(r"[0-9][A-Za-z0-9._-]*", version):
-              raise SystemExit("Use a versionName that starts with a digit and is safe to use as a tag.")
-          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
-              raise SystemExit("Use an APK name consisting of letters, digits, dots, underscores or hyphens.")
-          if not apk.is_file() or apk.parent != folder:
-              raise SystemExit("Expected one release APK in the app output directory.")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              print(f"version={version}", f"unsigned={apk}", f"asset={name}-{version}.apk", sep="\n", file=output)
+              raise SystemExit(f"Unsafe versionName for tag: {version}")
+
+          expected_splits = [*props["moduleIds"].split(","), "spen"]
+          actual_splits = [m["id"] for m in catalog["modules"]]
+          if actual_splits != expected_splits:
+              raise SystemExit(f"Unexpected modular splits: {actual_splits} != {expected_splits}")
+
+          for entry in [catalog["base"], *catalog["modules"]]:
+              apk_file = catalog_dir / entry["filename"]
+              if not apk_file.is_file():
+                  raise SystemExit(f"Missing APK in catalog: {apk_file}")
+              data = apk_file.read_bytes()
+              if len(data) != entry["size"]:
+                  raise SystemExit(f"Size mismatch for {apk_file.name}")
+              if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+                  raise SystemExit(f"SHA-256 mismatch for {apk_file.name}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              print(f"version={version}", file=out)
+              print(f"version_code={code}", file=out)
+              print(f"asset={apk_name}-{version}.apk", file=out)
+              print(f"splits={' '.join(expected_splits)}", file=out)
           PY
 
           version="$(sed -n 's/^version=//p' "$GITHUB_OUTPUT")"
-          if gh release view "$version" --repo "$GITHUB_REPOSITORY" --json url --jq .url; then
-            echo "A release for $version already exists."
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          code="$(sed -n 's/^version_code=//p' "$GITHUB_OUTPUT")"
+          asset="$(sed -n 's/^asset=//p' "$GITHUB_OUTPUT")"
+          splits="$(sed -n 's/^splits=//p' "$GITHUB_OUTPUT")"
+          tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          catalog_dir="ota-publication/catalog/$BUILD_ID"
+
+          for split in base $splits; do
+            apk="$catalog_dir/DexAdvanced-$split.apk"
+            badging="$("$tools/aapt2" dump badging "$apk")"
+            grep -F "package: name='com.dexadvanced.app' versionCode='$code' versionName='$version'" <<< "$badging" >/dev/null
+            if [[ "$split" == base ]]; then
+              grep -F 'launchable-activity:' <<< "$badging" >/dev/null
+            else
+              grep -F "split='$split'" <<< "$badging" >/dev/null
+              if grep -F 'launchable-activity:' <<< "$badging" >/dev/null; then
+                echo "::error::Split $split must not declare a launchable-activity"
+                exit 1
+              fi
+            fi
+            digest="$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+            if [[ "$digest" != "$CERTIFICATE_SHA256" ]]; then
+              echo "::error::Unexpected signer on $apk: $digest"
+              exit 1
+            fi
+          done
+
+          if gh release view "$version" --repo "$GITHUB_REPOSITORY" --json url --jq .url >/dev/null 2>&1; then
+            echo "::error::GitHub Release $version already exists. Refusing to overwrite."
+            exit 1
           fi
           if git show-ref --verify --quiet "refs/tags/$version" &&
              [[ "$(git rev-parse "refs/tags/$version^{}")" != "$GITHUB_SHA" ]]; then
-            echo "::error::Tag $version already points to another commit. Increase versionName and versionCode."
+            echo "::error::Tag $version already points to another commit."
             exit 1
           fi
-          echo "publish=true" >> "$GITHUB_OUTPUT"
 
-      - name: Sign and verify the APK
-        if: steps.apk.outputs.publish == 'true'
-        env:
-          KEYSTORE_BASE64: ${{ secrets.android_keystore }}
-          KEYSTORE_PASSWORD: ${{ secrets.android_store_password }}
-          KEY_ALIAS: ${{ secrets.android_key_alias }}
-          KEY_PASSWORD: ${{ secrets.android_key_password }}
-          CERTIFICATE_SHA256: ${{ inputs.certificate_sha256 }}
-          BUILD_TOOLS: ${{ inputs.build_tools }}
-          UNSIGNED_APK: ${{ steps.apk.outputs.unsigned }}
-          APK_ASSET: ${{ steps.apk.outputs.asset }}
-        run: |
-          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
-            echo "::error::Configure the four ANDROID_KEY* repository secrets before publishing."
-            exit 1
-          fi
-          umask 077
-          signing_dir="$(mktemp -d)"
-          trap 'rm -rf "$signing_dir"' EXIT
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$signing_dir/keystore"
-          tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
-          "$tools/zipalign" -P 16 -f 4 "$UNSIGNED_APK" "$signing_dir/aligned.apk"
           mkdir -p dist
-          "$tools/apksigner" sign --ks "$signing_dir/keystore" --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
-            --out "dist/$APK_ASSET" "$signing_dir/aligned.apk"
-          report="$("$tools/apksigner" verify --print-certs "dist/$APK_ASSET")"
-          digest="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$report")"
-          if [[ -n "$CERTIFICATE_SHA256" && "$digest" != "$CERTIFICATE_SHA256" ]]; then
-            echo "::error::The APK certificate differs from the existing release certificate."
-            exit 1
+          cp "$catalog_dir/DexAdvanced-base.apk" "dist/$asset"
+          sha256sum "dist/$asset"
+
+      - name: Promote latest.json on ota-catalog
+        if: inputs.update_latest_json && !inputs.prerelease
+        env:
+          BUILD_ID: ${{ inputs.build_id }}
+          VERSION: ${{ steps.pkg.outputs.version }}
+          VERSION_CODE: ${{ steps.pkg.outputs.version_code }}
+          LAB_SIGNER_SHA256: ${{ inputs.certificate_sha256 }}
+        run: |
+          set -euo pipefail
+          python3 scripts/lab-catalog.py publish "ota-publication/catalog/$BUILD_ID" ota-publication "$BUILD_ID" --channel public
+          python3 - <<'PY'
+          import json, os, pathlib
+          latest = json.loads(pathlib.Path("ota-publication/latest.json").read_text(encoding="utf-8"))
+          if latest.get("buildId") != os.environ["BUILD_ID"]:
+              raise SystemExit("latest.json did not advance to the accepted build_id.")
+          PY
+          cd ota-publication
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- latest.json
+          if ! git diff --cached --quiet; then
+            git commit -m "ota catalog: release $VERSION ($VERSION_CODE) -> $BUILD_ID"
+            git push origin HEAD:refs/heads/ota-catalog
           fi
 
-      - name: Publish APK to GitHub Releases
-        if: steps.apk.outputs.publish == 'true'
+      - name: Publish Base APK to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.apk.outputs.version }}
-          APK_ASSET: ${{ steps.apk.outputs.asset }}
+          VERSION: ${{ steps.pkg.outputs.version }}
+          APK_ASSET: ${{ steps.pkg.outputs.asset }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
+          set -euo pipefail
           notes=(--generate-notes)
           source_notes=app/src/main/res/raw/release_notes.txt
           english_notes=app/src/main/res/raw-en/release_notes.txt

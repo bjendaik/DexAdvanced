@@ -2,11 +2,20 @@ package com.dexadvanced.shizuku;
 
 import org.junit.Test;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class WiredDisplayRecoveryTest {
+    @Test public void wiredTopologyDistinguishesWirelessVirtualAndUnknownDisplays() {
+        assertEquals(WiredDisplayRecovery.NO_WIRED, WiredDisplayRecovery.classifyWiredTypes(1, 3, 5));
+        assertEquals(WiredDisplayRecovery.WIRED, WiredDisplayRecovery.classifyWiredTypes(1, 3, 2, 5));
+        assertEquals(WiredDisplayRecovery.UNKNOWN, WiredDisplayRecovery.classifyWiredTypes(1, -1));
+        assertEquals(WiredDisplayRecovery.WIRED, WiredDisplayRecovery.classifyWiredTypes(1, -1, 2));
+        assertEquals(WiredDisplayRecovery.UNKNOWN, WiredDisplayRecovery.classifyWiredTypes());
+    }
+
     @Test public void recoveryOnlyMatchesTheOriginalWiredDisplay() {
         var target = new WiredDisplayRecovery.Target(38, "local:4613343051347587589");
 

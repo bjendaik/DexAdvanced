@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shizuku_disconnected">Chưa kết nối Shizuku</string>
+    <string name="shizuku_version">Cần Shizuku 13 trở lên</string>
+    <string name="shizuku_access_needed">Chưa được cấp quyền Shizuku</string>
+    <string name="shizuku_shell_required">Shizuku cần chạy bằng ADB shell (UID 2000)</string>
+    <string name="shizuku_ready">Đã cấp quyền Shizuku · ADB shell</string>
+    <string name="shizuku_unavailable">Không xác định được trạng thái Shizuku</string>
+</resources>

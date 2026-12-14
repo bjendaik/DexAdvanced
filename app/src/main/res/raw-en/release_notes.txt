@@ -1,8 +1,6 @@
-0.4.28
-- Multi Monitor adds a DeX screen over Miracast on supported devices. Search turns on Wi-Fi when needed, shows progress, and keeps results visible until the next search.
-- Reconnect to saved receivers from the connection history. Drag displays to arrange pointer movement. The app refreshes the layout on connection and restores saved positions on reconnect.
-- Miracast and Internal Wireless DeX share one Wireless Display session. DeX Web's virtual display can run alongside Miracast. The app attempts to reconnect the wired display if it goes blank when a wireless session ends.
-- Display uses one picker for the phone, wired screens, and active DeX Web displays. Phone resolution and refresh rate come from Samsung. Virtual displays support resolution and aspect ratio controls. Internal Wireless DeX shows the negotiated values.
-- Overview adds PhoneMirror and Multi Monitor cards and Shizuku setup and permission buttons. The bottom navigation scrolls horizontally on compact screens.
-- Report a bug in Settings shows on-device findings and the last recorded app crash and can open a draft GitHub issue.
-- Added hover tooltips and updated English and Vietnamese status messages.
+0.4.29
+- Migrate to the modular architecture with Core 1.4.1 (`coreApiVersion 2`) and 6 stable dynamic feature splits (`displaycontrol`, `bypass`, `phonemirror`, `multimonitor`, `dexweb`, `spen`) served via `ota-catalog`.
+- Add upgrade migration from monolithic releases `<= 0.4.28` (`versionCode <= 102`), preserving existing preferences and restoring all 6 stable modules after updating the Base APK.
+- GitHub Release attaches only the Base APK (`DeX-Advanced-0.4.29.apk`); feature modules are installed and updated directly from the in-app Module Center.
+- Real-device Samsung acceptance result: 16/16 criteria passed (`0.4.29` / `versionCode 103`).
+- Unverified scope note: fresh install from the Base APK alone and OTA upgrade via the legacy in-app updater (`<= 0.4.28`) have not yet been field-verified on a real device.

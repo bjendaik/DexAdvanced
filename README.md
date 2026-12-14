@@ -85,9 +85,13 @@ Based on test logs and documentation in this repository:
 
 ---
 
-## Automated GitHub Releases
+## Automated Modular Releases & OTA Catalog
 
-To publish a release, bump `versionCode` and `versionName` in `app/build.gradle.kts`, then commit and push. The **Publish DeX Advanced APK** workflow publishes stable releases from `main` and prereleases from `dev`. It runs unit tests and Android Lint, builds the APK, verifies the signing certificate, and uses `versionName` as the tag. If a release already exists for that tag, the workflow runs the build and checks. [GitHub Releases](https://github.com/bjendaik/DexAdvanced/releases)
+The modular architecture separates the Base Host (`:app` + Core) from the 6 dynamic feature splits (`displaycontrol`, `bypass`, `phonemirror`, `multimonitor`, `dexweb`, `spen`), with version metadata in `lab-version.properties`:
+
+1. **Build & stage immutable catalog (`Modular Build and Catalog`, `.github/workflows/modular-build.yml`):** Run via `workflow_dispatch` (with `channel` set to `catalog-only` or `acceptance`; automatic `push` triggers are temporarily disabled for manual release control). It runs Python unit tests (`scripts/test_*.py`), `:checkFeatureIsolation`, module unit tests, `:app:lintDebug`, and `scripts/build-lab.sh` (`:app:bundleRelease` + `bundletool` + `apksigner` + `scripts/lab-catalog.py generate`), then publishes the signed Base + 6 split APKs to `ota-catalog/catalog/<buildId>/` without changing `latest.json`.
+2. **Real-device acceptance:** Install and verify the staged candidate on real Samsung hardware before public release (see [0.4.29 Acceptance & Release Record](docs/releases/0.4.29.md)).
+3. **Promote & publish GitHub Release (`Publish DeX Advanced Release`, `.github/workflows/publish-apk.yml` → `.github/workflows/android-release.yml`):** Run via `workflow_dispatch` with the accepted `build_id`. Without rebuilding, it verifies all 7 APKs in `ota-catalog/catalog/<build_id>/`, promotes `ota-catalog/latest.json` (for stable releases), and creates the GitHub Release `<hostVersionName>` attaching **only** the accepted Base APK named `DeX-Advanced-<version>.apk` (preserving legacy `<= 0.4.28` GitHub Release OTA compatibility). [GitHub Releases](https://github.com/bjendaik/DexAdvanced/releases)
 
 Run the one-time setup below using the GitHub CLI (signed in with permission to manage repository Actions secrets). Use the same keystore that signed earlier DeX Advanced releases so updates can install over existing builds, and point the last argument to the folder containing the two Samsung S Pen SDK JARs:
 
@@ -95,13 +99,7 @@ Run the one-time setup below using the GitHub CLI (signed in with permission to 
 bash scripts/configure-github-release.sh bjendaik/DexAdvanced /path/to/signing.keystore /path/to/spen/libs
 ```
 
-Once configured, you can also trigger **Actions → Publish DeX Advanced APK → Run workflow** on the default branch to rebuild the current version. Keystore and Samsung SDK files are loaded from GitHub Actions secrets during CI builds.
-
-Inside the app, go to **Settings → Software update** to view release notes and download newer versions directly from GitHub Releases, then tap **Install** to launch the Android package installer. Release notes shown in-app and on GitHub Releases are read from `app/src/main/res/raw/release_notes.txt` (Vietnamese) and `app/src/main/res/raw-en/release_notes.txt` (English), with `versionName` on the first line followed by the changelog.
-
-### Reusing the Release Workflow for Another Android Project
-
-Copy `.github/workflows/android-release.yml`, `.github/workflows/publish-apk.yml`, and `scripts/configure-github-release.sh` to the root of your repository. Update the workflow names, branches, `apk_name`, `sdk_packages`, and `build_tools` as needed. For standard Android projects without the Samsung S Pen SDK, remove `require_spen_sdk` and `spen_sdk`, run the script with the first two arguments, and update `certificate_sha256` to match your signing key (or omit it if no previous release exists).
+Inside the app, go to **Settings → Software update** (and **Module Center**) to check `ota-catalog/latest.json` and install paired Base + split updates directly via `PackageInstaller`. Release notes shown on GitHub Releases are read from `app/src/main/res/raw/release_notes.txt` (Vietnamese) and `app/src/main/res/raw-en/release_notes.txt` (English), with `versionName` on the first line followed by the changelog.
 
 ---
 

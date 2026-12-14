@@ -1,0 +1,418 @@
+package com.dexadvanced.lab;
+
+import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.os.Build;
+import com.dexadvanced.sdk.CoreContract;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+import javax.net.ssl.HttpsURLConnection;
+
+final class ModuleCatalog {
+    private static final int MAX_JSON = 65536;
+    record Requirements(int minSdk, int minCoreApiVersion, Map<String, Integer> requiredCapabilities) {
+        Requirements {
+            if (minSdk < 31 || minCoreApiVersion < 1) throw new IllegalArgumentException("Invalid module requirements");
+            requiredCapabilities = Map.copyOf(requiredCapabilities);
+        }
+
+        boolean compatibleWith(CoreContract.Version core, int platformSdk) {
+            return minSdk <= platformSdk && core.supports(minCoreApiVersion, requiredCapabilities)
+                    && requiredCapabilities.keySet().stream()
+                        .allMatch(id -> core.capabilities().get(id).minSdk() <= platformSdk);
+        }
+    }
+
+    static final class Entry {
+        final String id;
+        final String title;
+        final String description;
+        final String filename;
+        final String version;
+        final int minSdk;
+        final int hostVersionCode;
+        final int sdkApiVersion;
+        final Requirements requirements;
+        final String packageName;
+        final long size;
+        final String sha256;
+        final String signingSha256;
+        final Set<String> resources;
+        final Set<String> permissions;
+        final Set<String> capabilities;
+        final String supportStatus;
+        final ModuleReleaseState releaseState;
+
+        Entry(String id, String title, String description, String filename, String version, int minSdk, int hostVersionCode, int sdkApiVersion,
+              String packageName, long size, String sha256, String signingSha256,
+              Set<String> resources, Set<String> permissions, Set<String> capabilities,
+              String supportStatus, String releaseState, Requirements requirements) {
+            this.id = id;
+            this.title = title;
+            this.description = description;
+            this.filename = filename;
+            this.version = version;
+            this.minSdk = minSdk;
+            this.hostVersionCode = hostVersionCode;
+            this.sdkApiVersion = sdkApiVersion;
+            this.packageName = packageName;
+            this.size = size;
+            this.sha256 = sha256;
+            this.signingSha256 = signingSha256;
+            this.resources = resources;
+            this.permissions = permissions;
+            this.capabilities = capabilities;
+            this.supportStatus = supportStatus;
+            this.releaseState = ModuleReleaseState.parse(releaseState);
+            this.requirements = requirements;
+        }
+
+        boolean compatibleWith(CatalogSnapshot catalog, int sdk) {
+            return hostVersionCode == catalog.hostVersionCode && sdkApiVersion == CoreContract.LEGACY_CATALOG_API
+                    && packageName.equals(catalog.hostId) && signingSha256.equals(catalog.hostSigningSha256)
+                    && filename.equals("DexAdvanced-" + id + ".apk")
+                    && ModuleVersion.valid(version)
+                    && CatalogPolicy.validDigest(sha256) && size > 0 && size <= CatalogPolicy.MAX_APK
+                    && requirements.compatibleWith(catalog.core, sdk);
+        }
+
+        boolean installableOn(CatalogSnapshot catalog, Requirements localRequirements,
+                              Set<String> localResources, CoreContract.Version currentCore, int sdk) {
+            return localResources.equals(resources) && localRequirements.equals(requirements)
+                    && (!catalog.versionedCore || catalog.core.equals(currentCore))
+                    && compatibleWith(catalog, sdk)
+                    && requirements.compatibleWith(currentCore, sdk);
+        }
+    }
+
+    static final class CatalogSnapshot {
+        final int schemaVersion;
+        final String buildId;
+        final int hostVersionCode;
+        final String hostVersionName;
+        final int sdkApiVersion;
+        final String hostId;
+        final String hostSigningSha256;
+        final CoreContract.Version core;
+        final boolean versionedCore;
+        final Map<String, Entry> modules;
+
+        CatalogSnapshot(int schemaVersion, String buildId, int hostVersionCode, String hostVersionName,
+                        int sdkApiVersion, String hostId, String hostSigningSha256, Map<String, Entry> modules,
+                        CoreContract.Version core, boolean versionedCore) {
+            this.schemaVersion = schemaVersion;
+            this.buildId = buildId;
+            this.hostVersionCode = hostVersionCode;
+            this.hostVersionName = hostVersionName;
+            this.sdkApiVersion = sdkApiVersion;
+            this.hostId = hostId;
+            this.hostSigningSha256 = hostSigningSha256;
+            this.modules = Collections.unmodifiableMap(modules);
+            this.core = core;
+            this.versionedCore = versionedCore;
+        }
+    }
+
+    interface ProgressListener {
+        void onProgress(int percent);
+    }
+
+    private ModuleCatalog() {}
+
+    interface CatalogSource {
+        String read() throws IOException;
+    }
+
+    static CatalogSnapshot fetchCurrentBuildCatalog(Context context) throws Exception {
+        return fetchCurrentBuildCatalog(context, false);
+    }
+
+    static CatalogSnapshot fetchCurrentBuildCatalog(Context context, boolean refresh) throws Exception {
+        String buildId = BuildConfig.LAB_BUILD_ID;
+        if (!CatalogPolicy.validBuildId(buildId)) {
+            throw new IOException(context.getString(R.string.module_no_catalog));
+        }
+        String location = CatalogPolicy.location(buildId, "catalog.json");
+        return fetchBuildCatalog(context, buildId, BuildConfig.VERSION_CODE, installedSigner(context),
+                refresh, () -> new String(readMetadata(location, refresh), StandardCharsets.UTF_8));
+    }
+
+    /** The immutable catalog can survive process restart; verify its identity again before using it. */
+    static synchronized CatalogSnapshot fetchBuildCatalog(Context context, String buildId, int version,
+            String signer, boolean refresh, CatalogSource source) throws Exception {
+        var cache = context.getSharedPreferences("verified_current_catalog", Context.MODE_PRIVATE);
+        if (!refresh) {
+            try {
+                String saved = cache.getString("catalog", null);
+                if (saved != null) return parseForBuild(saved, buildId, version, signer);
+            } catch (Exception ignored) {
+                // An unreadable or foreign cache cannot satisfy the current build.
+            }
+        }
+        String raw = source.read();
+        CatalogSnapshot catalog = parseForBuild(raw, buildId, version, signer);
+        cache.edit().putString("catalog", raw).apply();
+        return catalog;
+    }
+
+    private static CatalogSnapshot parseForBuild(String raw, String buildId, int version, String signer)
+            throws Exception {
+        CatalogSnapshot catalog = parseCatalog(raw);
+        CatalogPolicy.validateIdentity(buildId, version, signer,
+                catalog.buildId, catalog.hostVersionCode, catalog.hostSigningSha256);
+        return catalog;
+    }
+
+    static CatalogSnapshot parseCatalog(String raw) throws Exception {
+        JSONObject json = new JSONObject(raw);
+        int schema = json.getInt("schemaVersion");
+        if ((schema != 2 && schema != 3) || json.getInt("sdkApiVersion") != CoreContract.LEGACY_CATALOG_API ||
+                !ModuleRegistry.HOST.equals(json.getString("hostId"))) {
+            throw new IOException("Danh mục Lab không hợp lệ.");
+        }
+        String buildId = json.getString("buildId");
+        int hostCode = json.getInt("hostVersionCode");
+        String hostVersion = json.optString("hostVersionName", "");
+        int sdkApi = json.getInt("sdkApiVersion");
+        String hostId = json.getString("hostId");
+        String hostSigner = json.getString("hostSigningSha256");
+        if (!CatalogPolicy.validBuildId(buildId) || hostCode < 1 || !CatalogPolicy.validDigest(hostSigner)) {
+            throw new IOException("Build hoặc chữ ký Lab không hợp lệ.");
+        }
+        boolean versionedCore = json.has("core");
+        JSONObject coreMetadata = versionedCore ? json.getJSONObject("core") : null;
+        var core = new CoreContract.Version(coreMetadata == null ? "legacy" : coreMetadata.getString("coreVersion"),
+                coreMetadata == null ? sdkApi : coreMetadata.getInt("coreApiVersion"),
+                coreMetadata == null ? Map.of() : readCapabilities(coreMetadata.getJSONObject("capabilities")));
+
+        JSONArray list = json.getJSONArray("modules");
+        Map<String, Entry> modules = new LinkedHashMap<>();
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject m = list.getJSONObject(i);
+            String id = m.getString("id");
+            if (!CatalogPolicy.validSplitId(id) || modules.containsKey(id)) throw new IOException("Invalid module ID: " + id);
+            Set<String> resources = readStringSet(m.optJSONArray("resources"));
+            Set<String> permissions = readStringSet(m.optJSONArray("permissions"));
+            Set<String> capabilities = readStringSet(m.optJSONArray("capabilities"));
+            modules.put(id, new Entry(
+                    id,
+                    m.optString("title", id),
+                    m.optString("description", ""),
+                    m.getString("filename"),
+                    m.getString("version"),
+                    m.getInt("minSdk"),
+                    m.optInt("hostVersionCode", hostCode),
+                    m.optInt("sdkApiVersion", sdkApi),
+                    m.optString("packageName", hostId),
+                    m.getLong("size"),
+                    m.getString("sha256"),
+                    m.optString("signingSha256", hostSigner),
+                    resources,
+                    permissions,
+                    capabilities,
+                    m.optString("supportStatus", "supported"),
+                    m.optString("releaseState", "stable"),
+                    readRequirements(m, versionedCore)
+            ));
+        }
+        return new CatalogSnapshot(schema, buildId, hostCode, hostVersion, sdkApi, hostId, hostSigner, modules, core, versionedCore);
+    }
+
+    static Requirements readRequirements(JSONObject json, boolean required) throws Exception {
+        var versions = new LinkedHashMap<String, Integer>();
+        var capabilities = required ? json.getJSONObject("requiredCapabilities") : json.optJSONObject("requiredCapabilities");
+        if (capabilities != null) {
+            for (var keys = capabilities.keys(); keys.hasNext();) {
+                String key = keys.next();
+                int version = capabilities.getInt(key);
+                if (version < 1 || !validCapabilityId(key)) throw new IOException("Invalid required capability: " + key);
+                versions.put(key, version);
+            }
+        }
+        return new Requirements(json.getInt("minSdk"),
+                required ? json.getInt("minCoreApiVersion") : json.optInt("minCoreApiVersion", CoreContract.LEGACY_CATALOG_API),
+                versions);
+    }
+
+    private static Map<String, CoreContract.Capability> readCapabilities(JSONObject json) throws Exception {
+        var values = new LinkedHashMap<String, CoreContract.Capability>();
+        for (var keys = json.keys(); keys.hasNext();) {
+            String key = keys.next();
+            JSONObject value = json.getJSONObject(key);
+            int version = value.getInt("version");
+            int minSdk = value.getInt("minSdk");
+            if (version < 1 || minSdk < 31 || !validCapabilityId(key)) throw new IOException("Invalid Core capability: " + key);
+            values.put(key, new CoreContract.Capability(version, minSdk, value.getString("hardware"), value.getString("access")));
+        }
+        return values;
+    }
+
+    private static boolean validCapabilityId(String id) {
+        return id.matches("[a-z][a-z0-9_.]{0,63}");
+    }
+
+    private static Set<String> readStringSet(JSONArray arr) throws Exception {
+        if (arr == null) return Set.of();
+        Set<String> out = new LinkedHashSet<>();
+        for (int i = 0; i < arr.length(); i++) {
+            String v = arr.getString(i);
+            if (!out.add(v)) throw new IOException("Duplicate entry: " + v);
+        }
+        return Collections.unmodifiableSet(out);
+    }
+
+    static void download(Context context, ModuleRegistry.Spec spec, File target, ProgressListener progress) throws Exception {
+        CatalogSnapshot snapshot = fetchCurrentBuildCatalog(context);
+        downloadFromSnapshot(context, snapshot, installedSigner(context), spec, target, progress);
+    }
+
+    static Entry verifyInstallableEntry(Context context, CatalogSnapshot snapshot, String signer, ModuleRegistry.Spec spec)
+            throws Exception {
+        String buildId = BuildConfig.LAB_BUILD_ID;
+        Entry module = snapshot.modules.get(spec.id);
+        if (module == null) throw new IOException("Module missing from catalog: " + spec.id);
+        if (!ModuleRegistry.isPrincipal(spec.id) && !module.releaseState.visible(ExperimentalMode.INSTANCE.enabled(context), false)) {
+            throw new IOException("Experimental mode is disabled");
+        }
+        if (!spec.id.equals(module.id) ||
+                !spec.filename.equals(module.filename) ||
+                !ModuleRegistry.HOST.equals(module.packageName) ||
+                module.hostVersionCode != BuildConfig.VERSION_CODE ||
+                !module.installableOn(snapshot, spec.requirements(), spec.resources, CoreContract.CURRENT, Build.VERSION.SDK_INT)) {
+            throw new IOException("Module không tương thích với phiên bản host hiện tại.");
+        }
+        CatalogPolicy.validate(buildId, BuildConfig.VERSION_CODE, signer,
+                snapshot.buildId, snapshot.hostVersionCode,
+                module.signingSha256, module.sha256, module.size);
+        return module;
+    }
+
+    static void downloadFromSnapshot(Context context, CatalogSnapshot snapshot, String signer,
+                                     ModuleRegistry.Spec spec, File target, ProgressListener progress) throws Exception {
+        Entry module = verifyInstallableEntry(context, snapshot, signer, spec);
+        downloadAndVerify(
+                CatalogPolicy.location(BuildConfig.LAB_BUILD_ID, spec.filename),
+                module.size,
+                module.sha256,
+                target,
+                progress
+        );
+        ApkIdentity.requireSplit(target, spec.id, BuildConfig.VERSION_CODE);
+    }
+
+    static void downloadAndVerify(String url, long expectedBytes, String expectedSha256, File target, ProgressListener progress) throws Exception {
+        if (expectedBytes <= 0 || expectedBytes > CatalogPolicy.MAX_APK || !CatalogPolicy.validDigest(expectedSha256)) {
+            throw new IOException("Metadata tải xuống không hợp lệ.");
+        }
+        HttpsURLConnection connection = connect(url);
+        try (InputStream in = connection.getInputStream();
+             FileOutputStream out = new FileOutputStream(target)) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[32768];
+            long total = 0;
+            int lastPercent = -1;
+            int n;
+            while ((n = in.read(buffer)) != -1) {
+                total += n;
+                if (total > expectedBytes || total > CatalogPolicy.MAX_APK) {
+                    throw new IOException("Kích thước APK sai.");
+                }
+                digest.update(buffer, 0, n);
+                out.write(buffer, 0, n);
+                if (progress != null) {
+                    int pct = (int) ((total * 100L) / expectedBytes);
+                    if (pct != lastPercent) {
+                        lastPercent = pct;
+                        progress.onProgress(pct);
+                    }
+                }
+            }
+            if (total != expectedBytes || !expectedSha256.equals(hex(digest.digest()))) {
+                throw new IOException("SHA-256 hoặc kích thước APK không khớp danh mục.");
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    static byte[] readMetadata(String location, boolean refresh) throws IOException {
+        // A retry must get past a cached GitHub Raw pointer or a pre-publication 404.
+        HttpsURLConnection connection = connect(refresh ? location + "?refresh=" + System.currentTimeMillis() : location);
+        try (InputStream in = connection.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int n;
+            while ((n = in.read(buffer)) != -1) {
+                if (out.size() + n > MAX_JSON) throw new IOException("Danh mục quá lớn.");
+                out.write(buffer, 0, n);
+            }
+            return out.toByteArray();
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static HttpsURLConnection connect(String location) throws IOException {
+        HttpsURLConnection c = (HttpsURLConnection) new URL(location).openConnection();
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(12000);
+        c.setReadTimeout(15000);
+        c.setUseCaches(false);
+        c.setRequestProperty("Accept-Encoding", "identity");
+        c.setRequestProperty("User-Agent", "DexAdvanced/" + BuildConfig.VERSION_NAME);
+        try {
+            int status = c.getResponseCode();
+            if (status != 200) throw new IOException("GitHub HTTP " + status);
+            return c;
+        } catch (IOException | RuntimeException e) {
+            c.disconnect();
+            throw e;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    static String installedSigner(Context c) throws Exception {
+        PackageInfo info = c.getPackageManager().getPackageInfo(c.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+        return signer(info);
+    }
+
+    @SuppressWarnings("deprecation")
+    static int verifiedBaseVersion(Context c, File apk) throws Exception {
+        PackageInfo info = c.getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
+        if (info == null || !ModuleRegistry.HOST.equals(info.packageName)
+                || info.getLongVersionCode() < BuildConfig.VERSION_CODE || info.getLongVersionCode() > Integer.MAX_VALUE
+                || info.applicationInfo == null || info.applicationInfo.minSdkVersion > Build.VERSION.SDK_INT
+                || !installedSigner(c).equals(signer(info))) {
+            throw new IOException("Chữ ký, gói hoặc phiên bản APK Base không khớp.");
+        }
+        return (int) info.getLongVersionCode();
+    }
+
+    private static String signer(PackageInfo info) throws Exception {
+        if (info.signingInfo == null) throw new IOException("Không đọc được chữ ký Lab.");
+        Signature[] signatures = info.signingInfo.getApkContentsSigners();
+        if (signatures == null || signatures.length != 1) throw new IOException("Chữ ký Lab không được hỗ trợ.");
+        return hex(MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray()));
+    }
+
+    static String hex(byte[] bytes) {
+        char[] chars = "0123456789abcdef".toCharArray();
+        char[] result = new char[bytes.length * 2];
+        for (int i = 0; i < bytes.length; i++) {
+            int n = bytes[i] & 255;
+            result[i * 2] = chars[n >>> 4];
+            result[i * 2 + 1] = chars[n & 15];
+        }
+        return new String(result);
+    }
+}

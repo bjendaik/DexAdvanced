@@ -1,0 +1,14 @@
+<resources>
+    <string name="charging_widget_label">Công suất sạc</string>
+    <string name="charging_widget_idle">Chưa có phiên hiển thị</string>
+    <string name="charging_overlay_title">Hiển thị công suất sạc</string>
+    <string name="charging_channel_control">Phiên theo dõi sạc</string>
+    <string name="charging_channel_device">Công suất pin theo máy</string>
+    <string name="charging_channel_live">Live Updates theo máy</string>
+    <string name="charging_channel_test">Công suất sạc thử nghiệm</string>
+    <string name="charging_channel_test_live">Live Updates thử nghiệm</string>
+    <string name="charging_monitoring">Đang theo dõi · Có thể dừng bất cứ lúc nào</string>
+    <string name="charging_test_data">Dữ liệu thử nghiệm</string>
+    <string name="charging_stop">Dừng theo dõi</string>
+    <string name="charging_short_battery">Pin</string>
+</resources>

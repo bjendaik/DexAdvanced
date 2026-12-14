@@ -19,7 +19,7 @@ import java.util.Objects;
 
 /** All app-process foreground services and notices publish to the same notification. */
 public final class ActivityNotifications {
-    public enum Slot { DISPLAY_TRIAL, UPDATE, SPEN, BYPASS, WEB, DISPLAY }
+    public enum Slot { DISPLAY_TRIAL, UPDATE, SPEN, BYPASS, WEB, DISPLAY, PHONE_MIRROR, MULTI_MONITOR, RECOVERY }
 
     public record Entry(String title, String detail, PendingIntent open, List<Notification.Action> actions) {
         public Entry(String title, String detail, PendingIntent open, Notification.Action... actions) {
@@ -71,18 +71,24 @@ public final class ActivityNotifications {
     }
 
     public static boolean enabled(Context context) {
+        return enabled(context, CHANNEL);
+    }
+
+    /** Checks the app permission and the selected channel without creating the channel. */
+    public static boolean enabled(Context context, String channelId) {
         if (Build.VERSION.SDK_INT >= 33
                 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             return false;
         }
         NotificationManager manager = context.getSystemService(NotificationManager.class);
-        NotificationChannel channel = manager.getNotificationChannel(CHANNEL);
+        NotificationChannel channel = manager.getNotificationChannel(channelId);
         return manager.areNotificationsEnabled() && (channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE);
     }
 
     private static void ensureChannel(NotificationManager manager, Context context) {
         manager.createNotificationChannel(new NotificationChannel(
-                CHANNEL, context.getString(R.string.dex_activity_channel), NotificationManager.IMPORTANCE_LOW));
+                CHANNEL, AppLocales.localizedContext(context).getString(R.string.dex_activity_channel),
+                NotificationManager.IMPORTANCE_LOW));
     }
 
     @SuppressLint("MissingPermission") // enabled() checks the Android notification permission.
@@ -98,6 +104,7 @@ public final class ActivityNotifications {
     }
 
     private static Notification build(Context context) {
+        context = AppLocales.localizedContext(context);
         List<Entry> visible = entries.values().stream().filter(Objects::nonNull)
                 .collect(java.util.stream.Collectors.toList());
         String summary = visible.isEmpty() ? context.getString(R.string.dex_activity_background) : visible.get(0).line();

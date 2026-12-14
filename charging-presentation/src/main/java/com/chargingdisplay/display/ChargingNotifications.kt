@@ -26,21 +26,21 @@ class ChargingNotifications(
 
     fun createChannels(includeTest: Boolean) {
         val channels = mutableListOf(
-            silentChannel(CHANNEL_CONTROL, "Phiên theo dõi sạc", NotificationManager.IMPORTANCE_LOW),
-            silentChannel(CHANNEL_DEVICE, "Công suất pin theo máy", NotificationManager.IMPORTANCE_LOW),
-            silentChannel(CHANNEL_DEVICE_LIVE, "Live Updates theo máy", NotificationManager.IMPORTANCE_LOW),
+            silentChannel(CHANNEL_CONTROL, context.getString(R.string.charging_channel_control), NotificationManager.IMPORTANCE_LOW),
+            silentChannel(CHANNEL_DEVICE, context.getString(R.string.charging_channel_device), NotificationManager.IMPORTANCE_LOW),
+            silentChannel(CHANNEL_DEVICE_LIVE, context.getString(R.string.charging_channel_live), NotificationManager.IMPORTANCE_LOW),
         )
         if (includeTest) {
-            channels.add(silentChannel(CHANNEL_TEST, "Công suất sạc TEST", NotificationManager.IMPORTANCE_LOW))
-            channels.add(silentChannel(CHANNEL_LIVE, "Live Updates TEST", NotificationManager.IMPORTANCE_LOW))
+            channels.add(silentChannel(CHANNEL_TEST, context.getString(R.string.charging_channel_test), NotificationManager.IMPORTANCE_LOW))
+            channels.add(silentChannel(CHANNEL_LIVE, context.getString(R.string.charging_channel_test_live), NotificationManager.IMPORTANCE_LOW))
         }
         manager.createNotificationChannels(channels)
     }
 
     fun control(open: PendingIntent, stop: PendingIntent): Notification =
         base(CHANNEL_CONTROL, open, stop)
-            .setContentTitle("Phiên theo dõi sạc")
-            .setContentText("Đang theo dõi · Có thể dừng bất cứ lúc nào")
+            .setContentTitle(context.getString(R.string.charging_channel_control))
+            .setContentText(context.getString(R.string.charging_monitoring))
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .build()
 
@@ -75,7 +75,7 @@ class ChargingNotifications(
                 .setContentTitle(sample.title)
                 .setContentText(sample.displayDetails)
                 .setStyle(Notification.BigTextStyle().bigText(sample.displayDetails))
-                .setSubText(if (sample.isTest) "Dữ liệu TEST" else null)
+                .setSubText(if (sample.isTest) context.getString(R.string.charging_test_data) else null)
             if (isLive && Build.VERSION.SDK_INT >= 36) configureLive(builder, sample)
             val notification = builder.build()
             manager.notify(DISPLAY_ID, notification)
@@ -107,7 +107,8 @@ class ChargingNotifications(
         if (!explicitlyRequested) builder.setColorized(true)
         sample.watts?.let {
             val marker = if (sample.batteryElectrical?.currentMethod == BatteryCurrentMethod.INSTANT_ASSUMED_MA) "~" else ""
-            builder.setShortCriticalText("${if (sample.isTest) "TEST" else "Pin"} $marker${sample.wattText}")
+            val title = context.getString(if (sample.isTest) R.string.charging_test_data else R.string.charging_short_battery)
+            builder.setShortCriticalText("$title $marker${sample.wattText}")
         }
         sample.batteryPercent?.let { percent ->
             builder.setStyle(Notification.ProgressStyle()
@@ -140,7 +141,7 @@ class ChargingNotifications(
             .setOnlyAlertOnce(true)
             .setGroup("charging-test-silent-$channel")
             .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
-            .addAction(Notification.Action.Builder(null, "Dừng hiển thị", stop).build())
+            .addAction(Notification.Action.Builder(null, context.getString(R.string.charging_stop), stop).build())
 
     private fun silentChannel(id: String, name: String, importance: Int) =
         NotificationChannel(id, name, importance).apply {

@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.dynamic-feature'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+android {
+    namespace 'com.chargingdisplay.test'
+    compileSdk 36
+
+    defaultConfig {
+        minSdk 31
+        buildConfigField 'String', 'SOURCE_VERSION', '"0.6"'
+        buildConfigField 'boolean', 'CHARGING_TEST_DATA', 'false'
+    }
+
+    buildFeatures {
+        aidl true
+        buildConfig true
+        compose true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+}
+
+dependencies {
+    implementation project(':app')
+    testImplementation 'junit:junit:4.13.2'
+}

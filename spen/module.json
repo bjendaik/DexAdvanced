@@ -1,0 +1,14 @@
+{
+  "id": "spen",
+  "title": "S Pen Air Mouse",
+  "version": "1.0.0",
+  "releaseState": "stable",
+  "distributionApproved": true,
+  "description": "Use a compatible Samsung S Pen as a pointer.",
+  "minSdk": 31,
+  "minCoreApiVersion": 2,
+  "requiredCapabilities": {"bluetooth": 1, "shizuku": 1, "resources": 2, "notifications": 1, "tutorial": 1, "diagnostics": 1},
+  "entryClass": "vn.spenairmouse.dex.SpenFeatureEntry",
+  "permissions": ["BLUETOOTH_CONNECT", "Shizuku (UID 2000)", "POST_NOTIFICATIONS"],
+  "resources": ["bluetooth.spen", "input.virtual.mouse"]
+}

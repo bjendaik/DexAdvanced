@@ -1,8 +1,6 @@
-0.4.28
-- Đa màn hình kết nối thêm màn hình DeX qua Miracast trên thiết bị được hỗ trợ. Tìm kiếm tự bật Wi-Fi khi cần, hiển thị tiến độ và giữ kết quả cho đến lượt dò tiếp theo.
-- Dùng lại các màn hình đã kết nối từ danh sách lưu. Kéo để sắp xếp màn hình và đổi hướng di chuột. Bố cục tự làm mới khi kết nối và khôi phục vị trí đã lưu khi kết nối lại.
-- Miracast và Wireless DeX nội bộ dùng chung một phiên Wireless Display. Màn hình ảo DeX Web có thể chạy cùng Miracast. Ứng dụng thử kết nối lại màn hình có dây nếu mất hình khi ngắt phiên không dây.
-- Mục Màn hình dùng chung bộ chọn cho màn hình điện thoại, có dây và các màn hình DeX Web đang chạy. Điện thoại dùng độ phân giải và tần số do Samsung công bố. Màn hình ảo chỉnh được độ phân giải và tỷ lệ, còn thông số của Wireless DeX nội bộ được hiển thị để xem.
-- Tổng quan có thẻ PhoneMirror và Đa màn hình, cùng các nút thiết lập và cấp quyền Shizuku. Thanh điều hướng dưới có thể vuốt ngang trên màn hình nhỏ.
-- Cài đặt có Báo cáo lỗi để xem lỗi ứng dụng phát hiện trên máy, lần ứng dụng bị văng gần nhất và mở bản nháp issue GitHub.
-- Bổ sung chú thích khi rê chuột và cập nhật các thông báo tiếng Việt, tiếng Anh.
+0.4.29
+- Chuyển sang kiến trúc module mới với Core 1.4.1 (`coreApiVersion 2`) và 6 module ổn định tách rời (`displaycontrol`, `bypass`, `phonemirror`, `multimonitor`, `dexweb`, `spen`) tải qua `ota-catalog`.
+- Bổ sung cơ chế nâng cấp chuyển tiếp từ các bản hợp nhất `<= 0.4.28` (`versionCode <= 102`), giữ nguyên cài đặt và khôi phục đồng bộ 6 module sau khi cập nhật Base APK.
+- Release GitHub chỉ đính kèm Base APK (`DeX-Advanced-0.4.29.apk`); các module tính năng được quản lý và cập nhật trực tiếp trong Trung tâm module.
+- Kết quả nghiệm thu trên thiết bị Samsung thật: đạt 16/16 tiêu chí (`0.4.29` / `versionCode 103`).
+- Lưu ý phạm vi chưa nghiệm thu thực tế: ca cài mới hoàn toàn từ Base APK và luồng OTA từ trình cập nhật của bản cũ (`<= 0.4.28`) chưa được kiểm chứng trên thiết bị thật.

@@ -8,13 +8,18 @@ import android.view.Display;
 
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /** Restarts the single wired output after an app-owned Wireless DeX session ends. */
 public final class WiredDisplayRecovery {
     private static final String TAG = "DeXWiredRecovery";
     private static final int TYPE_EXTERNAL = 2;
     private static final int TYPE_WIFI = 3;
+    static final int UNKNOWN = -1;
+    static final int NO_WIRED = 0;
+    static final int WIRED = 1;
     private static final int POWER_OFF = 0;
     private static final int POWER_NORMAL = 2;
     private static final long DISCONNECT_TIMEOUT_MS = 5_000;
@@ -35,6 +40,38 @@ public final class WiredDisplayRecovery {
     }
 
     private WiredDisplayRecovery() {}
+
+    // An empty result means SurfaceFlinger could not confirm the physical displays.
+    public static Set<String> connectedPhysicalDisplayIds() {
+        try {
+            long[] ids = (long[]) physicalDisplayMethod("getPhysicalDisplayIds").invoke(null);
+            if (ids == null) return Set.of();
+            return Arrays.stream(ids).mapToObj(id -> "local:" + Long.toUnsignedString(id))
+                    .collect(Collectors.toUnmodifiableSet());
+        } catch (Exception | LinkageError unavailable) {
+            return Set.of();
+        }
+    }
+
+    static int classifyWiredTypes(int... types) {
+        boolean complete = types.length != 0;
+        for (int type : types) {
+            if (type == TYPE_EXTERNAL) return WIRED;
+            if (type <= 0) complete = false;
+        }
+        return complete ? NO_WIRED : UNKNOWN;
+    }
+
+    static int wiredState() throws Exception {
+        var displays = new DisplayAccess();
+        int[] ids = displays.enabledIds();
+        int[] types = new int[ids.length];
+        for (int i = 0; i < ids.length; i++) {
+            var screen = displays.read(ids[i]);
+            types[i] = screen == null ? UNKNOWN : screen.type();
+        }
+        return classifyWiredTypes(types);
+    }
 
     public static Target capture() {
         if (Process.myUid() != 2000) return null;
@@ -137,12 +174,7 @@ public final class WiredDisplayRecovery {
     private static void cyclePower(Target target) throws Exception {
         long physicalId = Long.parseUnsignedLong(target.uniqueId().substring("local:".length()));
         Class<?> surfaceControl = Class.forName("android.view.SurfaceControl");
-        Method tokenMethod;
-        try {
-            tokenMethod = Class.forName("android.view.DisplayControl").getMethod("getPhysicalDisplayToken", long.class);
-        } catch (ClassNotFoundException | NoSuchMethodException unavailable) {
-            tokenMethod = surfaceControl.getMethod("getPhysicalDisplayToken", long.class);
-        }
+        Method tokenMethod = physicalDisplayMethod("getPhysicalDisplayToken", long.class);
         IBinder token = (IBinder) tokenMethod.invoke(null, physicalId);
         if (token == null) throw new IllegalStateException("Physical token for the wired display is unavailable");
         Method setPower = surfaceControl.getMethod("setDisplayPowerMode", IBinder.class, int.class);
@@ -151,6 +183,14 @@ public final class WiredDisplayRecovery {
             SystemClock.sleep(DISABLED_MS);
         } finally {
             setPower.invoke(null, token, POWER_NORMAL);
+        }
+    }
+
+    private static Method physicalDisplayMethod(String name, Class<?>... parameters) throws ReflectiveOperationException {
+        try {
+            return Class.forName("android.view.DisplayControl").getMethod(name, parameters);
+        } catch (ClassNotFoundException | NoSuchMethodException unavailable) {
+            return Class.forName("android.view.SurfaceControl").getMethod(name, parameters);
         }
     }
 
