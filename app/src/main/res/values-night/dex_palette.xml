@@ -1,0 +1,15 @@
+<resources>
+    <color name="dex_primary">#ADC6FF</color>
+    <color name="dex_on_primary">#0B192B</color>
+    <color name="dex_primary_container">#253D63</color>
+    <color name="dex_on_primary_container">#E0EBFF</color>
+    <color name="dex_secondary_container">#293A55</color>
+    <color name="dex_on_secondary_container">#DCE9FF</color>
+    <color name="dex_surface">#111722</color>
+    <color name="dex_on_surface">#E2E8F4</color>
+    <color name="dex_surface_container">#1A2333</color>
+    <color name="dex_surface_variant">#242D3E</color>
+    <color name="dex_on_surface_variant">#C1CADD</color>
+    <color name="dex_outline">#8C98AD</color>
+    <color name="dex_outline_variant">#414D62</color>
+</resources>

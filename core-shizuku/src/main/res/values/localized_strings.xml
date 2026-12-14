@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="shizuku_disconnected">Chưa kết nối Shizuku</string>
-    <string name="shizuku_version">Cần Shizuku 13 trở lên</string>
-    <string name="shizuku_access_needed">Chưa được cấp quyền Shizuku</string>
-    <string name="shizuku_shell_required">Shizuku cần chạy bằng ADB shell (UID 2000)</string>
-    <string name="shizuku_ready">Đã cấp quyền Shizuku · ADB shell</string>
-    <string name="shizuku_unavailable">Không xác định được trạng thái Shizuku</string>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
+    <string name="shizuku_disconnected">Shizuku is disconnected</string>
+    <string name="shizuku_version">Shizuku 13 or later is required</string>
+    <string name="shizuku_access_needed">Shizuku permission is required</string>
+    <string name="shizuku_shell_required">Shizuku must run as ADB shell (UID 2000)</string>
+    <string name="shizuku_ready">Shizuku authorized · ADB shell</string>
+    <string name="shizuku_unavailable">Shizuku status is unknown</string>
 </resources>

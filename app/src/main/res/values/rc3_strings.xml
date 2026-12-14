@@ -1,0 +1,45 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
+    <string name="update_stable_protected">The available build would replace an installed stable module with a preview.</string>
+    <string name="update_module_downgrade">This update would downgrade an installed module.</string>
+    <string name="update_module_version_unknown">Lab could not verify the version of an installed module for this update.</string>
+    <string name="module_updates_title">Module updates available</string>
+    <string name="module_updates_separator" translatable="false">", "</string>
+    <string name="module_update_available">Update available</string>
+    <string name="module_update_action">Update</string>
+    <string name="bug_error_count">Recorded errors: %1$d</string>
+    <string name="bug_error_unavailable">This error is no longer available.</string>
+    <string name="bug_module_observations">Module observations at export</string>
+    <string name="bug_preview">Preview report</string>
+    <string name="bug_clear">Clear report</string>
+    <string name="bug_clear_confirm">Remove recorded errors from this device?</string>
+    <string name="bug_format_text" translatable="false">TXT</string>
+    <string name="bug_format_json" translatable="false">JSON</string>
+    <string name="bug_review_before_share">Review the report before you copy, export, or share it.</string>
+    <string name="bug_export">Export</string>
+    <string name="bug_share">Share</string>
+    <string name="bug_saved">Report saved.</string>
+    <string name="bug_export_failed">Could not copy, save, or share the report.</string>
+    <string name="tour_settings">User guide</string>
+    <string name="tour_replay">Replay a guide</string>
+    <string name="tour_general">DexAdvanced essentials</string>
+    <string name="tour_progress">Step %1$d of %2$d</string>
+    <string name="tour_back">Back</string>
+    <string name="tour_skip">Skip</string>
+    <string name="tour_next">Next</string>
+    <string name="tour_finish">Finish</string>
+    <string name="tour_welcome">Welcome to DexAdvanced</string>
+    <string name="tour_welcome_body">Add the modules you need to tailor the app to your setup. Start from Overview.</string>
+    <string name="tour_shizuku_body">Start Shizuku and authorize Lab when a feature needs system access. You can review its connection in Settings.</string>
+    <string name="tour_modules_body">Search or filter here, then choose a module and tap Install. Android may ask you to confirm.</string>
+    <string name="tour_pin">Pin a module</string>
+    <string name="tour_pin_body">Pin an installed module to reach it from navigation. Unpinning leaves it installed.</string>
+    <string name="tour_reorder">Reorder pinned modules</string>
+    <string name="tour_reorder_body">Press and hold a pinned icon, then drag it into position.</string>
+    <string name="tour_updates">Module updates</string>
+    <string name="tour_updates_body">A small dot signals an update. Open Module Center and choose Update on the module card when you are ready.</string>
+    <string name="tour_remove">Uninstall a module</string>
+    <string name="tour_remove_body">Use Uninstall on the module card. Lab checks and restores the resources owned by that module before removing it.</string>
+    <string name="tour_reports_body">Preview or export a report so a developer can locate the error in the matching build.</string>
+    <string name="tour_done">You’re ready</string>
+    <string name="tour_done_body">You can replay this guide or an installed module’s guide from Settings.</string>
+</resources>

@@ -1,8 +1,0 @@
-<resources>
-    <string name="app_name" translatable="false">DeX Advanced</string>
-    <style name="Theme.DeXAdvanced" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:fontFamily">sans</item>
-        <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowBackground">#EFF3FA</item>
-    </style>
-</resources>

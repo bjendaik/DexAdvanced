@@ -1,0 +1,5 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="36dp" android:minHeight="36dp" android:minResizeWidth="36dp"
+    android:minResizeHeight="36dp" android:targetCellWidth="1" android:targetCellHeight="1"
+    android:initialLayout="@layout/telemetry_widget_placeholder" android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen" android:updatePeriodMillis="0" />

@@ -8,6 +8,7 @@ android {
     compileSdk = 35
 
     defaultConfig { minSdk = 31 }
+    buildFeatures { aidl = true }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -18,7 +19,11 @@ android {
 }
 
 dependencies {
+    api(project(":core-sdk"))
+    api(project(":charging-presentation"))
+    implementation(project(":core-notifications"))
     api("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
 }

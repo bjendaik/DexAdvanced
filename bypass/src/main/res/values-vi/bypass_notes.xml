@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="charge_hardware_bypass_note" formatted="false">Lưu ý: Tính năng này dùng Bảo vệ pin Tối đa của Samsung (giới hạn ngưỡng sạc 20–100%), không phải bypass nguồn phần cứng trực tiếp nếu thiết bị không hỗ trợ phần cứng riêng.</string>
+</resources>

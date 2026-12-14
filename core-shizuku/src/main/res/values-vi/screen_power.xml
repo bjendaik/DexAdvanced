@@ -1,0 +1,5 @@
+<resources>
+    <string name="core_dex_screen_off_title">Tắt màn hình điện thoại khi chạy DeX</string>
+    <string name="core_dex_screen_off_notification">Giữ màn hình điện thoại tắt khi chạy DeX, tự bật sáng khi xác thực sinh trắc học</string>
+    <string name="core_dex_screen_off_stop">Bật lại màn hình</string>
+</resources>

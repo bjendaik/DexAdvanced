@@ -1,0 +1,29 @@
+{
+  "id": "phonemirror",
+  "title": "PhoneMirror",
+  "version": "1.0.0",
+  "releaseState": "stable",
+  "distributionApproved": true,
+  "description": "Mirror and control your phone on a DeX display.",
+  "minSdk": 31,
+  "minCoreApiVersion": 2,
+  "requiredCapabilities": {"shizuku": 1, "display.power": 1, "input.injection": 1, "resources": 2, "recovery": 1, "overlay": 1, "tutorial": 1, "diagnostics": 1},
+  "resources": [
+    "display.virtual.mirror",
+    "input.injection.phone",
+    "overlay.window"
+  ],
+  "permissions": [
+    "SHIZUKU",
+    "SYSTEM_ALERT_WINDOW",
+    "FOREGROUND_SERVICE_SPECIAL_USE"
+  ],
+  "entryClass": "com.dexadvanced.lab.phonemirror.PhoneMirrorFeatureEntry",
+  "capabilities": [
+    "virtual_display_mirror",
+    "frame_capture_fallback",
+    "input_injection",
+    "pip_overlay",
+    "dex_screen_off_biometric_wake"
+  ]
+}

@@ -1,0 +1,315 @@
+package com.dexadvanced.multimonitor
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.ServiceConnection
+import android.os.Bundle
+import android.os.IBinder
+import android.os.SystemClock
+import androidx.annotation.StringRes
+import com.dexadvanced.shizuku.ShizukuAccess
+import com.dexadvanced.shizuku.ShizukuStatus
+import com.dexadvanced.sdk.CoreServices
+import com.dexadvanced.sdk.ResourceCatalog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import rikka.shizuku.Shizuku
+
+fun syncMultiMonitor(context: Context, status: ShizukuStatus) {
+    if (status == ShizukuStatus.READY) MultiMonitorClient.ensureBound(context)
+    else MultiMonitorClient.unavailable()
+}
+
+data class MultiMonitorProblem(@StringRes val message: Int, val samsungReason: Int? = null, val detail: String? = null)
+
+/** Reads the current service status for the user-requested report. Call on a worker thread. */
+fun readMultiMonitorProblems(): List<MultiMonitorProblem> {
+    val service = MultiMonitorClient.service.value
+    val snapshot = try {
+        service?.snapshot()
+    } catch (_: Exception) {
+        null
+    } ?: return listOf(MultiMonitorProblem(R.string.mm_report_status_unavailable))
+
+    return buildList {
+        val phase = snapshot.getString("phase").orEmpty()
+        val connectionProblem = connectionProblemMessage(phase)
+        if (connectionProblem != null) {
+            val prefix = "Samsung callback reason "
+            val details = snapshot.getString("details").orEmpty()
+            val reason = details.takeIf { phase == "failed" && it.startsWith(prefix) }
+                ?.removePrefix(prefix)?.toIntOrNull()
+            add(MultiMonitorProblem(connectionProblem, reason))
+        }
+        if (!snapshot.getString("statusError").isNullOrEmpty()) {
+            add(MultiMonitorProblem(R.string.mm_report_status_unavailable))
+        }
+        if (snapshot.containsKey("pointerLayoutError") || !snapshot.getString("pointerSyncError").isNullOrEmpty()) {
+            add(MultiMonitorProblem(R.string.mm_arrange_unavailable))
+        }
+        if (snapshot.getBoolean("canRetryRestore") || !snapshot.getString("recoveryError").isNullOrEmpty()) {
+            add(MultiMonitorProblem(R.string.mm_restore_failed))
+        }
+        val pointerRecovery = snapshot.getString("pointerRecoveryError")
+            ?.takeIf { it.isNotEmpty() } ?: snapshot.getString("pointerRecoveryDetail")
+        if (snapshot.hasPendingPointerRecovery()) {
+            add(MultiMonitorProblem(R.string.mm_pointer_recovery_pending, detail = pointerRecovery))
+        } else if (!pointerRecovery.isNullOrEmpty()) {
+            add(MultiMonitorProblem(R.string.mm_pointer_layout, detail = pointerRecovery))
+        }
+        if (snapshot.getBoolean("historyUnavailable") || snapshot.getBoolean("historyWriteFailed")) {
+            add(MultiMonitorProblem(R.string.mm_saved_receivers_error))
+        }
+    }
+}
+
+private fun Bundle.hasPendingPointerRecovery(): Boolean =
+    getBoolean("hasPointerRecovery", false) || !getString("pointerRecoveryError").isNullOrEmpty()
+
+@StringRes
+internal fun connectionProblemMessage(phase: String): Int? = when (phase) {
+    "wifiEnableFailed" -> R.string.mm_wifi_enable_failed
+    "wifiEnableTimeout" -> R.string.mm_wifi_enable_timeout
+    "enableTimeout" -> R.string.mm_enable_timeout
+    "receiverNotFound" -> R.string.mm_receiver_not_found
+    "wiredLost" -> R.string.mm_wired_lost
+    "timeout" -> R.string.mm_timeout
+    "failed" -> R.string.mm_failed
+    else -> null
+}
+
+internal object MultiMonitorClient {
+    private const val USER_SERVICE_VERSION = 26
+    val service = MutableStateFlow<IMultiMonitor?>(null)
+    val bindingError = MutableStateFlow("")
+    private var binding = false
+    private var bindingStartedAt = 0L
+    private var appContext: Context? = null
+    private var serviceArgs: Shizuku.UserServiceArgs? = null
+    private val operations = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val wireless = setOf(ResourceCatalog.DISPLAY_WIRELESS_MIRACAST)
+    private val pointer = setOf(ResourceCatalog.DISPLAY_POINTER_LAYOUT)
+    private val resources = CoreServices.resources()
+    private var leaseWatcher: Job? = null
+
+    suspend fun perform(resource: String?, block: (IMultiMonitor) -> Unit) = operations.withLock {
+        check(!CoreServices.packageChange().isPreparingFor("multimonitor")) { "Lab is preparing an APK change" }
+        val remote = checkNotNull(service.value)
+        val claim = when (resource) {
+            ResourceCatalog.DISPLAY_WIRELESS_MIRACAST -> wireless
+            ResourceCatalog.DISPLAY_POINTER_LAYOUT -> pointer
+            else -> emptySet()
+        }
+        val conflict = resources.acquire("multimonitor", claim)
+        check(conflict == null) { conflict.orEmpty() }
+        try {
+            if (claim == wireless || claim == pointer) setPending(
+                if (claim == wireless) "wireless_pending" else "pointer_pending", true,
+            )
+            block(remote)
+        } finally {
+            val snapshot = runCatching { remote.snapshot() }.getOrNull()
+            if (claim == wireless) {
+                if (snapshot != null && snapshot.containsKey("ownsWirelessWork")
+                    && !snapshot.getBoolean("ownsWirelessWork")
+                ) {
+                    setPending("wireless_pending", false)
+                    resources.releaseSpecific("multimonitor", wireless)
+                    leaseWatcher?.cancel()
+                    leaseWatcher = null
+                } else if (leaseWatcher?.isActive != true) {
+                    leaseWatcher = scope.launch {
+                        while (true) {
+                            delay(500)
+                            val idle = operations.withLock checkIdle@{
+                                val latest = runCatching { service.value?.snapshot() }.getOrNull()
+                                if (latest?.containsKey("ownsWirelessWork") != true ||
+                                    latest.getBoolean("ownsWirelessWork")) return@checkIdle false
+                                setPending("wireless_pending", false)
+                                resources.releaseSpecific("multimonitor", wireless)
+                                leaseWatcher = null
+                                true
+                            }
+                            if (idle) break
+                        }
+                    }
+                }
+            } else {
+                if (claim == pointer && snapshot != null) {
+                    setPending("pointer_pending", snapshot.hasPendingPointerRecovery())
+                }
+                resources.releaseSpecific("multimonitor", claim)
+            }
+        }
+    }
+
+    internal fun reconcilePendingFlags(snapshot: Bundle) {
+        if (snapshot.containsKey("ownsWirelessWork") && !snapshot.getBoolean("ownsWirelessWork")) {
+            setPending("wireless_pending", false)
+            resources.releaseSpecific("multimonitor", wireless)
+        }
+        if (snapshot.containsKey("hasPointerRecovery")) {
+            setPending("pointer_pending", snapshot.hasPendingPointerRecovery())
+        }
+    }
+
+    internal fun pointerRecoveryPending(context: Context): Boolean =
+        context.getSharedPreferences("lab_multimonitor_recovery", Context.MODE_PRIVATE)
+            .getBoolean("pointer_pending", false)
+
+    suspend fun prepareForPackageChange(context: Context, removing: Boolean = false) = operations.withLock {
+        val app = context.applicationContext
+        appContext = app
+        val recovery = app.getSharedPreferences("lab_multimonitor_recovery", Context.MODE_PRIVATE)
+        val wirelessPending = recovery.getBoolean("wireless_pending", false)
+        val pointerPending = pointerRecoveryPending(app)
+        val pending = wirelessPending || pointerPending
+        val holdsWireless = resources.ownerOf(ResourceCatalog.DISPLAY_WIRELESS_MIRACAST) == "multimonitor"
+        if (service.value == null && ShizukuAccess.status() == ShizukuStatus.READY) {
+            withContext(Dispatchers.Main) {
+                if (binding && SystemClock.elapsedRealtime() - bindingStartedAt > 1_500L) binding = false
+                ensureBound(app, cleanup = true)
+            }
+            withTimeoutOrNull(8_000) {
+                while (service.value == null) delay(200)
+            }
+        }
+        val remote = service.value
+        if (remote == null) {
+            check(ShizukuAccess.status() != ShizukuStatus.READY) {
+                "Multi Monitor could not verify whether pointer recovery is pending."
+            }
+            check(!pending && !holdsWireless) {
+                "Reconnect Shizuku to restore this module's wireless display or pointer layout."
+            }
+            resources.release("multimonitor")
+            return@withLock
+        }
+        try {
+            withTimeout(12_000) {
+                while (!remote.prepareForPackageChange(wirelessPending, removing)) delay(300)
+            }
+            remote.snapshot().also { result ->
+                if (!result.containsKey("hasPointerRecovery") || result.hasPendingPointerRecovery()) {
+                    setPending("pointer_pending", true)
+                    error("Multi Monitor could not confirm that pointer cleanup completed.")
+                }
+                if (!result.containsKey("ownsWirelessWork") || result.getBoolean("ownsWirelessWork")) {
+                    setPending("wireless_pending", true)
+                    error("Multi Monitor could not confirm that Wireless Display cleanup completed.")
+                }
+            }
+        } catch (error: Throwable) {
+            runCatching { remote.resumeAfterPackageChange() }
+            throw error
+        }
+        leaseWatcher?.cancel()
+        leaseWatcher = null
+        setPending("wireless_pending", false)
+        setPending("pointer_pending", false)
+        resources.release("multimonitor")
+        withContext(Dispatchers.Main) {
+            serviceArgs?.let { unbind(it) }
+            unavailable()
+        }
+    }
+
+    private fun setPending(key: String, pending: Boolean) {
+        val context = appContext ?: return
+        check(context.getSharedPreferences("lab_multimonitor_recovery", Context.MODE_PRIVATE)
+            .edit().putBoolean(key, pending).commit()) {
+            "Could not update Multi Monitor recovery state"
+        }
+    }
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            binding = false
+            if (binder.isBinderAlive && ShizukuAccess.status() == ShizukuStatus.READY) {
+                val proxy = IMultiMonitor.Stub.asInterface(binder)
+                runCatching {
+                    binder.linkToDeath({
+                        scope.launch(Dispatchers.Main) {
+                            if (service.value?.asBinder() === binder) {
+                                service.value = null
+                                binding = false
+                            }
+                        }
+                    }, 0)
+                }
+                service.value = proxy
+                scope.launch {
+                    operations.withLock {
+                        if (service.value === proxy) {
+                            runCatching { proxy.snapshot() }.getOrNull()?.let(::reconcilePendingFlags)
+                        }
+                    }
+                }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            binding = false
+            service.value = null
+        }
+
+        override fun onBindingDied(name: ComponentName) {
+            binding = false
+            service.value = null
+            bindingError.value = "Shizuku MultiMonitor service binding died"
+        }
+
+        override fun onNullBinding(name: ComponentName) {
+            binding = false
+            service.value = null
+            bindingError.value = "Shizuku MultiMonitor service returned null binder"
+        }
+    }
+
+    private fun serviceArgs(context: Context) = ShizukuAccess.service(
+        ComponentName(context.packageName, MultiMonitorService::class.java.name),
+        "multi_monitor",
+        USER_SERVICE_VERSION,
+        // Verified wireless ownership must survive a restart of the Host process.
+        true,
+    ).also { serviceArgs = it }
+
+    private fun unbind(args: Shizuku.UserServiceArgs) {
+        // Shizuku uses separate paths for clearing its connection cache and stopping the daemon.
+        runCatching { Shizuku.unbindUserService(args, connection, false) }
+        ShizukuAccess.unbind(args, connection)
+    }
+
+    fun ensureBound(context: Context, cleanup: Boolean = false) {
+        if (!cleanup && CoreServices.packageChange().isPreparingFor("multimonitor")) return
+        appContext = context.applicationContext
+        if (binding || service.value?.asBinder()?.isBinderAlive == true) return
+        service.value = null
+        binding = true
+        bindingStartedAt = SystemClock.elapsedRealtime()
+        bindingError.value = ""
+        val args = serviceArgs(context)
+        runCatching { ShizukuAccess.bind(args, connection) }
+            .onFailure {
+                binding = false
+                bindingError.value = it.toString()
+            }
+    }
+
+    fun unavailable() {
+        binding = false
+        service.value = null
+        bindingError.value = ""
+    }
+}

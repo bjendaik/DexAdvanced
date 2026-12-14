@@ -1,0 +1,25 @@
+<resources>
+    <string name="display_feature_name" translatable="false">DeX Auto Hz</string>
+    <style name="Theme.Dex" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/dex_primary</item>
+        <item name="colorOnPrimary">@color/dex_on_primary</item>
+        <item name="colorPrimaryContainer">@color/dex_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/dex_on_primary_container</item>
+        <item name="colorSecondaryContainer">@color/dex_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/dex_on_secondary_container</item>
+        <item name="colorSurface">@color/dex_surface</item>
+        <item name="colorOnSurface">@color/dex_on_surface</item>
+        <item name="colorSurfaceVariant">@color/dex_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/dex_on_surface_variant</item>
+        <item name="colorSurfaceContainerHigh">@color/dex_surface_container</item>
+        <item name="colorSurfaceContainerHighest">@color/dex_surface_variant</item>
+        <item name="colorOutline">@color/dex_outline</item>
+        <item name="colorOutlineVariant">@color/dex_outline_variant</item>
+        <item name="colorControlNormal">@color/dex_on_surface_variant</item>
+        <item name="android:colorBackground">@color/dex_surface</item>
+        <item name="android:textColorPrimary">@color/dex_on_surface</item>
+        <item name="android:colorControlNormal">@color/dex_on_surface_variant</item>
+        <item name="android:windowLightStatusBar">?attr/isLightTheme</item>
+        <item name="android:windowLightNavigationBar">?attr/isLightTheme</item>
+    </style>
+</resources>

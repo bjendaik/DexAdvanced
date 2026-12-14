@@ -1,0 +1,22 @@
+{
+  "id": "displaycontrol",
+  "title": "Display Control",
+  "version": "1.0.0",
+  "releaseState": "stable",
+  "distributionApproved": true,
+  "description": "Manage display resolution, scaling, refresh rates, and brightness.",
+  "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
+  "resources": [
+    "display.external.mode",
+    "display.external.scale",
+    "display.external.pacing",
+    "display.external.brightness",
+    "display.phone.refresh",
+    "display.phone.scale"
+  ],
+  "permissions": ["Shizuku (UID 2000)", "POST_NOTIFICATIONS"],
+  "capabilities": ["display.mode", "display.scale", "display.refresh", "display.ddc", "display.high_refresh"],
+  "minCoreApiVersion": 1,
+  "requiredCapabilities": {"shizuku": 1, "display.management": 1, "display.dex_session": 1, "display.power": 1, "resources": 2, "recovery": 2, "tutorial": 1, "diagnostics": 1},
+  "minSdk": 31
+}

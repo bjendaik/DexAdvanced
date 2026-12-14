@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
+    <string name="spen_tour_start">Start Air Mouse to use a compatible S Pen as a pointer. The panel shows connection and permission status.</string>
+    <string name="spen_subtitle">Wireless mouse for Galaxy and DeX</string>
+    <string name="spen_connection">Connection</string>
+    <string name="spen_enable">Start Air Mouse</string>
+    <string name="spen_disable">Stop Air Mouse</string>
+    <string name="spen_auto">Start when S Pen is removed, stop when inserted</string>
+    <string name="spen_sensitivity">Sensitivity</string>
+    <string name="spen_sensitivity_value">Sensitivity  %1$s</string>
+    <string name="spen_nearby">Nearby devices permission is required to read the S Pen.</string>
+    <string name="spen_auto_nearby">Grant Nearby devices permission to start automatically when the pen is removed.</string>
+    <string name="spen_start_failed">Could not start the session. %1$s</string>
+    <string name="spen_light_standby">Light standby. Move the pen or press the button to resume.</string>
+    <string name="spen_deep_standby">Deep standby. Press the pen button once to resume.</string>
+    <string name="spen_panel_missing_sdk">Samsung S Pen Remote SDK is missing</string>
+    <string name="spen_read_stopped">S Pen reading stopped</string>
+    <string name="spen_framework_timeout">S Pen Framework did not respond within 8 seconds. Check the Air Actions connection.</string>
+    <string name="spen_framework_unsupported">Samsung reports that this device does not support Air Motion or the S Pen button.</string>
+    <string name="spen_framework_disconnected">Samsung reports that S Pen Framework disconnected.</string>
+    <string name="spen_framework_rejected">S Pen Framework refused the connection (code %1$s). Check Air Actions.</string>
+    <string name="spen_framework_connecting">Connecting to S Pen Framework · SDK %1$s…</string>
+    <string name="spen_framework_no_data">The SDK connected but could not read the S Pen. %1$s</string>
+    <string name="spen_framework_subscribing">Subscribed to %1$s. Waiting for data.</string>
+    <string name="spen_framework_button">button inputs</string>
+    <string name="spen_framework_motion">motion inputs</string>
+    <string name="spen_disable_auto">Turn off automatic start</string>
+    <string name="spen_scroll_active">Scroll mode is on</string>
+    <string name="spen_session_active">S Pen session is active</string>
+    <string name="spen_pointer_mode">Pointer mode</string>
+    <string name="spen_scroll_mode">Scroll mode</string>
+    <string name="tip_spen_status">Live status of Samsung S Pen Remote SDK, Air Actions, and the virtual system mouse device.</string>
+    <string name="tip_spen_toggle">Enable or stop S Pen Air Mouse (uses Shizuku to inject a virtual pointer device).</string>
+    <string name="tip_spen_auto">Automatically start Air Mouse when detaching the S Pen and stop when re-inserted.</string>
+    <string name="tip_spen_sensitivity">Adjust pointer speed multiplier for S Pen Air Motion gestures.</string>
+    <string name="spen_watch_shizuku_disconnected">Shizuku disconnected. Waiting for it to restart.</string>
+    <string name="spen_watch_start_failed">Could not start the service: %1$s</string>
+    <string name="spen_watch_wait">Waiting for the S Pen to be removed or inserted.</string>
+    <string name="spen_watch_disabled">Automatic S Pen sessions turned off.</string>
+    <string name="spen_watch_inserted">S Pen inserted. Waiting for removal.</string>
+    <string name="spen_watch_removed">S Pen removed.</string>
+    <string name="spen_watch_session_stopped">Session stopped. It will start automatically the next time you remove the S Pen.</string>
+    <string name="spen_watch_session_started">Session started automatically after S Pen removal.</string>
+</resources>

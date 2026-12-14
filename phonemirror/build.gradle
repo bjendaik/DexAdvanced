@@ -1,0 +1,31 @@
+plugins {
+    id 'com.android.dynamic-feature'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+android {
+    namespace 'com.dexadvanced.phonemirror'
+    compileSdk 36
+
+    defaultConfig {
+        minSdk 31
+    }
+
+    buildFeatures {
+        aidl true
+        compose true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+}
+
+dependencies {
+    implementation project(':app')
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.3'
+    testImplementation 'junit:junit:4.13.2'
+}

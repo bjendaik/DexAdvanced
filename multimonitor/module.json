@@ -1,0 +1,26 @@
+{
+  "id": "multimonitor",
+  "title": "Multi Monitor",
+  "version": "1.0.0",
+  "releaseState": "stable",
+  "distributionApproved": true,
+  "description": "Manage external displays and pointer layout.",
+  "minSdk": 31,
+  "minCoreApiVersion": 1,
+  "requiredCapabilities": {"shizuku": 1, "display.wired": 1, "resources": 2, "recovery": 1, "tutorial": 1, "diagnostics": 1},
+  "resources": [
+    "display.wireless.miracast",
+    "display.pointer.layout"
+  ],
+  "permissions": [
+    "SHIZUKU",
+    "ACCESS_WIFI_STATE"
+  ],
+  "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
+  "capabilities": [
+    "miracast_discovery",
+    "wireless_dex_multi_display",
+    "pointer_layout_arrangement",
+    "wired_display_recovery"
+  ]
+}

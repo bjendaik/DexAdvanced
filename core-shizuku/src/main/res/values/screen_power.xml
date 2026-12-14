@@ -1,0 +1,5 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
+    <string name="core_dex_screen_off_title">Turn off phone screen on DeX</string>
+    <string name="core_dex_screen_off_notification">Keeps the phone screen off on DeX and wakes it for biometric prompts</string>
+    <string name="core_dex_screen_off_stop">Turn the phone screen back on</string>
+</resources>

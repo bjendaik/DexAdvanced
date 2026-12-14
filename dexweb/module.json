@@ -1,0 +1,27 @@
+{
+  "id": "dexweb",
+  "title": "DeX Web",
+  "version": "1.0.2",
+  "releaseState": "stable",
+  "distributionApproved": true,
+  "minSdk": 34,
+  "description": "Stream a DeX session to a browser on your local network.",
+  "minCoreApiVersion": 2,
+  "requiredCapabilities": {"shizuku": 1, "display.virtual": 1, "input.injection": 1, "input.virtual_mouse": 1, "resources": 2, "notifications": 1, "tutorial": 1, "diagnostics": 1},
+  "resources": [
+    "display.virtual.dexweb",
+    "display.wireless.miracast"
+  ],
+  "permissions": [
+    "SHIZUKU",
+    "INTERNET",
+    "POST_NOTIFICATIONS",
+    "FOREGROUND_SERVICE_SPECIAL_USE"
+  ],
+  "entryClass": "com.dexadvanced.lab.dexweb.DexWebFeatureEntry",
+  "capabilities": [
+    "dexweb.lan_stream",
+    "dexweb.virtual_display",
+    "dexweb.file_transfer"
+  ]
+}

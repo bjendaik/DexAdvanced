@@ -1,0 +1,15 @@
+{
+  "id": "bypass",
+  "title": "Bypass Charging",
+  "version": "1.0.0",
+  "releaseState": "stable",
+  "distributionApproved": true,
+  "description": "Set charge limits and automate battery protection during wired DeX.",
+  "entryClass": "com.dexadvanced.lab.bypass.BypassFeatureEntry",
+  "resources": ["power.battery.protection"],
+  "permissions": ["Shizuku (UID 2000)", "POST_NOTIFICATIONS"],
+  "capabilities": ["battery.power_monitor", "battery.protection_limit", "battery.wired_dex_auto"],
+  "minCoreApiVersion": 1,
+  "requiredCapabilities": {"battery.protection": 1, "battery.telemetry": 1, "display.wired": 1, "resources": 2, "recovery": 1, "notifications": 1, "tutorial": 1, "diagnostics": 1},
+  "minSdk": 31
+}
