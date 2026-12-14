@@ -1,0 +1,6 @@
+0.4.29
+- Migrate to the modular architecture with Core 1.4.1 (`coreApiVersion 2`) and 6 stable dynamic feature splits (`displaycontrol`, `bypass`, `phonemirror`, `multimonitor`, `dexweb`, `spen`) served via `ota-catalog`.
+- Add upgrade migration from monolithic releases `<= 0.4.28` (`versionCode <= 102`), preserving existing preferences and restoring all 6 stable modules after updating the Base APK.
+- GitHub Release attaches only the Base APK (`DeX-Advanced-0.4.29.apk`); feature modules are installed and updated directly from the in-app Module Center.
+- Real-device Samsung acceptance result: 16/16 criteria passed (`0.4.29` / `versionCode 103`).
+- Unverified scope note: fresh install from the Base APK alone and OTA upgrade via the legacy in-app updater (`<= 0.4.28`) have not yet been field-verified on a real device.

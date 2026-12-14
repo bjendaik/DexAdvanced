@@ -1,0 +1,6 @@
+0.4.29
+- Chuyển sang kiến trúc module mới với Core 1.4.1 (`coreApiVersion 2`) và 6 module ổn định tách rời (`displaycontrol`, `bypass`, `phonemirror`, `multimonitor`, `dexweb`, `spen`) tải qua `ota-catalog`.
+- Bổ sung cơ chế nâng cấp chuyển tiếp từ các bản hợp nhất `<= 0.4.28` (`versionCode <= 102`), giữ nguyên cài đặt và khôi phục đồng bộ 6 module sau khi cập nhật Base APK.
+- Release GitHub chỉ đính kèm Base APK (`DeX-Advanced-0.4.29.apk`); các module tính năng được quản lý và cập nhật trực tiếp trong Trung tâm module.
+- Kết quả nghiệm thu trên thiết bị Samsung thật: đạt 16/16 tiêu chí (`0.4.29` / `versionCode 103`).
+- Lưu ý phạm vi chưa nghiệm thu thực tế: ca cài mới hoàn toàn từ Base APK và luồng OTA từ trình cập nhật của bản cũ (`<= 0.4.28`) chưa được kiểm chứng trên thiết bị thật.
