@@ -127,4 +127,102 @@ class CameraEngineIntegrationTest {
         assertEquals(back, engine.nextSwitchableSource("camera2:1", list))
         assertEquals(back, engine.nextSwitchableSource(null, list))
     }
+
+    @Test
+    fun preferencesPersistPerSourceFormatAndFps() {
+        val prefs = CameraPreferences(context)
+        val key = "usb:345f:2130"
+        prefs.saveFormat(key, CameraStreamFormat.MJPEG)
+        prefs.saveResolution(key, CameraResolution(1920, 1080))
+        prefs.saveFps(key, CameraFpsRange(60, 60))
+
+        val reloaded = CameraPreferences(context)
+        assertEquals(CameraStreamFormat.MJPEG, reloaded.savedFormat(key))
+        assertEquals(CameraResolution(1920, 1080), reloaded.savedResolution(key))
+        assertEquals(CameraFpsRange(60, 60), reloaded.savedFps(key))
+    }
+
+    @Test
+    fun compositeProviderPrioritizesCamera2ExternalAndDeduplicatesUsbHost() {
+        val back = CameraSourceDescriptor(
+            sourceId = "camera2:0",
+            camera2Id = "0",
+            kind = CameraSourceKind.BUILT_IN_BACK,
+            indexWithinKind = 1,
+            sensorOrientation = 90,
+            isFrontFacing = false,
+            supportedResolutions = listOf(CameraResolution(1920, 1080)),
+            backend = CameraBackend.CAMERA2,
+        )
+        val cam2External = CameraSourceDescriptor(
+            sourceId = "camera2:100",
+            camera2Id = "100",
+            kind = CameraSourceKind.USB_UVC,
+            indexWithinKind = 1,
+            sensorOrientation = 0,
+            isFrontFacing = false,
+            supportedResolutions = listOf(CameraResolution(1920, 1080)),
+            backend = CameraBackend.CAMERA2_EXTERNAL,
+        )
+        val usbHdmi = CameraSourceDescriptor(
+            sourceId = "uvc:345f:2130",
+            camera2Id = null,
+            kind = CameraSourceKind.HDMI_CAPTURE,
+            indexWithinKind = 1,
+            sensorOrientation = 0,
+            isFrontFacing = false,
+            supportedResolutions = listOf(CameraResolution(1920, 1080)),
+            displayName = "USB3.0 Capture",
+            backend = CameraBackend.USB_UVC,
+            usbDeviceKey = "345f:2130",
+            usbDeviceId = 42,
+        )
+
+        val samsungNoCam2Ext = CompositeCameraSourceProvider.mergeAndDeduplicate(
+            camera2Sources = listOf(back),
+            usbSources = listOf(usbHdmi),
+        )
+        assertEquals(2, samsungNoCam2Ext.size)
+        assertEquals(CameraBackend.USB_UVC, samsungNoCam2Ext[1].backend)
+
+        val withCam2Ext = CompositeCameraSourceProvider.mergeAndDeduplicate(
+            camera2Sources = listOf(back, cam2External),
+            usbSources = listOf(usbHdmi),
+        )
+        assertEquals(2, withCam2Ext.size)
+        assertEquals(CameraBackend.CAMERA2_EXTERNAL, withCam2Ext[1].backend)
+        assertEquals(CameraSourceKind.HDMI_CAPTURE, withCam2Ext[1].kind)
+        assertEquals("USB3.0 Capture", withCam2Ext[1].displayName)
+    }
+
+    @Test
+    fun uvcDescriptorDefaultsPreferMjpegAndSmoothFrameRate() {
+        val descriptor = CameraSourceDescriptor(
+            sourceId = "uvc:345f:2130",
+            camera2Id = null,
+            kind = CameraSourceKind.HDMI_CAPTURE,
+            indexWithinKind = 1,
+            sensorOrientation = 0,
+            isFrontFacing = false,
+            supportedResolutions = listOf(CameraResolution(1920, 1080), CameraResolution(1280, 720)),
+            displayName = "HDMI Capture",
+            backend = CameraBackend.USB_UVC,
+            streamProfiles = listOf(
+                CameraStreamProfile(
+                    resolution = CameraResolution(1920, 1080),
+                    format = CameraStreamFormat.MJPEG,
+                    fpsOptions = listOf(CameraFpsRange(60, 60), CameraFpsRange(30, 30)),
+                ),
+                CameraStreamProfile(
+                    resolution = CameraResolution(1920, 1080),
+                    format = CameraStreamFormat.YUYV,
+                    fpsOptions = listOf(CameraFpsRange(5, 5)),
+                ),
+            ),
+        )
+        assertEquals(CameraStreamFormat.MJPEG, descriptor.selectDefaultFormat())
+        assertEquals(CameraResolution(1920, 1080), descriptor.selectDefaultResolution(CameraStreamFormat.MJPEG))
+        assertEquals(CameraFpsRange(60, 60), descriptor.selectDefaultFps(CameraStreamFormat.MJPEG, CameraResolution(1920, 1080)))
+        assertEquals(CameraFpsRange(5, 5), descriptor.selectDefaultFps(CameraStreamFormat.YUYV, CameraResolution(1920, 1080)))
+    }
 }

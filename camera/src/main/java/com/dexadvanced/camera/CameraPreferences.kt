@@ -27,6 +27,20 @@ class CameraPreferences(context: Context) {
         prefs.edit().putString(KEY_RESOLUTION_PREFIX + sourceId, "${resolution.width}x${resolution.height}").apply()
     }
 
+    fun savedFormat(sourceId: String): CameraStreamFormat? =
+        CameraStreamFormat.parse(prefs.getString(KEY_FORMAT_PREFIX + sourceId, null))
+
+    fun saveFormat(sourceId: String, format: CameraStreamFormat) {
+        prefs.edit().putString(KEY_FORMAT_PREFIX + sourceId, format.name).apply()
+    }
+
+    fun savedFps(sourceId: String): CameraFpsRange? =
+        CameraFpsRange.parse(prefs.getString(KEY_FPS_PREFIX + sourceId, null))
+
+    fun saveFps(sourceId: String, fps: CameraFpsRange) {
+        prefs.edit().putString(KEY_FPS_PREFIX + sourceId, fps.serialize()).apply()
+    }
+
     fun rotationDegrees(sourceId: String): Int =
         CameraGeometry.normalizeRotation(prefs.getInt(KEY_ROTATION_PREFIX + sourceId, 0))
 
@@ -101,6 +115,8 @@ class CameraPreferences(context: Context) {
         const val PREFS_NAME = "camera_viewer_prefs"
         private const val KEY_SELECTED_SOURCE = "selected_source_id"
         private const val KEY_RESOLUTION_PREFIX = "resolution_"
+        private const val KEY_FORMAT_PREFIX = "format_"
+        private const val KEY_FPS_PREFIX = "fps_"
         private const val KEY_ROTATION_PREFIX = "rotation_"
         private const val KEY_FLIP_H_PREFIX = "flip_h_"
         private const val KEY_FLIP_V_PREFIX = "flip_v_"

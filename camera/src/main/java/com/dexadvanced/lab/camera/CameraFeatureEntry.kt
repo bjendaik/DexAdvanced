@@ -87,6 +87,10 @@ class CameraFeatureEntry : ModularFeature {
             "camera.owner=${engineState.owner}",
             "camera.overlay=$overlay",
             "camera.sources=${engineState.sources.size}",
+            "camera.backend=${engineState.activeSource?.backend ?: "NONE"}",
+            "camera.format=${engineState.activeFormat ?: "NONE"}",
+            "camera.fps=${engineState.activeFps?.serialize() ?: "NONE"}",
+            "camera.signalLost=${engineState.signalLost}",
         )
     }
 
