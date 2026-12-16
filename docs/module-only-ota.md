@@ -1,7 +1,32 @@
-# Nghiệm thu Independent Module OTA
+# Independent Module OTA
 
 Base 0.4.32 (107) là bản đầu tiên đọc phiên bản từ APK đã cài và kiểm tra
 `module-updates/<targetBaseBuildId>/index.json`. Core vẫn là 1.4.1 / API 2.
+
+## Kết quả nghiệm thu 0.4.32 (107)
+
+Chủ dự án xác nhận các kết quả sau trên Samsung Galaxy S24 Ultra (`SM-S928B`) với Build ID `a0c7fe997d39faf8bb25c1de70dab7ea98ffbb13-49777465652-1`:
+
+| Hạng mục | Kết quả đã xác nhận |
+|---|---|
+| Camera Viewer | `0.1.0-dev.2` → `0.1.0-dev.3` qua OTA độc lập; vẫn ở DEV |
+| Display Control | `1.0.0` → `1.0.1` qua OTA độc lập sau khi kết nối lại màn hình gốc để khôi phục Scale |
+| Base và Core | Giữ nguyên khi cập nhật module |
+| Dữ liệu, cấu hình và thứ tự ghim | Giữ nguyên khi cập nhật module |
+| Android khởi động lại tiến trình | Phiên bản module chính xác; không báo cập nhật lại sau khi hoàn thành |
+| Khởi động offline | Thành công |
+| Gỡ rồi cài lại Camera | Nhận đúng `0.1.0-dev.3` từ Module Center |
+
+Chưa có xác nhận thực tế cho nâng lên một Base mới hơn 107 có split cũ hơn bản đã cài, cập nhật trong phiên DeX đang hoạt động hoặc trên mẫu Samsung khác. USB Webcam không thuộc phạm vi bản này. Xác minh chữ ký và SHA-256 của bộ phát hành là bước kiểm tra artifact riêng, không thay cho nghiệm thu thiết bị.
+
+Bộ Base đã nghiệm thu nằm trong [catalog bất biến](https://raw.githubusercontent.com/bjendaik/DexAdvanced/ota-catalog/catalog/a0c7fe997d39faf8bb25c1de70dab7ea98ffbb13-49777465652-1/catalog.json). Bộ đó giữ Camera DEV.2 và Display Control 1.0.0. [Index module OTA](https://raw.githubusercontent.com/bjendaik/DexAdvanced/ota-catalog/module-updates/a0c7fe997d39faf8bb25c1de70dab7ea98ffbb13-49777465652-1/index.json) cung cấp Camera DEV.3 và Display Control 1.0.1. Năm module Stable còn lại giữ nguyên: Battery Protection 1.0.0, PhoneMirror 1.0.0, Multi Monitor 1.0.0, DeX Web 1.0.2 và S Pen Air Mouse 1.0.0.
+
+## Chọn phạm vi thay đổi
+
+- Base sở hữu app chính, điều hướng, đăng ký module và OTA. Core cung cấp API và capability dùng chung. Module tự quản lý phiên bản logic, dữ liệu, vòng đời và phục hồi tài nguyên. Module dùng Core cho hợp đồng dùng chung; không thêm phụ thuộc trực tiếp giữa các module. `:checkFeatureIsolation` kiểm tra ranh giới này.
+- Chỉnh nội bộ module tương thích: tăng `version` trong `module.json`, giữ Base/Core và phát hành riêng split. `versionCode` Android của split vẫn phải bằng Base đích. Module OTA dùng `MODE_INHERIT_EXISTING` để thay split đã cài; không gỡ trước và không tải Base hoặc split khác.
+- Thay đổi Base, manifest split hoặc ánh xạ tài nguyên mà workflow không xác nhận tương thích: đánh giá Base mới, thử luồng OTA ghép Base + các split đã cài và chặn hạ cấp module. Nếu mở rộng hoặc thay đổi API/capability dùng chung, kiểm tra các module hiện có trên hợp đồng mới và đánh giá mức nâng Core trước khi phát hành Base.
+- Giữ chính sách DEV, Beta và Stable. Bật/tắt chế độ thử nghiệm bằng bảy lần nhấn **Phiên bản hiện tại** trong **Cài đặt → Cập nhật phần mềm**. Camera DEV là cài đặt tùy chọn.
 
 ## Chuẩn bị trên Galaxy S24 Ultra
 
@@ -24,7 +49,7 @@ Dùng Build ID của bộ Base đã phát hành hoặc bộ Base thử nghiệm 
 nhật. Giữ `hostVersionCode` và Core như bộ đích.
 
 ```sh
-gh workflow run modular-build.yml --ref feature/module-only-ota \
+gh workflow run modular-build.yml --ref main \
   -f mode=module-only -f moduleId=displaycontrol \
   -f targetBaseBuildId="$BASE_BUILD_ID" -f publishModule=false
 ```
@@ -33,4 +58,11 @@ Chạy lại với `publishModule=true` sau nghiệm thu để cập nhật inde
 đích. Trong giai đoạn nghiệm thu, chỉ bật `publishModule` khi đích là bộ Base
 `catalog-only`. Workflow kiểm tra chữ ký, nội dung Base được dựng lại, manifest
 của split và các ID tài nguyên Android hiện có. Nếu thay đổi cần Base mới
-hoặc đổi hợp đồng module, dùng luồng build Base.
+hoặc đổi hợp đồng module, dùng luồng build Base. Kiểm tra package, split ID,
+`versionCode`, chữ ký, SHA-256, SDK tối thiểu, Core API, capability và ID tài
+nguyên. Dừng phát hành nếu kiểm tra thất bại.
+
+Khi phát hành Base, chạy `publish-apk.yml` trên `main` với `build_id` đã nghiệm
+thu. Workflow xác minh và phát hành lại đúng các byte đã ký trong catalog; Base
+Stable được trỏ qua `latest.json`. Không sửa catalog bất biến hoặc index riêng
+của Build ID chỉ để đồng bộ số phiên bản.
