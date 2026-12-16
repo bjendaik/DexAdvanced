@@ -101,10 +101,19 @@ jobs:
           echo "LAB_SPEN_SDK_DIR=$LAB_SDK_STAGE" >> "$GITHUB_ENV"
       - name: Unit tests and lint
         shell: bash
+        env:
+          BUILD_MODE: ${{ inputs.mode || 'base' }}
+          MODULE_ID: ${{ inputs.moduleId }}
         run: |
           set -eo pipefail
           python3 -B -m unittest discover -s scripts -p 'test_*.py'
-          gradle --no-daemon --console=plain --stacktrace :checkFeatureIsolation :core-sdk:test :core-shizuku:testDebugUnitTest :app:testDebugUnitTest :bypass:testDebugUnitTest :displaycontrol:testDebugUnitTest :phonemirror:testDebugUnitTest :multimonitor:testDebugUnitTest :dexweb:testDebugUnitTest :spen:testDebugUnitTest :camera:testDebugUnitTest :app:lintDebug 2>&1 | tee gradle-check.log
+          if [[ "$BUILD_MODE" == module-only ]]; then
+            [[ "$MODULE_ID" =~ ^[a-z][a-z0-9_]{0,39}$ ]]
+            checks=(":$MODULE_ID:testDebugUnitTest")
+          else
+            checks=(:core-sdk:test :core-shizuku:testDebugUnitTest :app:testDebugUnitTest :bypass:testDebugUnitTest :displaycontrol:testDebugUnitTest :phonemirror:testDebugUnitTest :multimonitor:testDebugUnitTest :dexweb:testDebugUnitTest :spen:testDebugUnitTest :camera:testDebugUnitTest :app:lintDebug)
+          fi
+          gradle --no-daemon --build-cache --console=plain --stacktrace :checkFeatureIsolation "${checks[@]}" 2>&1 | tee gradle-check.log
       - name: Report check failures
         if: failure()
         shell: bash

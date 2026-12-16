@@ -1,7 +1,7 @@
 {
   "id": "displaycontrol",
   "title": "Display Control",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "releaseState": "stable",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",

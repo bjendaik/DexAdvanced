@@ -26,7 +26,7 @@ nhật. Giữ `hostVersionCode` và Core như bộ đích.
 ```sh
 gh workflow run modular-build.yml --ref feature/module-only-ota \
   -f mode=module-only -f moduleId=displaycontrol \
-  -f targetBaseBuildId=<BUILD_ID> -f publishModule=false
+  -f targetBaseBuildId="$BASE_BUILD_ID" -f publishModule=false
 ```
 
 Chạy lại với `publishModule=true` sau nghiệm thu để cập nhật index của Base
