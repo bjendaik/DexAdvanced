@@ -7,6 +7,8 @@ plugins {
 android {
     namespace 'com.dexadvanced.camera'
     compileSdk 36
+    ndkVersion '27.2.12479018'
+    externalNativeBuild.ndkBuild.path = file('src/main/cpp/Android.mk')
 
     defaultConfig {
         minSdk 31
