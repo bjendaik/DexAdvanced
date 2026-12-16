@@ -6,6 +6,16 @@
 
 ---
 
+## License
+
+Copyright © 2026 Hữu Biên (bjendaik).
+
+The original DexAdvanced source code for which the project copyright holder has the necessary rights is licensed under the [GNU General Public License, version 3 only (GPL-3.0-only)](LICENSE), unless a file or component states otherwise. Third-party code, SDKs, libraries, and their notices remain subject to their respective terms; see [Third-party licensing notes](THIRD_PARTY_NOTICES.md).
+
+The Samsung S Pen Remote SDK is not licensed under GPL-3.0 by this project. The source-code license does not assert that any APK containing that SDK is cleared for redistribution or satisfies GPL distribution obligations. See the third-party notes before distributing such builds.
+
+---
+
 ## Device Compatibility
 
 ### General Requirements
