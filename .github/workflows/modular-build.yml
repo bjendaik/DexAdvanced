@@ -33,7 +33,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: modular-build-${{ github.ref }}
+  group: modular-build-${{ github.ref }}-${{ inputs.mode || 'base' }}-${{ inputs.moduleId }}
   cancel-in-progress: true
 
 jobs:

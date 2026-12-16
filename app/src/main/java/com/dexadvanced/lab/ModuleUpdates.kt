@@ -74,6 +74,7 @@ internal object ModuleUpdates {
     }
 
     private suspend fun checkLocked(context: Context, force: Boolean, requestedAt: Long): Result<LabUpdateInfo?> {
+        if (lastCheck < 0) evaluateModules(context, ModuleCatalog.cachedModuleIndex(context))
         if (status.value == null) {
             status.value = runCatching { LabUpdateManager.cachedLatest(context) }.getOrNull()
         }
@@ -122,7 +123,9 @@ internal object ModuleUpdates {
             ModuleCatalog.independentEntry(context, index, spec, null)?.let { id to it }
         }.toMap()
         offerState.value = ModuleOfferState(installed, updates, installs)
-        notify(context, updates)
+        runCatching { notify(context, updates) }.onFailure {
+            DiagnosticLog.record(context, "host", "catalog.module-update-notice", it)
+        }
     }
 
     @SuppressLint("MissingPermission")
