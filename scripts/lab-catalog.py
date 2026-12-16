@@ -79,7 +79,8 @@ def apk_payload(apk):
     with zipfile.ZipFile(apk) as archive:
         return {name: hashlib.sha256(archive.read(name)).hexdigest()
                 for name in archive.namelist()
-                if not name.endswith("/") and not re.fullmatch(
+                # AGP records the source commit even when the Base APK's runtime payload is unchanged.
+                if not name.endswith("/") and name != "META-INF/version-control-info.textproto" and not re.fullmatch(
                     r"META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))", name, re.IGNORECASE)}
 
 

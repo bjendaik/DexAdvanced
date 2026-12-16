@@ -27,6 +27,7 @@ class ModuleOtaTest(unittest.TestCase):
                 with zipfile.ZipFile(path, "w") as apk:
                     apk.writestr("classes.dex", code)
                     apk.writestr("META-INF/DEX.SF", path.name)
+                    apk.writestr("META-INF/version-control-info.textproto", path.name)
             catalog.verify_base_payload(before, after)
             with zipfile.ZipFile(after, "w") as apk:
                 apk.writestr("classes.dex", b"incompatible")
