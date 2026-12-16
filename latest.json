@@ -1,7 +1,7 @@
 {
-  "buildId": "a8a70eda983a9acd8ece22001ade2921a9dbda49-49256445879-1",
-  "hostVersionCode": 106,
-  "hostVersionName": "0.4.31",
+  "buildId": "a0c7fe997d39faf8bb25c1de70dab7ea98ffbb13-49777465652-1",
+  "hostVersionCode": 107,
+  "hostVersionName": "0.4.32",
   "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
   "signingMode": "persistent",
   "core": {
@@ -120,7 +120,7 @@
   },
   "base": {
     "filename": "DexAdvanced-base.apk",
-    "size": 19069662,
-    "sha256": "7f35b82a50177f35ca8dd5a1aed48f04cf61e0585625083d0680290ad4cc5db6"
+    "size": 19471070,
+    "sha256": "c4a9aa3f070bc609115f20f00e4ff61e34fea96c594124f2146ba2b9231e921b"
   }
 }
