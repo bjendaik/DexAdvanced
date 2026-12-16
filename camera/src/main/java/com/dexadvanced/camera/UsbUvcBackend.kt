@@ -322,6 +322,57 @@ class CompositeCameraSourceProvider(
     }
 }
 
+/**
+ * Safely checks and loads native UVC shared libraries once without crashing
+ * on unsupported ABIs (e.g., x86_64) or incompatible page-size environments.
+ */
+internal object UvcNativeBridge {
+    const val FRAME_FORMAT_YUYV = 0
+    const val FRAME_FORMAT_MJPEG = 1
+    const val DEFAULT_BANDWIDTH = 1.0f
+
+    @Volatile
+    private var checked = false
+
+    @Volatile
+    private var available = false
+
+    @Volatile
+    var lastError: String? = null
+        private set
+
+    fun isAvailable(
+        loader: (String) -> Unit = { lib -> System.loadLibrary(lib) },
+    ): Boolean {
+        if (checked) return available
+        synchronized(this) {
+            if (checked) return available
+            val ok = try {
+                loader("jpeg-turbo1500")
+                loader("usb100")
+                loader("uvc")
+                loader("UVCCamera")
+                lastError = null
+                true
+            } catch (error: Throwable) {
+                lastError = error.message ?: error::class.java.simpleName
+                false
+            }
+            available = ok
+            checked = true
+            return ok
+        }
+    }
+
+    internal fun resetForTesting() {
+        synchronized(this) {
+            checked = false
+            available = false
+            lastError = null
+        }
+    }
+}
+
 private class UvcCameraSource(
     private val context: Context,
     override val descriptor: CameraSourceDescriptor,
@@ -394,6 +445,13 @@ private class UvcCameraSource(
             }
             if (!usbManager.hasPermission(device)) {
                 failAndClose(CameraErrorCode.USB_PERMISSION_DENIED, descriptor.displayName)
+                return@post
+            }
+            if (!UvcNativeBridge.isAvailable()) {
+                failAndClose(
+                    CameraErrorCode.INCOMPATIBLE_DEVICE,
+                    UvcNativeBridge.lastError ?: "UVC native libraries are unsupported on this device",
+                )
                 return@post
             }
 
@@ -475,7 +533,7 @@ private class UvcCameraSource(
 
                 listener.onOpened(negotiated)
                 handler.postDelayed(watchdogRunnable, WATCHDOG_POLL_MS)
-            } catch (error: UnsatisfiedLinkError) {
+            } catch (error: LinkageError) {
                 DiagnosticLog.report(context, CameraEngine.MODULE_ID, "uvc.native", error)
                 failAndClose(CameraErrorCode.INCOMPATIBLE_DEVICE, error.localizedMessage)
             } catch (error: Throwable) {
@@ -527,15 +585,15 @@ private class UvcCameraSource(
         val candidates = buildNegotiationCandidates(updatedDescriptor, requested)
         for (candidate in candidates) {
             val uvcFormat = when (candidate.format) {
-                CameraStreamFormat.MJPEG -> UVCCamera.FRAME_FORMAT_MJPEG
-                CameraStreamFormat.YUYV -> UVCCamera.FRAME_FORMAT_YUYV
+                CameraStreamFormat.MJPEG -> UvcNativeBridge.FRAME_FORMAT_MJPEG
+                CameraStreamFormat.YUYV -> UvcNativeBridge.FRAME_FORMAT_YUYV
                 CameraStreamFormat.AUTO -> if (CameraStreamFormat.MJPEG in updatedDescriptor.availableFormats()) {
-                    UVCCamera.FRAME_FORMAT_MJPEG
+                    UvcNativeBridge.FRAME_FORMAT_MJPEG
                 } else {
-                    UVCCamera.FRAME_FORMAT_YUYV
+                    UvcNativeBridge.FRAME_FORMAT_YUYV
                 }
             }
-            val effectiveFormat = if (uvcFormat == UVCCamera.FRAME_FORMAT_MJPEG) {
+            val effectiveFormat = if (uvcFormat == UvcNativeBridge.FRAME_FORMAT_MJPEG) {
                 CameraStreamFormat.MJPEG
             } else {
                 CameraStreamFormat.YUYV
@@ -544,8 +602,8 @@ private class UvcCameraSource(
             val minFps = (candidate.fpsRange?.minFps ?: 1).coerceIn(1, maxFps)
 
             val attempts = listOf(
-                Triple(minFps, maxFps, UVCCamera.DEFAULT_BANDWIDTH),
-                Triple(1, maxFps, UVCCamera.DEFAULT_BANDWIDTH),
+                Triple(minFps, maxFps, UvcNativeBridge.DEFAULT_BANDWIDTH),
+                Triple(1, maxFps, UvcNativeBridge.DEFAULT_BANDWIDTH),
                 Triple(1, maxFps, 0.5f),
                 Triple(1, maxFps, 0.0f),
             )

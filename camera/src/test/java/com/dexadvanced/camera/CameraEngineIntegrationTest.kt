@@ -225,4 +225,20 @@ class CameraEngineIntegrationTest {
         assertEquals(CameraFpsRange(60, 60), descriptor.selectDefaultFps(CameraStreamFormat.MJPEG, CameraResolution(1920, 1080)))
         assertEquals(CameraFpsRange(5, 5), descriptor.selectDefaultFps(CameraStreamFormat.YUYV, CameraResolution(1920, 1080)))
     }
+
+    @Test
+    fun uvcNativeBridgeFailsGracefullyWithoutCrashingOnUnsupportedAbi() {
+        UvcNativeBridge.resetForTesting()
+        try {
+            val loaded = UvcNativeBridge.isAvailable { lib ->
+                throw UnsatisfiedLinkError("dlopen failed for $lib")
+            }
+            assertFalse(loaded)
+            assertTrue(UvcNativeBridge.lastError?.contains("dlopen failed") == true)
+            // Repeated checks return cached result cleanly without throwing NoClassDefFoundError.
+            assertFalse(UvcNativeBridge.isAvailable())
+        } finally {
+            UvcNativeBridge.resetForTesting()
+        }
+    }
 }
