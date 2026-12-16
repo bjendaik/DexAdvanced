@@ -57,6 +57,7 @@ internal interface SessionHost {
     fun discardConfirmation(sessionId: Int)
     fun refreshUi()
     fun scheduleReconcile(delayMillis: Long)
+    fun scheduleSplitVerification(sessionId: Int, request: ModulePackageChange.Operation)
     fun nowMillis(): Long
 }
 
@@ -74,7 +75,10 @@ internal class PackageSessionCoordinator(
         private set
     @Volatile var finishedRemovalId: String? = null
         private set
+    @Volatile var finishedUpdateId: String? = null
+        private set
     private var inactiveObservedAt: Long? = null
+    private var verifyingSplit = false
 
     val currentOperation = MutableStateFlow<ModulePackageChange.Operation?>(null)
 
@@ -111,6 +115,12 @@ internal class PackageSessionCoordinator(
         }
     }
 
+    @Synchronized fun expectSplit(version: String, hash: String) {
+        val request = checkNotNull(currentOperation.value)
+        check(request.action == ModulePackageChange.Action.SPLIT_UPDATE)
+        currentOperation.value = request.copy(verification = ModulePackageChange.SplitVerification(version, hash))
+    }
+
     @Synchronized fun submitting(host: SessionHost, sessionId: Int) {
         committedSession = sessionId
         inactiveObservedAt = null
@@ -132,7 +142,7 @@ internal class PackageSessionCoordinator(
         if (host.hasLoggedToken(data.token)) return ModulePackageChange.WaitingResult.IGNORED
         committedSession = sessionId
         inactiveObservedAt = null
-        val waiting = data.copy(stage = ModulePackageChange.Stage.WAITING)
+        val waiting = (ongoing ?: data).copy(stage = ModulePackageChange.Stage.WAITING)
         saveSession(host, sessionId, waiting)
         currentOperation.value = waiting
         host.rememberConfirmation(sessionId, confirmation)
@@ -179,7 +189,17 @@ internal class PackageSessionCoordinator(
         val info = runCatching { host.getSessionInfo(session) }.getOrNull()
         // A completed or abandoned session still has SessionInfo for a while. Resuming it
         // would keep every split busy after the package change already ended.
-        if (info == null || !info.isActive) {
+        val canResumeSplit = request.action == ModulePackageChange.Action.SPLIT_UPDATE &&
+            request.stage == ModulePackageChange.Stage.COMMITTING && info != null && !info.isCommitted
+        if (!canResumeSplit && (info == null || !info.isActive)) {
+            if (request.action == ModulePackageChange.Action.SPLIT_UPDATE && !host.hasLoggedToken(request.token)) {
+                if (!change.begin()) return
+                change.resumePreparation(setOf(checkNotNull(request.moduleId)))
+                currentOperation.value = request
+                committedSession = session
+                reconcileActiveSession(host)
+                return
+            }
             host.clearPending()
             host.discardConfirmation(session)
             committedSession = -1
@@ -199,10 +219,10 @@ internal class PackageSessionCoordinator(
         }
         if (!change.begin()) return
         val installed = host.installedIds()
-        val owners = if (request.action == ModulePackageChange.Action.REMOVE) {
-            removalOwners(checkNotNull(request.moduleId), installed)
-        } else {
-            emptySet()
+        val owners = when (request.action) {
+            ModulePackageChange.Action.REMOVE -> removalOwners(checkNotNull(request.moduleId), installed)
+            ModulePackageChange.Action.SPLIT_UPDATE -> setOf(checkNotNull(request.moduleId))
+            else -> emptySet()
         }
         if (request.action != ModulePackageChange.Action.INSTALL || sdkInt < 34) {
             change.resumePreparation(owners)
@@ -210,7 +230,7 @@ internal class PackageSessionCoordinator(
         committedSession = session
         inactiveObservedAt = null
         currentOperation.value = request
-        if (request.stage == ModulePackageChange.Stage.COMMITTING && !info.isCommitted) {
+        if (request.stage == ModulePackageChange.Stage.COMMITTING && info?.isCommitted == false) {
             recommit(host, session, request, installed)
         }
     }
@@ -218,7 +238,7 @@ internal class PackageSessionCoordinator(
     @Synchronized fun reconcileActiveSession(host: SessionHost) {
         val request = currentOperation.value ?: return
         val sessionId = committedSession
-        if (sessionId == -1 || request.stage == ModulePackageChange.Stage.WORKING) return
+        if (sessionId == -1 || request.stage == ModulePackageChange.Stage.WORKING || verifyingSplit) return
         val info = runCatching { host.getSessionInfo(sessionId) }.getOrNull()
         if (info != null && info.isActive) {
             inactiveObservedAt = null
@@ -235,6 +255,11 @@ internal class PackageSessionCoordinator(
             return
         }
         if (!host.hasLoggedToken(request.token)) {
+            if (request.action == ModulePackageChange.Action.SPLIT_UPDATE) {
+                verifyingSplit = true
+                host.scheduleSplitVerification(sessionId, request)
+                return
+            }
             host.logFailure(request, "PackageInstaller callback was not delivered for session $sessionId", null)
         }
         host.discardConfirmation(sessionId)
@@ -253,12 +278,14 @@ internal class PackageSessionCoordinator(
     @Synchronized fun end() {
         committedSession = -1
         inactiveObservedAt = null
+        verifyingSplit = false
         val hadPreparing = change.isPreparing
-        val removal = currentOperation.value?.takeIf { it.action == ModulePackageChange.Action.REMOVE }?.moduleId
+        val request = currentOperation.value
         currentOperation.value = null
         change.end()
         if (hadPreparing) {
-            finishedRemovalId = removal
+            finishedRemovalId = request?.takeIf { it.action == ModulePackageChange.Action.REMOVE }?.moduleId
+            finishedUpdateId = request?.takeIf { it.action == ModulePackageChange.Action.SPLIT_UPDATE }?.moduleId
             revision++
         }
     }
@@ -327,18 +354,21 @@ internal class PackageSessionCoordinator(
 
 /** The host selects affected splits; feature code owns all cleanup and restoration. */
 internal object ModulePackageChange {
-    enum class Action { INSTALL, REMOVE, UPDATE }
+    enum class Action { INSTALL, REMOVE, UPDATE, SPLIT_UPDATE }
     enum class Stage { WORKING, COMMITTING, WAITING, CANCELLING }
     enum class WaitingResult { ACCEPTED, IGNORED, CANCELLED }
     class RemovalFailure(val reason: Int, diagnostic: String, cause: Throwable) : IllegalStateException(diagnostic, cause)
 
-    data class Operation(
+    data class SplitVerification(val version: String, val hash: String)
+
+    data class Operation @JvmOverloads constructor(
         val action: Action,
         val moduleId: String?,
         val title: String,
         val token: String = UUID.randomUUID().toString(),
         val percent: Int? = null,
         val stage: Stage = Stage.WORKING,
+        val verification: SplitVerification? = null,
     ) {
         val canCancel get() = stage == Stage.WORKING || stage == Stage.WAITING
     }
@@ -349,6 +379,7 @@ internal object ModulePackageChange {
 
     val revision: Int get() = coordinator.revision
     val finishedRemovalId: String? get() = coordinator.finishedRemovalId
+    val finishedUpdateId: String? get() = coordinator.finishedUpdateId
     val operation = coordinator.currentOperation
 
     @JvmStatic fun begin(action: Action, moduleId: String?, title: String): Boolean =
@@ -361,6 +392,13 @@ internal object ModulePackageChange {
     @JvmStatic fun ensureRunning() = coordinator.ensureRunning()
 
     @JvmStatic fun startCommit() = coordinator.startCommit()
+
+    @JvmStatic fun expectSplit(version: String, hash: String) = coordinator.expectSplit(version, hash)
+
+    @JvmStatic fun pendingOperation(context: Context, sessionId: Int, token: String): Operation? =
+        AndroidSessionHost(context).readPending()?.takeIf {
+            it.sessionId == sessionId && it.operation.token == token
+        }?.operation
 
     @JvmStatic
     fun waiting(context: Context, sessionId: Int, data: Operation, confirmation: Intent): WaitingResult =
@@ -389,7 +427,7 @@ internal object ModulePackageChange {
     ): Intent = Intent(context, InstallStatusReceiver::class.java).setAction(receiverAction)
         .putExtra(
             InstallStatusReceiver.EXTRA_OPEN_MODULE,
-            CatalogPolicy.newSplitToOpen(installed, moduleId.takeIf { action != Action.REMOVE }),
+            CatalogPolicy.newSplitToOpen(installed, moduleId.takeIf { action == Action.INSTALL || action == Action.UPDATE }),
         )
         .putExtra("operation_module", moduleId)
         .putExtra("operation_action", action.name)
@@ -436,6 +474,21 @@ internal object ModulePackageChange {
 
     internal fun removalOwners(id: String, installed: Set<String>): Set<String> =
         PackageSessionCoordinator.removalOwners(id, installed)
+
+    @JvmStatic fun prepareUpdate(context: Context, id: String) {
+        val app = context.applicationContext
+        val spec = checkNotNull(ModuleRegistry.find(id))
+        val owners = setOf(id)
+        change.prepareForOwners(owners, listOf(PackageChange.Cleanup {
+            if (spec.entryClass != null) {
+                val feature = checkNotNull(ModuleRegistry.loadFeature(app, spec)) { "Entry point unavailable: $id" }
+                runBlocking { feature.prepareForPackageChange(app) }
+            }
+            CoreServices.recovery().prepareForOwners(app, owners)
+            val remaining = CoreServices.resources().snapshot().filterValues { it in owners }
+            check(remaining.isEmpty()) { "Unreleased resources: ${remaining.keys.joinToString()}" }
+        }))
+    }
 
     @JvmStatic fun prepareRemoval(context: Context, id: String) {
         val app = context.applicationContext
@@ -505,6 +558,9 @@ internal object ModulePackageChange {
                     title = data.getString("title"),
                     token = data.getString("token"),
                     stage = Stage.valueOf(data.getString("stage")),
+                    verification = data.optJSONObject("verification")?.let {
+                        SplitVerification(it.getString("version"), it.getString("hash"))
+                    },
                 )
                 PendingSession(session, request)
             }.getOrElse {
@@ -522,6 +578,9 @@ internal object ModulePackageChange {
                 .put("token", request.token)
                 .put("title", request.title)
                 .put("stage", request.stage.name)
+                .put("verification", request.verification?.let {
+                    JSONObject().put("version", it.version).put("hash", it.hash)
+                })
             return prefs.edit().putString("pending", data.toString()).commit()
         }
 
@@ -594,6 +653,9 @@ internal object ModulePackageChange {
         override fun scheduleReconcile(delayMillis: Long) {
             mainHandler.postDelayed({ coordinator.reconcileActiveSession(AndroidSessionHost(app)) }, delayMillis)
         }
+
+        override fun scheduleSplitVerification(sessionId: Int, request: Operation) =
+            InstallStatusReceiver.recoverSplitResult(app, sessionId, request)
 
         override fun nowMillis(): Long = System.currentTimeMillis()
     }

@@ -5,11 +5,14 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.os.Build;
+import com.android.apksig.ApkVerifier;
 import com.dexadvanced.sdk.CoreContract;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -129,6 +132,128 @@ final class ModuleCatalog {
     }
 
     private ModuleCatalog() {}
+
+    record UpdateIndex(CatalogSnapshot catalog, String baseHash) {}
+    record InstallOffer(Entry entry, UpdateIndex index) {}
+
+    static UpdateIndex fetchModuleIndex(Context context) throws Exception {
+        String build = BuildConfig.LAB_BUILD_ID;
+        if (!CatalogPolicy.validBuildId(build)) return null;
+        var cache = context.getSharedPreferences("verified_module_index", Context.MODE_PRIVATE);
+        try {
+            String raw = new String(readMetadata(CatalogPolicy.moduleIndex(build), true), StandardCharsets.UTF_8);
+            var index = parseModuleIndex(context, raw);
+            cache.edit().putString("index", raw).apply();
+            return index;
+        } catch (FileNotFoundException missing) {
+            cache.edit().remove("index").apply();
+            return null;
+        } catch (IOException unavailable) {
+            var cached = cachedModuleIndex(context);
+            if (cached != null) return cached;
+            throw unavailable;
+        }
+    }
+
+    static UpdateIndex cachedModuleIndex(Context context) {
+        try {
+            String raw = context.getSharedPreferences("verified_module_index", Context.MODE_PRIVATE)
+                    .getString("index", null);
+            return raw == null ? null : parseModuleIndex(context, raw);
+        } catch (Exception invalid) {
+            return null;
+        }
+    }
+
+    private static UpdateIndex parseModuleIndex(Context context, String raw) throws Exception {
+        var metadata = new JSONObject(raw);
+        String baseHash = metadata.getJSONObject("base").getString("sha256");
+        var catalog = parseForBuild(raw, BuildConfig.LAB_BUILD_ID, BuildConfig.VERSION_CODE, installedSigner(context));
+        if (metadata.getInt("moduleUpdateProtocol") != 1 || catalog.schemaVersion != 3 ||
+                !"persistent".equals(metadata.getString("signingMode")) ||
+                !BuildConfig.VERSION_NAME.equals(catalog.hostVersionName) ||
+                !CoreContract.CURRENT.equals(catalog.core) || !CatalogPolicy.validDigest(baseHash)) {
+            throw new IOException("Module updates do not match this Base");
+        }
+        return new UpdateIndex(catalog, baseHash);
+    }
+
+    static Entry independentEntry(Context context, UpdateIndex index, ModuleRegistry.Spec spec,
+                                  CatalogPolicy.ModuleRevision installed) {
+        if (index == null) return null;
+        var snapshot = index.catalog();
+        var entry = snapshot.modules.get(spec.id);
+        if (entry == null || !entry.installableOn(snapshot, spec.requirements(), spec.resources,
+                CoreContract.CURRENT, Build.VERSION.SDK_INT) ||
+                !spec.permissions.equals(entry.permissions) || !spec.capabilities.equals(entry.capabilities)) return null;
+        boolean experimental = ExperimentalMode.INSTANCE.enabled(context);
+        if (!entry.releaseState.visible(experimental, false)) return null;
+        if (installed != null && (!ModuleVersion.newer(entry.version, installed.version()) ||
+                !ModuleVersion.permitsReplacement(installed.releaseState(), entry.releaseState, experimental))) return null;
+        return entry;
+    }
+
+    static InstallOffer chooseInstall(Context context, CatalogSnapshot baseline, UpdateIndex index,
+                                      String signer, ModuleRegistry.Spec spec) throws Exception {
+        Entry updated = independentEntry(context, index, spec, null);
+        Entry original = baseline.modules.get(spec.id);
+        if (updated != null && original != null && ModuleVersion.newer(updated.version, original.version)) {
+            return new InstallOffer(updated, index);
+        }
+        return new InstallOffer(verifyInstallableEntry(context, baseline, signer, spec), null);
+    }
+
+    static void downloadOffer(Context context, InstallOffer offer, File target, ProgressListener progress) throws Exception {
+        Entry entry = offer.entry();
+        var index = offer.index();
+        String location = index == null ? CatalogPolicy.location(BuildConfig.LAB_BUILD_ID, entry.filename)
+                : CatalogPolicy.moduleApk(BuildConfig.LAB_BUILD_ID, entry.id, entry.sha256);
+        if (index != null) {
+            var installed = context.getPackageManager().getApplicationInfo(context.getPackageName(), 0);
+            if (!index.baseHash().equals(hash(new File(installed.sourceDir)))) {
+                throw new IOException("Installed Base APK does not match the module update catalog");
+            }
+        }
+        downloadAndVerify(location, entry.size, entry.sha256, target, progress);
+        ApkIdentity.requireSplit(target, entry.id, BuildConfig.VERSION_CODE);
+        if (index != null) {
+            var verified = new ApkVerifier.Builder(target)
+                    .setMinCheckedPlatformVersion(Build.VERSION.SDK_INT)
+                    .setMaxCheckedPlatformVersion(Build.VERSION.SDK_INT).build().verify();
+            var signers = verified.getSignerCertificates();
+            if (!verified.isVerified() || signers.size() != 1 ||
+                    !entry.signingSha256.equals(hex(MessageDigest.getInstance("SHA-256").digest(signers.get(0).getEncoded())))) {
+                throw new IOException("Invalid module APK signature");
+            }
+            var contract = ModuleRegistry.readSplitContract(target, entry.id);
+            if (!entry.version.equals(contract.getString("version")) ||
+                    entry.releaseState != ModuleReleaseState.parse(contract.getString("releaseState")) ||
+                    !entry.requirements.equals(readRequirements(contract, true)) ||
+                    !entry.resources.equals(readStringSet(contract.optJSONArray("resources") != null
+                            ? contract.getJSONArray("resources") : contract.getJSONArray("resourceRequests"))) ||
+                    !entry.permissions.equals(readStringSet(contract.getJSONArray("permissions"))) ||
+                    !entry.capabilities.equals(readStringSet(contract.getJSONArray("capabilities")))) {
+                throw new IOException("Module APK contract differs from catalog: " + entry.id);
+            }
+        }
+    }
+
+    static boolean matchesInstalled(Context context, String id, String version, String expectedHash) throws Exception {
+        File apk = ModuleRegistry.installedApk(context, id);
+        return apk != null && CatalogPolicy.validDigest(expectedHash) &&
+                version.equals(ModuleRegistry.readSplitContract(apk, id).getString("version")) &&
+                expectedHash.equals(hash(apk));
+    }
+
+    private static String hash(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = in.read(buffer)) != -1) digest.update(buffer, 0, count);
+        }
+        return hex(digest.digest());
+    }
 
     interface CatalogSource {
         String read() throws IOException;
@@ -272,11 +397,6 @@ final class ModuleCatalog {
         return Collections.unmodifiableSet(out);
     }
 
-    static void download(Context context, ModuleRegistry.Spec spec, File target, ProgressListener progress) throws Exception {
-        CatalogSnapshot snapshot = fetchCurrentBuildCatalog(context);
-        downloadFromSnapshot(context, snapshot, installedSigner(context), spec, target, progress);
-    }
-
     static Entry verifyInstallableEntry(Context context, CatalogSnapshot snapshot, String signer, ModuleRegistry.Spec spec)
             throws Exception {
         String buildId = BuildConfig.LAB_BUILD_ID;
@@ -296,19 +416,6 @@ final class ModuleCatalog {
                 snapshot.buildId, snapshot.hostVersionCode,
                 module.signingSha256, module.sha256, module.size);
         return module;
-    }
-
-    static void downloadFromSnapshot(Context context, CatalogSnapshot snapshot, String signer,
-                                     ModuleRegistry.Spec spec, File target, ProgressListener progress) throws Exception {
-        Entry module = verifyInstallableEntry(context, snapshot, signer, spec);
-        downloadAndVerify(
-                CatalogPolicy.location(BuildConfig.LAB_BUILD_ID, spec.filename),
-                module.size,
-                module.sha256,
-                target,
-                progress
-        );
-        ApkIdentity.requireSplit(target, spec.id, BuildConfig.VERSION_CODE);
     }
 
     static void downloadAndVerify(String url, long expectedBytes, String expectedSha256, File target, ProgressListener progress) throws Exception {
@@ -372,6 +479,7 @@ final class ModuleCatalog {
         c.setRequestProperty("User-Agent", "DexAdvanced/" + BuildConfig.VERSION_NAME);
         try {
             int status = c.getResponseCode();
+            if (status == 404) throw new FileNotFoundException(location);
             if (status != 200) throw new IOException("GitHub HTTP " + status);
             return c;
         } catch (IOException | RuntimeException e) {

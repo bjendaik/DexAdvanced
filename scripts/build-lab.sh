@@ -32,28 +32,50 @@ curl -fL --retry 3 https://github.com/google/bundletool/releases/download/1.18.1
 printf '%s\n' '{"supportedAbis":["arm64-v8a"],"supportedLocales":["vi","en"],"screenDensity":480,"sdkVersion":35}' > "$work/device.json"
 tools="$ANDROID_HOME/build-tools/35.0.0"
 build="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+build_mode="${BUILD_MODE:-base}"
+target_base="${TARGET_BASE_BUILD_ID:-}"
+module_id="${MODULE_ID:-}"
 code="$(sed -n 's/^hostVersionCode=//p' lab-version.properties)"
 version="$(sed -n 's/^hostVersionName=//p' lab-version.properties)"
 ids="$(sed -n 's/^moduleIds=//p' lab-version.properties)"
 IFS=, read -r -a module_ids <<< "$ids"
 if [[ -n "${LAB_SPEN_SDK_DIR:-}" ]]; then module_ids+=(spen); fi
 id="$build"
+verify_splits=(base "${module_ids[@]}")
+if [[ "$build_mode" == module-only ]]; then
+  if [[ "$mode" != persistent || ! "$target_base" =~ ^[a-f0-9]{40}-[0-9]{1,20}-[0-9]{1,10}(-upgrade)?$ ||
+        ! "$module_id" =~ ^[a-z][a-z0-9_]{0,39}$ || " ${module_ids[*]} " != *" $module_id "* ]]; then
+    echo "::error::Module-only builds require persistent signing, a valid target Base build ID, and one configured module ID."
+    exit 1
+  fi
+  id="$target_base"
+  verify_splits=(base "$module_id")
+  mkdir -p "$work/target" "$work/candidate"
+  target_url="https://raw.githubusercontent.com/bjendaik/DexAdvanced/ota-catalog/catalog/$target_base"
+  for filename in catalog.json DexAdvanced-base.apk "DexAdvanced-$module_id.apk"; do
+    curl -fsS --retry 3 "$target_url/$filename" -o "$work/target/$filename"
+  done
+elif [[ "$build_mode" != base ]]; then
+  echo "::error::Unknown modular build mode: $build_mode"
+  exit 1
+fi
   folder="dist"
+  if [[ "$build_mode" == module-only ]]; then folder="$work/candidate"; fi
   mkdir -p "$folder"
-  gradle --no-daemon --console=plain "-PlabBuildId=$id" -PincludeMockModules=false :app:bundleRelease
+  gradle --no-daemon --build-cache --console=plain "-PlabBuildId=$id" -PincludeMockModules=false :app:bundleRelease
   java -jar "$bundletool" build-apks --bundle=app/build/outputs/bundle/release/app-release.aab --output="$work/$code.apks" --device-spec="$work/device.json" --ks="$key" --ks-key-alias="$LAB_KEY_ALIAS" --ks-pass="file:$work/store-pass" --key-pass="file:$work/key-pass"
-   python3 - "$work/$code.apks" "$folder" "${module_ids[@]}" <<'PY'
+   python3 - "$work/$code.apks" "$folder" "${#module_ids[@]}" "${verify_splits[@]}" <<'PY'
 import pathlib,sys,zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
     names=[n for n in z.namelist() if n.endswith(".apk")]
-    assert len(names)==len(sys.argv[3:])+1,names
-    for id in ("base",*sys.argv[3:]):
+    assert len(names)==int(sys.argv[3])+1,names
+    for id in sys.argv[4:]:
         found=[n for n in names if pathlib.PurePosixPath(n).name==id+"-master.apk"]
         assert len(found)==1,names
         pathlib.Path(sys.argv[2],"DexAdvanced-"+id+".apk").write_bytes(z.read(found[0]))
 PY
   signer=""
-   for split in base "${module_ids[@]}"; do
+   for split in "${verify_splits[@]}"; do
     apk="$folder/DexAdvanced-$split.apk"
     "$tools/aapt2" dump badging "$apk" > "$work/badging"
      grep -F "package: name='com.dexadvanced.app' versionCode='$code' versionName='$version'" "$work/badging"
@@ -67,14 +89,29 @@ PY
     "$tools/apksigner" verify --print-certs "$apk" > "$work/cert"
     actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$work/cert")"
     [[ "$actual" =~ ^[a-f0-9]{64}$ ]]
+    [[ "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$work/cert")" == 1 ]]
     if [[ -z "$signer" ]]; then signer="$actual"; else [[ "$signer" == "$actual" ]]; fi
   done
   if [[ "$mode" == persistent ]]; then [[ "$signer" == "$LAB_SIGNER_SHA256" ]]; fi
-   python3 scripts/lab-catalog.py generate "$folder" "$id" "$signer" "$mode"
+if [[ "$build_mode" == module-only ]]; then
+  for split in "${verify_splits[@]}"; do
+    "$tools/apksigner" verify --print-certs "$work/target/DexAdvanced-$split.apk" > "$work/cert"
+    [[ "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$work/cert")" == 1 ]]
+    grep -Fx "Signer #1 certificate SHA-256 digest: $signer" "$work/cert"
+  done
+  cp "$folder/DexAdvanced-$module_id.apk" dist/
+  python3 scripts/lab-catalog.py generate-module dist "$folder/DexAdvanced-base.apk" "$work/target" \
+    "$target_base" "$module_id" "$signer" "$tools/aapt2"
+else
+  python3 scripts/lab-catalog.py generate "$folder" "$id" "$signer" "$mode"
+fi
 mapping=app/build/outputs/mapping/release/mapping.txt
-if [[ -s "$mapping" ]]; then
+if [[ "$build_mode" == base && -s "$mapping" ]]; then
   mkdir -p "dist/mapping/$build"
   cp "$mapping" "dist/mapping/$build/mapping.txt"
 fi
 printf 'Signing mode: %s\nSigner SHA-256: %s\nCommit: %s\nBuild ID: %s\n' "$mode" "$signer" "$GITHUB_SHA" "$build" > dist/BUILD-INFO.txt
+if [[ "$build_mode" == module-only ]]; then
+  printf 'Module: %s\nTarget Base build ID: %s\n' "$module_id" "$target_base" >> dist/BUILD-INFO.txt
+fi
 (cd dist && sha256sum *.apk > SHA256SUMS.txt)

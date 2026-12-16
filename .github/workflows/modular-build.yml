@@ -3,6 +3,23 @@ name: Modular Build and Catalog
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: Build a Base APK set or one module for an existing Base
+        type: choice
+        options:
+          - base
+          - module-only
+        default: base
+      moduleId:
+        description: Split ID for a module-only build (for example, camera)
+        type: string
+      targetBaseBuildId:
+        description: Published immutable Base build ID for a module-only build
+        type: string
+      publishModule:
+        description: Publish this module to the target Base module-update index
+        type: boolean
+        default: false
       channel:
         description: 'Catalog channel to update without altering latest.json'
         required: false
@@ -97,13 +114,26 @@ jobs:
       - name: Resolve artifact version
         id: version
         shell: bash
+        env:
+          BUILD_MODE: ${{ inputs.mode || 'base' }}
+          MODULE_ID: ${{ inputs.moduleId }}
         run: |
           version="$(sed -n 's/^hostVersionName=//p' lab-version.properties)"
-          echo "artifact_name=DexAdvanced-$version" >> "$GITHUB_OUTPUT"
+          if [[ "$BUILD_MODE" == module-only ]]; then
+            [[ "$MODULE_ID" =~ ^[a-z][a-z0-9_]{0,39}$ ]]
+            module_version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$MODULE_ID/module.json")"
+            [[ "$module_version" =~ ^[0-9A-Za-z.+-]+$ ]]
+            echo "artifact_name=DexAdvanced-$MODULE_ID-$module_version" >> "$GITHUB_OUTPUT"
+          else
+            echo "artifact_name=DexAdvanced-$version" >> "$GITHUB_OUTPUT"
+          fi
           echo "host_version=$version" >> "$GITHUB_OUTPUT"
       - name: Build and verify official modular APKs
         shell: bash
         env:
+          BUILD_MODE: ${{ inputs.mode || 'base' }}
+          MODULE_ID: ${{ inputs.moduleId }}
+          TARGET_BASE_BUILD_ID: ${{ inputs.targetBaseBuildId }}
           LAB_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           LAB_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           LAB_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -120,7 +150,7 @@ jobs:
 
   catalog:
     needs: build
-    if: github.repository == 'bjendaik/DexAdvanced'
+    if: github.repository == 'bjendaik/DexAdvanced' && (inputs.mode != 'module-only' || inputs.publishModule)
     runs-on: ubuntu-24.04
     concurrency:
       group: ota-catalog-write
@@ -147,6 +177,9 @@ jobs:
         env:
           LAB_SIGNER_SHA256: a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461
           CHANNEL: ${{ inputs.channel || 'catalog-only' }}
+          BUILD_MODE: ${{ inputs.mode || 'base' }}
+          MODULE_ID: ${{ inputs.moduleId }}
+          TARGET_BASE_BUILD_ID: ${{ inputs.targetBaseBuildId }}
         run: |
           set -euo pipefail
           id="$(sed -n 's/^Build ID: //p' "$RUNNER_TEMP/dex-dist/BUILD-INFO.txt")"
@@ -154,14 +187,22 @@ jobs:
             echo "::error::Artifact belongs to a different workflow run"
             exit 1
           fi
-          python3 scripts/lab-catalog.py publish "$RUNNER_TEMP/dex-dist" ota-publication "$id" --channel "$CHANNEL"
+          if [[ "$BUILD_MODE" == module-only ]]; then
+            python3 scripts/lab-catalog.py publish-module "$RUNNER_TEMP/dex-dist" ota-publication "$TARGET_BASE_BUILD_ID" "$MODULE_ID"
+          else
+            python3 scripts/lab-catalog.py publish "$RUNNER_TEMP/dex-dist" ota-publication "$id" --channel "$CHANNEL"
+          fi
           cd ota-publication
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- "catalog/$id"
-          if [[ "$CHANNEL" == "acceptance" ]]; then
-            git add -- acceptance.json
+          if [[ "$BUILD_MODE" == module-only ]]; then
+            git add -- "module-updates/$TARGET_BASE_BUILD_ID"
+          else
+            git add -- "catalog/$id"
+            if [[ "$CHANNEL" == "acceptance" ]]; then
+              git add -- acceptance.json
+            fi
           fi
           if git diff --cached --quiet; then exit 0; fi
-          git commit -m "ota catalog: $id ($CHANNEL)"
+          git commit -m "ota catalog: $id ($BUILD_MODE)"
           git push origin HEAD:refs/heads/ota-catalog

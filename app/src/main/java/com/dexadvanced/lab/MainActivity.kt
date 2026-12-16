@@ -132,13 +132,17 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, HostCo
         if (packageChangeRevision != ModulePackageChange.revision) {
             packageChangeRevision = ModulePackageChange.revision
             val removed = ModulePackageChange.finishedRemovalId
-            if (removed == null) {
+            val updated = ModulePackageChange.finishedUpdateId
+            if (updated != null) {
+                loadedFeatures[updated]?.observeFailure("package.update-finished") { onPackageChangeFinished(this@MainActivity) }
+            } else if (removed == null) {
                 resumeSharedScreenPower()
                 loadedFeatures.values.forEach { it.observeFailure("package.finished") { onPackageChangeFinished(this@MainActivity) } }
             } else {
                 loadedFeatures[removed]?.observeFailure("package.remove-finished") { onRemovalFinished(this@MainActivity) }
             }
         }
+        lifecycleScope.launch(Dispatchers.IO) { ModuleUpdates.policyChanged(applicationContext) }
         InstallStatusReceiver.takeUpdateConfirmation()?.let { confirmation ->
             runCatching {
                 val target = Intent(confirmation.intent()).apply {

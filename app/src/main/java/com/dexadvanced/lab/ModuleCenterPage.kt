@@ -52,7 +52,7 @@ internal fun ModuleCenterPage(
     onRefresh: () -> Unit,
     withInstallPermission: (() -> Unit) -> Unit,
     latest: LabUpdateInfo?,
-    updates: Map<String, String>,
+    offers: ModuleOfferState,
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -140,7 +140,8 @@ internal fun ModuleCenterPage(
             val installed = spec.id in installedIds
             val local = current?.modules?.get(spec.id)
             spec.id == operation?.moduleId ||
-                ModuleRegistry.isVisibleInCatalog(spec, local?.releaseState ?: spec.releaseState(), experimental, installed) ||
+                ModuleRegistry.isVisibleInCatalog(spec, offers.installed[spec.id]?.releaseState()
+                    ?: offers.installs[spec.id]?.releaseState ?: local?.releaseState ?: spec.releaseState(), experimental, installed) ||
                 remote?.modules?.get(spec.id)?.releaseState?.visible(experimental, installed) == true
         }
         val remoteModules = remote?.modules?.values.orEmpty().filter { entry ->
@@ -184,7 +185,8 @@ internal fun ModuleCenterPage(
             val local = current?.modules?.get(spec.id)?.takeIf {
                 ModuleRegistry.isPrincipal(spec.id) || it.releaseState.visible(experimental, installed)
             }
-            val canInstall = current != null && local
+            val independent = offers.installs[spec.id]?.takeIf { local == null || ModuleVersion.newer(it.version, local.version) }
+            val canInstall = independent != null || current != null && local
                 ?.installableOn(current, requirements, spec.resources, CoreContract.CURRENT, sdk) == true
             val next = remote?.modules?.get(spec.id)?.takeIf {
                 ModuleRegistry.isPrincipal(spec.id) || it.releaseState.visible(experimental, installed)
@@ -192,7 +194,8 @@ internal fun ModuleCenterPage(
             val update = newerBuild?.takeIf {
                 !installed && !canInstall && it.available && remote != null && next?.compatibleWith(remote, sdk) == true
             }
-            val displayed = if (installed || canInstall || next == null) local else next
+            val displayed = independent ?: if (installed || canInstall || next == null) local else next
+            val revision = offers.installed[spec.id]
             val installStatus = when {
                 installed || canInstall -> null
                 update != null -> R.string.module_requires_app_update
@@ -202,8 +205,8 @@ internal fun ModuleCenterPage(
             }
             ModuleCard(
                 spec = spec,
-                releaseState = displayed?.releaseState ?: spec.releaseState(),
-                version = displayed?.version ?: spec.version(),
+                releaseState = revision?.releaseState() ?: displayed?.releaseState ?: spec.releaseState(),
+                version = if (installed) revision?.version().orEmpty() else displayed?.version.orEmpty(),
                 installed = installed,
                 broken = installed && spec.entryClass != null && feature == null,
                 pinned = spec.id in pinnedIds,
@@ -211,8 +214,15 @@ internal fun ModuleCenterPage(
                 canInstall = canInstall,
                 installStatus = installStatus,
                 onInstallWithUpdate = update?.let { { installUpdate(it, spec.id) } },
-                updateVersion = updates[spec.id],
-                onUpdate = newerBuild?.takeIf { spec.id in updates }?.let { { installUpdate(it, spec.id) } },
+                updateVersion = offers.updates[spec.id],
+                onUpdate = offers.updates[spec.id]?.let { version ->
+                    {
+                        withInstallPermission {
+                            ModuleInstaller.updateSplit(context, spec, version)
+                            onRefresh()
+                        }
+                    }
+                },
                 tourSample = spec.id == sampleInstalled,
                 busy = busy,
                 operation = operation?.takeIf { it.moduleId == spec.id },
@@ -255,7 +265,7 @@ internal fun OperationLabel(idleLabel: Int, operation: ModulePackageChange.Opera
     else when (operation?.action) {
         ModulePackageChange.Action.INSTALL -> R.string.module_installing
         ModulePackageChange.Action.REMOVE -> R.string.module_removing
-        ModulePackageChange.Action.UPDATE -> R.string.module_updating
+        ModulePackageChange.Action.UPDATE, ModulePackageChange.Action.SPLIT_UPDATE -> R.string.module_updating
         null -> idleLabel
     })
     val percent = operation?.percent
@@ -272,7 +282,7 @@ internal fun CancelPackageOperation(operation: ModulePackageChange.Operation?) {
     val context = LocalContext.current
     val label = when (operation.action) {
         ModulePackageChange.Action.INSTALL -> R.string.module_cancel_install
-        ModulePackageChange.Action.UPDATE -> R.string.module_cancel_update
+        ModulePackageChange.Action.UPDATE, ModulePackageChange.Action.SPLIT_UPDATE -> R.string.module_cancel_update
         ModulePackageChange.Action.REMOVE -> R.string.module_cancel_remove
     }
     OutlinedButton(onClick = { ModulePackageChange.cancel(context, operation.token) }) {
@@ -347,7 +357,7 @@ private fun ModuleCard(
                 if (onUpdate != null) {
                     OutlinedButton(enabled = !busy, onClick = onUpdate) {
                         OperationLabel(R.string.module_update_action, operation?.takeIf {
-                            it.action == ModulePackageChange.Action.UPDATE
+                            it.action == ModulePackageChange.Action.SPLIT_UPDATE
                         })
                     }
                 }

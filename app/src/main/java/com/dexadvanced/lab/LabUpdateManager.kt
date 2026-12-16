@@ -111,23 +111,20 @@ internal object LabUpdateManager {
     private fun blockedReplacement(context: Context, installed: Set<String>, catalog: ModuleCatalog.CatalogSnapshot) =
         CatalogPolicy.blockedReplacement(
             installed,
-            { id -> ModuleRegistry.find(id)?.let { CatalogPolicy.ModuleRevision(it.version(), it.releaseState()) } },
+            { id -> ModuleRegistry.installedRevision(context, id) },
             { id -> catalog.modules[id]?.let { CatalogPolicy.ModuleRevision(it.version, it.releaseState) } },
             ExperimentalMode.enabled(context),
         )
 
-    fun moduleUpdates(context: Context, info: LabUpdateInfo): Map<String, String> {
-        val catalog = info.catalog ?: return emptyMap()
-        if (!info.available) return emptyMap()
-        val installedIds = ModuleRegistry.installedIds(context)
-        if (planSplits(installedIds, catalog, null).missing().isNotEmpty() ||
-            blockedReplacement(context, installedIds, catalog) != null) return emptyMap()
-        return installedIds.mapNotNull { id ->
-            val installed = ModuleRegistry.find(id) ?: return@mapNotNull null
-            val remote = catalog.modules[id] ?: return@mapNotNull null
-            if (ModuleVersion.newer(remote.version, installed.version())) {
-                id to remote.version
-            } else null
+    fun moduleUpdates(
+        context: Context,
+        index: ModuleCatalog.UpdateIndex?,
+        installed: Map<String, CatalogPolicy.ModuleRevision>,
+    ): Map<String, String> {
+        if (index == null) return emptyMap()
+        return installed.mapNotNull { (id, revision) ->
+            val spec = ModuleRegistry.find(id) ?: return@mapNotNull null
+            ModuleCatalog.independentEntry(context, index, spec, revision)?.let { id to it.version }
         }.toMap()
     }
 

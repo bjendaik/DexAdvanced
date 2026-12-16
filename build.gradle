@@ -25,3 +25,22 @@ tasks.register('checkFeatureIsolation') {
         }
     }
 }
+
+subprojects { feature ->
+    feature.pluginManager.withPlugin('com.android.dynamic-feature') {
+        def moduleJson = feature.layout.projectDirectory.file('module.json')
+        if (!moduleJson.asFile.isFile()) return
+        def output = feature.layout.buildDirectory.dir('generated/module-contract/assets')
+        def generate = feature.tasks.register('generateModuleContract') {
+            inputs.file(moduleJson)
+            outputs.dir(output)
+            doLast {
+                def asset = output.get().file("dexadvanced/modules/${feature.name}.json").asFile
+                asset.parentFile.mkdirs()
+                asset.bytes = moduleJson.asFile.bytes
+            }
+        }
+        feature.android.sourceSets.main.assets.srcDir(output)
+        feature.tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn(generate) }
+    }
+}

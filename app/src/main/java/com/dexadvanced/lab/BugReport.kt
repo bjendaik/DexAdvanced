@@ -51,7 +51,7 @@ import org.json.JSONObject
 internal fun diagnosticBuild(context: Context, module: String): JSONObject {
     val id = BuildConfig.LAB_BUILD_ID
     val installed = ModuleRegistry.installedIds(context)
-    val version = ModuleRegistry.find(module)?.takeIf { it.id in installed }?.version()
+    val version = ModuleRegistry.installedRevision(context, module)?.version()
     val configuration = context.resources.configuration
     return JSONObject().put("hostVersion", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE)
         .put("coreVersion", CoreContract.CURRENT.version()).put("coreApi", CoreContract.CURRENT.apiVersion())
@@ -81,7 +81,9 @@ private fun buildReport(context: Context, features: List<ModularFeature>, select
     }
     val state = diagnosticBuild(context, "host")
     state.put("permissions", permissions)
-        .put("moduleVersions", JSONObject(ModuleRegistry.installedIds(context).associateWith { ModuleRegistry.find(it)?.version() }))
+        .put("moduleVersions", JSONObject(ModuleRegistry.installedIds(context).associateWith {
+            ModuleRegistry.installedRevision(context, it)?.version()
+        }))
         .put("capabilities", JSONObject(CoreContract.CURRENT.capabilities().mapValues { it.value.version() }))
         .put("recovery", JSONArray(CoreServices.recovery().inspectAll(context).map { item ->
             JSONObject().put("moduleId", item.moduleId()).put("id", item.id()).put("pending", item.pending())

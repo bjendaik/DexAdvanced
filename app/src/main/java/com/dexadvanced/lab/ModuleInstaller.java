@@ -38,7 +38,11 @@ final class ModuleInstaller {
     }
 
     static void install(Context context, ModuleRegistry.Spec spec) {
-        request(context, spec, false);
+        request(context, spec, ModulePackageChange.Action.INSTALL, null);
+    }
+
+    static void updateSplit(Context context, ModuleRegistry.Spec spec, String version) {
+        request(context, spec, ModulePackageChange.Action.SPLIT_UPDATE, version);
     }
 
     static synchronized void installBatch(Context context, List<String> moduleIds) {
@@ -82,27 +86,28 @@ final class ModuleInstaller {
                 }
                 ModuleCatalog.CatalogSnapshot snapshot = ModuleCatalog.fetchCurrentBuildCatalog(c, true);
                 String signer = ModuleCatalog.installedSigner(c);
-                Map<String, ModuleCatalog.Entry> entries = new LinkedHashMap<>();
+                var index = ModuleCatalog.fetchModuleIndex(c);
+                Map<String, ModuleCatalog.InstallOffer> entries = new LinkedHashMap<>();
                 long totalBytes = 0L;
                 for (ModuleRegistry.Spec spec : missing) {
-                    ModuleCatalog.Entry entry = ModuleCatalog.verifyInstallableEntry(c, snapshot, signer, spec);
-                    entries.put(spec.id, entry);
-                    totalBytes += entry.size;
+                    var offer = ModuleCatalog.chooseInstall(c, snapshot, index, signer, spec);
+                    entries.put(spec.id, offer);
+                    totalBytes += offer.entry().size;
                 }
                 Map<String, File> splitFiles = new LinkedHashMap<>();
                 long completedBytes = 0L;
                 for (ModuleRegistry.Spec spec : missing) {
                     ModulePackageChange.ensureRunning();
-                    ModuleCatalog.Entry entry = entries.get(spec.id);
+                    var offer = entries.get(spec.id);
                     File staged = File.createTempFile("dex-split-" + spec.id + "-", ".apk", c.getCacheDir());
                     stagedFiles.add(staged);
                     final long baseBytes = completedBytes;
                     final long sumBytes = Math.max(totalBytes, 1L);
-                    ModuleCatalog.downloadFromSnapshot(c, snapshot, signer, spec, staged, percent -> {
-                        long bytes = baseBytes + entry.size * percent / 100L;
+                    ModuleCatalog.downloadOffer(c, offer, staged, percent -> {
+                        long bytes = baseBytes + offer.entry().size * percent / 100L;
                         ModulePackageChange.downloadProgress((int) ((100L * bytes) / sumBytes));
                     });
-                    completedBytes += entry.size;
+                    completedBytes += offer.entry().size;
                     splitFiles.put(spec.id, staged);
                 }
                 ModulePackageChange.downloadProgress(null);
@@ -156,15 +161,16 @@ final class ModuleInstaller {
     }
 
     static void remove(Context context, ModuleRegistry.Spec spec) {
-        request(context, spec, true);
+        request(context, spec, ModulePackageChange.Action.REMOVE, null);
     }
 
-    private static synchronized void request(Context context, ModuleRegistry.Spec spec, boolean remove) {
+    private static synchronized void request(Context context, ModuleRegistry.Spec spec,
+                                             ModulePackageChange.Action action, String version) {
         Context c = context.getApplicationContext();
         if (busy(c)) return;
-        if (!ModulePackageChange.begin(
-                remove ? ModulePackageChange.Action.REMOVE : ModulePackageChange.Action.INSTALL,
-                spec.id, c.getString(spec.titleRes))) return;
+        if (!ModulePackageChange.begin(action, spec.id, c.getString(spec.titleRes))) return;
+        boolean remove = action == ModulePackageChange.Action.REMOVE;
+        boolean update = action == ModulePackageChange.Action.SPLIT_UPDATE;
         working = true;
         WORK.execute(() -> {
             File staged = null;
@@ -178,18 +184,34 @@ final class ModuleInstaller {
                     throw new SecurityException("Package install permission is unavailable");
                 if (!ModuleRegistry.HOST.equals(c.getPackageName()))
                     throw new SecurityException("Không phải DeX Advanced.");
-                if (remove && !ModuleRegistry.installed(c, spec)) throw new IOException("Module chưa cài.");
-                if (!remove && ModuleRegistry.installed(c, spec)) throw new IOException("Module đã cài.");
+                Set<String> installed = ModuleRegistry.installedIds(c);
+                if (installed.contains(spec.id) != (remove || update)) {
+                    throw new IOException("Installed split state changed: " + spec.id);
+                }
+                ModuleCatalog.InstallOffer offer = null;
+                CatalogPolicy.ModuleRevision previous = null;
                 if (!remove) {
+                    var index = ModuleCatalog.fetchModuleIndex(c);
+                    if (update) {
+                        previous = ModuleRegistry.installedRevision(c, spec.id);
+                        var entry = previous == null ? null : ModuleCatalog.independentEntry(c, index, spec, previous);
+                        if (entry == null || !entry.version.equals(version)) {
+                            throw new IOException("The selected module update is no longer available");
+                        }
+                        offer = new ModuleCatalog.InstallOffer(entry, index);
+                    } else {
+                        offer = ModuleCatalog.chooseInstall(c, ModuleCatalog.fetchCurrentBuildCatalog(c),
+                                index, ModuleCatalog.installedSigner(c), spec);
+                    }
                     staged = File.createTempFile("lab-split-", ".apk", c.getCacheDir());
-                    ModuleCatalog.download(c, spec, staged, ModulePackageChange::downloadProgress);
+                    ModuleCatalog.downloadOffer(c, offer, staged, ModulePackageChange::downloadProgress);
                     ModulePackageChange.downloadProgress(null);
                 }
                 PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
                         PackageInstaller.SessionParams.MODE_INHERIT_EXISTING);
                 params.setAppPackageName(c.getPackageName());
                 params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
-                if (!remove && Build.VERSION.SDK_INT >= 34) params.setDontKillApp(true);
+                if (!remove && !update && Build.VERSION.SDK_INT >= 34) params.setDontKillApp(true);
                 sessionId = pi.createSession(params);
                 try (PackageInstaller.Session session = pi.openSession(sessionId)) {
                     if (remove) {
@@ -201,7 +223,7 @@ final class ModuleInstaller {
                             session.fsync(out);
                         }
                     }
-                    Intent callback = ModulePackageChange.callback(c, InstallStatusReceiver.MODULE_ACTION);
+                    Intent callback = ModulePackageChange.callback(c, InstallStatusReceiver.MODULE_ACTION, installed);
                     PendingIntent status = PendingIntent.getBroadcast(c, sessionId, callback,
                              PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
                     if (!c.getPackageManager().canRequestPackageInstalls()) {
@@ -211,6 +233,14 @@ final class ModuleInstaller {
                     // Android 14+ keeps the running process when adding a split in inherit mode.
                     // Removal and replacement can stop the whole process and still require cleanup.
                     if (remove) ModulePackageChange.prepareRemoval(c, spec.id);
+                    else if (update) {
+                        ModulePackageChange.prepareUpdate(c, spec.id);
+                        if (!previous.equals(ModuleRegistry.installedRevision(c, spec.id)) ||
+                                ModuleCatalog.independentEntry(c, offer.index(), spec, previous) == null) {
+                            throw new IOException("Module or release policy changed during update");
+                        }
+                        ModulePackageChange.expectSplit(offer.entry().version, offer.entry().sha256);
+                    }
                     else if (Build.VERSION.SDK_INT < 34) ModulePackageChange.prepare(c);
                     ModulePackageChange.submitting(c, sessionId);
                     session.commit(status.getIntentSender());
