@@ -72,7 +72,7 @@ internal object PackageActivityLog {
         if (previous.any { it.id == request.token }) return false
         val action = context.getString(when (request.action) {
             ModulePackageChange.Action.INSTALL -> R.string.package_action_install
-            ModulePackageChange.Action.UPDATE -> R.string.package_action_update
+            ModulePackageChange.Action.UPDATE, ModulePackageChange.Action.SPLIT_UPDATE -> R.string.package_action_update
             ModulePackageChange.Action.REMOVE -> R.string.package_action_remove
         })
         val subject = ModuleRegistry.find(request.moduleId)?.let { context.getString(it.titleRes) } ?: request.title

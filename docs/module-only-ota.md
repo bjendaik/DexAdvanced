@@ -1,0 +1,68 @@
+# Independent Module OTA
+
+Base 0.4.32 (107) là bản đầu tiên đọc phiên bản từ APK đã cài và kiểm tra
+`module-updates/<targetBaseBuildId>/index.json`. Core vẫn là 1.4.1 / API 2.
+
+## Kết quả nghiệm thu 0.4.32 (107)
+
+Chủ dự án xác nhận các kết quả sau trên Samsung Galaxy S24 Ultra (`SM-S928B`) với Build ID `a0c7fe997d39faf8bb25c1de70dab7ea98ffbb13-49777465652-1`:
+
+| Hạng mục | Kết quả đã xác nhận |
+|---|---|
+| Camera Viewer | `0.1.0-dev.2` → `0.1.0-dev.3` qua OTA độc lập; vẫn ở DEV |
+| Display Control | `1.0.0` → `1.0.1` qua OTA độc lập sau khi kết nối lại màn hình gốc để khôi phục Scale |
+| Base và Core | Giữ nguyên khi cập nhật module |
+| Dữ liệu, cấu hình và thứ tự ghim | Giữ nguyên khi cập nhật module |
+| Android khởi động lại tiến trình | Phiên bản module chính xác; không báo cập nhật lại sau khi hoàn thành |
+| Khởi động offline | Thành công |
+| Gỡ rồi cài lại Camera | Nhận đúng `0.1.0-dev.3` từ Module Center |
+
+Chưa có xác nhận thực tế cho nâng lên một Base mới hơn 107 có split cũ hơn bản đã cài, cập nhật trong phiên DeX đang hoạt động hoặc trên mẫu Samsung khác. USB Webcam không thuộc phạm vi bản này. Xác minh chữ ký và SHA-256 của bộ phát hành là bước kiểm tra artifact riêng, không thay cho nghiệm thu thiết bị.
+
+Bộ Base đã nghiệm thu nằm trong [catalog bất biến](https://raw.githubusercontent.com/bjendaik/DexAdvanced/ota-catalog/catalog/a0c7fe997d39faf8bb25c1de70dab7ea98ffbb13-49777465652-1/catalog.json). Bộ đó giữ Camera DEV.2 và Display Control 1.0.0. [Index module OTA](https://raw.githubusercontent.com/bjendaik/DexAdvanced/ota-catalog/module-updates/a0c7fe997d39faf8bb25c1de70dab7ea98ffbb13-49777465652-1/index.json) cung cấp Camera DEV.3 và Display Control 1.0.1. Năm module Stable còn lại giữ nguyên: Battery Protection 1.0.0, PhoneMirror 1.0.0, Multi Monitor 1.0.0, DeX Web 1.0.2 và S Pen Air Mouse 1.0.0.
+
+## Chọn phạm vi thay đổi
+
+- Base sở hữu app chính, điều hướng, đăng ký module và OTA. Core cung cấp API và capability dùng chung. Module tự quản lý phiên bản logic, dữ liệu, vòng đời và phục hồi tài nguyên. Module dùng Core cho hợp đồng dùng chung; không thêm phụ thuộc trực tiếp giữa các module. `:checkFeatureIsolation` kiểm tra ranh giới này.
+- Chỉnh nội bộ module tương thích: tăng `version` trong `module.json`, giữ Base/Core và phát hành riêng split. `versionCode` Android của split vẫn phải bằng Base đích. Module OTA dùng `MODE_INHERIT_EXISTING` để thay split đã cài; không gỡ trước và không tải Base hoặc split khác.
+- Thay đổi Base, manifest split hoặc ánh xạ tài nguyên mà workflow không xác nhận tương thích: đánh giá Base mới, thử luồng OTA ghép Base + các split đã cài và chặn hạ cấp module. Nếu mở rộng hoặc thay đổi API/capability dùng chung, kiểm tra các module hiện có trên hợp đồng mới và đánh giá mức nâng Core trước khi phát hành Base.
+- Giữ chính sách DEV, Beta và Stable. Bật/tắt chế độ thử nghiệm bằng bảy lần nhấn **Phiên bản hiện tại** trong **Cài đặt → Cập nhật phần mềm**. Camera DEV là cài đặt tùy chọn.
+
+## Chuẩn bị trên Galaxy S24 Ultra
+
+1. Chạy **Modular Build and Catalog** với `mode=base`, `channel=catalog-only`. Tải bộ APK có chữ ký persistent từ artifact, lưu `Build ID` trong `BUILD-INFO.txt` và cài cùng lúc Base, sáu split Stable và Camera Viewer `0.1.0-dev.2`. Nếu nâng từ 106, dùng bộ 107 cùng chữ ký để giữ dữ liệu.
+2. Bật Experimental Mode bằng bảy lần nhấn theo luồng hiện có. Đổi một tùy chọn Camera, ghim Camera và Display Control ở vị trí dễ nhận biết, sau đó ghi lại trạng thái.
+3. Chạy module-only cho `camera` phiên bản `0.1.0-dev.3` với `targetBaseBuildId` ở bước 1, `publishModule=true`. Kiểm tra artifact chỉ có APK Camera, `index.json`, `SHA256SUMS.txt` và `BUILD-INFO.txt`.
+
+## Kiểm tra trên máy thật
+
+- Mở Trung tâm module, xác nhận chấm và nút **Cập nhật** cho Camera, không có đề nghị nâng Base. Có thể giữ phiên DeX đang hoạt động. Mở Camera hoặc cửa sổ nổi rồi nhấn cập nhật. Cho phép Android xác nhận nếu được hỏi và mở lại app nếu Android dừng tiến trình.
+- Đối chiếu đường dẫn APK bằng `adb shell pm path com.dexadvanced.app`. Chạy `adb shell sha256sum <đường-dẫn-apk>` cho từng file trước và sau. Base (chứa Core) và sáu split Stable phải có cùng SHA-256; Camera phải khớp SHA-256 trong index. App xác minh phiên bản và SHA-256 của split đã cài trước khi báo thành công.
+- Bật chế độ máy bay, dừng rồi mở lại app. Camera vẫn hiện `0.1.0-dev.3`, nút cập nhật biến mất, tùy chọn Camera và thứ tự ghim giữ nguyên. Bật mạng, gỡ riêng Camera rồi cài lại từ Trung tâm module: kết quả phải là DEV.3.
+- Khi có một Base mới hơn dùng để thử nghiệm, kiểm tra Base OTA từ chối bộ APK chứa Camera cũ hơn DEV.3. Kiểm tra lại với bộ APK có phiên bản Camera bằng hoặc mới hơn.
+- Lặp lại cập nhật riêng với Display Control `1.0.0 → 1.0.1` trên đúng Base 107. Tắt Experimental Mode để xác nhận cập nhật Stable không phụ thuộc chế độ này. Nếu Display Control còn Scale chờ khôi phục, kết nối Shizuku và màn hình gốc trước khi thử lại. Khi thành công, chỉ SHA-256 của Display Control được thay đổi.
+
+## Phát hành riêng Display Control
+
+Tăng `version` trong `displaycontrol/module.json` cùng thay đổi của module.
+Dùng Build ID của bộ Base đã phát hành hoặc bộ Base thử nghiệm cần nhận cập
+nhật. Giữ `hostVersionCode` và Core như bộ đích.
+
+```sh
+gh workflow run modular-build.yml --ref main \
+  -f mode=module-only -f moduleId=displaycontrol \
+  -f targetBaseBuildId="$BASE_BUILD_ID" -f publishModule=false
+```
+
+Chạy lại với `publishModule=true` sau nghiệm thu để cập nhật index của Base
+đích. Trong giai đoạn nghiệm thu, chỉ bật `publishModule` khi đích là bộ Base
+`catalog-only`. Workflow kiểm tra chữ ký, nội dung Base được dựng lại, manifest
+của split và các ID tài nguyên Android hiện có. Nếu thay đổi cần Base mới
+hoặc đổi hợp đồng module, dùng luồng build Base. Kiểm tra package, split ID,
+`versionCode`, chữ ký, SHA-256, SDK tối thiểu, Core API, capability và ID tài
+nguyên. Dừng phát hành nếu kiểm tra thất bại.
+
+Khi phát hành Base, chạy `publish-apk.yml` trên `main` với `build_id` đã nghiệm
+thu. Workflow xác minh và phát hành lại đúng các byte đã ký trong catalog; Base
+Stable được trỏ qua `latest.json`. Không sửa catalog bất biến hoặc index riêng
+của Build ID chỉ để đồng bộ số phiên bản.

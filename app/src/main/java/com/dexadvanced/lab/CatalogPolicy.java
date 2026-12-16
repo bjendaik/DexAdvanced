@@ -13,6 +13,8 @@ final class CatalogPolicy {
     static final String FILE = "DexAdvanced-testmodule.apk";
     static final String ROOT = "https://raw.githubusercontent.com/bjendaik/DexAdvanced/ota-catalog/catalog/";
     static final String LATEST_URL = "https://raw.githubusercontent.com/bjendaik/DexAdvanced/ota-catalog/latest.json";
+    private static final String MODULE_ROOT =
+            "https://raw.githubusercontent.com/bjendaik/DexAdvanced/ota-catalog/module-updates/";
 
     private CatalogPolicy() {}
 
@@ -33,6 +35,18 @@ final class CatalogPolicy {
                 (!filename.equals("catalog.json") && !filename.matches("DexAdvanced-[a-z][a-z0-9_]{0,39}\\.apk")))
             throw new IllegalArgumentException("Invalid Lab catalog location: " + filename);
         return ROOT + buildId + "/" + filename;
+    }
+
+    static String moduleIndex(String buildId) {
+        if (!validBuildId(buildId)) throw new IllegalArgumentException("Invalid module OTA Base");
+        return MODULE_ROOT + buildId + "/index.json";
+    }
+
+    static String moduleApk(String buildId, String id, String hash) {
+        if (!validBuildId(buildId) || !validSplitId(id) || !validDigest(hash)) {
+            throw new IllegalArgumentException("Invalid module OTA location");
+        }
+        return MODULE_ROOT + buildId + "/" + hash + "/DexAdvanced-" + id + ".apk";
     }
 
     record SplitPlan(List<String> included, List<String> missing) {}

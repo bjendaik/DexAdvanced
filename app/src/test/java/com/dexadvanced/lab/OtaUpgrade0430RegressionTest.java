@@ -25,28 +25,21 @@ public class OtaUpgrade0430RegressionTest {
     private static final String TEST_SIGNER = "b".repeat(64);
     private static final Set<String> SIX_STABLE = Set.of(
             "bypass", "displaycontrol", "phonemirror", "multimonitor", "dexweb", "spen");
+    private static final Map<String, String> VERSIONS_0431 = Map.of(
+            "bypass", "1.0.0", "displaycontrol", "1.0.0", "phonemirror", "1.0.0",
+            "multimonitor", "1.0.0", "dexweb", "1.0.2", "spen", "1.0.0", "camera", "0.1.0-dev.2");
 
     @Test
-    public void host0431PreservesCore141AndSixStableModulesAndKeepsCameraDev() {
-        assertEquals("0.4.31", BuildConfig.VERSION_NAME);
-        assertEquals(106, BuildConfig.VERSION_CODE);
+    public void otaHostPreservesCore141AndSixStableModulesAndKeepsCameraDev() {
+        assertTrue(BuildConfig.VERSION_CODE >= 107);
         assertEquals("1.4.1", CoreContract.CURRENT.version());
         assertEquals(2, CoreContract.CURRENT.apiVersion());
 
-        var expectedStableVersions = Map.of(
-                "bypass", "1.0.0",
-                "displaycontrol", "1.0.0",
-                "phonemirror", "1.0.0",
-                "multimonitor", "1.0.0",
-                "dexweb", "1.0.2",
-                "spen", "1.0.0"
-        );
-        for (var entry : expectedStableVersions.entrySet()) {
-            var spec = ModuleRegistry.find(entry.getKey());
+        for (var id : SIX_STABLE) {
+            var spec = ModuleRegistry.find(id);
             assertNotNull(spec);
-            assertTrue(ModuleRegistry.isPrincipal(entry.getKey()));
+            assertTrue(ModuleRegistry.isPrincipal(id));
             assertEquals(ModuleReleaseState.STABLE, spec.releaseState());
-            assertEquals(entry.getValue(), spec.version());
             assertTrue(ModuleRegistry.isVisibleInCatalog(spec, ModuleReleaseState.STABLE, false, false));
         }
 
@@ -54,7 +47,6 @@ public class OtaUpgrade0430RegressionTest {
         assertNotNull(camera);
         assertFalse(ModuleRegistry.isPrincipal("camera"));
         assertEquals(ModuleReleaseState.DEV, camera.releaseState());
-        assertEquals("0.1.0-dev.2", camera.version());
         assertFalse(ModuleRegistry.isVisibleInCatalog(camera, ModuleReleaseState.DEV, false, false));
         assertTrue(ModuleRegistry.isVisibleInCatalog(camera, ModuleReleaseState.DEV, true, false));
         assertFalse(LegacyUpgradeMigration.INSTANCE.getTARGET_MODULES().contains("camera"));
@@ -87,8 +79,7 @@ public class OtaUpgrade0430RegressionTest {
                     if ("camera".equals(id)) {
                         return new CatalogPolicy.ModuleRevision("0.1.0-dev.1", ModuleReleaseState.DEV);
                     }
-                    var spec = ModuleRegistry.find(id);
-                    return new CatalogPolicy.ModuleRevision(spec.version(), spec.releaseState());
+                    return new CatalogPolicy.ModuleRevision(VERSIONS_0431.get(id), ModuleReleaseState.STABLE);
                 },
                 id -> {
                     var entry = catalog.modules.get(id);
@@ -100,10 +91,7 @@ public class OtaUpgrade0430RegressionTest {
         // None of the 6 stable splits are blocked from replacement on 0.4.29 -> 0.4.30.
         var blocked = CatalogPolicy.blockedReplacement(
                 SIX_STABLE,
-                id -> {
-                    var spec = ModuleRegistry.find(id);
-                    return new CatalogPolicy.ModuleRevision(spec.version(), spec.releaseState());
-                },
+                id -> new CatalogPolicy.ModuleRevision(VERSIONS_0431.get(id), ModuleReleaseState.STABLE),
                 id -> {
                     var entry = catalog.modules.get(id);
                     return new CatalogPolicy.ModuleRevision(entry.version, entry.releaseState);
@@ -153,7 +141,7 @@ public class OtaUpgrade0430RegressionTest {
                     .put("title", spec.title)
                     .put("description", "test")
                     .put("filename", spec.filename)
-                    .put("version", spec.version())
+                    .put("version", VERSIONS_0431.get(spec.id))
                     .put("releaseState", spec.releaseState().name().toLowerCase())
                     .put("minSdk", spec.requirements().minSdk())
                     .put("minCoreApiVersion", spec.requirements().minCoreApiVersion())

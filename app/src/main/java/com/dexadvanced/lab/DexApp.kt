@@ -120,9 +120,8 @@ internal fun DexApp(
 ) {
     val context = LocalContext.current
     val latest by ModuleUpdates.latest.collectAsStateWithLifecycle()
-    val updates = remember(latest, installedSpecs, moduleRefreshNonce, ExperimentalMode.enabled(context)) {
-        latest?.let { LabUpdateManager.moduleUpdates(context, it) }.orEmpty()
-    }
+    val offers by ModuleUpdates.offers.collectAsStateWithLifecycle()
+    val updates = offers.updates
     val pages = buildList {
         add(NavDestination(NavIds.OVERVIEW, stringResource(R.string.nav_overview), R.drawable.ic_dashboard))
         for (spec in installedSpecs) {
@@ -277,7 +276,7 @@ internal fun DexApp(
                                     onOpenForegroundModule = onOpenForegroundModule,
                                     onRefresh = onRefreshModules,
                                     latest = latest,
-                                    updates = updates,
+                                    offers = offers,
                                 )
                                 NavIds.SETTINGS -> SettingsPage(
                                     activity = host.activity,

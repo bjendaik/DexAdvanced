@@ -13,7 +13,7 @@ if (includeSpen) featureIds.add('spen')
 def moduleContracts = (featureIds + ['spen']).unique().collectEntries { id ->
     def manifest = new groovy.json.JsonSlurper().parse(rootProject.file("$id/module.json"))
     [(id): [minCoreApiVersion: manifest.minCoreApiVersion, requiredCapabilities: manifest.requiredCapabilities,
-             minSdk: manifest.minSdk, releaseState: manifest.releaseState, version: manifest.version]]
+             minSdk: manifest.minSdk, releaseState: manifest.releaseState]]
 }
 
 android {
@@ -77,6 +77,7 @@ dependencies {
     api 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
     api 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
     api 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+    implementation 'com.android.tools.build:apksig:8.9.3'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1'
     testImplementation platform('androidx.compose:compose-bom:2025.02.00')

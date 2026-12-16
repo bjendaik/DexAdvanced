@@ -30,6 +30,7 @@ class PackageSessionCoordinatorTest {
         val confirmations = linkedMapOf<Int, Any>()
         var refreshCount = 0
         var scheduledDelay: Long? = null
+        var splitVerification: PendingSession? = null
         var now = 1_000L
 
         override fun packageName(): String = pkg
@@ -86,7 +87,34 @@ class PackageSessionCoordinatorTest {
         override fun scheduleReconcile(delayMillis: Long) {
             scheduledDelay = delayMillis
         }
+        override fun scheduleSplitVerification(sessionId: Int, request: ModulePackageChange.Operation) {
+            splitVerification = PendingSession(sessionId, request)
+        }
         override fun nowMillis(): Long = now
+    }
+
+    @Test fun displaySplitUpdateAfterRestartVerifiesOnlyTheUpdatedSplit() {
+        val host = FakeSessionHost()
+        val change = PackageChange()
+        val coordinator = PackageSessionCoordinator(change)
+        val request = ModulePackageChange.Operation(
+            ModulePackageChange.Action.SPLIT_UPDATE, "displaycontrol", "Display Control",
+            stage = ModulePackageChange.Stage.COMMITTING,
+            verification = ModulePackageChange.SplitVerification("1.0.1", "a".repeat(64)),
+        )
+        host.pending = PendingSession(17, request)
+        coordinator.resume(host)
+        assertTrue(change.isPreparingFor("displaycontrol"))
+        assertFalse(change.isPreparingFor("phonemirror"))
+        assertEquals(PackageSessionCoordinator.CALLBACK_GRACE_MS, host.scheduledDelay)
+        host.now += PackageSessionCoordinator.CALLBACK_GRACE_MS
+        coordinator.reconcileActiveSession(host)
+        assertEquals(PendingSession(17, request), host.splitVerification)
+        assertTrue(host.failures.isEmpty())
+        coordinator.finished(host, 17)
+        assertNull(host.pending)
+        assertEquals("displaycontrol", coordinator.finishedUpdateId)
+        assertFalse(change.isPreparing())
     }
 
     @Test fun nullOrInactiveSessionClearsPendingAndDoesNotStayBusy() {

@@ -54,6 +54,39 @@ public final class InstallStatusReceiver extends BroadcastReceiver {
             if (callback != null) callback.run();
         });
     }
+
+    static void recoverSplitResult(Context context, int sessionId, ModulePackageChange.Operation operation) {
+        RESULTS.execute(() -> finishSplitResult(context, sessionId, operation, PackageInstaller.STATUS_SUCCESS, ""));
+    }
+
+    private static void finishSplitResult(Context context, int sessionId, ModulePackageChange.Operation operation,
+                                          int status, String detail) {
+        var pending = ModulePackageChange.pendingOperation(context, sessionId, operation.getToken());
+        if (pending == null) return;
+        var outcome = status == PackageInstaller.STATUS_FAILURE_ABORTED ? PackageActivityLog.Outcome.CANCELLED
+                : PackageActivityLog.Outcome.FAILED;
+        try {
+            if (status == PackageInstaller.STATUS_SUCCESS) {
+                var expected = pending.getVerification();
+                if (expected == null || !ModuleCatalog.matchesInstalled(
+                        context, pending.getModuleId(), expected.getVersion(), expected.getHash())) {
+                    throw new IllegalStateException("Installed split version or SHA-256 does not match the requested update");
+                }
+                outcome = PackageActivityLog.Outcome.SUCCESS;
+                detail = expected.getVersion() + " · SHA-256 " + expected.getHash();
+            }
+        } catch (Exception invalid) {
+            detail = invalid.toString();
+        } finally {
+            try {
+                PackageActivityLog.finish(context, pending, outcome, detail);
+            } finally {
+                ModuleInstaller.sessionFinished(context, sessionId);
+                discardConfirmation(sessionId);
+                refresh();
+            }
+        }
+    }
     @Override public void onReceive(Context context, Intent intent) {
         if (!MODULE_ACTION.equals(intent.getAction()) && !ACTION.equals(intent.getAction())) return;
         PendingResult result = goAsync();
@@ -86,11 +119,19 @@ public final class InstallStatusReceiver extends BroadcastReceiver {
             if (sessionId != -1) ModuleInstaller.sessionFinished(context, sessionId);
             return;
         }
+        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        String detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+        if (action == ModulePackageChange.Action.SPLIT_UPDATE && status != PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            var pending = ModulePackageChange.pendingOperation(context, sessionId, token);
+            if (pending != null) {
+                finishSplitResult(context, sessionId, pending, status, "PackageInstaller " + status + ": " + detail);
+            }
+            return;
+        }
         var operation = new ModulePackageChange.Operation(
                 action,
                 intent.getStringExtra("operation_module"), titleExtra, token,
                 null, ModulePackageChange.Stage.WORKING);
-        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Intent confirmation = Build.VERSION.SDK_INT >= 33
                     ? intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class)
@@ -123,7 +164,6 @@ public final class InstallStatusReceiver extends BroadcastReceiver {
         }
         if (sessionId != -1) ModuleInstaller.sessionFinished(context, sessionId);
         discardConfirmation(sessionId);
-        String detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
         var outcome = switch (status) {
             case PackageInstaller.STATUS_SUCCESS -> PackageActivityLog.Outcome.SUCCESS;
             case PackageInstaller.STATUS_FAILURE_ABORTED -> PackageActivityLog.Outcome.CANCELLED;

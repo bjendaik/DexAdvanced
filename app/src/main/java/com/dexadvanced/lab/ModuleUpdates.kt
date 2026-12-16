@@ -30,6 +30,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+internal data class ModuleOfferState(
+    val installed: Map<String, CatalogPolicy.ModuleRevision> = emptyMap(),
+    val updates: Map<String, String> = emptyMap(),
+    val installs: Map<String, ModuleCatalog.Entry> = emptyMap(),
+)
+
 internal object ModuleUpdates {
     const val OPEN_MODULES = "com.dexadvanced.app.OPEN_UPDATES"
     private const val JOB_ID = 4171
@@ -46,6 +52,8 @@ internal object ModuleUpdates {
     private var lastCheck = -1L
     private val status = MutableStateFlow<LabUpdateInfo?>(null)
     val latest = status.asStateFlow()
+    private val offerState = MutableStateFlow(ModuleOfferState())
+    val offers = offerState.asStateFlow()
 
     fun schedule(context: Context) {
         val scheduler = context.getSystemService(JobScheduler::class.java)
@@ -66,6 +74,7 @@ internal object ModuleUpdates {
     }
 
     private suspend fun checkLocked(context: Context, force: Boolean, requestedAt: Long): Result<LabUpdateInfo?> {
+        if (lastCheck < 0) evaluateModules(context, ModuleCatalog.cachedModuleIndex(context))
         if (status.value == null) {
             status.value = runCatching { LabUpdateManager.cachedLatest(context) }.getOrNull()
         }
@@ -74,12 +83,18 @@ internal object ModuleUpdates {
             return Result.success(status.value)
         }
         return try {
+            val index = runCatching { ModuleCatalog.fetchModuleIndex(context) }.getOrElse { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                DiagnosticLog.record(context, "host", "catalog.module-update-check", error)
+                ModuleCatalog.cachedModuleIndex(context)
+            }
+            currentCoroutineContext().ensureActive()
+            evaluateModules(context, index)
             // Automatic and user checks both read the live pointer; the trailing query keeps
             // the GitHub CDN from serving a previous build after a publication.
             val result = LabUpdateManager.fetchLatest(context, refresh = true)
             currentCoroutineContext().ensureActive()
             status.value = result
-            notify(context, LabUpdateManager.moduleUpdates(context, result))
             Result.success(result)
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
@@ -95,7 +110,22 @@ internal object ModuleUpdates {
     suspend fun policyChanged(context: Context) = lock.withLock {
         val cached = runCatching { LabUpdateManager.cachedLatest(context) }.getOrNull()
         if (cached != null) status.value = cached
-        notify(context, status.value?.let { LabUpdateManager.moduleUpdates(context, it) }.orEmpty())
+        evaluateModules(context, ModuleCatalog.cachedModuleIndex(context))
+    }
+
+    private fun evaluateModules(context: Context, index: ModuleCatalog.UpdateIndex?) {
+        val ids = ModuleRegistry.installedIds(context)
+        val installed = ids.mapNotNull { id -> ModuleRegistry.installedRevision(context, id)?.let { id to it } }.toMap()
+        val updates = LabUpdateManager.moduleUpdates(context, index, installed)
+        val installs = if (index == null) emptyMap() else index.catalog().modules.keys.mapNotNull { id ->
+            if (id in ids) return@mapNotNull null
+            val spec = ModuleRegistry.find(id) ?: return@mapNotNull null
+            ModuleCatalog.independentEntry(context, index, spec, null)?.let { id to it }
+        }.toMap()
+        offerState.value = ModuleOfferState(installed, updates, installs)
+        runCatching { notify(context, updates) }.onFailure {
+            DiagnosticLog.record(context, "host", "catalog.module-update-notice", it)
+        }
     }
 
     @SuppressLint("MissingPermission")

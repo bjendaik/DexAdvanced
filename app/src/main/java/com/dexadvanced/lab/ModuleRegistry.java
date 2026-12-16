@@ -6,7 +6,12 @@ import com.dexadvanced.bridge.ModularFeature;
 import com.dexadvanced.sdk.CoreContract;
 import com.dexadvanced.sdk.ResourceCatalog;
 import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.zip.ZipFile;
 
 public final class ModuleRegistry {
     private static final Set<String> PRINCIPAL = Set.of("displaycontrol", "bypass", "phonemirror", "multimonitor", "dexweb", "spen");
@@ -59,15 +64,6 @@ public final class ModuleRegistry {
                 return json == null ? ModuleReleaseState.STABLE : ModuleReleaseState.parse(json.getString("releaseState"));
             } catch (org.json.JSONException error) {
                 throw new IllegalStateException("Missing release metadata for " + id, error);
-            }
-        }
-
-        String version() {
-            try {
-                JSONObject json = contract();
-                return json == null ? "" : json.optString("version");
-            } catch (org.json.JSONException error) {
-                throw new IllegalStateException("Missing version metadata for " + id, error);
             }
         }
 
@@ -204,6 +200,50 @@ public final class ModuleRegistry {
             return splitNames == null ? Set.of() : Set.copyOf(Arrays.asList(splitNames));
         } catch (PackageManager.NameNotFoundException e) {
             return Set.of();
+        }
+    }
+
+    static File installedApk(Context c, String id) throws PackageManager.NameNotFoundException {
+        var info = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+        if (info.splitNames == null || info.applicationInfo == null) return null;
+        String[] paths = info.applicationInfo.splitSourceDirs;
+        if (paths == null || paths.length != info.splitNames.length) return null;
+        for (int i = 0; i < paths.length; i++) {
+            if (id.equals(info.splitNames[i])) return new File(paths[i]);
+        }
+        return null;
+    }
+
+    static JSONObject readSplitContract(File apk, String id) throws Exception {
+        try (var zip = new ZipFile(apk)) {
+            var entry = zip.getEntry("assets/dexadvanced/modules/" + id + ".json");
+            if (entry == null) throw new IOException("Missing module metadata: " + id);
+            try (var input = zip.getInputStream(entry); var bytes = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[4096];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    if (bytes.size() + count > 16384) throw new IOException("Module metadata exceeds its size limit");
+                    bytes.write(buffer, 0, count);
+                }
+                var json = new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+                if (!id.equals(json.optString("id", json.optString("moduleId"))) ||
+                        !ModuleVersion.valid(json.getString("version"))) {
+                    throw new IOException("Invalid module metadata: " + id);
+                }
+                return json;
+            }
+        }
+    }
+
+    static CatalogPolicy.ModuleRevision installedRevision(Context c, String id) {
+        try {
+            File apk = installedApk(c, id);
+            if (apk == null) return null;
+            var contract = readSplitContract(apk, id);
+            return new CatalogPolicy.ModuleRevision(contract.getString("version"),
+                    ModuleReleaseState.parse(contract.getString("releaseState")));
+        } catch (Exception error) {
+            return null;
         }
     }
 
