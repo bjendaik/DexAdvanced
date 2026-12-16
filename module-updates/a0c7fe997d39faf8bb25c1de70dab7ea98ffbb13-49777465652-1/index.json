@@ -129,6 +129,37 @@
   "moduleUpdateProtocol": 1,
   "modules": [
     {
+      "id": "camera",
+      "title": "Camera Viewer",
+      "description": "View front and back device cameras directly or in a floating DeX window.",
+      "version": "0.1.0-dev.3",
+      "releaseState": "dev",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "overlay": 1,
+        "permissions": 1,
+        "resources": 2,
+        "diagnostics": 1
+      },
+      "resources": [
+        "camera.preview"
+      ],
+      "permissions": [
+        "CAMERA",
+        "SYSTEM_ALERT_WINDOW",
+        "FOREGROUND_SERVICE_CAMERA"
+      ],
+      "capabilities": [
+        "camera.front",
+        "camera.back",
+        "camera.floating_overlay"
+      ],
+      "filename": "DexAdvanced-camera.apk",
+      "size": 299983,
+      "sha256": "36c44f37669c493a769a7d237f076ec24e01d37b84bc40fa8c2ba239ee46b015"
+    },
+    {
       "id": "displaycontrol",
       "title": "Display Control",
       "description": "Manage display resolution, scaling, refresh rates, and brightness.",
