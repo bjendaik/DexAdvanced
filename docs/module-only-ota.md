@@ -12,10 +12,10 @@ Base 0.4.32 (107) là bản đầu tiên đọc phiên bản từ APK đã cài 
 ## Kiểm tra trên máy thật
 
 - Mở Trung tâm module, xác nhận chấm và nút **Cập nhật** cho Camera, không có đề nghị nâng Base. Có thể giữ phiên DeX đang hoạt động. Mở Camera hoặc cửa sổ nổi rồi nhấn cập nhật. Cho phép Android xác nhận nếu được hỏi và mở lại app nếu Android dừng tiến trình.
-- Đối chiếu đường dẫn APK bằng `adb shell pm path com.dexadvanced.app`. Chạy `adb shell sha256sum <đường-dẫn-apk>` cho từng file trước và sau. Base (chứa Core) và sáu split Stable phải có cùng SHA-256; Camera phải khớp SHA-256 trong index. Lịch sử cài đặt ghi phiên bản và SHA-256 đã xác minh của Camera.
+- Đối chiếu đường dẫn APK bằng `adb shell pm path com.dexadvanced.app`. Chạy `adb shell sha256sum <đường-dẫn-apk>` cho từng file trước và sau. Base (chứa Core) và sáu split Stable phải có cùng SHA-256; Camera phải khớp SHA-256 trong index. App xác minh phiên bản và SHA-256 của split đã cài trước khi báo thành công.
 - Bật chế độ máy bay, dừng rồi mở lại app. Camera vẫn hiện `0.1.0-dev.3`, nút cập nhật biến mất, tùy chọn Camera và thứ tự ghim giữ nguyên. Bật mạng, gỡ riêng Camera rồi cài lại từ Trung tâm module: kết quả phải là DEV.3.
 - Khi có một Base mới hơn dùng để thử nghiệm, kiểm tra Base OTA từ chối bộ APK chứa Camera cũ hơn DEV.3. Kiểm tra lại với bộ APK có phiên bản Camera bằng hoặc mới hơn.
-- Lặp lại cập nhật riêng với Display Control `1.0.0 → 1.0.1` trên đúng Base 107. Tắt Experimental Mode để xác nhận cập nhật Stable không phụ thuộc chế độ này. Lúc này chỉ SHA-256 của Display Control được thay đổi.
+- Lặp lại cập nhật riêng với Display Control `1.0.0 → 1.0.1` trên đúng Base 107. Tắt Experimental Mode để xác nhận cập nhật Stable không phụ thuộc chế độ này. Nếu Display Control còn Scale chờ khôi phục, kết nối Shizuku và màn hình gốc trước khi thử lại. Khi thành công, chỉ SHA-256 của Display Control được thay đổi.
 
 ## Phát hành riêng Display Control
 
