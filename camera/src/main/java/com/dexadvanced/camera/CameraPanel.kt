@@ -124,6 +124,7 @@ class CameraPanel(private val host: ComponentActivity) {
         var permissionDeniedOnce by remember { mutableStateOf(false) }
         var pendingAction by remember { mutableStateOf(PendingCameraAction.NONE) }
         var localError by remember { mutableStateOf("") }
+        var usbPermissionTick by remember { mutableIntStateOf(0) }
 
         val sources = engineState.sources
         var selectedSourceId by remember {
@@ -132,27 +133,74 @@ class CameraPanel(private val host: ComponentActivity) {
         val selectedSource = sources.firstOrNull { it.sourceId == selectedSourceId }
             ?: engine.resolvePreferredSource(sources)
 
+        val availableFormats = remember(selectedSource) {
+            selectedSource?.availableFormats() ?: listOf(CameraStreamFormat.AUTO)
+        }
+        var selectedFormat by remember(selectedSource?.sourceId) {
+            mutableStateOf(selectedSource?.let { engine.resolvePreferredFormat(it) } ?: CameraStreamFormat.AUTO)
+        }
+        val availableResolutions = remember(selectedSource, selectedFormat) {
+            selectedSource?.resolutionsForFormat(selectedFormat).orEmpty()
+        }
         var selectedResolution by remember(selectedSource?.sourceId) {
             mutableStateOf(
-                selectedSource?.let { engine.resolvePreferredResolution(it) }
+                selectedSource?.let { engine.resolvePreferredResolution(it, selectedFormat) }
                     ?: CameraResolution(1280, 720),
             )
         }
+        val availableFps = remember(selectedSource, selectedFormat, selectedResolution) {
+            selectedSource?.fpsFor(selectedFormat, selectedResolution).orEmpty()
+        }
+        var selectedFps by remember(selectedSource?.sourceId) {
+            mutableStateOf(selectedSource?.let { engine.resolvePreferredFps(it, selectedFormat, selectedResolution) })
+        }
         var userRotation by remember(selectedSource?.sourceId) {
-            mutableIntStateOf(selectedSource?.let { prefs.rotationDegrees(it.sourceId) } ?: 0)
+            mutableIntStateOf(
+                selectedSource?.let {
+                    prefs.rotationDegrees(it.preferenceKey).takeIf { deg -> deg != 0 }
+                        ?: prefs.rotationDegrees(it.sourceId)
+                } ?: 0,
+            )
         }
         var flipH by remember(selectedSource?.sourceId) {
-            mutableStateOf(selectedSource?.let { prefs.flipHorizontal(it.sourceId, it.isFrontFacing) } ?: false)
+            mutableStateOf(selectedSource?.let { prefs.flipHorizontal(it.preferenceKey, it.isFrontFacing) } ?: false)
         }
         var flipV by remember(selectedSource?.sourceId) {
-            mutableStateOf(selectedSource?.let { prefs.flipVertical(it.sourceId) } ?: false)
+            mutableStateOf(selectedSource?.let { prefs.flipVertical(it.preferenceKey) } ?: false)
         }
         var scaleMode by remember { mutableStateOf(prefs.scaleMode()) }
 
         var userPaused by remember { mutableStateOf(true) }
         var zoomExpanded by remember { mutableStateOf(false) }
+        var formatMenuOpen by remember { mutableStateOf(false) }
         var resolutionMenuOpen by remember { mutableStateOf(false) }
+        var fpsMenuOpen by remember { mutableStateOf(false) }
         var sessionNonce by remember { mutableIntStateOf(0) }
+
+        LaunchedEffect(selectedSource) {
+            val src = selectedSource ?: return@LaunchedEffect
+            val formats = src.availableFormats()
+            val fmt = if (selectedFormat in formats) selectedFormat else engine.resolvePreferredFormat(src)
+            if (fmt != selectedFormat) selectedFormat = fmt
+            val resolutions = src.resolutionsForFormat(fmt)
+            val res = if (selectedResolution in resolutions) {
+                selectedResolution
+            } else {
+                engine.resolvePreferredResolution(src, fmt) ?: selectedResolution
+            }
+            if (res != selectedResolution) selectedResolution = res
+            val fpsOptions = src.fpsFor(fmt, res)
+            val fps = if (selectedFps != null && selectedFps in fpsOptions) {
+                selectedFps
+            } else {
+                engine.resolvePreferredFps(src, fmt, res)
+            }
+            if (fps != selectedFps) selectedFps = fps
+        }
+
+        val hasUsbPermission = remember(selectedSource, usbPermissionTick) {
+            selectedSource == null || engine.hasUsbPermission(selectedSource)
+        }
 
         var activeSurfaceTexture by remember { mutableStateOf<SurfaceTexture?>(null) }
         var activeSurface by remember { mutableStateOf<Surface?>(null) }
@@ -204,9 +252,7 @@ class CameraPanel(private val host: ComponentActivity) {
             }
         }
 
-        fun proceedAfterCameraPermissionGranted() {
-            val action = pendingAction
-            pendingAction = PendingCameraAction.NONE
+        fun proceedAfterPermissionsGranted(action: PendingCameraAction) {
             localError = ""
             when (action) {
                 PendingCameraAction.START_INLINE -> {
@@ -230,6 +276,29 @@ class CameraPanel(private val host: ComponentActivity) {
             }
         }
 
+        fun ensureUsbAndProceed(action: PendingCameraAction) {
+            val source = selectedSource
+            if (source == null || source.backend != CameraBackend.USB_UVC || engine.hasUsbPermission(source)) {
+                proceedAfterPermissionsGranted(action)
+                return
+            }
+            engine.requestUsbPermission(source) { granted ->
+                usbPermissionTick++
+                if (granted) {
+                    proceedAfterPermissionsGranted(action)
+                } else {
+                    userPaused = true
+                    localError = context.getString(R.string.uvc_err_usb_permission, source.localizedTitle(context))
+                }
+            }
+        }
+
+        fun proceedAfterCameraPermissionGranted() {
+            val action = pendingAction
+            pendingAction = PendingCameraAction.NONE
+            ensureUsbAndProceed(action)
+        }
+
         val cameraPermissionLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission(),
         ) { granted ->
@@ -246,14 +315,12 @@ class CameraPanel(private val host: ComponentActivity) {
         }
 
         fun requestStartInline() {
-            if (hasCameraPermission) {
-                localError = ""
-                userPaused = false
-                sessionNonce++
-            } else {
+            if (!hasCameraPermission) {
                 pendingAction = PendingCameraAction.START_INLINE
                 cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                return
             }
+            ensureUsbAndProceed(PendingCameraAction.START_INLINE)
         }
 
         fun requestStartOverlay() {
@@ -266,27 +333,22 @@ class CameraPanel(private val host: ComponentActivity) {
                 cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                 return
             }
-            if (Settings.canDrawOverlays(context)) {
-                scope.launch { startFloatingOverlay() }
-            } else {
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.fromParts("package", context.packageName, null),
-                )
-                runCatching { overlayPermissionLauncher.launch(intent) }.onFailure {
-                    localError = context.getString(R.string.cam_pip_need_permission)
-                }
-            }
+            ensureUsbAndProceed(PendingCameraAction.START_OVERLAY)
         }
 
         fun syncFromPreferences(source: CameraSourceDescriptor?) {
             scaleMode = prefs.scaleMode()
             if (source == null) return
             selectedSourceId = source.sourceId
-            selectedResolution = engine.resolvePreferredResolution(source) ?: selectedResolution
-            userRotation = prefs.rotationDegrees(source.sourceId)
-            flipH = prefs.flipHorizontal(source.sourceId, source.isFrontFacing)
-            flipV = prefs.flipVertical(source.sourceId)
+            val fmt = engine.resolvePreferredFormat(source)
+            selectedFormat = fmt
+            val res = engine.resolvePreferredResolution(source, fmt) ?: selectedResolution
+            selectedResolution = res
+            selectedFps = engine.resolvePreferredFps(source, fmt, res)
+            val key = source.preferenceKey
+            userRotation = prefs.rotationDegrees(key).takeIf { it != 0 } ?: prefs.rotationDegrees(source.sourceId)
+            flipH = prefs.flipHorizontal(key, source.isFrontFacing)
+            flipV = prefs.flipVertical(key)
         }
 
         // Sync preferences back if user switched camera, rotated, or flipped inside the floating window.
@@ -331,7 +393,7 @@ class CameraPanel(private val host: ComponentActivity) {
         val totalRotation = CameraGeometry.totalRotation(
             sensorOrientation = selectedSource?.sensorOrientation ?: 90,
             displayRotationDegrees = displayRotationDegrees,
-            onPhoneDisplay = hostDisplayId == Display.DEFAULT_DISPLAY,
+            onPhoneDisplay = hostDisplayId == Display.DEFAULT_DISPLAY && !(selectedSource?.isExternal ?: false),
             userRotationDegrees = userRotation,
         )
 
@@ -351,17 +413,20 @@ class CameraPanel(private val host: ComponentActivity) {
         LaunchedEffect(
             hostStarted,
             hasCameraPermission,
+            hasUsbPermission,
             userPaused,
             overlayActive,
             activeSurface,
             selectedSource?.sourceId,
+            selectedFormat,
             selectedResolution,
+            selectedFps,
             sessionNonce,
         ) {
             val surface = activeSurface
             val st = activeSurfaceTexture
             val source = selectedSource
-            if (!hostStarted || !hasCameraPermission || userPaused || overlayActive ||
+            if (!hostStarted || !hasCameraPermission || !hasUsbPermission || userPaused || overlayActive ||
                 surface == null || st == null || !surface.isValid || source == null
             ) {
                 if (!overlayActive) {
@@ -385,6 +450,8 @@ class CameraPanel(private val host: ComponentActivity) {
                 resolution = selectedResolution,
                 surfaceTexture = st,
                 surface = surface,
+                format = selectedFormat,
+                fpsRange = selectedFps,
             )
         }
 
@@ -427,16 +494,30 @@ class CameraPanel(private val host: ComponentActivity) {
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         heading()
+                        val displayRes = if (isPanelStreaming) engineState.activeResolution ?: selectedResolution else selectedResolution
+                        val displayFormat = if (isPanelStreaming) engineState.activeFormat ?: selectedFormat else selectedFormat
+                        val displayFps = if (isPanelStreaming) engineState.activeFps ?: selectedFps else selectedFps
                         val statusText = when {
                             overlayActive -> stringResource(
                                 R.string.cam_status_overlay,
                                 selectedSource?.localizedTitle(context) ?: "",
                             )
+                            isPanelStreaming && engineState.signalLost && selectedSource?.kind == CameraSourceKind.HDMI_CAPTURE ->
+                                stringResource(R.string.uvc_hdmi_signal_lost_hint)
+                            isPanelStreaming && displayFps != null -> stringResource(
+                                R.string.uvc_status_streaming_detail,
+                                selectedSource?.localizedTitle(context) ?: "",
+                                displayRes.width,
+                                displayRes.height,
+                                displayFormat.localizedLabel(context),
+                                displayFps.label(context),
+                                userRotation,
+                            )
                             isPanelStreaming -> stringResource(
                                 R.string.cam_status_streaming,
                                 selectedSource?.localizedTitle(context) ?: "",
-                                selectedResolution.width,
-                                selectedResolution.height,
+                                displayRes.width,
+                                displayRes.height,
                                 userRotation,
                             )
                             isPanelStarting -> stringResource(
@@ -576,8 +657,53 @@ class CameraPanel(private val host: ComponentActivity) {
                                 )
                             }
 
+                            if (availableFormats.size > 1 || selectedSource?.isExternal == true) {
+                                Box {
+                                    tooltip(stringResource(R.string.uvc_tip_format)) {
+                                        OutlinedButton(
+                                            onClick = { formatMenuOpen = true },
+                                            enabled = !overlayActive && availableFormats.isNotEmpty(),
+                                            modifier = Modifier.focusProperties { canFocus = false },
+                                        ) {
+                                            Text(
+                                                stringResource(
+                                                    R.string.uvc_format_label,
+                                                    selectedFormat.localizedLabel(context),
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    DropdownMenu(
+                                        expanded = formatMenuOpen,
+                                        onDismissRequest = { formatMenuOpen = false },
+                                    ) {
+                                        availableFormats.forEach { fmt ->
+                                            val label = fmt.localizedLabel(context)
+                                            DropdownMenuItem(
+                                                text = { Text(if (fmt == selectedFormat) "$label ✓" else label) },
+                                                onClick = {
+                                                    formatMenuOpen = false
+                                                    selectedFormat = fmt
+                                                    selectedSource?.let { src ->
+                                                        prefs.saveFormat(src.preferenceKey, fmt)
+                                                        val newRes = engine.resolvePreferredResolution(src, fmt)
+                                                        if (newRes != null) {
+                                                            selectedResolution = newRes
+                                                            prefs.saveResolution(src.preferenceKey, newRes)
+                                                            selectedFps = engine.resolvePreferredFps(src, fmt, newRes)
+                                                            selectedFps?.let { prefs.saveFps(src.preferenceKey, it) }
+                                                        }
+                                                    }
+                                                    if (!userPaused) sessionNonce++
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             Box {
-                                val resLabel = if (selectedSource?.supportedResolutions.isNullOrEmpty()) {
+                                val resLabel = if (availableResolutions.isEmpty()) {
                                     stringResource(R.string.cam_resolution_none)
                                 } else {
                                     stringResource(R.string.cam_resolution_label, selectedResolution.label())
@@ -585,7 +711,7 @@ class CameraPanel(private val host: ComponentActivity) {
                                 tooltip(stringResource(R.string.tip_cam_resolution)) {
                                     OutlinedButton(
                                         onClick = { resolutionMenuOpen = true },
-                                        enabled = !overlayActive && !selectedSource?.supportedResolutions.isNullOrEmpty(),
+                                        enabled = !overlayActive && availableResolutions.isNotEmpty(),
                                         modifier = Modifier.focusProperties { canFocus = false },
                                     ) {
                                         Text(resLabel)
@@ -595,7 +721,7 @@ class CameraPanel(private val host: ComponentActivity) {
                                     expanded = resolutionMenuOpen,
                                     onDismissRequest = { resolutionMenuOpen = false },
                                 ) {
-                                    selectedSource?.supportedResolutions.orEmpty().forEach { res ->
+                                    availableResolutions.forEach { res ->
                                         DropdownMenuItem(
                                             text = {
                                                 Text(
@@ -606,10 +732,47 @@ class CameraPanel(private val host: ComponentActivity) {
                                             onClick = {
                                                 resolutionMenuOpen = false
                                                 selectedResolution = res
-                                                selectedSource?.let { prefs.saveResolution(it.sourceId, res) }
+                                                selectedSource?.let { src ->
+                                                    prefs.saveResolution(src.preferenceKey, res)
+                                                    val newFps = engine.resolvePreferredFps(src, selectedFormat, res)
+                                                    selectedFps = newFps
+                                                    newFps?.let { prefs.saveFps(src.preferenceKey, it) }
+                                                }
                                                 if (!userPaused) sessionNonce++
                                             },
                                         )
+                                    }
+                                }
+                            }
+
+                            if (availableFps.isNotEmpty()) {
+                                Box {
+                                    val activeFpsLabel = (selectedFps ?: availableFps.first()).label(context)
+                                    tooltip(stringResource(R.string.uvc_tip_fps)) {
+                                        OutlinedButton(
+                                            onClick = { fpsMenuOpen = true },
+                                            enabled = !overlayActive,
+                                            modifier = Modifier.focusProperties { canFocus = false },
+                                        ) {
+                                            Text(stringResource(R.string.uvc_fps_selector, activeFpsLabel))
+                                        }
+                                    }
+                                    DropdownMenu(
+                                        expanded = fpsMenuOpen,
+                                        onDismissRequest = { fpsMenuOpen = false },
+                                    ) {
+                                        availableFps.forEach { fps ->
+                                            val label = fps.label(context)
+                                            DropdownMenuItem(
+                                                text = { Text(if (fps == selectedFps) "$label ✓" else label) },
+                                                onClick = {
+                                                    fpsMenuOpen = false
+                                                    selectedFps = fps
+                                                    selectedSource?.let { prefs.saveFps(it.preferenceKey, fps) }
+                                                    if (!userPaused) sessionNonce++
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -621,7 +784,7 @@ class CameraPanel(private val host: ComponentActivity) {
                                     onClick = {
                                         val nextRot = CameraGeometry.nextRotation(userRotation)
                                         userRotation = nextRot
-                                        selectedSource?.let { prefs.saveRotationDegrees(it.sourceId, nextRot) }
+                                        selectedSource?.let { prefs.saveRotationDegrees(it.preferenceKey, nextRot) }
                                     },
                                     label = { Text(stringResource(R.string.cam_rotate_label, userRotation)) },
                                     leadingIcon = {
@@ -642,7 +805,7 @@ class CameraPanel(private val host: ComponentActivity) {
                                     onClick = {
                                         val next = !flipH
                                         flipH = next
-                                        selectedSource?.let { prefs.saveFlipHorizontal(it.sourceId, next) }
+                                        selectedSource?.let { prefs.saveFlipHorizontal(it.preferenceKey, next) }
                                     },
                                     label = { Text(stringResource(R.string.cam_flip_h)) },
                                     leadingIcon = {
@@ -663,7 +826,7 @@ class CameraPanel(private val host: ComponentActivity) {
                                     onClick = {
                                         val next = !flipV
                                         flipV = next
-                                        selectedSource?.let { prefs.saveFlipVertical(it.sourceId, next) }
+                                        selectedSource?.let { prefs.saveFlipVertical(it.preferenceKey, next) }
                                     },
                                     label = { Text(stringResource(R.string.cam_flip_v)) },
                                     leadingIcon = {
@@ -737,7 +900,9 @@ class CameraPanel(private val host: ComponentActivity) {
                                                 selectedResolution.height,
                                             )
                                         },
-                                        onFrameRendered = {},
+                                        onFrameRendered = {
+                                            engine.notifyFrameRendered()
+                                        },
                                         onSurfaceDestroyed = {
                                             activeSurface = null
                                             activeSurfaceTexture = null
@@ -817,15 +982,35 @@ class CameraPanel(private val host: ComponentActivity) {
                                     CameraBlockingNoticeOverlay(
                                         title = activeErrorText,
                                         body = "",
-                                        buttonLabel = stringResource(R.string.cam_retry),
+                                        buttonLabel = if (selectedSource?.backend == CameraBackend.USB_UVC && !hasUsbPermission) {
+                                            stringResource(R.string.uvc_grant_usb_permission)
+                                        } else {
+                                            stringResource(R.string.cam_retry)
+                                        },
                                         onAction = { requestStartInline() },
                                     )
                                 }
+                                isPanelStreaming && engineState.signalLost && selectedSource?.kind == CameraSourceKind.HDMI_CAPTURE -> {
+                                    CameraBlockingNoticeOverlay(
+                                        title = stringResource(R.string.uvc_hdmi_signal_lost_hint),
+                                        body = "",
+                                    )
+                                }
                                 userPaused && !isPanelStreaming && !isPanelStarting -> {
+                                    val idleBody = if (selectedSource != null && !selectedSource.capabilitiesProbed) {
+                                        stringResource(R.string.uvc_usb_unprobed_hint)
+                                    } else {
+                                        stringResource(R.string.cam_idle_desc)
+                                    }
+                                    val startLabel = if (selectedSource?.backend == CameraBackend.USB_UVC && !hasUsbPermission) {
+                                        stringResource(R.string.uvc_grant_usb_permission)
+                                    } else {
+                                        stringResource(R.string.cam_start)
+                                    }
                                     CameraBlockingNoticeOverlay(
                                         title = stringResource(R.string.cam_idle_title),
-                                        body = stringResource(R.string.cam_idle_desc),
-                                        buttonLabel = stringResource(R.string.cam_start),
+                                        body = idleBody,
+                                        buttonLabel = startLabel,
                                         onAction = { requestStartInline() },
                                     )
                                 }

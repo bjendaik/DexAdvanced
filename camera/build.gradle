@@ -7,6 +7,8 @@ plugins {
 android {
     namespace 'com.dexadvanced.camera'
     compileSdk 36
+    ndkVersion '27.2.12479018'
+    externalNativeBuild.ndkBuild.path = file('src/main/cpp/Android.mk')
 
     defaultConfig {
         minSdk 31
@@ -26,6 +28,7 @@ android {
 dependencies {
     implementation project(':app')
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
+    implementation 'org.uvccamera:lib:0.0.13'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1'
 }

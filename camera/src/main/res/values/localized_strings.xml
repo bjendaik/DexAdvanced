@@ -65,4 +65,27 @@
     <string name="tip_cam_zoom">Expand or restore the live preview area.</string>
     <string name="tip_cam_resolution">Choose a supported output resolution for the active camera.</string>
     <string name="tip_cam_scale_mode">Switch display mode between Fit, Fill, and Stretch.</string>
+    <string name="uvc_err_hdmi_no_signal">No HDMI signal. Check the HDMI cable or source device.</string>
+    <string name="uvc_err_incompatible_usb">This USB camera is incompatible with UVC or has no supported video formats.</string>
+    <string name="uvc_err_no_frames">No video frames received from the USB camera. Try a lower resolution or FPS.</string>
+    <string name="uvc_err_usb_permission">USB permission was denied for %1$s.</string>
+    <string name="uvc_format_auto">Auto</string>
+    <string name="uvc_format_label">Format: %1$s</string>
+    <string name="uvc_format_mjpeg">MJPEG</string>
+    <string name="uvc_format_yuyv">YUYV</string>
+    <string name="uvc_fps_label">%1$d fps</string>
+    <string name="uvc_fps_selector">FPS: %1$s</string>
+    <string name="uvc_grant_usb_permission">Grant USB permission</string>
+    <string name="uvc_hdmi_signal_lost_hint">No HDMI signal — waiting for input from the capture card.</string>
+    <string name="uvc_need_usb_permission_desc">Allow USB access to %1$s to preview its live video feed.</string>
+    <string name="uvc_need_usb_permission_title">USB permission required</string>
+    <string name="uvc_source_external_generic">External camera</string>
+    <string name="uvc_source_hdmi_generic">HDMI Capture</string>
+    <string name="uvc_source_hdmi_named">HDMI · %1$s</string>
+    <string name="uvc_source_usb_generic">USB Camera</string>
+    <string name="uvc_source_usb_named">USB · %1$s</string>
+    <string name="uvc_status_streaming_detail">%1$s · %2$d × %3$d · %4$s · %5$s · %6$d°</string>
+    <string name="uvc_tip_format">Choose a supported video format for the active camera.</string>
+    <string name="uvc_tip_fps">Choose a supported frame rate (FPS) for the active resolution.</string>
+    <string name="uvc_usb_unprobed_hint">Grant USB access to load supported formats, resolutions, and FPS.</string>
 </resources>

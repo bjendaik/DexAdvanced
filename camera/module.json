@@ -1,10 +1,10 @@
 {
   "id": "camera",
   "title": "Camera Viewer",
-  "version": "0.1.0-dev.3",
+  "version": "0.1.0-dev.4",
   "releaseState": "dev",
   "distributionApproved": true,
-  "description": "View front and back device cameras directly or in a floating DeX window.",
+  "description": "View built-in cameras, USB UVC webcams, and HDMI capture cards directly or in a floating DeX window.",
   "minSdk": 31,
   "minCoreApiVersion": 2,
   "requiredCapabilities": {

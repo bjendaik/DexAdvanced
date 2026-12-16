@@ -87,6 +87,8 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
 
     private var currentSource: CameraSourceDescriptor? = null
     private var currentResolution = CameraResolution(1280, 720)
+    private var currentFormat = CameraStreamFormat.AUTO
+    private var currentFps: CameraFpsRange? = null
     private var userRotation = 0
     private var flipH = false
     private var flipV = false
@@ -155,6 +157,16 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (chosenSource.backend == CameraBackend.USB_UVC && !engine.hasUsbPermission(chosenSource)) {
+            val localized = AppLocales.localizedContext(this)
+            Toast.makeText(
+                this,
+                localized.getString(R.string.uvc_err_usb_permission, chosenSource.localizedTitle(localized)),
+                Toast.LENGTH_SHORT,
+            ).show()
+            stopSelf()
+            return START_NOT_STICKY
+        }
 
         loadSourceSettings(chosenSource)
 
@@ -211,10 +223,13 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
 
     private fun loadSourceSettings(source: CameraSourceDescriptor) {
         currentSource = source
-        currentResolution = engine.resolvePreferredResolution(source) ?: CameraResolution(1280, 720)
-        userRotation = prefs.rotationDegrees(source.sourceId)
-        flipH = prefs.flipHorizontal(source.sourceId, source.isFrontFacing)
-        flipV = prefs.flipVertical(source.sourceId)
+        currentFormat = engine.resolvePreferredFormat(source)
+        currentResolution = engine.resolvePreferredResolution(source, currentFormat) ?: CameraResolution(1280, 720)
+        currentFps = engine.resolvePreferredFps(source, currentFormat, currentResolution)
+        val key = source.preferenceKey
+        userRotation = prefs.rotationDegrees(key).takeIf { it != 0 } ?: prefs.rotationDegrees(source.sourceId)
+        flipH = prefs.flipHorizontal(key, source.isFrontFacing)
+        flipV = prefs.flipVertical(key)
         scaleMode = prefs.scaleMode()
         prefs.setSelectedSourceId(source.sourceId)
     }
@@ -350,7 +365,10 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
                 applyPreviewTransform()
             },
             onFrameRendered = {
-                statusText?.visibility = View.GONE
+                engine.notifyFrameRendered()
+                if (!engine.state.value.signalLost) {
+                    statusText?.visibility = View.GONE
+                }
             },
             onSurfaceDestroyed = {
                 activeSurface = null
@@ -823,11 +841,32 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
     private fun observeEngineErrors() {
         serviceScope.launch {
             engine.state.collect { state ->
-                if (state.owner == CameraOwnerMode.NONE && state.status == CameraStreamStatus.ERROR && state.error != null) {
-                    val strings = AppLocales.localizedContext(this@CameraOverlayService)
-                    statusText?.apply {
-                        text = formatCameraError(strings, state.error)
-                        visibility = View.VISIBLE
+                val strings = AppLocales.localizedContext(this@CameraOverlayService)
+                if (state.owner == CameraOwnerMode.OVERLAY &&
+                    state.status == CameraStreamStatus.STREAMING &&
+                    state.activeResolution != null &&
+                    state.activeResolution != currentResolution
+                ) {
+                    currentResolution = state.activeResolution
+                    applyPreviewTransform()
+                }
+                when {
+                    state.owner == CameraOwnerMode.NONE && state.status == CameraStreamStatus.ERROR && state.error != null -> {
+                        statusText?.apply {
+                            text = formatCameraError(strings, state.error)
+                            visibility = View.VISIBLE
+                        }
+                    }
+                    state.owner == CameraOwnerMode.OVERLAY && state.status == CameraStreamStatus.STREAMING && state.signalLost -> {
+                        statusText?.apply {
+                            text = strings.getString(R.string.uvc_hdmi_signal_lost_hint)
+                            visibility = View.VISIBLE
+                        }
+                    }
+                    state.owner == CameraOwnerMode.OVERLAY && state.status == CameraStreamStatus.STREAMING && !state.signalLost -> {
+                        if (statusText?.text == strings.getString(R.string.uvc_hdmi_signal_lost_hint)) {
+                            statusText?.visibility = View.GONE
+                        }
                     }
                 }
             }
@@ -853,6 +892,8 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
                 resolution = currentResolution,
                 surfaceTexture = st,
                 surface = surface,
+                format = currentFormat,
+                fpsRange = currentFps,
             )
             updateNotification(source)
         }
@@ -870,21 +911,21 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
     private fun rotateNext() {
         val source = currentSource ?: return
         userRotation = CameraGeometry.nextRotation(userRotation)
-        prefs.saveRotationDegrees(source.sourceId, userRotation)
+        prefs.saveRotationDegrees(source.preferenceKey, userRotation)
         updateHeaderAndTransform()
     }
 
     private fun toggleFlipH() {
         val source = currentSource ?: return
         flipH = !flipH
-        prefs.saveFlipHorizontal(source.sourceId, flipH)
+        prefs.saveFlipHorizontal(source.preferenceKey, flipH)
         updateHeaderAndTransform()
     }
 
     private fun toggleFlipV() {
         val source = currentSource ?: return
         flipV = !flipV
-        prefs.saveFlipVertical(source.sourceId, flipV)
+        prefs.saveFlipVertical(source.preferenceKey, flipV)
         updateHeaderAndTransform()
     }
 
@@ -1218,12 +1259,19 @@ internal fun scaleModeLabel(context: Context, mode: CameraScaleMode): String = w
 
 internal fun formatCameraError(context: Context, error: CameraErrorInfo): String = when (error.code) {
     CameraErrorCode.PERMISSION_DENIED -> context.getString(R.string.cam_err_permission)
+    CameraErrorCode.USB_PERMISSION_DENIED -> context.getString(
+        R.string.uvc_err_usb_permission,
+        error.detail?.takeIf { it.isNotBlank() } ?: context.getString(R.string.uvc_source_usb_generic),
+    )
     CameraErrorCode.CAMERA_IN_USE -> context.getString(R.string.cam_err_in_use)
     CameraErrorCode.MAX_CAMERAS_IN_USE -> context.getString(R.string.cam_err_max_cameras)
     CameraErrorCode.CAMERA_DISABLED -> context.getString(R.string.cam_err_disabled)
     CameraErrorCode.DISCONNECTED -> context.getString(R.string.cam_err_disconnected)
     CameraErrorCode.NO_CAMERA -> context.getString(R.string.cam_err_no_camera)
     CameraErrorCode.RESOURCE_CONFLICT -> context.getString(R.string.cam_err_resource_conflict)
+    CameraErrorCode.INCOMPATIBLE_DEVICE -> context.getString(R.string.uvc_err_incompatible_usb)
+    CameraErrorCode.HDMI_NO_SIGNAL -> context.getString(R.string.uvc_err_hdmi_no_signal)
+    CameraErrorCode.NO_FRAMES -> context.getString(R.string.uvc_err_no_frames)
     CameraErrorCode.OPEN_FAILED -> context.getString(
         R.string.cam_err_open_failed,
         error.detail?.takeIf { it.isNotBlank() } ?: error.code.name,
