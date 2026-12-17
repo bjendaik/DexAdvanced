@@ -124,7 +124,7 @@ Base owns the app shell, navigation, module management, and OTA. Core exposes sh
 | Multi Monitor | [`multimonitor/`](multimonitor/) | `1.0.0` · Stable |
 | DeX Web | [`dexweb/`](dexweb/) | `1.0.2` · Stable |
 | S Pen Air Mouse | [`spen/`](spen/) | `1.0.0` · Stable |
-| Camera Viewer | [`camera/`](camera/) | `0.1.0-dev.7` · DEV |
+| Camera Viewer | [`camera/`](camera/) | `0.1.0-dev.8` · DEV |
 
 For work on modules or OTA, read [AGENTS.md](AGENTS.md) and the [module OTA guide](docs/module-only-ota.md). A module's logical version is independent of Android `versionCode`. Its split still needs the target Base's package, split ID, version code, signing certificate, and compatible resources, SDK, Core API, and capabilities. Reassess compatibility before changing a shared contract or raising Base/Core.
 

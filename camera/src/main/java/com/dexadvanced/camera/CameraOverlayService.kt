@@ -58,7 +58,8 @@ import kotlin.math.roundToInt
 /**
  * Always-on-top floating Camera Viewer overlay on Samsung DeX.
  * Supports free independent 4-edge & 4-corner resizing, Fit/Fill/Stretch scale modes,
- * and automatic 3-second fade-out of borders/controls when idle without altering image size/ratio.
+ * click-to-reveal controls on hover, and automatic 1.5-second fade-out after the pointer leaves
+ * without altering image size/ratio.
  */
 class CameraOverlayService : Service(), DisplayManager.DisplayListener {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -305,8 +306,9 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
             isChromeVisible = { chromeVisible },
             onPointerEnteredOrMoved = {
                 pointerInsideWindow = true
-                cancelHideTimer()
-                setChromeVisible(visible = true, animate = true)
+                if (chromeVisible) {
+                    cancelHideTimer()
+                }
             },
             onPointerExited = {
                 pointerInsideWindow = false
@@ -1147,7 +1149,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         private const val ACTION_STOP = "com.dexadvanced.camera.STOP_OVERLAY"
         private const val EXTRA_DISPLAY_ID = "display_id"
         private const val EXTRA_SOURCE_ID = "source_id"
-        private const val AUTO_HIDE_DELAY_MS = 3_000L
+        internal const val AUTO_HIDE_DELAY_MS = 1_500L
         private const val FADE_IN_MS = 160L
         private const val FADE_OUT_MS = 240L
 
@@ -1201,10 +1203,11 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
 }
 
 /**
- * Root non-focusable container tracking pointer hover & touch to auto-reveal/auto-hide overlay chrome.
+ * Root non-focusable container tracking pointer hover & touch to reveal/hide overlay chrome.
+ * Hover only tracks the pointer; clicking or touching reveals hidden controls.
  */
 @SuppressLint("ViewConstructor")
-private class OverlayRootLayout(
+internal class OverlayRootLayout(
     context: Context,
     private val isChromeVisible: () -> Boolean,
     private val onPointerEnteredOrMoved: () -> Unit,
