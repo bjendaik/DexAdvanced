@@ -1,7 +1,7 @@
 {
-  "buildId": "c96d2c39e97cc46ab59ad3714c447447dd84184e-49229410929-1",
-  "hostVersionCode": 103,
-  "hostVersionName": "0.4.29",
+  "buildId": "5646db717d3a900735a3e4441110396e6e474bb6-50058502528-1",
+  "hostVersionCode": 109,
+  "hostVersionName": "0.4.34",
   "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
   "signingMode": "persistent",
   "core": {
@@ -120,7 +120,33 @@
   },
   "base": {
     "filename": "DexAdvanced-base.apk",
-    "size": 19065349,
-    "sha256": "4bb064b3a4bfe2538970a00f5b49b0ea7b0bc42acb1e50d7f28231b2943bdee0"
+    "size": 19516214,
+    "sha256": "a409aa12c7f9b803f61649f61c8583e7f9da4febfa2797977cee6fb22c9c62c8"
+  },
+  "releaseNotes": {
+    "version": "0.4.34",
+    "releaseDate": "2026-12-17",
+    "translations": {
+      "en": {
+        "features": [
+          "Read release notes for DeX Advanced in Settings → Software update and for individual modules in Module Center.",
+          "Base 109 supports the dedicated USB camera process used by the optional Camera Viewer DEV module."
+        ],
+        "fixes": [],
+        "improvements": [
+          "Read the installed version’s notes and saved version history offline."
+        ]
+      },
+      "vi": {
+        "features": [
+          "Xem ghi chú phát hành DeX Advanced trong Cài đặt → Cập nhật phần mềm và ghi chú của từng module trong Trung tâm module.",
+          "Base 109 hỗ trợ tiến trình USB camera riêng cho module tùy chọn Camera Viewer DEV."
+        ],
+        "fixes": [],
+        "improvements": [
+          "Xem ghi chú của phiên bản đã cài và lịch sử đã lưu khi không có mạng."
+        ]
+      }
+    }
   }
 }
