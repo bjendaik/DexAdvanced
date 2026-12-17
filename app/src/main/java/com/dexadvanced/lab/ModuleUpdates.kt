@@ -34,6 +34,7 @@ internal data class ModuleOfferState(
     val installed: Map<String, CatalogPolicy.ModuleRevision> = emptyMap(),
     val updates: Map<String, String> = emptyMap(),
     val installs: Map<String, ModuleCatalog.Entry> = emptyMap(),
+    val updateNotes: Map<String, ReleaseNotes> = emptyMap(),
 )
 
 internal object ModuleUpdates {
@@ -122,7 +123,14 @@ internal object ModuleUpdates {
             val spec = ModuleRegistry.find(id) ?: return@mapNotNull null
             ModuleCatalog.independentEntry(context, index, spec, null)?.let { id to it }
         }.toMap()
-        offerState.value = ModuleOfferState(installed, updates, installs)
+        val updateNotes = updates.keys.mapNotNull { id ->
+            index?.catalog()?.modules?.get(id)?.releaseNotes?.let { id to it }
+        }.toMap()
+        offerState.value = ModuleOfferState(installed, updates, installs, updateNotes)
+        // Capture notes from the installed APK even when the update index has since changed.
+        val history = ReleaseNotesStore(context)
+        history.installedBase()
+        for (id in installed.keys) history.installedModule(id)
         runCatching { notify(context, updates) }.onFailure {
             DiagnosticLog.record(context, "host", "catalog.module-update-notice", it)
         }

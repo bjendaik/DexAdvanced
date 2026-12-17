@@ -10,6 +10,12 @@ class CameraPreferences(context: Context) {
 
     fun selectedSourceId(): String? = prefs.getString(KEY_SELECTED_SOURCE, null)
 
+    fun sourceSettingsKey(sourceId: String): String? = prefs.getString("source_settings_$sourceId", null)
+
+    fun setSourceSettingsKey(sourceId: String, key: String) {
+        prefs.edit().putString("source_settings_$sourceId", key).apply()
+    }
+
     fun setSelectedSourceId(sourceId: String) {
         prefs.edit().putString(KEY_SELECTED_SOURCE, sourceId).apply()
     }

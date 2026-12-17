@@ -124,11 +124,16 @@ object UsbUvcClassifier {
     fun classifyKind(sig: UsbDeviceSignature): CameraSourceKind =
         if (isReliableHdmiCapture(sig)) CameraSourceKind.HDMI_CAPTURE else CameraSourceKind.USB_UVC
 
-    fun stableKey(sig: UsbDeviceSignature): String {
-        val vidPid = "%04x:%04x".format(Locale.US, sig.vendorId, sig.productId)
-        val serial = sig.serialNumber?.trim()?.takeIf {
+    fun modelKey(sig: UsbDeviceSignature): String = modelKey(sig.vendorId, sig.productId)
+
+    internal fun modelKey(vendorId: Int, productId: Int): String =
+        "%04x:%04x".format(Locale.US, vendorId, productId)
+
+    fun serial(sig: UsbDeviceSignature): String? =
+        sig.serialNumber?.trim()?.takeIf {
             it.isNotEmpty() && !it.equals("0000", ignoreCase = true) && !it.equals("000000000000", ignoreCase = true)
         }
-        return if (serial != null) "$vidPid:$serial" else vidPid
-    }
+
+    fun stableKey(sig: UsbDeviceSignature): String =
+        serial(sig)?.let { "${modelKey(sig)}:$it" } ?: modelKey(sig)
 }

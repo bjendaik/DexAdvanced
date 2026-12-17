@@ -172,6 +172,7 @@ jobs:
           mkdir -p dist
           cp "$catalog_dir/DexAdvanced-base.apk" "dist/$asset"
           sha256sum "dist/$asset"
+          python3 scripts/lab-catalog.py render-release-notes "$catalog_dir/catalog.json" "$RUNNER_TEMP/catalog-release-notes.md"
 
       - name: Promote latest.json on ota-catalog
         if: inputs.update_latest_json && !inputs.prerelease
@@ -185,9 +186,14 @@ jobs:
           python3 scripts/lab-catalog.py publish "ota-publication/catalog/$BUILD_ID" ota-publication "$BUILD_ID" --channel public
           python3 - <<'PY'
           import json, os, pathlib
-          latest = json.loads(pathlib.Path("ota-publication/latest.json").read_text(encoding="utf-8"))
-          if latest.get("buildId") != os.environ["BUILD_ID"]:
+          root = pathlib.Path("ota-publication")
+          build_id = os.environ["BUILD_ID"]
+          latest = json.loads((root / "latest.json").read_text(encoding="utf-8"))
+          if latest.get("buildId") != build_id:
               raise SystemExit("latest.json did not advance to the accepted build_id.")
+          catalog = json.loads((root / "catalog" / build_id / "catalog.json").read_text(encoding="utf-8"))
+          if latest.get("releaseNotes") != catalog.get("releaseNotes"):
+              raise SystemExit("latest.json release notes do not match the accepted catalog.")
           PY
           cd ota-publication
           git config user.name "github-actions[bot]"
@@ -207,10 +213,13 @@ jobs:
         run: |
           set -euo pipefail
           notes=(--generate-notes)
+          catalog_notes="$RUNNER_TEMP/catalog-release-notes.md"
           release_notes="docs/releases/$VERSION.md"
           source_notes=app/src/main/res/raw/release_notes.txt
           english_notes=app/src/main/res/raw-en/release_notes.txt
-          if [[ -s "$release_notes" ]]; then
+          if [[ -s "$catalog_notes" ]]; then
+            notes=(--notes-file "$catalog_notes")
+          elif [[ -s "$release_notes" ]]; then
             notes=(--notes-file "$release_notes")
           elif [[ -f "$source_notes" && "$(head -n 1 "$source_notes")" == "$VERSION" ]]; then
             {

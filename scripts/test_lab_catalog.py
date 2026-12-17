@@ -1,15 +1,19 @@
 import importlib.util
+import json
 import os
 import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 
 spec = importlib.util.spec_from_file_location("lab_catalog", pathlib.Path(__file__).with_name("lab-catalog.py"))
 catalog = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(catalog)
+
+NOTES_ASSET = "assets/dexadvanced/base-release-notes.json"
 
 
 class PublishTest(unittest.TestCase):
@@ -21,9 +25,27 @@ class PublishTest(unittest.TestCase):
         self.source = self.root / "apk"
         self.source.mkdir()
         self.signer = "a" * 64
-        names = ["base", *catalog.version()["moduleIds"].split(","), "spen"]
+        names = [*catalog.version()["moduleIds"].split(","), "spen"]
         for name in names:
             (self.source / f"DexAdvanced-{name}.apk").write_bytes(name.encode())
+        self.write_base()
+
+    def write_base(self, notes=None):
+        with zipfile.ZipFile(self.source / "DexAdvanced-base.apk", "w") as apk:
+            apk.writestr("classes.dex", "original Base")
+            if notes is not None:
+                apk.writestr(NOTES_ASSET, json.dumps(notes, ensure_ascii=False))
+
+    def base_notes(self):
+        return {
+            "version": catalog.version()["hostVersionName"],
+            "releaseDate": "2026-12-17",
+            "translations": {
+                "en": {"features": ["Show release notes."], "fixes": [], "improvements": []},
+                "vi": {"features": ["Xem ghi chú phát hành."], "fixes": [], "improvements": []},
+                "en-GB": {"improvements": ["Browse the changelog."]},
+            },
+        }
 
     def publish(self, code, attempt, mode, signer, pin, spen_version=None, channel=None):
         build = f"{'1' * 40}-1-{attempt}"
@@ -113,6 +135,95 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(before, published.read_bytes())
         self.assertEqual(build, catalog.load_json(self.target / "acceptance.json")["buildId"])
+
+    def test_base_catalog_and_both_pointers_share_the_bundled_notes(self):
+        notes = self.base_notes()
+        self.write_base(notes)
+        build, result = self.publish(109, 1, "persistent", self.signer, self.signer, channel="acceptance")
+        self.assertEqual(0, result.returncode, result.stderr)
+        accepted = self.target / "catalog" / build
+        published = accepted / "catalog.json"
+        before = published.read_bytes()
+        catalog.publish(accepted, self.target, build, self.signer)
+        for path in (published, self.target / "acceptance.json", self.target / "latest.json"):
+            self.assertEqual(notes, catalog.load_json(path)["releaseNotes"])
+        self.assertEqual(before, published.read_bytes())
+
+    def test_catalog_without_bundled_notes_can_still_be_promoted(self):
+        build, result = self.publish(108, 1, "persistent", self.signer, self.signer, channel="catalog-only")
+        self.assertEqual(0, result.returncode, result.stderr)
+        source = self.target / "catalog" / build
+        catalog.publish(source, self.target, build, self.signer)
+        for path in (source / "catalog.json", self.target / "latest.json"):
+            self.assertNotIn("releaseNotes", catalog.load_json(path))
+
+    def test_generation_rejects_invalid_bundled_notes(self):
+        notes = self.base_notes()
+        invalid = (
+            ("version", {**notes, "version": "0.0.1"}),
+            ("date", {**notes, "releaseDate": "2026-02-31"}),
+            ("date format", {**notes, "releaseDate": "20261217"}),
+            ("missing English", {**notes, "translations": {"vi": notes["translations"]["vi"]}}),
+            ("invalid locale tag", {**notes, "translations": {
+                "en": notes["translations"]["en"], "en-a": notes["translations"]["vi"],
+            }}),
+            ("bullet type", {**notes, "translations": {"en": {"fixes": "Use an array."}}}),
+            ("bullet length", {**notes, "translations": {"en": {"fixes": ["x" * 2048]}}}),
+            ("bullet count", {**notes, "translations": {"en": {"fixes": ["x"] * 100}}}),
+            ("UTF-8 object size", {**notes, "translations": {"en": {"fixes": ["ệ" * 490] * 9}}}),
+        )
+        for reason, candidate in invalid:
+            with self.subTest(reason=reason):
+                path = self.source / "catalog.json"
+                path.unlink(missing_ok=True)
+                self.write_base(candidate)
+                with self.assertRaisesRegex(ValueError, "releaseNotes"):
+                    catalog.generate(self.source, f"{'1' * 40}-1-1", self.signer, "persistent")
+                self.assertFalse(path.exists())
+
+    def test_publication_rejects_metadata_larger_than_the_android_catalog_limit(self):
+        build = f"{'1' * 40}-1-1"
+        catalog.generate(self.source, build, self.signer, "persistent")
+        with (self.source / "catalog.json").open("ab") as file:
+            file.write(b" " * 65536)
+        with self.assertRaisesRegex(ValueError, "65536"):
+            catalog.publish(self.source, self.target, build, self.signer)
+        self.assertFalse(self.target.exists())
+
+    def test_publication_rejects_notes_that_differ_from_the_bundled_asset(self):
+        notes = self.base_notes()
+        self.write_base(notes)
+        build = f"{'1' * 40}-1-1"
+        catalog.generate(self.source, build, self.signer, "persistent")
+        path = self.source / "catalog.json"
+        data = catalog.load_json(path)
+        data["releaseNotes"]["translations"]["en"]["features"] = ["Different notes."]
+        catalog.write_json(path, data)
+        with self.assertRaisesRegex(ValueError, "releaseNotes"):
+            catalog.publish(self.source, self.target, build, self.signer)
+        self.assertFalse(self.target.exists())
+
+    def test_release_body_uses_validated_catalog_notes_and_is_empty_for_old_catalogs(self):
+        build = f"{'1' * 40}-1-1"
+        output = self.root / "release.md"
+        for notes in (self.base_notes(), None):
+            with self.subTest(with_notes=notes is not None):
+                self.write_base(notes)
+                catalog.generate(self.source, build, self.signer, "persistent")
+                subprocess.run(
+                    [sys.executable, spec.origin, "render-release-notes", self.source / "catalog.json", output],
+                    check=True,
+                )
+                body = output.read_text(encoding="utf-8")
+                if notes is None:
+                    self.assertEqual("", body)
+                else:
+                    self.assertIn("## Tiếng Việt", body)
+                    self.assertIn("- Xem ghi chú phát hành.", body)
+                    self.assertIn("## English", body)
+                    self.assertIn("- Show release notes.", body)
+                    self.assertIn("## en-GB", body)
+                    self.assertNotIn("### Fixes", body)
 
 
 if __name__ == "__main__":

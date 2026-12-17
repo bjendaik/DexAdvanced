@@ -196,6 +196,11 @@ internal fun ModuleCenterPage(
             }
             val displayed = independent ?: if (installed || canInstall || next == null) local else next
             val revision = offers.installed[spec.id]
+            val paired = next?.takeIf { entry ->
+                revision != null && offers.updates[spec.id] == null && newerBuild?.available == true &&
+                    entry.releaseState.visible(experimental, false) && ModuleVersion.newer(entry.version, revision.version())
+            }
+            val updateVersion = offers.updates[spec.id] ?: paired?.version
             val installStatus = when {
                 installed || canInstall -> null
                 update != null -> R.string.module_requires_app_update
@@ -214,7 +219,13 @@ internal fun ModuleCenterPage(
                 canInstall = canInstall,
                 installStatus = installStatus,
                 onInstallWithUpdate = update?.let { { installUpdate(it, spec.id) } },
-                updateVersion = offers.updates[spec.id],
+                updateVersion = updateVersion,
+                availableNotes = offers.updateNotes[spec.id] ?: paired?.releaseNotes ?:
+                    displayed?.takeIf {
+                        !installed && it.releaseState.visible(experimental, false) &&
+                            (it == local || it == independent || newerBuild?.available == true)
+                    }?.releaseNotes,
+                experimental = experimental,
                 onUpdate = offers.updates[spec.id]?.let { version ->
                     {
                         withInstallPermission {
@@ -222,7 +233,7 @@ internal fun ModuleCenterPage(
                             onRefresh()
                         }
                     }
-                },
+                } ?: paired?.let { { installUpdate(checkNotNull(newerBuild), spec.id) } },
                 tourSample = spec.id == sampleInstalled,
                 busy = busy,
                 operation = operation?.takeIf { it.moduleId == spec.id },
@@ -245,6 +256,15 @@ internal fun ModuleCenterPage(
                     Text(stringResource(if (entry.minSdk > sdk) R.string.module_android_unsupported
                         else R.string.module_requires_app_update))
                     if (!newerBuild.available && entry.minSdk <= sdk) Text(newerBuild.message)
+                    if (newerBuild.available && entry.releaseState.visible(experimental, false)) {
+                        ReleaseHistoryButton(
+                            scopeId = entry.id,
+                            title = title,
+                            experimental = experimental,
+                            availableVersion = entry.version,
+                            availableNotes = entry.releaseNotes,
+                        )
+                    }
                     Button(
                         enabled = !busy && newerBuild.available && entry.compatibleWith(remote, sdk),
                         onClick = { installUpdate(newerBuild, entry.id) },
@@ -304,6 +324,8 @@ private fun ModuleCard(
     installStatus: Int?,
     onInstallWithUpdate: (() -> Unit)?,
     updateVersion: String?,
+    availableNotes: ReleaseNotes?,
+    experimental: Boolean,
     onUpdate: (() -> Unit)?,
     tourSample: Boolean,
     busy: Boolean,
@@ -329,6 +351,7 @@ private fun ModuleCard(
     Panel("$title · $badge$pinSuffix", spec.iconRes, updateAvailable = updateVersion != null) {
         Text(stringResource(spec.descriptionRes), style = MaterialTheme.typography.bodySmall)
         if (version.isNotBlank()) Text(stringResource(R.string.module_version_label, version), style = MaterialTheme.typography.labelMedium)
+        if (updateVersion != null) Text(stringResource(R.string.release_notes_available, updateVersion))
         if (broken && InstallStatusReceiver.pendingOpen(context) == spec.id) {
             Text(stringResource(R.string.module_open_after_restart, stringResource(spec.titleRes)))
         }
@@ -337,6 +360,16 @@ private fun ModuleCard(
         }
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ReleaseHistoryButton(
+                scopeId = spec.id,
+                title = title,
+                experimental = experimental,
+                installedVersion = version.takeIf { installed && it.isNotBlank() },
+                availableVersion = updateVersion ?: version.takeIf {
+                    !installed && releaseState.visible(experimental, false) && it.isNotBlank()
+                },
+                availableNotes = availableNotes,
+            )
             if (installed) {
                 OutlinedButton(
                     enabled = !busy && canOpen,
@@ -357,7 +390,7 @@ private fun ModuleCard(
                 if (onUpdate != null) {
                     OutlinedButton(enabled = !busy, onClick = onUpdate) {
                         OperationLabel(R.string.module_update_action, operation?.takeIf {
-                            it.action == ModulePackageChange.Action.SPLIT_UPDATE
+                            it.action == ModulePackageChange.Action.SPLIT_UPDATE || it.action == ModulePackageChange.Action.UPDATE
                         })
                     }
                 }

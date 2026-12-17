@@ -15,7 +15,6 @@ import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.PixelFormat
-import android.graphics.SurfaceTexture
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.os.Build
@@ -29,7 +28,6 @@ import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.PointerIcon
-import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -81,8 +79,6 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
     private var flipVButton: ImageButton? = null
     private var scaleModeButton: TextView? = null
 
-    private var activeSurfaceTexture: SurfaceTexture? = null
-    private var activeSurface: Surface? = null
     private var targetDisplayId = Display.INVALID_DISPLAY
 
     private var currentSource: CameraSourceDescriptor? = null
@@ -123,7 +119,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
             CoreServices.packageChange().isPreparingFor(CameraEngine.MODULE_ID) ||
             (_active.value && activeService !== this)
         ) {
-            stopSelf()
+            closeOverlay()
             return START_NOT_STICKY
         }
 
@@ -151,23 +147,12 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         val sources = engine.refreshSources()
         val requestedSourceId = intent?.getStringExtra(EXTRA_SOURCE_ID)
         val chosenSource = sources.firstOrNull { it.sourceId == requestedSourceId }
-            ?: engine.resolvePreferredSource(sources)
+            ?: if (requestedSourceId == null) engine.resolvePreferredSource(sources) else null
         if (chosenSource == null) {
             Toast.makeText(this, R.string.cam_err_no_camera, Toast.LENGTH_SHORT).show()
             stopSelf()
             return START_NOT_STICKY
         }
-        if (chosenSource.backend == CameraBackend.USB_UVC && !engine.hasUsbPermission(chosenSource)) {
-            val localized = AppLocales.localizedContext(this)
-            Toast.makeText(
-                this,
-                localized.getString(R.string.uvc_err_usb_permission, chosenSource.localizedTitle(localized)),
-                Toast.LENGTH_SHORT,
-            ).show()
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
         loadSourceSettings(chosenSource)
 
         activeService = this
@@ -195,8 +180,6 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         serviceScope.cancel()
         runCatching { displayManager.unregisterDisplayListener(this) }
         removeOverlayView()
-        activeSurface = null
-        activeSurfaceTexture = null
         if (activeService === this) {
             activeService = null
             finishOverlay(applicationContext, engine, tasks)
@@ -217,7 +200,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
 
     override fun onDisplayRemoved(displayId: Int) {
         if (displayId == targetDisplayId) {
-            stopSelf()
+            closeOverlay()
         }
     }
 
@@ -355,26 +338,22 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         // Camera preview ALWAYS occupies 100% of the window bounds so showing/hiding chrome never shifts it.
         val preview = CameraPreviewView(
             context = winCtx,
-            onSurfaceAvailable = { st, surface ->
-                activeSurfaceTexture = st
-                activeSurface = surface
-                startCameraSession()
-            },
+            onSurfaceAvailable = { _, _ -> startCameraSession() },
             onSurfaceSizeChanged = { _ ->
                 // Update GPU Matrix only; do not reallocate buffer or restart Camera2 during drag resize.
                 applyPreviewTransform()
             },
-            onFrameRendered = {
-                engine.notifyFrameRendered()
-                if (!engine.state.value.signalLost) {
+            onFrameRendered = { texture ->
+                engine.notifyFrameRendered(CameraOwnerMode.OVERLAY, texture)
+                val state = engine.state.value
+                if (previewView?.currentPreviewTarget()?.first === texture && state.owner == CameraOwnerMode.OVERLAY &&
+                    state.status == CameraStreamStatus.STREAMING && !state.signalLost) {
                     statusText?.visibility = View.GONE
                 }
             },
-            onSurfaceDestroyed = {
-                activeSurface = null
-                activeSurfaceTexture = null
+            onSurfaceDestroyed = { texture ->
+                engine.surfaceDestroyed(CameraOwnerMode.OVERLAY, texture)
                 sessionJob?.cancel()
-                serviceScope.launch { engine.stopIfOwner(CameraOwnerMode.OVERLAY) }
             },
             onHostDisplayChanged = { _, _ -> },
         )
@@ -463,7 +442,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
             expandToFullApp()
         })
         header.addView(headerIconButton(winCtx, R.drawable.ic_cam_close, R.string.cam_pip_close) {
-            stopSelf()
+            closeOverlay()
         })
 
         var dragStartRawX = 0f
@@ -842,18 +821,41 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         serviceScope.launch {
             engine.state.collect { state ->
                 val strings = AppLocales.localizedContext(this@CameraOverlayService)
-                if (state.owner == CameraOwnerMode.OVERLAY &&
-                    state.status == CameraStreamStatus.STREAMING &&
-                    state.activeResolution != null &&
-                    state.activeResolution != currentResolution
-                ) {
-                    currentResolution = state.activeResolution
-                    applyPreviewTransform()
+                if (state.owner != CameraOwnerMode.OVERLAY) return@collect
+                if (state.status == CameraStreamStatus.STREAMING) {
+                    val previousId = currentSource?.sourceId
+                    currentSource = state.activeSource ?: currentSource
+                    currentResolution = state.activeResolution ?: currentResolution
+                    currentFormat = state.activeFormat ?: currentFormat
+                    currentFps = state.activeFps
+                    updateHeaderAndTransform()
+                    if (previousId != currentSource?.sourceId) currentSource?.let(::updateNotification)
+                }
+                val usbProgress = usbProgressMessage(state)
+                val canRetryUsb = state.status == CameraStreamStatus.ERROR &&
+                    state.error?.code?.isUsbRetryable == true
+                statusText?.apply {
+                    setOnClickListener(if (canRetryUsb) View.OnClickListener {
+                        serviceScope.launch { engine.retryUsb(CameraOwnerMode.OVERLAY) }
+                    } else null)
+                    isClickable = canRetryUsb
                 }
                 when {
-                    state.owner == CameraOwnerMode.NONE && state.status == CameraStreamStatus.ERROR && state.error != null -> {
+                    usbProgress != null -> {
                         statusText?.apply {
-                            text = formatCameraError(strings, state.error)
+                            text = strings.getString(usbProgress)
+                            visibility = View.VISIBLE
+                        }
+                    }
+                    state.status == CameraStreamStatus.ERROR && state.error != null -> {
+                        statusText?.apply {
+                            val message = formatCameraError(strings, state.error)
+                            text = if (canRetryUsb) {
+                                val label = if (state.error.code.isUsbPermissionError) {
+                                    R.string.uvc_grant_usb_permission
+                                } else R.string.cam_retry
+                                "$message\n${strings.getString(label)}"
+                            } else message
                             visibility = View.VISIBLE
                         }
                     }
@@ -864,9 +866,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
                         }
                     }
                     state.owner == CameraOwnerMode.OVERLAY && state.status == CameraStreamStatus.STREAMING && !state.signalLost -> {
-                        if (statusText?.text == strings.getString(R.string.uvc_hdmi_signal_lost_hint)) {
-                            statusText?.visibility = View.GONE
-                        }
+                        statusText?.visibility = View.GONE
                     }
                 }
             }
@@ -875,8 +875,8 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
 
     private fun startCameraSession() {
         val source = currentSource ?: return
-        val st = activeSurfaceTexture ?: return
-        val surface = activeSurface ?: return
+        val view = previewView ?: return
+        val (st, surface) = view.currentPreviewTarget() ?: return
         if (!surface.isValid) return
 
         val strings = AppLocales.localizedContext(this)
@@ -894,6 +894,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
                 surface = surface,
                 format = currentFormat,
                 fpsRange = currentFps,
+                replaceTarget = view::replacePreviewTargetForRecovery,
             )
             updateNotification(source)
         }
@@ -905,7 +906,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         if (next.sourceId == currentSource?.sourceId) return
         loadSourceSettings(next)
         updateHeaderAndTransform()
-        startCameraSession()
+        previewView?.replacePreviewTarget()
     }
 
     private fun rotateNext() {
@@ -982,12 +983,20 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(CameraPanel.OPEN_PAGE, true)
         }
-        stopSelf()
+        closeOverlay()
         if (launchIntent != null) {
             val options = ActivityOptions.makeBasic().apply {
                 if (displayId > Display.DEFAULT_DISPLAY) setLaunchDisplayId(displayId)
             }
             runCatching { startActivity(launchIntent, options.toBundle()) }
+        }
+    }
+
+    private fun closeOverlay() {
+        serviceScope.launch {
+            sessionJob?.cancel()
+            if (activeService === this@CameraOverlayService) engine.stopIfOwner(CameraOwnerMode.OVERLAY)
+            stopSelf()
         }
     }
 
@@ -1184,8 +1193,9 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         }
 
         fun stop(context: Context) {
-            activeService?.stopSelf()
-            context.stopService(Intent(context, CameraOverlayService::class.java))
+            val service = activeService
+            if (service == null) context.stopService(Intent(context, CameraOverlayService::class.java))
+            else service.closeOverlay()
         }
     }
 }
@@ -1257,12 +1267,26 @@ internal fun scaleModeLabel(context: Context, mode: CameraScaleMode): String = w
     CameraScaleMode.STRETCH -> context.getString(R.string.cam_scale_stretch)
 }
 
+internal fun usbProgressMessage(state: CameraEngineState): Int? = when (state.status) {
+    CameraStreamStatus.WAITING_FOR_USB -> R.string.uvc_waiting_for_usb
+    CameraStreamStatus.RECONNECTING -> R.string.uvc_waiting_reconnecting
+    CameraStreamStatus.REQUESTING_USB_PERMISSION -> R.string.uvc_waiting_usb_permission
+    CameraStreamStatus.STOPPING -> R.string.uvc_waiting_usb_teardown.takeIf {
+        state.activeSource?.backend == CameraBackend.USB_UVC
+    }
+    else -> null
+}
+
 internal fun formatCameraError(context: Context, error: CameraErrorInfo): String = when (error.code) {
     CameraErrorCode.PERMISSION_DENIED -> context.getString(R.string.cam_err_permission)
     CameraErrorCode.USB_PERMISSION_DENIED -> context.getString(
         R.string.uvc_err_usb_permission,
         error.detail?.takeIf { it.isNotBlank() } ?: context.getString(R.string.uvc_source_usb_generic),
     )
+    CameraErrorCode.USB_PERMISSION_REQUEST_FAILED -> context.getString(R.string.uvc_warning_usb_permission_request)
+    CameraErrorCode.USB_PERMISSION_TIMEOUT -> context.getString(R.string.uvc_warning_usb_permission_timeout)
+    CameraErrorCode.USB_TEARDOWN_BLOCKED -> context.getString(R.string.uvc_warning_usb_teardown_blocked)
+    CameraErrorCode.USB_PROCESS_LOST -> context.getString(R.string.uvc_warning_usb_worker_stopped)
     CameraErrorCode.CAMERA_IN_USE -> context.getString(R.string.cam_err_in_use)
     CameraErrorCode.MAX_CAMERAS_IN_USE -> context.getString(R.string.cam_err_max_cameras)
     CameraErrorCode.CAMERA_DISABLED -> context.getString(R.string.cam_err_disabled)

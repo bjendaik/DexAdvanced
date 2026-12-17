@@ -88,4 +88,13 @@
     <string name="uvc_tip_format">Choose a supported video format for the active camera.</string>
     <string name="uvc_tip_fps">Choose a supported frame rate (FPS) for the active resolution.</string>
     <string name="uvc_usb_unprobed_hint">Grant USB access to load supported formats, resolutions, and FPS.</string>
+    <string name="uvc_waiting_for_usb">Waiting for the USB camera to reconnect.</string>
+    <string name="uvc_waiting_reconnecting">Reconnecting the USB camera…</string>
+    <!-- New names sort after the DEV.5 strings to preserve their split resource IDs. -->
+    <string name="uvc_waiting_usb_permission">Waiting for USB permission. Confirm in the Android dialog.</string>
+    <string name="uvc_waiting_usb_teardown">Waiting for the previous USB camera session to close…</string>
+    <string name="uvc_warning_usb_permission_request">Could not request USB permission. Try again.</string>
+    <string name="uvc_warning_usb_permission_timeout">Android did not return a USB permission result. Try again.</string>
+    <string name="uvc_warning_usb_teardown_blocked">The previous USB camera session could not close. USB preview will resume if cleanup completes. Built-in cameras are available.</string>
+    <string name="uvc_warning_usb_worker_stopped">The USB camera stopped responding or closed unexpectedly.</string>
 </resources>

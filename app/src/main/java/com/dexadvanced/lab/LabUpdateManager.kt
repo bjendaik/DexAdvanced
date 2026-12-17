@@ -22,6 +22,7 @@ internal data class LabUpdateInfo(
     val missingSplits: List<String>,
     val message: String,
     val catalog: ModuleCatalog.CatalogSnapshot? = null,
+    val releaseNotes: ReleaseNotes? = null,
 )
 
 internal object LabUpdateManager {
@@ -42,8 +43,10 @@ internal object LabUpdateManager {
             ModuleCatalog.readMetadata(CatalogPolicy.location(buildId, "catalog.json"), refresh), StandardCharsets.UTF_8,
         ))
         val result = evaluate(context, latest, catalogJson)
-        if (result.catalog?.hostSigningSha256 == ModuleCatalog.installedSigner(context)) {
+        val catalog = result.catalog
+        if (catalog != null && catalog.hostSigningSha256 == ModuleCatalog.installedSigner(context)) {
             cache(context).edit().putString("pointer", raw).putString("catalog", catalogJson.toString()).apply()
+            ReleaseNotesStore.archive(context, catalog, result.releaseNotes)
         } else {
             cache(context).edit().clear().apply()
         }
@@ -105,6 +108,7 @@ internal object LabUpdateManager {
                 else -> context.getString(R.string.core_status_update_available, catalog.core.version(), catalog.hostVersionName)
             },
             catalog = catalog,
+            releaseNotes = catalog.releaseNotes ?: ReleaseNotes.parse(latest.optJSONObject("releaseNotes"), catalog.hostVersionName),
         )
     }
 

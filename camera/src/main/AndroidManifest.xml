@@ -22,6 +22,10 @@
 
     <application>
         <service
+            android:name="com.dexadvanced.camera.CameraUvcService"
+            android:exported="false"
+            android:process=":camera_uvc" />
+        <service
             android:name="com.dexadvanced.camera.CameraOverlayService"
             android:exported="false"
             android:foregroundServiceType="camera" />

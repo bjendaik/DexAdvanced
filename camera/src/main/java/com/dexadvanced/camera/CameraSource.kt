@@ -17,6 +17,7 @@ import android.os.Handler
 import android.util.Range
 import android.view.Surface
 import androidx.core.content.ContextCompat
+import com.dexadvanced.shizuku.DiagnosticLog
 import java.util.concurrent.Executor
 
 enum class CameraSourceKind {
@@ -97,6 +98,9 @@ data class CameraStreamConfig(
 enum class CameraErrorCode {
     PERMISSION_DENIED,
     USB_PERMISSION_DENIED,
+    USB_PERMISSION_REQUEST_FAILED,
+    USB_PERMISSION_TIMEOUT,
+    USB_TEARDOWN_BLOCKED,
     CAMERA_IN_USE,
     MAX_CAMERAS_IN_USE,
     CAMERA_DISABLED,
@@ -107,6 +111,13 @@ enum class CameraErrorCode {
     HDMI_NO_SIGNAL,
     NO_FRAMES,
     OPEN_FAILED,
+    USB_PROCESS_LOST;
+
+    val isUsbPermissionError: Boolean
+        get() = this == USB_PERMISSION_DENIED || this == USB_PERMISSION_REQUEST_FAILED || this == USB_PERMISSION_TIMEOUT
+
+    internal val isUsbRetryable: Boolean
+        get() = isUsbPermissionError || this == USB_PROCESS_LOST
 }
 
 data class CameraSourceDescriptor(
@@ -125,12 +136,16 @@ data class CameraSourceDescriptor(
     val supportedFps: List<CameraFpsRange> = emptyList(),
     val streamProfiles: List<CameraStreamProfile> = emptyList(),
     val capabilitiesProbed: Boolean = true,
+    val usbModelKey: String? = null,
+    val usbSerial: String? = null,
+    val usbDeviceName: String? = null,
+    val preferenceKeyOverride: String? = null,
 ) {
     val isExternal: Boolean
         get() = kind == CameraSourceKind.USB_UVC || kind == CameraSourceKind.HDMI_CAPTURE
 
     val preferenceKey: String
-        get() = usbDeviceKey?.let { "usb:$it" } ?: sourceId
+        get() = preferenceKeyOverride ?: usbDeviceKey?.let { "usb:$it" } ?: sourceId
 
     fun localizedTitle(context: Context): String {
         val cleanName = displayName?.trim()?.takeIf { it.isNotEmpty() }
@@ -223,8 +238,6 @@ interface CameraSource {
         config: CameraStreamConfig,
         listener: Listener,
     )
-
-    fun updateSurface(surface: Surface, config: CameraStreamConfig)
 
     fun notifyFrameRendered() {}
 
@@ -370,17 +383,22 @@ private class BuiltInCamera2Source(
     private var closed = false
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
+    private var opening = false
     private var currentSurface: Surface? = null
     private var currentConfig: CameraStreamConfig? = null
     private var listener: CameraSource.Listener? = null
     private var closeCallback: (() -> Unit)? = null
 
-    @SuppressLint("MissingPermission")
     override fun open(
         surface: Surface,
         config: CameraStreamConfig,
         listener: CameraSource.Listener,
     ) {
+        handler.post { openOnWorker(surface, config, listener) }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun openOnWorker(surface: Surface, config: CameraStreamConfig, listener: CameraSource.Listener) {
         this.listener = listener
         this.currentSurface = surface
         this.currentConfig = config
@@ -405,41 +423,40 @@ private class BuiltInCamera2Source(
         }
 
         try {
+            opening = true
             manager.openCamera(
                 cameraId,
                 object : CameraDevice.StateCallback() {
                     override fun onOpened(camera: CameraDevice) {
+                        opening = false
+                        cameraDevice = camera
                         if (closed) {
-                            runCatching { camera.close() }
-                            notifyClosed()
+                            closeDevice(camera)
                             return
                         }
-                        cameraDevice = camera
                         createCaptureSession(camera, currentSurface, currentConfig ?: config)
                     }
 
                     override fun onDisconnected(camera: CameraDevice) {
                         val wasClosed = closed
                         closed = true
-                        runCatching { camera.close() }
-                        cameraDevice = null
-                        captureSession = null
+                        opening = false
+                        cameraDevice = camera
+                        closeDevice(camera)
                         if (!wasClosed) {
                             this@BuiltInCamera2Source.listener?.onDisconnected()
                         }
-                        notifyClosed()
                     }
 
                     override fun onError(camera: CameraDevice, error: Int) {
                         val wasClosed = closed
                         closed = true
-                        runCatching { camera.close() }
-                        cameraDevice = null
-                        captureSession = null
+                        opening = false
+                        cameraDevice = camera
+                        closeDevice(camera)
                         if (!wasClosed) {
                             this@BuiltInCamera2Source.listener?.onError(mapDeviceError(error), "Camera2 error $error")
                         }
-                        notifyClosed()
                     }
 
                     override fun onClosed(camera: CameraDevice) {
@@ -451,53 +468,50 @@ private class BuiltInCamera2Source(
                 handler,
             )
         } catch (error: CameraAccessException) {
+            opening = false
             closed = true
             listener.onError(mapAccessException(error.reason), error.localizedMessage)
             notifyClosed()
         } catch (error: SecurityException) {
+            opening = false
             closed = true
             listener.onError(CameraErrorCode.PERMISSION_DENIED, error.localizedMessage)
             notifyClosed()
         } catch (error: RuntimeException) {
+            opening = false
             closed = true
             listener.onError(CameraErrorCode.OPEN_FAILED, error.localizedMessage)
             notifyClosed()
         }
     }
 
-    override fun updateSurface(surface: Surface, config: CameraStreamConfig) {
-        handler.post {
-            if (closed) return@post
-            currentSurface = surface
-            currentConfig = config
-            val camera = cameraDevice ?: return@post
-            if (!surface.isValid) return@post
-            closeSessionOnly()
-            createCaptureSession(camera, surface, config)
-        }
-    }
-
     override fun close(onClosed: () -> Unit) {
         handler.post {
+            if (closeCallback != null) return@post
             closeCallback = onClosed
+            listener = null
+            currentSurface = null
+            currentConfig = null
             if (closed) {
-                if (cameraDevice == null) {
+                if (cameraDevice == null && !opening) {
                     notifyClosed()
                 }
                 return@post
             }
             closed = true
-            listener = null
             closeSessionOnly()
             val camera = cameraDevice
             if (camera == null) {
-                notifyClosed()
+                if (!opening) notifyClosed()
             } else {
-                runCatching { camera.close() }.onFailure {
-                    cameraDevice = null
-                    notifyClosed()
-                }
+                closeDevice(camera)
             }
+        }
+    }
+
+    private fun closeDevice(camera: CameraDevice) {
+        runCatching { camera.close() }.onFailure {
+            DiagnosticLog.report(context, CameraEngine.MODULE_ID, "camera2.close", it)
         }
     }
 

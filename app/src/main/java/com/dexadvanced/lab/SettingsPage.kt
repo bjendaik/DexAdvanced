@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -181,10 +182,12 @@ private fun SettingsUpdate(withInstallPermission: (() -> Unit) -> Unit) {
     val operation by ModulePackageChange.operation.collectAsStateWithLifecycle()
     val update = operation?.takeIf { it.action == ModulePackageChange.Action.UPDATE && it.moduleId == null }
     var checking by remember { mutableStateOf(false) }
-    var message by rememberSaveable { mutableStateOf("") }
-    var availableUpdate by remember { mutableStateOf<LabUpdateInfo?>(null) }
-
-    val info = availableUpdate
+    var message by remember { mutableStateOf("") }
+    val latest by ModuleUpdates.latest.collectAsStateWithLifecycle()
+    val info = latest?.takeIf { it.available }
+    val currentNotes by produceState<ReleaseNotes?>(null, context) {
+        value = withContext(Dispatchers.IO) { ReleaseNotesStore(context).installedBase() }
+    }
     val tooltip = stringResource(R.string.tip_settings_update)
     val taps = remember { ExperimentalTaps() }
     var experimental by remember { mutableStateOf(ExperimentalMode.enabled(context)) }
@@ -217,16 +220,32 @@ private fun SettingsUpdate(withInstallPermission: (() -> Unit) -> Unit) {
             update != null -> ""
             checking -> stringResource(R.string.update_checking)
             info != null -> stringResource(R.string.update_available, info.versionName)
-            else -> message
+            else -> message.ifEmpty { latest?.message.orEmpty() }
         }
         if (status.isNotEmpty()) Text(status)
+        if (info != null) {
+            val total = info.baseSize + info.matchedSplits.sumOf { info.catalog?.modules?.get(it)?.size ?: 0 }
+            if (total > 0) Text(stringResource(R.string.release_notes_download_size,
+                android.text.format.Formatter.formatFileSize(context, total)))
+            Text(stringResource(R.string.release_notes_offer, info.versionName), style = MaterialTheme.typography.labelLarge)
+            ReleaseNotesContent(info.releaseNotes)
+        }
+        Text(stringResource(R.string.release_notes_installed, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.labelLarge)
+        ReleaseNotesContent(currentNotes)
+        ReleaseHistoryButton(
+            scopeId = ReleaseNotesStore.BASE,
+            title = stringResource(R.string.app_name),
+            experimental = experimental,
+            installedVersion = BuildConfig.VERSION_NAME,
+            availableVersion = info?.versionName,
+            availableNotes = info?.releaseNotes,
+        )
         HoverTooltip(tooltip) {
             OutlinedButton(
                 enabled = !checking && operation == null && !ModuleInstaller.busy(context),
                 onClick = {
                     if (info != null) {
                         withInstallPermission {
-                            availableUpdate = null
                             LabUpdateManager.installPairedFromCatalog(context, info)
                         }
                     } else {
@@ -237,12 +256,9 @@ private fun SettingsUpdate(withInstallPermission: (() -> Unit) -> Unit) {
                                  ModuleUpdates.check(context, force = true)
                             }
                             checking = false
-                            result.onSuccess { latest ->
-                                 availableUpdate = latest?.takeIf { it.available }
-                                 if (latest != null && !latest.available) message = latest.message
-                            }.onFailure {
-                                message = context.getString(R.string.lab_update_check_failed)
-                            }
+                             result.onFailure {
+                                 message = context.getString(R.string.lab_update_check_failed)
+                             }
                         }
                     }
                 },

@@ -56,11 +56,12 @@ final class ModuleCatalog {
         final Set<String> capabilities;
         final String supportStatus;
         final ModuleReleaseState releaseState;
+        final ReleaseNotes releaseNotes;
 
         Entry(String id, String title, String description, String filename, String version, int minSdk, int hostVersionCode, int sdkApiVersion,
               String packageName, long size, String sha256, String signingSha256,
               Set<String> resources, Set<String> permissions, Set<String> capabilities,
-              String supportStatus, String releaseState, Requirements requirements) {
+              String supportStatus, String releaseState, Requirements requirements, ReleaseNotes releaseNotes) {
             this.id = id;
             this.title = title;
             this.description = description;
@@ -79,6 +80,7 @@ final class ModuleCatalog {
             this.supportStatus = supportStatus;
             this.releaseState = ModuleReleaseState.parse(releaseState);
             this.requirements = requirements;
+            this.releaseNotes = releaseNotes;
         }
 
         boolean compatibleWith(CatalogSnapshot catalog, int sdk) {
@@ -110,10 +112,11 @@ final class ModuleCatalog {
         final CoreContract.Version core;
         final boolean versionedCore;
         final Map<String, Entry> modules;
+        final ReleaseNotes releaseNotes;
 
         CatalogSnapshot(int schemaVersion, String buildId, int hostVersionCode, String hostVersionName,
                         int sdkApiVersion, String hostId, String hostSigningSha256, Map<String, Entry> modules,
-                        CoreContract.Version core, boolean versionedCore) {
+                        CoreContract.Version core, boolean versionedCore, ReleaseNotes releaseNotes) {
             this.schemaVersion = schemaVersion;
             this.buildId = buildId;
             this.hostVersionCode = hostVersionCode;
@@ -124,6 +127,7 @@ final class ModuleCatalog {
             this.modules = Collections.unmodifiableMap(modules);
             this.core = core;
             this.versionedCore = versionedCore;
+            this.releaseNotes = releaseNotes;
         }
     }
 
@@ -144,6 +148,7 @@ final class ModuleCatalog {
             String raw = new String(readMetadata(CatalogPolicy.moduleIndex(build), true), StandardCharsets.UTF_8);
             var index = parseModuleIndex(context, raw);
             cache.edit().putString("index", raw).apply();
+            ReleaseNotesStore.archive(context, index.catalog(), null);
             return index;
         } catch (FileNotFoundException missing) {
             cache.edit().remove("index").apply();
@@ -245,7 +250,7 @@ final class ModuleCatalog {
                 expectedHash.equals(hash(apk));
     }
 
-    private static String hash(File file) throws Exception {
+    static String hash(File file) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         try (InputStream in = new FileInputStream(file)) {
             byte[] buffer = new byte[32768];
@@ -288,6 +293,7 @@ final class ModuleCatalog {
         String raw = source.read();
         CatalogSnapshot catalog = parseForBuild(raw, buildId, version, signer);
         cache.edit().putString("catalog", raw).apply();
+        ReleaseNotesStore.archive(context, catalog, catalog.releaseNotes);
         return catalog;
     }
 
@@ -348,10 +354,12 @@ final class ModuleCatalog {
                     capabilities,
                     m.optString("supportStatus", "supported"),
                     m.optString("releaseState", "stable"),
-                    readRequirements(m, versionedCore)
+                    readRequirements(m, versionedCore),
+                    ReleaseNotes.parse(m.optJSONObject("releaseNotes"), m.getString("version"))
             ));
         }
-        return new CatalogSnapshot(schema, buildId, hostCode, hostVersion, sdkApi, hostId, hostSigner, modules, core, versionedCore);
+        return new CatalogSnapshot(schema, buildId, hostCode, hostVersion, sdkApi, hostId, hostSigner,
+                modules, core, versionedCore, ReleaseNotes.parse(json.optJSONObject("releaseNotes"), hostVersion));
     }
 
     static Requirements readRequirements(JSONObject json, boolean required) throws Exception {

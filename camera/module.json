@@ -1,7 +1,27 @@
 {
   "id": "camera",
   "title": "Camera Viewer",
-  "version": "0.1.0-dev.4",
+  "version": "0.1.0-dev.7",
+  "releaseNotes": {
+    "version": "0.1.0-dev.7",
+    "releaseDate": "2026-12-17",
+    "translations": {
+      "en": {
+        "features": [],
+        "fixes": [],
+        "improvements": [
+          "USB webcams and HDMI capture cards using UVC now run in a separate process. If it stops unexpectedly, Camera Viewer retries and offers a Retry action if it cannot reconnect."
+        ]
+      },
+      "vi": {
+        "features": [],
+        "fixes": [],
+        "improvements": [
+          "Webcam USB và thẻ thu HDMI dùng UVC nay chạy trong tiến trình riêng. Nếu tiến trình dừng đột ngột, Camera Viewer sẽ thử kết nối lại và hiện nút Thử lại nếu chưa kết nối được."
+        ]
+      }
+    }
+  },
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "View built-in cameras, USB UVC webcams, and HDMI capture cards directly or in a floating DeX window.",
