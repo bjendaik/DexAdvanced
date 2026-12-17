@@ -27,11 +27,12 @@ public class CameraContractTest {
     @Rule public TemporaryFolder files = new TemporaryFolder();
 
     @Test
-    public void bundledCameraContractMatchesDevMetadataAndCoreCompatibility() {
+    public void bundledCameraContractMatchesStableMetadataAndCoreCompatibility() {
         var camera = ModuleRegistry.find("camera");
         assertNotNull(camera);
         assertFalse(ModuleRegistry.isPrincipal("camera"));
-        assertEquals(ModuleReleaseState.DEV, camera.releaseState());
+        assertEquals(ModuleReleaseState.STABLE, camera.releaseState());
+        assertTrue(ModuleRegistry.isVisibleInCatalog(camera, camera.releaseState(), false, false));
         var req = camera.requirements();
         assertEquals(31, req.minSdk());
         assertEquals(2, req.minCoreApiVersion());

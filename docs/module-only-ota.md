@@ -16,9 +16,10 @@ keep the bundled Base notes as they were for the target Build ID.
 Use `modular-build.yml` with `mode=base`, `channel=acceptance` for a signed
 candidate. `acceptance.json` identifies the candidate; the production Base
 updater reads `latest.json`. Base 0.4.34 (109) was accepted by the project
-owner on Samsung hardware and promoted to `latest.json`; Camera Viewer remains
-DEV at `0.1.0-dev.7`. The immutable Base 109 catalog remains available for
-in-place testing and later module-only builds.
+owner on Samsung hardware and promoted to `latest.json`. Camera Viewer
+`0.1.0` is published as a Stable module update for Base 109. The immutable
+Base 109 catalog remains available for in-place testing and later module-only
+builds.
 
 Base 0.4.32 (107) là bản đầu tiên đọc phiên bản từ APK đã cài và kiểm tra
 `module-updates/<targetBaseBuildId>/index.json`. Core vẫn là 1.4.1 / API 2.

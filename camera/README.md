@@ -1,6 +1,6 @@
 # Camera Viewer — USB hot-plug
 
-Camera Viewer `0.1.0-dev.8` (DEV) targets Base 0.4.34 (109), Core 1.4.1 / API 2.
+Camera Viewer `0.1.0` (Stable) targets Base 0.4.34 (109), Core 1.4.1 / API 2.
 
 DEV.4 put Camera2 callbacks and UVC native calls on the same `HandlerThread`.
 If native teardown did not return, the 1.5-second wait expired but the worker
@@ -72,6 +72,13 @@ controls. Click once inside the window to show them; the first click only
 reveals the controls and does not activate a hidden button. After the pointer
 leaves the window, the controls hide after 1.5 seconds. Touch still reveals
 the controls on the first tap.
+
+## 0.1.0: Stable
+
+Camera Viewer is promoted from DEV.8 to the Stable channel as `0.1.0`. The
+Base 109 module update index publishes the signed split; Base, Core, and the
+other Stable modules stay unchanged. Built-in cameras, UVC USB webcams, and
+UVC HDMI capture cards are available without Experimental Mode.
 
 For later Camera-only releases, target the accepted Base 109 Build ID and
 keep its service declaration and published resource IDs. Add VI/EN notes to
