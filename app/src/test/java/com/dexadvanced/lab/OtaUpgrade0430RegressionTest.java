@@ -30,7 +30,7 @@ public class OtaUpgrade0430RegressionTest {
             "multimonitor", "1.0.0", "dexweb", "1.0.2", "spen", "1.0.0", "camera", "0.1.0-dev.2");
 
     @Test
-    public void otaHostPreservesCore141AndSixStableModulesAndKeepsCameraDev() {
+    public void otaHostPreservesCore141AndStableModulesIncludingCamera() {
         assertTrue(BuildConfig.VERSION_CODE >= 107);
         assertEquals("1.4.1", CoreContract.CURRENT.version());
         assertEquals(2, CoreContract.CURRENT.apiVersion());
@@ -46,9 +46,9 @@ public class OtaUpgrade0430RegressionTest {
         var camera = ModuleRegistry.find("camera");
         assertNotNull(camera);
         assertFalse(ModuleRegistry.isPrincipal("camera"));
-        assertEquals(ModuleReleaseState.DEV, camera.releaseState());
-        assertFalse(ModuleRegistry.isVisibleInCatalog(camera, ModuleReleaseState.DEV, false, false));
-        assertTrue(ModuleRegistry.isVisibleInCatalog(camera, ModuleReleaseState.DEV, true, false));
+        assertEquals(ModuleReleaseState.STABLE, camera.releaseState());
+        assertTrue(ModuleRegistry.isVisibleInCatalog(camera, ModuleReleaseState.STABLE, false, false));
+        assertTrue(ModuleRegistry.isVisibleInCatalog(camera, ModuleReleaseState.STABLE, true, false));
         assertFalse(LegacyUpgradeMigration.INSTANCE.getTARGET_MODULES().contains("camera"));
     }
 
@@ -142,7 +142,7 @@ public class OtaUpgrade0430RegressionTest {
                     .put("description", "test")
                     .put("filename", spec.filename)
                     .put("version", VERSIONS_0431.get(spec.id))
-                    .put("releaseState", spec.releaseState().name().toLowerCase())
+                    .put("releaseState", "camera".equals(spec.id) ? "dev" : spec.releaseState().name().toLowerCase())
                     .put("minSdk", spec.requirements().minSdk())
                     .put("minCoreApiVersion", spec.requirements().minCoreApiVersion())
                     .put("requiredCapabilities", reqCaps)

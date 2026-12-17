@@ -8,6 +8,9 @@ immutable manifest. Use the **published Base 109 Build ID** when dispatching
 later Camera module-only builds. Keep that split manifest byte-for-byte
 compatible, and preserve all published resource IDs. The verifier still
 compares the rebuilt Base payload, signer, and existing split contract.
+For a module-only build, the Base is rebuilt with the target Base's published
+release states so promoting a module from DEV to Stable does not alter the
+Base; the split itself carries the new release state from its `module.json`.
 
 Include [release notes](release-notes.md) for new Base and module releases.
 For a module-only update, change the notes in that module’s `module.json`;
@@ -16,9 +19,10 @@ keep the bundled Base notes as they were for the target Build ID.
 Use `modular-build.yml` with `mode=base`, `channel=acceptance` for a signed
 candidate. `acceptance.json` identifies the candidate; the production Base
 updater reads `latest.json`. Base 0.4.34 (109) was accepted by the project
-owner on Samsung hardware and promoted to `latest.json`; Camera Viewer remains
-DEV at `0.1.0-dev.7`. The immutable Base 109 catalog remains available for
-in-place testing and later module-only builds.
+owner on Samsung hardware and promoted to `latest.json`. Camera Viewer
+`0.1.0` is published as a Stable module update for Base 109. The immutable
+Base 109 catalog remains available for in-place testing and later module-only
+builds.
 
 Base 0.4.32 (107) là bản đầu tiên đọc phiên bản từ APK đã cài và kiểm tra
 `module-updates/<targetBaseBuildId>/index.json`. Core vẫn là 1.4.1 / API 2.

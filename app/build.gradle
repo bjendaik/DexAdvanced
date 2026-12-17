@@ -10,10 +10,20 @@ rootProject.file('lab-version.properties').withInputStream { labVersion.load(it)
 def featureIds = labVersion.getProperty('moduleIds').split(',').toList()
 def includeSpen = providers.gradleProperty('labSpenSdkDir').orElse(providers.environmentVariable('LAB_SPEN_SDK_DIR')).isPresent()
 if (includeSpen) featureIds.add('spen')
+// Module-only builds rebuild the Base for payload verification. Use the target Base's
+// published release states for BuildConfig so promoting a module does not alter the Base.
+def targetBaseCatalog = providers.gradleProperty('labTargetBaseCatalogFile').map { file(it) }.getOrNull()
+def targetBaseReleaseStates = [:]
+if (targetBaseCatalog != null) {
+    if (!targetBaseCatalog.isFile()) throw new GradleException('Target Base catalog is missing')
+    new groovy.json.JsonSlurper().parse(targetBaseCatalog).modules.each { module ->
+        targetBaseReleaseStates[module.id] = module.releaseState
+    }
+}
 def moduleContracts = (featureIds + ['spen']).unique().collectEntries { id ->
     def manifest = new groovy.json.JsonSlurper().parse(rootProject.file("$id/module.json"))
     [(id): [minCoreApiVersion: manifest.minCoreApiVersion, requiredCapabilities: manifest.requiredCapabilities,
-             minSdk: manifest.minSdk, releaseState: manifest.releaseState]]
+             minSdk: manifest.minSdk, releaseState: targetBaseReleaseStates[id] ?: manifest.releaseState]]
 }
 
 android {

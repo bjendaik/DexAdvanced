@@ -62,7 +62,11 @@ fi
   folder="dist"
   if [[ "$build_mode" == module-only ]]; then folder="$work/candidate"; fi
   mkdir -p "$folder"
-  gradle --no-daemon --build-cache --console=plain "-PlabBuildId=$id" -PincludeMockModules=false :app:bundleRelease
+  gradle_args=(--no-daemon --build-cache --console=plain "-PlabBuildId=$id" -PincludeMockModules=false)
+  if [[ "$build_mode" == module-only ]]; then
+    gradle_args+=("-PlabTargetBaseCatalogFile=$work/target/catalog.json")
+  fi
+  gradle "${gradle_args[@]}" :app:bundleRelease
   java -jar "$bundletool" build-apks --bundle=app/build/outputs/bundle/release/app-release.aab --output="$work/$code.apks" --device-spec="$work/device.json" --ks="$key" --ks-key-alias="$LAB_KEY_ALIAS" --ks-pass="file:$work/store-pass" --key-pass="file:$work/key-pass"
    python3 - "$work/$code.apks" "$folder" "${#module_ids[@]}" "${verify_splits[@]}" <<'PY'
 import pathlib,sys,zipfile

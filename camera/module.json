@@ -1,28 +1,36 @@
 {
   "id": "camera",
   "title": "Camera Viewer",
-  "version": "0.1.0-dev.8",
+  "version": "0.1.0",
   "releaseNotes": {
-    "version": "0.1.0-dev.8",
+    "version": "0.1.0",
     "releaseDate": "2026-12-17",
     "translations": {
       "en": {
-        "features": [],
+        "features": [
+          "Built-in front and back cameras, UVC USB webcams, and UVC HDMI capture cards work inline or in a free-resizing floating DeX window with Fit/Fill/Stretch, rotation, and flip.",
+          "USB UVC cameras support hot-plug reconnection and run in an isolated worker process so a native failure does not block built-in cameras."
+        ],
         "fixes": [],
         "improvements": [
-          "In the floating DeX window, moving the pointer in no longer reveals the controls; click once to show them. The controls hide 1.5 seconds after the pointer leaves."
+          "In the floating DeX window, controls appear only after a click and hide 1.5 seconds after the pointer leaves.",
+          "Camera Viewer is now available on the Stable channel."
         ]
       },
       "vi": {
-        "features": [],
+        "features": [
+          "Camera trước/sau của điện thoại, webcam USB UVC và bộ thu HDMI UVC hoạt động trực tiếp hoặc trong cửa sổ nổi DeX có thể đổi kích thước tự do với Fit/Fill/Stretch, xoay và lật.",
+          "Camera USB UVC hỗ trợ tự kết nối lại khi cắm/rút và chạy trong tiến trình riêng để lỗi native không làm gián đoạn camera của điện thoại."
+        ],
         "fixes": [],
         "improvements": [
-          "Trong cửa sổ nổi DeX, di chuột vào không còn tự hiện nút điều khiển; bấm một lần để hiện. Các nút sẽ ẩn sau 1,5 giây khi chuột rời khỏi cửa sổ."
+          "Trong cửa sổ nổi DeX, nút điều khiển chỉ hiện khi bấm và tự ẩn sau 1,5 giây khi chuột rời khỏi cửa sổ.",
+          "Camera Viewer đã được phát hành trên kênh Stable."
         ]
       }
     }
   },
-  "releaseState": "dev",
+  "releaseState": "stable",
   "distributionApproved": true,
   "description": "View built-in cameras, USB UVC webcams, and HDMI capture cards directly or in a floating DeX window.",
   "minSdk": 31,
