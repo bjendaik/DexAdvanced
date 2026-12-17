@@ -1271,8 +1271,8 @@ internal fun scaleModeLabel(context: Context, mode: CameraScaleMode): String = w
 internal fun usbProgressMessage(state: CameraEngineState): Int? = when (state.status) {
     CameraStreamStatus.WAITING_FOR_USB -> R.string.uvc_waiting_for_usb
     CameraStreamStatus.RECONNECTING -> R.string.uvc_waiting_reconnecting
-    CameraStreamStatus.REQUESTING_USB_PERMISSION -> R.string.uvc_waiting_permission
-    CameraStreamStatus.STOPPING -> R.string.uvc_waiting_teardown.takeIf {
+    CameraStreamStatus.REQUESTING_USB_PERMISSION -> R.string.uvc_waiting_usb_permission
+    CameraStreamStatus.STOPPING -> R.string.uvc_waiting_usb_teardown.takeIf {
         state.activeSource?.backend == CameraBackend.USB_UVC
     }
     else -> null
@@ -1284,9 +1284,9 @@ internal fun formatCameraError(context: Context, error: CameraErrorInfo): String
         R.string.uvc_err_usb_permission,
         error.detail?.takeIf { it.isNotBlank() } ?: context.getString(R.string.uvc_source_usb_generic),
     )
-    CameraErrorCode.USB_PERMISSION_REQUEST_FAILED -> context.getString(R.string.uvc_err_permission_request)
-    CameraErrorCode.USB_PERMISSION_TIMEOUT -> context.getString(R.string.uvc_err_permission_timeout)
-    CameraErrorCode.USB_TEARDOWN_BLOCKED -> context.getString(R.string.uvc_err_teardown_blocked)
+    CameraErrorCode.USB_PERMISSION_REQUEST_FAILED -> context.getString(R.string.uvc_warning_usb_permission_request)
+    CameraErrorCode.USB_PERMISSION_TIMEOUT -> context.getString(R.string.uvc_warning_usb_permission_timeout)
+    CameraErrorCode.USB_TEARDOWN_BLOCKED -> context.getString(R.string.uvc_warning_usb_teardown_blocked)
     CameraErrorCode.CAMERA_IN_USE -> context.getString(R.string.cam_err_in_use)
     CameraErrorCode.MAX_CAMERAS_IN_USE -> context.getString(R.string.cam_err_max_cameras)
     CameraErrorCode.CAMERA_DISABLED -> context.getString(R.string.cam_err_disabled)
