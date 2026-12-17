@@ -1,23 +1,23 @@
 {
   "id": "camera",
   "title": "Camera Viewer",
-  "version": "0.1.0-dev.7",
+  "version": "0.1.0-dev.8",
   "releaseNotes": {
-    "version": "0.1.0-dev.7",
+    "version": "0.1.0-dev.8",
     "releaseDate": "2026-12-17",
     "translations": {
       "en": {
         "features": [],
         "fixes": [],
         "improvements": [
-          "USB webcams and HDMI capture cards using UVC now run in a separate process. If it stops unexpectedly, Camera Viewer retries and offers a Retry action if it cannot reconnect."
+          "In the floating DeX window, moving the pointer in no longer reveals the controls; click once to show them. The controls hide 1.5 seconds after the pointer leaves."
         ]
       },
       "vi": {
         "features": [],
         "fixes": [],
         "improvements": [
-          "Webcam USB và thẻ thu HDMI dùng UVC nay chạy trong tiến trình riêng. Nếu tiến trình dừng đột ngột, Camera Viewer sẽ thử kết nối lại và hiện nút Thử lại nếu chưa kết nối được."
+          "Trong cửa sổ nổi DeX, di chuột vào không còn tự hiện nút điều khiển; bấm một lần để hiện. Các nút sẽ ẩn sau 1,5 giây khi chuột rời khỏi cửa sổ."
         ]
       }
     }

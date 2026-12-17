@@ -1,6 +1,6 @@
 # Camera Viewer — USB hot-plug
 
-Camera Viewer `0.1.0-dev.7` (DEV) targets Base 0.4.34 (109), Core 1.4.1 / API 2.
+Camera Viewer `0.1.0-dev.8` (DEV) targets Base 0.4.34 (109), Core 1.4.1 / API 2.
 
 DEV.4 put Camera2 callbacks and UVC native calls on the same `HandlerThread`.
 If native teardown did not return, the 1.5-second wait expired but the worker
@@ -65,6 +65,14 @@ session, and release the lease. A kernel or OS failure that prevents confirmed
 exit still blocks unsafe replacement. An attempt that never received a Surface
 or opened USB owns no camera resources and does not block package preparation.
 
+## DEV.8: click-to-reveal floating controls
+
+In the floating DeX window, hovering the pointer no longer reveals the
+controls. Click once inside the window to show them; the first click only
+reveals the controls and does not activate a hidden button. After the pointer
+leaves the window, the controls hide after 1.5 seconds. Touch still reveals
+the controls on the first tap.
+
 For later Camera-only releases, target the accepted Base 109 Build ID and
 keep its service declaration and published resource IDs. Add VI/EN notes to
 `camera/module.json` as described in the [release notes guide](../docs/release-notes.md).
@@ -83,7 +91,7 @@ Các mục dưới đây chờ chủ dự án xác nhận trên thiết bị th�
 - [ ] Khi UVC lỗi, dùng `adb logcat -v threadtime -s DexCameraUsb` để đối chiếu
   PID, `teardown.timeout` hoặc `teardown.unconfirmed`, và phiên mở lại. Camera2
   và tiến trình chính phải tiếp tục hoạt động.
-- [ ] Trên Base 109, gỡ Camera khi UVC gặp lỗi, sau đó cài lại DEV.7. Giữ phiên
+- [ ] Trên Base 109, gỡ Camera khi UVC gặp lỗi, sau đó cài lại bản DEV mới nhất. Giữ phiên
   Samsung DeX trong quá trình thử; kiểm tra cửa sổ và tài nguyên USB đã được dọn.
 
 Phát hành và kiểm tra tương thích theo [hướng dẫn Module OTA](../docs/module-only-ota.md).
