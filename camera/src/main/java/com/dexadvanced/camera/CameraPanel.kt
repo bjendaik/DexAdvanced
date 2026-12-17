@@ -386,11 +386,13 @@ class CameraPanel(private val host: ComponentActivity) {
             userRotationDegrees = userRotation,
         )
 
-        LaunchedEffect(selectedResolution, totalRotation, flipH, flipV, scaleMode) {
-            activeSurfaceTexture?.setDefaultBufferSize(selectedResolution.width, selectedResolution.height)
+        val previewResolution = engineState.activeResolution?.takeIf {
+            engineState.owner == CameraOwnerMode.PANEL && engineState.status == CameraStreamStatus.STREAMING
+        } ?: selectedResolution
+        LaunchedEffect(previewResolution, totalRotation, flipH, flipV, scaleMode) {
             previewViewRef?.updateTransform(
-                streamWidth = selectedResolution.width,
-                streamHeight = selectedResolution.height,
+                streamWidth = previewResolution.width,
+                streamHeight = previewResolution.height,
                 totalRotationDegrees = totalRotation,
                 flipHorizontal = flipH,
                 flipVertical = flipV,
@@ -455,8 +457,8 @@ class CameraPanel(private val host: ComponentActivity) {
         val activeErrorText = localError.ifEmpty { engineErrorText.orEmpty() }
 
         val orientedSize = CameraGeometry.orientedSize(
-            selectedResolution.width,
-            selectedResolution.height,
+            previewResolution.width,
+            previewResolution.height,
             totalRotation,
         )
 
@@ -541,7 +543,10 @@ class CameraPanel(private val host: ComponentActivity) {
                                         ?: return@OutlinedButton
                                     prefs.setSelectedSourceId(next.sourceId)
                                     syncFromPreferences(next)
-                                    if (!userPaused && !overlayActive) sessionNonce++
+                                    if (!userPaused && !overlayActive) {
+                                        previewViewRef?.replacePreviewTarget()
+                                        sessionNonce++
+                                    }
                                 },
                                 enabled = sources.size > 1 && !overlayActive,
                                 modifier = Modifier.focusProperties { canFocus = false },
@@ -640,7 +645,10 @@ class CameraPanel(private val host: ComponentActivity) {
                                         if (!selected) {
                                             prefs.setSelectedSourceId(source.sourceId)
                                             syncFromPreferences(source)
-                                            if (!userPaused) sessionNonce++
+                                            if (!userPaused) {
+                                                previewViewRef?.replacePreviewTarget()
+                                                sessionNonce++
+                                            }
                                         }
                                     },
                                     label = { Text(source.localizedTitle(context)) },
@@ -885,12 +893,7 @@ class CameraPanel(private val host: ComponentActivity) {
                                             activeSurfaceTexture = st
                                             activeSurface = surface
                                         },
-                                        onSurfaceSizeChanged = { st ->
-                                            st.setDefaultBufferSize(
-                                                selectedResolution.width,
-                                                selectedResolution.height,
-                                            )
-                                        },
+                                        onSurfaceSizeChanged = {},
                                         onFrameRendered = { texture ->
                                             engine.notifyFrameRendered(CameraOwnerMode.PANEL, texture)
                                         },
@@ -915,8 +918,8 @@ class CameraPanel(private val host: ComponentActivity) {
                                 modifier = Modifier.fillMaxSize(),
                                 update = { view ->
                                     view.updateTransform(
-                                        streamWidth = selectedResolution.width,
-                                        streamHeight = selectedResolution.height,
+                                         streamWidth = previewResolution.width,
+                                         streamHeight = previewResolution.height,
                                         totalRotationDegrees = totalRotation,
                                         flipHorizontal = flipH,
                                         flipVertical = flipV,

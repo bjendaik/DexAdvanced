@@ -908,7 +908,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         if (next.sourceId == currentSource?.sourceId) return
         loadSourceSettings(next)
         updateHeaderAndTransform()
-        startCameraSession()
+        previewView?.replacePreviewTarget()
     }
 
     private fun rotateNext() {

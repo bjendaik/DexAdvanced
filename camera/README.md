@@ -14,7 +14,9 @@ capture over USB shares the UVC lane and has its own no-signal behavior.
 Retiring a session invalidates its callbacks and releases its preview lease.
 Timeout logs a diagnostic; the closing lane remains unavailable until
 cleanup actually completes. Camera2 can still open if UVC hangs. The module
-does not start a second UVC worker while the old one is quarantined.
+does not start a second UVC worker while the old one is quarantined. Explicit
+source switches replace the underlying buffer queue while keeping the preview
+window, so a blocked producer cannot hold the next backend's surface.
 
 USB discovery and permission handling stay active while the panel or
 overlay is in use. An active device can reconnect with a new USB address.

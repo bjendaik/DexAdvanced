@@ -23,8 +23,9 @@ class CameraPreviewView(
     private val onHostDisplayChanged: (Int, Int) -> Unit,
 ) : FrameLayout(context), TextureView.SurfaceTextureListener {
 
-    private val textureView = TextureView(context)
+    private var textureView = newTextureView()
     private val transformMatrix = Matrix()
+    private var previewTexture: SurfaceTexture? = null
     private var previewSurface: Surface? = null
     private var bufferWidth = 1280
     private var bufferHeight = 720
@@ -36,9 +37,21 @@ class CameraPreviewView(
     init {
         isFocusable = false
         isFocusableInTouchMode = false
-        textureView.isFocusable = false
-        textureView.isFocusableInTouchMode = false
-        textureView.surfaceTextureListener = this
+        addView(textureView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    private fun newTextureView() = TextureView(context).apply {
+        isFocusable = false
+        isFocusableInTouchMode = false
+        surfaceTextureListener = this@CameraPreviewView
+    }
+
+    /** A blocked native producer must never keep Camera2 attached to its old buffer queue. */
+    fun replacePreviewTarget() {
+        val old = textureView
+        releaseResources()
+        removeView(old)
+        textureView = newTextureView()
         addView(textureView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
@@ -88,7 +101,12 @@ class CameraPreviewView(
 
     fun releaseResources() {
         textureView.surfaceTextureListener = null
-        textureView.surfaceTexture?.let(onSurfaceDestroyed)
+        releasePreviewTarget()
+    }
+
+    private fun releasePreviewTarget() {
+        previewTexture?.let(onSurfaceDestroyed)
+        previewTexture = null
         previewSurface?.release()
         previewSurface = null
     }
@@ -110,8 +128,9 @@ class CameraPreviewView(
     }
 
     override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
-        previewSurface?.release()
+        releasePreviewTarget()
         val surface = Surface(surfaceTexture)
+        previewTexture = surfaceTexture
         previewSurface = surface
         applyTransformNow()
         onSurfaceAvailable(surfaceTexture, surface)
@@ -123,13 +142,11 @@ class CameraPreviewView(
     }
 
     override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
-        onFrameRendered(surfaceTexture)
+        if (previewTexture === surfaceTexture) onFrameRendered(surfaceTexture)
     }
 
     override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
-        onSurfaceDestroyed(surfaceTexture)
-        previewSurface?.release()
-        previewSurface = null
+        if (previewTexture === surfaceTexture) releasePreviewTarget()
         return true
     }
 }

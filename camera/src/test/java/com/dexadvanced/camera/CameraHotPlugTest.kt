@@ -8,6 +8,7 @@ import android.hardware.usb.UsbManager
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
+import android.view.TextureView
 import com.dexadvanced.sdk.CoreServices
 import com.dexadvanced.sdk.ResourceCatalog
 import java.time.Duration
@@ -105,6 +106,23 @@ class CameraHotPlugTest {
         main.idle()
         assertEquals(listOf(old), provider.sessions)
         assertEquals(CameraStreamStatus.IDLE, engine.state.value.status)
+    }
+
+    @Test fun switchingSourceRetiresTheOldBufferQueueAndIgnoresLateTextureEvents() {
+        val destroyed = mutableListOf<SurfaceTexture>()
+        val frames = mutableListOf<SurfaceTexture>()
+        val view = CameraPreviewView(app, { _, _ -> }, {}, frames::add, destroyed::add, { _, _ -> })
+        val original = view.getChildAt(0) as TextureView
+        view.onSurfaceTextureAvailable(texture, 640, 480)
+        view.replacePreviewTarget()
+        assertNotSame(original, view.getChildAt(0))
+        assertNull(original.surfaceTextureListener)
+        assertEquals(listOf(texture), destroyed)
+        view.onSurfaceTextureUpdated(texture)
+        view.onSurfaceTextureDestroyed(texture)
+        assertTrue(frames.isEmpty())
+        assertEquals(listOf(texture), destroyed)
+        view.releaseResources()
     }
 
     private fun open(source: CameraSourceDescriptor) = runBlocking {
