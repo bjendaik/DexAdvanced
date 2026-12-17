@@ -90,4 +90,9 @@
     <string name="uvc_usb_unprobed_hint">Grant USB access to load supported formats, resolutions, and FPS.</string>
     <string name="uvc_waiting_for_usb">Waiting for the USB camera to reconnect.</string>
     <string name="uvc_waiting_reconnecting">Reconnecting the USB camera…</string>
+    <string name="uvc_waiting_permission">Waiting for USB permission. Confirm in the Android dialog.</string>
+    <string name="uvc_waiting_teardown">Waiting for the previous USB camera session to close…</string>
+    <string name="uvc_err_permission_request">Could not request USB permission. Try again.</string>
+    <string name="uvc_err_permission_timeout">Android did not return a USB permission result. Try again.</string>
+    <string name="uvc_err_teardown_blocked">The previous USB camera session could not close. USB preview will resume if cleanup completes. Built-in cameras are available.</string>
 </resources>

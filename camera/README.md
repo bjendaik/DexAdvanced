@@ -1,4 +1,4 @@
-# Camera Viewer DEV.5 — USB hot-plug
+# Camera Viewer — USB hot-plug
 
 Target: Base 0.4.33 (108), Core 1.4.1 / API 2.
 Base Build ID: `a015b26cf064fffb0d03e2e5d8cc21a07710df4f-49797333766-1`.
@@ -25,6 +25,26 @@ an unambiguous match and keeps existing same-model devices out of the match.
 Physically indistinguishable replacements cannot always be identified.
 An HDMI card that stops producing frames stays open and shows a no-signal
 message. Cards that keep sending placeholder frames may not expose signal loss.
+
+## DEV.6: replug and USB permission
+
+DEV.5 checked whether the USB worker was free before requesting Android's USB
+permission. DEV.6 requests permission for the currently attached device even
+while a previous session is closing. The new session can open only when both
+permission and teardown are confirmed. Unplug cancels the old permission
+token. Denial, request failure, timeout, and blocked teardown have separate
+messages. `adb logcat -v time -s DexCameraUsb` captures device addresses,
+permission request/result, session open, and the start/end of each close step.
+
+If a log shows a native call still stuck, a follow-up could move UVC to a
+non-exported, same-UID bound service in an `android:process=":camera_uvc"`
+process declared by the Camera split. Keep USB permission and the preview
+window in the main process; pass the `Surface` over Binder and resolve the
+current device in the service. Fence callbacks by session and wait for
+confirmed worker-process death before rebinding after a hang. A permanently
+blocked kernel driver can still prevent recovery. This needs a split manifest
+change, OTA compatibility validation, and real-device tests for permission,
+process death and DeX. DEV.6 uses the existing manifest.
 
 ## Nghiệm thu trên Galaxy S24 Ultra / Samsung DeX
 

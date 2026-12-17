@@ -10,16 +10,32 @@ import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Handler
 import android.os.SystemClock
+import android.util.Log
 import android.view.Surface
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import com.dexadvanced.shizuku.DiagnosticLog
 import com.serenegiant.usb.USBMonitor
 import com.serenegiant.usb.UVCCamera
+import java.lang.ref.Reference
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
+
+internal enum class UsbPermissionResult { GRANTED, DENIED, DISCONNECTED, FAILED }
+
+internal fun logUsbCamera(event: String, id: Int?, name: String?) {
+    Log.i("DexCameraUsb", "$event id=$id address=$name")
+    DiagnosticLog.event(CameraEngine.MODULE_ID, "usb.$event:$id")
+}
+
+private fun UsbManager.currentDevice(source: CameraSourceDescriptor): UsbDevice? =
+    deviceList[source.usbDeviceName]?.takeIf {
+        it.deviceId == source.usbDeviceId &&
+            (source.usbModelKey == null || source.usbModelKey == UsbUvcClassifier.modelKey(it.vendorId, it.productId))
+    }
 
 /**
  * Monitors USB Host attach/detach events and handles Android 14+ compliant USB permission requests.
@@ -31,8 +47,11 @@ internal class UsbDeviceMonitor(
 ) {
     private val usbManager = context.getSystemService(UsbManager::class.java)
     private var registered = false
-    private var permissionId = 0L
-    private data class Permission(val device: UsbDevice, val pending: PendingIntent, val result: (Boolean) -> Unit)
+    private data class Permission(
+        val device: UsbDevice,
+        val pending: PendingIntent,
+        val result: (UsbPermissionResult) -> Unit,
+    )
     private val permissions = ConcurrentHashMap<String, Permission>()
 
     private val systemUsbReceiver = object : BroadcastReceiver() {
@@ -50,11 +69,24 @@ internal class UsbDeviceMonitor(
         override fun onReceive(ctx: Context?, intent: Intent?) {
             if (intent?.action != ACTION_USB_PERMISSION) return
             val key = intent.data?.lastPathSegment ?: return
-            val permission = permissions.remove(key) ?: return
+            val permission = permissions.remove(key) ?: run {
+                logUsbCamera("permission.stale", null, null)
+                return
+            }
             permission.pending.cancel()
             val device = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-            val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-            permission.result(granted && device == permission.device && hasPermission(permission.device))
+            val expected = permission.device
+            val current = usbManager?.deviceList?.get(expected.deviceName)
+            val result = when {
+                current == null || !sameAddress(current, expected) -> UsbPermissionResult.DISCONNECTED
+                device == null || !sameAddress(device, expected) -> UsbPermissionResult.FAILED
+                hasPermission(current) -> UsbPermissionResult.GRANTED
+                !intent.hasExtra(UsbManager.EXTRA_PERMISSION_GRANTED) ||
+                    intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) -> UsbPermissionResult.FAILED
+                else -> UsbPermissionResult.DENIED
+            }
+            logUsbCamera("permission.result.${result.name}", expected.deviceId, expected.deviceName)
+            permission.result(result)
         }
     }
 
@@ -71,12 +103,17 @@ internal class UsbDeviceMonitor(
             systemFilter,
             ContextCompat.RECEIVER_EXPORTED,
         )
-        ContextCompat.registerReceiver(
-            context,
-            permissionReceiver,
-            IntentFilter(ACTION_USB_PERMISSION).apply { addDataScheme(PERMISSION_SCHEME) },
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
+        try {
+            ContextCompat.registerReceiver(
+                context,
+                permissionReceiver,
+                IntentFilter(ACTION_USB_PERMISSION).apply { addDataScheme(PERMISSION_SCHEME) },
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        } catch (error: RuntimeException) {
+            runCatching { context.unregisterReceiver(systemUsbReceiver) }
+            throw error
+        }
         registered = true
     }
 
@@ -85,7 +122,7 @@ internal class UsbDeviceMonitor(
         if (!registered) return
         registered = false
         permissions.keys.forEach { key ->
-            permissions.remove(key)?.let { it.pending.cancel(); it.result(false) }
+            permissions.remove(key)?.let { it.pending.cancel(); it.result(UsbPermissionResult.FAILED) }
         }
         runCatching { context.unregisterReceiver(systemUsbReceiver) }
         runCatching { context.unregisterReceiver(permissionReceiver) }
@@ -95,29 +132,52 @@ internal class UsbDeviceMonitor(
         usbManager?.hasPermission(device) == true
 
     fun findDevice(source: CameraSourceDescriptor): UsbDevice? =
-        usbManager?.deviceList?.get(source.usbDeviceName)?.takeIf { it.deviceId == source.usbDeviceId }
+        usbManager?.currentDevice(source)
 
-    suspend fun requestPermission(source: CameraSourceDescriptor): Boolean {
-        val manager = usbManager ?: return false
-        val device = findDevice(source) ?: return false
-        if (hasPermission(device)) return true
-        register()
-        return suspendCancellableCoroutine { continuation ->
-            val key = (++permissionId).toString()
-            val intent = Intent(ACTION_USB_PERMISSION)
-                .setPackage(context.packageName)
-                .setData(Uri.parse("$PERMISSION_SCHEME://request/$key"))
-            val pending = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_MUTABLE)
-            permissions[key] = Permission(device, pending) { continuation.resume(it) }
-            continuation.invokeOnCancellation { permissions.remove(key)?.pending?.cancel() }
+    suspend fun requestPermission(source: CameraSourceDescriptor): UsbPermissionResult =
+        suspendCancellableCoroutine { continuation ->
+            val key = UUID.randomUUID().toString()
             try {
-                manager.requestPermission(device, pending)
+                val manager = checkNotNull(usbManager)
+                register()
+                val device = findDevice(source)
+                if (device == null) {
+                    logUsbCamera("permission.device_missing", source.usbDeviceId, source.usbDeviceName)
+                    continuation.resume(UsbPermissionResult.DISCONNECTED)
+                    return@suspendCancellableCoroutine
+                }
+                if (hasPermission(device)) {
+                    logUsbCamera("permission.already_granted", device.deviceId, device.deviceName)
+                    continuation.resume(UsbPermissionResult.GRANTED)
+                    return@suspendCancellableCoroutine
+                }
+                val intent = Intent(ACTION_USB_PERMISSION)
+                    .setPackage(context.packageName)
+                    .setData(Uri.parse("$PERMISSION_SCHEME://request/$key"))
+                // UsbManager fills in the device and grant result. The package and URI are fixed.
+                val pending = PendingIntent.getBroadcast(context, 0, intent,
+                    PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_ONE_SHOT)
+                permissions[key] = Permission(device, pending) { continuation.resume(it) }
+                continuation.invokeOnCancellation {
+                    permissions.remove(key)?.let {
+                        it.pending.cancel()
+                        logUsbCamera("permission.cancel", device.deviceId, device.deviceName)
+                    }
+                }
+                if (continuation.isActive) {
+                    logUsbCamera("permission.request", device.deviceId, device.deviceName)
+                    manager.requestPermission(device, pending)
+                }
             } catch (error: RuntimeException) {
-                DiagnosticLog.report(context, CameraEngine.MODULE_ID, "usb.permission", error)
-                permissions.remove(key)?.let { it.pending.cancel(); it.result(false) }
+                DiagnosticLog.report(context, CameraEngine.MODULE_ID, "usb.permission.request", error)
+                permissions.remove(key)?.pending?.cancel()
+                if (continuation.isActive) continuation.resume(UsbPermissionResult.FAILED)
             }
         }
-    }
+
+    private fun sameAddress(current: UsbDevice, expected: UsbDevice) =
+        current.deviceId == expected.deviceId && current.deviceName == expected.deviceName &&
+            current.vendorId == expected.vendorId && current.productId == expected.productId
 
     companion object {
         private const val ACTION_USB_PERMISSION = "com.dexadvanced.camera.USB_PERMISSION"
@@ -362,6 +422,8 @@ private class UvcCameraSource(
     private val closing = AtomicBoolean()
     private val closed get() = closing.get()
     private var listener: CameraSource.Listener? = null
+    // libuvc's control blocks hold weak references; close() still needs the original device.
+    private var openedDevice: UsbDevice? = null
     private var usbMonitor: USBMonitor? = null
     private var ctrlBlock: USBMonitor.UsbControlBlock? = null
     private var uvcCamera: UVCCamera? = null
@@ -408,13 +470,8 @@ private class UvcCameraSource(
                 failAndClose(CameraErrorCode.OPEN_FAILED, "Preview surface is invalid")
                 return@post
             }
-            val deviceId = descriptor.usbDeviceId
-            val device = if (deviceId != null) {
-                usbManager?.deviceList?.get(descriptor.usbDeviceName)?.takeIf { it.deviceId == deviceId }
-            } else {
-                null
-            }
-            if (device == null || usbManager == null) {
+            val device = usbManager?.currentDevice(descriptor)
+            if (device == null) {
                 failAndClose(CameraErrorCode.DISCONNECTED, null)
                 return@post
             }
@@ -431,6 +488,8 @@ private class UvcCameraSource(
             }
 
             try {
+                openedDevice = device
+                logUsbCamera("native.open", device.deviceId, device.deviceName)
                 val monitor = USBMonitor(
                     context,
                     object : USBMonitor.OnDeviceConnectListener {
@@ -537,7 +596,12 @@ private class UvcCameraSource(
         handler.removeCallbacks(watchdogRunnable)
         handler.post {
             listener = null
-            if (releaseNativeLocked()) onClosed() else handler.looper.quitSafely()
+            if (releaseNativeLocked()) {
+                onClosed()
+            } else {
+                // There is no safe way to start a second worker with unconfirmed native state.
+                handler.looper.quitSafely()
+            }
         }
     }
 
@@ -636,23 +700,45 @@ private class UvcCameraSource(
 
     private fun failAndClose(code: CameraErrorCode, detail: String?) {
         // The engine retires the session and schedules cleanup even if native open failed.
-        if (!closed) listener?.onError(code, detail)
+        if (!closed) {
+            logUsbCamera("session.error.${code.name}", descriptor.usbDeviceId, descriptor.usbDeviceName)
+            listener?.onError(code, detail)
+        }
     }
 
     private fun releaseNativeLocked(): Boolean {
         // destroy() already stops preview, releases native state and closes its cloned block.
         // The original control block belongs to USBMonitor and must also be closed.
-        val camera = runCatching { uvcCamera?.destroy() }
-        uvcCamera = null
-        val control = runCatching { ctrlBlock?.close() }
-        ctrlBlock = null
-        val monitor = runCatching { usbMonitor?.destroy() }
-        usbMonitor = null
-        val failures = listOfNotNull(camera.exceptionOrNull(), control.exceptionOrNull(), monitor.exceptionOrNull())
-        for (failure in failures) {
-            DiagnosticLog.report(context, CameraEngine.MODULE_ID, "uvc.close", failure)
+        val device = openedDevice
+        try {
+            val cameraReleased = releaseStep("camera") { uvcCamera?.destroy() }
+            if (cameraReleased) uvcCamera = null
+            val block = ctrlBlock
+            releaseStep("control") { block?.close() }
+            val monitorReleased = releaseStep("monitor") { usbMonitor?.destroy() }
+            // close() can throw after clearing its connection (e.g. during monitor bookkeeping).
+            // destroy() may also retry closing the block that was still in the monitor's map.
+            val controlReleased = block?.connection == null
+            if (controlReleased) ctrlBlock = null
+            if (monitorReleased) usbMonitor = null
+            val released = cameraReleased && controlReleased && monitorReleased
+            if (released) openedDevice = null
+            logUsbCamera(if (released) "teardown.complete" else "teardown.unconfirmed",
+                descriptor.usbDeviceId, descriptor.usbDeviceName)
+            return released
+        } finally {
+            Reference.reachabilityFence(device)
         }
-        return failures.isEmpty()
+    }
+
+    private inline fun releaseStep(name: String, action: () -> Unit): Boolean {
+        logUsbCamera("teardown.$name.begin", descriptor.usbDeviceId, descriptor.usbDeviceName)
+        return runCatching(action).onFailure {
+            DiagnosticLog.report(context, CameraEngine.MODULE_ID, "uvc.close.$name", it)
+            logUsbCamera("teardown.$name.failed", descriptor.usbDeviceId, descriptor.usbDeviceName)
+        }.onSuccess {
+            logUsbCamera("teardown.$name.done", descriptor.usbDeviceId, descriptor.usbDeviceName)
+        }.isSuccess
     }
 
     companion object {

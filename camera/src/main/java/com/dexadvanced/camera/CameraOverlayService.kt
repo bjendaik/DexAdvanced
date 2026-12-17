@@ -845,18 +845,28 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
                     updateHeaderAndTransform()
                     if (previousId != currentSource?.sourceId) currentSource?.let(::updateNotification)
                 }
+                val usbProgress = usbProgressMessage(state)
+                val canRetryPermission = state.status == CameraStreamStatus.ERROR &&
+                    state.error?.code?.isUsbPermissionError == true
+                statusText?.apply {
+                    setOnClickListener(if (canRetryPermission) View.OnClickListener {
+                        serviceScope.launch { engine.retryUsbPermission(CameraOwnerMode.OVERLAY) }
+                    } else null)
+                    isClickable = canRetryPermission
+                }
                 when {
-                    state.status == CameraStreamStatus.WAITING_FOR_USB ||
-                        state.status == CameraStreamStatus.RECONNECTING -> {
+                    usbProgress != null -> {
                         statusText?.apply {
-                            text = strings.getString(if (state.status == CameraStreamStatus.WAITING_FOR_USB)
-                                R.string.uvc_waiting_for_usb else R.string.uvc_waiting_reconnecting)
+                            text = strings.getString(usbProgress)
                             visibility = View.VISIBLE
                         }
                     }
                     state.status == CameraStreamStatus.ERROR && state.error != null -> {
                         statusText?.apply {
-                            text = formatCameraError(strings, state.error)
+                            val message = formatCameraError(strings, state.error)
+                            text = if (canRetryPermission) {
+                                "$message\n${strings.getString(R.string.uvc_grant_usb_permission)}"
+                            } else message
                             visibility = View.VISIBLE
                         }
                     }
@@ -867,9 +877,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
                         }
                     }
                     state.owner == CameraOwnerMode.OVERLAY && state.status == CameraStreamStatus.STREAMING && !state.signalLost -> {
-                        if (statusText?.text == strings.getString(R.string.uvc_hdmi_signal_lost_hint)) {
-                            statusText?.visibility = View.GONE
-                        }
+                        statusText?.visibility = View.GONE
                     }
                 }
             }
@@ -1260,12 +1268,25 @@ internal fun scaleModeLabel(context: Context, mode: CameraScaleMode): String = w
     CameraScaleMode.STRETCH -> context.getString(R.string.cam_scale_stretch)
 }
 
+internal fun usbProgressMessage(state: CameraEngineState): Int? = when (state.status) {
+    CameraStreamStatus.WAITING_FOR_USB -> R.string.uvc_waiting_for_usb
+    CameraStreamStatus.RECONNECTING -> R.string.uvc_waiting_reconnecting
+    CameraStreamStatus.REQUESTING_USB_PERMISSION -> R.string.uvc_waiting_permission
+    CameraStreamStatus.STOPPING -> R.string.uvc_waiting_teardown.takeIf {
+        state.activeSource?.backend == CameraBackend.USB_UVC
+    }
+    else -> null
+}
+
 internal fun formatCameraError(context: Context, error: CameraErrorInfo): String = when (error.code) {
     CameraErrorCode.PERMISSION_DENIED -> context.getString(R.string.cam_err_permission)
     CameraErrorCode.USB_PERMISSION_DENIED -> context.getString(
         R.string.uvc_err_usb_permission,
         error.detail?.takeIf { it.isNotBlank() } ?: context.getString(R.string.uvc_source_usb_generic),
     )
+    CameraErrorCode.USB_PERMISSION_REQUEST_FAILED -> context.getString(R.string.uvc_err_permission_request)
+    CameraErrorCode.USB_PERMISSION_TIMEOUT -> context.getString(R.string.uvc_err_permission_timeout)
+    CameraErrorCode.USB_TEARDOWN_BLOCKED -> context.getString(R.string.uvc_err_teardown_blocked)
     CameraErrorCode.CAMERA_IN_USE -> context.getString(R.string.cam_err_in_use)
     CameraErrorCode.MAX_CAMERAS_IN_USE -> context.getString(R.string.cam_err_max_cameras)
     CameraErrorCode.CAMERA_DISABLED -> context.getString(R.string.cam_err_disabled)

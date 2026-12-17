@@ -23,6 +23,7 @@ internal class CameraSessionLifecycle<T : Any> {
 
     fun isCurrent(session: T): Boolean = current == session
     fun blocked(lane: String): Boolean = lane in closing
+    fun retiring(lane: String): T? = closing[lane]
     fun retiring(): List<T> = closing.values.toList()
 
     fun finish(lane: String, session: T): Boolean = closing.remove(lane, session)

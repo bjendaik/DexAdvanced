@@ -29,7 +29,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 enum class CameraOwnerMode { NONE, PANEL, OVERLAY }
 
-enum class CameraStreamStatus { IDLE, CONNECTING, STREAMING, STOPPING, WAITING_FOR_USB, RECONNECTING, ERROR }
+enum class CameraStreamStatus {
+    IDLE, CONNECTING, STREAMING, STOPPING, WAITING_FOR_USB, REQUESTING_USB_PERMISSION, RECONNECTING, ERROR,
+}
 
 data class CameraErrorInfo(val code: CameraErrorCode, val detail: String? = null)
 
@@ -65,6 +67,7 @@ class CameraEngine internal constructor(
         var openWatchdog: Job? = null
         var signalWatchdog: Job? = null
         var lastFrame = 0L
+        var closeTimedOut = false
     }
 
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -209,8 +212,7 @@ class CameraEngine internal constructor(
                     _state.value.activeFormat ?: format, _state.value.activeFps))) &&
             _state.value.status != CameraStreamStatus.ERROR) return@withContext
 
-        permissionRequest?.cancel()
-        permissionRequest = null
+        cancelUsbPermission()
         val retiring = retireSession()
         if (retiring != null) handover = retiring
         val next = Preview(owner, source, config, surfaceTexture, surface,
@@ -222,6 +224,14 @@ class CameraEngine internal constructor(
 
     suspend fun stopIfOwner(owner: CameraOwnerMode) = withContext(Dispatchers.Main.immediate) {
         if (wanted?.owner == owner || (wanted == null && _state.value.owner == owner)) stopPreview()
+    }
+
+    suspend fun retryUsbPermission(owner: CameraOwnerMode) = withContext(Dispatchers.Main.immediate) {
+        val request = wanted ?: return@withContext
+        if (request.owner != owner || _state.value.error?.code?.isUsbPermissionError != true) return@withContext
+        refreshSources()
+        show(request, CameraStreamStatus.WAITING_FOR_USB)
+        advance()
     }
 
     suspend fun prepareForPackageChange() {
@@ -239,8 +249,7 @@ class CameraEngine internal constructor(
 
     private fun stopPreview() {
         wanted = null
-        permissionRequest?.cancel()
-        permissionRequest = null
+        cancelUsbPermission()
         retireSession()?.let { handover = it }
         show(null, CameraStreamStatus.IDLE)
         unregisterIfUnused()
@@ -252,11 +261,13 @@ class CameraEngine internal constructor(
     }
 
     internal fun onUsbAttached(deviceId: Int, deviceName: String) {
+        logUsbCamera("attach", deviceId, deviceName)
         synchronized(detached) { detached.remove(deviceId, deviceName) }
         refreshAndReconnect()
     }
 
     internal fun onUsbDetached(deviceId: Int, deviceName: String) {
+        logUsbCamera("detach", deviceId, deviceName)
         val requests = _state.value.sources
         synchronized(detached) { detached[deviceId] = deviceName }
         providers.filterIsInstance<CompositeCameraSourceProvider>().forEach { it.invalidateUsbCache(deviceName) }
@@ -274,8 +285,7 @@ class CameraEngine internal constructor(
             fail(request, CameraErrorCode.DISCONNECTED, source.displayName)
             return
         }
-        permissionRequest?.cancel()
-        permissionRequest = null
+        cancelUsbPermission()
         if (source.usbDeviceId != null && source.usbDeviceName != null) {
             synchronized(detached) { detached[source.usbDeviceId] = source.usbDeviceName }
         }
@@ -291,20 +301,28 @@ class CameraEngine internal constructor(
 
     private fun advance() {
         val request = wanted ?: return
-        if (handover != null || sessions.current != null || permissionRequest != null) return
+        if (sessions.current != null || permissionRequest != null ||
+            _state.value.error?.code?.isUsbPermissionError == true) return
         if (!request.surface.isValid) {
             stopPreview()
             return
         }
         val reconnect = request.reconnect
         val source = if (reconnect != null) {
-            reconnect.candidate(_state.value.sources) ?: return
+            reconnect.candidate(_state.value.sources) ?: run {
+                show(request, CameraStreamStatus.WAITING_FOR_USB)
+                return
+            }
         } else {
             request.source
         }
-        if (sessions.blocked(source.lane)) {
-            if (reconnect == null) show(request, CameraStreamStatus.STOPPING)
-            return
+        val usesUsbHost = source.backend == CameraBackend.USB_UVC
+        if (!usesUsbHost) {
+            if (handover != null) return
+            if (sessions.blocked(source.lane)) {
+                if (reconnect == null) show(request, CameraStreamStatus.STOPPING)
+                return
+            }
         }
         if (CoreServices.packageChange().isPreparingFor(MODULE_ID)) {
             fail(request, CameraErrorCode.RESOURCE_CONFLICT)
@@ -316,16 +334,48 @@ class CameraEngine internal constructor(
         }
         var ready = request.copy(source = source)
         wanted = ready
-        if (source.backend == CameraBackend.USB_UVC && !hasUsbPermission(source)) {
-            val candidate = ready
-            show(candidate, if (reconnect == null) CameraStreamStatus.CONNECTING else CameraStreamStatus.RECONNECTING)
-            permissionRequest = engineScope.launch {
-                val granted = withTimeoutOrNull(USB_PERMISSION_TIMEOUT_MS) { usbMonitor.requestPermission(source) } == true
-                if (wanted !== candidate) return@launch
-                permissionRequest = null
-                if (granted) {
+        if (usesUsbHost && !hasUsbPermission(source)) {
+            requestUsbPermission(ready)
+            return
+        }
+        if (reconnect?.serial != null && source.usbSerial != reconnect.serial) {
+            show(ready, CameraStreamStatus.WAITING_FOR_USB)
+            return
+        }
+        // Permission is independent of teardown. Only native open needs a free lane.
+        val retiring = sessions.retiring(source.lane)
+        if (retiring != null || handover != null) {
+            if (usesUsbHost && retiring?.closeTimedOut == true) {
+                show(ready, CameraStreamStatus.ERROR, CameraErrorInfo(CameraErrorCode.USB_TEARDOWN_BLOCKED))
+            } else {
+                show(ready, CameraStreamStatus.STOPPING)
+            }
+            return
+        }
+        // After permission the OS may reveal the serial; preserve the existing preferences key.
+        ready = ready.copy(source = ready.source.copy(preferenceKeyOverride = ready.preferenceKey))
+        wanted = ready
+        openSession(ready)
+    }
+
+    private fun requestUsbPermission(candidate: Preview) {
+        val source = candidate.source
+        show(candidate, CameraStreamStatus.REQUESTING_USB_PERMISSION)
+        permissionRequest = engineScope.launch {
+            val result = withTimeoutOrNull(USB_PERMISSION_TIMEOUT_MS) { usbMonitor.requestPermission(source) }
+            if (wanted !== candidate) return@launch
+            permissionRequest = null
+            if (result == null) logUsbCamera("permission.timeout", source.usbDeviceId, source.usbDeviceName)
+            val current = usbMonitor.findDevice(source)
+            when {
+                current == null || result == UsbPermissionResult.DISCONNECTED -> {
+                    waitForUsb(candidate, _state.value.sources)
+                    refreshAndReconnect()
+                }
+                usbMonitor.hasPermission(current) -> {
                     val updated = refreshSources().firstOrNull {
-                        it.usbDeviceId == source.usbDeviceId && it.usbDeviceName == source.usbDeviceName
+                        it.backend == CameraBackend.USB_UVC && it.usbDeviceId == current.deviceId &&
+                            it.usbDeviceName == current.deviceName
                     }
                     if (updated == null) {
                         waitForUsb(candidate, _state.value.sources)
@@ -333,23 +383,22 @@ class CameraEngine internal constructor(
                         wanted = candidate.copy(source = updated)
                         advance()
                     }
-                } else if (usbMonitor.findDevice(source) == null) {
-                    waitForUsb(candidate, _state.value.sources)
-                    refreshAndReconnect()
-                } else {
-                    fail(candidate, CameraErrorCode.USB_PERMISSION_DENIED, source.displayName)
+                }
+                else -> {
+                    val code = when (result) {
+                        null -> CameraErrorCode.USB_PERMISSION_TIMEOUT
+                        UsbPermissionResult.DENIED -> CameraErrorCode.USB_PERMISSION_DENIED
+                        else -> CameraErrorCode.USB_PERMISSION_REQUEST_FAILED
+                    }
+                    show(candidate, CameraStreamStatus.ERROR, CameraErrorInfo(code, source.displayName))
                 }
             }
-            return
         }
-        if (reconnect?.serial != null && source.usbSerial != reconnect.serial) {
-            show(ready, CameraStreamStatus.WAITING_FOR_USB)
-            return
-        }
-        // After permission the OS may reveal the serial; preserve the existing preferences key.
-        ready = ready.copy(source = ready.source.copy(preferenceKeyOverride = ready.preferenceKey))
-        wanted = ready
-        openSession(ready)
+    }
+
+    private fun cancelUsbPermission() {
+        permissionRequest?.cancel()
+        permissionRequest = null
     }
 
     private fun openSession(request: Preview) {
@@ -365,6 +414,7 @@ class CameraEngine internal constructor(
         val provider = providers.first { it.supports(source) }
         val session = Session(thread, provider.createSource(appContext, source, handler), source.lane)
         sessions.open(session.lane, session)
+        if (source.backend == CameraBackend.USB_UVC) logUsbCamera("session.open", source.usbDeviceId, source.usbDeviceName)
         prefs.setSelectedSourceId(source.sourceId)
         if ('#' !in source.sourceId && request.preferenceKey != source.usbDeviceKey?.let { "usb:$it" }) {
             if (source.isExternal) prefs.setSourceSettingsKey(source.sourceId, request.preferenceKey)
@@ -395,6 +445,9 @@ class CameraEngine internal constructor(
                     return@onSession
                 }
                 session.openWatchdog?.cancel()
+                if (request.source.backend == CameraBackend.USB_UVC) {
+                    logUsbCamera("session.opened", request.source.usbDeviceId, request.source.usbDeviceName)
+                }
                 request.texture.setDefaultBufferSize(actualConfig.resolution.width, actualConfig.resolution.height)
                 _state.update { it.copy(status = CameraStreamStatus.STREAMING, activeResolution = actualConfig.resolution,
                     activeFormat = actualConfig.format, activeFps = actualConfig.fpsRange) }
@@ -437,6 +490,9 @@ class CameraEngine internal constructor(
                 if (code == CameraErrorCode.DISCONNECTED && request.source.usbModelKey != null) {
                     waitForUsb(request, _state.value.sources)
                     refreshAndReconnect()
+                } else if (code == CameraErrorCode.USB_PERMISSION_DENIED && request.source.backend == CameraBackend.USB_UVC) {
+                    retireSession()?.let { handover = it }
+                    show(request, CameraStreamStatus.ERROR, CameraErrorInfo(code, detail))
                 } else {
                     fail(request, code, detail)
                 }
@@ -458,6 +514,7 @@ class CameraEngine internal constructor(
 
     private fun retireSession(): Session? {
         val session = sessions.retire() ?: return null
+        val source = session.backend.descriptor
         session.openWatchdog?.cancel()
         session.signalWatchdog?.cancel()
         session.backend.close {
@@ -465,6 +522,9 @@ class CameraEngine internal constructor(
             session.closed.complete(Unit)
             engineScope.launch {
                 sessions.finish(session.lane, session)
+                if (source.backend == CameraBackend.USB_UVC) {
+                    logUsbCamera("session.closed", source.usbDeviceId, source.usbDeviceName)
+                }
                 if (handover === session) handover = null
                 advance()
             }
@@ -473,10 +533,13 @@ class CameraEngine internal constructor(
         engineScope.launch {
             if (withTimeoutOrNull(CLOSE_TIMEOUT_MS) { session.closed.await() } == null) {
                 DiagnosticLog.event(MODULE_ID, "camera.close.timeout:${session.lane}")
-                if (handover === session) {
-                    handover = null
-                    advance()
+                session.closeTimedOut = true
+                val wasHandover = handover === session
+                if (wasHandover) handover = null
+                if (source.backend == CameraBackend.USB_UVC) {
+                    logUsbCamera("teardown.timeout", source.usbDeviceId, source.usbDeviceName)
                 }
+                if (wasHandover || source.backend == CameraBackend.USB_UVC) advance()
             }
         }
         return session

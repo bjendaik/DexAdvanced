@@ -1,7 +1,7 @@
 {
   "id": "camera",
   "title": "Camera Viewer",
-  "version": "0.1.0-dev.5",
+  "version": "0.1.0-dev.6",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "View built-in cameras, USB UVC webcams, and HDMI capture cards directly or in a floating DeX window.",

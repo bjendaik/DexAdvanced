@@ -448,12 +448,13 @@ class CameraPanel(private val host: ComponentActivity) {
             engineState.status == CameraStreamStatus.STREAMING
         val isPanelStarting = !overlayActive &&
             engineState.owner == CameraOwnerMode.PANEL &&
-            engineState.status in setOf(CameraStreamStatus.CONNECTING, CameraStreamStatus.RECONNECTING, CameraStreamStatus.STOPPING)
-        val isPanelWaiting = !overlayActive && engineState.owner == CameraOwnerMode.PANEL &&
-            engineState.status == CameraStreamStatus.WAITING_FOR_USB
+            engineState.status in setOf(CameraStreamStatus.CONNECTING, CameraStreamStatus.RECONNECTING,
+                CameraStreamStatus.STOPPING, CameraStreamStatus.REQUESTING_USB_PERMISSION)
         val engineErrorText = engineState.error
             ?.takeIf { engineState.status == CameraStreamStatus.ERROR && engineState.owner == CameraOwnerMode.PANEL && !overlayActive }
             ?.let { formatCameraError(context, it) }
+        val isUsbPermissionError = engineErrorText != null && engineState.error?.code?.isUsbPermissionError == true
+        val usbProgress = if (!overlayActive && engineState.owner == CameraOwnerMode.PANEL) usbProgressMessage(engineState) else null
         val activeErrorText = localError.ifEmpty { engineErrorText.orEmpty() }
 
         val orientedSize = CameraGeometry.orientedSize(
@@ -492,9 +493,7 @@ class CameraPanel(private val host: ComponentActivity) {
                                 R.string.cam_status_overlay,
                                 selectedSource?.localizedTitle(context) ?: "",
                             )
-                            isPanelWaiting -> stringResource(R.string.uvc_waiting_for_usb)
-                            engineState.owner == CameraOwnerMode.PANEL && engineState.status == CameraStreamStatus.RECONNECTING ->
-                                stringResource(R.string.uvc_waiting_reconnecting)
+                             usbProgress != null -> stringResource(usbProgress)
                             isPanelStreaming && engineState.signalLost && selectedSource?.kind == CameraSourceKind.HDMI_CAPTURE ->
                                 stringResource(R.string.uvc_hdmi_signal_lost_hint)
                             isPanelStreaming && displayFps != null -> stringResource(
@@ -943,9 +942,9 @@ class CameraPanel(private val host: ComponentActivity) {
                                         onAction = { CameraOverlayService.stop(context) },
                                     )
                                  }
-                                 isPanelWaiting -> {
-                                     CameraBlockingNoticeOverlay(
-                                         title = stringResource(R.string.uvc_waiting_for_usb), body = "",
+                                  usbProgress != null -> {
+                                      CameraBlockingNoticeOverlay(
+                                          title = stringResource(usbProgress), body = "",
                                      )
                                  }
                                 sources.isEmpty() -> {
@@ -981,12 +980,18 @@ class CameraPanel(private val host: ComponentActivity) {
                                     CameraBlockingNoticeOverlay(
                                         title = activeErrorText,
                                         body = "",
-                                        buttonLabel = if (selectedSource?.backend == CameraBackend.USB_UVC && !hasUsbPermission) {
-                                            stringResource(R.string.uvc_grant_usb_permission)
-                                        } else {
-                                            stringResource(R.string.cam_retry)
-                                        },
-                                        onAction = { requestStartInline() },
+                                         buttonLabel = when {
+                                             engineState.error?.code == CameraErrorCode.USB_TEARDOWN_BLOCKED -> null
+                                             isUsbPermissionError -> stringResource(R.string.uvc_grant_usb_permission)
+                                             else -> stringResource(R.string.cam_retry)
+                                         },
+                                         onAction = {
+                                             if (isUsbPermissionError) {
+                                                 scope.launch { engine.retryUsbPermission(CameraOwnerMode.PANEL) }
+                                             } else {
+                                                 requestStartInline()
+                                             }
+                                         },
                                     )
                                 }
                                 isPanelStreaming && engineState.signalLost && selectedSource?.kind == CameraSourceKind.HDMI_CAPTURE -> {

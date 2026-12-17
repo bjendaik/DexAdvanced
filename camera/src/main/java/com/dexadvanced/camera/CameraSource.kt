@@ -98,6 +98,9 @@ data class CameraStreamConfig(
 enum class CameraErrorCode {
     PERMISSION_DENIED,
     USB_PERMISSION_DENIED,
+    USB_PERMISSION_REQUEST_FAILED,
+    USB_PERMISSION_TIMEOUT,
+    USB_TEARDOWN_BLOCKED,
     CAMERA_IN_USE,
     MAX_CAMERAS_IN_USE,
     CAMERA_DISABLED,
@@ -107,7 +110,10 @@ enum class CameraErrorCode {
     INCOMPATIBLE_DEVICE,
     HDMI_NO_SIGNAL,
     NO_FRAMES,
-    OPEN_FAILED,
+    OPEN_FAILED;
+
+    val isUsbPermissionError: Boolean
+        get() = this == USB_PERMISSION_DENIED || this == USB_PERMISSION_REQUEST_FAILED || this == USB_PERMISSION_TIMEOUT
 }
 
 data class CameraSourceDescriptor(
