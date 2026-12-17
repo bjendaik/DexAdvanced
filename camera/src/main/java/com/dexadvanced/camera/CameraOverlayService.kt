@@ -151,23 +151,12 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         val sources = engine.refreshSources()
         val requestedSourceId = intent?.getStringExtra(EXTRA_SOURCE_ID)
         val chosenSource = sources.firstOrNull { it.sourceId == requestedSourceId }
-            ?: engine.resolvePreferredSource(sources)
+            ?: if (requestedSourceId == null) engine.resolvePreferredSource(sources) else null
         if (chosenSource == null) {
             Toast.makeText(this, R.string.cam_err_no_camera, Toast.LENGTH_SHORT).show()
             stopSelf()
             return START_NOT_STICKY
         }
-        if (chosenSource.backend == CameraBackend.USB_UVC && !engine.hasUsbPermission(chosenSource)) {
-            val localized = AppLocales.localizedContext(this)
-            Toast.makeText(
-                this,
-                localized.getString(R.string.uvc_err_usb_permission, chosenSource.localizedTitle(localized)),
-                Toast.LENGTH_SHORT,
-            ).show()
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
         loadSourceSettings(chosenSource)
 
         activeService = this
@@ -364,17 +353,21 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
                 // Update GPU Matrix only; do not reallocate buffer or restart Camera2 during drag resize.
                 applyPreviewTransform()
             },
-            onFrameRendered = {
-                engine.notifyFrameRendered()
-                if (!engine.state.value.signalLost) {
+            onFrameRendered = { texture ->
+                engine.notifyFrameRendered(CameraOwnerMode.OVERLAY, texture)
+                val state = engine.state.value
+                if (activeSurfaceTexture === texture && state.owner == CameraOwnerMode.OVERLAY &&
+                    state.status == CameraStreamStatus.STREAMING && !state.signalLost) {
                     statusText?.visibility = View.GONE
                 }
             },
-            onSurfaceDestroyed = {
-                activeSurface = null
-                activeSurfaceTexture = null
-                sessionJob?.cancel()
-                serviceScope.launch { engine.stopIfOwner(CameraOwnerMode.OVERLAY) }
+            onSurfaceDestroyed = { texture ->
+                engine.surfaceDestroyed(CameraOwnerMode.OVERLAY, texture)
+                if (activeSurfaceTexture === texture) {
+                    activeSurface = null
+                    activeSurfaceTexture = null
+                    sessionJob?.cancel()
+                }
             },
             onHostDisplayChanged = { _, _ -> },
         )
@@ -842,16 +835,26 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         serviceScope.launch {
             engine.state.collect { state ->
                 val strings = AppLocales.localizedContext(this@CameraOverlayService)
-                if (state.owner == CameraOwnerMode.OVERLAY &&
-                    state.status == CameraStreamStatus.STREAMING &&
-                    state.activeResolution != null &&
-                    state.activeResolution != currentResolution
-                ) {
-                    currentResolution = state.activeResolution
-                    applyPreviewTransform()
+                if (state.owner != CameraOwnerMode.OVERLAY) return@collect
+                if (state.status == CameraStreamStatus.STREAMING) {
+                    val previousId = currentSource?.sourceId
+                    currentSource = state.activeSource ?: currentSource
+                    currentResolution = state.activeResolution ?: currentResolution
+                    currentFormat = state.activeFormat ?: currentFormat
+                    currentFps = state.activeFps
+                    updateHeaderAndTransform()
+                    if (previousId != currentSource?.sourceId) currentSource?.let(::updateNotification)
                 }
                 when {
-                    state.owner == CameraOwnerMode.NONE && state.status == CameraStreamStatus.ERROR && state.error != null -> {
+                    state.status == CameraStreamStatus.WAITING_FOR_USB ||
+                        state.status == CameraStreamStatus.RECONNECTING -> {
+                        statusText?.apply {
+                            text = strings.getString(if (state.status == CameraStreamStatus.WAITING_FOR_USB)
+                                R.string.uvc_waiting_for_usb else R.string.uvc_waiting_reconnecting)
+                            visibility = View.VISIBLE
+                        }
+                    }
+                    state.status == CameraStreamStatus.ERROR && state.error != null -> {
                         statusText?.apply {
                             text = formatCameraError(strings, state.error)
                             visibility = View.VISIBLE

@@ -88,4 +88,6 @@
     <string name="uvc_tip_format">Chọn định dạng hình ảnh được thiết bị hỗ trợ.</string>
     <string name="uvc_tip_fps">Chọn tốc độ khung hình (FPS) được hỗ trợ cho độ phân giải hiện tại.</string>
     <string name="uvc_usb_unprobed_hint">Cấp quyền USB để đọc định dạng, độ phân giải và FPS thực tế của thiết bị.</string>
+    <string name="uvc_waiting_for_usb">Đang chờ kết nối lại camera USB.</string>
+    <string name="uvc_waiting_reconnecting">Đang kết nối lại camera USB…</string>
 </resources>

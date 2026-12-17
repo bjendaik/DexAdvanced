@@ -124,14 +124,13 @@ class CameraPanel(private val host: ComponentActivity) {
         var permissionDeniedOnce by remember { mutableStateOf(false) }
         var pendingAction by remember { mutableStateOf(PendingCameraAction.NONE) }
         var localError by remember { mutableStateOf("") }
-        var usbPermissionTick by remember { mutableIntStateOf(0) }
 
         val sources = engineState.sources
         var selectedSourceId by remember {
             mutableStateOf(engine.resolvePreferredSource(sources)?.sourceId)
         }
-        val selectedSource = sources.firstOrNull { it.sourceId == selectedSourceId }
-            ?: engine.resolvePreferredSource(sources)
+        val selectedSource = if (selectedSourceId == null) engine.resolvePreferredSource(sources)
+            else sources.firstOrNull { it.sourceId == selectedSourceId }
 
         val availableFormats = remember(selectedSource) {
             selectedSource?.availableFormats() ?: listOf(CameraStreamFormat.AUTO)
@@ -178,7 +177,7 @@ class CameraPanel(private val host: ComponentActivity) {
         var sessionNonce by remember { mutableIntStateOf(0) }
 
         LaunchedEffect(selectedSource) {
-            val src = selectedSource ?: return@LaunchedEffect
+            val src = selectedSource?.takeIf { it.capabilitiesProbed } ?: return@LaunchedEffect
             val formats = src.availableFormats()
             val fmt = if (selectedFormat in formats) selectedFormat else engine.resolvePreferredFormat(src)
             if (fmt != selectedFormat) selectedFormat = fmt
@@ -198,9 +197,7 @@ class CameraPanel(private val host: ComponentActivity) {
             if (fps != selectedFps) selectedFps = fps
         }
 
-        val hasUsbPermission = remember(selectedSource, usbPermissionTick) {
-            selectedSource == null || engine.hasUsbPermission(selectedSource)
-        }
+        val hasUsbPermission = selectedSource?.let(engine::hasUsbPermission) != false
 
         var activeSurfaceTexture by remember { mutableStateOf<SurfaceTexture?>(null) }
         var activeSurface by remember { mutableStateOf<Surface?>(null) }
@@ -223,6 +220,7 @@ class CameraPanel(private val host: ComponentActivity) {
 
         suspend fun startFloatingOverlay() {
             host.lifecycle.withResumed { Unit }
+            val source = selectedSource ?: return
             if (!Settings.canDrawOverlays(context)) {
                 localError = context.getString(R.string.cam_pip_need_permission)
                 return
@@ -238,7 +236,7 @@ class CameraPanel(private val host: ComponentActivity) {
             CameraOverlayService.start(
                 context = context,
                 displayId = targetDisplay,
-                sourceId = selectedSource?.sourceId,
+                sourceId = source.sourceId,
             )
         }
 
@@ -276,27 +274,10 @@ class CameraPanel(private val host: ComponentActivity) {
             }
         }
 
-        fun ensureUsbAndProceed(action: PendingCameraAction) {
-            val source = selectedSource
-            if (source == null || source.backend != CameraBackend.USB_UVC || engine.hasUsbPermission(source)) {
-                proceedAfterPermissionsGranted(action)
-                return
-            }
-            engine.requestUsbPermission(source) { granted ->
-                usbPermissionTick++
-                if (granted) {
-                    proceedAfterPermissionsGranted(action)
-                } else {
-                    userPaused = true
-                    localError = context.getString(R.string.uvc_err_usb_permission, source.localizedTitle(context))
-                }
-            }
-        }
-
         fun proceedAfterCameraPermissionGranted() {
             val action = pendingAction
             pendingAction = PendingCameraAction.NONE
-            ensureUsbAndProceed(action)
+            proceedAfterPermissionsGranted(action)
         }
 
         val cameraPermissionLauncher = rememberLauncherForActivityResult(
@@ -320,7 +301,7 @@ class CameraPanel(private val host: ComponentActivity) {
                 cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                 return
             }
-            ensureUsbAndProceed(PendingCameraAction.START_INLINE)
+            proceedAfterPermissionsGranted(PendingCameraAction.START_INLINE)
         }
 
         fun requestStartOverlay() {
@@ -333,7 +314,7 @@ class CameraPanel(private val host: ComponentActivity) {
                 cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                 return
             }
-            ensureUsbAndProceed(PendingCameraAction.START_OVERLAY)
+            proceedAfterPermissionsGranted(PendingCameraAction.START_OVERLAY)
         }
 
         fun syncFromPreferences(source: CameraSourceDescriptor?) {
@@ -357,6 +338,14 @@ class CameraPanel(private val host: ComponentActivity) {
                 val updatedSources = engine.refreshSources()
                 val preferred = engine.resolvePreferredSource(updatedSources)
                 syncFromPreferences(preferred)
+            }
+        }
+
+        LaunchedEffect(engineState.owner, engineState.status, engineState.activeSource?.sourceId) {
+            val source = engineState.activeSource
+            if (!userPaused && engineState.owner == CameraOwnerMode.PANEL &&
+                engineState.status == CameraStreamStatus.STREAMING && source != null && selectedSourceId != source.sourceId) {
+                syncFromPreferences(source)
             }
         }
 
@@ -413,27 +402,24 @@ class CameraPanel(private val host: ComponentActivity) {
         LaunchedEffect(
             hostStarted,
             hasCameraPermission,
-            hasUsbPermission,
             userPaused,
             overlayActive,
             activeSurface,
-            selectedSource?.sourceId,
-            selectedFormat,
-            selectedResolution,
-            selectedFps,
+            selectedSourceId,
             sessionNonce,
         ) {
             val surface = activeSurface
             val st = activeSurfaceTexture
             val source = selectedSource
-            if (!hostStarted || !hasCameraPermission || !hasUsbPermission || userPaused || overlayActive ||
-                surface == null || st == null || !surface.isValid || source == null
+            if (!hostStarted || !hasCameraPermission || userPaused || overlayActive ||
+                surface == null || st == null || !surface.isValid
             ) {
                 if (!overlayActive) {
                     engine.stopIfOwner(CameraOwnerMode.PANEL)
                 }
                 return@LaunchedEffect
             }
+            if (source == null) return@LaunchedEffect
 
             localError = ""
             previewViewRef?.updateTransform(
@@ -460,9 +446,11 @@ class CameraPanel(private val host: ComponentActivity) {
             engineState.status == CameraStreamStatus.STREAMING
         val isPanelStarting = !overlayActive &&
             engineState.owner == CameraOwnerMode.PANEL &&
-            engineState.status == CameraStreamStatus.STARTING
+            engineState.status in setOf(CameraStreamStatus.CONNECTING, CameraStreamStatus.RECONNECTING, CameraStreamStatus.STOPPING)
+        val isPanelWaiting = !overlayActive && engineState.owner == CameraOwnerMode.PANEL &&
+            engineState.status == CameraStreamStatus.WAITING_FOR_USB
         val engineErrorText = engineState.error
-            ?.takeIf { engineState.status == CameraStreamStatus.ERROR && !overlayActive }
+            ?.takeIf { engineState.status == CameraStreamStatus.ERROR && engineState.owner == CameraOwnerMode.PANEL && !overlayActive }
             ?.let { formatCameraError(context, it) }
         val activeErrorText = localError.ifEmpty { engineErrorText.orEmpty() }
 
@@ -502,6 +490,9 @@ class CameraPanel(private val host: ComponentActivity) {
                                 R.string.cam_status_overlay,
                                 selectedSource?.localizedTitle(context) ?: "",
                             )
+                            isPanelWaiting -> stringResource(R.string.uvc_waiting_for_usb)
+                            engineState.owner == CameraOwnerMode.PANEL && engineState.status == CameraStreamStatus.RECONNECTING ->
+                                stringResource(R.string.uvc_waiting_reconnecting)
                             isPanelStreaming && engineState.signalLost && selectedSource?.kind == CameraSourceKind.HDMI_CAPTURE ->
                                 stringResource(R.string.uvc_hdmi_signal_lost_hint)
                             isPanelStreaming && displayFps != null -> stringResource(
@@ -900,14 +891,14 @@ class CameraPanel(private val host: ComponentActivity) {
                                                 selectedResolution.height,
                                             )
                                         },
-                                        onFrameRendered = {
-                                            engine.notifyFrameRendered()
+                                        onFrameRendered = { texture ->
+                                            engine.notifyFrameRendered(CameraOwnerMode.PANEL, texture)
                                         },
-                                        onSurfaceDestroyed = {
-                                            activeSurface = null
-                                            activeSurfaceTexture = null
-                                            if (!CameraOverlayService.activeFlow.value) {
-                                                scope.launch { engine.stopIfOwner(CameraOwnerMode.PANEL) }
+                                        onSurfaceDestroyed = { texture ->
+                                            engine.surfaceDestroyed(CameraOwnerMode.PANEL, texture)
+                                            if (activeSurfaceTexture === texture) {
+                                                activeSurface = null
+                                                activeSurfaceTexture = null
                                             }
                                         },
                                         onHostDisplayChanged = { newDisplayId, newRotation ->
@@ -940,7 +931,7 @@ class CameraPanel(private val host: ComponentActivity) {
                                 },
                             )
 
-                            when {
+                             when {
                                 overlayActive -> {
                                     CameraBlockingNoticeOverlay(
                                         title = stringResource(R.string.cam_pip_running_title),
@@ -948,7 +939,12 @@ class CameraPanel(private val host: ComponentActivity) {
                                         buttonLabel = stringResource(R.string.cam_pip_active_button),
                                         onAction = { CameraOverlayService.stop(context) },
                                     )
-                                }
+                                 }
+                                 isPanelWaiting -> {
+                                     CameraBlockingNoticeOverlay(
+                                         title = stringResource(R.string.uvc_waiting_for_usb), body = "",
+                                     )
+                                 }
                                 sources.isEmpty() -> {
                                     CameraBlockingNoticeOverlay(
                                         title = stringResource(R.string.cam_err_no_camera),

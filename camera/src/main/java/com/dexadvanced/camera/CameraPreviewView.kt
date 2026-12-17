@@ -18,8 +18,8 @@ class CameraPreviewView(
     context: Context,
     private val onSurfaceAvailable: (SurfaceTexture, Surface) -> Unit,
     private val onSurfaceSizeChanged: (SurfaceTexture) -> Unit,
-    private val onFrameRendered: () -> Unit,
-    private val onSurfaceDestroyed: () -> Unit,
+    private val onFrameRendered: (SurfaceTexture) -> Unit,
+    private val onSurfaceDestroyed: (SurfaceTexture) -> Unit,
     private val onHostDisplayChanged: (Int, Int) -> Unit,
 ) : FrameLayout(context), TextureView.SurfaceTextureListener {
 
@@ -88,6 +88,7 @@ class CameraPreviewView(
 
     fun releaseResources() {
         textureView.surfaceTextureListener = null
+        textureView.surfaceTexture?.let(onSurfaceDestroyed)
         previewSurface?.release()
         previewSurface = null
     }
@@ -122,11 +123,11 @@ class CameraPreviewView(
     }
 
     override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
-        onFrameRendered()
+        onFrameRendered(surfaceTexture)
     }
 
     override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
-        onSurfaceDestroyed()
+        onSurfaceDestroyed(surfaceTexture)
         previewSurface?.release()
         previewSurface = null
         return true
