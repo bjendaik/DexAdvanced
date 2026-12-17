@@ -132,7 +132,7 @@
       "id": "camera",
       "title": "Camera Viewer",
       "description": "View built-in cameras, USB UVC webcams, and HDMI capture cards directly or in a floating DeX window.",
-      "version": "0.1.0-dev.5",
+      "version": "0.1.0-dev.6",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -156,8 +156,8 @@
         "camera.floating_overlay"
       ],
       "filename": "DexAdvanced-camera.apk",
-      "size": 816601,
-      "sha256": "41a7f31713da27884feda0dfc16ef14c18c4086ddb2fb023cbbb39cd53cc60e6"
+      "size": 828889,
+      "sha256": "b734281e3f12d730b79e0a80a564ed9616a3323244f60f55c01ba81a8aac0652"
     }
   ]
 }
