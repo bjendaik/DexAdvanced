@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import com.dexadvanced.sdk.CoreServices
 import com.dexadvanced.sdk.ResourceCatalog
 import com.dexadvanced.shizuku.DiagnosticLog
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +48,7 @@ data class CameraEngineState(
     val error: CameraErrorInfo? = null,
 )
 
-/** One logical preview. Each native session owns a worker until it confirms cleanup. */
+/** Owns the logical preview, permission and lease for both Camera2 and the remote UVC producer. */
 class CameraEngine internal constructor(
     private val appContext: Context,
     private val providers: List<CameraSourceProvider> = listOf(CompositeCameraSourceProvider()),
@@ -60,6 +61,8 @@ class CameraEngine internal constructor(
         val surface: Surface,
         val preferenceKey: String = source.preferenceKey,
         val reconnect: UsbReconnectTarget? = null,
+        val restartCount: Int = 0,
+        val replaceTarget: ((SurfaceTexture, (SurfaceTexture, Surface) -> Unit) -> Boolean)? = null,
     )
 
     private class Session(val thread: HandlerThread, val backend: CameraSource, val lane: String) {
@@ -78,6 +81,9 @@ class CameraEngine internal constructor(
     private val detached = mutableMapOf<Int, String>()
     private var wanted: Preview? = null
     private var permissionRequest: Job? = null
+    private var recoveryDelay: Job? = null
+    private var replacingTarget: Preview? = null
+    private var lastUvcTarget: WeakReference<SurfaceTexture>? = null
     private var handover: Session? = null
     private var refCount = 0
     private var availabilityRegistered = false
@@ -117,8 +123,8 @@ class CameraEngine internal constructor(
     }
 
     @Synchronized
-    private fun unregisterIfUnused(force: Boolean = false) {
-        if (!force && (refCount != 0 || _state.value.owner != CameraOwnerMode.NONE)) return
+    private fun unregisterIfUnused() {
+        if (refCount != 0 || _state.value.owner != CameraOwnerMode.NONE) return
         if (availabilityRegistered) {
             availabilityRegistered = false
             cameraManager?.unregisterAvailabilityCallback(availabilityCallback)
@@ -201,6 +207,7 @@ class CameraEngine internal constructor(
         surface: Surface,
         format: CameraStreamFormat = resolvePreferredFormat(source),
         fpsRange: CameraFpsRange? = resolvePreferredFps(source, format, resolution),
+        replaceTarget: ((SurfaceTexture, (SurfaceTexture, Surface) -> Unit) -> Boolean)? = null,
     ) = withContext(Dispatchers.Main.immediate) {
         require(owner != CameraOwnerMode.NONE)
         val config = CameraStreamConfig(resolution, format, fpsRange)
@@ -213,10 +220,12 @@ class CameraEngine internal constructor(
             _state.value.status != CameraStreamStatus.ERROR) return@withContext
 
         cancelUsbPermission()
+        cancelRecovery()
         val retiring = retireSession()
         if (retiring != null) handover = retiring
         val next = Preview(owner, source, config, surfaceTexture, surface,
-            preferenceKey = previous?.takeIf { it.source.sourceId == source.sourceId }?.preferenceKey ?: source.preferenceKey)
+            preferenceKey = previous?.takeIf { it.source.sourceId == source.sourceId }?.preferenceKey ?: source.preferenceKey,
+            replaceTarget = replaceTarget)
         wanted = next
         show(next, if (handover == null) CameraStreamStatus.CONNECTING else CameraStreamStatus.STOPPING)
         advance()
@@ -226,22 +235,29 @@ class CameraEngine internal constructor(
         if (wanted?.owner == owner || (wanted == null && _state.value.owner == owner)) stopPreview()
     }
 
-    suspend fun retryUsbPermission(owner: CameraOwnerMode) = withContext(Dispatchers.Main.immediate) {
+    internal suspend fun retryUsb(owner: CameraOwnerMode) = withContext(Dispatchers.Main.immediate) {
         val request = wanted ?: return@withContext
-        if (request.owner != owner || _state.value.error?.code?.isUsbPermissionError != true) return@withContext
+        if (request.owner != owner || _state.value.error?.code?.isUsbRetryable != true) return@withContext
+        val retry = request.copy(restartCount = 0)
+        wanted = retry
         refreshSources()
-        show(request, CameraStreamStatus.WAITING_FOR_USB)
+        show(retry, CameraStreamStatus.RECONNECTING)
         advance()
     }
 
     suspend fun prepareForPackageChange() {
         val closing = withContext(Dispatchers.Main.immediate) {
             stopPreview()
-            unregisterIfUnused(force = true)
             providers.filterIsInstance<CompositeCameraSourceProvider>().forEach { it.invalidateUsbCache() }
             sessions.retiring()
         }
-        check(withTimeoutOrNull(CLOSE_TIMEOUT_MS) { closing.forEach { it.closed.await() }; true } == true) {
+        // A bound UVC session confirms closure only on Binder death. An unbound attempt never
+        // received a Surface or opened USB, so it cannot own resources even if its empty process
+        // is still being launched or cleaned up by Android.
+        check(withTimeoutOrNull(PACKAGE_CHANGE_TIMEOUT_MS) {
+            closing.forEach { it.closed.await() }
+            true
+        } == true) {
             "Camera backend has not finished closing"
         }
         CoreServices.resources().releaseSpecific(MODULE_ID, resources)
@@ -250,6 +266,7 @@ class CameraEngine internal constructor(
     private fun stopPreview() {
         wanted = null
         cancelUsbPermission()
+        cancelRecovery()
         retireSession()?.let { handover = it }
         show(null, CameraStreamStatus.IDLE)
         unregisterIfUnused()
@@ -286,6 +303,7 @@ class CameraEngine internal constructor(
             return
         }
         cancelUsbPermission()
+        cancelRecoveryDelay()
         if (source.usbDeviceId != null && source.usbDeviceName != null) {
             synchronized(detached) { detached[source.usbDeviceId] = source.usbDeviceName }
         }
@@ -295,14 +313,16 @@ class CameraEngine internal constructor(
         val peers = previousSources.filter { it.usbModelKey == model && it.usbDeviceId != source.usbDeviceId }
             .mapNotNull { it.usbDeviceId }.toSet()
         val target = UsbReconnectTarget(model, source.usbSerial ?: request.reconnect?.serial, peers)
-        wanted = request.copy(reconnect = target)
+        wanted = request.copy(reconnect = target, restartCount = 0)
         show(wanted, CameraStreamStatus.WAITING_FOR_USB)
     }
 
     private fun advance() {
         val request = wanted ?: return
-        if (sessions.current != null || permissionRequest != null ||
-            _state.value.error?.code?.isUsbPermissionError == true) return
+        if (sessions.current != null || permissionRequest != null || recoveryDelay != null ||
+            replacingTarget?.texture === request.texture) return
+        val error = _state.value.error?.code
+        if (error != null && error != CameraErrorCode.USB_TEARDOWN_BLOCKED) return
         if (!request.surface.isValid) {
             stopPreview()
             return
@@ -355,7 +375,32 @@ class CameraEngine internal constructor(
         // After permission the OS may reveal the serial; preserve the existing preferences key.
         ready = ready.copy(source = ready.source.copy(preferenceKeyOverride = ready.preferenceKey))
         wanted = ready
+        val replace = ready.replaceTarget
+        if (lastUvcTarget?.get() === ready.texture && replace != null) {
+            replacePreviewTarget(ready, replace)
+            return
+        }
         openSession(ready)
+    }
+
+    private fun replacePreviewTarget(
+        request: Preview,
+        replace: (SurfaceTexture, (SurfaceTexture, Surface) -> Unit) -> Boolean,
+    ) {
+        replacingTarget = request
+        show(request, CameraStreamStatus.RECONNECTING)
+        val accepted = replace(request.texture) { texture, surface ->
+            val current = wanted
+            if (replacingTarget === request && current != null && current.texture === request.texture) {
+                replacingTarget = null
+                wanted = current.copy(texture = texture, surface = surface)
+                advance()
+            }
+        }
+        if (!accepted) {
+            replacingTarget = null
+            fail(request, CameraErrorCode.OPEN_FAILED)
+        }
     }
 
     private fun requestUsbPermission(candidate: Preview) {
@@ -401,6 +446,16 @@ class CameraEngine internal constructor(
         permissionRequest = null
     }
 
+    private fun cancelRecoveryDelay() {
+        recoveryDelay?.cancel()
+        recoveryDelay = null
+    }
+
+    private fun cancelRecovery() {
+        cancelRecoveryDelay()
+        replacingTarget = null
+    }
+
     private fun openSession(request: Preview) {
         val source = request.source
         val config = request.config
@@ -413,24 +468,31 @@ class CameraEngine internal constructor(
         val handler = Handler(thread.looper)
         val provider = providers.first { it.supports(source) }
         val session = Session(thread, provider.createSource(appContext, source, handler), source.lane)
+        if (session.backend is RemoteUvcCameraSource) {
+            lastUvcTarget = WeakReference(request.texture)
+        }
         sessions.open(session.lane, session)
         if (source.backend == CameraBackend.USB_UVC) logUsbCamera("session.open", source.usbDeviceId, source.usbDeviceName)
         prefs.setSelectedSourceId(source.sourceId)
         if ('#' !in source.sourceId && request.preferenceKey != source.usbDeviceKey?.let { "usb:$it" }) {
             if (source.isExternal) prefs.setSourceSettingsKey(source.sourceId, request.preferenceKey)
         }
-        if (request.reconnect == null) {
+        if (request.reconnect == null && request.restartCount == 0) {
             prefs.saveFormat(request.preferenceKey, config.format)
             prefs.saveResolution(request.preferenceKey, config.resolution)
             config.fpsRange?.let { prefs.saveFps(request.preferenceKey, it) }
         }
-        show(request, if (request.reconnect == null) CameraStreamStatus.CONNECTING else CameraStreamStatus.RECONNECTING)
+        show(request, if (request.reconnect == null && request.restartCount == 0) {
+            CameraStreamStatus.CONNECTING
+        } else CameraStreamStatus.RECONNECTING)
         try {
             request.texture.setDefaultBufferSize(config.resolution.width, config.resolution.height)
             session.backend.open(request.surface, config, listener(session, request))
-            session.openWatchdog = engineScope.launch {
-                delay(OPEN_TIMEOUT_MS)
-                if (sessions.isCurrent(session)) fail(request, CameraErrorCode.OPEN_FAILED, "Camera open timed out")
+            if (source.backend != CameraBackend.USB_UVC) {
+                session.openWatchdog = engineScope.launch {
+                    delay(OPEN_TIMEOUT_MS)
+                    if (sessions.isCurrent(session)) fail(request, CameraErrorCode.OPEN_FAILED, "Camera open timed out")
+                }
             }
         } catch (error: RuntimeException) {
             fail(request, CameraErrorCode.OPEN_FAILED, error.localizedMessage)
@@ -493,6 +555,8 @@ class CameraEngine internal constructor(
                 } else if (code == CameraErrorCode.USB_PERMISSION_DENIED && request.source.backend == CameraBackend.USB_UVC) {
                     retireSession()?.let { handover = it }
                     show(request, CameraStreamStatus.ERROR, CameraErrorInfo(code, detail))
+                } else if (code == CameraErrorCode.USB_PROCESS_LOST && request.source.backend == CameraBackend.USB_UVC) {
+                    recoverUvc(request, detail)
                 } else {
                     fail(request, code, detail)
                 }
@@ -504,8 +568,33 @@ class CameraEngine internal constructor(
         engineScope.launch { if (sessions.isCurrent(session)) action() }
     }
 
+    private fun recoverUvc(request: Preview, detail: String?) {
+        val source = request.source
+        logUsbCamera("process.lost", source.usbDeviceId, source.usbDeviceName)
+        if (usbMonitor.findDevice(source) == null && source.usbModelKey != null) {
+            waitForUsb(request, _state.value.sources)
+            refreshAndReconnect()
+            return
+        }
+        retireSession()?.let { handover = it }
+        val backoff = UVC_RESTART_BACKOFF_MS.getOrNull(request.restartCount)
+        if (backoff == null) {
+            show(request, CameraStreamStatus.ERROR, CameraErrorInfo(CameraErrorCode.USB_PROCESS_LOST, detail))
+            return
+        }
+        val retry = request.copy(restartCount = request.restartCount + 1)
+        wanted = retry
+        show(retry, CameraStreamStatus.RECONNECTING)
+        recoveryDelay = engineScope.launch {
+            delay(backoff)
+            recoveryDelay = null
+            if (wanted === retry) advance()
+        }
+    }
+
     private fun fail(request: Preview, code: CameraErrorCode, detail: String? = null) {
         DiagnosticLog.event(MODULE_ID, "camera.error:${code.name}:${detail.orEmpty()}")
+        cancelRecovery()
         retireSession()?.let { handover = it }
         wanted = null
         show(null, CameraStreamStatus.ERROR, CameraErrorInfo(code, detail), request.owner)
@@ -519,9 +608,12 @@ class CameraEngine internal constructor(
         session.signalWatchdog?.cancel()
         session.backend.close {
             session.thread.quitSafely()
-            session.closed.complete(Unit)
             engineScope.launch {
                 sessions.finish(session.lane, session)
+                if (sessions.current == null && sessions.retiring().isEmpty()) {
+                    CoreServices.resources().releaseSpecific(MODULE_ID, resources)
+                }
+                session.closed.complete(Unit)
                 if (source.backend == CameraBackend.USB_UVC) {
                     logUsbCamera("session.closed", source.usbDeviceId, source.usbDeviceName)
                 }
@@ -529,7 +621,6 @@ class CameraEngine internal constructor(
                 advance()
             }
         }
-        CoreServices.resources().releaseSpecific(MODULE_ID, resources)
         engineScope.launch {
             if (withTimeoutOrNull(CLOSE_TIMEOUT_MS) { session.closed.await() } == null) {
                 DiagnosticLog.event(MODULE_ID, "camera.close.timeout:${session.lane}")
@@ -568,7 +659,9 @@ class CameraEngine internal constructor(
         const val MODULE_ID = "camera"
         private const val OPEN_TIMEOUT_MS = 8_000L
         private const val CLOSE_TIMEOUT_MS = 1_500L
+        private const val PACKAGE_CHANGE_TIMEOUT_MS = 6_000L
         private const val USB_PERMISSION_TIMEOUT_MS = 60_000L
+        private val UVC_RESTART_BACKOFF_MS = listOf(350L, 1_100L)
 
         @Volatile private var instance: CameraEngine? = null
 

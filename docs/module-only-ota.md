@@ -1,5 +1,25 @@
 # Independent Module OTA
 
+## Base 0.4.34 (109)
+
+Base 109 includes Camera Viewer `0.1.0-dev.7` (DEV) and keeps Core `1.4.1` / API
+`2`. Its Camera split declares the private `:camera_uvc` service in the
+immutable manifest. Use the **published Base 109 Build ID** when dispatching
+later Camera module-only builds. Keep that split manifest byte-for-byte
+compatible, and preserve all published resource IDs. The verifier still
+compares the rebuilt Base payload, signer, and existing split contract.
+
+Include [release notes](release-notes.md) for new Base and module releases.
+For a module-only update, change the notes in that module’s `module.json`;
+keep the bundled Base notes as they were for the target Build ID.
+
+Use `modular-build.yml` with `mode=base`, `channel=acceptance` for the signed
+candidate. `acceptance.json` identifies the candidate; the production Base
+updater reads `latest.json`. The unchanged Base 108 therefore needs an in-place
+candidate install with the signed Base and the same set of installed modules
+for real-device testing. Leave `latest.json` on the last accepted Stable build
+until the owner confirms the [acceptance checklist](releases/0.4.34.md).
+
 Base 0.4.32 (107) là bản đầu tiên đọc phiên bản từ APK đã cài và kiểm tra
 `module-updates/<targetBaseBuildId>/index.json`. Core vẫn là 1.4.1 / API 2.
 

@@ -1,12 +1,24 @@
 import importlib.util
+import json
 import pathlib
 import tempfile
 import unittest
 import zipfile
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("lab_catalog", pathlib.Path(__file__).with_name("lab-catalog.py"))
 catalog = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(catalog)
+
+BASE_NOTES = {"version": "0.4.32", "releaseDate": "2026-12-17",
+              "translations": {"en": {"features": ["Base notes."]}}}
+CAMERA_NOTES = {"version": "0.1.0-dev.3", "releaseDate": "2026-12-17",
+                "translations": {"en": {"fixes": ["Camera viewer fix."]},
+                                 "vi": {"fixes": ["Sửa lỗi Camera Viewer."]}}}
+INDEX_KEYS = {
+    "schemaVersion", "hostId", "sdkApiVersion", "buildId", "hostVersionCode", "hostVersionName",
+    "hostSigningSha256", "signingMode", "core", "base", "moduleUpdateProtocol", "modules",
+}
 
 
 class ModuleOtaTest(unittest.TestCase):
@@ -46,10 +58,11 @@ class ModuleOtaTest(unittest.TestCase):
             base = dict(schemaVersion=3, hostId="com.dexadvanced.app", sdkApiVersion=1, buildId=build,
                         hostVersionCode=107, hostVersionName="0.4.32", hostSigningSha256=signer,
                         signingMode="persistent", core={"coreApiVersion": 2, "coreVersion": "1.4.1"},
-                        base={"sha256": "d" * 64}, modules=[original_camera, original_display])
+                        base={"sha256": "d" * 64}, modules=[original_camera, original_display], releaseNotes=BASE_NOTES)
             catalog.write_json(published / "catalog.json", base)
             original_catalog = (published / "catalog.json").read_bytes()
             (root / "latest.json").write_bytes(b"original latest pointer")
+            (root / "acceptance.json").write_bytes(b"original acceptance pointer")
             artifact = root / "artifact"
             artifact.mkdir()
             for old, version in ((original_camera, "0.1.0-dev.3"), (original_display, "1.0.1")):
@@ -57,11 +70,98 @@ class ModuleOtaTest(unittest.TestCase):
                 apk = f"DexAdvanced-{module_id}.apk"
                 (artifact / apk).write_bytes(version.encode())
                 candidate = {**old, "version": version, **catalog.apk_metadata(artifact, apk)}
+                if module_id == "camera":
+                    candidate["releaseNotes"] = {**CAMERA_NOTES, "version": old["version"]}
+                    catalog.write_json(artifact / "index.json", catalog.module_index(base, [candidate]))
+                    with self.assertRaisesRegex(ValueError, "releaseNotes"):
+                        catalog.publish_module(artifact, root, build, module_id, signer)
+                    self.assertFalse((root / "module-updates").exists())
+                    candidate["releaseNotes"] = CAMERA_NOTES
                 catalog.write_json(artifact / "index.json", catalog.module_index(base, [candidate]))
                 catalog.publish_module(artifact, root, build, module_id, signer)
                 self.assertEqual(version.encode(), (root / "module-updates" / build / candidate["sha256"] / apk).read_bytes())
             index = catalog.load_json(root / "module-updates" / build / "index.json")
+            self.assertEqual(INDEX_KEYS, set(index))
             self.assertEqual({"camera": "0.1.0-dev.3", "displaycontrol": "1.0.1"},
-                             {module["id"]: module["version"] for module in index["modules"]})
+                              {module["id"]: module["version"] for module in index["modules"]})
+            self.assertEqual(CAMERA_NOTES, index["modules"][0]["releaseNotes"])
+            self.assertNotIn("releaseNotes", index["modules"][1])
             self.assertEqual(original_catalog, (published / "catalog.json").read_bytes())
             self.assertEqual(b"original latest pointer", (root / "latest.json").read_bytes())
+            self.assertEqual(b"original acceptance pointer", (root / "acceptance.json").read_bytes())
+
+    def test_module_only_generation_includes_source_notes_for_the_new_module(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            build = "a" * 40 + "-12-1"
+            signer = "b" * 64
+            target, candidate, camera = root / "target", root / "candidate", root / "camera"
+            for folder in (target, candidate, camera):
+                folder.mkdir()
+            (root / "lab-version.properties").write_text(
+                "hostVersionCode=107\nhostVersionName=0.4.32\nmoduleIds=camera\n", encoding="ascii")
+            core_contract = root / "core-sdk/src/main/resources/dexadvanced-core.properties"
+            core_contract.parent.mkdir(parents=True)
+            core_contract.write_text("coreVersion=1.4.1\ncoreApiVersion=2\ncatalogLegacyApi=1\n", encoding="ascii")
+            old = dict(id="camera", title="Camera Viewer", description="View a camera.", version="0.1.0-dev.2",
+                       releaseState="dev", distributionApproved=True, minSdk=26, minCoreApiVersion=2,
+                       requiredCapabilities={}, resources=[], permissions=[], capabilities=[])
+            new = {**old, "version": "0.1.0-dev.3", "releaseNotes": CAMERA_NOTES}
+            catalog.write_json(camera / "module.json", new)
+            for folder, module in ((target, old), (candidate, new)):
+                with zipfile.ZipFile(folder / "DexAdvanced-base.apk", "w") as apk:
+                    apk.writestr("classes.dex", "unchanged Base")
+                with zipfile.ZipFile(folder / "DexAdvanced-camera.apk", "w") as apk:
+                    apk.writestr("AndroidManifest.xml", "unchanged manifest")
+                    apk.writestr("assets/dexadvanced/modules/camera.json", json.dumps(module))
+            base = dict(schemaVersion=3, hostId="com.dexadvanced.app", sdkApiVersion=1, buildId=build,
+                        hostVersionCode=107, hostVersionName="0.4.32", hostSigningSha256=signer,
+                        signingMode="persistent", core={"coreApiVersion": 2, "coreVersion": "1.4.1",
+                                                        "capabilities": {}},
+                        base=catalog.apk_metadata(target, "DexAdvanced-base.apk"), releaseNotes=BASE_NOTES,
+                        modules=[old | catalog.apk_metadata(target, "DexAdvanced-camera.apk")])
+            catalog.write_json(target / "catalog.json", base)
+            resource_dump = "Package name=com.dexadvanced.app id=7f\n  resource 0x7f0a0001 string/camera_title\n"
+            with patch.object(catalog, "ROOT", root), patch.object(
+                    catalog.subprocess, "check_output", return_value=resource_dump):
+                catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build, "camera",
+                                        signer, "aapt2")
+                catalog.generate(candidate, build, signer, "persistent")
+            index = catalog.load_json(candidate / "index.json")
+            self.assertEqual(INDEX_KEYS, set(index))
+            self.assertEqual(CAMERA_NOTES, index["modules"][0]["releaseNotes"])
+            combined = catalog.load_json(candidate / "catalog.json")
+            self.assertEqual(CAMERA_NOTES, combined["modules"][0]["releaseNotes"])
+
+    def test_module_only_aggregate_index_size_limit_preserves_the_previous_index(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            build = "a" * 40 + "-12-1"
+            signer = "b" * 64
+            published = root / "catalog" / build
+            published.mkdir(parents=True)
+            modules = [dict(id=f"module{i}", version="1.0.0", releaseState="stable") for i in range(7)]
+            base = dict(schemaVersion=3, hostId="com.dexadvanced.app", sdkApiVersion=1, buildId=build,
+                        hostVersionCode=108, hostVersionName="0.4.33", hostSigningSha256=signer,
+                        signingMode="persistent", core={"coreApiVersion": 2, "coreVersion": "1.4.1"},
+                        base={"sha256": "d" * 64}, modules=modules)
+            catalog.write_json(published / "catalog.json", base)
+            artifact = root / "artifact"
+            artifact.mkdir()
+            update_dir = root / "module-updates" / build
+            for i, previous in enumerate(modules):
+                filename = f"DexAdvanced-{previous['id']}.apk"
+                (artifact / filename).write_bytes(filename.encode("ascii"))
+                notes = {"version": "1.0.1", "releaseDate": "2026-12-17",
+                         "translations": {"en": {"improvements": ["é" * 500] * 10}}}
+                updated = {**previous, "version": "1.0.1", "releaseNotes": notes,
+                           **catalog.apk_metadata(artifact, filename)}
+                catalog.write_json(artifact / "index.json", catalog.module_index(base, [updated]))
+                if i < 6:
+                    catalog.publish_module(artifact, root, build, previous["id"], signer)
+                else:
+                    before = (update_dir / "index.json").read_bytes()
+                    with self.assertRaisesRegex(ValueError, "65536"):
+                        catalog.publish_module(artifact, root, build, previous["id"], signer)
+                    self.assertEqual(before, (update_dir / "index.json").read_bytes())
+                    self.assertFalse((update_dir / updated["sha256"]).exists())

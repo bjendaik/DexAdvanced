@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_notes_title">Có gì mới</string>
+    <string name="release_notes_history">Lịch sử phiên bản</string>
+    <string name="release_notes_installed">Có gì mới trong phiên bản đang dùng %1$s</string>
+    <string name="release_notes_available">Phiên bản mới: %1$s</string>
+    <string name="release_notes_offer">Có gì mới trong %1$s</string>
+    <string name="release_notes_features">Tính năng mới</string>
+    <string name="release_notes_fixes">Sửa lỗi</string>
+    <string name="release_notes_improvements">Cải tiến</string>
+    <string name="release_notes_missing">Chưa có thông tin thay đổi.</string>
+    <string name="release_notes_loading">Đang tải thông tin thay đổi…</string>
+    <string name="release_notes_download_size">Dung lượng tải xuống: %1$s</string>
+</resources>

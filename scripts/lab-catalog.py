@@ -1,5 +1,6 @@
 """Generate and publish the Lab's backward-readable APK catalog."""
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -12,6 +13,15 @@ import zipfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 HOST = "com.dexadvanced.app"
 MAX_APK = 64 * 1024 * 1024
+BASE_NOTES_ASSET = "assets/dexadvanced/base-release-notes.json"
+MAX_NOTES_BYTES = 12_000
+MAX_METADATA_BYTES = 65_536
+NOTES_SECTIONS = ("features", "fixes", "improvements")
+LOCALE_TAG = re.compile(
+    r"[A-Za-z]{2,8}(?:-[A-Za-z]{4})?(?:-[A-Za-z]{2}|-[0-9]{3})?"
+    r"(?:-[A-Za-z0-9]{5,8}|-[0-9][A-Za-z0-9]{3})*"
+)
+NOTES_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
 RELEASE_STATES = {"stable", "dev", "alpha", "beta", "rc"}
 VERSION = re.compile(r"([0-9]+)\.([0-9]+)\.([0-9]+)(?:-(dev|alpha|beta|rc)(?:\.?([0-9]+))?)?(?:\+[0-9A-Za-z.-]+)?")
 STAGE_RANK = {"dev": 0, "alpha": 1, "beta": 2, "rc": 3, None: 4}
@@ -30,8 +40,111 @@ def load_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def load_metadata(path):
+    with path.open("rb") as file:
+        payload = file.read(MAX_METADATA_BYTES + 1)
+    if len(payload) > MAX_METADATA_BYTES:
+        raise ValueError(f"{path.name} exceeds {MAX_METADATA_BYTES} UTF-8 bytes")
+    return json.loads(payload.decode("utf-8"))
+
+
+def encode_metadata(data):
+    payload = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    if len(payload) > MAX_METADATA_BYTES:
+        raise ValueError(f"Catalog or index exceeds {MAX_METADATA_BYTES} UTF-8 bytes")
+    return payload
+
+
 def write_json(path, data):
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    path.write_bytes(encode_metadata(data))
+
+
+def validated_release_notes(notes, expected_version, label):
+    field = f"{label} releaseNotes"
+    if not isinstance(notes, dict) or notes.keys() != {"version", "releaseDate", "translations"}:
+        raise ValueError(f"{field}: expected version, releaseDate and translations")
+    if not isinstance(notes["version"], str) or notes["version"] != expected_version:
+        raise ValueError(f"{field}: version must match {expected_version}")
+    date = notes["releaseDate"]
+    if not isinstance(date, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date):
+        raise ValueError(f"{field}: releaseDate must be YYYY-MM-DD")
+    try:
+        datetime.date.fromisoformat(date)
+    except ValueError as exc:
+        raise ValueError(f"{field}: invalid releaseDate") from exc
+
+    translations = notes["translations"]
+    if not isinstance(translations, dict) or "en" not in translations or len(translations) > 8:
+        raise ValueError(f"{field}: expected English and at most eight translations")
+    locale_tags = set()
+    for tag, sections in translations.items():
+        if len(tag) > 35 or not LOCALE_TAG.fullmatch(tag) or tag.lower() in locale_tags:
+            raise ValueError(f"{field}: invalid or duplicate locale tag")
+        locale_tags.add(tag.lower())
+        if not isinstance(sections, dict) or sections.keys() - NOTES_SECTIONS or not any(sections.values()):
+            raise ValueError(f"{field}: {tag} must have at least one release note")
+        for kind, bullets in sections.items():
+            if not isinstance(bullets, list) or len(bullets) > 16 or any(
+                    not isinstance(text, str) or len(text) > 512 or not text.strip()
+                    or NOTES_CONTROL.search(text) for text in bullets):
+                raise ValueError(f"{field}: invalid {tag} {kind} bullets")
+    # Android's JSONObject may escape forward slashes when it measures the encoded object.
+    encoded = json.dumps(notes, separators=(",", ":"), ensure_ascii=False).replace("/", r"\/").encode("utf-8")
+    if len(encoded) > MAX_NOTES_BYTES:
+        raise ValueError(f"{field}: notes exceed {MAX_NOTES_BYTES} UTF-8 bytes")
+    return {"releaseNotes": notes}
+
+
+def optional_release_notes(entry, expected_version, label):
+    if "releaseNotes" not in entry:
+        return {}
+    return validated_release_notes(entry["releaseNotes"], expected_version, label)
+
+
+def bundled_release_notes(apk, expected_version):
+    with zipfile.ZipFile(apk) as archive:
+        entries = [entry for entry in archive.infolist() if entry.filename == BASE_NOTES_ASSET]
+        if not entries:
+            return {}
+        if len(entries) != 1 or entries[0].file_size > 2 * MAX_NOTES_BYTES:
+            raise ValueError("Base releaseNotes: duplicate or oversized bundled asset")
+        try:
+            notes = json.loads(archive.read(entries[0]).decode("utf-8"))
+        except ValueError as exc:
+            raise ValueError("Base releaseNotes: malformed bundled asset") from exc
+    return validated_release_notes(notes, expected_version, "Base")
+
+
+def verify_catalog_release_notes(folder, catalog):
+    for module in catalog["modules"]:
+        optional_release_notes(module, module["version"], module["id"])
+    notes = optional_release_notes(catalog, catalog["hostVersionName"], "Base")
+    if notes and notes != bundled_release_notes(folder / "DexAdvanced-base.apk", catalog["hostVersionName"]):
+        raise ValueError("Base releaseNotes do not match the bundled asset")
+    return notes
+
+
+def render_release_notes(catalog_path, output):
+    catalog = load_metadata(catalog_path)
+    notes = verify_catalog_release_notes(catalog_path.parent, catalog).get("releaseNotes")
+    lines = []
+    if notes:
+        translations = notes["translations"]
+        titles = {"vi": "Tiếng Việt", "en": "English"}
+        headings = {"vi": ("Tính năng", "Sửa lỗi", "Cải tiến"), "en": ("Features", "Fixes", "Improvements")}
+        tags = [tag for tag in ("vi", "en") if tag in translations] + sorted(translations.keys() - titles.keys())
+        for tag in tags:
+            label = "Ngày phát hành" if tag == "vi" else "Release date"
+            lines.extend([f"## {titles.get(tag, tag)}", "", f"{label}: {notes['releaseDate']}", ""])
+            for section, heading in zip(NOTES_SECTIONS, headings.get(tag, headings["en"])):
+                bullets = translations[tag].get(section, [])
+                if bullets:
+                    lines.extend([f"### {heading}", ""])
+                    for bullet in bullets:
+                        escaped = re.sub(r"([\\`*_\[\]<>~])", r"\\\1", bullet.strip())
+                        lines.append(f"- {escaped}")
+                    lines.append("")
+    output.write_text("\n".join(lines), encoding="utf-8")
 
 
 def apk_metadata(folder, filename):
@@ -136,7 +249,7 @@ def verify_module_payload(original, candidate, module, aapt2):
 
 
 def generate_module(folder, rebuilt_base, target, build, module_id, signer, aapt2):
-    base = load_json(target / "catalog.json")
+    base = load_metadata(target / "catalog.json")
     old = target_module(base, build, module_id, signer)
     host = version()
     if int(host["hostVersionCode"]) != base["hostVersionCode"] or host["hostVersionName"] != base["hostVersionName"]:
@@ -152,35 +265,37 @@ def generate_module(folder, rebuilt_base, target, build, module_id, signer, aapt
 
 
 def publish_module(source, target, build, module_id, signer):
-    base = load_json(target / "catalog" / build / "catalog.json")
+    base = load_metadata(target / "catalog" / build / "catalog.json")
     old = target_module(base, build, module_id, signer)
-    index = load_json(source / "index.json")
+    index = load_metadata(source / "index.json")
     modules = index["modules"]
     if len(modules) != 1 or modules[0]["id"] != module_id or index != module_index(base, modules):
         raise ValueError("Invalid module OTA index")
     module = modules[0]
     check_module_revision(old, module)
+    optional_release_notes(module, module["version"], module_id)
     filename = f"DexAdvanced-{module_id}.apk"
     verify_apk(source, module, filename)
     dest = target / "module-updates" / build
     pointer = dest / "index.json"
     entries = {}
     if pointer.exists():
-        previous = load_json(pointer)
+        previous = load_metadata(pointer)
         if previous != module_index(base, previous["modules"]):
             raise ValueError("Existing module OTA index has a different Base")
         entries = {entry["id"]: entry for entry in previous["modules"]}
     last = entries.get(module_id)
     if last is not None and last != module:
         check_module_revision(last, module)
+    entries[module_id] = module
+    payload = encode_metadata(module_index(base, [entries[key] for key in sorted(entries)]))
     apk_dir = dest / module["sha256"]
     if (apk_dir / filename).exists():
         verify_apk(apk_dir, module, filename)
     else:
         apk_dir.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source / filename, apk_dir / filename)
-    entries[module_id] = module
-    write_json(pointer, module_index(base, [entries[key] for key in sorted(entries)]))
+    pointer.write_bytes(payload)
 
 
 def module_entry(folder, module_id, core):
@@ -202,7 +317,8 @@ def module_entry(folder, module_id, core):
         version=module["version"], releaseState=state, minSdk=module["minSdk"], minCoreApiVersion=minimum,
         requiredCapabilities=required, resources=module.get("resources", module.get("resourceRequests", [])),
         permissions=module["permissions"], capabilities=module.get("capabilities", []),
-        **apk_metadata(folder, f"DexAdvanced-{module_id}.apk"))
+        **apk_metadata(folder, f"DexAdvanced-{module_id}.apk"),
+        **optional_release_notes(module, module["version"], module_id))
 
 
 def generate(folder, build, signer, signing_mode):
@@ -223,12 +339,13 @@ def generate(folder, build, signer, signing_mode):
         schemaVersion=3, hostId=HOST, sdkApiVersion=int(contract["catalogLegacyApi"]),
         buildId=build, hostVersionCode=int(host["hostVersionCode"]), hostVersionName=host["hostVersionName"],
         hostSigningSha256=signer, signingMode=signing_mode, core=core,
-        base=apk_metadata(folder, "DexAdvanced-base.apk"), modules=modules))
+        base=apk_metadata(folder, "DexAdvanced-base.apk"), modules=modules,
+        **bundled_release_notes(folder / "DexAdvanced-base.apk", host["hostVersionName"])))
 
 
 def publish(source, target, expected_build, pinned_signer="", channel="public"):
     catalog_file = source / "catalog.json"
-    catalog = load_json(catalog_file)
+    catalog = load_metadata(catalog_file)
     if (not re.fullmatch(r"[a-f0-9]{40}-[0-9]{1,20}-[0-9]{1,10}", expected_build)
             or catalog["buildId"] != expected_build or catalog["hostId"] != HOST):
         raise ValueError("Invalid Lab catalog identity")
@@ -248,6 +365,7 @@ def publish(source, target, expected_build, pinned_signer="", channel="public"):
     for entry, filename in files:
         if any(entry.get(key) != value for key, value in apk_metadata(source, filename).items()):
             raise ValueError(f"{filename} does not match catalog")
+    notes = verify_catalog_release_notes(source, catalog)
 
     public_pointer = target / "latest.json"
     pointer = target / "acceptance.json" if channel == "acceptance" else public_pointer
@@ -256,7 +374,7 @@ def publish(source, target, expected_build, pinned_signer="", channel="public"):
     for baseline in baselines:
         if not advances or not baseline.exists():
             continue
-        previous = load_json(baseline)
+        previous = load_metadata(baseline)
         previous_persistent = previous.get("signingMode") == "persistent"
         older = previous["hostVersionCode"] > catalog["hostVersionCode"]
         same_code = previous["hostVersionCode"] == catalog["hostVersionCode"]
@@ -267,7 +385,7 @@ def publish(source, target, expected_build, pinned_signer="", channel="public"):
             prior_id = previous["buildId"]
             if not re.fullmatch(r"[a-f0-9]{40}-[0-9]{1,20}-[0-9]{1,10}", prior_id):
                 raise ValueError("Invalid build ID in the previous persistent pointer")
-            prior = load_json(target / "catalog" / prior_id / "catalog.json")
+            prior = load_metadata(target / "catalog" / prior_id / "catalog.json")
             if any(prior[key] != previous[key] for key in ("buildId", "hostVersionCode", "hostSigningSha256", "signingMode")):
                 raise ValueError("Previous persistent catalog does not match its pointer")
             for module in prior["modules"]:
@@ -278,16 +396,23 @@ def publish(source, target, expected_build, pinned_signer="", channel="public"):
                     raise ValueError(f"{module_id}: logical module version downgrade")
             overlay = target / "module-updates" / prior_id / "index.json"
             if overlay.exists():
-                updates = load_json(overlay)
+                updates = load_metadata(overlay)
                 if updates != module_index(prior, updates["modules"]):
                     raise ValueError("Invalid module OTA index for previous Base")
                 for module in updates["modules"]:
                     if candidate_versions.get(module["id"], ()) < module_version_key(module):
                         raise ValueError(f"{module['id']}: logical module version downgrade (module OTA)")
 
+    # Trial artifacts stay installable from their own catalog without advertising
+    # an upgrade that no installed build on the fixed channel can accept.
+    pointer_payload = None
+    if advances:
+        pointer_fields = ("buildId", "hostVersionCode", "hostVersionName", "hostSigningSha256",
+                          "signingMode", "core", "base")
+        pointer_payload = encode_metadata({key: catalog[key] for key in pointer_fields} | notes)
     dest = target / "catalog" / expected_build
     if dest.exists():
-        if load_json(dest / "catalog.json") != catalog or any(
+        if load_metadata(dest / "catalog.json") != catalog or any(
                 any(entry.get(key) != value for key, value in apk_metadata(dest, filename).items())
                 for entry, filename in files):
             raise ValueError("Published build already exists with different contents")
@@ -296,11 +421,8 @@ def publish(source, target, expected_build, pinned_signer="", channel="public"):
         for _, filename in files:
             shutil.copyfile(source / filename, dest / filename)
         shutil.copyfile(catalog_file, dest / "catalog.json")
-    # Trial artifacts stay installable from their own catalog without advertising
-    # an upgrade that no installed build on the fixed channel can accept.
-    if advances:
-        write_json(pointer, {key: catalog[key] for key in (
-            "buildId", "hostVersionCode", "hostVersionName", "hostSigningSha256", "signingMode", "core", "base")})
+    if pointer_payload is not None:
+        pointer.write_bytes(pointer_payload)
 
 
 def main():
@@ -316,6 +438,9 @@ def main():
     publish_parser.add_argument("target", type=pathlib.Path)
     publish_parser.add_argument("build")
     publish_parser.add_argument("--channel", choices=["public", "acceptance", "catalog-only"], default="public")
+    render_parser = commands.add_parser("render-release-notes")
+    render_parser.add_argument("catalog", type=pathlib.Path)
+    render_parser.add_argument("output", type=pathlib.Path)
     module_generate = commands.add_parser("generate-module")
     module_generate.add_argument("folder", type=pathlib.Path)
     module_generate.add_argument("rebuilt_base", type=pathlib.Path)
@@ -333,6 +458,8 @@ def main():
     signer = os.environ.get("LAB_SIGNER_SHA256", "")
     if args.command == "generate":
         generate(args.folder, args.build, args.signer, args.signing_mode)
+    elif args.command == "render-release-notes":
+        render_release_notes(args.catalog, args.output)
     elif args.command == "generate-module":
         generate_module(args.folder, args.rebuilt_base, args.target, args.build, args.module_id, args.signer, args.aapt2)
     elif args.command == "publish-module":

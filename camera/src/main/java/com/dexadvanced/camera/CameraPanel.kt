@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Handler
@@ -129,8 +128,11 @@ class CameraPanel(private val host: ComponentActivity) {
         var selectedSourceId by remember {
             mutableStateOf(engine.resolvePreferredSource(sources)?.sourceId)
         }
-        val selectedSource = if (selectedSourceId == null) engine.resolvePreferredSource(sources)
-            else sources.firstOrNull { it.sourceId == selectedSourceId }
+        val selectedSource = if (selectedSourceId == null) engine.resolvePreferredSource(sources) else {
+            sources.firstOrNull { it.sourceId == selectedSourceId } ?: engineState.activeSource?.takeIf {
+                engineState.owner == CameraOwnerMode.PANEL && it.sourceId == selectedSourceId
+            }
+        }
 
         val availableFormats = remember(selectedSource) {
             selectedSource?.availableFormats() ?: listOf(CameraStreamFormat.AUTO)
@@ -199,7 +201,6 @@ class CameraPanel(private val host: ComponentActivity) {
 
         val hasUsbPermission = selectedSource?.let(engine::hasUsbPermission) != false
 
-        var activeSurfaceTexture by remember { mutableStateOf<SurfaceTexture?>(null) }
         var activeSurface by remember { mutableStateOf<Surface?>(null) }
         var previewViewRef by remember { mutableStateOf<CameraPreviewView?>(null) }
 
@@ -410,18 +411,17 @@ class CameraPanel(private val host: ComponentActivity) {
             selectedSourceId,
             sessionNonce,
         ) {
-            val surface = activeSurface
-            val st = activeSurfaceTexture
             val source = selectedSource
-            if (!hostStarted || !hasCameraPermission || userPaused || overlayActive ||
-                surface == null || st == null || !surface.isValid
-            ) {
+            if (!hostStarted || !hasCameraPermission || userPaused || overlayActive) {
                 if (!overlayActive) {
                     engine.stopIfOwner(CameraOwnerMode.PANEL)
                 }
                 return@LaunchedEffect
             }
             if (source == null) return@LaunchedEffect
+            val view = previewViewRef ?: return@LaunchedEffect
+            val (st, surface) = view.awaitPreviewTarget()
+            if (!surface.isValid) return@LaunchedEffect
 
             localError = ""
             previewViewRef?.updateTransform(
@@ -440,6 +440,7 @@ class CameraPanel(private val host: ComponentActivity) {
                 surface = surface,
                 format = selectedFormat,
                 fpsRange = selectedFps,
+                replaceTarget = view::replacePreviewTargetForRecovery,
             )
         }
 
@@ -453,7 +454,7 @@ class CameraPanel(private val host: ComponentActivity) {
         val engineErrorText = engineState.error
             ?.takeIf { engineState.status == CameraStreamStatus.ERROR && engineState.owner == CameraOwnerMode.PANEL && !overlayActive }
             ?.let { formatCameraError(context, it) }
-        val isUsbPermissionError = engineErrorText != null && engineState.error?.code?.isUsbPermissionError == true
+        val usbError = engineState.error?.code?.takeIf { engineErrorText != null }
         val usbProgress = if (!overlayActive && engineState.owner == CameraOwnerMode.PANEL) usbProgressMessage(engineState) else null
         val activeErrorText = localError.ifEmpty { engineErrorText.orEmpty() }
 
@@ -888,8 +889,7 @@ class CameraPanel(private val host: ComponentActivity) {
                                 factory = { viewCtx ->
                                     CameraPreviewView(
                                         context = viewCtx,
-                                        onSurfaceAvailable = { st, surface ->
-                                            activeSurfaceTexture = st
+                                        onSurfaceAvailable = { _, surface ->
                                             activeSurface = surface
                                         },
                                         onSurfaceSizeChanged = {},
@@ -898,9 +898,8 @@ class CameraPanel(private val host: ComponentActivity) {
                                         },
                                         onSurfaceDestroyed = { texture ->
                                             engine.surfaceDestroyed(CameraOwnerMode.PANEL, texture)
-                                            if (activeSurfaceTexture === texture) {
+                                            if (previewViewRef?.currentPreviewTarget()?.first === texture) {
                                                 activeSurface = null
-                                                activeSurfaceTexture = null
                                             }
                                         },
                                         onHostDisplayChanged = { newDisplayId, newRotation ->
@@ -928,7 +927,10 @@ class CameraPanel(private val host: ComponentActivity) {
                                 onReset = null,
                                 onRelease = { view ->
                                     view.releaseResources()
-                                    if (previewViewRef === view) previewViewRef = null
+                                    if (previewViewRef === view) {
+                                        previewViewRef = null
+                                        activeSurface = null
+                                    }
                                     if (activePreviewView === view) activePreviewView = null
                                 },
                             )
@@ -982,12 +984,12 @@ class CameraPanel(private val host: ComponentActivity) {
                                         body = "",
                                          buttonLabel = when {
                                              engineState.error?.code == CameraErrorCode.USB_TEARDOWN_BLOCKED -> null
-                                             isUsbPermissionError -> stringResource(R.string.uvc_grant_usb_permission)
+                                              usbError?.isUsbPermissionError == true -> stringResource(R.string.uvc_grant_usb_permission)
                                              else -> stringResource(R.string.cam_retry)
                                          },
                                          onAction = {
-                                             if (isUsbPermissionError) {
-                                                 scope.launch { engine.retryUsbPermission(CameraOwnerMode.PANEL) }
+                                              if (usbError?.isUsbRetryable == true) {
+                                                  scope.launch { engine.retryUsb(CameraOwnerMode.PANEL) }
                                              } else {
                                                  requestStartInline()
                                              }

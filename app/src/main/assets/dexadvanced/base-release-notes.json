@@ -1,0 +1,26 @@
+{
+  "version": "0.4.34",
+  "releaseDate": "2026-12-17",
+  "translations": {
+    "en": {
+      "features": [
+        "Read release notes for DeX Advanced in Settings → Software update and for individual modules in Module Center.",
+        "Base 109 supports the dedicated USB camera process used by the optional Camera Viewer DEV module."
+      ],
+      "fixes": [],
+      "improvements": [
+        "Read the installed version’s notes and saved version history offline."
+      ]
+    },
+    "vi": {
+      "features": [
+        "Xem ghi chú phát hành DeX Advanced trong Cài đặt → Cập nhật phần mềm và ghi chú của từng module trong Trung tâm module.",
+        "Base 109 hỗ trợ tiến trình USB camera riêng cho module tùy chọn Camera Viewer DEV."
+      ],
+      "fixes": [],
+      "improvements": [
+        "Xem ghi chú của phiên bản đã cài và lịch sử đã lưu khi không có mạng."
+      ]
+    }
+  }
+}

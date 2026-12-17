@@ -110,10 +110,14 @@ enum class CameraErrorCode {
     INCOMPATIBLE_DEVICE,
     HDMI_NO_SIGNAL,
     NO_FRAMES,
-    OPEN_FAILED;
+    OPEN_FAILED,
+    USB_PROCESS_LOST;
 
     val isUsbPermissionError: Boolean
         get() = this == USB_PERMISSION_DENIED || this == USB_PERMISSION_REQUEST_FAILED || this == USB_PERMISSION_TIMEOUT
+
+    internal val isUsbRetryable: Boolean
+        get() = isUsbPermissionError || this == USB_PROCESS_LOST
 }
 
 data class CameraSourceDescriptor(

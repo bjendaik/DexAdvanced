@@ -95,4 +95,5 @@
     <string name="uvc_warning_usb_permission_request">Không thể yêu cầu quyền USB. Hãy thử lại.</string>
     <string name="uvc_warning_usb_permission_timeout">Android chưa trả về kết quả cấp quyền USB. Hãy thử lại.</string>
     <string name="uvc_warning_usb_teardown_blocked">Không thể đóng phiên camera USB trước. Hình ảnh USB sẽ tiếp tục nếu giải phóng xong. Bạn vẫn có thể dùng camera trước hoặc sau.</string>
+    <string name="uvc_warning_usb_worker_stopped">Camera USB không phản hồi hoặc đã dừng đột ngột.</string>
 </resources>

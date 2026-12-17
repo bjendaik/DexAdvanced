@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_notes_title">What’s new</string>
+    <string name="release_notes_history">Version history</string>
+    <string name="release_notes_installed">What’s new in installed version %1$s</string>
+    <string name="release_notes_available">New version: %1$s</string>
+    <string name="release_notes_offer">What’s new in %1$s</string>
+    <string name="release_notes_features">New features</string>
+    <string name="release_notes_fixes">Fixes</string>
+    <string name="release_notes_improvements">Improvements</string>
+    <string name="release_notes_missing">No release notes are available.</string>
+    <string name="release_notes_loading">Loading release notes…</string>
+    <string name="release_notes_download_size">Download size: %1$s</string>
+</resources>

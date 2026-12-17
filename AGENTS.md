@@ -21,6 +21,7 @@ Từ nay hãy tối ưu mức sử dụng hạn mức Codex cho dự án này:
 - Split APK phải khớp Base đích về package, split ID, Android `versionCode`, chữ ký và tài nguyên; kiểm tra thêm SHA-256, SDK, Core API và capability. Dùng `.github/workflows/modular-build.yml` với `mode=module-only`, `moduleId` và `targetBaseBuildId`. Không phát hành nếu kiểm tra tương thích thất bại. Giữ catalog Base bất biến và không cập nhật `latest.json` khi chỉ phát hành module.
 - Cập nhật riêng module bằng `MODE_INHERIT_EXISTING`, chỉ ghi APK đích và không gỡ split trước. Giải phóng tài nguyên an toàn trước khi thay thế hoặc gỡ. Bảo toàn dữ liệu, cấu hình và thứ tự ghim; không hạ cấp module khi nâng Base. Không yêu cầu kết thúc phiên Samsung DeX nếu không thực sự cần thiết.
 - Giữ nguyên chính sách DEV, Beta và Stable. Chế độ nhà phát triển được bật/tắt bằng bảy lần nhấn phiên bản hiện tại. Không tự cài module DEV cho người dùng phổ thông. Chỉ nghiệm thu chức năng thực tế trên thiết bị Samsung thật.
+- Mỗi bản phát hành Base và module mới cần ghi chú VI/EN theo [schema release notes](docs/release-notes.md). Thêm nội dung vào metadata phát hành, không hardcode trong UI hoặc tự suy đoán ghi chú của bản cũ.
 
 ## SDK S Pen
 

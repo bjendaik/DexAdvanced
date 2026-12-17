@@ -31,7 +31,7 @@ internal fun logUsbCamera(event: String, id: Int?, name: String?) {
     DiagnosticLog.event(CameraEngine.MODULE_ID, "usb.$event:$id")
 }
 
-private fun UsbManager.currentDevice(source: CameraSourceDescriptor): UsbDevice? =
+internal fun UsbManager.currentDevice(source: CameraSourceDescriptor): UsbDevice? =
     deviceList[source.usbDeviceName]?.takeIf {
         it.deviceId == source.usbDeviceId &&
             (source.usbModelKey == null || source.usbModelKey == UsbUvcClassifier.modelKey(it.vendorId, it.productId))
@@ -270,7 +270,7 @@ class UsbUvcSourceProvider : CameraSourceProvider {
         context: Context,
         descriptor: CameraSourceDescriptor,
         handler: Handler,
-    ): CameraSource = UvcCameraSource(
+    ): CameraSource = RemoteUvcCameraSource(
         context = context.applicationContext,
         descriptor = descriptor,
         handler = handler,
@@ -411,7 +411,8 @@ internal object UvcNativeBridge {
     }
 }
 
-private class UvcCameraSource(
+/** Constructed only by CameraUvcService. Its handler can be blocked by the native driver. */
+internal class NativeUvcCameraSource(
     private val context: Context,
     override val descriptor: CameraSourceDescriptor,
     private val handler: Handler,
@@ -489,7 +490,7 @@ private class UvcCameraSource(
 
             try {
                 openedDevice = device
-                logUsbCamera("native.open", device.deviceId, device.deviceName)
+                logNative("native.open")
                 val monitor = USBMonitor(
                     context,
                     object : USBMonitor.OnDeviceConnectListener {
@@ -535,15 +536,7 @@ private class UvcCameraSource(
                 }
 
                 if (closed) return@post
-                val updatedDescriptor = descriptor.copy(
-                    supportedResolutions = CameraGeometry.sortResolutionsDescending(
-                        mergedProfiles.map { it.resolution },
-                    ),
-                    supportedFormats = mergedProfiles.map { it.format }.distinct(),
-                    supportedFps = mergedProfiles.flatMap { it.fpsOptions }.distinct().sortedByDescending { it.maxFps },
-                    streamProfiles = mergedProfiles,
-                    capabilitiesProbed = true,
-                )
+                val updatedDescriptor = descriptor.withProfiles(mergedProfiles)
                 listener.onCapabilitiesUpdated(updatedDescriptor)
 
                 val negotiated = negotiatePreviewSize(camera, updatedDescriptor, config)
@@ -568,10 +561,10 @@ private class UvcCameraSource(
                 listener.onOpened(negotiated)
                 handler.postDelayed(watchdogRunnable, WATCHDOG_POLL_MS)
             } catch (error: LinkageError) {
-                DiagnosticLog.report(context, CameraEngine.MODULE_ID, "uvc.native", error)
+                Log.w("DexCameraUsb", "UVC library unavailable", error)
                 failAndClose(CameraErrorCode.INCOMPATIBLE_DEVICE, error.localizedMessage)
             } catch (error: Throwable) {
-                DiagnosticLog.report(context, CameraEngine.MODULE_ID, "uvc.open", error)
+                Log.w("DexCameraUsb", "UVC open failed", error)
                 failAndClose(CameraErrorCode.OPEN_FAILED, error.localizedMessage)
             }
         }
@@ -701,7 +694,7 @@ private class UvcCameraSource(
     private fun failAndClose(code: CameraErrorCode, detail: String?) {
         // The engine retires the session and schedules cleanup even if native open failed.
         if (!closed) {
-            logUsbCamera("session.error.${code.name}", descriptor.usbDeviceId, descriptor.usbDeviceName)
+            logNative("session.error.${code.name}")
             listener?.onError(code, detail)
         }
     }
@@ -723,8 +716,7 @@ private class UvcCameraSource(
             if (monitorReleased) usbMonitor = null
             val released = cameraReleased && controlReleased && monitorReleased
             if (released) openedDevice = null
-            logUsbCamera(if (released) "teardown.complete" else "teardown.unconfirmed",
-                descriptor.usbDeviceId, descriptor.usbDeviceName)
+            logNative(if (released) "teardown.complete" else "teardown.unconfirmed")
             return released
         } finally {
             Reference.reachabilityFence(device)
@@ -732,13 +724,17 @@ private class UvcCameraSource(
     }
 
     private inline fun releaseStep(name: String, action: () -> Unit): Boolean {
-        logUsbCamera("teardown.$name.begin", descriptor.usbDeviceId, descriptor.usbDeviceName)
+        logNative("teardown.$name.begin")
         return runCatching(action).onFailure {
-            DiagnosticLog.report(context, CameraEngine.MODULE_ID, "uvc.close.$name", it)
-            logUsbCamera("teardown.$name.failed", descriptor.usbDeviceId, descriptor.usbDeviceName)
+            Log.w("DexCameraUsb", "UVC close failed: $name", it)
+            logNative("teardown.$name.failed")
         }.onSuccess {
-            logUsbCamera("teardown.$name.done", descriptor.usbDeviceId, descriptor.usbDeviceName)
+            logNative("teardown.$name.done")
         }.isSuccess
+    }
+
+    private fun logNative(event: String) {
+        Log.i("DexCameraUsb", "$event id=${descriptor.usbDeviceId} address=${descriptor.usbDeviceName}")
     }
 
     companion object {

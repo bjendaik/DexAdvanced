@@ -14,6 +14,9 @@ import android.view.TextureView
 import com.dexadvanced.sdk.CoreServices
 import com.dexadvanced.sdk.ResourceCatalog
 import java.time.Duration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -63,7 +66,7 @@ class CameraHotPlugTest {
         // Detach during CONNECTING, before the native open callback arrives.
         detach(first)
         assertEquals(CameraStreamStatus.WAITING_FOR_USB, engine.state.value.status)
-        assertNull(CoreServices.resources().ownerOf(ResourceCatalog.CAMERA_PREVIEW))
+        assertEquals(CameraEngine.MODULE_ID, CoreServices.resources().ownerOf(ResourceCatalog.CAMERA_PREVIEW))
         assertEquals(listOf(back), engine.state.value.sources)
         main.idleFor(Duration.ofMillis(1_501))
         val replugged = attach(2)
@@ -133,7 +136,7 @@ class CameraHotPlugTest {
         val (_, oldToken) = usb.requests.single()
         assertThrows(PendingIntent.CanceledException::class.java) { oldToken.send() }
 
-        runBlocking { engine.retryUsbPermission(CameraOwnerMode.PANEL) }
+        runBlocking { engine.retryUsb(CameraOwnerMode.PANEL) }
         main.idle()
         assertEquals(2, usb.requests.size)
         val (device, pending) = usb.requests.last()
@@ -173,7 +176,7 @@ class CameraHotPlugTest {
         assertEquals(listOf(old), provider.sessions)
         assertEquals(1, usb.requests.size)
 
-        runBlocking { engine.retryUsbPermission(CameraOwnerMode.PANEL) }
+        runBlocking { engine.retryUsb(CameraOwnerMode.PANEL) }
         main.idle()
         assertEquals(2, usb.requests.size)
         val (liveDevice, liveToken) = usb.requests.last()
@@ -219,6 +222,88 @@ class CameraHotPlugTest {
         assertEquals(CameraStreamStatus.IDLE, engine.state.value.status)
     }
 
+    @Test fun packageChangeWaitsForUsbTeardownAndHoldsLease() {
+        val source = attach(1)
+        open(source)
+        val old = provider.sessions.single()
+        val preparation = CoroutineScope(Dispatchers.Main).launch {
+            engine.prepareForPackageChange()
+        }
+        main.idle()
+        assertFalse(preparation.isCompleted)
+        assertEquals(CameraEngine.MODULE_ID, CoreServices.resources().ownerOf(ResourceCatalog.CAMERA_PREVIEW))
+        old.listener.onOpened(CameraStreamConfig(size))
+        old.finishClose()
+        main.idle()
+        assertTrue(preparation.isCompleted)
+        assertFalse(preparation.isCancelled)
+        assertNull(CoreServices.resources().ownerOf(ResourceCatalog.CAMERA_PREVIEW))
+        assertEquals(CameraStreamStatus.IDLE, engine.state.value.status)
+    }
+
+    @Test fun packageChangeFailsClosedWithoutTeardownConfirmation() {
+        open(attach(1))
+        var result: Result<Unit>? = null
+        val preparation = CoroutineScope(Dispatchers.Main).launch {
+            result = runCatching { engine.prepareForPackageChange() }
+        }
+        main.idleFor(Duration.ofSeconds(7))
+        assertTrue(preparation.isCompleted)
+        assertTrue(checkNotNull(result).isFailure)
+        assertEquals(CameraEngine.MODULE_ID, CoreServices.resources().ownerOf(ResourceCatalog.CAMERA_PREVIEW))
+    }
+
+    @Test fun failedPackageChangeKeepsMonitoringForTheStillOpenHost() {
+        engine.acquire()
+        try {
+            open(attach(1))
+            val old = provider.sessions.single()
+            var result: Result<Unit>? = null
+            CoroutineScope(Dispatchers.Main).launch {
+                result = runCatching { engine.prepareForPackageChange() }
+            }
+            main.idleFor(Duration.ofSeconds(7))
+            assertTrue(checkNotNull(result).isFailure)
+            assertTrue(ReflectionHelpers.getField<Boolean>(engine, "availabilityRegistered"))
+            val monitor = ReflectionHelpers.getField<Any>(engine, "usbMonitor")
+            assertTrue(ReflectionHelpers.getField<Boolean>(monitor, "registered"))
+            old.finishClose()
+            main.idle()
+        } finally {
+            engine.releaseRef()
+        }
+    }
+
+    @Test fun processFailuresRetryTwiceThenRequireExplicitRetry() {
+        open(attach(1))
+        repeat(3) {
+            val failed = provider.sessions.last()
+            failed.listener.onError(CameraErrorCode.USB_PROCESS_LOST, null)
+            main.idleFor(Duration.ofSeconds(2))
+            assertEquals(it + 1, provider.sessions.size)
+            failed.finishClose()
+            main.idle()
+        }
+        assertEquals(CameraErrorCode.USB_PROCESS_LOST, engine.state.value.error?.code)
+        main.idleFor(Duration.ofSeconds(20))
+        assertEquals(3, provider.sessions.size)
+        runBlocking { engine.retryUsb(CameraOwnerMode.PANEL) }
+        main.idle()
+        assertEquals(4, provider.sessions.size)
+    }
+
+    @Test fun pausingDuringProcessBackoffPreventsRestart() {
+        open(attach(1))
+        val failed = provider.sessions.single()
+        failed.listener.onError(CameraErrorCode.USB_PROCESS_LOST, null)
+        main.idle()
+        failed.finishClose()
+        runBlocking { engine.stopIfOwner(CameraOwnerMode.PANEL) }
+        main.idleFor(Duration.ofSeconds(20))
+        assertEquals(listOf(failed), provider.sessions)
+        assertNull(CoreServices.resources().ownerOf(ResourceCatalog.CAMERA_PREVIEW))
+    }
+
     @Test fun switchingSourceRetiresTheOldBufferQueueAndIgnoresLateTextureEvents() {
         val destroyed = mutableListOf<SurfaceTexture>()
         val frames = mutableListOf<SurfaceTexture>()
@@ -234,6 +319,32 @@ class CameraHotPlugTest {
         assertTrue(frames.isEmpty())
         assertEquals(listOf(texture), destroyed)
         view.releaseResources()
+    }
+
+    @Test fun recoveryReplacesOnlyThePreviewTargetAndIgnoresTheDeadQueue() {
+        val normalSurfaces = mutableListOf<SurfaceTexture>()
+        val destroyed = mutableListOf<SurfaceTexture>()
+        val frames = mutableListOf<SurfaceTexture>()
+        val view = CameraPreviewView(app, { target, _ -> normalSurfaces += target }, {},
+            frames::add, destroyed::add, { _, _ -> })
+        val recoveredTexture = SurfaceTexture(0)
+        try {
+            view.onSurfaceTextureAvailable(texture, 640, 480)
+            var replacement: SurfaceTexture? = null
+            assertTrue(view.replacePreviewTargetForRecovery(texture) { target, _ -> replacement = target })
+            view.onSurfaceTextureAvailable(recoveredTexture, 640, 480)
+            view.onSurfaceTextureUpdated(texture)
+            view.onSurfaceTextureDestroyed(texture)
+            view.onSurfaceTextureUpdated(recoveredTexture)
+            assertSame(recoveredTexture, replacement)
+            assertSame(recoveredTexture, view.currentPreviewTarget()?.first)
+            assertEquals(listOf(texture), normalSurfaces)
+            assertEquals(listOf(recoveredTexture), frames)
+            assertTrue(destroyed.isEmpty())
+        } finally {
+            view.releaseResources()
+            recoveredTexture.release()
+        }
     }
 
     private fun open(source: CameraSourceDescriptor) = runBlocking {
