@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 3,
+  "hostId": "com.dexadvanced.app",
+  "sdkApiVersion": 1,
+  "buildId": "a015b26cf064fffb0d03e2e5d8cc21a07710df4f-49797333766-1",
+  "hostVersionCode": 108,
+  "hostVersionName": "0.4.33",
+  "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
+  "signingMode": "persistent",
+  "core": {
+    "coreVersion": "1.4.1",
+    "coreApiVersion": 2,
+    "capabilities": {
+      "shizuku": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "shizuku"
+      },
+      "display.management": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": ""
+      },
+      "display.dex_session": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "display.wired": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.virtual": {
+        "version": 1,
+        "minSdk": 34,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.power": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.injection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.virtual_mouse": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "bluetooth": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "bluetooth",
+        "access": "bluetooth.connect"
+      },
+      "battery.telemetry": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "battery",
+        "access": ""
+      },
+      "battery.protection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "overlay": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "overlay"
+      },
+      "permissions": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "notifications": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "notifications"
+      },
+      "resources": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "diagnostics": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "tutorial": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "recovery": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      }
+    }
+  },
+  "base": {
+    "filename": "DexAdvanced-base.apk",
+    "size": 19471070,
+    "sha256": "d8f16bcdf738cadb19990853d38c1912d75aa01c22f0095d66e5df84d58dc784"
+  },
+  "moduleUpdateProtocol": 1,
+  "modules": [
+    {
+      "id": "camera",
+      "title": "Camera Viewer",
+      "description": "View built-in cameras, USB UVC webcams, and HDMI capture cards directly or in a floating DeX window.",
+      "version": "0.1.0-dev.5",
+      "releaseState": "dev",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "overlay": 1,
+        "permissions": 1,
+        "resources": 2,
+        "diagnostics": 1
+      },
+      "resources": [
+        "camera.preview"
+      ],
+      "permissions": [
+        "CAMERA",
+        "SYSTEM_ALERT_WINDOW",
+        "FOREGROUND_SERVICE_CAMERA"
+      ],
+      "capabilities": [
+        "camera.front",
+        "camera.back",
+        "camera.floating_overlay"
+      ],
+      "filename": "DexAdvanced-camera.apk",
+      "size": 816601,
+      "sha256": "41a7f31713da27884feda0dfc16ef14c18c4086ddb2fb023cbbb39cd53cc60e6"
+    }
+  ]
+}
