@@ -276,6 +276,44 @@ public final class DisplayModule {
         app.shizuku.changed();
     }
 
+    boolean adaptiveEnabled() { return app.shizuku.snapshot().getBoolean("adaptiveEnabled"); }
+
+    AdaptivePacingController.State adaptiveState() {
+        return AdaptivePacingController.State.fromWire(app.shizuku.snapshot().getString("adaptiveState", ""));
+    }
+
+    boolean adaptiveCapable() { return app.shizuku.snapshot().getBoolean("adaptiveCapable"); }
+
+    String adaptiveReason() { return app.shizuku.snapshot().getString("adaptiveReason", ""); }
+
+    int adaptiveAppliedHz() { return app.shizuku.snapshot().getInt("adaptiveAppliedHz", 0); }
+
+    void notifyUserActivity() {
+        if (!adaptiveEnabled() || !app.shizuku.connected()) return;
+        app.shizuku.submit(api -> {
+            api.notifyUserActivity();
+            return DisplayUserService.response(true, "");
+        }, ignored -> {});
+    }
+
+    void setAdaptive(Activity host, String identity, String displayName, boolean enabled,
+                     int targetHz, Consumer<Bundle> callback) {
+        if (!app.shizuku.connected() || changingHighRefresh) return;
+        changingHighRefresh = true;
+        app.shizuku.changed();
+        if (enabled) {
+            FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
+        }
+        app.shizuku.submit(
+                api -> api.setAdaptive(identity, enabled, targetHz),
+                result -> {
+                    if (result.getBoolean("ok") && identity != null && !identity.isEmpty() && !identity.startsWith("phone:")) {
+                        app.profiles.saveAdaptive(identity, displayName, enabled);
+                    }
+                    finishToggle(result, callback);
+                });
+    }
+
     public void toggleHighRefresh(Activity host, Consumer<Bundle> callback) {
         toggleHighRefresh(host, quickTarget(app.shizuku.snapshot()), callback);
     }

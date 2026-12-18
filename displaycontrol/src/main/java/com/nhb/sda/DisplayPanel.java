@@ -67,10 +67,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private MaterialButton samsungRefresh;
     private Spinner pacingSize, pacingRate;
     private MaterialButton pacingApply;
-    private MaterialSwitch autoApply, dexScreenOff;
+    private MaterialSwitch autoApply, dexScreenOff, adaptiveToggle;
     private BooleanSupplier dexScreenOffChecked;
     private Consumer<Boolean> dexScreenOffChanged;
-    private TextView pacingStatus, phonePacingWarning;
+    private TextView pacingStatus, phonePacingWarning, adaptiveStatus;
+    private long lastActivityHintAt;
     private LinearLayout confirmation;
     private TextView confirmationTime;
     private MaterialButton cancelMode, keepMode;
@@ -318,6 +319,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 ? R.string.tip_display_phone_modes_apply : R.string.tip_display_apply));
         HoverTooltips.bind(scaleReset, () -> host.getString(phoneSelected()
                 ? R.string.tip_display_phone_default : R.string.tip_display_scale_reset));
+        adaptiveToggle = Ui.toggle(card, host.getString(R.string.z_display_adaptive_toggle), false, this::onAdaptiveToggled);
+        adaptiveToggle.setVisibility(View.GONE);
+        HoverTooltips.bind(adaptiveToggle, host.getString(R.string.z_display_tip_adaptive));
+        adaptiveStatus = Ui.text(card, "", 13);
+        adaptiveStatus.setVisibility(View.GONE);
 
         confirmation = Ui.column(panelContext);
         confirmation.setVisibility(View.GONE);
@@ -356,6 +362,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         phonePacingWarning.setTextColor(Color.parseColor("#E65100"));
         phonePacingWarning.setVisibility(View.GONE);
         ScrollView next = Ui.scroll(panelContext, root);
+        next.setOnGenericMotionListener((v, event) -> {
+            hintAdaptiveUserActivity();
+            return false;
+        });
+        next.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> hintAdaptiveUserActivity());
         page = next;
         int savedScroll = scrollPosition;
         next.post(() -> next.scrollTo(0, savedScroll));
@@ -981,6 +992,112 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             scaleReset.setEnabled(ready && (phone ? app.shizuku.connected() && state.getBoolean("journal")
                     : externalScaleAvailable && (scale.customSize() || scale.customDpi())));
         }
+        renderAdaptiveControl(state, ready);
+    }
+
+    private void hintAdaptiveUserActivity() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastActivityHintAt >= 250) {
+            lastActivityHintAt = now;
+            module.notifyUserActivity();
+        }
+    }
+
+    private int resolvedAdaptiveTargetHz(Bundle state) {
+        ModeSpec chosen = selectedPacing();
+        if (chosen != null && chosen.hz() > 0) return Math.round(chosen.hz());
+        if (pacingActive != null && pacingActive.hz() > 0) return Math.round(pacingActive.hz());
+        if (selected != null) {
+            ModeSpec composer = ModeSpec.parse(selected.getString("composerTiming", ""));
+            if (composer != null && composer.hz() > 0) return Math.round(composer.hz());
+            ModeSpec pacingTiming = ModeSpec.parse(selected.getString("pacingTiming", ""));
+            if (pacingTiming != null && pacingTiming.hz() > 0) return Math.round(pacingTiming.hz());
+            float reported = selected.getFloat("reported", Float.NaN);
+            if (Float.isFinite(reported) && reported > 0) return Math.round(reported);
+        }
+        int backendTarget = state.getInt("adaptiveTargetHz", 0);
+        if (backendTarget > 0) return backendTarget;
+        return state.getInt("pacingRate", 60);
+    }
+
+    private void renderAdaptiveControl(Bundle state, boolean ready) {
+        if (adaptiveToggle == null || adaptiveStatus == null) return;
+        boolean wiredExternal = selected != null && !virtualSelected && !internalDexSelected() && !phoneSelected()
+                && selected.getInt("type") == DisplayDetectionManager.EXTERNAL
+                && selected.getBoolean("wired");
+        boolean highRefreshOn = state.getBoolean("highRefreshActive")
+                || "ON".equals(state.getString("highRefreshSystemState"))
+                || state.getBoolean("samsungSession");
+        if (!wiredExternal || !highRefreshOn) {
+            adaptiveToggle.setVisibility(View.GONE);
+            adaptiveStatus.setVisibility(View.GONE);
+            return;
+        }
+        adaptiveToggle.setVisibility(View.VISIBLE);
+        adaptiveStatus.setVisibility(View.VISIBLE);
+        int targetHz = resolvedAdaptiveTargetHz(state);
+        boolean targetAbove60 = targetHz > 60;
+        boolean adaptiveOn = state.getBoolean("adaptiveEnabled");
+        boolean capable = state.getBoolean("adaptiveCapable");
+        boolean canSwitch = ready && app.shizuku.connected() && state.getBoolean("journal")
+                && targetAbove60 && (capable || adaptiveOn);
+        boolean prevSyncing = syncing;
+        syncing = true;
+        adaptiveToggle.setChecked(adaptiveOn && targetAbove60);
+        syncing = prevSyncing;
+        adaptiveToggle.setEnabled(canSwitch);
+
+        String text;
+        if (!targetAbove60) {
+            text = host.getString(R.string.z_display_adaptive_rate_60_disabled);
+        } else if (!capable && !adaptiveOn) {
+            text = localizedAdaptiveUnavailableReason(state.getString("adaptiveReason", ""));
+        } else if (adaptiveOn) {
+            int activeTarget = state.getInt("adaptiveTargetHz", targetHz);
+            if (activeTarget <= 60) activeTarget = targetHz;
+            var adaptiveState = AdaptivePacingController.State.fromWire(state.getString("adaptiveState", ""));
+            if (adaptiveState == AdaptivePacingController.State.POWER_SAVING) {
+                text = host.getString(R.string.z_display_adaptive_state_saving, activeTarget);
+            } else if (adaptiveState == AdaptivePacingController.State.WAITING_IDLE) {
+                text = host.getString(R.string.z_display_adaptive_state_waiting, activeTarget);
+            } else {
+                text = host.getString(R.string.z_display_adaptive_state_active, activeTarget);
+            }
+            if (state.getBoolean("adaptivePhoneOffPaused")) {
+                text += "\n" + host.getString(R.string.z_display_phone_off_adaptive_paused);
+            }
+        } else {
+            text = host.getString(R.string.z_display_adaptive_hint, targetHz);
+        }
+        adaptiveStatus.setText(text);
+    }
+
+    private String localizedAdaptiveUnavailableReason(String reason) {
+        return switch (reason) {
+            case "FOREIGN_CONFLICT" -> host.getString(R.string.z_display_adaptive_unavailable_conflict);
+            case "NO_EXTERNAL_PACESETTER" -> host.getString(R.string.z_display_adaptive_unavailable_no_pacesetter);
+            case "NO_PHONE_PANEL", "NO_PHONE_60HZ" -> host.getString(R.string.z_display_adaptive_unavailable_no_phone);
+            default -> host.getString(R.string.z_display_adaptive_unavailable_generic);
+        };
+    }
+
+    private void onAdaptiveToggled(boolean enabled) {
+        if (syncing || selected == null || pacingBusy || internalDexSelected() || phoneSelected()) return;
+        String identity = selected.getString("identity", "");
+        String name = selected.getString("name", "");
+        if (identity.isEmpty()) return;
+        Bundle state = app.shizuku.snapshot();
+        int targetHz = resolvedAdaptiveTargetHz(state);
+        if (enabled && targetHz <= 60) return;
+        pacingBusy = true;
+        setPacingEnabled(state);
+        module.setAdaptive(host, identity, name, enabled, targetHz, result -> {
+            pacingBusy = false;
+            if (visible && !host.isDestroyed()) {
+                completed(result);
+                setPacingEnabled(app.shizuku.snapshot());
+            }
+        });
     }
 
     private DexScaleController.Info currentExternalScaleInfo() {
@@ -1302,15 +1419,24 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
         }
         String savedPhone = app.profiles.savedPhoneTiming(app.shizuku.snapshot());
+        boolean keepAdaptive = !target.startsWith("phone:") && app.profiles.adaptive(target);
+        ModeSpec requestedChoice = ModeSpec.parse(timing);
         app.shizuku.submit(api -> {
             Bundle pacingResult = api.appPacing(target, timing, false, savedPhone);
             if (alsoScale && pacingResult.getBoolean("ok")) {
                 api.scaleDisplay(id, target, reqW, reqH, reqDpi);
             }
+            if (keepAdaptive && pacingResult.getBoolean("ok") && requestedChoice != null
+                    && Math.round(requestedChoice.hz()) > 60 && pacingResult.getString("token", "").isEmpty()) {
+                api.setAdaptive(target, true, Math.round(requestedChoice.hz()));
+            }
             return pacingResult;
         }, result -> {
             boolean ok = result.getBoolean("ok");
             if (timing.isEmpty() && ok) app.profiles.forgetPhoneMode(target);
+            if (ok && requestedChoice != null && Math.round(requestedChoice.hz()) <= 60 && keepAdaptive) {
+                app.profiles.saveAdaptive(target, selected != null ? selected.getString("name", "") : "", false);
+            }
             pacingBusy = false;
             if (alsoScale) scaleFingerprint = "";
             app.diagnostics.recordResult(DisplayModule.Operation.APP_PACING, result);

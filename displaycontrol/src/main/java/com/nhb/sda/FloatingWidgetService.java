@@ -176,7 +176,8 @@ public final class FloatingWidgetService extends Service implements DisplayManag
             profileMessage = "";
             return;
         }
-        String connection = screen.getInt("id") + ":" + identity + ":" + samsungActive + ":" + externalHighRefresh + ":" + legacyPhonePacing;
+        boolean wantAdaptive = app.profiles.adaptive(identity) && kept.hz() > 60.5f && state.getBoolean("adaptiveCapable");
+        String connection = screen.getInt("id") + ":" + identity + ":" + samsungActive + ":" + externalHighRefresh + ":" + legacyPhonePacing + ":" + wantAdaptive;
         String attempt = connection + ":" + kept.encode();
         if (!attempt.equals(attemptedMode)) {
             attemptedMode = attempt;
@@ -185,7 +186,8 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         }
         if (attempt.equals(appliedConnection) || applyAttempts >= 2
                 || SystemClock.elapsedRealtime() < retryProfileAt) return;
-        if (state.getInt("pacingRate") > 0 && kept.encode().equals(state.getString("confirmed", ""))) {
+        boolean adaptiveSynced = !wantAdaptive || state.getBoolean("adaptiveEnabled");
+        if (state.getInt("pacingRate") > 0 && kept.encode().equals(state.getString("confirmed", "")) && adaptiveSynced) {
             appliedConnection = attempt;
             profileMessage = "";
             return;
@@ -194,7 +196,14 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         applyAttempts++;
         profileApplying = true;
         String savedPhone = app.profiles.savedPhoneTiming(state);
-        app.shizuku.submit(api -> api.appPacing(identity, kept.encode(), true, savedPhone), result -> {
+        app.shizuku.submit(api -> {
+            Bundle res = api.appPacing(identity, kept.encode(), true, savedPhone);
+            if (res.getBoolean("ok") && wantAdaptive) {
+                Bundle adaptiveRes = api.setAdaptive(identity, true, Math.round(kept.hz()));
+                if (!adaptiveRes.getBoolean("ok")) return adaptiveRes;
+            }
+            return res;
+        }, result -> {
             profileApplying = false;
             if (attempt.equals(attemptedMode)) {
                 if (result.getBoolean("ok")) appliedConnection = attempt;
