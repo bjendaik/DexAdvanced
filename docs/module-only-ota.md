@@ -1,5 +1,12 @@
 # Independent Module OTA
 
+## Quy trình DEV và nghiệm thu hiện hành
+
+Tuân thủ mục **Quy định bắt buộc: phát hành DEV và nghiệm thu trên máy thật** trong [AGENTS.md](../AGENTS.md). Chủ dự án thử trực tiếp trên Galaxy S24 Ultra SM-S928B (Android 17 / One UI platform 180000) bằng bản DEV được phát hành từ GitHub Actions; không dùng emulator, không yêu cầu USB/ADB từ máy tính. Unit test, Robolectric, lint và kiểm tra artifact/OTA trên CI vẫn được phép nhưng không thay nghiệm thu. Chỉ công bố Stable khi chủ dự án xác nhận trên máy thật và đồng ý phát hành.
+
+Bản thử nghiệm module phải có đường cập nhật trực tiếp trong Trung tâm module trên Base tương thích, chỉ hiện với Developer Mode; không thay Base/Core nếu không cần. Artifact review (`publishModule=false`) chưa phải OTA. Phải xác minh kênh thử nghiệm an toàn trước khi dùng `publishModule=true`, kiểm tra catalog/index đã cập nhật và không ghi đè bản Stable. Với Base thử nghiệm, dùng Acceptance/DEV và đường cài/cập nhật chính thức trên điện thoại; nếu chưa có đường cài an toàn, báo blocker thay vì dùng ADB/USB hoặc thay `latest.json` Stable.
+
+
 ## Base 0.4.34 (109)
 
 Base 109 includes Camera Viewer `0.1.0-dev.7` (DEV) and keeps Core `1.4.1` / API
@@ -52,7 +59,9 @@ Bộ Base đã nghiệm thu nằm trong [catalog bất biến](https://raw.githu
 - Thay đổi Base, manifest split hoặc ánh xạ tài nguyên mà workflow không xác nhận tương thích: đánh giá Base mới, thử luồng OTA ghép Base + các split đã cài và chặn hạ cấp module. Nếu mở rộng hoặc thay đổi API/capability dùng chung, kiểm tra các module hiện có trên hợp đồng mới và đánh giá mức nâng Core trước khi phát hành Base.
 - Giữ chính sách DEV, Beta và Stable. Bật/tắt chế độ thử nghiệm bằng bảy lần nhấn **Phiên bản hiện tại** trong **Cài đặt → Cập nhật phần mềm**. Camera DEV là cài đặt tùy chọn.
 
-## Chuẩn bị trên Galaxy S24 Ultra
+## Chuẩn bị trên Galaxy S24 Ultra (quy trình nghiệm thu Base 107 lịch sử)
+
+Các phiên bản dưới đây ghi lại quy trình lịch sử, không dùng để chọn Base đích cho bản DEV mới. Áp dụng quy trình hiện hành ở trên cho mọi lần nghiệm thu sau này.
 
 1. Chạy **Modular Build and Catalog** với `mode=base`, `channel=catalog-only`. Tải bộ APK có chữ ký persistent từ artifact, lưu `Build ID` trong `BUILD-INFO.txt` và cài cùng lúc Base, sáu split Stable và Camera Viewer `0.1.0-dev.2`. Nếu nâng từ 106, dùng bộ 107 cùng chữ ký để giữ dữ liệu.
 2. Bật Experimental Mode bằng bảy lần nhấn theo luồng hiện có. Đổi một tùy chọn Camera, ghim Camera và Display Control ở vị trí dễ nhận biết, sau đó ghi lại trạng thái.
@@ -61,7 +70,7 @@ Bộ Base đã nghiệm thu nằm trong [catalog bất biến](https://raw.githu
 ## Kiểm tra trên máy thật
 
 - Mở Trung tâm module, xác nhận chấm và nút **Cập nhật** cho Camera, không có đề nghị nâng Base. Có thể giữ phiên DeX đang hoạt động. Mở Camera hoặc cửa sổ nổi rồi nhấn cập nhật. Cho phép Android xác nhận nếu được hỏi và mở lại app nếu Android dừng tiến trình.
-- Đối chiếu đường dẫn APK bằng `adb shell pm path com.dexadvanced.app`. Chạy `adb shell sha256sum <đường-dẫn-apk>` cho từng file trước và sau. Base (chứa Core) và sáu split Stable phải có cùng SHA-256; Camera phải khớp SHA-256 trong index. App xác minh phiên bản và SHA-256 của split đã cài trước khi báo thành công.
+- Tham khảo kỹ thuật lịch sử (không bắt chủ dự án chạy ADB): đối chiếu đường dẫn APK bằng `adb shell pm path com.dexadvanced.app`. Chạy `adb shell sha256sum <đường-dẫn-apk>` cho từng file trước và sau. Base (chứa Core) và sáu split Stable phải có cùng SHA-256; Camera phải khớp SHA-256 trong index. App xác minh phiên bản và SHA-256 của split đã cài trước khi báo thành công.
 - Bật chế độ máy bay, dừng rồi mở lại app. Camera vẫn hiện `0.1.0-dev.3`, nút cập nhật biến mất, tùy chọn Camera và thứ tự ghim giữ nguyên. Bật mạng, gỡ riêng Camera rồi cài lại từ Trung tâm module: kết quả phải là DEV.3.
 - Khi có một Base mới hơn dùng để thử nghiệm, kiểm tra Base OTA từ chối bộ APK chứa Camera cũ hơn DEV.3. Kiểm tra lại với bộ APK có phiên bản Camera bằng hoặc mới hơn.
 - Lặp lại cập nhật riêng với Display Control `1.0.0 → 1.0.1` trên đúng Base 107. Tắt Experimental Mode để xác nhận cập nhật Stable không phụ thuộc chế độ này. Nếu Display Control còn Scale chờ khôi phục, kết nối Shizuku và màn hình gốc trước khi thử lại. Khi thành công, chỉ SHA-256 của Display Control được thay đổi.
@@ -78,9 +87,7 @@ gh workflow run modular-build.yml --ref main \
   -f targetBaseBuildId="$BASE_BUILD_ID" -f publishModule=false
 ```
 
-Chạy lại với `publishModule=true` sau nghiệm thu để cập nhật index của Base
-đích. Trong giai đoạn nghiệm thu, chỉ bật `publishModule` khi đích là bộ Base
-`catalog-only`. Workflow kiểm tra chữ ký, nội dung Base được dựng lại, manifest
+Sau khi kiểm tra artifact, chạy với `publishModule=true` để chủ dự án có thể thử bản DEV qua OTA trên đích thử nghiệm an toàn. Nếu chỉ có một entry cho module và việc phát hành sẽ ghi đè bản Stable, dùng Base thử nghiệm `catalog-only` có đường cài tương thích trực tiếp trên điện thoại hoặc báo blocker. Chỉ phát hành Stable sau khi chủ dự án nghiệm thu máy thật và đồng ý. Không thay `latest.json` cho module-only. Workflow kiểm tra chữ ký, nội dung Base được dựng lại, manifest
 của split và các ID tài nguyên Android hiện có. Nếu thay đổi cần Base mới
 hoặc đổi hợp đồng module, dùng luồng build Base. Kiểm tra package, split ID,
 `versionCode`, chữ ký, SHA-256, SDK tối thiểu, Core API, capability và ID tài
