@@ -491,7 +491,11 @@ def publish(source, target, expected_build, pinned_signer="", channel="public"):
                 if candidate_versions[module_id] < module_version_key(module):
                     raise ValueError(f"{module_id}: logical module version downgrade")
             overlay = target / "module-updates" / prior_id / "index.json"
-            if overlay.exists():
+            same_acceptance_code = (
+                baseline == pointer and channel == "acceptance"
+                and previous["hostVersionCode"] == catalog["hostVersionCode"]
+            )
+            if overlay.exists() and not same_acceptance_code:
                 updates = load_metadata(overlay)
                 if updates != module_index(prior, updates["modules"]):
                     raise ValueError("Invalid module OTA index for previous Base")
