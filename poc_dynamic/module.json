@@ -1,0 +1,46 @@
+{
+  "id": "poc_dynamic",
+  "title": "Dynamic Feature PoC",
+  "description": "Proof-of-concept split module added after Base 0.4.35 without modifying Base APK.",
+  "category": "other",
+  "iconName": "ic_menu",
+  "entryClass": "com.dexadvanced.lab.poc.PocFeatureEntry",
+  "dependencies": ["displaycontrol"],
+  "titleTranslations": {
+    "en": "Dynamic Feature PoC",
+    "vi": "Module thử nghiệm động (PoC)"
+  },
+  "descriptionTranslations": {
+    "en": "Proof-of-concept split module added after Base 0.4.35 without modifying Base APK.",
+    "vi": "Module split thử nghiệm cài bổ sung lên Base 0.4.35 không cần thay đổi APK Base."
+  },
+  "version": "0.1.0-dev.1",
+  "releaseState": "dev",
+  "distributionApproved": true,
+  "minCoreApiVersion": 2,
+  "requiredCapabilities": {"resources": 2, "diagnostics": 1},
+  "resources": [],
+  "permissions": [],
+  "capabilities": ["poc.dynamic_discovery"],
+  "minSdk": 31,
+  "releaseNotes": {
+    "version": "0.1.0-dev.1",
+    "releaseDate": "2026-12-18",
+    "translations": {
+      "en": {
+        "features": [
+          "Initial ADD_MODULE proof of concept dynamically discovered on Base 0.4.35 (110) without modifying Base."
+        ],
+        "fixes": [],
+        "improvements": []
+      },
+      "vi": {
+        "features": [
+          "Bản thử nghiệm ADD_MODULE đầu tiên được phát hiện động trên Base 0.4.35 (110) mà không sửa APK Base."
+        ],
+        "fixes": [],
+        "improvements": []
+      }
+    }
+  }
+}
