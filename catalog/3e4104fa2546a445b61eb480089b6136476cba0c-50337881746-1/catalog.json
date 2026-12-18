@@ -1,0 +1,469 @@
+{
+  "schemaVersion": 3,
+  "hostId": "com.dexadvanced.app",
+  "sdkApiVersion": 1,
+  "buildId": "3e4104fa2546a445b61eb480089b6136476cba0c-50337881746-1",
+  "hostVersionCode": 110,
+  "hostVersionName": "0.4.35",
+  "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
+  "signingMode": "persistent",
+  "core": {
+    "coreVersion": "1.4.1",
+    "coreApiVersion": 2,
+    "capabilities": {
+      "shizuku": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "shizuku"
+      },
+      "display.management": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": ""
+      },
+      "display.dex_session": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "display.wired": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.virtual": {
+        "version": 1,
+        "minSdk": 34,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.power": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.injection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.virtual_mouse": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "bluetooth": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "bluetooth",
+        "access": "bluetooth.connect"
+      },
+      "battery.telemetry": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "battery",
+        "access": ""
+      },
+      "battery.protection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "overlay": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "overlay"
+      },
+      "permissions": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "notifications": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "notifications"
+      },
+      "resources": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "diagnostics": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "tutorial": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "recovery": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      }
+    }
+  },
+  "base": {
+    "filename": "DexAdvanced-base.apk",
+    "size": 19528502,
+    "sha256": "ab0ab60451bca39146cf5625e071f00bbe9fdaa354e18cd4ee8c2adebf67280a"
+  },
+  "modules": [
+    {
+      "id": "bypass",
+      "title": "Bypass Charging",
+      "description": "Set charge limits and automate battery protection during wired DeX.",
+      "version": "1.0.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "battery.protection": 1,
+        "battery.telemetry": 1,
+        "display.wired": 1,
+        "resources": 2,
+        "recovery": 1,
+        "notifications": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "power.battery.protection"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [
+        "battery.power_monitor",
+        "battery.protection_limit",
+        "battery.wired_dex_auto"
+      ],
+      "entryClass": "com.dexadvanced.lab.bypass.BypassFeatureEntry",
+      "filename": "DexAdvanced-bypass.apk",
+      "size": 139552,
+      "sha256": "4770e9555f8b20e65fdc6e983023dd8f2651bf9e6abfdfb9e168e40349d6651d"
+    },
+    {
+      "id": "displaycontrol",
+      "title": "Display Control",
+      "description": "Manage display resolution, scaling, refresh rates, and brightness.",
+      "version": "1.0.2",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.management": 1,
+        "display.dex_session": 1,
+        "display.power": 1,
+        "resources": 2,
+        "recovery": 2,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.external.mode",
+        "display.external.scale",
+        "display.external.pacing",
+        "display.external.brightness",
+        "display.phone.refresh",
+        "display.phone.scale"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [
+        "display.mode",
+        "display.scale",
+        "display.refresh",
+        "display.ddc",
+        "display.high_refresh"
+      ],
+      "category": "display",
+      "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
+      "filename": "DexAdvanced-displaycontrol.apk",
+      "size": 5599518,
+      "sha256": "5f80f9f1e5a869571432f2c455b3392caa124fda5f33dc37cf1af77a7c0f688b",
+      "releaseNotes": {
+        "version": "1.0.2",
+        "releaseDate": "2026-12-18",
+        "translations": {
+          "en": {
+            "features": [],
+            "fixes": [
+              "Added Android 17 StablePhysical external display identification support.",
+              "Fixed module OTA cleanup when a previously scaled external display is disconnected, safely keeping its Scale recovery journal until reconnected, and added clean UserService teardown."
+            ],
+            "improvements": []
+          },
+          "vi": {
+            "features": [],
+            "fixes": [
+              "Hỗ trợ nhận diện màn hình ngoài StablePhysical trên Android 17.",
+              "Khắc phục lỗi dọn dẹp khi cập nhật OTA nếu có nhật ký Scale của màn hình đang ngắt kết nối (bảo toàn để tự phục hồi khi cắm lại) và dừng sạch UserService."
+            ],
+            "improvements": []
+          }
+        }
+      }
+    },
+    {
+      "id": "phonemirror",
+      "title": "PhoneMirror",
+      "description": "Mirror and control your phone on a DeX display.",
+      "version": "1.0.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.power": 1,
+        "input.injection": 1,
+        "resources": 2,
+        "recovery": 1,
+        "overlay": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.virtual.mirror",
+        "input.injection.phone",
+        "overlay.window"
+      ],
+      "permissions": [
+        "SHIZUKU",
+        "SYSTEM_ALERT_WINDOW",
+        "FOREGROUND_SERVICE_SPECIAL_USE"
+      ],
+      "capabilities": [
+        "virtual_display_mirror",
+        "frame_capture_fallback",
+        "input_injection",
+        "pip_overlay",
+        "dex_screen_off_biometric_wake"
+      ],
+      "entryClass": "com.dexadvanced.lab.phonemirror.PhoneMirrorFeatureEntry",
+      "filename": "DexAdvanced-phonemirror.apk",
+      "size": 230343,
+      "sha256": "42a7ef75a4dfc643fcc1b7791972e0b272f547f02e7c5fd4eb92065941bc1da6"
+    },
+    {
+      "id": "multimonitor",
+      "title": "Multi Monitor",
+      "description": "Manage external displays and pointer layout.",
+      "version": "1.0.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.wired": 1,
+        "resources": 2,
+        "recovery": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.wireless.miracast",
+        "display.pointer.layout"
+      ],
+      "permissions": [
+        "SHIZUKU",
+        "ACCESS_WIFI_STATE"
+      ],
+      "capabilities": [
+        "miracast_discovery",
+        "wireless_dex_multi_display",
+        "pointer_layout_arrangement",
+        "wired_display_recovery"
+      ],
+      "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
+      "filename": "DexAdvanced-multimonitor.apk",
+      "size": 295206,
+      "sha256": "c05d592c525661c9741d547279bfe8bf4d52d675ca20d4dc6bc64e9a89a7cbfe"
+    },
+    {
+      "id": "dexweb",
+      "title": "DeX Web",
+      "description": "Stream a DeX session to a browser on your local network.",
+      "version": "1.0.2",
+      "releaseState": "stable",
+      "minSdk": 34,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.virtual": 1,
+        "input.injection": 1,
+        "input.virtual_mouse": 1,
+        "resources": 2,
+        "notifications": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.virtual.dexweb",
+        "display.wireless.miracast"
+      ],
+      "permissions": [
+        "SHIZUKU",
+        "INTERNET",
+        "POST_NOTIFICATIONS",
+        "FOREGROUND_SERVICE_SPECIAL_USE"
+      ],
+      "capabilities": [
+        "dexweb.lan_stream",
+        "dexweb.virtual_display",
+        "dexweb.file_transfer"
+      ],
+      "entryClass": "com.dexadvanced.lab.dexweb.DexWebFeatureEntry",
+      "filename": "DexAdvanced-dexweb.apk",
+      "size": 250569,
+      "sha256": "e3012ff216446e3708935a3462c164a8c2d41e4a5203567b97dff6d2567b511b"
+    },
+    {
+      "id": "camera",
+      "title": "Camera Viewer",
+      "description": "View built-in cameras, USB UVC webcams, and HDMI capture cards directly or in a floating DeX window.",
+      "version": "0.1.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "overlay": 1,
+        "permissions": 1,
+        "resources": 2,
+        "diagnostics": 1
+      },
+      "resources": [
+        "camera.preview"
+      ],
+      "permissions": [
+        "CAMERA",
+        "SYSTEM_ALERT_WINDOW",
+        "FOREGROUND_SERVICE_CAMERA"
+      ],
+      "capabilities": [
+        "camera.front",
+        "camera.back",
+        "camera.floating_overlay"
+      ],
+      "entryClass": "com.dexadvanced.lab.camera.CameraFeatureEntry",
+      "filename": "DexAdvanced-camera.apk",
+      "size": 873945,
+      "sha256": "b76c5ba114d27e02f43bd1aa264e954696b9c92c590950c6558ed5c7940610dc",
+      "releaseNotes": {
+        "version": "0.1.0",
+        "releaseDate": "2026-12-17",
+        "translations": {
+          "en": {
+            "features": [
+              "Built-in front and back cameras, UVC USB webcams, and UVC HDMI capture cards work inline or in a free-resizing floating DeX window with Fit/Fill/Stretch, rotation, and flip.",
+              "USB UVC cameras support hot-plug reconnection and run in an isolated worker process so a native failure does not block built-in cameras."
+            ],
+            "fixes": [],
+            "improvements": [
+              "In the floating DeX window, controls appear only after a click and hide 1.5 seconds after the pointer leaves.",
+              "Camera Viewer is now available on the Stable channel."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Camera trước/sau của điện thoại, webcam USB UVC và bộ thu HDMI UVC hoạt động trực tiếp hoặc trong cửa sổ nổi DeX có thể đổi kích thước tự do với Fit/Fill/Stretch, xoay và lật.",
+              "Camera USB UVC hỗ trợ tự kết nối lại khi cắm/rút và chạy trong tiến trình riêng để lỗi native không làm gián đoạn camera của điện thoại."
+            ],
+            "fixes": [],
+            "improvements": [
+              "Trong cửa sổ nổi DeX, nút điều khiển chỉ hiện khi bấm và tự ẩn sau 1,5 giây khi chuột rời khỏi cửa sổ.",
+              "Camera Viewer đã được phát hành trên kênh Stable."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "spen",
+      "title": "S Pen Air Mouse",
+      "description": "Use a compatible Samsung S Pen as a pointer.",
+      "version": "1.0.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "bluetooth": 1,
+        "shizuku": 1,
+        "resources": 2,
+        "notifications": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "bluetooth.spen",
+        "input.virtual.mouse"
+      ],
+      "permissions": [
+        "BLUETOOTH_CONNECT",
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [],
+      "entryClass": "vn.spenairmouse.dex.SpenFeatureEntry",
+      "filename": "DexAdvanced-spen.apk",
+      "size": 225784,
+      "sha256": "6a49474e05f7a26b62a27f8f8408cf38b0b47c5aafd3cc481e0f54871980fb2b"
+    }
+  ],
+  "releaseNotes": {
+    "version": "0.4.35",
+    "releaseDate": "2026-12-18",
+    "translations": {
+      "en": {
+        "features": [
+          "Added Dynamic Module Discovery in Base 0.4.35: new modules self-register metadata, category, icons, permissions, dependencies, and lifecycle from OTA catalogs and installed splits without hardcoding in the host.",
+          "Added Automatic Module OTA lifecycle orchestration with bounded retry, service/observer teardown, RecoveryJournal verification, ResourceManager enforcement, and post-install SHA-256 verification.",
+          "Added ADD_MODULE pipeline and compatibility verification alongside Display Control Adaptive DEV support."
+        ],
+        "fixes": [
+          "Fixed Display Control Stable-to-DEV module OTA cleanup and catalog transition failures.",
+          "Preserved pinned navigation order and recovery states for dynamically discovered modules."
+        ],
+        "improvements": [
+          "Preserved Core 1.4.1 / API 2 binary compatibility across all Base 109 and Base 110 modules."
+        ]
+      },
+      "vi": {
+        "features": [
+          "Thêm Dynamic Module Discovery trong Base 0.4.35: module mới tự khai báo metadata, danh mục, biểu tượng, quyền, phụ thuộc và vòng đời từ danh mục OTA và split đã cài mà không cần hardcode trong Host.",
+          "Hoàn thiện Automatic Module OTA tự động tạm dừng module, dọn dẹp service/observer/worker, kiểm tra Recovery Journal và ResourceManager có thử lại giới hạn, cài bằng MODE_INHERIT_EXISTING và xác minh SHA-256 sau khi cài.",
+          "Bổ sung quy trình ADD_MODULE tương thích Base/Core cùng hỗ trợ Display Control Adaptive DEV."
+        ],
+        "fixes": [
+          "Khắc phục lỗi cập nhật Display Control Stable 1.0.1 lên DEV do dọn dẹp UserService, Recovery Registry và chính sách danh mục.",
+          "Giữ nguyên thứ tự ghim, profile và trạng thái phục hồi cho các module phát hiện động."
+        ],
+        "improvements": [
+          "Giữ nguyên Core 1.4.1 / API 2 và toàn bộ dữ liệu khi nâng cấp từ Base 109 lên Base 110."
+        ]
+      }
+    }
+  }
+}
