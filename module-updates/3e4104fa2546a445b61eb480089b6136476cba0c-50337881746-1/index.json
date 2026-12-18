@@ -132,7 +132,7 @@
       "id": "displaycontrol",
       "title": "Display Control",
       "description": "Manage display resolution, scaling, refresh rates, and brightness.",
-      "version": "1.1.0-dev.5",
+      "version": "1.1.0-dev.7",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -168,21 +168,21 @@
       "category": "display",
       "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
       "filename": "DexAdvanced-displaycontrol.apk",
-      "size": 5669150,
-      "sha256": "743eb2db90ba4a5673072a197a958ebb2d8182b7554f579efda9b131b7deb831",
+      "size": 5689630,
+      "sha256": "a03aa50450096178b55e7f9aaf053bf45e6abc2b8e786f96fcc237bca4314bd3",
       "releaseNotes": {
-        "version": "1.1.0-dev.5",
-        "releaseDate": "2026-12-18",
+        "version": "1.1.0-dev.7",
+        "releaseDate": "2026-12-19",
         "translations": {
           "en": {
             "features": [
-              "Added an Adaptive switch in the Display Control refresh area: keeps your selected target refresh rate during DeX input and drops App Pacing to 60 Hz after 3 seconds idle without changing the external monitor signal.",
-              "Saved Adaptive state per display profile with automatic game/high-FPS guard and safe recovery cleanup during module OTA.",
-              "Added an explicit Clear offline Scale journal action inside Display Control when a previously scaled external display is disconnected."
+              "Re-architected Display Control into clean Display UI, Display Controller, Shizuku UserService, Display Recovery Manager, and Display Lifecycle Manager components sharing one unified recovery state.",
+              "Separated Manual Restore, OTA Update (preserving offline journals safely), and Module Removal (single restore command + verified polling teardown + confirmed offline Scale removal).",
+              "Preserved Stable-based Adaptive refresh rate controls (target >60 Hz during DeX input, 60 Hz App Pacing after 3s idle, instant wake, game/motion guard)."
             ],
             "fixes": [
-              "Fixed Adaptive not dropping to 60 Hz when idle: ignored aging RecentQueue timestamps in input dumps, ignored Display Control's own FPS meter redraws, filtered non-HID sensors from evdev listeners, and refreshed live Adaptive state while visible.",
-              "Fixed Scale baseline verification when resetting connected displays after a resolution change and avoided re-invoking restore repeatedly during removal settlement."
+              "Fixed inability to uninstall or update Display Control after clearing offline Scale journals: verified disk deletion after saving, prevented duplicate-identity connected monitors from being treated as offline, eliminated async owned_changes race conditions, and cleared unreachable disconnected DDC brightness cache on removal.",
+              "Prevented auto-apply and background FloatingWidgetService from recreating journals right after manual restore or offline Scale clear, and disallowed silent/false success when Shizuku is disconnected."
             ],
             "improvements": [
               "Preserved the complete Stable 1.0.1 layout and all existing display, scale, DPI, brightness, DDC, and profile controls."
@@ -190,13 +190,13 @@
           },
           "vi": {
             "features": [
-              "Thêm công tắc Adaptive ngay trong khu vực điều chỉnh tần số của Display Control: giữ đúng tần số mục tiêu khi thao tác trên DeX và giảm App Pacing về 60 Hz sau 3 giây nghỉ mà không đổi tín hiệu vật lý màn hình ngoài.",
-              "Lưu trạng thái Adaptive theo profile màn hình, tự giữ nhịp cao khi chơi game/dựng hình liên tục và giải phóng tài nguyên an toàn khi cập nhật OTA.",
-              "Thêm thẻ xóa nhật ký Scale ngoại tuyến có xác nhận ngay trong màn hình Display Control khi màn hình ngoài cũ đã ngắt kết nối."
+              "Tái cơ cấu Display Control thành các thành phần tách biệt rõ ràng: Display UI, Display Controller, Shizuku UserService, Display Recovery Manager và Display Lifecycle Manager dùng một nguồn trạng thái phục hồi thống nhất.",
+              "Tách riêng luồng Phục hồi thủ công, Cập nhật OTA (bảo toàn nhật ký ngoại tuyến an toàn) và Gỡ module (gửi một lệnh phục hồi duy nhất rồi theo dõi trạng thái hoàn tất).",
+              "Giữ nguyên giao diện Stable và công tắc Adaptive (tăng đúng nhịp mục tiêu khi thao tác DeX, giảm App Pacing về 60 Hz sau 3 giây nghỉ, giữ nhịp khi chơi game/FPS cao)."
             ],
             "fixes": [
-              "Khắc phục Adaptive không giảm về 60 Hz khi đứng yên: bỏ qua biến age=...ms tự tăng theo thời gian trong dumpsys input, không để FrameProbe của chính Display Control tự khóa FPS cao, lọc bỏ cảm biến khỏi evdev và tự làm mới trạng thái Adaptive trực tiếp trên màn hình.",
-              "Sửa kiểm tra Scale gốc khi khôi phục trên độ phân giải mới và tránh gọi lặp lại restore trong lúc chờ hoàn tất gỡ module."
+              "Khắc phục triệt để lỗi không thể gỡ hoặc cập nhật sau khi xóa nhật ký Scale ngoại tuyến: xác minh lại dữ liệu thực trên ổ đĩa sau khi xóa, không nhầm màn hình trùng định danh đang kết nối thành ngoại tuyến, loại bỏ xung đột ghi bất đồng bộ owned_changes và dọn bản ghi DDC ngoại tuyến không còn kết nối khi gỡ.",
+              "Dừng Adaptive, FloatingWidgetService và tự động áp dụng profile trước khi phục hồi/xóa/gỡ để không tự tạo lại nhật ký vừa xóa; báo lỗi rõ ràng nếu Shizuku chưa kết nối thay vì im lặng hoặc báo thành công giả."
             ],
             "improvements": [
               "Giữ nguyên giao diện và toàn bộ chức năng của bản Stable 1.0.1 (High Refresh, độ phân giải, tần số quét, App Pacing, Scale, DPI, độ sáng, DDC và profile màn hình)."
