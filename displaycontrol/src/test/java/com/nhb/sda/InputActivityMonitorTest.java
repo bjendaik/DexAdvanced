@@ -14,15 +14,38 @@ public class InputActivityMonitorTest {
         assertEquals(-1L, InputActivityMonitor.parsePowerLastUserActivityMs("no data"));
     }
 
-    @Test public void parsesPointerCursorAndTouchSignatureFromInputDump() {
+    @Test public void parsesPointerCursorAndTouchSignatureIgnoringAgingQueueCounters() {
         String a = "Input Dispatcher State:\n  PointerController:\n    Position: (512.0, 340.5)\n"
                 + "  RecentQueue: length=2\n    MotionEvent, age=14045ms\n";
+        String aLater = "Input Dispatcher State:\n  PointerController:\n    Position: (512.0, 340.5)\n"
+                + "  RecentQueue: length=2\n    MotionEvent, age=17200ms\n";
         String b = "Input Dispatcher State:\n  PointerController:\n    Position: (528.0, 340.5)\n"
                 + "  RecentQueue: length=2\n    MotionEvent, age=120ms\n";
         String sigA = InputActivityMonitor.parseInputCursorSignature(a);
+        String sigALater = InputActivityMonitor.parseInputCursorSignature(aLater);
         String sigB = InputActivityMonitor.parseInputCursorSignature(b);
         assertFalse(sigA.isEmpty());
+        assertEquals("Idle RecentQueue aging must not trigger fake activity", sigA, sigALater);
         assertNotEquals(sigA, sigB);
+    }
+
+    @Test public void selectsOnlyHidNodesAndSkipsSensorsInGeteventOutput() {
+        String dump = "add device 1: /dev/input/event5\n"
+                + "  name: \"accelerometer_sensor\"\n"
+                + "  events:\n"
+                + "    ABS (0003): 0000  : value 0\n"
+                + "                0001  : value 0\n"
+                + "add device 2: /dev/input/event4\n"
+                + "  name: \"Logitech USB Receiver Mouse\"\n"
+                + "  events:\n"
+                + "    KEY (0001): 0110  0111\n"
+                + "    REL (0002): 0000  0001\n"
+                + "add device 3: /dev/input/event2\n"
+                + "  name: \"sec_touchscreen\"\n"
+                + "  events:\n"
+                + "    ABS (0003): 0035  : value 0\n";
+        assertEquals(java.util.List.of("/dev/input/event4", "/dev/input/event2"),
+                InputActivityMonitor.parseHidEvdevNodes(dump));
     }
 
     @Test public void filtersRelevantEvdevAndMotionThresholds() {

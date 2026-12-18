@@ -38,13 +38,14 @@ final class InputActivityMonitor {
     private static final Pattern POWER_LAST_ACTIVITY = Pattern.compile(
             "(?i)(?:mLastUserActivityTime(?:Realtime|NoChangeLights|\\([^)]*\\))?|lastUserActivityTime)\\s*[:=]\\s*([0-9]+)");
     private static final Pattern POINTER_POSITION = Pattern.compile(
-            "(?i)(?:PointerController|Mouse|Cursor).*?(?:Position|Location)\\s*:\\s*\\(([^)]+)\\)|mLastEventTime\\s*[:=]\\s*([0-9]+)|lastEventTime\\s*[:=]\\s*([0-9]+)");
-    private static final Pattern RECENT_QUEUE_EVENT = Pattern.compile(
-            "(?m)^\\s*((?:Motion|Key)Event)\\b.*?\\bage=([0-9]+)ms");
+            "(?i)(?:PointerController|Mouse|Cursor)[\\s\\S]{0,160}?(?:Position|Location)\\s*:\\s*\\(([^)]+)\\)|mLastEventTime\\s*[:=]\\s*([0-9]+)|lastEventTime\\s*[:=]\\s*([0-9]+)");
     private static final Pattern TOUCH_ACTIVE = Pattern.compile(
             "(?i)TouchState.*?(?:down=true|pointers=[1-9])|mInTouchMode\\s*=\\s*true|ButtonState:\\s*0x[1-9a-fA-F]");
     private static final Pattern SF_FLIP_COUNT = Pattern.compile(
             "(?i)(?:mPageFlipCount|totalFrameCount|totalFrames|flips)\\s*[:=]\\s*([0-9]+)");
+    private static final Pattern EVDEV_ADD_DEVICE = Pattern.compile("(?m)^add device [0-9]+:\\s*(/dev/input/event[0-9]+)\\s*$");
+    private static final Pattern EVDEV_KEY_OR_REL_LINE = Pattern.compile("(?i)^\\s*(?:REL|KEY)\\s*\\(000[12]\\):");
+    private static final Pattern EVDEV_ABS_LINE = Pattern.compile("(?i)^\\s*ABS\\s*\\(0003\\):");
 
     private final Context context;
     private final Handler handler;
@@ -64,8 +65,9 @@ final class InputActivityMonitor {
     private String lastInputSignature = "";
     private long lastFlipCount = -1;
     private long lastFlipSampleMs = -1;
+    private int highMotionRiseStreak;
     private int lowMotionStreak;
-    private boolean lastHighMotion;
+    private volatile boolean lastHighMotion;
     private String topPackage = "";
     private volatile boolean wakeBoosted;
     private long activeWindowIdleMs = 3_000L;
@@ -86,6 +88,7 @@ final class InputActivityMonitor {
         lastInputSignature = "";
         lastFlipCount = -1;
         lastFlipSampleMs = -1;
+        highMotionRiseStreak = 0;
         lowMotionStreak = 0;
         lastHighMotion = false;
         topPackage = "";
@@ -122,6 +125,10 @@ final class InputActivityMonitor {
 
     Backend backend() {
         return backend;
+    }
+
+    boolean highMotionActive() {
+        return lastHighMotion;
     }
 
     void setPowerSavingActive(boolean saving) {
@@ -198,20 +205,32 @@ final class InputActivityMonitor {
     private void updateMotionSignal(long now) {
         refreshTopPackage();
         boolean isGame = isGamePackage(context, topPackage);
+        boolean selfForeground = context != null && context.getPackageName().equals(topPackage);
         double fps = 0.0;
-        String sfDump = dumpService("SurfaceFlinger", new String[]{"--timestats", "-dump"});
-        if (sfDump.isEmpty()) sfDump = dumpService("SurfaceFlinger", new String[]{"--scheduler"});
-        long flips = parseSurfaceFlingerFlips(sfDump);
-        if (flips >= 0) {
-            if (lastFlipCount >= 0 && flips >= lastFlipCount && lastFlipSampleMs > 0 && now > lastFlipSampleMs) {
-                fps = (flips - lastFlipCount) * 1000.0 / (now - lastFlipSampleMs);
+        if (!selfForeground) {
+            String sfDump = dumpService("SurfaceFlinger", new String[]{"--timestats", "-dump"});
+            if (sfDump.isEmpty()) sfDump = dumpService("SurfaceFlinger", new String[]{"--scheduler"});
+            long flips = parseSurfaceFlingerFlips(sfDump);
+            if (flips >= 0) {
+                if (lastFlipCount >= 0 && flips >= lastFlipCount && lastFlipSampleMs > 0 && now > lastFlipSampleMs) {
+                    fps = (flips - lastFlipCount) * 1000.0 / (now - lastFlipSampleMs);
+                }
+                lastFlipCount = flips;
+                lastFlipSampleMs = now;
+            } else {
+                lastFlipSampleMs = now;
             }
-            lastFlipCount = flips;
-            lastFlipSampleMs = now;
         } else {
+            lastFlipCount = -1;
             lastFlipSampleMs = now;
         }
-        boolean highMotionNow = isHighMotionOrGame(isGame, fps, 0.0);
+        boolean frameMotionNow = !selfForeground && isHighMotionOrGame(false, fps, 0.0);
+        if (frameMotionNow) {
+            highMotionRiseStreak++;
+        } else {
+            highMotionRiseStreak = 0;
+        }
+        boolean highMotionNow = isGame || highMotionRiseStreak >= 2;
         if (highMotionNow) {
             lowMotionStreak = 0;
             if (!lastHighMotion) {
@@ -261,20 +280,14 @@ final class InputActivityMonitor {
     }
 
     private boolean tryStartEvdevStream() {
-        File devInput = new File("/dev/input");
-        File[] nodes = devInput.listFiles();
-        boolean anyReadable = false;
-        if (nodes != null) {
-            for (File node : nodes) {
-                if (node.getName().startsWith("event") && node.canRead()) {
-                    anyReadable = true;
-                    break;
-                }
-            }
-        }
-        if (!anyReadable) return false;
+        java.util.List<String> hidNodes = probeReadableHidEvdevNodes();
+        if (hidNodes.isEmpty()) return false;
         try {
-            Process proc = new ProcessBuilder("/system/bin/getevent", "-q")
+            var cmd = new java.util.ArrayList<String>();
+            cmd.add("/system/bin/getevent");
+            cmd.add("-q");
+            cmd.addAll(hidNodes);
+            Process proc = new ProcessBuilder(cmd)
                     .redirectErrorStream(true)
                     .start();
             evdevProcess = proc;
@@ -285,6 +298,73 @@ final class InputActivityMonitor {
         } catch (Exception ignored) {
             return false;
         }
+    }
+
+    private static java.util.List<String> probeReadableHidEvdevNodes() {
+        Process probe = null;
+        try {
+            probe = new ProcessBuilder("/system/bin/getevent", "-p")
+                    .redirectErrorStream(true)
+                    .start();
+            StringBuilder sb = new StringBuilder(4096);
+            try (var in = new BufferedReader(new InputStreamReader(probe.getInputStream(), StandardCharsets.UTF_8))) {
+                char[] buf = new char[2048];
+                int n;
+                while (sb.length() < 32768 && (n = in.read(buf)) > 0) sb.append(buf, 0, n);
+            }
+            probe.waitFor(500, TimeUnit.MILLISECONDS);
+            java.util.List<String> candidates = parseHidEvdevNodes(sb.toString());
+            java.util.List<String> readable = new java.util.ArrayList<>();
+            for (String path : candidates) {
+                File f = new File(path);
+                if (f.canRead()) readable.add(path);
+            }
+            return readable;
+        } catch (Exception ignored) {
+            return java.util.List.of();
+        } finally {
+            if (probe != null) probe.destroyForcibly();
+        }
+    }
+
+    static java.util.List<String> parseHidEvdevNodes(String geteventP) {
+        if (geteventP == null || geteventP.isEmpty()) return java.util.List.of();
+        var nodes = new java.util.ArrayList<String>();
+        String current = null;
+        boolean hasPointerOrKey = false;
+        boolean inAbs = false;
+        boolean hasMultitouch = false;
+        for (String line : geteventP.split("\\r?\\n")) {
+            Matcher add = EVDEV_ADD_DEVICE.matcher(line);
+            if (add.matches()) {
+                if (current != null && (hasPointerOrKey || hasMultitouch)) {
+                    nodes.add(current);
+                }
+                current = add.group(1);
+                hasPointerOrKey = false;
+                inAbs = false;
+                hasMultitouch = false;
+                continue;
+            }
+            if (current == null) continue;
+            if (EVDEV_KEY_OR_REL_LINE.matcher(line).find()) {
+                hasPointerOrKey = true;
+                inAbs = false;
+            } else if (EVDEV_ABS_LINE.matcher(line).find()) {
+                inAbs = true;
+                if (line.contains("0035")) hasMultitouch = true;
+            } else if (inAbs) {
+                if (line.trim().startsWith("0035") || line.contains("ABS_MT_POSITION_X")) {
+                    hasMultitouch = true;
+                } else if (!line.startsWith("    ") && !line.startsWith("\t") && !line.trim().matches("^[0-9a-fA-F]{4}\\b.*")) {
+                    inAbs = false;
+                }
+            }
+        }
+        if (current != null && (hasPointerOrKey || hasMultitouch)) {
+            nodes.add(current);
+        }
+        return nodes;
     }
 
     private void readEvdevLoop(Process proc) {
@@ -437,17 +517,11 @@ final class InputActivityMonitor {
         if (inputDump == null || inputDump.isEmpty()) return "";
         StringBuilder sig = new StringBuilder();
         Matcher pos = POINTER_POSITION.matcher(inputDump);
-        if (pos.find()) {
-            if (pos.group(1) != null) sig.append("pos=").append(pos.group(1).trim());
+        while (pos.find()) {
+            if (pos.group(1) != null) sig.append(";pos=").append(pos.group(1).trim());
             String evt = pos.group(2) != null ? pos.group(2) : pos.group(3);
             if (evt != null) sig.append(";evt=").append(evt.trim());
         }
-        Matcher rq = RECENT_QUEUE_EVENT.matcher(inputDump);
-        String latestRq = "";
-        while (rq.find()) {
-            latestRq = rq.group(1) + "@" + rq.group(2);
-        }
-        if (!latestRq.isEmpty()) sig.append(";rq=").append(latestRq);
         if (TOUCH_ACTIVE.matcher(inputDump).find()) {
             sig.append(";touch=1");
         }

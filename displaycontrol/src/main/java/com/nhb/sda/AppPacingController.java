@@ -62,6 +62,18 @@ final class AppPacingController {
                         physMin, physMax, rendMin, rendMax), false);
     }
 
+    static boolean matchesPolicyOrRenderRate(Policy actual, Policy expected, int targetHz) {
+        if (actual == null || expected == null) return false;
+        if (actual.equals(expected)) return true;
+        if (actual.mode() != expected.mode() || actual.legacy() != expected.legacy()) return false;
+        int minIdx = actual.legacy() ? 2 : 6;
+        int maxIdx = actual.legacy() ? 3 : 7;
+        if (actual.bounds().size() <= maxIdx) return false;
+        float actualMin = Float.intBitsToFloat(actual.bounds().get(minIdx));
+        float actualMax = Float.intBitsToFloat(actual.bounds().get(maxIdx));
+        return Math.abs(actualMax - targetHz) <= 0.6f && actualMin <= targetHz + 0.6f;
+    }
+
     static boolean supportsRenderRateRanges(String physical) {
         try {
             Object specs = specs(token(physical));

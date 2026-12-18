@@ -50,6 +50,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private boolean adaptivePhonePinned;
     private boolean adaptivePhoneOffPaused;
     private String adaptiveCapReason = "";
+    private String adaptiveLastIdleError = "";
     private long confirmedDisplayMissingSince = -1;
     private DisplaySafetyManager.State state;
     private String qualcommSignature = "";
@@ -565,6 +566,8 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             out.putInt("adaptiveTargetHz", adaptiveTargetHz);
             out.putInt("adaptiveAppliedHz", adaptiveAppliedHz);
             out.putBoolean("adaptivePhoneOffPaused", adaptivePhoneOffPaused);
+            out.putBoolean("adaptiveMotionLocked", adaptiveEnabled && inputMonitor != null && inputMonitor.highMotionActive());
+            out.putString("adaptiveBlockedReason", adaptiveEnabled ? adaptiveLastIdleError : "");
             out.putString("inputBackend", inputMonitor != null ? inputMonitor.backend().name() : "NONE");
             if (!adaptiveHighRefreshReady || singleWiredAdaptive == null || singleWiredAdaptive.physical.isEmpty()) {
                 out.putBoolean("adaptiveCapable", false);
@@ -600,7 +603,12 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             out.putBoolean("dex", desktop.dual());
             out.putString("dexStatus", desktop.label());
             boolean lightRecovery = screens.stream().anyMatch(screen -> restoreLights.contains(screen.identity));
+            int disconnectedScaleCount = 0;
+            for (String scaledId : scaledDisplays.keySet()) {
+                if (unique(screens, scaledId) == null) disconnectedScaleCount++;
+            }
             out.putInt("scaledDisplayCount", scaledDisplays.size());
+            out.putInt("disconnectedScaleCount", disconnectedScaleCount);
             out.putBoolean("recovering", (state != null && state.rollback()) || samsungRestore
                     || externalPacingRestore || pacingRestore || phoneDisplayRestore || lightRecovery
                     || phoneScaleBackup != null);
@@ -1934,6 +1942,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
 
             activeAdaptiveCap = cap;
             adaptiveCapReason = "";
+            adaptiveLastIdleError = "";
             adaptivePhoneOriginal = originalPhone;
             adaptivePhonePinned = false;
             adaptivePhoneOffPaused = false;
@@ -2036,7 +2045,12 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         if (step.action() == AdaptivePacingController.Action.APPLY_IDLE_60) {
             if (panel == null || cap.idlePanelMode() == null || adaptivePhoneOriginal == null
                     || panel.displayState != Display.STATE_ON) {
-                if (panel != null && panel.displayState != Display.STATE_ON) adaptivePhoneOffPaused = true;
+                if (panel != null && panel.displayState != Display.STATE_ON) {
+                    adaptivePhoneOffPaused = true;
+                    adaptiveLastIdleError = "PHONE_PANEL_OFF";
+                } else {
+                    adaptiveLastIdleError = "NO_PHONE_PANEL_IDLE";
+                }
                 adaptiveController.onApplyResult(60, false, now);
                 return;
             }
@@ -2053,11 +2067,13 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     }
                     liveForcedPhysical = panel.physical;
                 }
-                if (!AppPacingController.read(panel.physical).equals(idlePolicy)) {
+                var appliedPolicy = AppPacingController.read(panel.physical);
+                if (!AppPacingController.matchesPolicyOrRenderRate(appliedPolicy, idlePolicy, cap.idleHz())) {
                     throw new IllegalStateException("SurfaceFlinger không giữ nhịp 60 Hz trên panel");
                 }
                 adaptivePhonePinned = true;
                 adaptivePhoneOffPaused = false;
+                adaptiveLastIdleError = "";
                 adaptiveAppliedHz = cap.idleHz();
                 adaptiveController.onApplyResult(cap.idleHz(), true, now);
             } catch (Exception error) {
@@ -2070,6 +2086,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 }
                 adaptivePhonePinned = false;
                 if (panel.displayState != Display.STATE_ON) adaptivePhoneOffPaused = true;
+                adaptiveLastIdleError = describe(error);
                 adaptiveController.onApplyResult(cap.idleHz(), false, now);
             }
             return;
@@ -2094,6 +2111,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     }
                     adaptiveAppliedHz = cap.highHz();
                     adaptivePhoneOffPaused = false;
+                    adaptiveLastIdleError = "";
                     adaptiveController.onApplyResult(cap.highHz(), true, now);
                 } else if (panel != null && cap.highPanelMode() != null && adaptivePhoneOriginal != null) {
                     var highPolicy = AppPacingController.forPanelModeAndRenderRate(
@@ -2103,13 +2121,15 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                         ExternalPacesetter.send(pacingCodes, panel.physical);
                         liveForcedPhysical = panel.physical;
                     }
-                    if (!AppPacingController.read(panel.physical).equals(highPolicy)) {
+                    var appliedHigh = AppPacingController.read(panel.physical);
+                    if (!AppPacingController.matchesPolicyOrRenderRate(appliedHigh, highPolicy, cap.highHz())) {
                         adaptiveController.onApplyResult(cap.highHz(), false, now);
                         return;
                     }
                     adaptivePhonePinned = true;
                     adaptiveAppliedHz = cap.highHz();
                     adaptivePhoneOffPaused = false;
+                    adaptiveLastIdleError = "";
                     adaptiveController.onApplyResult(cap.highHz(), true, now);
                 } else {
                     adaptiveController.onApplyResult(cap.highHz(), false, now);
@@ -2145,6 +2165,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         adaptivePhonePinned = false;
         adaptivePhoneOriginal = null;
         adaptivePhoneOffPaused = false;
+        adaptiveLastIdleError = "";
         activeAdaptiveCap = null;
         try { if (journal != null) journal.saveAdaptiveSession(null); } catch (Exception ignored) {}
     }
@@ -2236,15 +2257,47 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         return out;
     }
 
+    @Override public Bundle clearDisconnectedScales() {
+        return work(() -> {
+            requireJournal();
+            var screens = displays.list();
+            int removed = 0;
+            var updated = new LinkedHashMap<>(scaledDisplays);
+            var it = updated.entrySet().iterator();
+            while (it.hasNext()) {
+                var entry = it.next();
+                if (unique(screens, entry.getKey()) == null) {
+                    it.remove();
+                    removed++;
+                }
+            }
+            if (removed > 0) {
+                journal.saveExternalScales(updated);
+                scaledDisplays.clear();
+                scaledDisplays.putAll(updated);
+            }
+            message = removed > 0
+                    ? "Đã xóa nhật ký Scale của " + removed + " màn hình ngoài không kết nối"
+                    : "Không có nhật ký Scale ngoại tuyến nào cần xóa";
+            Bundle out = response(true, message);
+            out.putInt("scaledDisplayCount", scaledDisplays.size());
+            out.putInt("disconnectedScaleCount", 0);
+            out.putBoolean("ownedChanges", hasOwnedChanges());
+            return out;
+        });
+    }
+
     private Bundle beginRestore(boolean allowDeferredDisconnected) throws Exception {
         stopAdaptiveEngine(true);
         var screens = displays.list();
+        boolean missingDisconnectedScale = false;
         for (var entry : new ArrayList<>(scaledDisplays.entrySet())) {
             var backup = entry.getValue();
             var screen = unique(screens, entry.getKey());
             if (screen == null) {
                 if (allowDeferredDisconnected) continue;
-                throw new IllegalStateException("Reconnect the display to restore its Scale.");
+                missingDisconnectedScale = true;
+                continue;
             }
             if (DexScaleController.currentUserId() != backup.user()) throw new IllegalStateException("Wrong user for display Scale");
             var current = DexScaleController.read(screen.id);
@@ -2256,8 +2309,13 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                      original.customSize() ? original.baseWidth() : 0,
                      original.customSize() ? original.baseHeight() : 0,
                      original.customDpi() ? original.baseDpi() : 0, sizeOwned, dpiOwned);
-            if (restored == null || sizeOwned && !restored.sameSize(original)
-                    || dpiOwned && restored.baseDpi() != original.baseDpi()) {
+            boolean sizeMismatch = sizeOwned && (original.customSize()
+                    ? !restored.sameSize(original)
+                    : restored.customSize());
+            boolean dpiMismatch = dpiOwned && (original.customDpi()
+                    ? restored.baseDpi() != original.baseDpi()
+                    : restored.customDpi());
+            if (restored == null || sizeMismatch || dpiMismatch) {
                 throw new IllegalStateException("Could not verify the original display Scale.");
             }
             storeScale(entry.getKey(), null);
@@ -2269,6 +2327,9 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         if (state != null) store(DisplaySafetyManager.rollback(state, true));
         restoreLights.addAll(lights.keySet());
         tick();
+        if (missingDisconnectedScale) {
+            throw new IllegalStateException("Reconnect the display to restore its Scale.");
+        }
         return response(true, state != null || samsungRestore || pacing != null || externalPacing != null || !lights.isEmpty() ? "Đang chờ xác minh khôi phục"
                 : "Không còn thay đổi chờ khôi phục");
     }

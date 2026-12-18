@@ -158,4 +158,10 @@
     <string name="z_display_tip_adaptive">Tự động tăng App Pacing lên tần số đã chọn khi thao tác trên DeX và giảm về 60 Hz sau 3 giây nghỉ mà không làm đổi tín hiệu vật lý của màn hình ngoài.</string>
     <string name="z_display_z_adaptive_unavailable_60hz_signal">Tín hiệu màn hình ngoài hiện đang ở 60 Hz; hãy áp dụng tần số trên 60 Hz trước khi bật Adaptive.</string>
     <string name="z_display_z_adaptive_unavailable_signal_mismatch">Nhịp mục tiêu đang chọn chưa khớp hoặc vượt quá tín hiệu vật lý hiện tại của màn hình ngoài.</string>
+    <string name="z_display_zz_adaptive_motion_locked">Đang phát hiện game hoặc video FPS cao liên tục; tạm giữ nhịp mục tiêu.</string>
+    <string name="z_display_zz_offline_scale_body">Còn %1$d màn hình ngoài chưa kết nối lại đang lưu nhật ký Scale. Hãy cắm lại màn hình gốc để trả Scale mặc định, hoặc xóa nhật ký ngoại tuyến bên dưới trước khi gỡ module nếu bạn không còn dùng màn hình đó.</string>
+    <string name="z_display_zz_offline_scale_clear">Xóa nhật ký Scale ngoại tuyến</string>
+    <string name="z_display_zz_offline_scale_confirm_body">Chỉ xóa nhật ký Scale của những màn hình hiện không kết nối. Nếu sau này cắm lại màn hình đó và thấy sai tỷ lệ, bạn có thể bấm Đặt lại Scale trong Display Control. Tiếp tục?</string>
+    <string name="z_display_zz_offline_scale_confirm_title">Xóa nhật ký Scale ngoại tuyến?</string>
+    <string name="z_display_zz_offline_scale_title">Nhật ký Scale màn hình chưa kết nối</string>
 </resources>

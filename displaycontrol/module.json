@@ -1,7 +1,7 @@
 {
   "id": "displaycontrol",
   "title": "Display Control",
-  "version": "1.1.0-dev.4",
+  "version": "1.1.0-dev.5",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",
@@ -21,17 +21,18 @@
   "requiredCapabilities": {"shizuku": 1, "display.management": 1, "display.dex_session": 1, "display.power": 1, "resources": 2, "recovery": 2, "tutorial": 1, "diagnostics": 1},
   "minSdk": 31,
   "releaseNotes": {
-    "version": "1.1.0-dev.4",
+    "version": "1.1.0-dev.5",
     "releaseDate": "2026-12-18",
     "translations": {
       "en": {
         "features": [
           "Added an Adaptive switch in the Display Control refresh area: keeps your selected target refresh rate during DeX input and drops App Pacing to 60 Hz after 3 seconds idle without changing the external monitor signal.",
-          "Saved Adaptive state per display profile with automatic game/high-FPS guard and safe recovery cleanup during module OTA."
+          "Saved Adaptive state per display profile with automatic game/high-FPS guard and safe recovery cleanup during module OTA.",
+          "Added an explicit Clear offline Scale journal action inside Display Control when a previously scaled external display is disconnected."
         ],
         "fixes": [
-          "Fixed missing wired flag on display state bundles that kept the Adaptive switch hidden when wired DeX High Refresh was active.",
-          "Improved Adaptive availability detection for active >60 Hz signals and external App Pacing, and ensured module removal completes full state restoration before teardown."
+          "Fixed Adaptive not dropping to 60 Hz when idle: ignored aging RecentQueue timestamps in input dumps, ignored Display Control's own FPS meter redraws, filtered non-HID sensors from evdev listeners, and refreshed live Adaptive state while visible.",
+          "Fixed Scale baseline verification when resetting connected displays after a resolution change and avoided re-invoking restore repeatedly during removal settlement."
         ],
         "improvements": [
           "Preserved the complete Stable 1.0.1 layout and all existing display, scale, DPI, brightness, DDC, and profile controls."
@@ -40,11 +41,12 @@
       "vi": {
         "features": [
           "Thêm công tắc Adaptive ngay trong khu vực điều chỉnh tần số của Display Control: giữ đúng tần số mục tiêu khi thao tác trên DeX và giảm App Pacing về 60 Hz sau 3 giây nghỉ mà không đổi tín hiệu vật lý màn hình ngoài.",
-          "Lưu trạng thái Adaptive theo profile màn hình, tự giữ nhịp cao khi chơi game/dựng hình liên tục và giải phóng tài nguyên an toàn khi cập nhật OTA."
+          "Lưu trạng thái Adaptive theo profile màn hình, tự giữ nhịp cao khi chơi game/dựng hình liên tục và giải phóng tài nguyên an toàn khi cập nhật OTA.",
+          "Thêm thẻ xóa nhật ký Scale ngoại tuyến có xác nhận ngay trong màn hình Display Control khi màn hình ngoài cũ đã ngắt kết nối."
         ],
         "fixes": [
-          "Khắc phục thiếu cờ wired trong dữ liệu màn hình khiến công tắc Adaptive bị ẩn khi đã bật tần số cao trên DeX có dây.",
-          "Nhận diện đầy đủ trạng thái High Refresh / App Pacing >60 Hz cho Adaptive và hoàn tất khôi phục đầy đủ trạng thái khi gỡ module."
+          "Khắc phục Adaptive không giảm về 60 Hz khi đứng yên: bỏ qua biến age=...ms tự tăng theo thời gian trong dumpsys input, không để FrameProbe của chính Display Control tự khóa FPS cao, lọc bỏ cảm biến khỏi evdev và tự làm mới trạng thái Adaptive trực tiếp trên màn hình.",
+          "Sửa kiểm tra Scale gốc khi khôi phục trên độ phân giải mới và tránh gọi lặp lại restore trong lúc chờ hoàn tất gỡ module."
         ],
         "improvements": [
           "Giữ nguyên giao diện và toàn bộ chức năng của bản Stable 1.0.1 (High Refresh, độ phân giải, tần số quét, App Pacing, Scale, DPI, độ sáng, DDC và profile màn hình)."

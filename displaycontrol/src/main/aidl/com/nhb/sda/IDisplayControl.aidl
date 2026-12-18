@@ -16,6 +16,7 @@ interface IDisplayControl {
     Bundle prepareForPackageChange() = 10;
     Bundle setAdaptive(String identity, boolean enabled, int targetHz) = 11;
     void notifyUserActivity() = 12;
+    Bundle clearDisconnectedScales() = 13;
     const int DESTROY_TRANSACTION = 16777114;
     void destroy() = 16777114;
 }

@@ -183,15 +183,19 @@ public final class DisplayModule {
         }
         long deadline = SystemClock.uptimeMillis() + 12_000;
         boolean clean = false;
+        boolean initialSent = false;
         do {
             CountDownLatch done = new CountDownLatch(1);
             Bundle[] response = new Bundle[1];
+            boolean pollStatusOnly = removing && initialSent;
             app.shizuku.submitForCleanup(
-                    removing ? IDisplayControl::restore : IDisplayControl::prepareForPackageChange,
+                    pollStatusOnly ? api -> api.status(false)
+                            : (removing ? IDisplayControl::restore : IDisplayControl::prepareForPackageChange),
                     result -> {
                         response[0] = result;
                         done.countDown();
                     });
+            initialSent = true;
             if (!done.await(Math.max(1, deadline - SystemClock.uptimeMillis()), TimeUnit.MILLISECONDS)) break;
             Bundle result = response[0];
             if (!result.getBoolean("ok")) {
@@ -209,7 +213,7 @@ public final class DisplayModule {
             } else {
                 boolean pendingCleanup = result.containsKey("pendingCleanup")
                         ? result.getBoolean("pendingCleanup")
-                        : app.shizuku.snapshot().getBoolean("recovering");
+                        : result.getBoolean("recovering");
                 int scaledCount = result.containsKey("scaledDisplayCount")
                         ? result.getInt("scaledDisplayCount", 0)
                         : app.shizuku.snapshot().getInt("scaledDisplayCount", 0);
@@ -299,6 +303,15 @@ public final class DisplayModule {
             api.notifyUserActivity();
             return DisplayUserService.response(true, "");
         }, ignored -> {});
+    }
+
+    void clearDisconnectedScales(Consumer<Bundle> callback) {
+        if (!app.shizuku.connected() || changingHighRefresh) return;
+        changingHighRefresh = true;
+        app.shizuku.changed();
+        app.shizuku.submit(
+                IDisplayControl::clearDisconnectedScales,
+                result -> finishToggle(result, callback));
     }
 
     void setAdaptive(Activity host, String identity, String displayName, boolean enabled,

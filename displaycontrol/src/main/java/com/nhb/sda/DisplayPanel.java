@@ -71,7 +71,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private BooleanSupplier dexScreenOffChecked;
     private Consumer<Boolean> dexScreenOffChanged;
     private TextView pacingStatus, phonePacingWarning, adaptiveStatus;
+    private LinearLayout offlineScaleCard;
+    private TextView offlineScaleBody;
     private long lastActivityHintAt;
+    private long lastAdaptiveRefreshAt;
     private LinearLayout confirmation;
     private TextView confirmationTime;
     private MaterialButton cancelMode, keepMode;
@@ -214,6 +217,20 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         Ui.space(root, 12);
         connection = Ui.text(root, "", 14);
         Ui.space(root, 12);
+        offlineScaleCard = Ui.card(root, surface);
+        offlineScaleCard.setVisibility(View.GONE);
+        Ui.heading(offlineScaleCard, host.getString(R.string.z_display_zz_offline_scale_title), 17);
+        offlineScaleBody = Ui.text(offlineScaleCard, "", 14);
+        Ui.button(offlineScaleCard, host.getString(R.string.z_display_zz_offline_scale_clear), accent, () -> {
+            new MaterialAlertDialogBuilder(panelContext)
+                    .setTitle(R.string.z_display_zz_offline_scale_confirm_title)
+                    .setMessage(R.string.z_display_zz_offline_scale_confirm_body)
+                    .setNegativeButton(R.string.display_cancel, null)
+                    .setPositiveButton(R.string.z_display_zz_offline_scale_clear,
+                            (d, w) -> module.clearDisconnectedScales(this::completed))
+                    .show();
+        });
+        Ui.space(root, 8);
         Ui.text(root, host.getString(R.string.display_android_rates), 13);
         androidRates = Ui.text(root, "", 14);
         Ui.space(root, 16);
@@ -521,6 +538,13 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         String samsungMode = state.getString("samsungMode", "");
         if (!samsungMode.isEmpty()) message += (host.getString(R.string.display_samsung_mode) + " ") + samsungMode;
         status.setText(message);
+        int disconnectedScales = state.getInt("disconnectedScaleCount", 0);
+        if (offlineScaleCard != null && offlineScaleBody != null) {
+            offlineScaleCard.setVisibility(disconnectedScales > 0 ? View.VISIBLE : View.GONE);
+            if (disconnectedScales > 0) {
+                offlineScaleBody.setText(host.getString(R.string.z_display_zz_offline_scale_body, disconnectedScales));
+            }
+        }
         renderConfirmation();
     }
 
@@ -645,6 +669,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         double fps = target >= 0 && target == measuringId && now - localFpsAt < 1800
                 ? localFps : Double.NaN;
         externalHz.setText(Double.isFinite(fps) ? RefreshRateMonitor.hz((float) fps) + " fps" : "— fps");
+        if (visible && module.adaptiveEnabled() && now - lastAdaptiveRefreshAt >= 1000L) {
+            lastAdaptiveRefreshAt = now;
+            app.shizuku.refresh();
+        }
         if (visible) handler.postDelayed(readFrameRate, 400);
     }
 
@@ -1094,6 +1122,13 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             }
             if (state.getBoolean("adaptivePhoneOffPaused")) {
                 text += "\n" + host.getString(R.string.z_display_phone_off_adaptive_paused);
+            }
+            if (state.getBoolean("adaptiveMotionLocked")) {
+                text += "\n" + host.getString(R.string.z_display_zz_adaptive_motion_locked);
+            }
+            String blockedReason = state.getString("adaptiveBlockedReason", "");
+            if (!blockedReason.isEmpty() && !"PHONE_PANEL_OFF".equals(blockedReason)) {
+                text += "\n" + blockedReason;
             }
         } else {
             text = host.getString(R.string.z_display_adaptive_hint, targetHz);

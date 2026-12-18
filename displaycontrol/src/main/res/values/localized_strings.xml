@@ -159,4 +159,10 @@
     <string name="z_display_tip_adaptive">Automatically boosts App Pacing to your selected rate during DeX input and drops to 60 Hz after 3 seconds idle without changing the physical display signal.</string>
     <string name="z_display_z_adaptive_unavailable_60hz_signal">External monitor signal is currently 60 Hz; apply a refresh rate above 60 Hz first to enable Adaptive.</string>
     <string name="z_display_z_adaptive_unavailable_signal_mismatch">Selected target rate exceeds or mismatches the active external display signal.</string>
+    <string name="z_display_zz_adaptive_motion_locked">Continuous game or high-FPS video detected; holding target rate.</string>
+    <string name="z_display_zz_offline_scale_body">%1$d disconnected monitor(s) still have a Scale recovery entry. Reconnect the original monitor to restore its stock Scale, or clear the offline journal below if you no longer use that monitor.</string>
+    <string name="z_display_zz_offline_scale_clear">Clear offline Scale journal</string>
+    <string name="z_display_zz_offline_scale_confirm_body">Only Scale backups for currently disconnected monitors will be removed. If you still connect that monitor later, reset Scale in Display Control. Continue?</string>
+    <string name="z_display_zz_offline_scale_confirm_title">Clear offline Scale journal?</string>
+    <string name="z_display_zz_offline_scale_title">Offline Display Scale Recovery</string>
 </resources>
