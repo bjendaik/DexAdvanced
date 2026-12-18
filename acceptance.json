@@ -1,7 +1,7 @@
 {
-  "buildId": "5646db717d3a900735a3e4441110396e6e474bb6-50058502528-1",
-  "hostVersionCode": 109,
-  "hostVersionName": "0.4.34",
+  "buildId": "51bac1b1df7c5511c160ec3e7e0a66a3bbf06ac2-50326876799-1",
+  "hostVersionCode": 110,
+  "hostVersionName": "0.4.35",
   "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
   "signingMode": "persistent",
   "core": {
@@ -120,31 +120,39 @@
   },
   "base": {
     "filename": "DexAdvanced-base.apk",
-    "size": 19516214,
-    "sha256": "a409aa12c7f9b803f61649f61c8583e7f9da4febfa2797977cee6fb22c9c62c8"
+    "size": 19528502,
+    "sha256": "cae8618127be60226cf6a9e01817814dc6c761d3113a3fd1b58462d67c8dd5f5"
   },
   "releaseNotes": {
-    "version": "0.4.34",
-    "releaseDate": "2026-12-17",
+    "version": "0.4.35",
+    "releaseDate": "2026-12-18",
     "translations": {
       "en": {
         "features": [
-          "Read release notes for DeX Advanced in Settings → Software update and for individual modules in Module Center.",
-          "Base 109 supports the dedicated USB camera process used by the optional Camera Viewer DEV module."
+          "Added Dynamic Module Discovery in Base 0.4.35: new modules self-register metadata, category, icons, permissions, dependencies, and lifecycle from OTA catalogs and installed splits without hardcoding in the host.",
+          "Added Automatic Module OTA lifecycle orchestration with bounded retry, service/observer teardown, RecoveryJournal verification, ResourceManager enforcement, and post-install SHA-256 verification.",
+          "Added ADD_MODULE pipeline and compatibility verification alongside Display Control Adaptive DEV support."
         ],
-        "fixes": [],
+        "fixes": [
+          "Fixed Display Control Stable-to-DEV module OTA cleanup and catalog transition failures.",
+          "Preserved pinned navigation order and recovery states for dynamically discovered modules."
+        ],
         "improvements": [
-          "Read the installed version’s notes and saved version history offline."
+          "Preserved Core 1.4.1 / API 2 binary compatibility across all Base 109 and Base 110 modules."
         ]
       },
       "vi": {
         "features": [
-          "Xem ghi chú phát hành DeX Advanced trong Cài đặt → Cập nhật phần mềm và ghi chú của từng module trong Trung tâm module.",
-          "Base 109 hỗ trợ tiến trình USB camera riêng cho module tùy chọn Camera Viewer DEV."
+          "Thêm Dynamic Module Discovery trong Base 0.4.35: module mới tự khai báo metadata, danh mục, biểu tượng, quyền, phụ thuộc và vòng đời từ danh mục OTA và split đã cài mà không cần hardcode trong Host.",
+          "Hoàn thiện Automatic Module OTA tự động tạm dừng module, dọn dẹp service/observer/worker, kiểm tra Recovery Journal và ResourceManager có thử lại giới hạn, cài bằng MODE_INHERIT_EXISTING và xác minh SHA-256 sau khi cài.",
+          "Bổ sung quy trình ADD_MODULE tương thích Base/Core cùng hỗ trợ Display Control Adaptive DEV."
         ],
-        "fixes": [],
+        "fixes": [
+          "Khắc phục lỗi cập nhật Display Control Stable 1.0.1 lên DEV do dọn dẹp UserService, Recovery Registry và chính sách danh mục.",
+          "Giữ nguyên thứ tự ghim, profile và trạng thái phục hồi cho các module phát hiện động."
+        ],
         "improvements": [
-          "Xem ghi chú của phiên bản đã cài và lịch sử đã lưu khi không có mạng."
+          "Giữ nguyên Core 1.4.1 / API 2 và toàn bộ dữ liệu khi nâng cấp từ Base 109 lên Base 110."
         ]
       }
     }
