@@ -1,10 +1,11 @@
 {
   "id": "displaycontrol",
   "title": "Display Control",
-  "version": "1.0.1",
-  "releaseState": "stable",
+  "version": "1.1.0-dev.2",
+  "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",
+  "category": "display",
   "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
   "resources": [
     "display.external.mode",
@@ -18,5 +19,35 @@
   "capabilities": ["display.mode", "display.scale", "display.refresh", "display.ddc", "display.high_refresh"],
   "minCoreApiVersion": 1,
   "requiredCapabilities": {"shizuku": 1, "display.management": 1, "display.dex_session": 1, "display.power": 1, "resources": 2, "recovery": 2, "tutorial": 1, "diagnostics": 1},
-  "minSdk": 31
+  "minSdk": 31,
+  "releaseNotes": {
+    "version": "1.1.0-dev.2",
+    "releaseDate": "2026-12-18",
+    "translations": {
+      "en": {
+        "features": [
+          "Added an Adaptive switch in the Display Control refresh area: keeps your selected target refresh rate during DeX input and drops App Pacing to 60 Hz after 3 seconds idle without changing the external monitor signal.",
+          "Saved Adaptive state per display profile with automatic game/high-FPS guard and safe recovery cleanup during module OTA."
+        ],
+        "fixes": [
+          "Fixed Display Control cleanup and Shizuku UserService teardown during module-only OTA updates from Stable 1.0.1."
+        ],
+        "improvements": [
+          "Preserved the complete Stable 1.0.1 layout and all existing display, scale, DPI, brightness, DDC, and profile controls."
+        ]
+      },
+      "vi": {
+        "features": [
+          "Thêm công tắc Adaptive ngay trong khu vực điều chỉnh tần số của Display Control: giữ đúng tần số mục tiêu khi thao tác trên DeX và giảm App Pacing về 60 Hz sau 3 giây nghỉ mà không đổi tín hiệu vật lý màn hình ngoài.",
+          "Lưu trạng thái Adaptive theo profile màn hình, tự giữ nhịp cao khi chơi game/dựng hình liên tục và giải phóng tài nguyên an toàn khi cập nhật OTA."
+        ],
+        "fixes": [
+          "Khắc phục lỗi giải phóng tài nguyên và dừng UserService khi cập nhật Display Control qua OTA từ bản Stable 1.0.1."
+        ],
+        "improvements": [
+          "Giữ nguyên giao diện và toàn bộ chức năng của bản Stable 1.0.1 (High Refresh, độ phân giải, tần số quét, App Pacing, Scale, DPI, độ sáng, DDC và profile màn hình)."
+        ]
+      }
+    }
+  }
 }

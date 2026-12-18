@@ -165,3 +165,143 @@ class ModuleOtaTest(unittest.TestCase):
                         catalog.publish_module(artifact, root, build, previous["id"], signer)
                     self.assertEqual(before, (update_dir / "index.json").read_bytes())
                     self.assertFalse((update_dir / updated["sha256"]).exists())
+
+    def test_approved_dev_preview_can_update_a_stable_module_without_affecting_catalog(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            build = "a" * 40 + "-109-1"
+            signer = "b" * 64
+            target, candidate, module_dir = root / "target", root / "candidate", root / "displaycontrol"
+            ota = root / "ota"
+            for folder in (target, candidate, module_dir, ota / "catalog" / build):
+                folder.mkdir(parents=True)
+            (root / "lab-version.properties").write_text(
+                "hostVersionCode=109\nhostVersionName=0.4.34\nmoduleIds=displaycontrol\n", encoding="ascii")
+            core_contract = root / "core-sdk/src/main/resources/dexadvanced-core.properties"
+            core_contract.parent.mkdir(parents=True)
+            core_contract.write_text("coreVersion=1.4.1\ncoreApiVersion=2\ncatalogLegacyApi=1\n", encoding="ascii")
+            old = dict(id="displaycontrol", title="Display Control", description="Manage displays.",
+                       version="1.0.1", releaseState="stable", minSdk=31, minCoreApiVersion=1,
+                       requiredCapabilities={}, resources=[], permissions=[], capabilities=[])
+            new = {**old, "version": "1.1.0-dev.1", "releaseState": "dev", "distributionApproved": True}
+            for folder, meta in ((target, old), (candidate, new)):
+                with zipfile.ZipFile(folder / "DexAdvanced-base.apk", "w") as apk:
+                    apk.writestr("classes.dex", "unchanged Base")
+                with zipfile.ZipFile(folder / "DexAdvanced-displaycontrol.apk", "w") as apk:
+                    apk.writestr("AndroidManifest.xml", "unchanged manifest")
+                    apk.writestr("assets/dexadvanced/modules/displaycontrol.json", json.dumps(meta))
+            base = dict(schemaVersion=3, hostId="com.dexadvanced.app", sdkApiVersion=1, buildId=build,
+                        hostVersionCode=109, hostVersionName="0.4.34", hostSigningSha256=signer,
+                        signingMode="persistent", core={"coreApiVersion": 2, "coreVersion": "1.4.1",
+                                                        "capabilities": {}},
+                        base=catalog.apk_metadata(target, "DexAdvanced-base.apk"),
+                        modules=[old | catalog.apk_metadata(target, "DexAdvanced-displaycontrol.apk")])
+            catalog.write_json(target / "catalog.json", base)
+            catalog.write_json(ota / "catalog" / build / "catalog.json", base)
+            (ota / "latest.json").write_bytes(b"stable pointer")
+            resource_dump = "Package name=com.dexadvanced.app id=7f\n  resource 0x7f0a0001 string/dc_title\n"
+
+            # Without distributionApproved=True, stable -> dev is still rejected.
+            unapproved = {k: v for k, v in new.items() if k != "distributionApproved"}
+            catalog.write_json(module_dir / "module.json", unapproved)
+            with zipfile.ZipFile(candidate / "DexAdvanced-displaycontrol.apk", "w") as apk:
+                apk.writestr("AndroidManifest.xml", "unchanged manifest")
+                apk.writestr("assets/dexadvanced/modules/displaycontrol.json", json.dumps(unapproved))
+            with patch.object(catalog, "ROOT", root), patch.object(
+                    catalog.subprocess, "check_output", return_value=resource_dump):
+                with self.assertRaisesRegex(ValueError, "approved"):
+                    catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build,
+                                            "displaycontrol", signer, "aapt2")
+            with self.assertRaisesRegex(ValueError, "preview"):
+                catalog.check_module_revision(old, new)
+
+            # With distributionApproved=True, module-only index exposes DEV while catalog and latest stay Stable.
+            catalog.write_json(module_dir / "module.json", new)
+            with zipfile.ZipFile(candidate / "DexAdvanced-displaycontrol.apk", "w") as apk:
+                apk.writestr("AndroidManifest.xml", "unchanged manifest")
+                apk.writestr("assets/dexadvanced/modules/displaycontrol.json", json.dumps(new))
+            with patch.object(catalog, "ROOT", root), patch.object(
+                    catalog.subprocess, "check_output", return_value=resource_dump):
+                catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build,
+                                        "displaycontrol", signer, "aapt2")
+            catalog.publish_module(candidate, ota, build, "displaycontrol", signer)
+            index = catalog.load_json(ota / "module-updates" / build / "index.json")
+            self.assertEqual("1.1.0-dev.1", index["modules"][0]["version"])
+            self.assertEqual("dev", index["modules"][0]["releaseState"])
+            self.assertEqual("stable", catalog.load_json(ota / "catalog" / build / "catalog.json")["modules"][0]["releaseState"])
+            self.assertEqual(b"stable pointer", (ota / "latest.json").read_bytes())
+
+    def test_add_module_distinguishes_update_and_detects_package_id_collisions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            build = "a" * 40 + "-110-1"
+            signer = "b" * 64
+            target, candidate, mod_dir = root / "target", root / "candidate", root / "poc_dynamic"
+            ota = root / "ota"
+            for folder in (target, candidate, mod_dir, ota / "catalog" / build):
+                folder.mkdir(parents=True)
+            (root / "lab-version.properties").write_text(
+                "hostVersionCode=110\nhostVersionName=0.4.35\nmoduleIds=displaycontrol\n", encoding="ascii")
+            core_contract = root / "core-sdk/src/main/resources/dexadvanced-core.properties"
+            core_contract.parent.mkdir(parents=True)
+            core_contract.write_text("coreVersion=1.4.1\ncoreApiVersion=2\ncatalogLegacyApi=1\n", encoding="ascii")
+            existing = dict(id="displaycontrol", title="Display Control", description="Manage displays.",
+                            version="1.0.1", releaseState="stable", minSdk=31, minCoreApiVersion=1,
+                            requiredCapabilities={}, resources=[], permissions=[], capabilities=[])
+            new_mod = dict(
+                id="poc_dynamic", title="PoC Dynamic", description="Dynamic test split",
+                category="other", entryClass="com.dexadvanced.lab.poc.PocFeatureEntry",
+                iconName="ic_menu", dependencies=["displaycontrol"],
+                titleTranslations={"vi": "PoC Động", "en": "PoC Dynamic"},
+                descriptionTranslations={"vi": "Module thử nghiệm động"},
+                version="0.1.0-dev.1", releaseState="dev", distributionApproved=True,
+                minSdk=31, minCoreApiVersion=2, requiredCapabilities={},
+                resources=[], permissions=[], capabilities=["poc.verify"],
+            )
+            catalog.write_json(mod_dir / "module.json", new_mod)
+            for folder in (target, candidate):
+                with zipfile.ZipFile(folder / "DexAdvanced-base.apk", "w") as apk:
+                    apk.writestr("classes.dex", "base-110")
+                with zipfile.ZipFile(folder / "DexAdvanced-displaycontrol.apk", "w") as apk:
+                    apk.writestr("AndroidManifest.xml", "dc manifest")
+                    apk.writestr("assets/dexadvanced/modules/displaycontrol.json", json.dumps(existing))
+            with zipfile.ZipFile(candidate / "DexAdvanced-poc_dynamic.apk", "w") as apk:
+                apk.writestr("AndroidManifest.xml", "poc manifest")
+                apk.writestr("assets/dexadvanced/modules/poc_dynamic.json", json.dumps(new_mod))
+            base = dict(schemaVersion=3, hostId="com.dexadvanced.app", sdkApiVersion=1, buildId=build,
+                        hostVersionCode=110, hostVersionName="0.4.35", hostSigningSha256=signer,
+                        signingMode="persistent", core={"coreApiVersion": 2, "coreVersion": "1.4.1", "capabilities": {}},
+                        base=catalog.apk_metadata(target, "DexAdvanced-base.apk"),
+                        modules=[existing | catalog.apk_metadata(target, "DexAdvanced-displaycontrol.apk")])
+            catalog.write_json(target / "catalog.json", base)
+            catalog.write_json(ota / "catalog" / build / "catalog.json", base)
+            catalog.shutil.copyfile(target / "DexAdvanced-displaycontrol.apk", ota / "catalog" / build / "DexAdvanced-displaycontrol.apk")
+            (ota / "latest.json").write_bytes(b"stable pointer")
+
+            def fake_aapt(cmd, **_kwargs):
+                apk_name = pathlib.Path(cmd[-1]).name
+                if "base" in apk_name:
+                    return "Package name=com.dexadvanced.app id=7f\n"
+                if "displaycontrol" in apk_name:
+                    return "Package name=com.dexadvanced.app.displaycontrol id=7e\n"
+                return "Package name=com.dexadvanced.app.poc_dynamic id=7d\n"
+
+            with patch.object(catalog, "ROOT", root), patch.object(catalog.subprocess, "check_output", side_effect=fake_aapt):
+                with self.assertRaisesRegex(ValueError, "ADD_MODULE"):
+                    catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build,
+                                            "poc_dynamic", signer, "aapt2", allow_add=False)
+                catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build,
+                                        "poc_dynamic", signer, "aapt2", allow_add=True)
+            catalog.publish_module(candidate, ota, build, "poc_dynamic", signer)
+            index = catalog.load_json(ota / "module-updates" / build / "index.json")
+            self.assertEqual("poc_dynamic", index["modules"][0]["id"])
+            self.assertEqual(["displaycontrol"], index["modules"][0]["dependencies"])
+            self.assertEqual(b"stable pointer", (ota / "latest.json").read_bytes())
+
+            # Package ID collision with existing split must fail.
+            with patch.object(catalog, "ROOT", root), patch.object(
+                    catalog.subprocess, "check_output",
+                    return_value="Package name=com.dexadvanced.app.collision id=7e\n"):
+                with self.assertRaisesRegex(ValueError, "collision"):
+                    catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build,
+                                            "poc_dynamic", signer, "aapt2", allow_add=True)

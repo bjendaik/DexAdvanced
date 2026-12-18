@@ -9,6 +9,7 @@ on:
         options:
           - base
           - module-only
+          - add-module
         default: base
       moduleId:
         description: Split ID for a module-only build (for example, camera)
@@ -107,13 +108,16 @@ jobs:
         run: |
           set -eo pipefail
           python3 -B -m unittest discover -s scripts -p 'test_*.py'
-          if [[ "$BUILD_MODE" == module-only ]]; then
+          if [[ "$BUILD_MODE" == module-only || "$BUILD_MODE" == add-module ]]; then
             [[ "$MODULE_ID" =~ ^[a-z][a-z0-9_]{0,39}$ ]]
             checks=(":$MODULE_ID:testDebugUnitTest")
+            extra_flags=()
+            if [[ "$BUILD_MODE" == add-module ]]; then extra_flags+=("-PlabAddModuleId=$MODULE_ID"); fi
           else
             checks=(:core-sdk:test :core-shizuku:testDebugUnitTest :app:testDebugUnitTest :bypass:testDebugUnitTest :displaycontrol:testDebugUnitTest :phonemirror:testDebugUnitTest :multimonitor:testDebugUnitTest :dexweb:testDebugUnitTest :spen:testDebugUnitTest :camera:testDebugUnitTest :app:lintDebug)
+            extra_flags=()
           fi
-          gradle --no-daemon --build-cache --console=plain --stacktrace :checkFeatureIsolation "${checks[@]}" 2>&1 | tee gradle-check.log
+          gradle --no-daemon --build-cache --console=plain --stacktrace "${extra_flags[@]}" :checkFeatureIsolation "${checks[@]}" 2>&1 | tee gradle-check.log
       - name: Report check failures
         if: failure()
         shell: bash
@@ -128,7 +132,7 @@ jobs:
           MODULE_ID: ${{ inputs.moduleId }}
         run: |
           version="$(sed -n 's/^hostVersionName=//p' lab-version.properties)"
-          if [[ "$BUILD_MODE" == module-only ]]; then
+          if [[ "$BUILD_MODE" == module-only || "$BUILD_MODE" == add-module ]]; then
             [[ "$MODULE_ID" =~ ^[a-z][a-z0-9_]{0,39}$ ]]
             module_version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$MODULE_ID/module.json")"
             [[ "$module_version" =~ ^[0-9A-Za-z.+-]+$ ]]
@@ -159,7 +163,7 @@ jobs:
 
   catalog:
     needs: build
-    if: github.repository == 'bjendaik/DexAdvanced' && (inputs.mode != 'module-only' || inputs.publishModule)
+    if: github.repository == 'bjendaik/DexAdvanced' && ((inputs.mode != 'module-only' && inputs.mode != 'add-module') || inputs.publishModule)
     runs-on: ubuntu-24.04
     concurrency:
       group: ota-catalog-write
@@ -196,7 +200,7 @@ jobs:
             echo "::error::Artifact belongs to a different workflow run"
             exit 1
           fi
-          if [[ "$BUILD_MODE" == module-only ]]; then
+          if [[ "$BUILD_MODE" == module-only || "$BUILD_MODE" == add-module ]]; then
             python3 scripts/lab-catalog.py publish-module "$RUNNER_TEMP/dex-dist" ota-publication "$TARGET_BASE_BUILD_ID" "$MODULE_ID"
           else
             python3 scripts/lab-catalog.py publish "$RUNNER_TEMP/dex-dist" ota-publication "$id" --channel "$CHANNEL"
@@ -204,7 +208,7 @@ jobs:
           cd ota-publication
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [[ "$BUILD_MODE" == module-only ]]; then
+          if [[ "$BUILD_MODE" == module-only || "$BUILD_MODE" == add-module ]]; then
             git add -- "module-updates/$TARGET_BASE_BUILD_ID"
           else
             git add -- "catalog/$id"

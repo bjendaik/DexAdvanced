@@ -127,7 +127,7 @@ internal object LabUpdateManager {
     ): Map<String, String> {
         if (index == null) return emptyMap()
         return installed.mapNotNull { (id, revision) ->
-            val spec = ModuleRegistry.find(id) ?: return@mapNotNull null
+            val spec = ModuleRegistry.find(context, id) ?: return@mapNotNull null
             ModuleCatalog.independentEntry(context, index, spec, revision)?.let { id to it.version }
         }.toMap()
     }

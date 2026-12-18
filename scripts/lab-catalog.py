@@ -175,7 +175,7 @@ def module_version_key(module):
     return int(major), int(minor), int(patch), STAGE_RANK[stage], int(number or 0)
 
 
-def check_module_revision(old, new):
+def check_module_revision(old, new, allow_preview=False):
     for field in CONTRACT_FIELDS:
         a, b = old.get(field), new.get(field)
         if isinstance(a, list) and isinstance(b, list):
@@ -184,8 +184,25 @@ def check_module_revision(old, new):
             raise ValueError(f"{new['id']}: incompatible {field}")
     if module_version_key(new) <= module_version_key(old):
         raise ValueError(f"{new['id']}: module version must be newer")
-    if old["releaseState"] == "stable" and new["releaseState"] != "stable":
+    if old["releaseState"] == "stable" and new["releaseState"] != "stable" and not allow_preview:
         raise ValueError(f"{new['id']}: a Stable module cannot be replaced by a preview")
+
+
+def approved_preview_apk(apk_path, module_id, module):
+    state = module.get("releaseState")
+    if state not in RELEASE_STATES or state == "stable" or not zipfile.is_zipfile(apk_path):
+        return False
+    metadata_path = f"assets/dexadvanced/modules/{module_id}.json"
+    with zipfile.ZipFile(apk_path) as archive:
+        if metadata_path not in archive.namelist():
+            return False
+        embedded = json.loads(archive.read(metadata_path).decode("utf-8"))
+    return (
+        (embedded.get("id") or embedded.get("moduleId")) == module_id
+        and embedded.get("version") == module.get("version")
+        and embedded.get("releaseState") == state
+        and embedded.get("distributionApproved") is True
+    )
 
 
 def apk_payload(apk):
@@ -215,13 +232,27 @@ def module_index(base, modules):
         "moduleUpdateProtocol": 1, "modules": modules}
 
 
-def target_module(base, build, module_id, signer):
-    if (not BUILD_ID.fullmatch(build) or not SPLIT_ID.fullmatch(module_id)
+def valid_base_target(base, build, signer):
+    if (not BUILD_ID.fullmatch(build)
             or base.get("buildId") != build or base.get("hostId") != HOST
             or base.get("schemaVersion") != 3 or base.get("signingMode") != "persistent"
             or not re.fullmatch(r"[a-f0-9]{64}", signer) or base.get("hostSigningSha256") != signer):
         raise ValueError("Invalid module OTA target Base or signer")
+
+
+def target_module(base, build, module_id, signer):
+    valid_base_target(base, build, signer)
+    if not SPLIT_ID.fullmatch(module_id):
+        raise ValueError("Invalid module ID")
     return next(module for module in base["modules"] if module["id"] == module_id)
+
+
+def resource_dump(apk, aapt2):
+    dump = subprocess.check_output([aapt2, "dump", "resources", str(apk)], text=True, encoding="utf-8")
+    packages = tuple(re.findall(r"^Package name=(\S+) id=(\S+)", dump, re.MULTILINE))
+    ids = dict((name, code) for code, name in re.findall(
+        r"^\s*resource (0x[0-9a-fA-F]{8}) (\S+)", dump, re.MULTILINE))
+    return packages, ids
 
 
 def verify_module_payload(original, candidate, module, aapt2):
@@ -236,46 +267,90 @@ def verify_module_payload(original, candidate, module, aapt2):
         baseline = json.loads(old.read(path))
         if any(baseline.get(key) != module[key] for key in ("version", "releaseState")):
             raise ValueError(f"{module_id}: target Base does not contain the expected module metadata")
-    def resource_ids(apk):
-        dump = subprocess.check_output([aapt2, "dump", "resources", str(apk)], text=True, encoding="utf-8")
-        packages = tuple(re.findall(r"^Package name=(\S+) id=(\S+)", dump, re.MULTILINE))
-        ids = dict((name, code) for code, name in re.findall(
-            r"^\s*resource (0x[0-9a-fA-F]{8}) (\S+)", dump, re.MULTILINE))
-        return packages, ids
-    packages, ids = resource_ids(original)
-    new_packages, new_ids = resource_ids(candidate)
+    packages, ids = resource_dump(original, aapt2)
+    new_packages, new_ids = resource_dump(candidate, aapt2)
     if packages != new_packages or any(new_ids.get(name) != code for name, code in ids.items()):
         raise ValueError(f"{module_id}: incompatible Android resource IDs")
 
 
-def generate_module(folder, rebuilt_base, target, build, module_id, signer, aapt2):
+def verify_add_module_payload(candidate, target, existing_modules, module_id, module_entry_data, aapt2):
+    path = f"assets/dexadvanced/modules/{module_id}.json"
+    source = load_json(ROOT / module_id / "module.json")
+    with zipfile.ZipFile(candidate) as new:
+        if path not in new.namelist():
+            raise ValueError(f"{module_id}: missing embedded module contract")
+        if json.loads(new.read(path)) != source:
+            raise ValueError(f"{module_id}: embedded module contract differs from source")
+    new_packages, _ = resource_dump(candidate, aapt2)
+    used_ids = set()
+    base_pkgs, _ = resource_dump(target / "DexAdvanced-base.apk", aapt2)
+    used_ids.update(pkg_id for _, pkg_id in base_pkgs)
+    for mod in existing_modules:
+        mod_apk = target / f"DexAdvanced-{mod['id']}.apk"
+        if mod_apk.exists():
+            pkgs, _ = resource_dump(mod_apk, aapt2)
+            used_ids.update(pkg_id for _, pkg_id in pkgs)
+    collisions = [f"{name}={pkg_id}" for name, pkg_id in new_packages if pkg_id in used_ids]
+    if collisions:
+        raise ValueError(f"{module_id}: resource package ID collision with Base/splits ({', '.join(collisions)})")
+    known_ids = {mod["id"] for mod in existing_modules}
+    missing_deps = [dep for dep in module_entry_data.get("dependencies", []) if dep not in known_ids]
+    if missing_deps:
+        raise ValueError(f"{module_id}: unresolved module dependencies: {', '.join(missing_deps)}")
+
+
+def generate_module(folder, rebuilt_base, target, build, module_id, signer, aapt2, allow_add=False):
     base = load_metadata(target / "catalog.json")
-    old = target_module(base, build, module_id, signer)
+    valid_base_target(base, build, signer)
+    if not SPLIT_ID.fullmatch(module_id):
+        raise ValueError(f"Invalid split ID: {module_id}")
     host = version()
     if int(host["hostVersionCode"]) != base["hostVersionCode"] or host["hostVersionName"] != base["hostVersionName"]:
         raise ValueError("Source and target Base use different Android versions")
     filename = f"DexAdvanced-{module_id}.apk"
     verify_apk(target, base["base"], "DexAdvanced-base.apk")
-    verify_apk(target, old, filename)
     verify_base_payload(target / "DexAdvanced-base.apk", rebuilt_base)
-    verify_module_payload(target / filename, folder / filename, old, aapt2)
+    old = next((m for m in base["modules"] if m["id"] == module_id), None)
     module = module_entry(folder, module_id, base["core"])
-    check_module_revision(old, module)
+    if allow_add:
+        if old is not None:
+            raise ValueError(f"{module_id}: already exists in target Base (use UPDATE_MODULE)")
+        for mod in base["modules"]:
+            mod_file = f"DexAdvanced-{mod['id']}.apk"
+            if (target / mod_file).exists():
+                verify_apk(target, mod, mod_file)
+                if (folder / mod_file).exists():
+                    verify_base_payload(target / mod_file, folder / mod_file)
+        verify_add_module_payload(folder / filename, target, base["modules"], module_id, module, aapt2)
+    else:
+        if old is None:
+            raise ValueError(f"{module_id}: missing from target Base (use ADD_MODULE)")
+        verify_apk(target, old, filename)
+        verify_module_payload(target / filename, folder / filename, old, aapt2)
+        check_module_revision(old, module, allow_preview=module["releaseState"] != "stable")
     write_json(folder / "index.json", module_index(base, [module]))
 
 
 def publish_module(source, target, build, module_id, signer):
     base = load_metadata(target / "catalog" / build / "catalog.json")
-    old = target_module(base, build, module_id, signer)
+    valid_base_target(base, build, signer)
+    if not SPLIT_ID.fullmatch(module_id):
+        raise ValueError(f"Invalid split ID: {module_id}")
+    old = next((m for m in base["modules"] if m["id"] == module_id), None)
     index = load_metadata(source / "index.json")
     modules = index["modules"]
     if len(modules) != 1 or modules[0]["id"] != module_id or index != module_index(base, modules):
         raise ValueError("Invalid module OTA index")
     module = modules[0]
-    check_module_revision(old, module)
     optional_release_notes(module, module["version"], module_id)
     filename = f"DexAdvanced-{module_id}.apk"
     verify_apk(source, module, filename)
+    allow_preview = approved_preview_apk(source / filename, module_id, module)
+    if old is None:
+        if module["releaseState"] != "stable" and not allow_preview:
+            raise ValueError(f"{module_id}: non-stable module APK is missing distributionApproved")
+    else:
+        check_module_revision(old, module, allow_preview=allow_preview)
     dest = target / "module-updates" / build
     pointer = dest / "index.json"
     entries = {}
@@ -286,7 +361,11 @@ def publish_module(source, target, build, module_id, signer):
         entries = {entry["id"]: entry for entry in previous["modules"]}
     last = entries.get(module_id)
     if last is not None and last != module:
-        check_module_revision(last, module)
+        check_module_revision(last, module, allow_preview=allow_preview)
+    known_ids = {m["id"] for m in base["modules"]} | set(entries)
+    missing_deps = [dep for dep in module.get("dependencies", []) if dep not in known_ids]
+    if missing_deps:
+        raise ValueError(f"{module_id}: unresolved module dependencies: {', '.join(missing_deps)}")
     entries[module_id] = module
     payload = encode_metadata(module_index(base, [entries[key] for key in sorted(entries)]))
     apk_dir = dest / module["sha256"]
@@ -312,11 +391,28 @@ def module_entry(folder, module_id, core):
             not 1 <= revision <= core["capabilities"].get(key, {}).get("version", 0)
             for key, revision in required.items()):
         raise ValueError(f"{module_id}: requirements exceed this Base")
+    extra = {}
+    for key in ("category", "entryClass", "activityClass", "iconName"):
+        val = module.get(key)
+        if isinstance(val, str) and val.strip():
+            extra[key] = val.strip()
+    for key in ("titleTranslations", "descriptionTranslations"):
+        val = module.get(key)
+        if isinstance(val, dict) and val:
+            extra[key] = val
+    deps = module.get("dependencies")
+    if isinstance(deps, list) and deps:
+        if any(not isinstance(dep, str) or not SPLIT_ID.fullmatch(dep) for dep in deps):
+            raise ValueError(f"{module_id}: invalid dependency list")
+        extra["dependencies"] = deps
+    if "principal" in module:
+        extra["principal"] = bool(module["principal"])
     return dict(
         id=module_id, title=module["title"], description=module["description"],
         version=module["version"], releaseState=state, minSdk=module["minSdk"], minCoreApiVersion=minimum,
         requiredCapabilities=required, resources=module.get("resources", module.get("resourceRequests", [])),
         permissions=module["permissions"], capabilities=module.get("capabilities", []),
+        **extra,
         **apk_metadata(folder, f"DexAdvanced-{module_id}.apk"),
         **optional_release_notes(module, module["version"], module_id))
 
@@ -449,6 +545,7 @@ def main():
     module_generate.add_argument("module_id")
     module_generate.add_argument("signer")
     module_generate.add_argument("aapt2")
+    module_generate.add_argument("--add", action="store_true")
     module_publish = commands.add_parser("publish-module")
     module_publish.add_argument("source", type=pathlib.Path)
     module_publish.add_argument("target", type=pathlib.Path)
@@ -461,7 +558,7 @@ def main():
     elif args.command == "render-release-notes":
         render_release_notes(args.catalog, args.output)
     elif args.command == "generate-module":
-        generate_module(args.folder, args.rebuilt_base, args.target, args.build, args.module_id, args.signer, args.aapt2)
+        generate_module(args.folder, args.rebuilt_base, args.target, args.build, args.module_id, args.signer, args.aapt2, args.add)
     elif args.command == "publish-module":
         if not BUILD_ID.fullmatch(args.build) or not SPLIT_ID.fullmatch(args.module_id):
             parser.error("Invalid Base build ID or split ID")

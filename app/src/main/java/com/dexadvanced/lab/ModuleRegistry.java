@@ -19,7 +19,7 @@ public final class ModuleRegistry {
     static boolean isPrincipal(String id) { return PRINCIPAL.contains(id); }
 
     static boolean isVisibleInCatalog(Spec spec, ModuleReleaseState state, boolean experimental, boolean installed) {
-        return isPrincipal(spec.id) || state.visible(experimental, installed);
+        return spec.explicitPrincipal || isPrincipal(spec.id) || state.visible(experimental, installed);
     }
 
     public static final String HOST = "com.dexadvanced.app";
@@ -34,18 +34,30 @@ public final class ModuleRegistry {
         public final int titleRes;
         public final int descriptionRes;
         public final int iconRes;
+        public final String rawDescription;
+        public final String category;
+        public final String iconName;
         public final String filename;
         public final String entryClass;
         public final String activityClass;
         public final Set<String> resources;
         public final Set<String> permissions;
         public final Set<String> capabilities;
+        public final List<String> dependencies;
+        public final Map<String, String> titleTranslations;
+        public final Map<String, String> descriptionTranslations;
+        public final ModuleCatalog.Requirements explicitRequirements;
+        public final ModuleReleaseState explicitReleaseState;
+        public final boolean explicitPrincipal;
         public final boolean foregroundOnly;
         public final Kind kind;
 
         ModuleCatalog.Requirements requirements() {
             if (kind == Kind.MOCK_REGRESSION) {
                 return new ModuleCatalog.Requirements(31, CoreContract.LEGACY_CATALOG_API, Map.of());
+            }
+            if (explicitRequirements != null) {
+                return explicitRequirements;
             }
             try {
                 return ModuleCatalog.readRequirements(contract(), true);
@@ -59,6 +71,9 @@ public final class ModuleRegistry {
         }
 
         ModuleReleaseState releaseState() {
+            if (explicitReleaseState != null) {
+                return explicitReleaseState;
+            }
             try {
                 JSONObject json = contract();
                 return json == null ? ModuleReleaseState.STABLE : ModuleReleaseState.parse(json.getString("releaseState"));
@@ -67,23 +82,123 @@ public final class ModuleRegistry {
             }
         }
 
+        public String title(Context context) {
+            if (titleRes != 0 && context != null) return context.getString(titleRes);
+            if (context != null && !titleTranslations.isEmpty()) {
+                String lang = context.getResources().getConfiguration().getLocales().get(0).getLanguage();
+                String translated = titleTranslations.get(lang);
+                if (translated != null && !translated.isBlank()) return translated;
+            }
+            return title;
+        }
+
+        public String description(Context context) {
+            if (descriptionRes != 0 && context != null) return context.getString(descriptionRes);
+            if (context != null && !descriptionTranslations.isEmpty()) {
+                String lang = context.getResources().getConfiguration().getLocales().get(0).getLanguage();
+                String translated = descriptionTranslations.get(lang);
+                if (translated != null && !translated.isBlank()) return translated;
+            }
+            return rawDescription != null ? rawDescription : "";
+        }
+
+        public int iconRes(Context context) {
+            if (iconRes != 0) return iconRes;
+            if (iconName != null && !iconName.isBlank()) {
+                if (context != null) {
+                    int id = context.getResources().getIdentifier(iconName, "drawable", context.getPackageName());
+                    if (id != 0) return id;
+                }
+                return switch (iconName) {
+                    case "ic_display", "display" -> R.drawable.ic_display;
+                    case "ic_battery", "battery", "bypass" -> R.drawable.ic_battery;
+                    case "ic_phone_mirror", "phone_mirror", "mirror" -> R.drawable.ic_phone_mirror;
+                    case "ic_multi_monitor", "multi_monitor", "monitors" -> R.drawable.ic_multi_monitor;
+                    case "ic_dex_web", "dex_web", "web" -> R.drawable.ic_dex_web;
+                    case "ic_pen", "pen", "spen" -> R.drawable.ic_pen;
+                    case "ic_camera", "camera" -> R.drawable.ic_camera;
+                    default -> R.drawable.ic_menu;
+                };
+            }
+            return switch (category) {
+                case "display" -> R.drawable.ic_display;
+                case "battery" -> R.drawable.ic_battery;
+                case "pen" -> R.drawable.ic_pen;
+                default -> R.drawable.ic_menu;
+            };
+        }
+
+        public List<String> missingDependencies(Set<String> installedIds) {
+            if (dependencies.isEmpty()) return List.of();
+            List<String> missing = new ArrayList<>();
+            for (String dep : dependencies) {
+                if (!installedIds.contains(dep)) missing.add(dep);
+            }
+            return missing;
+        }
+
         Spec(String id, String title, int titleRes, int descriptionRes, int iconRes,
              String entryClass, String activityClass,
              Set<String> resources, Set<String> permissions, Set<String> capabilities,
              Kind kind) {
+            this(id, title, titleRes, descriptionRes, iconRes, "", "", null,
+                    entryClass, activityClass, resources, permissions, capabilities,
+                    List.of(), Map.of(), Map.of(), null, null, false, kind);
+        }
+
+        Spec(String id, String title, int titleRes, int descriptionRes, int iconRes,
+             String rawDescription, String category, String iconName,
+             String entryClass, String activityClass,
+             Set<String> resources, Set<String> permissions, Set<String> capabilities,
+             List<String> dependencies, Map<String, String> titleTranslations, Map<String, String> descriptionTranslations,
+             ModuleCatalog.Requirements explicitRequirements, ModuleReleaseState explicitReleaseState,
+             boolean explicitPrincipal, Kind kind) {
             this.id = id;
             this.title = title;
             this.titleRes = titleRes;
             this.descriptionRes = descriptionRes;
             this.iconRes = iconRes;
+            this.rawDescription = rawDescription == null ? "" : rawDescription;
+            this.category = category == null ? "" : category;
+            this.iconName = iconName;
             this.filename = "DexAdvanced-" + id + ".apk";
             this.entryClass = entryClass;
             this.activityClass = activityClass;
             this.resources = Set.copyOf(resources);
             this.permissions = Set.copyOf(permissions);
             this.capabilities = Set.copyOf(capabilities);
+            this.dependencies = List.copyOf(dependencies);
+            this.titleTranslations = Map.copyOf(titleTranslations);
+            this.descriptionTranslations = Map.copyOf(descriptionTranslations);
+            this.explicitRequirements = explicitRequirements;
+            this.explicitReleaseState = explicitReleaseState;
+            this.explicitPrincipal = explicitPrincipal;
             this.kind = kind;
             this.foregroundOnly = kind == Kind.FOREGROUND_READONLY;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof Spec other)) return false;
+            return titleRes == other.titleRes && descriptionRes == other.descriptionRes && iconRes == other.iconRes &&
+                    foregroundOnly == other.foregroundOnly && explicitPrincipal == other.explicitPrincipal &&
+                    kind == other.kind && id.equals(other.id) && Objects.equals(title, other.title) &&
+                    Objects.equals(rawDescription, other.rawDescription) && Objects.equals(category, other.category) &&
+                    Objects.equals(iconName, other.iconName) && Objects.equals(entryClass, other.entryClass) &&
+                    Objects.equals(activityClass, other.activityClass) && resources.equals(other.resources) &&
+                    permissions.equals(other.permissions) && capabilities.equals(other.capabilities) &&
+                    dependencies.equals(other.dependencies) && titleTranslations.equals(other.titleTranslations) &&
+                    descriptionTranslations.equals(other.descriptionTranslations) &&
+                    Objects.equals(explicitRequirements, other.explicitRequirements) &&
+                    explicitReleaseState == other.explicitReleaseState;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(id, title, titleRes, descriptionRes, iconRes, rawDescription, category, iconName,
+                    entryClass, activityClass, resources, permissions, capabilities, dependencies,
+                    explicitRequirements, explicitReleaseState, explicitPrincipal, kind);
         }
     }
 
@@ -178,10 +293,124 @@ public final class ModuleRegistry {
         return BuildConfig.INCLUDE_MOCK_MODULES ? ALL : REAL_SPECS;
     }
 
+    public static List<Spec> visibleSpecs(Context context) {
+        return specs(context);
+    }
+
+    public static List<Spec> specs(Context context) {
+        Map<String, Spec> merged = new LinkedHashMap<>();
+        for (Spec s : visibleSpecs()) {
+            merged.put(s.id, s);
+        }
+        if (context == null) {
+            return List.copyOf(merged.values());
+        }
+        Set<String> installed = installedIds(context);
+        for (String id : installed) {
+            if (merged.containsKey(id)) continue;
+            try {
+                File apk = installedApk(context, id);
+                if (apk != null) {
+                    merged.put(id, fromSplitContract(readSplitContract(apk, id)));
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        ModuleCatalog.CatalogSnapshot current = ModuleCatalog.cachedCurrentBuildCatalog(context);
+        if (current != null) {
+            for (ModuleCatalog.Entry entry : current.modules.values()) {
+                if (!merged.containsKey(entry.id)) {
+                    merged.put(entry.id, fromCatalogEntry(entry));
+                }
+            }
+        }
+        ModuleCatalog.UpdateIndex index = ModuleCatalog.cachedModuleIndex(context);
+        if (index != null) {
+            for (ModuleCatalog.Entry entry : index.catalog().modules.values()) {
+                if (!merged.containsKey(entry.id)) {
+                    merged.put(entry.id, fromCatalogEntry(entry));
+                }
+            }
+        }
+        return List.copyOf(merged.values());
+    }
+
     public static Spec find(String id) {
         if (id == null) return null;
         for (Spec s : ALL) if (s.id.equals(id)) return s;
         return null;
+    }
+
+    public static Spec find(Context context, String id) {
+        if (id == null) return null;
+        for (Spec s : specs(context)) if (s.id.equals(id)) return s;
+        return null;
+    }
+
+    static Spec fromCatalogEntry(ModuleCatalog.Entry entry) {
+        Kind kind = (entry.activityClass != null && entry.entryClass == null)
+                ? Kind.FOREGROUND_READONLY : Kind.MODULAR_FEATURE;
+        return new Spec(
+                entry.id,
+                entry.title,
+                0,
+                0,
+                0,
+                entry.description,
+                entry.category,
+                entry.iconName,
+                entry.entryClass,
+                entry.activityClass,
+                entry.resources,
+                entry.permissions,
+                entry.capabilities,
+                entry.dependencies,
+                entry.titleTranslations,
+                entry.descriptionTranslations,
+                entry.requirements,
+                entry.releaseState,
+                entry.principal,
+                kind
+        );
+    }
+
+    static Spec fromSplitContract(JSONObject json) throws Exception {
+        String id = json.optString("id", json.optString("moduleId"));
+        String entryClass = json.optString("entryClass", "");
+        String activityClass = json.optString("activityClass", "");
+        if (entryClass.isBlank()) entryClass = null;
+        if (activityClass.isBlank()) activityClass = null;
+        String iconName = json.optString("iconName", "");
+        if (iconName.isBlank()) iconName = null;
+        Set<String> resources = ModuleCatalog.readStringSet(json.optJSONArray("resources") != null
+                ? json.getJSONArray("resources") : json.optJSONArray("resourceRequests"));
+        Set<String> permissions = ModuleCatalog.readStringSet(json.optJSONArray("permissions"));
+        Set<String> capabilities = ModuleCatalog.readStringSet(json.optJSONArray("capabilities"));
+        List<String> dependencies = ModuleCatalog.readStringList(json.optJSONArray("dependencies"));
+        Kind kind = (activityClass != null && entryClass == null)
+                ? Kind.FOREGROUND_READONLY : Kind.MODULAR_FEATURE;
+        return new Spec(
+                id,
+                json.optString("title", id),
+                0,
+                0,
+                0,
+                json.optString("description", ""),
+                json.optString("category", ""),
+                iconName,
+                entryClass,
+                activityClass,
+                resources,
+                permissions,
+                capabilities,
+                dependencies,
+                ModuleCatalog.readTranslations(json.optJSONObject("titleTranslations")),
+                ModuleCatalog.readTranslations(json.optJSONObject("descriptionTranslations")),
+                ModuleCatalog.readRequirements(json, true),
+                ModuleReleaseState.parse(json.optString("releaseState", "stable")),
+                json.optBoolean("principal", false),
+                kind
+        );
     }
 
     static boolean contains(String[] splits, String id) {
@@ -254,6 +483,9 @@ public final class ModuleRegistry {
     static ModularFeature loadFeature(Context c, Spec s, Set<String> installed) {
         if (s == null || s.entryClass == null || !installed.contains(s.id) ||
                 !s.requirements().compatibleWith(CoreContract.CURRENT, android.os.Build.VERSION.SDK_INT)) return null;
+        for (String dep : s.dependencies) {
+            if (!installed.contains(dep)) return null;
+        }
         try {
             Class<?> clazz = Class.forName(s.entryClass, true, c.getClassLoader());
             return clazz.asSubclass(ModularFeature.class).getDeclaredConstructor().newInstance();

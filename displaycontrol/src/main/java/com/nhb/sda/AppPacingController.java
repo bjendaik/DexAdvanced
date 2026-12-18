@@ -47,11 +47,28 @@ final class AppPacingController {
     }
 
     static Policy forPanelMode(PanelMode mode, boolean legacy) {
-        int min = Float.floatToIntBits(mode.timing().hz() - .5f);
-        int max = Float.floatToIntBits(mode.timing().hz() + .5f);
+        return forPanelModeAndRenderRate(mode, mode.timing().hz(), legacy);
+    }
+
+    static Policy forPanelModeAndRenderRate(PanelMode mode, float renderHz, boolean legacy) {
+        int physMin = Float.floatToIntBits(mode.timing().hz() - .5f);
+        int physMax = Float.floatToIntBits(mode.timing().hz() + .5f);
+        int rendMin = Float.floatToIntBits(renderHz - .5f);
+        int rendMax = Float.floatToIntBits(renderHz + .5f);
         return legacy
-                ? new Policy(mode.id(), List.of(min, max, min, max), true)
-                : new Policy(mode.id(), List.of(min, max, min, max, min, max, min, max), false);
+                ? new Policy(mode.id(), List.of(physMin, physMax, physMin, physMax), true)
+                : new Policy(mode.id(), List.of(
+                        physMin, physMax, rendMin, rendMax,
+                        physMin, physMax, rendMin, rendMax), false);
+    }
+
+    static boolean supportsRenderRateRanges(String physical) {
+        try {
+            Object specs = specs(token(physical));
+            return hasModernRanges(specs);
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     record Backup(String externalIdentity, String panelPhysical, Policy original, Policy applied, int appHz,

@@ -18,6 +18,7 @@ final class RecoveryJournal {
     private final AtomicFile systemRefreshFile;
     private final AtomicFile phoneScaleFile;
     private final AtomicFile externalScaleFile;
+    private final AtomicFile adaptiveFile;
 
     RecoveryJournal(String packageName) throws Exception {
         File directory = new File("/data/local/tmp", packageName + "-display-recovery");
@@ -33,7 +34,30 @@ final class RecoveryJournal {
         systemRefreshFile = new AtomicFile(new File(directory, "system-refresh.json"));
         phoneScaleFile = new AtomicFile(new File(directory, "phone-scale.json"));
         externalScaleFile = new AtomicFile(new File(directory, "external-scale.json"));
+        adaptiveFile = new AtomicFile(new File(directory, "adaptive.json"));
         new File(directory, "dex-session.json").delete();
+        new File(directory, "refresh-mode.json").delete();
+    }
+
+    record AdaptiveSession(String identity, int targetHz) {}
+
+    AdaptiveSession adaptiveSession() throws Exception {
+        JSONObject data = read(adaptiveFile);
+        if (data == null) return null;
+        String identity = data.optString("identity", "");
+        int targetHz = data.optInt("targetHz", 0);
+        if (identity.isEmpty() || targetHz <= 60) return null;
+        return new AdaptiveSession(identity, targetHz);
+    }
+
+    void saveAdaptiveSession(AdaptiveSession session) throws Exception {
+        if (session == null || session.identity() == null || session.identity().isEmpty() || session.targetHz() <= 60) {
+            adaptiveFile.delete();
+            return;
+        }
+        write(adaptiveFile, new JSONObject()
+                .put("identity", session.identity())
+                .put("targetHz", session.targetHz()));
     }
 
     record PhoneScale(String identity, int userId, PhoneScaleController.Config original) {}
