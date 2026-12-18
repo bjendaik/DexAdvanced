@@ -87,6 +87,10 @@ final class RecoveryJournal {
         return result;
     }
 
+    boolean hasExternalScaleFile() {
+        return externalScaleFile.getBaseFile().exists();
+    }
+
     void saveExternalScales(Map<String, Scale> scales) throws Exception {
         if (scales.isEmpty()) {
             externalScaleFile.delete();

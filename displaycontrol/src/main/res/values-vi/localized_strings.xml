@@ -164,4 +164,8 @@
     <string name="z_display_zz_offline_scale_confirm_body">Chỉ xóa nhật ký Scale của những màn hình hiện không kết nối. Nếu sau này cắm lại màn hình đó và thấy sai tỷ lệ, bạn có thể bấm Đặt lại Scale trong Display Control. Tiếp tục?</string>
     <string name="z_display_zz_offline_scale_confirm_title">Xóa nhật ký Scale ngoại tuyến?</string>
     <string name="z_display_zz_offline_scale_title">Nhật ký Scale màn hình chưa kết nối</string>
+    <string name="z_display_zzz_busy_operation">Đang xử lý một thao tác màn hình khác; vui lòng thử lại.</string>
+    <string name="z_display_zzz_busy_teardown">Đang trong quá trình phục hồi hoặc cập nhật/gỡ module.</string>
+    <string name="z_display_zzz_shizuku_required_action">Shizuku chưa kết nối; hãy kết nối Shizuku trước khi thay đổi cấu hình.</string>
+    <string name="z_display_zzz_shizuku_required_clear_scale">Shizuku chưa kết nối; không thể xác minh và xóa nhật ký Scale ngoại tuyến.</string>
 </resources>

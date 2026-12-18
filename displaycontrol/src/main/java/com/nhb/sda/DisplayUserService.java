@@ -70,6 +70,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private long nextRollbackWrite;
     private String message = "";
     private String modeUnavailable = "";
+    private String lastRecoveryBlocker = "";
     private boolean samsungApiAvailable;
     private IBinder shizuku;
     private final IBinder.DeathRecipient shizukuDeath = () -> requestRestoreOnDeath();
@@ -213,7 +214,15 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             if (samsung != null) {
                 var target = unique(screens, samsung.identity());
                 if (samsungRestore) {
-                    disableSamsung();
+                    try {
+                        disableSamsung();
+                    } catch (Exception samsungError) {
+                        if (inspectHighRefresh(true).systemState() == SamsungHighRefresh.SystemState.OFF) {
+                            clearStaleManagedSamsungSession();
+                        } else {
+                            throw samsungError;
+                        }
+                    }
                 } else {
                     var hrInspect = inspectHighRefresh(false);
                     if (!samsungNeedsApply && hrInspect.systemState() == SamsungHighRefresh.SystemState.OFF) {
@@ -259,8 +268,10 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     }
                 }
             }
+            lastRecoveryBlocker = "";
         } catch (Exception error) {
             message = describe(error);
+            lastRecoveryBlocker = message;
         } finally {
             schedule();
         }
@@ -302,14 +313,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
 
     private static DisplayDetectionManager.Screen unique(
             java.util.List<DisplayDetectionManager.Screen> screens, String identity) {
-        DisplayDetectionManager.Screen match = null;
-        for (var screen : screens) {
-            if (screen.external() && identity.equals(screen.identity)) {
-                if (match != null) return null;
-                match = screen;
-            }
-        }
-        return match;
+        return DisplayRecoveryManager.uniqueConnectedExternal(screens, identity);
     }
 
     private void restoreMode(DisplayDetectionManager.Screen screen) throws Exception {
@@ -422,11 +426,18 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 result = callable.call();
             } catch (Exception error) {
                 message = describe(error);
+                lastRecoveryBlocker = message;
                 result = response(false, message);
             } finally {
                 schedule();
             }
-            result.putBoolean("ownedChanges", hasOwnedChanges());
+            var screens = displays.list();
+            boolean pendingCleanup = hasPendingPackageCleanup(screens);
+            boolean recoveringNow = isRecoveringNow(screens);
+            DisplayRecoveryManager.inspectServiceState(
+                    screens, scaledDisplays, lights, ownership(),
+                    recoveringNow, pendingCleanup, lastRecoveryBlocker)
+                    .writeToBundle(result);
             return result;
         });
         handler.post(task);
@@ -602,16 +613,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             var desktop = WiredDexController.status();
             out.putBoolean("dex", desktop.dual());
             out.putString("dexStatus", desktop.label());
-            boolean lightRecovery = screens.stream().anyMatch(screen -> restoreLights.contains(screen.identity));
-            int disconnectedScaleCount = 0;
-            for (String scaledId : scaledDisplays.keySet()) {
-                if (unique(screens, scaledId) == null) disconnectedScaleCount++;
-            }
-            out.putInt("scaledDisplayCount", scaledDisplays.size());
-            out.putInt("disconnectedScaleCount", disconnectedScaleCount);
-            out.putBoolean("recovering", (state != null && state.rollback()) || samsungRestore
-                    || externalPacingRestore || pacingRestore || phoneDisplayRestore || lightRecovery
-                    || phoneScaleBackup != null);
             out.putBoolean("samsungSession", samsungSession);
             if (panel != null) {
                 ModeSpec phoneActiveMode = surface.activeMode(panel.physical);
@@ -2185,10 +2186,18 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         };
     }
 
+    private boolean isRecoveringNow(java.util.List<DisplayDetectionManager.Screen> screens) {
+        boolean lightRecovery = screens != null && screens.stream()
+                .anyMatch(screen -> restoreLights.contains(screen.identity));
+        return (state != null && state.rollback()) || samsungRestore
+                || externalPacingRestore || pacingRestore || phoneDisplayRestore || lightRecovery
+                || phoneScaleBackup != null;
+    }
+
     @Override public Bundle restore() {
         return work(() -> {
-            if (journal == null) return beginRestore(false);
-            return prepareOrRestore(false);
+            if (journal == null) return beginRestore(DisplayRecoveryManager.RecoveryFlow.MODULE_REMOVAL);
+            return prepareOrRestore(DisplayRecoveryManager.RecoveryFlow.MODULE_REMOVAL);
         });
     }
 
@@ -2206,8 +2215,10 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     }
 
     private boolean hasPendingPackageCleanup(java.util.List<DisplayDetectionManager.Screen> screens) {
-        boolean connectedLights = lights.keySet().stream().anyMatch(id -> unique(screens, id) != null);
-        boolean connectedScaled = scaledDisplays.keySet().stream().anyMatch(id -> unique(screens, id) != null);
+        boolean connectedLights = lights.keySet().stream()
+                .anyMatch(id -> DisplayRecoveryManager.hasConnectedExternal(screens, id));
+        boolean connectedScaled = scaledDisplays.keySet().stream()
+                .anyMatch(id -> DisplayRecoveryManager.hasConnectedExternal(screens, id));
         return new DisplayRestoreOwnership.Snapshot(
                 state != null, samsung != null, samsungRestore, pacing != null,
                 externalPacing != null, externalPacingRestore, !liveForcedPhysical.isEmpty(),
@@ -2224,11 +2235,11 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     @Override public Bundle prepareForPackageChange() {
         return work(() -> {
             requireJournal();
-            return prepareOrRestore(true);
+            return prepareOrRestore(DisplayRecoveryManager.RecoveryFlow.OTA_UPDATE);
         });
     }
 
-    private Bundle prepareOrRestore(boolean allowDeferredDisconnected) throws Exception {
+    private Bundle prepareOrRestore(DisplayRecoveryManager.RecoveryFlow flow) throws Exception {
         stopAdaptiveEngine(true);
         if (samsung != null && !samsungRestore) requestSamsungRestore();
         if (phoneTrial != null) settlePhoneTrial(false);
@@ -2248,56 +2259,59 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             journal.saveSystemRefresh(null);
             systemRefresh = null;
         }
-        Bundle out = beginRestore(allowDeferredDisconnected);
-        out.putBoolean("pendingCleanup", hasPendingPackageCleanup(displays.list()));
-        out.putInt("scaledDisplayCount", scaledDisplays.size());
-        out.putBoolean("recovering", (state != null && state.rollback()) || samsungRestore
-                || externalPacingRestore || pacingRestore || phoneDisplayRestore || !restoreLights.isEmpty()
-                || phoneScaleBackup != null);
-        return out;
+        return beginRestore(flow);
     }
 
     @Override public Bundle clearDisconnectedScales() {
         return work(() -> {
             requireJournal();
             var screens = displays.list();
-            int removed = 0;
-            var updated = new LinkedHashMap<>(scaledDisplays);
-            var it = updated.entrySet().iterator();
-            while (it.hasNext()) {
-                var entry = it.next();
-                if (unique(screens, entry.getKey()) == null) {
-                    it.remove();
-                    removed++;
-                }
+            var cleared = DisplayRecoveryManager.clearDisconnectedScalesInService(
+                    journal,
+                    scaledDisplays,
+                    screens,
+                    ownership(),
+                    isRecoveringNow(screens),
+                    hasPendingPackageCleanup(screens),
+                    lights,
+                    lastRecoveryBlocker);
+            if (cleared.removedCount() > 0) {
+                lastRecoveryBlocker = "";
             }
-            if (removed > 0) {
-                journal.saveExternalScales(updated);
-                scaledDisplays.clear();
-                scaledDisplays.putAll(updated);
+            if (cleared.removedCount() > 0 && cleared.skippedConnectedCount() == 0 && cleared.skippedAmbiguousCount() == 0) {
+                message = "Đã xóa và xác minh xóa nhật ký Scale của " + cleared.removedCount() + " màn hình ngoài không kết nối";
+            } else if (cleared.removedCount() > 0) {
+                message = "Đã xóa " + cleared.removedCount() + " nhật ký ngoại tuyến; giữ nguyên "
+                        + (cleared.skippedConnectedCount() + cleared.skippedAmbiguousCount()) + " màn hình đang kết nối";
+            } else if (cleared.skippedConnectedCount() + cleared.skippedAmbiguousCount() > 0) {
+                message = "Không xóa: các màn hình có nhật ký Scale đều đang kết nối";
+            } else {
+                message = "Không có nhật ký Scale ngoại tuyến nào cần xóa";
             }
-            message = removed > 0
-                    ? "Đã xóa nhật ký Scale của " + removed + " màn hình ngoài không kết nối"
-                    : "Không có nhật ký Scale ngoại tuyến nào cần xóa";
             Bundle out = response(true, message);
-            out.putInt("scaledDisplayCount", scaledDisplays.size());
-            out.putInt("disconnectedScaleCount", 0);
-            out.putBoolean("ownedChanges", hasOwnedChanges());
+            out.putInt("removedCount", cleared.removedCount());
+            out.putInt("skippedConnectedCount", cleared.skippedConnectedCount());
+            out.putInt("skippedAmbiguousCount", cleared.skippedAmbiguousCount());
+            cleared.state().writeToBundle(out);
             return out;
         });
     }
 
-    private Bundle beginRestore(boolean allowDeferredDisconnected) throws Exception {
+    private Bundle beginRestore(DisplayRecoveryManager.RecoveryFlow flow) throws Exception {
         stopAdaptiveEngine(true);
+        boolean allowDeferredDisconnected = flow.allowDeferredDisconnected;
         var screens = displays.list();
         boolean missingDisconnectedScale = false;
         for (var entry : new ArrayList<>(scaledDisplays.entrySet())) {
             var backup = entry.getValue();
-            var screen = unique(screens, entry.getKey());
-            if (screen == null) {
+            if (!DisplayRecoveryManager.hasConnectedExternal(screens, entry.getKey())) {
                 if (allowDeferredDisconnected) continue;
                 missingDisconnectedScale = true;
                 continue;
+            }
+            var screen = unique(screens, entry.getKey());
+            if (screen == null) {
+                throw new IllegalStateException("Nhiều màn hình ngoài có cùng định danh; không thể khôi phục Scale an toàn.");
             }
             if (DexScaleController.currentUserId() != backup.user()) throw new IllegalStateException("Wrong user for display Scale");
             var current = DexScaleController.read(screen.id);
@@ -2327,6 +2341,24 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         if (state != null) store(DisplaySafetyManager.rollback(state, true));
         restoreLights.addAll(lights.keySet());
         tick();
+        if (flow == DisplayRecoveryManager.RecoveryFlow.MODULE_REMOVAL && !lights.isEmpty()) {
+            // DDC monitor brightness lives in unplugged monitor EEPROM; drop unreachable offline entries after connected cleanup.
+            var postScreens = displays.list();
+            var connectedLightsOnly = new LinkedHashMap<String, RecoveryJournal.Light>();
+            for (var lightEntry : lights.entrySet()) {
+                if (DisplayRecoveryManager.hasConnectedExternal(postScreens, lightEntry.getKey())) {
+                    connectedLightsOnly.put(lightEntry.getKey(), lightEntry.getValue());
+                } else {
+                    restoreLights.remove(lightEntry.getKey());
+                    lightDisplayIds.remove(lightEntry.getKey());
+                }
+            }
+            if (connectedLightsOnly.size() != lights.size()) {
+                journal.saveBrightness(connectedLightsOnly);
+                lights.clear();
+                lights.putAll(connectedLightsOnly);
+            }
+        }
         if (missingDisconnectedScale) {
             throw new IllegalStateException("Reconnect the display to restore its Scale.");
         }
@@ -2366,7 +2398,11 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         if (displayManager != null && panelWatcher != null) {
             try { displayManager.unregisterDisplayListener(panelWatcher); } catch (Exception ignored) {}
         }
-        restore();
+        try {
+            if (journal != null && hasPendingPackageCleanup(displays.list())) {
+                work(() -> prepareOrRestore(DisplayRecoveryManager.RecoveryFlow.OTA_UPDATE));
+            }
+        } catch (Exception ignored) {}
         System.exit(0);
     }
 

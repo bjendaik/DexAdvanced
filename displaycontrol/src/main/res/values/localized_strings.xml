@@ -165,4 +165,8 @@
     <string name="z_display_zz_offline_scale_confirm_body">Only Scale backups for currently disconnected monitors will be removed. If you still connect that monitor later, reset Scale in Display Control. Continue?</string>
     <string name="z_display_zz_offline_scale_confirm_title">Clear offline Scale journal?</string>
     <string name="z_display_zz_offline_scale_title">Offline Display Scale Recovery</string>
+    <string name="z_display_zzz_busy_operation">Another display operation is in progress; please try again.</string>
+    <string name="z_display_zzz_busy_teardown">Display recovery or package transition is in progress.</string>
+    <string name="z_display_zzz_shizuku_required_action">Shizuku is not connected; connect Shizuku before changing display settings.</string>
+    <string name="z_display_zzz_shizuku_required_clear_scale">Shizuku is not connected; cannot verify and clear the offline Scale journal.</string>
 </resources>

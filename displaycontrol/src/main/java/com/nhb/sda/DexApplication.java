@@ -9,7 +9,10 @@ public final class DexApplication {
     final Context context;
     final SettingsRepository settings;
     final DisplayProfileManager profiles;
+    final DisplayRecoveryManager recovery;
     final ShizukuManager shizuku;
+    final DisplayLifecycleManager lifecycle;
+    final DisplayController controller;
     final DiagnosticsManager diagnostics;
     final DisplayModule display;
 
@@ -17,8 +20,11 @@ public final class DexApplication {
         this.context = appContext;
         settings = new SettingsRepository(appContext);
         profiles = new DisplayProfileManager(appContext);
+        recovery = new DisplayRecoveryManager();
         diagnostics = new DiagnosticsManager(appContext);
         shizuku = new ShizukuManager(appContext);
+        lifecycle = new DisplayLifecycleManager(appContext, settings, shizuku, recovery);
+        controller = new DisplayController(this, recovery, lifecycle);
         display = new DisplayModule(this);
     }
 

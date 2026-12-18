@@ -73,6 +73,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private TextView pacingStatus, phonePacingWarning, adaptiveStatus;
     private LinearLayout offlineScaleCard;
     private TextView offlineScaleBody;
+    private MaterialButton offlineScaleClear;
     private long lastActivityHintAt;
     private long lastAdaptiveRefreshAt;
     private LinearLayout confirmation;
@@ -221,13 +222,29 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         offlineScaleCard.setVisibility(View.GONE);
         Ui.heading(offlineScaleCard, host.getString(R.string.z_display_zz_offline_scale_title), 17);
         offlineScaleBody = Ui.text(offlineScaleCard, "", 14);
-        Ui.button(offlineScaleCard, host.getString(R.string.z_display_zz_offline_scale_clear), accent, () -> {
+        offlineScaleClear = Ui.button(offlineScaleCard, host.getString(R.string.z_display_zz_offline_scale_clear), accent, () -> {
+            if (!app.shizuku.connected()) {
+                Toast.makeText(host, host.getString(R.string.z_display_zzz_shizuku_required_clear_scale), Toast.LENGTH_LONG).show();
+                return;
+            }
             new MaterialAlertDialogBuilder(panelContext)
                     .setTitle(R.string.z_display_zz_offline_scale_confirm_title)
                     .setMessage(R.string.z_display_zz_offline_scale_confirm_body)
                     .setNegativeButton(R.string.display_cancel, null)
-                    .setPositiveButton(R.string.z_display_zz_offline_scale_clear,
-                            (d, w) -> module.clearDisconnectedScales(this::completed))
+                    .setPositiveButton(R.string.z_display_zz_offline_scale_clear, (d, w) -> {
+                        if (offlineScaleClear != null) offlineScaleClear.setEnabled(false);
+                        module.clearDisconnectedScales(result -> {
+                            completed(result);
+                            if (offlineScaleClear != null) offlineScaleClear.setEnabled(true);
+                            int remainingOffline = result.getInt("disconnectedScaleCount", -1);
+                            if (result.getBoolean("ok") && remainingOffline >= 0 && offlineScaleCard != null && offlineScaleBody != null) {
+                                offlineScaleCard.setVisibility(remainingOffline > 0 ? View.VISIBLE : View.GONE);
+                                if (remainingOffline > 0) {
+                                    offlineScaleBody.setText(host.getString(R.string.z_display_zz_offline_scale_body, remainingOffline));
+                                }
+                            }
+                        });
+                    })
                     .show();
         });
         Ui.space(root, 8);
@@ -543,6 +560,9 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             offlineScaleCard.setVisibility(disconnectedScales > 0 ? View.VISIBLE : View.GONE);
             if (disconnectedScales > 0) {
                 offlineScaleBody.setText(host.getString(R.string.z_display_zz_offline_scale_body, disconnectedScales));
+            }
+            if (offlineScaleClear != null) {
+                offlineScaleClear.setEnabled(!app.controller.isBusy() && !app.lifecycle.isCleaningUp());
             }
         }
         renderConfirmation();
