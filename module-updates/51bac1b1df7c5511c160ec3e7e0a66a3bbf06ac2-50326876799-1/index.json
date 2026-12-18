@@ -1,0 +1,205 @@
+{
+  "schemaVersion": 3,
+  "hostId": "com.dexadvanced.app",
+  "sdkApiVersion": 1,
+  "buildId": "51bac1b1df7c5511c160ec3e7e0a66a3bbf06ac2-50326876799-1",
+  "hostVersionCode": 110,
+  "hostVersionName": "0.4.35",
+  "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
+  "signingMode": "persistent",
+  "core": {
+    "coreVersion": "1.4.1",
+    "coreApiVersion": 2,
+    "capabilities": {
+      "shizuku": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "shizuku"
+      },
+      "display.management": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": ""
+      },
+      "display.dex_session": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "display.wired": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.virtual": {
+        "version": 1,
+        "minSdk": 34,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.power": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.injection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.virtual_mouse": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "bluetooth": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "bluetooth",
+        "access": "bluetooth.connect"
+      },
+      "battery.telemetry": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "battery",
+        "access": ""
+      },
+      "battery.protection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "overlay": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "overlay"
+      },
+      "permissions": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "notifications": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "notifications"
+      },
+      "resources": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "diagnostics": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "tutorial": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "recovery": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      }
+    }
+  },
+  "base": {
+    "filename": "DexAdvanced-base.apk",
+    "size": 19528502,
+    "sha256": "cae8618127be60226cf6a9e01817814dc6c761d3113a3fd1b58462d67c8dd5f5"
+  },
+  "moduleUpdateProtocol": 1,
+  "modules": [
+    {
+      "id": "displaycontrol",
+      "title": "Display Control",
+      "description": "Manage display resolution, scaling, refresh rates, and brightness.",
+      "version": "1.1.0-dev.2",
+      "releaseState": "dev",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.management": 1,
+        "display.dex_session": 1,
+        "display.power": 1,
+        "resources": 2,
+        "recovery": 2,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.external.mode",
+        "display.external.scale",
+        "display.external.pacing",
+        "display.external.brightness",
+        "display.phone.refresh",
+        "display.phone.scale"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [
+        "display.mode",
+        "display.scale",
+        "display.refresh",
+        "display.ddc",
+        "display.high_refresh"
+      ],
+      "category": "display",
+      "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
+      "filename": "DexAdvanced-displaycontrol.apk",
+      "size": 5652766,
+      "sha256": "5d12a2818e5ef862d3ef33e78719fe2e8a621b4c2ac587e4147626421d2cba21",
+      "releaseNotes": {
+        "version": "1.1.0-dev.2",
+        "releaseDate": "2026-12-18",
+        "translations": {
+          "en": {
+            "features": [
+              "Added an Adaptive switch in the Display Control refresh area: keeps your selected target refresh rate during DeX input and drops App Pacing to 60 Hz after 3 seconds idle without changing the external monitor signal.",
+              "Saved Adaptive state per display profile with automatic game/high-FPS guard and safe recovery cleanup during module OTA."
+            ],
+            "fixes": [
+              "Fixed Display Control cleanup and Shizuku UserService teardown during module-only OTA updates from Stable 1.0.1."
+            ],
+            "improvements": [
+              "Preserved the complete Stable 1.0.1 layout and all existing display, scale, DPI, brightness, DDC, and profile controls."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Thêm công tắc Adaptive ngay trong khu vực điều chỉnh tần số của Display Control: giữ đúng tần số mục tiêu khi thao tác trên DeX và giảm App Pacing về 60 Hz sau 3 giây nghỉ mà không đổi tín hiệu vật lý màn hình ngoài.",
+              "Lưu trạng thái Adaptive theo profile màn hình, tự giữ nhịp cao khi chơi game/dựng hình liên tục và giải phóng tài nguyên an toàn khi cập nhật OTA."
+            ],
+            "fixes": [
+              "Khắc phục lỗi giải phóng tài nguyên và dừng UserService khi cập nhật Display Control qua OTA từ bản Stable 1.0.1."
+            ],
+            "improvements": [
+              "Giữ nguyên giao diện và toàn bộ chức năng của bản Stable 1.0.1 (High Refresh, độ phân giải, tần số quét, App Pacing, Scale, DPI, độ sáng, DDC và profile màn hình)."
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
