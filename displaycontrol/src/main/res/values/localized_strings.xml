@@ -144,17 +144,4 @@
     <string name="tip_display_dex_screen_off">Keep the phone\'s physical screen off while DeX runs (auto-wakes briefly for biometric prompts).</string>
     <string name="tip_display_phone_resolution">Choose a resolution supported by the phone display.</string>
     <string name="tip_display_phone_modes_apply">Apply the selected resolution and refresh rate to the phone display.</string>
-    <!-- New z_display_* names sort after tip_display_phone_modes_apply to preserve published split resource IDs. -->
-    <string name="z_display_adaptive_hint">When ON: keeps %1$d Hz during activity and drops App Pacing to 60 Hz after 3s idle without changing the monitor signal.</string>
-    <string name="z_display_adaptive_rate_60_disabled">Target rate is 60 Hz; select a rate above 60 Hz to enable Adaptive.</string>
-    <string name="z_display_adaptive_state_active">Adaptive active · %1$d Hz (drops to 60 Hz after 3s idle)</string>
-    <string name="z_display_adaptive_state_saving">Adaptive power saving · 60 Hz (monitor signal stays %1$d Hz)</string>
-    <string name="z_display_adaptive_state_waiting">Adaptive waiting · %1$d Hz (3s idle check)</string>
-    <string name="z_display_adaptive_toggle">Adaptive</string>
-    <string name="z_display_adaptive_unavailable_conflict">Adaptive unavailable: SurfaceFlinger pacing is controlled by another app.</string>
-    <string name="z_display_adaptive_unavailable_generic">Adaptive unavailable: firmware cannot verify safe pacing switching without changing the physical signal.</string>
-    <string name="z_display_adaptive_unavailable_no_pacesetter">Adaptive unavailable: firmware does not support External Pacesetter switching without changing the physical signal.</string>
-    <string name="z_display_adaptive_unavailable_no_phone">Adaptive unavailable: phone panel does not support a safe 60 Hz idle pacing target.</string>
-    <string name="z_display_phone_off_adaptive_paused">Phone screen is off; Adaptive stays at target rate instead of dropping via Phone Panel.</string>
-    <string name="z_display_tip_adaptive">Automatically boosts App Pacing to your selected rate during DeX input and drops to 60 Hz after 3 seconds idle without changing the physical display signal.</string>
 </resources>

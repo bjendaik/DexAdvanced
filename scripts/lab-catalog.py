@@ -473,7 +473,7 @@ def publish(source, target, expected_build, pinned_signer="", channel="public"):
         previous = load_metadata(baseline)
         previous_persistent = previous.get("signingMode") == "persistent"
         older = previous["hostVersionCode"] > catalog["hostVersionCode"]
-        same_code = previous["hostVersionCode"] == catalog["hostVersionCode"]
+        same_code = channel != "acceptance" and previous["hostVersionCode"] == catalog["hostVersionCode"]
         crosses_signer = previous.get("hostSigningSha256") != catalog["hostSigningSha256"]
         advances = not (older or previous_persistent and (same_code or crosses_signer))
         if advances and previous_persistent:

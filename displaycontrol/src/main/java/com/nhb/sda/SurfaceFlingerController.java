@@ -28,35 +28,6 @@ final class SurfaceFlingerController {
 
     private static final Pattern SOURCE = Pattern.compile(
             "(?i)\\bpacesetterDisplayId\\s*[:=]\\s*([^\\s,}]+)");
-    private static final Pattern DISPLAY_HEADER = Pattern.compile(
-            "(?i)(?:Pacesetter|Follower)?\\s*Display\\s+(\\d+)");
-    private static final Pattern RENDER_RATE = Pattern.compile(
-            "(?i)\\brenderRate\\s*=\\s*([0-9]+(?:\\.[0-9]+)?)\\s*Hz");
-
-    float renderRateForDisplay(String schedulerDump, String physicalDisplayId) {
-        if (schedulerDump == null || schedulerDump.isEmpty()
-                || physicalDisplayId == null || physicalDisplayId.isEmpty()) {
-            return Float.NaN;
-        }
-        String currentId = "";
-        for (String line : schedulerDump.split("\\r?\\n")) {
-            var header = DISPLAY_HEADER.matcher(line);
-            if (header.find()) {
-                currentId = header.group(1);
-                continue;
-            }
-            if (physicalDisplayId.equals(currentId)) {
-                var rate = RENDER_RATE.matcher(line);
-                if (rate.find()) {
-                    try {
-                        float parsed = Float.parseFloat(rate.group(1));
-                        if (Float.isFinite(parsed) && parsed > 0) return parsed;
-                    } catch (NumberFormatException ignored) {}
-                }
-            }
-        }
-        return Float.NaN;
-    }
 
     String scheduler() {
         try {

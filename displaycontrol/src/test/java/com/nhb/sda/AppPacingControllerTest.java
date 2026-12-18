@@ -171,26 +171,4 @@ public class AppPacingControllerTest {
         assertEquals(4, legacyDecoded.bounds().size());
         assertEquals("L:" + legacyFour, legacyDecoded.encode());
     }
-
-    @Test public void splitsPhysicalAndRenderRateInModernSpecs() throws Exception {
-        var specs = new FakeModernSpecs();
-        specs.defaultMode = 1;
-        specs.primaryRanges.physical.min = 0f;
-        specs.primaryRanges.physical.max = 120f;
-        specs.primaryRanges.render.min = 0f;
-        specs.primaryRanges.render.max = 120f;
-        specs.appRequestRanges.physical.min = 0f;
-        specs.appRequestRanges.physical.max = 120f;
-        specs.appRequestRanges.render.min = 0f;
-        specs.appRequestRanges.render.max = 120f;
-
-        var mode120 = new AppPacingController.PanelMode(2, new ModeSpec(1440, 3120, 120));
-        var splitPolicy = AppPacingController.forPanelModeAndRenderRate(mode120, 60f, false);
-        AppPacingController.applyToSpecs(specs, splitPolicy);
-        assertEquals(119.5f, specs.primaryRanges.physical.min, 0.001f);
-        assertEquals(120.5f, specs.primaryRanges.physical.max, 0.001f);
-        assertEquals(59.5f, specs.primaryRanges.render.min, 0.001f);
-        assertEquals(60.5f, specs.primaryRanges.render.max, 0.001f);
-        assertEquals(splitPolicy, AppPacingController.readFromSpecs(specs));
-    }
 }

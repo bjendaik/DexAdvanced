@@ -91,17 +91,19 @@ public final class DisplayModule {
                 if (!(context instanceof Context ctx)) return List.of();
                 Bundle snap = app.shizuku.snapshot();
                 boolean recovering = snap.getBoolean("recovering");
+                int scaledDisplayCount = snap.getInt("scaledDisplayCount", 0);
                 boolean ownedMarker = ctx.getSharedPreferences("lab_display_recovery", Context.MODE_PRIVATE)
                         .getBoolean("owned_changes", false);
                 File dir = new File("/data/local/tmp", ctx.getPackageName() + "-display-recovery");
                 File[] files = dir.isDirectory() ? dir.listFiles() : null;
                 boolean hasFiles = files != null && files.length > 0;
-                if (!recovering && !ownedMarker && !hasFiles) return List.of();
+                if (!recovering && scaledDisplayCount == 0 && !ownedMarker && !hasFiles) return List.of();
                 return List.of(new RecoveryRegistry.Item(
                         "displaycontrol.journal",
                         "displaycontrol",
                         "Display Control Configuration",
                         recovering ? "Display recovery is active in Shizuku UserService."
+                                : scaledDisplayCount > 0 ? "Display scale recovery entries are active on device."
                                 : "Display recovery journal files exist on device.",
                         true,
                         ShizukuAccess.INSTANCE.status() == ShizukuStatus.READY,
@@ -158,6 +160,14 @@ public final class DisplayModule {
     }
 
     public void prepareForPackageChange(Context context) throws Exception {
+        prepareForPackageChange(context, false);
+    }
+
+    public void prepareForRemoval(Context context) throws Exception {
+        prepareForPackageChange(context, true);
+    }
+
+    private void prepareForPackageChange(Context context, boolean removing) throws Exception {
         app.settings.pauseAutoApplyForRemoval();
         context.stopService(new Intent(context, FloatingWidgetService.class));
         long stopDeadline = SystemClock.uptimeMillis() + 1_500;
@@ -176,10 +186,12 @@ public final class DisplayModule {
         do {
             CountDownLatch done = new CountDownLatch(1);
             Bundle[] response = new Bundle[1];
-            app.shizuku.submitForCleanup(IDisplayControl::prepareForPackageChange, result -> {
-                response[0] = result;
-                done.countDown();
-            });
+            app.shizuku.submitForCleanup(
+                    removing ? IDisplayControl::restore : IDisplayControl::prepareForPackageChange,
+                    result -> {
+                        response[0] = result;
+                        done.countDown();
+                    });
             if (!done.await(Math.max(1, deadline - SystemClock.uptimeMillis()), TimeUnit.MILLISECONDS)) break;
             Bundle result = response[0];
             if (!result.getBoolean("ok")) {
@@ -189,9 +201,17 @@ public final class DisplayModule {
                 }
                 throw new IllegalStateException(result.getString("message"));
             }
-            if (!result.getBoolean("pendingCleanup", result.getBoolean("ownedChanges"))) {
-                clean = true;
-                break;
+            if (!removing) {
+                if (!result.getBoolean("pendingCleanup", result.getBoolean("ownedChanges"))) {
+                    clean = true;
+                    break;
+                }
+            } else {
+                Bundle status = app.shizuku.snapshot();
+                if (!status.getBoolean("recovering") && status.getInt("scaledDisplayCount", 0) == 0) {
+                    clean = true;
+                    break;
+                }
             }
             Thread.sleep(250);
         } while (SystemClock.uptimeMillis() < deadline);
@@ -201,10 +221,6 @@ public final class DisplayModule {
         context.getSharedPreferences("lab_display_recovery", Context.MODE_PRIVATE)
                 .edit().putBoolean("owned_changes", false).commit();
         app.shizuku.stopForRemoval();
-    }
-
-    public void prepareForRemoval(Context context) throws Exception {
-        prepareForPackageChange(context);
     }
 
     public AutoCloseable observe(Runnable listener) {
@@ -258,44 +274,6 @@ public final class DisplayModule {
     void setAutoApply(boolean enabled) {
         app.settings.setAutoApply(enabled);
         app.shizuku.changed();
-    }
-
-    boolean adaptiveEnabled() { return app.shizuku.snapshot().getBoolean("adaptiveEnabled"); }
-
-    AdaptivePacingController.State adaptiveState() {
-        return AdaptivePacingController.State.fromWire(app.shizuku.snapshot().getString("adaptiveState", ""));
-    }
-
-    boolean adaptiveCapable() { return app.shizuku.snapshot().getBoolean("adaptiveCapable"); }
-
-    String adaptiveReason() { return app.shizuku.snapshot().getString("adaptiveReason", ""); }
-
-    int adaptiveAppliedHz() { return app.shizuku.snapshot().getInt("adaptiveAppliedHz", 0); }
-
-    void notifyUserActivity() {
-        if (!adaptiveEnabled() || !app.shizuku.connected()) return;
-        app.shizuku.submit(api -> {
-            api.notifyUserActivity();
-            return DisplayUserService.response(true, "");
-        }, ignored -> {});
-    }
-
-    void setAdaptive(Activity host, String identity, String displayName, boolean enabled,
-                     int targetHz, Consumer<Bundle> callback) {
-        if (!app.shizuku.connected() || changingHighRefresh) return;
-        changingHighRefresh = true;
-        app.shizuku.changed();
-        if (enabled) {
-            FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
-        }
-        app.shizuku.submit(
-                api -> api.setAdaptive(identity, enabled, targetHz),
-                result -> {
-                    if (result.getBoolean("ok") && identity != null && !identity.isEmpty() && !identity.startsWith("phone:")) {
-                        app.profiles.saveAdaptive(identity, displayName, enabled);
-                    }
-                    finishToggle(result, callback);
-                });
     }
 
     public void toggleHighRefresh(Activity host, Consumer<Bundle> callback) {

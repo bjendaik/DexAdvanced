@@ -23,9 +23,7 @@ import static org.junit.Assert.assertTrue;
 public class OtaUpgrade0430RegressionTest {
     private static final String TEST_BUILD_ID = "a".repeat(40) + "-106-1";
     private static final String TEST_SIGNER = "b".repeat(64);
-    private static final Set<String> FIVE_STABLE = Set.of(
-            "bypass", "phonemirror", "multimonitor", "dexweb", "spen");
-    private static final Set<String> SIX_STABLE_0431 = Set.of(
+    private static final Set<String> SIX_STABLE = Set.of(
             "bypass", "displaycontrol", "phonemirror", "multimonitor", "dexweb", "spen");
     private static final Map<String, String> VERSIONS_0431 = Map.of(
             "bypass", "1.0.0", "displaycontrol", "1.0.0", "phonemirror", "1.0.0",
@@ -37,19 +35,13 @@ public class OtaUpgrade0430RegressionTest {
         assertEquals("1.4.1", CoreContract.CURRENT.version());
         assertEquals(2, CoreContract.CURRENT.apiVersion());
 
-        for (var id : FIVE_STABLE) {
+        for (var id : SIX_STABLE) {
             var spec = ModuleRegistry.find(id);
             assertNotNull(spec);
             assertTrue(ModuleRegistry.isPrincipal(id));
             assertEquals(ModuleReleaseState.STABLE, spec.releaseState());
             assertTrue(ModuleRegistry.isVisibleInCatalog(spec, ModuleReleaseState.STABLE, false, false));
         }
-        // Display Control is developed as a DEV preview while the other principal splits stay Stable.
-        var display = ModuleRegistry.find("displaycontrol");
-        assertNotNull(display);
-        assertTrue(ModuleRegistry.isPrincipal("displaycontrol"));
-        assertEquals(ModuleReleaseState.DEV, display.releaseState());
-        assertTrue(ModuleRegistry.isVisibleInCatalog(display, ModuleReleaseState.DEV, false, true));
 
         var camera = ModuleRegistry.find("camera");
         assertNotNull(camera);
@@ -66,9 +58,9 @@ public class OtaUpgrade0430RegressionTest {
         var catalog = ModuleCatalog.parseCatalog(buildCatalog0431Json());
 
         // Upgrading Base from 0.4.30 with only the 6 stable splits installed preserves only those 6 splits.
-        var planWithoutCamera = CatalogPolicy.preserveSplits(SIX_STABLE_0431, null,
+        var planWithoutCamera = CatalogPolicy.preserveSplits(SIX_STABLE, null,
                 id -> catalog.modules.containsKey(id) && catalog.modules.get(id).compatibleWith(catalog, 35));
-        assertEquals(SIX_STABLE_0431, Set.copyOf(planWithoutCamera.included()));
+        assertEquals(SIX_STABLE, Set.copyOf(planWithoutCamera.included()));
         assertTrue(planWithoutCamera.missing().isEmpty());
         assertFalse(planWithoutCamera.included().contains("camera"));
 
@@ -98,7 +90,7 @@ public class OtaUpgrade0430RegressionTest {
 
         // None of the 6 stable splits are blocked from replacement on 0.4.29 -> 0.4.30.
         var blocked = CatalogPolicy.blockedReplacement(
-                SIX_STABLE_0431,
+                SIX_STABLE,
                 id -> new CatalogPolicy.ModuleRevision(VERSIONS_0431.get(id), ModuleReleaseState.STABLE),
                 id -> {
                     var entry = catalog.modules.get(id);
@@ -150,8 +142,7 @@ public class OtaUpgrade0430RegressionTest {
                     .put("description", "test")
                     .put("filename", spec.filename)
                     .put("version", VERSIONS_0431.get(spec.id))
-                    .put("releaseState", "camera".equals(spec.id) ? "dev"
-                            : SIX_STABLE_0431.contains(spec.id) ? "stable" : spec.releaseState().name().toLowerCase())
+                    .put("releaseState", "camera".equals(spec.id) ? "dev" : spec.releaseState().name().toLowerCase())
                     .put("minSdk", spec.requirements().minSdk())
                     .put("minCoreApiVersion", spec.requirements().minCoreApiVersion())
                     .put("requiredCapabilities", reqCaps)
