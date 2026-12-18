@@ -186,6 +186,73 @@
           }
         }
       }
+    },
+    {
+      "id": "displaycontrol",
+      "title": "Display Control",
+      "description": "Manage display resolution, scaling, refresh rates, and brightness.",
+      "version": "1.1.0-dev.1",
+      "releaseState": "dev",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.management": 1,
+        "display.dex_session": 1,
+        "display.power": 1,
+        "resources": 2,
+        "recovery": 2,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.external.mode",
+        "display.external.scale",
+        "display.external.pacing",
+        "display.external.brightness",
+        "display.phone.refresh",
+        "display.phone.scale"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [
+        "display.mode",
+        "display.scale",
+        "display.refresh",
+        "display.ddc",
+        "display.high_refresh"
+      ],
+      "filename": "DexAdvanced-displaycontrol.apk",
+      "size": 5669150,
+      "sha256": "3c82f060fa156ee16d6b9e126cf00a9985afcb122b495c8bbb824de94a1a991f",
+      "releaseNotes": {
+        "version": "1.1.0-dev.1",
+        "releaseDate": "2026-12-18",
+        "translations": {
+          "en": {
+            "features": [
+              "Added four refresh control modes: Standard, High, Adaptive (3s idle drop to 60 Hz without changing the external display signal), and Custom (60-240 Hz target).",
+              "Separated Physical Display Mode from App Pacing Policy with runtime firmware capability verification and live telemetry."
+            ],
+            "fixes": [],
+            "improvements": [
+              "Preserved saved v1.0.x display profiles, DeX Scale, DPI, brightness, and DDC controls with automatic migration."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Bổ sung bốn chế độ điều phối tần số: Standard, High, Adaptive (tự giảm nhịp vẽ về 60 Hz sau 3 giây nghỉ mà không đổi tín hiệu vật lý) và Custom (60-240 Hz).",
+              "Tách riêng lớp Physical Display Mode và App Pacing Policy, kiểm tra khả năng firmware khi chạy và hiển thị đầy đủ thông số."
+            ],
+            "fixes": [],
+            "improvements": [
+              "Giữ nguyên cấu hình đã lưu từ bản trước cùng DeX Scale, DPI, độ sáng và DDC với cơ chế migration tự động."
+            ]
+          }
+        }
+      }
     }
   ]
 }
