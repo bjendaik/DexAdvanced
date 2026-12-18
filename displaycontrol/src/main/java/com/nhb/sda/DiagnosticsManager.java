@@ -89,13 +89,6 @@ final class DiagnosticsManager {
                         state.getBoolean("samsungSession") ? "ON" : "NONE"))
                 .append("\nDisplayPort State · ").append(valueOrDash(state.getString("displayPortState", "")))
                 .append("\nCapability · ").append(state.getString("capability", "UNKNOWN"))
-                .append("\nRefresh Mode · ").append(state.getString("refreshMode", "STANDARD"))
-                .append(" (adaptive=").append(state.getString("adaptiveState", "INACTIVE"))
-                .append(", capable=").append(state.getBoolean("adaptiveCapable"))
-                .append(", input=").append(state.getString("inputBackend", "NONE")).append(")")
-                .append("\nRequested / Applied Hz · ").append(state.getInt("requestedHz", 0))
-                .append(" / ").append(state.getInt("appliedHz", 0))
-                .append(" Hz (signal=").append(RefreshRateMonitor.hz(state.getFloat("physicalSignalHz", 0f))).append(" Hz)")
                 .append("\nPacesetter Source · ").append(state.getString("pacesetterSource",
                         state.getString("pacingSource", "NONE")))
                 .append("\nPacesetter Ownership · ").append(state.getString("pacingOwnership", "NONE"))

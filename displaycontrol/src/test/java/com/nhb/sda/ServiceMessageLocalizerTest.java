@@ -19,11 +19,5 @@ public class ServiceMessageLocalizerTest {
                 ServiceMessageLocalizer.toEnglish("Đã tắt Samsung High Refresh"));
         assertEquals("Applied DeX Scale · 1920 × 1080 · 213 DPI",
                 ServiceMessageLocalizer.toEnglish("Đã đổi Scale DeX · 1920 × 1080 · 213 DPI"));
-        assertEquals("Switched to Standard mode (Samsung default)",
-                ServiceMessageLocalizer.toEnglish("Đã chuyển về chế độ Standard mặc định Samsung"));
-        assertEquals("Adaptive enabled · Max 144 Hz (drops to 60 Hz after 3s idle)",
-                ServiceMessageLocalizer.toEnglish("Adaptive đã bật · Tối đa 144 Hz (nghỉ 3 giây về 60 Hz)"));
-        assertEquals("Custom applied 144 Hz (External Monitor)",
-                ServiceMessageLocalizer.toEnglish("Custom đã áp dụng 144 Hz (External Monitor)"));
     }
 }

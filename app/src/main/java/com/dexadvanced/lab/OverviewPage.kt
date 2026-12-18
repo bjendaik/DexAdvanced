@@ -167,8 +167,7 @@ internal fun OverviewPage(
         }
         if (missingMigrationIds.isNotEmpty()) {
             val batchOp = operation?.takeIf { it.action == ModulePackageChange.Action.INSTALL && it.moduleId == null }
-            val moduleNames = missingMigrationIds.mapNotNull { ModuleRegistry.find(it)?.titleRes }
-                .map { stringResource(it) }
+            val moduleNames = missingMigrationIds.mapNotNull { ModuleRegistry.find(context, it)?.title(context) }
                 .joinToString(stringResource(R.string.module_updates_separator))
             val hasPendingRecovery = recoveryItems.isNotEmpty() || DexSessionScale.pending(context)
             Panel(stringResource(R.string.migration_title), R.drawable.ic_menu) {
@@ -206,7 +205,7 @@ internal fun OverviewPage(
                 }
             }
         }
-        val visibleSpecs = ModuleRegistry.visibleSpecs().filter { spec ->
+        val visibleSpecs = ModuleRegistry.visibleSpecs(context).filter { spec ->
             ModuleRegistry.isVisibleInCatalog(spec, spec.releaseState(), experimental, spec.id in installedIds)
         }
         Panel(stringResource(R.string.nav_modules)) {
@@ -249,8 +248,8 @@ internal fun OverviewPage(
                     }
                 }
             } else if (spec.activityClass != null) {
-                Panel(stringResource(spec.titleRes)) {
-                    Text(stringResource(spec.descriptionRes), style = MaterialTheme.typography.bodySmall)
+                Panel(spec.title(context)) {
+                    Text(spec.description(context), style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = { onOpenForegroundModule(spec) }) {
                         Text(stringResource(R.string.module_open))
                     }

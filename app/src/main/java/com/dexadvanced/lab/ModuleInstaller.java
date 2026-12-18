@@ -52,7 +52,7 @@ final class ModuleInstaller {
         List<ModuleRegistry.Spec> targets = new ArrayList<>();
         for (String id : moduleIds) {
             if (alreadyInstalled.contains(id)) continue;
-            ModuleRegistry.Spec spec = ModuleRegistry.find(id);
+            ModuleRegistry.Spec spec = ModuleRegistry.find(c, id);
             if (spec != null) targets.add(spec);
         }
         if (targets.isEmpty()) return;
@@ -168,7 +168,7 @@ final class ModuleInstaller {
                                              ModulePackageChange.Action action, String version) {
         Context c = context.getApplicationContext();
         if (busy(c)) return;
-        if (!ModulePackageChange.begin(action, spec.id, c.getString(spec.titleRes))) return;
+        if (!ModulePackageChange.begin(action, spec.id, spec.title(c))) return;
         boolean remove = action == ModulePackageChange.Action.REMOVE;
         boolean update = action == ModulePackageChange.Action.SPLIT_UPDATE;
         working = true;
@@ -188,20 +188,29 @@ final class ModuleInstaller {
                 if (installed.contains(spec.id) != (remove || update)) {
                     throw new IOException("Installed split state changed: " + spec.id);
                 }
+                if (!remove && !update) {
+                    List<String> missingDeps = spec.missingDependencies(installed);
+                    if (!missingDeps.isEmpty()) {
+                        throw new IllegalStateException(c.getString(
+                                R.string.z_module_missing_dependencies, String.join(", ", missingDeps)));
+                    }
+                }
                 ModuleCatalog.InstallOffer offer = null;
                 CatalogPolicy.ModuleRevision previous = null;
                 if (!remove) {
                     var index = ModuleCatalog.fetchModuleIndex(c);
+                    ModuleRegistry.Spec effective = ModuleRegistry.find(c, spec.id);
+                    if (effective == null) effective = spec;
                     if (update) {
-                        previous = ModuleRegistry.installedRevision(c, spec.id);
-                        var entry = previous == null ? null : ModuleCatalog.independentEntry(c, index, spec, previous);
+                        previous = ModuleRegistry.installedRevision(c, effective.id);
+                        var entry = previous == null ? null : ModuleCatalog.independentEntry(c, index, effective, previous);
                         if (entry == null || !entry.version.equals(version)) {
                             throw new IOException("The selected module update is no longer available");
                         }
                         offer = new ModuleCatalog.InstallOffer(entry, index);
                     } else {
                         offer = ModuleCatalog.chooseInstall(c, ModuleCatalog.fetchCurrentBuildCatalog(c),
-                                index, ModuleCatalog.installedSigner(c), spec);
+                                index, ModuleCatalog.installedSigner(c), effective);
                     }
                     staged = File.createTempFile("lab-split-", ".apk", c.getCacheDir());
                     ModuleCatalog.downloadOffer(c, offer, staged, ModulePackageChange::downloadProgress);

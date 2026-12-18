@@ -144,28 +144,4 @@
     <string name="tip_display_dex_screen_off">Keep the phone\'s physical screen off while DeX runs (auto-wakes briefly for biometric prompts).</string>
     <string name="tip_display_phone_resolution">Choose a resolution supported by the phone display.</string>
     <string name="tip_display_phone_modes_apply">Apply the selected resolution and refresh rate to the phone display.</string>
-    <!-- New z_display_* names sort after tip_display_virtual_signal to preserve published split resource IDs. -->
-    <string name="z_display_adaptive_idle_hint">Idle drop delay · 3 seconds (automatic)</string>
-    <string name="z_display_adaptive_state_active">Active (%1$d Hz)</string>
-    <string name="z_display_adaptive_state_inactive">Inactive</string>
-    <string name="z_display_adaptive_state_prefix">\nAdaptive state · </string>
-    <string name="z_display_adaptive_state_saving">Power saving (60 Hz)</string>
-    <string name="z_display_adaptive_state_unavailable">Unavailable (%1$s)</string>
-    <string name="z_display_adaptive_state_waiting">Waiting to drop (3s idle)</string>
-    <string name="z_display_adaptive_unavailable_hint">Adaptive requires a verified backend that switches app pacing without changing the external physical signal.</string>
-    <string name="z_display_applied_rate_prefix">\nApplied rate · </string>
-    <string name="z_display_custom_apply_nearest">Use nearest supported: %1$d Hz</string>
-    <string name="z_display_custom_apply_physical">Switch physical mode (15s confirm): %1$s</string>
-    <string name="z_display_custom_hint">Fixed target app pacing (60–240 Hz). Uses External Pacesetter above 120 Hz when supported.</string>
-    <string name="z_display_custom_label">Custom target rate (60–240 Hz)</string>
-    <string name="z_display_custom_range_error">Enter a value from 60 to 240 Hz</string>
-    <string name="z_display_custom_summary">Requested · %1$s · Applied · %2$s · Signal · %3$s</string>
-    <string name="z_display_mode_adaptive">Adaptive</string>
-    <string name="z_display_mode_custom">Custom</string>
-    <string name="z_display_mode_high">High</string>
-    <string name="z_display_mode_label">Refresh mode</string>
-    <string name="z_display_mode_standard">Standard</string>
-    <string name="z_display_phone_off_adaptive_paused">Phone screen is off; Adaptive stays at target rate instead of dropping via Phone Panel.</string>
-    <string name="z_display_standard_hint">Standard mode: DexAdvanced high-refresh and pacing overrides are released to Samsung defaults.</string>
-    <string name="z_display_target_rate_prefix">\nTarget rate · </string>
 </resources>

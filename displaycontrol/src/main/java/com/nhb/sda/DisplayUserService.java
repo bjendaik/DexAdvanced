@@ -8,7 +8,6 @@ import android.os.IBinder;
 import android.os.SystemClock;
 import android.view.Display;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -64,27 +63,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private android.hardware.display.DisplayManager displayManager;
     private android.hardware.display.DisplayManager.DisplayListener panelWatcher;
     private android.database.ContentObserver samsungSettingsObserver;
-    private RefreshMode activeRefreshMode = RefreshMode.STANDARD;
-    private String activeModeIdentity = "";
-    private int requestedTargetHz;
-    private int appliedBackendHz;
-    private boolean customExactSupported = true;
-    private int customNearestHz;
-    private ModeSpec customPhysicalCandidate;
-    private String customReasonCode = "";
-    private String liveForcedPhysical = "";
-    private final AdaptivePacingController adaptiveController = new AdaptivePacingController();
-    private InputActivityMonitor inputMonitor;
-    private RenderRateCapability.AdaptiveCapability activeAdaptiveCap;
-    private String adaptiveCapReason = "";
-    private boolean adaptivePhonePinned;
-    private boolean adaptivePhoneOffPaused;
-    private AppPacingController.Policy adaptivePhoneOriginal;
-    private AppPacingController.Policy adaptivePhoneIdleApplied;
-    private final Map<Integer, Boolean> rejectedRenderRates = new HashMap<>();
-    private final Map<Integer, Long> adaptiveFailureByDisplay = new HashMap<>();
-    private RefreshMode pendingModeAfterTrial;
-    private int pendingCustomHzAfterTrial;
 
     public DisplayUserService(Context context) {
         this.appContext = context.getApplicationContext() != null ? context.getApplicationContext() : context;
@@ -116,7 +94,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 }
                 registerPanelWatcher(context);
                 registerSamsungObserver();
-                initInputMonitor();
                 state = journal.mode();
                 qualcommSignature = journal.qualcommSignature();
                 samsung = journal.samsung();
@@ -127,20 +104,8 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 }
                 samsungRestore = samsung != null && !journal.samsungEnabled();
                 samsungNeedsApply = samsung != null && !samsungRestore;
-                var prevRefreshSession = journal.refreshSession();
-                if (prevRefreshSession != null && prevRefreshSession.mode() == RefreshMode.ADAPTIVE) {
-                    // Never leave an orphaned Adaptive phone-panel pin after service death/restart.
-                    journal.saveRefreshSession(null);
-                    pacingRestore = pacing != null;
-                    externalPacingRestore = externalPacing != null;
-                } else if (prevRefreshSession != null) {
-                    activeRefreshMode = prevRefreshSession.mode();
-                    activeModeIdentity = prevRefreshSession.identity();
-                    requestedTargetHz = prevRefreshSession.targetHz();
-                    appliedBackendHz = prevRefreshSession.targetHz();
-                }
-                externalPacingRestore = externalPacingRestore || (externalPacing != null
-                        && (state == null || state.pending() || state.rollback() || samsungRestore));
+                externalPacingRestore = externalPacing != null
+                        && (state == null || state.pending() || state.rollback() || samsungRestore);
                 lights.putAll(journal.brightness());
                 if (state != null && state.pending()) store(DisplaySafetyManager.rollback(state, false));
                 restoreLights.addAll(lights.keySet());
@@ -166,9 +131,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             if (!confirmedMissing) confirmedDisplayMissingSince = -1;
             else if (confirmedDisplayMissingSince < 0) confirmedDisplayMissingSince = now;
             boolean confirmedReconnecting = confirmedMissing && now - confirmedDisplayMissingSince < 3000;
-            if (activeRefreshMode == RefreshMode.ADAPTIVE && adaptiveController.isEnabled()) {
-                tickAdaptive(screens, confirmedReconnecting, now);
-            }
             if (externalPacing != null && (externalPacingRestore
                     || unique(screens, externalPacing.identity()) == null && !confirmedReconnecting || samsungRestore
                     || state != null && (state.rollback() || state.pending()
@@ -176,7 +138,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 try { resetExternalPacing(); }
                 catch (Exception pacingError) { message = describe(pacingError); }
             }
-            if (pacing != null && activeRefreshMode != RefreshMode.ADAPTIVE) try {
+            if (pacing != null) try {
                 if (!pacingRestore && phoneDisplayDisconnected(screens, now)) phoneDisplayRestore = true;
                 if (phoneDisplayRestore) {
                     if (releasePacing(pacing.beforeWired())) {
@@ -267,13 +229,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         if (journal != null && hasOwnedChanges()) {
             long delay = state != null && state.pending()
                     ? Math.max(0, Math.min(500, state.deadline() - SystemClock.elapsedRealtime())) : 2000;
-            if (pacing != null && !phonePacing() && !pacingRestore && activeRefreshMode != RefreshMode.ADAPTIVE) {
-                delay = Math.min(delay, 700);
-            }
-            if (activeRefreshMode == RefreshMode.ADAPTIVE && adaptiveController.isEnabled()) {
-                long adaptiveDelay = adaptiveController.nextDeadlineDelayMs(SystemClock.elapsedRealtime());
-                if (adaptiveDelay >= 0) delay = Math.min(delay, adaptiveDelay);
-            }
+            if (pacing != null && !phonePacing() && !pacingRestore) delay = Math.min(delay, 700);
             if (phoneTrial != null) delay = Math.min(delay, Math.max(0,
                     Math.min(500, phoneTrial.deadline() - SystemClock.elapsedRealtime())));
             handler.postDelayed(watchdog, delay);
@@ -430,46 +386,28 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     .collect(java.util.stream.Collectors.toList());
             String extPhysical = external.size() == 1 ? external.get(0).physical : "";
             String phonePhysical = panel != null ? panel.physical : "";
-            String ownForcedPhysical = !liveForcedPhysical.isEmpty()
-                    ? liveForcedPhysical
-                    : (externalPacing != null && !externalPacingRestore ? externalPacing.physical() : "");
+            String ownForcedPhysical = externalPacing != null && !externalPacingRestore ? externalPacing.physical() : "";
             boolean qualcommApi = QualcommModeController.available();
             boolean phonePanelOk = canUsePhonePanel(panel);
             boolean pendingModeSwitch = state != null && state.pending();
-            String schedulerDump = pendingModeSwitch ? "" : surface.scheduler();
             var sfStatus = pendingModeSwitch
                     ? new SurfaceFlingerController.PacesetterStatus(
                             SurfaceFlingerController.PacesetterOwnership.UNKNOWN, "", "",
                             DisplayCapability.PacingSource.NONE)
-                    : surface.inspect(schedulerDump, ownForcedPhysical, extPhysical, phonePhysical);
+                    : surface.inspect(surface.scheduler(), ownForcedPhysical, extPhysical, phonePhysical);
             var sfOwnership = sfStatus.ownership();
             var capability = DisplayCapability.classify(modeUnavailable.isEmpty(), samsungApiAvailable,
                     qualcommApi, pacingCodes != null, phonePanelOk, sfOwnership);
             boolean legacyPacingSupported = DisplayCapability.shouldUseLegacyPhonePacing(
                     pacingCodes != null, modeUnavailable.isEmpty(), samsungApiAvailable, qualcommApi, phonePanelOk);
             boolean legacyExternalActive = pacing != null && !pacingRestore && !phonePacing()
-                    && (activeRefreshMode != RefreshMode.ADAPTIVE || adaptivePhonePinned)
                     && verifiedExternalPhonePacing(panel);
             boolean legacyHighRefresh = legacyExternalActive;
             DisplayCapability.PacingSource pacingSource = DisplayCapability.PacingSource.NONE;
             String pacingOwnership = "NONE";
             boolean pacingExternal = false;
             int syncedPacingRate = 0;
-            if (activeRefreshMode == RefreshMode.ADAPTIVE && adaptiveController.isEnabled()) {
-                pacingOwnership = "MANAGED";
-                if (adaptiveController.state() == RefreshMode.AdaptiveState.POWER_SAVING) {
-                    pacingSource = DisplayCapability.PacingSource.PHONE_PANEL;
-                    syncedPacingRate = appliedBackendHz > 0 ? appliedBackendHz : 60;
-                } else if (activeAdaptiveCap != null && activeAdaptiveCap.useExternalForHigh()) {
-                    pacingSource = DisplayCapability.PacingSource.EXTERNAL_MONITOR;
-                    syncedPacingRate = appliedBackendHz > 0 ? appliedBackendHz : activeAdaptiveCap.highHz();
-                } else {
-                    pacingSource = DisplayCapability.PacingSource.PHONE_PANEL;
-                    syncedPacingRate = appliedBackendHz > 0 ? appliedBackendHz
-                            : (activeAdaptiveCap != null ? activeAdaptiveCap.highHz() : 0);
-                }
-            } else if (externalPacing != null && !externalPacingRestore
-                    && (liveForcedPhysical.isEmpty() || liveForcedPhysical.equals(extPhysical))) {
+            if (externalPacing != null && !externalPacingRestore) {
                 pacingSource = DisplayCapability.PacingSource.EXTERNAL_MONITOR;
                 pacingOwnership = "MANAGED";
                 syncedPacingRate = externalPacing.rate();
@@ -531,51 +469,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             out.putString("capability", capability.name());
             out.putString("sfOwnership", sfOwnership.name());
             out.putString("pacingSource", pacingSource.name());
-
-            var singleExt = external.size() == 1 ? external.get(0) : null;
-            ModeSpec extSignalMode = singleExt == null ? null
-                    : (!singleExt.physical.isEmpty() ? surface.activeMode(singleExt.physical) : null);
-            if (extSignalMode == null && singleExt != null) extSignalMode = ModeSpec.of(singleExt.active);
-            ModeSpec phoneActiveForCap = panel == null ? null
-                    : (!panel.physical.isEmpty() ? surface.activeMode(panel.physical) : null);
-            if (phoneActiveForCap == null && panel != null) phoneActiveForCap = ModeSpec.of(panel.active);
-            java.util.List<AppPacingController.PanelMode> phoneModesForCap = java.util.List.of();
-            boolean phoneRenderCaps = false;
-            if (phonePanelOk && panel != null) {
-                try {
-                    phoneModesForCap = AppPacingController.panelModes(panel.physical);
-                    phoneRenderCaps = AppPacingController.supportsRenderRateRanges(panel.physical);
-                } catch (Exception ignored) {}
-            }
-            boolean extPacesetterReady = pacingCodes != null
-                    && sfOwnership != SurfaceFlingerController.PacesetterOwnership.UNSUPPORTED
-                    && sfOwnership != SurfaceFlingerController.PacesetterOwnership.UNKNOWN
-                    && sfOwnership != SurfaceFlingerController.PacesetterOwnership.CONFLICT;
-            int probeAdaptiveTarget = activeRefreshMode == RefreshMode.ADAPTIVE && requestedTargetHz > 0
-                    ? requestedTargetHz
-                    : (extSignalMode != null ? Math.round(extSignalMode.hz()) : 120);
-            var adaptiveAssess = RenderRateCapability.assessAdaptive(
-                    probeAdaptiveTarget, extSignalMode, extPacesetterReady, phonePanelOk,
-                    phoneActiveForCap, phoneModesForCap, phoneRenderCaps, sfOwnership);
-            var supportedCustomRates = RenderRateCapability.supportedRatesWithoutPhysicalSwitch(
-                    extSignalMode, extPacesetterReady, phonePanelOk,
-                    phoneActiveForCap, phoneModesForCap, phoneRenderCaps);
-            out.putString("refreshMode", activeRefreshMode.name());
-            out.putString("adaptiveState", (activeRefreshMode == RefreshMode.ADAPTIVE
-                    ? adaptiveController.state() : RefreshMode.AdaptiveState.INACTIVE).name());
-            out.putBoolean("adaptiveCapable", adaptiveAssess.supported());
-            out.putString("adaptiveReason", activeRefreshMode == RefreshMode.ADAPTIVE && !adaptiveCapReason.isEmpty()
-                    ? adaptiveCapReason : adaptiveAssess.reasonCode());
-            out.putBoolean("adaptivePhoneOffPaused", adaptivePhoneOffPaused);
-            out.putString("inputBackend", inputMonitor != null ? inputMonitor.backend().name() : "NONE");
-            out.putInt("requestedHz", requestedTargetHz > 0 ? requestedTargetHz : syncedPacingRate);
-            out.putInt("appliedHz", appliedBackendHz > 0 ? appliedBackendHz : syncedPacingRate);
-            out.putFloat("physicalSignalHz", extSignalMode != null ? extSignalMode.hz() : 0f);
-            out.putBoolean("customExactSupported", customExactSupported);
-            out.putInt("customNearestHz", customNearestHz);
-            out.putString("customPhysicalCandidate", customPhysicalCandidate != null ? customPhysicalCandidate.encode() : "");
-            out.putString("customReasonCode", customReasonCode);
-            out.putIntegerArrayList("supportedCustomRates", new ArrayList<>(supportedCustomRates));
 
             var desktop = WiredDexController.status();
             out.putBoolean("dex", desktop.dual());
@@ -942,11 +835,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     @Override public Bundle disableSamsungHighRefresh() {
         return work(() -> {
             requireJournal();
-            stopAdaptiveEngine(true);
-            activeRefreshMode = RefreshMode.STANDARD;
-            activeModeIdentity = "";
-            requestedTargetHz = 0;
-            appliedBackendHz = 0;
             if (samsung == null) {
                 if (pacing != null && !phonePacing()) {
                     phoneTrial = null;
@@ -955,7 +843,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     releasePacing();
                     return response(true, "Đã tắt Phone Panel Pacing và khôi phục panel điện thoại");
                 }
-                resetExternalPacing();
                 var hrInspect = inspectHighRefresh(true);
                 if (hrInspect.systemState() != SamsungHighRefresh.SystemState.ON) {
                     return response(true, "High Refresh đã tắt");
@@ -965,6 +852,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                         || hrInspect.capability() == SamsungHighRefresh.Capability.UNSUPPORTED) {
                     return response(false, "Không thể tắt High Refresh được bật từ bên ngoài: backend chỉ đọc hoặc chưa được xác minh dưới Shizuku UID 2000");
                 }
+                resetExternalPacing();
                 mode.clear();
                 store(null);
                 try {
@@ -984,7 +872,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     }
 
     private void disableSamsung() throws Exception {
-        stopAdaptiveEngine(true);
         resetExternalPacing();
         if (!phonePacing()) releasePacing();
         mode.clear();
@@ -1087,23 +974,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 return response(!keep, keep ? "Phiên xác nhận đã hết hạn" : "Đã yêu cầu khôi phục mode");
             }
             pacingBeforeTrial = null;
-            RefreshMode resumeMode = pendingModeAfterTrial;
-            int resumeCustomHz = pendingCustomHzAfterTrial;
-            pendingModeAfterTrial = null;
-            pendingCustomHzAfterTrial = 0;
-            if (resumeMode == RefreshMode.ADAPTIVE) {
-                Bundle adaptiveResult = activateAdaptiveInternal(state.identity(), state.confirmed(), false);
-                if (!adaptiveResult.getBoolean("ok")) {
-                    message = adaptiveResult.getString("message", "Không thể bật Adaptive");
-                }
-            } else if (resumeMode == RefreshMode.CUSTOM && resumeCustomHz >= RenderRateCapability.CUSTOM_MIN_HZ) {
-                Bundle customResult = activateCustomInternal(state.identity(), resumeCustomHz, null);
-                if (!customResult.getBoolean("ok")) {
-                    message = customResult.getString("message", message);
-                }
-            } else {
-                message = "Đã lưu cấu hình màn hình ngoài";
-            }
+            message = "Đã lưu cấu hình màn hình ngoài";
             Bundle result = response(true, message);
             result.putString("saved", state.confirmed().encode());
             result.putString("identity", state.identity());
@@ -1391,33 +1262,26 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     }
 
     private void resetExternalPacing() throws Exception {
-        String activeForced = !liveForcedPhysical.isEmpty()
-                ? liveForcedPhysical
-                : (externalPacing != null ? externalPacing.physical() : "");
-        if (externalPacing == null && liveForcedPhysical.isEmpty()) return;
+        if (externalPacing == null) return;
         externalPacingRestore = true;
         var current = ExternalPacesetter.state(surface.scheduler());
         if (current == null) throw new IllegalStateException("Chưa đọc được nguồn nhịp để khôi phục");
-        if (!activeForced.isEmpty() && current.forced().equals(activeForced)) {
+        if (current.forced().equals(externalPacing.physical())) {
             ExternalPacesetter.send(pacingCodes, null);
             var restored = ExternalPacesetter.state(surface.scheduler());
-            if (restored == null || restored.forced().equals(activeForced)) {
+            if (restored == null || restored.forced().equals(externalPacing.physical())) {
                 throw new IllegalStateException("SurfaceFlinger chưa xác nhận gỡ nguồn nhịp ngoài");
             }
         }
-        liveForcedPhysical = "";
         journal.saveExternalPacing(null);
         externalPacing = null;
         externalPacingRestore = false;
     }
 
     private void forceExternalPacing(DisplayDetectionManager.Screen screen, int rate) throws Exception {
-        String ownPhysical = !liveForcedPhysical.isEmpty()
-                ? liveForcedPhysical
-                : (externalPacing != null ? externalPacing.physical() : "");
         var policy = ExternalPacesetter.state(surface.scheduler());
         if (policy == null || !policy.forced().isEmpty()
-                && (ownPhysical.isEmpty() || !policy.forced().equals(ownPhysical))) {
+                && (externalPacing == null || !policy.forced().equals(externalPacing.physical()))) {
             throw new IllegalStateException("Nguồn nhịp do bên khác điều khiển hoặc chưa xác minh được");
         }
         var recovery = new ExternalPacesetter.Backup(screen.identity, screen.physical, rate);
@@ -1430,7 +1294,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     || !screen.physical.equals(verified.source())) {
                 throw new IllegalStateException("SurfaceFlinger chưa nhận màn hình ngoài làm nguồn nhịp");
             }
-            liveForcedPhysical = screen.physical;
         } catch (Exception error) {
             externalPacingRestore = true;
             throw error;
@@ -1842,678 +1705,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private boolean hasOwnedChanges() {
         return state != null || samsung != null || pacing != null || externalPacing != null
                 || externalPolicy != null || systemRefresh != null || phoneScaleBackup != null
-                || phoneTrial != null || !lights.isEmpty() || !scaledDisplays.isEmpty()
-                || activeRefreshMode != RefreshMode.STANDARD || adaptiveController.isEnabled();
-    }
-
-    private void initInputMonitor() {
-        inputMonitor = new InputActivityMonitor(appContext, handler, new InputActivityMonitor.Listener() {
-            @Override public void onUserActivity(String source) {
-                if (activeRefreshMode != RefreshMode.ADAPTIVE || !adaptiveController.isEnabled()) return;
-                var step = adaptiveController.onUserActivity(SystemClock.elapsedRealtime());
-                if (step.action() == AdaptivePacingController.Action.APPLY_TARGET) {
-                    applyAdaptiveStepSafe(step);
-                }
-                schedule();
-            }
-
-            @Override public void onMotionChanged(boolean highMotionOrGame) {
-                if (activeRefreshMode != RefreshMode.ADAPTIVE || !adaptiveController.isEnabled()) return;
-                var step = adaptiveController.onMotionState(highMotionOrGame, SystemClock.elapsedRealtime());
-                if (step.action() == AdaptivePacingController.Action.APPLY_TARGET) {
-                    applyAdaptiveStepSafe(step);
-                }
-                schedule();
-            }
-        });
-    }
-
-    private void stopAdaptiveEngine(boolean clearJournal) {
-        if (inputMonitor != null) inputMonitor.stop();
-        adaptiveController.stop();
-        activeAdaptiveCap = null;
-        adaptiveCapReason = "";
-        adaptivePhonePinned = false;
-        adaptivePhoneOffPaused = false;
-        adaptivePhoneOriginal = null;
-        adaptivePhoneIdleApplied = null;
-        if (clearJournal && journal != null) {
-            try { journal.saveRefreshSession(null); } catch (Exception ignored) {}
-        }
-    }
-
-    private void tickAdaptive(java.util.List<DisplayDetectionManager.Screen> screens,
-                              boolean confirmedReconnecting, long now) throws Exception {
-        var target = unique(screens, activeModeIdentity);
-        boolean dexOn = WiredDexController.desktopActive();
-        if ((target == null && !confirmedReconnecting) || !dexOn || samsungRestore
-                || (state != null && (state.pending() || state.rollback()))) {
-            stopAdaptiveEngine(true);
-            activeRefreshMode = RefreshMode.STANDARD;
-            activeModeIdentity = "";
-            appliedBackendHz = 0;
-            requestedTargetHz = 0;
-            resetExternalPacing();
-            if (!phonePacing()) releasePacing();
-            message = target == null ? "Màn hình ngoài đã ngắt; đã dừng Adaptive an toàn"
-                    : "Đã dừng Adaptive an toàn";
-            return;
-        }
-        if (target == null) return;
-        if (SystemRefreshPolicy.changedExternally(systemRefresh)) {
-            stopAdaptiveEngine(true);
-            activeRefreshMode = RefreshMode.STANDARD;
-            systemRefresh = null;
-            if (journal != null) journal.saveSystemRefresh(null);
-            if (!phonePacing()) releasePacing();
-            resetExternalPacing();
-            message = "Hệ thống hoặc ứng dụng khác đã đổi cấu hình tần số; Adaptive đã dừng";
-            return;
-        }
-        String ownForced = !liveForcedPhysical.isEmpty()
-                ? liveForcedPhysical
-                : (externalPacing != null ? externalPacing.physical() : "");
-        var sfPolicy = ExternalPacesetter.state(surface.scheduler());
-        if (sfPolicy != null && !sfPolicy.forced().isEmpty()
-                && (ownForced.isEmpty() || !sfPolicy.forced().equals(ownForced))) {
-            stopAdaptiveEngine(true);
-            activeRefreshMode = RefreshMode.STANDARD;
-            activeModeIdentity = "";
-            appliedBackendHz = 0;
-            if (journal != null) {
-                journal.saveExternalPacing(null);
-                journal.savePacing(null);
-            }
-            externalPacing = null;
-            pacing = null;
-            liveForcedPhysical = "";
-            message = "Ứng dụng khác đang điều khiển SurfaceFlinger; Adaptive nhường quyền";
-            return;
-        }
-        var panel = phonePanel(screens);
-        if (panel != null && panel.displayState == Display.STATE_ON) {
-            adaptivePhoneOffPaused = false;
-        }
-        if (adaptivePhonePinned && panel != null && adaptivePhoneIdleApplied != null) {
-            try {
-                if (!AppPacingController.read(panel.physical).equals(adaptivePhoneIdleApplied)) {
-                    AppPacingController.write(panel.physical, adaptivePhoneIdleApplied);
-                }
-            } catch (Exception ignored) {}
-        }
-        var step = adaptiveController.onTick(now);
-        if (step.action() == AdaptivePacingController.Action.APPLY_TARGET
-                || step.action() == AdaptivePacingController.Action.APPLY_IDLE_60) {
-            applyAdaptiveStep(target, panel, step, now);
-        }
-        if (inputMonitor != null) {
-            inputMonitor.setPowerSavingActive(adaptiveController.state() == RefreshMode.AdaptiveState.POWER_SAVING);
-        }
-    }
-
-    private void applyAdaptiveStepSafe(AdaptivePacingController.Step step) {
-        try {
-            var screens = displays.list();
-            var target = unique(screens, activeModeIdentity);
-            var panel = phonePanel(screens);
-            if (target == null) {
-                stopAdaptiveEngine(true);
-                activeRefreshMode = RefreshMode.STANDARD;
-                return;
-            }
-            applyAdaptiveStep(target, panel, step, SystemClock.elapsedRealtime());
-        } catch (Exception error) {
-            message = describe(error);
-            adaptiveController.onApplyResult(step.targetHz(), false, SystemClock.elapsedRealtime());
-        }
-    }
-
-    private void applyAdaptiveStep(DisplayDetectionManager.Screen target,
-                                   DisplayDetectionManager.Screen panel,
-                                   AdaptivePacingController.Step step,
-                                   long now) throws Exception {
-        var cap = activeAdaptiveCap;
-        if (cap == null) {
-            adaptiveController.onApplyResult(step.targetHz(), false, now);
-            return;
-        }
-        if (step.action() == AdaptivePacingController.Action.APPLY_IDLE_60) {
-            if (panel == null || cap.idlePanelMode() == null || adaptivePhoneOriginal == null) {
-                adaptiveController.onApplyResult(60, false, now);
-                return;
-            }
-            var idlePolicy = AppPacingController.forPanelModeAndRenderRate(
-                    cap.idlePanelMode(), cap.idleHz(), adaptivePhoneOriginal.legacy());
-            try {
-                AppPacingController.write(panel.physical, idlePolicy);
-                if (pacingCodes != null) {
-                    ExternalPacesetter.send(pacingCodes, panel.physical);
-                    var verified = ExternalPacesetter.state(surface.scheduler());
-                    if (verified == null || !panel.physical.equals(verified.forced())
-                            || !panel.physical.equals(verified.source())) {
-                        throw new IllegalStateException("SurfaceFlinger từ chối chuyển pacesetter sang panel điện thoại");
-                    }
-                    liveForcedPhysical = panel.physical;
-                }
-                if (!AppPacingController.read(panel.physical).equals(idlePolicy)) {
-                    throw new IllegalStateException("SurfaceFlinger không giữ nhịp 60 Hz trên panel");
-                }
-                adaptivePhoneIdleApplied = idlePolicy;
-                adaptivePhonePinned = true;
-                appliedBackendHz = cap.idleHz();
-                adaptiveController.onApplyResult(cap.idleHz(), true, now);
-            } catch (Exception error) {
-                try { AppPacingController.write(panel.physical, adaptivePhoneOriginal); } catch (Exception ignored) {}
-                if (cap.useExternalForHigh() && pacingCodes != null) {
-                    try {
-                        ExternalPacesetter.send(pacingCodes, target.physical);
-                        liveForcedPhysical = target.physical;
-                    } catch (Exception ignored) {}
-                }
-                adaptivePhonePinned = false;
-                if (panel.displayState != Display.STATE_ON) adaptivePhoneOffPaused = true;
-                adaptiveController.onApplyResult(cap.idleHz(), false, now);
-            }
-            return;
-        }
-
-        if (step.action() == AdaptivePacingController.Action.APPLY_TARGET) {
-            if (cap.useExternalForHigh()) {
-                if (pacingCodes != null) {
-                    ExternalPacesetter.send(pacingCodes, target.physical);
-                    var verified = ExternalPacesetter.state(surface.scheduler());
-                    if (verified == null || !target.physical.equals(verified.forced())
-                            || !target.physical.equals(verified.source())) {
-                        adaptiveController.onApplyResult(cap.highHz(), false, now);
-                        return;
-                    }
-                    liveForcedPhysical = target.physical;
-                }
-                if (adaptivePhonePinned && panel != null && adaptivePhoneOriginal != null) {
-                    try { AppPacingController.write(panel.physical, adaptivePhoneOriginal); } catch (Exception ignored) {}
-                    adaptivePhonePinned = false;
-                    adaptivePhoneIdleApplied = null;
-                }
-                appliedBackendHz = cap.highHz();
-                adaptivePhoneOffPaused = false;
-                adaptiveController.onApplyResult(cap.highHz(), true, now);
-            } else if (panel != null && cap.highPanelMode() != null && adaptivePhoneOriginal != null) {
-                var highPolicy = AppPacingController.forPanelModeAndRenderRate(
-                        cap.highPanelMode(), cap.highHz(), adaptivePhoneOriginal.legacy());
-                AppPacingController.write(panel.physical, highPolicy);
-                if (pacingCodes != null) {
-                    ExternalPacesetter.send(pacingCodes, panel.physical);
-                    liveForcedPhysical = panel.physical;
-                }
-                if (!AppPacingController.read(panel.physical).equals(highPolicy)) {
-                    adaptiveController.onApplyResult(cap.highHz(), false, now);
-                    return;
-                }
-                adaptivePhoneIdleApplied = highPolicy;
-                adaptivePhonePinned = true;
-                appliedBackendHz = cap.highHz();
-                adaptiveController.onApplyResult(cap.highHz(), true, now);
-            } else {
-                adaptiveController.onApplyResult(cap.highHz(), false, now);
-            }
-        }
-    }
-
-    @Override public Bundle setRefreshMode(String identity, String modeName, String timing,
-                                           int customHz, boolean savedProfile, String savedPhoneTiming) {
-        return work(() -> {
-            requireJournal();
-            RefreshMode requestedMode = RefreshMode.fromWire(modeName);
-            if (requestedMode == RefreshMode.STANDARD) {
-                return activateStandardInternal();
-            }
-            if (phoneScaleBackup != null) {
-                return response(false, "Đang có thay đổi màn hình chưa kết thúc");
-            }
-            if (identity == null || identity.isEmpty() || identity.startsWith("phone:")) {
-                return response(false, "Chế độ này chỉ áp dụng cho màn hình ngoài có dây");
-            }
-            if (requestedMode == RefreshMode.HIGH) {
-                return activateHighInternal(identity, timing, savedProfile, savedPhoneTiming);
-            }
-            if (requestedMode == RefreshMode.ADAPTIVE) {
-                ModeSpec targetMode = (timing == null || timing.isEmpty()) ? null : ModeSpec.parse(timing);
-                return activateAdaptiveInternal(identity, targetMode, savedProfile);
-            }
-            ModeSpec explicitPhysical = (timing == null || timing.isEmpty()) ? null : ModeSpec.parse(timing);
-            return activateCustomInternal(identity, customHz, explicitPhysical);
-        });
-    }
-
-    private Bundle activateStandardInternal() throws Exception {
-        stopAdaptiveEngine(true);
-        pendingModeAfterTrial = null;
-        pendingCustomHzAfterTrial = 0;
-        activeRefreshMode = RefreshMode.STANDARD;
-        activeModeIdentity = "";
-        requestedTargetHz = 0;
-        appliedBackendHz = 0;
-        customExactSupported = true;
-        customNearestHz = 0;
-        customPhysicalCandidate = null;
-        customReasonCode = "";
-
-        resetExternalPacing();
-        if (!phonePacing()) releasePacing();
-        if (state != null) {
-            mode.clear();
-            store(null);
-        }
-        if (samsung != null) {
-            disableSamsung();
-        }
-        journal.saveRefreshSession(null);
-        message = "Đã chuyển về chế độ Standard mặc định Samsung";
-        return response(true, message);
-    }
-
-    private Bundle activateHighInternal(String identity, String timing, boolean savedProfile,
-                                        String savedPhoneTiming) throws Exception {
-        stopAdaptiveEngine(false);
-        pendingModeAfterTrial = null;
-        pendingCustomHzAfterTrial = 0;
-        customExactSupported = true;
-        customNearestHz = 0;
-        customPhysicalCandidate = null;
-        customReasonCode = "";
-
-        var screens = displays.list();
-        var target = unique(screens, identity);
-        if (target == null || !target.wired()
-                || screens.stream().filter(DisplayDetectionManager.Screen::external).count() != 1) {
-            return response(false, "Cần đúng một màn hình ngoài có dây đã xác minh");
-        }
-        String ownForced = !liveForcedPhysical.isEmpty()
-                ? liveForcedPhysical
-                : (externalPacing != null ? externalPacing.physical() : "");
-        if (surface.ownership(ownForced) == SurfaceFlingerController.PacesetterOwnership.CONFLICT) {
-            return response(false, "SurfaceFlinger đang bị phiên hoặc ứng dụng khác điều khiển nguồn nhịp");
-        }
-        var hrInspect = inspectHighRefresh(true);
-        ModeSpec link = !target.physical.isEmpty() ? surface.activeMode(target.physical) : null;
-        if (link == null) link = ModeSpec.of(target.active);
-
-        // Unlock Samsung High Refresh first when turning on High from <=60Hz without explicit legacy fallback.
-        if (samsung == null && hrInspect.systemState() != SamsungHighRefresh.SystemState.ON
-                && hrInspect.backend() != SamsungHighRefresh.Backend.UNKNOWN
-                && hrInspect.capability() == SamsungHighRefresh.Capability.SUPPORTED
-                && (link == null || link.hz() <= 60.5f)) {
-            if (timing == null || timing.isEmpty()) {
-                Bundle unlock = enableSamsungHighRefresh(target.id, identity);
-                if (unlock.getBoolean("ok")) {
-                    activeRefreshMode = RefreshMode.HIGH;
-                    activeModeIdentity = identity;
-                    journal.saveRefreshSession(new RecoveryJournal.RefreshSession(identity, RefreshMode.HIGH, 0, ""));
-                }
-                return unlock;
-            }
-            // Start Samsung session first if target > 60Hz is requested.
-            ModeSpec requested = ModeSpec.parse(timing);
-            if (requested != null && requested.hz() > 60.5f && !target.physical.isEmpty()) {
-                ModeSpec baseline = ModeSpec.of(target.active);
-                if (baseline != null && mode.verified(target, baseline) && surface.idleForModeChange()) {
-                    var session = new SamsungHighRefresh.Session(identity, baseline);
-                    activeSamsungBackend = hrInspect.backend();
-                    journal.saveSamsung(session, true);
-                    samsung = session;
-                    samsungReconnectUntil = SystemClock.elapsedRealtime() + 15_000;
-                    SamsungHighRefresh.setWithBackend(appContext, activeSamsungBackend, true);
-                    activeRefreshMode = RefreshMode.HIGH;
-                    activeModeIdentity = identity;
-                    journal.saveRefreshSession(new RecoveryJournal.RefreshSession(identity, RefreshMode.HIGH,
-                            Math.round(requested.hz()), requested.encode()));
-                    message = "Đã gửi lệnh bật High Refresh (" + activeSamsungBackend.name()
-                            + "). Khi màn hình kết nối lại, chọn độ phân giải và Hz để thử.";
-                    return response(true, message);
-                }
-            }
-        }
-
-        String effectiveTiming = timing;
-        if (effectiveTiming == null || effectiveTiming.isEmpty()) {
-            if (link == null) return response(false, "Chưa đọc được timing màn hình ngoài");
-            effectiveTiming = link.encode();
-        }
-        Bundle result = appPacing(identity, effectiveTiming, savedProfile, savedPhoneTiming);
-        if (result.getBoolean("ok")) {
-            ModeSpec applied = ModeSpec.parse(result.getString("activeTiming", effectiveTiming));
-            int rate = applied != null ? Math.round(applied.hz()) : (link != null ? Math.round(link.hz()) : 0);
-            activeRefreshMode = RefreshMode.HIGH;
-            activeModeIdentity = identity;
-            requestedTargetHz = rate;
-            appliedBackendHz = rate;
-            journal.saveRefreshSession(new RecoveryJournal.RefreshSession(identity, RefreshMode.HIGH, rate,
-                    applied != null ? applied.encode() : ""));
-        }
-        return result;
-    }
-
-    private Bundle activateAdaptiveInternal(String identity, ModeSpec requestedMode, boolean savedProfile) throws Exception {
-        if (pacingRestore || samsungRestore || phoneTrial != null
-                || state != null && (state.pending() || state.rollback())) {
-            return response(false, "Đang có thay đổi màn hình chưa kết thúc");
-        }
-        var screens = displays.list();
-        var target = unique(screens, identity);
-        if (target == null || !target.wired()
-                || screens.stream().filter(DisplayDetectionManager.Screen::external).count() != 1) {
-            return response(false, "Cần đúng một màn hình ngoài có dây đã xác minh");
-        }
-        if (target.physical.isEmpty()) {
-            return response(false, "Chưa xác minh được Physical Display ID của màn hình ngoài");
-        }
-        var panel = phonePanel(screens);
-        if (panel == null || !canUsePhonePanel(panel)) {
-            return response(false, "Firmware chưa hỗ trợ Phone Panel Pacing để giảm nhịp về 60 Hz khi nghỉ");
-        }
-        String ownForced = !liveForcedPhysical.isEmpty()
-                ? liveForcedPhysical
-                : (externalPacing != null ? externalPacing.physical() : "");
-        var sfStatus = surface.inspect(surface.scheduler(), ownForced, target.physical, panel.physical);
-        if (sfStatus.ownership() == SurfaceFlingerController.PacesetterOwnership.CONFLICT) {
-            return response(false, "SurfaceFlinger đang bị ứng dụng khác điều khiển nguồn nhịp");
-        }
-        ModeSpec link = surface.activeMode(target.physical);
-        if (link == null) link = ModeSpec.of(target.active);
-        if (link == null) return response(false, "Chưa đọc được tín hiệu màn hình ngoài");
-
-        // If user chose a different physical mode in Adaptive, confirm physical switch first (15s trial).
-        if (requestedMode != null && !link.near(requestedMode)) {
-            stopAdaptiveEngine(false);
-            var hrInspect = inspectHighRefresh(true);
-            if (samsung == null && hrInspect.systemState() != SamsungHighRefresh.SystemState.ON
-                    && hrInspect.capability() == SamsungHighRefresh.Capability.SUPPORTED
-                    && link.hz() <= 60.5f && requestedMode.hz() > 60.5f) {
-                ModeSpec baseline = ModeSpec.of(target.active);
-                if (baseline != null && mode.verified(target, baseline) && surface.idleForModeChange()) {
-                    var session = new SamsungHighRefresh.Session(identity, baseline);
-                    activeSamsungBackend = hrInspect.backend();
-                    journal.saveSamsung(session, true);
-                    samsung = session;
-                    samsungReconnectUntil = SystemClock.elapsedRealtime() + 15_000;
-                    SamsungHighRefresh.setWithBackend(appContext, activeSamsungBackend, true);
-                    return response(true, "Đã gửi lệnh bật High Refresh (" + activeSamsungBackend.name()
-                            + "). Khi màn hình kết nối lại, chọn độ phân giải và Hz để thử.");
-                }
-            }
-            boolean useQualcomm = !modeUnavailable.isEmpty() && QualcommModeController.available();
-            pendingModeAfterTrial = RefreshMode.ADAPTIVE;
-            pendingCustomHzAfterTrial = Math.round(requestedMode.hz());
-            Bundle trial = useQualcomm
-                    ? beginQualcommTrial(target, requestedMode)
-                    : switchDmsModeForTarget(target, identity, requestedMode);
-            if (!trial.getBoolean("ok")) {
-                pendingModeAfterTrial = null;
-                pendingCustomHzAfterTrial = 0;
-                return trial;
-            }
-            if (savedProfile && state != null && state.pending()) {
-                var decision = DisplaySafetyManager.decide(state, state.token(), true, SystemClock.elapsedRealtime());
-                store(decision);
-                pendingModeAfterTrial = null;
-                pendingCustomHzAfterTrial = 0;
-                if (decision.rollback()) return response(false, "Áp lại cấu hình đã quá hạn. Đã yêu cầu khôi phục.");
-                link = surface.activeMode(target.physical);
-                if (link == null) link = requestedMode;
-            } else {
-                activeRefreshMode = RefreshMode.ADAPTIVE;
-                activeModeIdentity = identity;
-                requestedTargetHz = Math.round(requestedMode.hz());
-                return trial;
-            }
-        }
-
-        int targetMaxHz = requestedMode != null ? Math.round(requestedMode.hz()) : Math.round(link.hz());
-        ModeSpec phoneActive = surface.activeMode(panel.physical);
-        if (phoneActive == null) phoneActive = ModeSpec.of(panel.active);
-        var phoneModes = AppPacingController.panelModes(panel.physical);
-        boolean phoneRenderCaps = AppPacingController.supportsRenderRateRanges(panel.physical);
-        boolean extPacesetterReady = pacingCodes != null
-                && sfStatus.ownership() != SurfaceFlingerController.PacesetterOwnership.UNSUPPORTED
-                && sfStatus.ownership() != SurfaceFlingerController.PacesetterOwnership.UNKNOWN;
-        var cap = RenderRateCapability.assessAdaptive(
-                targetMaxHz, link, extPacesetterReady, true,
-                phoneActive, phoneModes, phoneRenderCaps, sfStatus.ownership());
-        if (!cap.supported()) {
-            stopAdaptiveEngine(true);
-            adaptiveCapReason = cap.reasonCode();
-            return response(false, adaptiveUnavailableMessage(cap.reasonCode()));
-        }
-
-        // Capture baseline ONCE for crash recovery without writing RecoveryJournal on idle/wake transitions.
-        var currentPhonePolicy = AppPacingController.read(panel.physical);
-        AppPacingController.Policy originalPhone = (pacing != null && !phonePacing() && pacing.panelPhysical().equals(panel.physical))
-                ? pacing.original()
-                : currentPhonePolicy;
-        var idlePolicy = AppPacingController.forPanelModeAndRenderRate(
-                cap.idlePanelMode(), cap.idleHz(), originalPhone.legacy());
-        var baselineBackup = new AppPacingController.Backup(
-                identity, panel.physical, originalPhone, idlePolicy, cap.idleHz(), identity, null);
-        storePacing(baselineBackup);
-        if (cap.useExternalForHigh() && pacingCodes != null) {
-            var extBackup = new ExternalPacesetter.Backup(identity, target.physical, cap.highHz());
-            journal.saveExternalPacing(extBackup);
-            externalPacing = extBackup;
-        }
-
-        activeAdaptiveCap = cap;
-        adaptiveCapReason = "";
-        adaptivePhoneOriginal = originalPhone;
-        adaptivePhoneIdleApplied = null;
-        adaptivePhonePinned = false;
-        adaptivePhoneOffPaused = false;
-        activeRefreshMode = RefreshMode.ADAPTIVE;
-        activeModeIdentity = identity;
-        requestedTargetHz = cap.highHz();
-        long now = SystemClock.elapsedRealtime();
-        var initStep = adaptiveController.configure(true, true, cap.highHz(), cap.idleHz(), now);
-        applyAdaptiveStep(target, panel, initStep, now);
-        journal.saveRefreshSession(new RecoveryJournal.RefreshSession(identity, RefreshMode.ADAPTIVE,
-                cap.highHz(), link.encode()));
-        if (inputMonitor != null) inputMonitor.start();
-        message = "Adaptive đã bật · Tối đa " + cap.highHz() + " Hz (nghỉ 3 giây về 60 Hz)";
-        Bundle out = response(true, message);
-        out.putString("activeTiming", link.encode());
-        return out;
-    }
-
-    private Bundle switchDmsModeForTarget(DisplayDetectionManager.Screen target, String identity, ModeSpec choice)
-            throws Exception {
-        Display.Mode selected = target.match(choice);
-        if (selected == null) return response(false, "Mode không còn khả dụng");
-        return tryModeInternal(target.id, identity, selected.getModeId());
-    }
-
-    private Bundle activateCustomInternal(String identity, int rawHz, ModeSpec confirmedPhysicalMode) throws Exception {
-        stopAdaptiveEngine(false);
-        int customHz = Math.max(RenderRateCapability.CUSTOM_MIN_HZ, Math.min(RenderRateCapability.CUSTOM_MAX_HZ, rawHz));
-        if (pacingRestore || samsungRestore || phoneTrial != null
-                || state != null && (state.pending() || state.rollback())) {
-            return response(false, "Đang có thay đổi màn hình chưa kết thúc");
-        }
-        var screens = displays.list();
-        var target = unique(screens, identity);
-        if (target == null || !target.wired()
-                || screens.stream().filter(DisplayDetectionManager.Screen::external).count() != 1) {
-            return response(false, "Cần đúng một màn hình ngoài có dây đã xác minh");
-        }
-        if (target.physical.isEmpty()) {
-            return response(false, "Chưa xác minh được Physical Display ID của màn hình ngoài");
-        }
-        var panel = phonePanel(screens);
-        String ownForced = !liveForcedPhysical.isEmpty()
-                ? liveForcedPhysical
-                : (externalPacing != null ? externalPacing.physical() : "");
-        var sfStatus = surface.inspect(surface.scheduler(), ownForced, target.physical,
-                panel != null ? panel.physical : "");
-        if (sfStatus.ownership() == SurfaceFlingerController.PacesetterOwnership.CONFLICT) {
-            return response(false, "SurfaceFlinger đang bị ứng dụng khác điều khiển nguồn nhịp");
-        }
-        ModeSpec link = surface.activeMode(target.physical);
-        if (link == null) link = ModeSpec.of(target.active);
-        if (link == null) return response(false, "Chưa đọc được timing màn hình ngoài");
-
-        // Explicit user-confirmed physical mode switch for Custom target.
-        if (confirmedPhysicalMode != null && !link.near(confirmedPhysicalMode)) {
-            boolean useQualcomm = !modeUnavailable.isEmpty() && QualcommModeController.available();
-            pendingModeAfterTrial = RefreshMode.CUSTOM;
-            pendingCustomHzAfterTrial = customHz;
-            Bundle trial = useQualcomm
-                    ? beginQualcommTrial(target, confirmedPhysicalMode)
-                    : switchDmsModeForTarget(target, identity, confirmedPhysicalMode);
-            if (!trial.getBoolean("ok")) {
-                pendingModeAfterTrial = null;
-                pendingCustomHzAfterTrial = 0;
-            } else {
-                activeRefreshMode = RefreshMode.CUSTOM;
-                activeModeIdentity = identity;
-                requestedTargetHz = customHz;
-            }
-            return trial;
-        }
-
-        var externalCandidates = new ArrayList<ModeSpec>();
-        externalCandidates.add(link);
-        if (!modeUnavailable.isEmpty() && QualcommModeController.available()) {
-            try {
-                for (var t : QualcommModeController.open().timings()) externalCandidates.add(t.mode());
-            } catch (Exception ignored) {}
-        } else if (target.modes != null) {
-            for (var m : target.modes) externalCandidates.add(ModeSpec.of(m));
-        }
-        var cleanExternalModes = ExternalPacesetter.cleanDesktopChoices(externalCandidates, link);
-
-        boolean phonePanelOk = canUsePhonePanel(panel);
-        ModeSpec phoneActive = panel == null ? null : surface.activeMode(panel.physical);
-        if (phoneActive == null && panel != null) phoneActive = ModeSpec.of(panel.active);
-        java.util.List<AppPacingController.PanelMode> phoneModes = phonePanelOk
-                ? AppPacingController.panelModes(panel.physical) : java.util.List.of();
-        boolean phoneRenderCaps = phonePanelOk && AppPacingController.supportsRenderRateRanges(panel.physical);
-        boolean extPacesetterReady = pacingCodes != null
-                && sfStatus.ownership() != SurfaceFlingerController.PacesetterOwnership.UNSUPPORTED
-                && sfStatus.ownership() != SurfaceFlingerController.PacesetterOwnership.UNKNOWN;
-
-        var plan = RenderRateCapability.resolveCustomTarget(
-                customHz, link, cleanExternalModes, extPacesetterReady, phonePanelOk,
-                phoneActive, phoneModes, phoneRenderCaps, sfStatus.ownership());
-
-        requestedTargetHz = customHz;
-        activeModeIdentity = identity;
-        customPhysicalCandidate = plan.physicalCandidate();
-        customReasonCode = plan.reasonCode();
-        customNearestHz = plan.nearestSupportedHz();
-
-        if (plan.route() == RenderRateCapability.Route.NONE
-                || (plan.requiresProbe() && Boolean.FALSE.equals(rejectedRenderRates.get(customHz)))) {
-            customExactSupported = false;
-            message = customUnsupportedMessage(customHz, plan.nearestSupportedHz(), plan.physicalCandidate());
-            Bundle out = response(false, message);
-            out.putInt("requestedHz", customHz);
-            out.putInt("appliedHz", appliedBackendHz);
-            out.putInt("nearestHz", plan.nearestSupportedHz());
-            return out;
-        }
-
-        if (plan.route() == RenderRateCapability.Route.EXTERNAL_PACESETTER) {
-            if (!phonePacing()) releasePacing();
-            forceExternalPacing(target, plan.appliedHz());
-            activeRefreshMode = RefreshMode.CUSTOM;
-            appliedBackendHz = plan.appliedHz();
-            customExactSupported = true;
-            customReasonCode = "OK";
-            journal.saveRefreshSession(new RecoveryJournal.RefreshSession(identity, RefreshMode.CUSTOM,
-                    appliedBackendHz, link.encode()));
-            message = "Custom đã áp dụng " + appliedBackendHz + " Hz (External Monitor)";
-            return response(true, message);
-        }
-
-        // PHONE_PANEL_MODE or PHONE_PANEL_RENDER_CAP
-        var currentPolicy = AppPacingController.read(panel.physical);
-        AppPacingController.Policy original = (pacing != null && !phonePacing() && pacing.panelPhysical().equals(panel.physical))
-                ? pacing.original()
-                : currentPolicy;
-        var appliedPolicy = AppPacingController.forPanelModeAndRenderRate(
-                plan.panelMode(), customHz, original.legacy());
-        AppPacingController.Policy prevApplied = currentPolicy;
-        String prevForced = liveForcedPhysical;
-
-        AppPacingController.write(panel.physical, appliedPolicy);
-        boolean ok = AppPacingController.read(panel.physical).equals(appliedPolicy);
-        if (ok && pacingCodes != null) {
-            try {
-                ExternalPacesetter.send(pacingCodes, panel.physical);
-                var sfAfter = ExternalPacesetter.state(surface.scheduler());
-                ok = sfAfter != null && panel.physical.equals(sfAfter.forced()) && panel.physical.equals(sfAfter.source());
-            } catch (Exception ignored) {
-                ok = false;
-            }
-        }
-        if (ok && plan.requiresProbe()) {
-            SystemClock.sleep(120);
-            float actualRender = surface.renderRateForDisplay(surface.scheduler(), panel.physical);
-            if (!Float.isFinite(actualRender) || Math.abs(actualRender - customHz) > 1.5f) {
-                ok = false;
-            }
-        }
-        if (!ok) {
-            try { AppPacingController.write(panel.physical, prevApplied); } catch (Exception ignored) {}
-            if (pacingCodes != null) {
-                try {
-                    ExternalPacesetter.send(pacingCodes, prevForced.isEmpty() ? null : prevForced);
-                } catch (Exception ignored) {}
-            }
-            if (plan.requiresProbe()) rejectedRenderRates.put(customHz, false);
-            customExactSupported = false;
-            customReasonCode = "BACKEND_REJECTED";
-            message = customUnsupportedMessage(customHz, plan.nearestSupportedHz(), plan.physicalCandidate());
-            Bundle out = response(false, message);
-            out.putInt("requestedHz", customHz);
-            out.putInt("appliedHz", appliedBackendHz);
-            out.putInt("nearestHz", plan.nearestSupportedHz());
-            return out;
-        }
-
-        if (pacingCodes != null) {
-            liveForcedPhysical = panel.physical;
-            var extBackup = new ExternalPacesetter.Backup(identity, panel.physical, customHz);
-            journal.saveExternalPacing(extBackup);
-            externalPacing = extBackup;
-        }
-        storePacing(new AppPacingController.Backup(
-                identity, panel.physical, original, appliedPolicy, customHz, identity, null));
-        activeRefreshMode = RefreshMode.CUSTOM;
-        appliedBackendHz = customHz;
-        customExactSupported = true;
-        customReasonCode = "OK";
-        journal.saveRefreshSession(new RecoveryJournal.RefreshSession(identity, RefreshMode.CUSTOM,
-                appliedBackendHz, link.encode()));
-        message = "Custom đã áp dụng " + appliedBackendHz + " Hz (Phone Panel)";
-        return response(true, message);
-    }
-
-    private static String adaptiveUnavailableMessage(String reasonCode) {
-        return switch (reasonCode) {
-            case "FOREIGN_CONFLICT" -> "SurfaceFlinger đang bị ứng dụng khác điều khiển; không thể bật Adaptive";
-            case "NO_EXTERNAL_PACESETTER" -> "Firmware không hỗ trợ chuyển nguồn nhịp ngoài mà không đổi tín hiệu vật lý";
-            case "NO_PHONE_PANEL", "NO_PHONE_60HZ" -> "Panel điện thoại không hỗ trợ mức nghỉ 60 Hz an toàn cho Adaptive";
-            case "SIGNAL_MISMATCH" -> "Mức Hz mục tiêu vượt quá tín hiệu vật lý hiện tại của màn hình ngoài";
-            default -> "Firmware hiện tại chưa xác minh được khả năng chuyển nhịp Adaptive không đổi tín hiệu vật lý";
-        };
-    }
-
-    private static String customUnsupportedMessage(int requestedHz, int nearestHz, ModeSpec physicalCandidate) {
-        String base = "Backend không hỗ trợ chính xác " + requestedHz + " Hz không đổi tín hiệu vật lý. Mức gần nhất: "
-                + nearestHz + " Hz.";
-        if (physicalCandidate != null) {
-            base += " Có thể đổi mode vật lý sang " + physicalCandidate.width() + " × " + physicalCandidate.height()
-                    + " · " + RefreshRateMonitor.hz(physicalCandidate.hz()) + " Hz (cần xác nhận).";
-        }
-        return base;
+                || phoneTrial != null || !lights.isEmpty() || !scaledDisplays.isEmpty();
     }
 
     private void requestSamsungRestore() throws Exception {
@@ -2524,9 +1716,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     @Override public Bundle prepareForPackageChange() {
         return work(() -> {
             requireJournal();
-            stopAdaptiveEngine(true);
-            activeRefreshMode = RefreshMode.STANDARD;
-            activeModeIdentity = "";
             if (samsung != null && !samsungRestore) requestSamsungRestore();
             if (phoneTrial != null) settlePhoneTrial(false);
             if (externalPolicy != null) {
@@ -2551,11 +1740,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     }
 
     private Bundle beginRestore() throws Exception {
-        stopAdaptiveEngine(true);
-        activeRefreshMode = RefreshMode.STANDARD;
-        activeModeIdentity = "";
-        appliedBackendHz = 0;
-        requestedTargetHz = 0;
         var screens = displays.list();
         for (var entry : new ArrayList<>(scaledDisplays.entrySet())) {
             var backup = entry.getValue();
@@ -2579,7 +1763,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         }
         pacingRestore = pacing != null;
         phoneDisplayRestore = false;
-        externalPacingRestore = externalPacing != null || !liveForcedPhysical.isEmpty();
+        externalPacingRestore = externalPacing != null;
         if (state != null) store(DisplaySafetyManager.rollback(state, true));
         restoreLights.addAll(lights.keySet());
         tick();
@@ -2599,15 +1783,10 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private void requestRestoreOnDeath() {
         handler.post(() -> {
             try {
-                stopAdaptiveEngine(true);
-                activeRefreshMode = RefreshMode.STANDARD;
-                activeModeIdentity = "";
                 if (phoneTrial != null) settlePhoneTrial(false);
                 if (state != null && state.pending()) {
                     store(DisplaySafetyManager.rollback(state, false));
                 }
-                resetExternalPacing();
-                if (!phonePacing()) releasePacing();
                 tick();
             }
             catch (Exception e) { message = describe(e); }
@@ -2615,7 +1794,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     }
 
     @Override public void destroy() {
-        stopAdaptiveEngine(true);
         if (samsungSettingsObserver != null) {
             try { SamsungHighRefresh.resolveShellContext(appContext).getContentResolver().unregisterContentObserver(samsungSettingsObserver); }
             catch (Exception ignored) {}

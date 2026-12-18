@@ -77,28 +77,6 @@ final class ServiceMessageLocalizer {
                     "Profile reapply timed out. Restore requested.";
             case "Đã trả mode điện thoại về Android" -> "Restored Android defaults for the phone display";
             case "Đã khôi phục cài đặt màn hình điện thoại" -> "Restored the previous phone display settings";
-            case "Đã chuyển về chế độ Standard mặc định Samsung" -> "Switched to Standard mode (Samsung default)";
-            case "Chế độ này chỉ áp dụng cho màn hình ngoài có dây" -> "This mode only applies to a wired external display";
-            case "Chưa xác minh được Physical Display ID của màn hình ngoài" -> "Could not verify external display Physical Display ID";
-            case "SurfaceFlinger đang bị ứng dụng khác điều khiển nguồn nhịp" -> "SurfaceFlinger pacing is controlled by another app";
-            case "Firmware chưa hỗ trợ Phone Panel Pacing để giảm nhịp về 60 Hz khi nghỉ" ->
-                    "Firmware does not support Phone Panel Pacing to drop to 60 Hz while idle";
-            case "SurfaceFlinger đang bị ứng dụng khác điều khiển; không thể bật Adaptive" ->
-                    "SurfaceFlinger is controlled by another app; cannot enable Adaptive";
-            case "Firmware không hỗ trợ chuyển nguồn nhịp ngoài mà không đổi tín hiệu vật lý" ->
-                    "Firmware does not support switching external pacing without changing the physical signal";
-            case "Panel điện thoại không hỗ trợ mức nghỉ 60 Hz an toàn cho Adaptive" ->
-                    "Phone panel does not support a safe 60 Hz idle rate for Adaptive";
-            case "Mức Hz mục tiêu vượt quá tín hiệu vật lý hiện tại của màn hình ngoài" ->
-                    "Target Hz exceeds the current external display physical signal";
-            case "Firmware hiện tại chưa xác minh được khả năng chuyển nhịp Adaptive không đổi tín hiệu vật lý" ->
-                    "Firmware has not verified Adaptive pacing without changing the physical display signal";
-            case "Màn hình ngoài đã ngắt; đã dừng Adaptive an toàn" -> "External display disconnected; stopped Adaptive safely";
-            case "Đã dừng Adaptive an toàn" -> "Stopped Adaptive safely";
-            case "Hệ thống hoặc ứng dụng khác đã đổi cấu hình tần số; Adaptive đã dừng" ->
-                    "System or another app changed refresh settings; Adaptive stopped";
-            case "Ứng dụng khác đang điều khiển SurfaceFlinger; Adaptive nhường quyền" ->
-                    "Another app took control of SurfaceFlinger; Adaptive yielded";
             default -> translateParameterized(line);
         };
     }
@@ -164,19 +142,6 @@ final class ServiceMessageLocalizer {
         }
         if (line.startsWith("Chế độ này không dùng cho ")) {
             return "This mode is not available for " + line.substring("Chế độ này không dùng cho ".length());
-        }
-        if (line.startsWith("Adaptive đã bật · Tối đa ")) {
-            return line.replace("Adaptive đã bật · Tối đa ", "Adaptive enabled · Max ")
-                    .replace(" (nghỉ 3 giây về 60 Hz)", " (drops to 60 Hz after 3s idle)");
-        }
-        if (line.startsWith("Custom đã áp dụng ")) {
-            return "Custom applied " + line.substring("Custom đã áp dụng ".length());
-        }
-        if (line.startsWith("Backend không hỗ trợ chính xác ")) {
-            return line.replace("Backend không hỗ trợ chính xác ", "Backend does not support exact ")
-                    .replace(" không đổi tín hiệu vật lý. Mức gần nhất: ", " without changing the physical signal. Nearest supported: ")
-                    .replace(" Có thể đổi mode vật lý sang ", " Physical mode switch available to ")
-                    .replace(" (cần xác nhận).", " (requires confirmation).");
         }
         return line;
     }

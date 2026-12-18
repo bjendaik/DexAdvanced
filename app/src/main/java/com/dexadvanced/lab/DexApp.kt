@@ -121,17 +121,20 @@ internal fun DexApp(
     val context = LocalContext.current
     val latest by ModuleUpdates.latest.collectAsStateWithLifecycle()
     val offers by ModuleUpdates.offers.collectAsStateWithLifecycle()
+    LaunchedEffect(offers) { onRefreshModules() }
     val updates = offers.updates
     val pages = buildList {
         add(NavDestination(NavIds.OVERVIEW, stringResource(R.string.nav_overview), R.drawable.ic_dashboard))
         for (spec in installedSpecs) {
             val feature = loadedFeatures[spec.id]
+            val title = spec.title(context)
+            val iconRes = spec.iconRes(context)
             when {
                 spec.activityClass != null ->
-                    add(NavDestination(spec.id, stringResource(spec.titleRes), spec.iconRes,
+                    add(NavDestination(spec.id, title, iconRes,
                         activitySpec = spec, updateAvailable = spec.id in updates))
                 feature != null ->
-                    add(NavDestination(spec.id, stringResource(spec.titleRes), spec.iconRes, feature,
+                    add(NavDestination(spec.id, title, iconRes, feature,
                         updateAvailable = spec.id in updates))
             }
         }
@@ -310,7 +313,7 @@ internal fun DexApp(
                                             // references tied to the view AndroidView actually displays.
                                             val moduleView = remember {
                                                 feature.createAndroidView(
-                                                    context, dark, primaryInt, onPrimaryInt, surfaceInt, spec.iconRes
+                                                    context, dark, primaryInt, onPrimaryInt, surfaceInt, spec.iconRes(context)
                                                 )
                                             }
                                             if (moduleView != null) {
@@ -328,7 +331,7 @@ internal fun DexApp(
                                                     primaryColor = primaryInt,
                                                     onPrimaryColor = onPrimaryInt,
                                                     surfaceColor = surfaceInt,
-                                                    iconRes = spec.iconRes,
+                                                    iconRes = spec.iconRes(context),
                                                     tooltip = { tip, content -> HoverTooltip(tip, content = content) },
                                                     heading = { PageHeading(selected.label, selected.icon) },
                                                 )

@@ -18,7 +18,6 @@ final class RecoveryJournal {
     private final AtomicFile systemRefreshFile;
     private final AtomicFile phoneScaleFile;
     private final AtomicFile externalScaleFile;
-    private final AtomicFile refreshModeFile;
 
     RecoveryJournal(String packageName) throws Exception {
         File directory = new File("/data/local/tmp", packageName + "-display-recovery");
@@ -34,34 +33,7 @@ final class RecoveryJournal {
         systemRefreshFile = new AtomicFile(new File(directory, "system-refresh.json"));
         phoneScaleFile = new AtomicFile(new File(directory, "phone-scale.json"));
         externalScaleFile = new AtomicFile(new File(directory, "external-scale.json"));
-        refreshModeFile = new AtomicFile(new File(directory, "refresh-mode.json"));
         new File(directory, "dex-session.json").delete();
-    }
-
-    record RefreshSession(String identity, RefreshMode mode, int targetHz, String timing) {}
-
-    RefreshSession refreshSession() throws Exception {
-        JSONObject data = read(refreshModeFile);
-        if (data == null) return null;
-        RefreshMode mode = RefreshMode.parseNullable(data.optString("mode", ""));
-        if (mode == null || mode == RefreshMode.STANDARD) return null;
-        return new RefreshSession(
-                data.optString("identity", ""),
-                mode,
-                data.optInt("targetHz", 0),
-                data.optString("timing", ""));
-    }
-
-    void saveRefreshSession(RefreshSession session) throws Exception {
-        if (session == null || session.mode() == null || session.mode() == RefreshMode.STANDARD) {
-            refreshModeFile.delete();
-            return;
-        }
-        write(refreshModeFile, new JSONObject()
-                .put("identity", session.identity() == null ? "" : session.identity())
-                .put("mode", session.mode().name())
-                .put("targetHz", session.targetHz())
-                .put("timing", session.timing() == null ? "" : session.timing()));
     }
 
     record PhoneScale(String identity, int userId, PhoneScaleController.Config original) {}

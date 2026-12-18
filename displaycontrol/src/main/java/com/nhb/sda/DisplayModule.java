@@ -251,45 +251,9 @@ public final class DisplayModule {
         Bundle snapshot = app.shizuku.snapshot();
         if (changingHighRefresh || !app.shizuku.connected() || !snapshot.getBoolean("journal")
                 || snapshot.getBoolean("recovering") || !snapshot.getString("token", "").isEmpty()) return false;
-        RefreshMode activeMode = RefreshMode.fromWire(snapshot.getString("refreshMode", ""));
-        if (activeMode != RefreshMode.STANDARD
-                || snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession")) return true;
+        if (snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession")) return true;
         return screen != null && screen.getInt("type") == DisplayDetectionManager.EXTERNAL
                 && !screen.getString("identity", "").isEmpty() && app.settings.on(SettingsRepository.WIRED);
-    }
-
-    RefreshMode refreshMode() {
-        Bundle snapshot = app.shizuku.snapshot();
-        RefreshMode explicit = RefreshMode.parseNullable(snapshot.getString("refreshMode", ""));
-        if (explicit != null && explicit != RefreshMode.STANDARD) return explicit;
-        if (snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession")) {
-            return RefreshMode.HIGH;
-        }
-        return RefreshMode.STANDARD;
-    }
-
-    RefreshMode.AdaptiveState adaptiveState() {
-        return RefreshMode.AdaptiveState.fromWire(app.shizuku.snapshot().getString("adaptiveState", ""));
-    }
-
-    void setRefreshMode(Activity host, String identity, String displayName, RefreshMode mode,
-                        String timing, int customHz, Consumer<Bundle> callback) {
-        if (!app.shizuku.connected() || changingHighRefresh) return;
-        changingHighRefresh = true;
-        app.shizuku.changed();
-        if (mode != RefreshMode.STANDARD) {
-            FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
-        }
-        String savedPhone = app.profiles.savedPhoneTiming(app.shizuku.snapshot());
-        app.shizuku.submit(
-                api -> api.setRefreshMode(identity, mode.name(), timing, customHz, false, savedPhone),
-                result -> {
-                    if (result.getBoolean("ok") && identity != null && !identity.isEmpty() && !identity.startsWith("phone:")) {
-                        ModeSpec spec = timing != null && !timing.isEmpty() ? ModeSpec.parse(timing) : null;
-                        app.profiles.saveRefreshMode(identity, displayName, mode, spec, customHz);
-                    }
-                    finishToggle(result, callback);
-                });
     }
 
     void toggleHighRefresh(Activity host, Bundle screen, Consumer<Bundle> callback) {
@@ -297,19 +261,7 @@ public final class DisplayModule {
         var snapshot = app.shizuku.snapshot();
         changingHighRefresh = true;
         app.shizuku.changed();
-        RefreshMode activeMode = refreshMode();
-        if (activeMode != RefreshMode.STANDARD && !"EXTERNAL".equals(snapshot.getString("highRefreshOwnership"))) {
-            String identity = screen != null ? screen.getString("identity", "") : "";
-            String name = screen != null ? screen.getString("name", "") : "";
-            app.shizuku.submit(
-                    api -> api.setRefreshMode(identity, RefreshMode.STANDARD.name(), null, 0, false, ""),
-                    result -> {
-                        if (result.getBoolean("ok") && !identity.isEmpty()) {
-                            app.profiles.saveRefreshMode(identity, name, RefreshMode.STANDARD, null, 0);
-                        }
-                        finishToggle(result, callback);
-                    });
-        } else if (snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession")) {
+        if (snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession")) {
             app.shizuku.submit(IDisplayControl::disableSamsungHighRefresh, result -> finishToggle(result, callback));
         } else {
             FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
@@ -334,19 +286,7 @@ public final class DisplayModule {
                 answeredToken = token;
                 if (keep && result.containsKey("saved")) {
                     var saved = ModeSpec.parse(result.getString("saved"));
-                    String savedId = result.getString("identity");
-                    String savedName = result.getString("name");
-                    if (saved != null) {
-                        app.profiles.saveMode(savedId, savedName, saved);
-                        if (savedId != null && !savedId.startsWith("phone:")) {
-                            RefreshMode mode = refreshMode();
-                            if (mode == RefreshMode.STANDARD && saved.hz() > 60.5f) {
-                                mode = RefreshMode.HIGH;
-                            }
-                            app.profiles.saveRefreshMode(savedId, savedName, mode, saved,
-                                    mode == RefreshMode.CUSTOM ? Math.round(saved.hz()) : 0);
-                        }
-                    }
+                    if (saved != null) app.profiles.saveMode(result.getString("identity"), result.getString("name"), saved);
                 }
             }
             answeringTrial = false;

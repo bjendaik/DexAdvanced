@@ -358,6 +358,10 @@ internal object ModulePackageChange {
     enum class Stage { WORKING, COMMITTING, WAITING, CANCELLING }
     enum class WaitingResult { ACCEPTED, IGNORED, CANCELLED }
     class RemovalFailure(val reason: Int, diagnostic: String, cause: Throwable) : IllegalStateException(diagnostic, cause)
+    class UpdateCleanupFailure(val moduleId: String, val reason: Int, diagnostic: String, cause: Throwable) : IllegalStateException(diagnostic, cause)
+
+    private const val MAX_UPDATE_CLEANUP_ATTEMPTS = 3
+    private const val UPDATE_CLEANUP_RETRY_DELAY_MS = 350L
 
     data class SplitVerification(val version: String, val hash: String)
 
@@ -449,7 +453,7 @@ internal object ModulePackageChange {
     @JvmStatic fun prepare(context: Context) {
         val app = context.applicationContext
         val installed = ModuleRegistry.installedIds(app)
-        val features = ModuleRegistry.ALL
+        val features = ModuleRegistry.specs(app)
             .filter { it.entryClass != null && it.id in installed }
             .map { spec ->
                 checkNotNull(ModuleRegistry.loadFeature(app, spec, installed)) { "Entry point unavailable: ${spec.id}" }
@@ -475,25 +479,97 @@ internal object ModulePackageChange {
     internal fun removalOwners(id: String, installed: Set<String>): Set<String> =
         PackageSessionCoordinator.removalOwners(id, installed)
 
+    private fun isTransientUpdateCleanupFailure(app: Context, id: String, error: Throwable): Boolean {
+        if (error is SecurityException || error is CancellationException || error is LinkageError || error is DexSessionInUseException) {
+            return false
+        }
+        val manualRequired = CoreServices.recovery().inspectOwners(app, setOf(id))
+            .any { it.pending && (!it.recoverableNow || it.corrupted) }
+        if (manualRequired) return false
+        val msg = error.message.orEmpty().lowercase()
+        if ("shizuku" in msg || "reconnect" in msg || "entry point unavailable" in msg || "corrupt" in msg) {
+            return false
+        }
+        return true
+    }
+
     @JvmStatic fun prepareUpdate(context: Context, id: String) {
         val app = context.applicationContext
-        val spec = checkNotNull(ModuleRegistry.find(id))
+        val installed = ModuleRegistry.installedIds(app)
+        check(id in installed) { "Module is not installed: $id" }
+        val spec = checkNotNull(ModuleRegistry.find(app, id)) { "Unknown module: $id" }
         val owners = setOf(id)
-        change.prepareForOwners(owners, listOf(PackageChange.Cleanup {
-            if (spec.entryClass != null) {
-                val feature = checkNotNull(ModuleRegistry.loadFeature(app, spec)) { "Entry point unavailable: $id" }
-                runBlocking { feature.prepareForPackageChange(app) }
+        var phase = R.string.package_remove_services
+        try {
+            change.prepareForOwners(owners, listOf(PackageChange.Cleanup {
+                runBoundedCleanup(app, id) { currentPhase ->
+                    phase = R.string.package_remove_services
+                    currentPhase(R.string.package_remove_services)
+                    if (spec.entryClass != null) {
+                        val feature = checkNotNull(ModuleRegistry.loadFeature(app, spec, installed)) {
+                            "Entry point unavailable: $id"
+                        }
+                        runBlocking { feature.prepareForPackageChange(app) }
+                    }
+                    phase = R.string.package_remove_journal
+                    currentPhase(R.string.package_remove_journal)
+                    CoreServices.recovery().prepareForOwners(app, owners)
+                    phase = R.string.package_remove_resources
+                    currentPhase(R.string.package_remove_resources)
+                    val remaining = CoreServices.resources().snapshot().filterValues { it in owners }
+                    check(remaining.isEmpty()) { "Unreleased resources: ${remaining.keys.joinToString()}" }
+                }
+            }))
+        } catch (error: Throwable) {
+            if (error !is Exception && error !is LinkageError) throw error
+            if (error is SecurityException || error is CancellationException || error is DexSessionInUseException) throw error
+            val manualHints = CoreServices.recovery().inspectOwners(app, owners)
+                .filter { it.pending && (!it.recoverableNow || it.corrupted) && it.manualHint.isNotBlank() }
+                .joinToString("; ") { it.manualHint }
+            val diagnostic = buildString {
+                append("Update cleanup of ").append(id).append(": ").append(app.getString(phase))
+                append("; Shizuku=").append(ShizukuAccess.status())
+                if (manualHints.isNotEmpty()) append("; manual=").append(manualHints)
+                error.message?.takeIf(String::isNotBlank)?.let { append("; detail=").append(it) }
             }
-            CoreServices.recovery().prepareForOwners(app, owners)
-            val remaining = CoreServices.resources().snapshot().filterValues { it in owners }
-            check(remaining.isEmpty()) { "Unreleased resources: ${remaining.keys.joinToString()}" }
-        }))
+            throw UpdateCleanupFailure(id, phase, diagnostic, error)
+        }
+    }
+
+    internal fun runBoundedCleanup(
+        app: Context,
+        id: String,
+        retryDelayMs: Long = UPDATE_CLEANUP_RETRY_DELAY_MS,
+        step: (onPhase: (Int) -> Unit) -> Unit,
+    ) {
+        var attempt = 0
+        while (true) {
+            attempt++
+            try {
+                step { }
+                return
+            } catch (error: Throwable) {
+                if (error !is Exception && error !is LinkageError) throw error
+                if (attempt >= MAX_UPDATE_CLEANUP_ATTEMPTS || !isTransientUpdateCleanupFailure(app, id, error)) {
+                    throw error
+                }
+                DiagnosticLog.event(id, "package.update.cleanup-retry:$attempt:${error.javaClass.simpleName}")
+                if (retryDelayMs > 0L) {
+                    try {
+                        Thread.sleep(retryDelayMs)
+                    } catch (interrupted: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw interrupted
+                    }
+                }
+            }
+        }
     }
 
     @JvmStatic fun prepareRemoval(context: Context, id: String) {
         val app = context.applicationContext
         val installed = ModuleRegistry.installedIds(app)
-        val spec = checkNotNull(ModuleRegistry.find(id))
+        val spec = checkNotNull(ModuleRegistry.find(app, id))
         check(id in installed)
         val owners = removalOwners(id, installed)
         val lastScreenPowerUser = DexScreenOffService.RESOURCE_OWNER in owners
