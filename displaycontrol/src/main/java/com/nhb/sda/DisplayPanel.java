@@ -1020,15 +1020,44 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         return state.getInt("pacingRate", 60);
     }
 
+    static boolean shouldShowAdaptiveControl(
+            Bundle selected, boolean virtualSelected, boolean internalDex, boolean phoneSelected, Bundle state) {
+        if (selected == null || state == null) return false;
+        return shouldShowAdaptiveControl(
+                true,
+                virtualSelected,
+                internalDex,
+                phoneSelected,
+                selected.getInt("type"),
+                selected.getBoolean("wired", true),
+                state.getBoolean("adaptiveHighRefreshReady"),
+                state.getBoolean("highRefreshActive"),
+                state.getString("highRefreshSystemState"),
+                state.getBoolean("samsungSession"));
+    }
+
+    static boolean shouldShowAdaptiveControl(
+            boolean hasSelected,
+            boolean virtualSelected,
+            boolean internalDex,
+            boolean phoneSelected,
+            int displayType,
+            boolean wiredFlag,
+            boolean adaptiveHighRefreshReady,
+            boolean highRefreshActive,
+            String highRefreshSystemState,
+            boolean samsungSession) {
+        if (!hasSelected || virtualSelected || internalDex || phoneSelected) return false;
+        if (displayType != DisplayDetectionManager.EXTERNAL || !wiredFlag) return false;
+        return adaptiveHighRefreshReady
+                || highRefreshActive
+                || "ON".equals(highRefreshSystemState)
+                || samsungSession;
+    }
+
     private void renderAdaptiveControl(Bundle state, boolean ready) {
         if (adaptiveToggle == null || adaptiveStatus == null) return;
-        boolean wiredExternal = selected != null && !virtualSelected && !internalDexSelected() && !phoneSelected()
-                && selected.getInt("type") == DisplayDetectionManager.EXTERNAL
-                && selected.getBoolean("wired");
-        boolean highRefreshOn = state.getBoolean("highRefreshActive")
-                || "ON".equals(state.getString("highRefreshSystemState"))
-                || state.getBoolean("samsungSession");
-        if (!wiredExternal || !highRefreshOn) {
+        if (!shouldShowAdaptiveControl(selected, virtualSelected, internalDexSelected(), phoneSelected(), state)) {
             adaptiveToggle.setVisibility(View.GONE);
             adaptiveStatus.setVisibility(View.GONE);
             return;
@@ -1077,6 +1106,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             case "FOREIGN_CONFLICT" -> host.getString(R.string.z_display_adaptive_unavailable_conflict);
             case "NO_EXTERNAL_PACESETTER" -> host.getString(R.string.z_display_adaptive_unavailable_no_pacesetter);
             case "NO_PHONE_PANEL", "NO_PHONE_60HZ" -> host.getString(R.string.z_display_adaptive_unavailable_no_phone);
+            case "RATE_60HZ_OR_LESS" -> host.getString(R.string.z_display_z_adaptive_unavailable_60hz_signal);
+            case "SIGNAL_MISMATCH" -> host.getString(R.string.z_display_z_adaptive_unavailable_signal_mismatch);
             default -> host.getString(R.string.z_display_adaptive_unavailable_generic);
         };
     }

@@ -1,7 +1,7 @@
 {
   "id": "displaycontrol",
   "title": "Display Control",
-  "version": "1.1.0-dev.3",
+  "version": "1.1.0-dev.4",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",
@@ -21,7 +21,7 @@
   "requiredCapabilities": {"shizuku": 1, "display.management": 1, "display.dex_session": 1, "display.power": 1, "resources": 2, "recovery": 2, "tutorial": 1, "diagnostics": 1},
   "minSdk": 31,
   "releaseNotes": {
-    "version": "1.1.0-dev.3",
+    "version": "1.1.0-dev.4",
     "releaseDate": "2026-12-18",
     "translations": {
       "en": {
@@ -30,7 +30,8 @@
           "Saved Adaptive state per display profile with automatic game/high-FPS guard and safe recovery cleanup during module OTA."
         ],
         "fixes": [
-          "Fixed Display Control cleanup, deferred disconnected Scale journal preservation, and Shizuku UserService teardown during module-only OTA updates."
+          "Fixed missing wired flag on display state bundles that kept the Adaptive switch hidden when wired DeX High Refresh was active.",
+          "Improved Adaptive availability detection for active >60 Hz signals and external App Pacing, and ensured module removal completes full state restoration before teardown."
         ],
         "improvements": [
           "Preserved the complete Stable 1.0.1 layout and all existing display, scale, DPI, brightness, DDC, and profile controls."
@@ -42,7 +43,8 @@
           "Lưu trạng thái Adaptive theo profile màn hình, tự giữ nhịp cao khi chơi game/dựng hình liên tục và giải phóng tài nguyên an toàn khi cập nhật OTA."
         ],
         "fixes": [
-          "Khắc phục lỗi giải phóng tài nguyên, bảo toàn nhật ký Scale khi màn hình chưa cắm lại và dừng UserService khi cập nhật Display Control qua OTA."
+          "Khắc phục thiếu cờ wired trong dữ liệu màn hình khiến công tắc Adaptive bị ẩn khi đã bật tần số cao trên DeX có dây.",
+          "Nhận diện đầy đủ trạng thái High Refresh / App Pacing >60 Hz cho Adaptive và hoàn tất khôi phục đầy đủ trạng thái khi gỡ module."
         ],
         "improvements": [
           "Giữ nguyên giao diện và toàn bộ chức năng của bản Stable 1.0.1 (High Refresh, độ phân giải, tần số quét, App Pacing, Scale, DPI, độ sáng, DDC và profile màn hình)."

@@ -207,8 +207,13 @@ public final class DisplayModule {
                     break;
                 }
             } else {
-                Bundle status = app.shizuku.snapshot();
-                if (!status.getBoolean("recovering") && status.getInt("scaledDisplayCount", 0) == 0) {
+                boolean pendingCleanup = result.containsKey("pendingCleanup")
+                        ? result.getBoolean("pendingCleanup")
+                        : app.shizuku.snapshot().getBoolean("recovering");
+                int scaledCount = result.containsKey("scaledDisplayCount")
+                        ? result.getInt("scaledDisplayCount", 0)
+                        : app.shizuku.snapshot().getInt("scaledDisplayCount", 0);
+                if (!pendingCleanup && !result.getBoolean("recovering") && scaledCount == 0) {
                     clean = true;
                     break;
                 }

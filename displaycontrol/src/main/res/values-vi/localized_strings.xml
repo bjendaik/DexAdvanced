@@ -156,4 +156,6 @@
     <string name="z_display_adaptive_unavailable_no_phone">Adaptive không khả dụng: panel điện thoại không hỗ trợ mức nghỉ 60 Hz an toàn.</string>
     <string name="z_display_phone_off_adaptive_paused">Màn hình điện thoại đang tắt; Adaptive giữ mức mục tiêu thay vì hạ qua Phone Panel.</string>
     <string name="z_display_tip_adaptive">Tự động tăng App Pacing lên tần số đã chọn khi thao tác trên DeX và giảm về 60 Hz sau 3 giây nghỉ mà không làm đổi tín hiệu vật lý của màn hình ngoài.</string>
+    <string name="z_display_z_adaptive_unavailable_60hz_signal">Tín hiệu màn hình ngoài hiện đang ở 60 Hz; hãy áp dụng tần số trên 60 Hz trước khi bật Adaptive.</string>
+    <string name="z_display_z_adaptive_unavailable_signal_mismatch">Nhịp mục tiêu đang chọn chưa khớp hoặc vượt quá tín hiệu vật lý hiện tại của màn hình ngoài.</string>
 </resources>

@@ -544,24 +544,35 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             out.putString("pacingSource", pacingSource.name());
 
             boolean highRefreshActive = samsungSession || externalHighRefresh || legacyHighRefresh;
+            var wiredForAdaptive = external.stream().filter(DisplayDetectionManager.Screen::wired)
+                    .collect(java.util.stream.Collectors.toList());
+            var singleWiredAdaptive = wiredForAdaptive.size() == 1 ? wiredForAdaptive.get(0) : null;
+            ModeSpec adaptiveLink = null;
+            if (singleWiredAdaptive != null) {
+                adaptiveLink = !singleWiredAdaptive.physical.isEmpty()
+                        ? surface.activeMode(singleWiredAdaptive.physical) : null;
+                if (adaptiveLink == null) adaptiveLink = ModeSpec.of(singleWiredAdaptive.active);
+            }
+            boolean activeExternalPacingOver60 = externalPacing != null && !externalPacingRestore && externalPacing.rate() > 60;
+            boolean verifiedHighSignalUnlocked = adaptiveLink != null && adaptiveLink.hz() > 60.5f
+                    && sysState != SamsungHighRefresh.SystemState.OFF;
+            boolean adaptiveHighRefreshReady = highRefreshActive || activeExternalPacingOver60
+                    || verifiedHighSignalUnlocked || adaptiveEnabled;
+
+            out.putBoolean("adaptiveHighRefreshReady", adaptiveHighRefreshReady);
             out.putBoolean("adaptiveEnabled", adaptiveEnabled);
             out.putString("adaptiveState", adaptiveController.state().name());
             out.putInt("adaptiveTargetHz", adaptiveTargetHz);
             out.putInt("adaptiveAppliedHz", adaptiveAppliedHz);
             out.putBoolean("adaptivePhoneOffPaused", adaptivePhoneOffPaused);
             out.putString("inputBackend", inputMonitor != null ? inputMonitor.backend().name() : "NONE");
-            var wiredForAdaptive = external.stream().filter(DisplayDetectionManager.Screen::wired)
-                    .collect(java.util.stream.Collectors.toList());
-            var singleWiredAdaptive = wiredForAdaptive.size() == 1 ? wiredForAdaptive.get(0) : null;
-            if (!highRefreshActive || singleWiredAdaptive == null || singleWiredAdaptive.physical.isEmpty()) {
+            if (!adaptiveHighRefreshReady || singleWiredAdaptive == null || singleWiredAdaptive.physical.isEmpty()) {
                 out.putBoolean("adaptiveCapable", false);
-                out.putString("adaptiveReason", !highRefreshActive ? "HIGH_REFRESH_OFF" : "NO_EXTERNAL_SIGNAL");
+                out.putString("adaptiveReason", !adaptiveHighRefreshReady ? "HIGH_REFRESH_OFF" : "NO_EXTERNAL_SIGNAL");
             } else if (pendingModeSwitch) {
                 out.putBoolean("adaptiveCapable", adaptiveEnabled);
                 out.putString("adaptiveReason", adaptiveEnabled ? "OK" : "MODE_TRIAL_ACTIVE");
             } else {
-                ModeSpec adaptiveLink = surface.activeMode(singleWiredAdaptive.physical);
-                if (adaptiveLink == null) adaptiveLink = ModeSpec.of(singleWiredAdaptive.active);
                 int probeTargetHz = adaptiveTargetHz > 60 ? adaptiveTargetHz
                         : (syncedPacingRate > 0 ? syncedPacingRate
                         : (adaptiveLink != null ? Math.round(adaptiveLink.hz()) : 60));
@@ -1860,14 +1871,16 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 return response(false, "Chưa xác minh được Physical Display ID của màn hình ngoài");
             }
             var hrInspect = inspectHighRefresh(true);
+            ModeSpec link = surface.activeMode(target.physical);
+            if (link == null) link = ModeSpec.of(target.active);
             boolean hrOn = (samsung != null && !samsungRestore)
                     || hrInspect.systemState() == SamsungHighRefresh.SystemState.ON
-                    || (pacing != null && !pacingRestore && !phonePacing() && verifiedExternalPhonePacing(phonePanel(screens)));
+                    || (pacing != null && !pacingRestore && !phonePacing() && verifiedExternalPhonePacing(phonePanel(screens)))
+                    || (externalPacing != null && !externalPacingRestore && externalPacing.rate() > 60)
+                    || (link != null && link.hz() > 60.5f && hrInspect.systemState() != SamsungHighRefresh.SystemState.OFF);
             if (!hrOn) {
                 return response(false, "Hãy bật High Refresh trước khi bật Adaptive");
             }
-            ModeSpec link = surface.activeMode(target.physical);
-            if (link == null) link = ModeSpec.of(target.active);
             if (link == null) return response(false, "Chưa đọc được tín hiệu màn hình ngoài");
 
             int effectiveTarget = targetHz > 0 ? targetHz : Math.round(link.hz());
@@ -2151,7 +2164,12 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         };
     }
 
-    @Override public Bundle restore() { return work(() -> beginRestore(false)); }
+    @Override public Bundle restore() {
+        return work(() -> {
+            if (journal == null) return beginRestore(false);
+            return prepareOrRestore(false);
+        });
+    }
 
     private boolean hasOwnedChanges() {
         return ownership().ownsChanges();
@@ -2185,29 +2203,37 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     @Override public Bundle prepareForPackageChange() {
         return work(() -> {
             requireJournal();
-            stopAdaptiveEngine(true);
-            if (samsung != null && !samsungRestore) requestSamsungRestore();
-            if (phoneTrial != null) settlePhoneTrial(false);
-            if (externalPolicy != null) {
-                var current = AppPacingController.read(externalPolicy.panelPhysical());
-                if (current.equals(externalPolicy.applied())) {
-                    AppPacingController.write(externalPolicy.panelPhysical(), externalPolicy.original());
-                    if (!AppPacingController.read(externalPolicy.panelPhysical()).equals(externalPolicy.original())) {
-                        throw new IllegalStateException("External pacing was not restored");
-                    }
-                }
-                journal.saveExternalPolicy(null);
-                externalPolicy = null;
-            }
-            if (systemRefresh != null) {
-                SystemRefreshPolicy.restoreOwnedSettings(systemRefresh);
-                journal.saveSystemRefresh(null);
-                systemRefresh = null;
-            }
-            Bundle out = beginRestore(true);
-            out.putBoolean("pendingCleanup", hasPendingPackageCleanup(displays.list()));
-            return out;
+            return prepareOrRestore(true);
         });
+    }
+
+    private Bundle prepareOrRestore(boolean allowDeferredDisconnected) throws Exception {
+        stopAdaptiveEngine(true);
+        if (samsung != null && !samsungRestore) requestSamsungRestore();
+        if (phoneTrial != null) settlePhoneTrial(false);
+        if (externalPolicy != null) {
+            var current = AppPacingController.read(externalPolicy.panelPhysical());
+            if (current.equals(externalPolicy.applied())) {
+                AppPacingController.write(externalPolicy.panelPhysical(), externalPolicy.original());
+                if (!AppPacingController.read(externalPolicy.panelPhysical()).equals(externalPolicy.original())) {
+                    throw new IllegalStateException("External pacing was not restored");
+                }
+            }
+            journal.saveExternalPolicy(null);
+            externalPolicy = null;
+        }
+        if (systemRefresh != null) {
+            SystemRefreshPolicy.restoreOwnedSettings(systemRefresh);
+            journal.saveSystemRefresh(null);
+            systemRefresh = null;
+        }
+        Bundle out = beginRestore(allowDeferredDisconnected);
+        out.putBoolean("pendingCleanup", hasPendingPackageCleanup(displays.list()));
+        out.putInt("scaledDisplayCount", scaledDisplays.size());
+        out.putBoolean("recovering", (state != null && state.rollback()) || samsungRestore
+                || externalPacingRestore || pacingRestore || phoneDisplayRestore || !restoreLights.isEmpty()
+                || phoneScaleBackup != null);
+        return out;
     }
 
     private Bundle beginRestore(boolean allowDeferredDisconnected) throws Exception {
