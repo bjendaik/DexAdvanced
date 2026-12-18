@@ -113,4 +113,6 @@
     <string name="migration_batch_title">6 DeX Advanced modules</string>
     <string name="migration_choose_individually">Choose in Module Center</string>
     <string name="migration_dismiss">Hide reminder</string>
+    <string name="z_module_missing_dependencies">Requires installed module(s): %1$s</string>
+    <string name="z_package_update_failed">%1$s: update stopped at %2$s. See Bug report.</string>
 </resources>

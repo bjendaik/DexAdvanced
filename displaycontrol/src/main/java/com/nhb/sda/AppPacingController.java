@@ -47,11 +47,40 @@ final class AppPacingController {
     }
 
     static Policy forPanelMode(PanelMode mode, boolean legacy) {
-        int min = Float.floatToIntBits(mode.timing().hz() - .5f);
-        int max = Float.floatToIntBits(mode.timing().hz() + .5f);
+        return forPanelModeAndRenderRate(mode, mode.timing().hz(), legacy);
+    }
+
+    static Policy forPanelModeAndRenderRate(PanelMode mode, float renderHz, boolean legacy) {
+        int physMin = Float.floatToIntBits(mode.timing().hz() - .5f);
+        int physMax = Float.floatToIntBits(mode.timing().hz() + .5f);
+        int rendMin = Float.floatToIntBits(renderHz - .5f);
+        int rendMax = Float.floatToIntBits(renderHz + .5f);
         return legacy
-                ? new Policy(mode.id(), List.of(min, max, min, max), true)
-                : new Policy(mode.id(), List.of(min, max, min, max, min, max, min, max), false);
+                ? new Policy(mode.id(), List.of(physMin, physMax, physMin, physMax), true)
+                : new Policy(mode.id(), List.of(
+                        physMin, physMax, rendMin, rendMax,
+                        physMin, physMax, rendMin, rendMax), false);
+    }
+
+    static boolean matchesPolicyOrRenderRate(Policy actual, Policy expected, int targetHz) {
+        if (actual == null || expected == null) return false;
+        if (actual.equals(expected)) return true;
+        if (actual.mode() != expected.mode() || actual.legacy() != expected.legacy()) return false;
+        int minIdx = actual.legacy() ? 2 : 6;
+        int maxIdx = actual.legacy() ? 3 : 7;
+        if (actual.bounds().size() <= maxIdx) return false;
+        float actualMin = Float.intBitsToFloat(actual.bounds().get(minIdx));
+        float actualMax = Float.intBitsToFloat(actual.bounds().get(maxIdx));
+        return Math.abs(actualMax - targetHz) <= 0.6f && actualMin <= targetHz + 0.6f;
+    }
+
+    static boolean supportsRenderRateRanges(String physical) {
+        try {
+            Object specs = specs(token(physical));
+            return hasModernRanges(specs);
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     record Backup(String externalIdentity, String panelPhysical, Policy original, Policy applied, int appHz,

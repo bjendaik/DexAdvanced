@@ -55,16 +55,35 @@ if [[ "$build_mode" == module-only ]]; then
   for filename in catalog.json DexAdvanced-base.apk "DexAdvanced-$module_id.apk"; do
     curl -fsS --retry 3 "$target_url/$filename" -o "$work/target/$filename"
   done
+elif [[ "$build_mode" == add-module ]]; then
+  if [[ "$mode" != persistent || ! "$target_base" =~ ^[a-f0-9]{40}-[0-9]{1,20}-[0-9]{1,10}(-upgrade)?$ ||
+        ! "$module_id" =~ ^[a-z][a-z0-9_]{0,39}$ || "$module_id" == base || " ${module_ids[*]} " == *" $module_id "* || ! -f "$module_id/module.json" ]]; then
+    echo "::error::Add-module builds require persistent signing, a valid target Base build ID, and a new module ID not bundled in Base."
+    exit 1
+  fi
+  id="$target_base"
+  module_ids+=("$module_id")
+  verify_splits=(base "${module_ids[@]}")
+  mkdir -p "$work/target" "$work/candidate"
+  target_url="https://raw.githubusercontent.com/bjendaik/DexAdvanced/ota-catalog/catalog/$target_base"
+  curl -fsS --retry 3 "$target_url/catalog.json" -o "$work/target/catalog.json"
+  curl -fsS --retry 3 "$target_url/DexAdvanced-base.apk" -o "$work/target/DexAdvanced-base.apk"
+  for existing in $(python3 -c 'import json,sys; print(" ".join(m["id"] for m in json.load(open(sys.argv[1]))["modules"]))' "$work/target/catalog.json"); do
+    curl -fsS --retry 3 "$target_url/DexAdvanced-$existing.apk" -o "$work/target/DexAdvanced-$existing.apk"
+  done
 elif [[ "$build_mode" != base ]]; then
   echo "::error::Unknown modular build mode: $build_mode"
   exit 1
 fi
   folder="dist"
-  if [[ "$build_mode" == module-only ]]; then folder="$work/candidate"; fi
+  if [[ "$build_mode" == module-only || "$build_mode" == add-module ]]; then folder="$work/candidate"; fi
   mkdir -p "$folder"
   gradle_args=(--no-daemon --build-cache --console=plain "-PlabBuildId=$id" -PincludeMockModules=false)
-  if [[ "$build_mode" == module-only ]]; then
+  if [[ "$build_mode" == module-only || "$build_mode" == add-module ]]; then
     gradle_args+=("-PlabTargetBaseCatalogFile=$work/target/catalog.json")
+  fi
+  if [[ "$build_mode" == add-module ]]; then
+    gradle_args+=("-PlabAddModuleId=$module_id")
   fi
   gradle "${gradle_args[@]}" :app:bundleRelease
   java -jar "$bundletool" build-apks --bundle=app/build/outputs/bundle/release/app-release.aab --output="$work/$code.apks" --device-spec="$work/device.json" --ks="$key" --ks-key-alias="$LAB_KEY_ALIAS" --ks-pass="file:$work/store-pass" --key-pass="file:$work/key-pass"
@@ -97,15 +116,17 @@ PY
     if [[ -z "$signer" ]]; then signer="$actual"; else [[ "$signer" == "$actual" ]]; fi
   done
   if [[ "$mode" == persistent ]]; then [[ "$signer" == "$LAB_SIGNER_SHA256" ]]; fi
-if [[ "$build_mode" == module-only ]]; then
-  for split in "${verify_splits[@]}"; do
-    "$tools/apksigner" verify --print-certs "$work/target/DexAdvanced-$split.apk" > "$work/cert"
+if [[ "$build_mode" == module-only || "$build_mode" == add-module ]]; then
+  for existing in "$work/target"/DexAdvanced-*.apk; do
+    "$tools/apksigner" verify --print-certs "$existing" > "$work/cert"
     [[ "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$work/cert")" == 1 ]]
     grep -Fx "Signer #1 certificate SHA-256 digest: $signer" "$work/cert"
   done
   cp "$folder/DexAdvanced-$module_id.apk" dist/
+  extra_flags=()
+  if [[ "$build_mode" == add-module ]]; then extra_flags+=(--add); fi
   python3 scripts/lab-catalog.py generate-module dist "$folder/DexAdvanced-base.apk" "$work/target" \
-    "$target_base" "$module_id" "$signer" "$tools/aapt2"
+    "$target_base" "$module_id" "$signer" "$tools/aapt2" "${extra_flags[@]}"
 else
   python3 scripts/lab-catalog.py generate "$folder" "$id" "$signer" "$mode"
 fi
@@ -115,7 +136,7 @@ if [[ "$build_mode" == base && -s "$mapping" ]]; then
   cp "$mapping" "dist/mapping/$build/mapping.txt"
 fi
 printf 'Signing mode: %s\nSigner SHA-256: %s\nCommit: %s\nBuild ID: %s\n' "$mode" "$signer" "$GITHUB_SHA" "$build" > dist/BUILD-INFO.txt
-if [[ "$build_mode" == module-only ]]; then
-  printf 'Module: %s\nTarget Base build ID: %s\n' "$module_id" "$target_base" >> dist/BUILD-INFO.txt
+if [[ "$build_mode" == module-only || "$build_mode" == add-module ]]; then
+  printf 'Module: %s\nMode: %s\nTarget Base build ID: %s\n' "$module_id" "$build_mode" "$target_base" >> dist/BUILD-INFO.txt
 fi
 (cd dist && sha256sum *.apk > SHA256SUMS.txt)

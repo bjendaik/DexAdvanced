@@ -55,6 +55,10 @@ final class DisplayProfileManager {
         return !valid(identity) || prefs.getBoolean(identity + ".auto", true);
     }
 
+    boolean adaptive(String identity) {
+        return valid(identity) && prefs.getBoolean(identity + ".adaptive", false);
+    }
+
     void saveMode(String identity, String name, ModeSpec mode) {
         if (!valid(identity)) return;
         var edit = prefs.edit().putString(identity + ".name", name).putString(identity + ".mode", mode.encode());
@@ -71,6 +75,13 @@ final class DisplayProfileManager {
         if (valid(identity)) prefs.edit().putBoolean(identity + ".auto", value).apply();
     }
 
+    void saveAdaptive(String identity, String name, boolean enabled) {
+        if (!valid(identity) || identity.startsWith("phone:")) return;
+        var edit = prefs.edit().putBoolean(identity + ".adaptive", enabled);
+        if (name != null && !name.isEmpty()) edit.putString(identity + ".name", name);
+        edit.apply();
+    }
+
     JSONObject exportConfig() { return new JSONObject(prefs.getAll()); }
 
     SharedPreferences.Editor prepareRestore(JSONObject data) throws JSONException {
@@ -85,7 +96,7 @@ final class DisplayProfileManager {
                 editor.putString(key, mode);
             } else if (key.endsWith(".brightness") && value instanceof Integer percent && percent >= 0 && percent <= 100) {
                 editor.putInt(key, percent);
-            } else if (key.endsWith(".auto") && value instanceof Boolean enabled) {
+            } else if ((key.endsWith(".auto") || key.endsWith(".adaptive")) && value instanceof Boolean enabled) {
                 editor.putBoolean(key, enabled);
             } else {
                 throw new JSONException("Hồ sơ màn hình không hợp lệ");

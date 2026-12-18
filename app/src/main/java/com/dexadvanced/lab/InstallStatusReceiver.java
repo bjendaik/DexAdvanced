@@ -83,6 +83,9 @@ public final class InstallStatusReceiver extends BroadcastReceiver {
             } finally {
                 ModuleInstaller.sessionFinished(context, sessionId);
                 discardConfirmation(sessionId);
+                if (outcome == PackageActivityLog.Outcome.SUCCESS) {
+                    ModuleUpdates.refreshOffersSync(context);
+                }
                 refresh();
             }
         }

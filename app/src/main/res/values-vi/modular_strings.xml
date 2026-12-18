@@ -112,4 +112,6 @@
     <string name="migration_batch_title">6 module DeX Advanced</string>
     <string name="migration_choose_individually">Chọn trong Module Center</string>
     <string name="migration_dismiss">Ẩn nhắc nhở</string>
+    <string name="z_module_missing_dependencies">Yêu cầu cài module: %1$s</string>
+    <string name="z_package_update_failed">%1$s: cập nhật dừng tại %2$s. Xem Báo cáo lỗi.</string>
 </resources>

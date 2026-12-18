@@ -91,10 +91,14 @@ final class DisplayDetectionManager {
             if (screen.type == INTERNAL || screen.wired()) {
                 try {
                     Object address = HiddenApi.field(info, "address");
-                    if (address != null && address.getClass().getName().equals("android.view.DisplayAddress$Physical")) {
-                        screen.physical = Long.toUnsignedString((long) HiddenApi.call(address,
-                                "android.view.DisplayAddress$Physical", "getPhysicalDisplayId", new Class<?>[0]));
-                        screen.physicalSource = "DisplayInfo.address";
+                    if (address != null) {
+                        String addrClass = address.getClass().getName();
+                        if (addrClass.equals("android.view.DisplayAddress$Physical")
+                                || addrClass.equals("android.view.DisplayAddress$StablePhysical")) {
+                            screen.physical = Long.toUnsignedString((long) HiddenApi.call(address,
+                                    addrClass, "getPhysicalDisplayId", new Class<?>[0]));
+                            screen.physicalSource = "DisplayInfo.address";
+                        }
                     }
                 } catch (Exception ignored) {
                     // Some firmware only exposes the physical ID in the local display unique ID.
@@ -161,6 +165,7 @@ final class DisplayDetectionManager {
             Bundle b = new Bundle();
             b.putInt("id", id);
             b.putInt("type", type);
+            b.putBoolean("wired", wired());
             b.putString("name", name);
             b.putString("identity", identity);
             b.putString("physical", physical);

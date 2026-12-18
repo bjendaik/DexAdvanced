@@ -11,6 +11,7 @@ final class SettingsRepository {
     static final String WIRELESS = "wireless";
     static final String CONNECT = "apply_on_connect";
     private static final String CONNECT_PAUSED = "apply_on_connect_paused_for_removal";
+    private volatile boolean manualSessionPaused;
     static final String REMEMBER = "remember";
     static final String RUN = "background";
     static final String OVERLAY = "overlay";
@@ -29,11 +30,20 @@ final class SettingsRepository {
     }
 
     void put(String key, boolean value) { prefs.edit().putBoolean(key, value).apply(); }
-    boolean autoApply() { return on(CONNECT) && !prefs.getBoolean(CONNECT_PAUSED, false); }
+    boolean autoApply() { return !manualSessionPaused && on(CONNECT) && !prefs.getBoolean(CONNECT_PAUSED, false); }
     void setAutoApply(boolean enabled) {
+        manualSessionPaused = false;
         prefs.edit().putBoolean(CONNECT, enabled).remove(CONNECT_PAUSED).apply();
     }
+    void pauseAutoApplyTemporarily() {
+        manualSessionPaused = true;
+    }
+    void resumeAutoApplyAfterPackageChange() {
+        manualSessionPaused = false;
+        prefs.edit().remove(CONNECT_PAUSED).apply();
+    }
     void pauseAutoApplyForRemoval() {
+        manualSessionPaused = true;
         if (on(CONNECT) && !prefs.edit().putBoolean(CONNECT_PAUSED, true).commit()) {
             throw new IllegalStateException("Could not pause automatic display profiles");
         }

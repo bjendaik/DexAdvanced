@@ -1,10 +1,11 @@
 {
   "id": "displaycontrol",
   "title": "Display Control",
-  "version": "1.0.1",
-  "releaseState": "stable",
+  "version": "1.1.0-dev.7",
+  "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",
+  "category": "display",
   "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
   "resources": [
     "display.external.mode",
@@ -18,5 +19,39 @@
   "capabilities": ["display.mode", "display.scale", "display.refresh", "display.ddc", "display.high_refresh"],
   "minCoreApiVersion": 1,
   "requiredCapabilities": {"shizuku": 1, "display.management": 1, "display.dex_session": 1, "display.power": 1, "resources": 2, "recovery": 2, "tutorial": 1, "diagnostics": 1},
-  "minSdk": 31
+  "minSdk": 31,
+  "releaseNotes": {
+    "version": "1.1.0-dev.7",
+    "releaseDate": "2026-12-19",
+    "translations": {
+      "en": {
+        "features": [
+          "Re-architected Display Control into clean Display UI, Display Controller, Shizuku UserService, Display Recovery Manager, and Display Lifecycle Manager components sharing one unified recovery state.",
+          "Separated Manual Restore, OTA Update (preserving offline journals safely), and Module Removal (single restore command + verified polling teardown + confirmed offline Scale removal).",
+          "Preserved Stable-based Adaptive refresh rate controls (target >60 Hz during DeX input, 60 Hz App Pacing after 3s idle, instant wake, game/motion guard)."
+        ],
+        "fixes": [
+          "Fixed inability to uninstall or update Display Control after clearing offline Scale journals: verified disk deletion after saving, prevented duplicate-identity connected monitors from being treated as offline, eliminated async owned_changes race conditions, and cleared unreachable disconnected DDC brightness cache on removal.",
+          "Prevented auto-apply and background FloatingWidgetService from recreating journals right after manual restore or offline Scale clear, and disallowed silent/false success when Shizuku is disconnected."
+        ],
+        "improvements": [
+          "Preserved the complete Stable 1.0.1 layout and all existing display, scale, DPI, brightness, DDC, and profile controls."
+        ]
+      },
+      "vi": {
+        "features": [
+          "Tái cơ cấu Display Control thành các thành phần tách biệt rõ ràng: Display UI, Display Controller, Shizuku UserService, Display Recovery Manager và Display Lifecycle Manager dùng một nguồn trạng thái phục hồi thống nhất.",
+          "Tách riêng luồng Phục hồi thủ công, Cập nhật OTA (bảo toàn nhật ký ngoại tuyến an toàn) và Gỡ module (gửi một lệnh phục hồi duy nhất rồi theo dõi trạng thái hoàn tất).",
+          "Giữ nguyên giao diện Stable và công tắc Adaptive (tăng đúng nhịp mục tiêu khi thao tác DeX, giảm App Pacing về 60 Hz sau 3 giây nghỉ, giữ nhịp khi chơi game/FPS cao)."
+        ],
+        "fixes": [
+          "Khắc phục triệt để lỗi không thể gỡ hoặc cập nhật sau khi xóa nhật ký Scale ngoại tuyến: xác minh lại dữ liệu thực trên ổ đĩa sau khi xóa, không nhầm màn hình trùng định danh đang kết nối thành ngoại tuyến, loại bỏ xung đột ghi bất đồng bộ owned_changes và dọn bản ghi DDC ngoại tuyến không còn kết nối khi gỡ.",
+          "Dừng Adaptive, FloatingWidgetService và tự động áp dụng profile trước khi phục hồi/xóa/gỡ để không tự tạo lại nhật ký vừa xóa; báo lỗi rõ ràng nếu Shizuku chưa kết nối thay vì im lặng hoặc báo thành công giả."
+        ],
+        "improvements": [
+          "Giữ nguyên giao diện và toàn bộ chức năng của bản Stable 1.0.1 (High Refresh, độ phân giải, tần số quét, App Pacing, Scale, DPI, độ sáng, DDC và profile màn hình)."
+        ]
+      }
+    }
+  }
 }
