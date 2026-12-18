@@ -144,4 +144,16 @@
     <string name="tip_display_dex_screen_off">Tự tắt ánh sáng màn hình điện thoại trong lúc dùng DeX (tự sáng tạm khi cần sinh trắc học).</string>
     <string name="tip_display_phone_resolution">Chọn độ phân giải mà màn hình điện thoại hỗ trợ.</string>
     <string name="tip_display_phone_modes_apply">Áp dụng độ phân giải và tần số quét đã chọn cho màn hình điện thoại.</string>
+    <string name="z_display_adaptive_hint">Khi bật: giữ %1$d Hz lúc thao tác và giảm App Pacing về 60 Hz sau 3 giây nghỉ (không đổi tín hiệu màn hình).</string>
+    <string name="z_display_adaptive_rate_60_disabled">Tần số mục tiêu đang là 60 Hz; chọn mức trên 60 Hz để bật Adaptive.</string>
+    <string name="z_display_adaptive_state_active">Adaptive đang chạy · %1$d Hz (nghỉ 3 giây về 60 Hz)</string>
+    <string name="z_display_adaptive_state_saving">Adaptive tiết kiệm pin · 60 Hz (tín hiệu màn hình vẫn %1$d Hz)</string>
+    <string name="z_display_adaptive_state_waiting">Adaptive chờ giảm nhịp · %1$d Hz (kiểm tra nghỉ 3 giây)</string>
+    <string name="z_display_adaptive_toggle">Adaptive</string>
+    <string name="z_display_adaptive_unavailable_conflict">Adaptive không khả dụng: SurfaceFlinger đang bị ứng dụng khác điều khiển nguồn nhịp.</string>
+    <string name="z_display_adaptive_unavailable_generic">Adaptive không khả dụng: firmware chưa xác minh được khả năng chuyển nhịp an toàn mà không đổi tín hiệu vật lý.</string>
+    <string name="z_display_adaptive_unavailable_no_pacesetter">Adaptive không khả dụng: firmware không hỗ trợ chuyển nguồn nhịp ngoài mà không đổi tín hiệu vật lý.</string>
+    <string name="z_display_adaptive_unavailable_no_phone">Adaptive không khả dụng: panel điện thoại không hỗ trợ mức nghỉ 60 Hz an toàn.</string>
+    <string name="z_display_phone_off_adaptive_paused">Màn hình điện thoại đang tắt; Adaptive giữ mức mục tiêu thay vì hạ qua Phone Panel.</string>
+    <string name="z_display_tip_adaptive">Tự động tăng App Pacing lên tần số đã chọn khi thao tác trên DeX và giảm về 60 Hz sau 3 giây nghỉ mà không làm đổi tín hiệu vật lý của màn hình ngoài.</string>
 </resources>
