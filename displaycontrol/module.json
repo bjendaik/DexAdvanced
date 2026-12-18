@@ -2,7 +2,7 @@
   "id": "displaycontrol",
   "title": "Display Control",
   "version": "1.1.0-dev.1",
-  "releaseState": "stable",
+  "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",
   "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
