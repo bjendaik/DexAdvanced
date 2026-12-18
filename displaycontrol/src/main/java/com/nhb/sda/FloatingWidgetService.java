@@ -151,6 +151,12 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         if (identity.isEmpty() || profileApplying || state.getBoolean("recovering")
                 || !state.getString("token", "").isEmpty()
                 || "EXTERNAL".equals(state.getString("pacingOwnership"))) return;
+        RefreshMode savedMode = app.profiles.refreshMode(identity);
+        if (savedMode == RefreshMode.STANDARD) {
+            appliedConnection = "";
+            profileMessage = "";
+            return;
+        }
         boolean samsungActive = identity.equals(state.getString("samsungTarget", ""));
         boolean externalHighRefresh = state.getBoolean("highRefreshExternal");
         boolean legacyPhonePacing = state.getBoolean("legacyPacingSupported");
@@ -171,12 +177,16 @@ public final class FloatingWidgetService extends Service implements DisplayManag
             return;
         }
         ModeSpec kept = app.profiles.mode(identity);
-        if (kept == null) {
+        int customHz = app.profiles.customHz(identity);
+        if (savedMode != RefreshMode.CUSTOM && kept == null) {
             profileMessage = "";
             return;
         }
+        String modeToken = savedMode == RefreshMode.CUSTOM
+                ? "CUSTOM:" + customHz
+                : savedMode.name() + ":" + kept.encode();
         String connection = screen.getInt("id") + ":" + identity + ":" + samsungActive + ":" + externalHighRefresh + ":" + legacyPhonePacing;
-        String attempt = connection + ":" + kept.encode();
+        String attempt = connection + ":" + modeToken;
         if (!attempt.equals(attemptedMode)) {
             attemptedMode = attempt;
             applyAttempts = 0;
@@ -184,25 +194,32 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         }
         if (attempt.equals(appliedConnection) || applyAttempts >= 2
                 || SystemClock.elapsedRealtime() < retryProfileAt) return;
-        if (state.getInt("pacingRate") > 0 && kept.encode().equals(state.getString("confirmed", ""))) {
-            appliedConnection = attempt;
-            profileMessage = "";
-            return;
+        String activeModeWire = state.getString("refreshMode", "STANDARD");
+        if (savedMode.name().equals(activeModeWire) && state.getInt("appliedHz", state.getInt("pacingRate")) > 0) {
+            if (savedMode == RefreshMode.ADAPTIVE || savedMode == RefreshMode.CUSTOM
+                    || (kept != null && kept.encode().equals(state.getString("confirmed", "")))) {
+                appliedConnection = attempt;
+                profileMessage = "";
+                return;
+            }
         }
         profileMessage = getString(R.string.display_applying_saved_profile);
         applyAttempts++;
         profileApplying = true;
         String savedPhone = app.profiles.savedPhoneTiming(state);
-        app.shizuku.submit(api -> api.appPacing(identity, kept.encode(), true, savedPhone), result -> {
-            profileApplying = false;
-            if (attempt.equals(attemptedMode)) {
-                if (result.getBoolean("ok")) appliedConnection = attempt;
-                else retryProfileAt = SystemClock.elapsedRealtime() + 1500;
-                profileMessage = result.getString("message", "");
-            }
-            app.diagnostics.log(result.getString("message"));
-            app.shizuku.refresh();
-        });
+        String timingArg = kept == null ? "" : kept.encode();
+        app.shizuku.submit(
+                api -> api.setRefreshMode(identity, savedMode.name(), timingArg, customHz, true, savedPhone),
+                result -> {
+                    profileApplying = false;
+                    if (attempt.equals(attemptedMode)) {
+                        if (result.getBoolean("ok")) appliedConnection = attempt;
+                        else retryProfileAt = SystemClock.elapsedRealtime() + 1500;
+                        profileMessage = result.getString("message", "");
+                    }
+                    app.diagnostics.log(result.getString("message"));
+                    app.shizuku.refresh();
+                });
     }
 
     @Override public void onDisplayAdded(int id) {

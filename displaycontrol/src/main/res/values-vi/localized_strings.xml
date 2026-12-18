@@ -144,4 +144,27 @@
     <string name="tip_display_dex_screen_off">Tự tắt ánh sáng màn hình điện thoại trong lúc dùng DeX (tự sáng tạm khi cần sinh trắc học).</string>
     <string name="tip_display_phone_resolution">Chọn độ phân giải mà màn hình điện thoại hỗ trợ.</string>
     <string name="tip_display_phone_modes_apply">Áp dụng độ phân giải và tần số quét đã chọn cho màn hình điện thoại.</string>
+    <string name="z_display_adaptive_idle_hint">Thời gian nghỉ giảm nhịp · 3 giây (tự động)</string>
+    <string name="z_display_adaptive_state_active">Đang hoạt động (%1$d Hz)</string>
+    <string name="z_display_adaptive_state_inactive">Không hoạt động</string>
+    <string name="z_display_adaptive_state_prefix">\nTrạng thái Adaptive · </string>
+    <string name="z_display_adaptive_state_saving">Tiết kiệm pin (60 Hz)</string>
+    <string name="z_display_adaptive_state_unavailable">Không khả dụng (%1$s)</string>
+    <string name="z_display_adaptive_state_waiting">Chờ giảm nhịp (3 giây nghỉ)</string>
+    <string name="z_display_adaptive_unavailable_hint">Adaptive chỉ bật khi firmware xác minh được backend chuyển nhịp mà không đổi tín hiệu vật lý màn hình ngoài.</string>
+    <string name="z_display_applied_rate_prefix">\nNhịp đang áp dụng · </string>
+    <string name="z_display_custom_apply_nearest">Dùng mức gần nhất: %1$d Hz</string>
+    <string name="z_display_custom_apply_physical">Đổi mode vật lý (xác nhận 15s): %1$s</string>
+    <string name="z_display_custom_hint">Giữ cố định nhịp vẽ mục tiêu (60–240 Hz). Dùng External Pacesetter cho mức trên 120 Hz nếu hỗ trợ.</string>
+    <string name="z_display_custom_label">Nhịp vẽ Custom mục tiêu (60–240 Hz)</string>
+    <string name="z_display_custom_range_error">Nhập giá trị từ 60 đến 240 Hz</string>
+    <string name="z_display_custom_summary">Yêu cầu · %1$s · Áp dụng · %2$s · Tín hiệu · %3$s</string>
+    <string name="z_display_mode_adaptive">Adaptive</string>
+    <string name="z_display_mode_custom">Custom</string>
+    <string name="z_display_mode_high">High</string>
+    <string name="z_display_mode_label">Chế độ điều phối tần số</string>
+    <string name="z_display_mode_standard">Standard</string>
+    <string name="z_display_phone_off_adaptive_paused">Màn hình điện thoại đang tắt; Adaptive giữ mức mục tiêu thay vì hạ qua Phone Panel.</string>
+    <string name="z_display_standard_hint">Chế độ Standard: đã giải phóng High Refresh và trả điều phối tần số về mặc định Samsung.</string>
+    <string name="z_display_target_rate_prefix">\nNhịp vẽ mục tiêu · </string>
 </resources>
