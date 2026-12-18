@@ -346,9 +346,10 @@ def publish_module(source, target, build, module_id, signer):
     filename = f"DexAdvanced-{module_id}.apk"
     verify_apk(source, module, filename)
     allow_preview = approved_preview_apk(source / filename, module_id, module)
-    if module["releaseState"] != "stable" and not allow_preview:
-        raise ValueError(f"{module_id}: non-stable module APK is missing distributionApproved")
-    if old is not None:
+    if old is None:
+        if module["releaseState"] != "stable" and not allow_preview:
+            raise ValueError(f"{module_id}: non-stable module APK is missing distributionApproved")
+    else:
         check_module_revision(old, module, allow_preview=allow_preview)
     dest = target / "module-updates" / build
     pointer = dest / "index.json"

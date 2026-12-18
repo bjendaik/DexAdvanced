@@ -275,8 +275,7 @@ class ModuleOtaTest(unittest.TestCase):
                         modules=[existing | catalog.apk_metadata(target, "DexAdvanced-displaycontrol.apk")])
             catalog.write_json(target / "catalog.json", base)
             catalog.write_json(ota / "catalog" / build / "catalog.json", base)
-            catalog.write_json(ota / "catalog" / build / "DexAdvanced-displaycontrol.apk", {})
-            shutil.copyfile(target / "DexAdvanced-displaycontrol.apk", ota / "catalog" / build / "DexAdvanced-displaycontrol.apk")
+            catalog.shutil.copyfile(target / "DexAdvanced-displaycontrol.apk", ota / "catalog" / build / "DexAdvanced-displaycontrol.apk")
             (ota / "latest.json").write_bytes(b"stable pointer")
 
             def fake_aapt(cmd, **_kwargs):
