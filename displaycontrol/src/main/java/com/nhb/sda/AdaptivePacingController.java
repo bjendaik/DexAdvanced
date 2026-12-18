@@ -88,9 +88,12 @@ final class AdaptivePacingController {
     }
 
     synchronized Step onMotionState(boolean activeHighMotionOrGame, long nowMs) {
+        boolean wasActive = this.highMotionOrGame;
         this.highMotionOrGame = activeHighMotionOrGame;
-        if (activeHighMotionOrGame) {
+        if (activeHighMotionOrGame || wasActive) {
             lastActivityAtMs = Math.max(lastActivityAtMs, nowMs);
+        }
+        if (activeHighMotionOrGame) {
             if (enabled && capabilityVerified) {
                 if (state == RefreshMode.AdaptiveState.POWER_SAVING) {
                     state = RefreshMode.AdaptiveState.ACTIVE;
@@ -108,6 +111,9 @@ final class AdaptivePacingController {
     synchronized Step onTick(long nowMs) {
         if (!enabled || !capabilityVerified || targetMaxHz <= idleHz) {
             return new Step(state, Action.NONE, currentTargetHz(), false);
+        }
+        if (highMotionOrGame) {
+            lastActivityAtMs = Math.max(lastActivityAtMs, nowMs);
         }
         if (highMotionOrGame || nowMs < dropBackoffUntilMs) {
             if (state == RefreshMode.AdaptiveState.WAITING_IDLE) {
