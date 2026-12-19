@@ -175,7 +175,7 @@ def module_version_key(module):
     return int(major), int(minor), int(patch), STAGE_RANK[stage], int(number or 0)
 
 
-def check_module_revision(old, new):
+def check_module_revision(old, new, allow_preview=False):
     for field in CONTRACT_FIELDS:
         a, b = old.get(field), new.get(field)
         if isinstance(a, list) and isinstance(b, list):
@@ -184,8 +184,25 @@ def check_module_revision(old, new):
             raise ValueError(f"{new['id']}: incompatible {field}")
     if module_version_key(new) <= module_version_key(old):
         raise ValueError(f"{new['id']}: module version must be newer")
-    if old["releaseState"] == "stable" and new["releaseState"] != "stable":
+    if old["releaseState"] == "stable" and new["releaseState"] != "stable" and not allow_preview:
         raise ValueError(f"{new['id']}: a Stable module cannot be replaced by a preview")
+
+
+def approved_preview_apk(apk_path, module_id, module):
+    state = module.get("releaseState")
+    if state not in RELEASE_STATES or state == "stable" or not zipfile.is_zipfile(apk_path):
+        return False
+    metadata_path = f"assets/dexadvanced/modules/{module_id}.json"
+    with zipfile.ZipFile(apk_path) as archive:
+        if metadata_path not in archive.namelist():
+            return False
+        embedded = json.loads(archive.read(metadata_path).decode("utf-8"))
+    return (
+        (embedded.get("id") or embedded.get("moduleId")) == module_id
+        and embedded.get("version") == module.get("version")
+        and embedded.get("releaseState") == state
+        and embedded.get("distributionApproved") is True
+    )
 
 
 def apk_payload(apk):
@@ -260,7 +277,7 @@ def generate_module(folder, rebuilt_base, target, build, module_id, signer, aapt
     verify_base_payload(target / "DexAdvanced-base.apk", rebuilt_base)
     verify_module_payload(target / filename, folder / filename, old, aapt2)
     module = module_entry(folder, module_id, base["core"])
-    check_module_revision(old, module)
+    check_module_revision(old, module, allow_preview=module["releaseState"] != "stable")
     write_json(folder / "index.json", module_index(base, [module]))
 
 
@@ -272,10 +289,11 @@ def publish_module(source, target, build, module_id, signer):
     if len(modules) != 1 or modules[0]["id"] != module_id or index != module_index(base, modules):
         raise ValueError("Invalid module OTA index")
     module = modules[0]
-    check_module_revision(old, module)
     optional_release_notes(module, module["version"], module_id)
     filename = f"DexAdvanced-{module_id}.apk"
     verify_apk(source, module, filename)
+    allow_preview = approved_preview_apk(source / filename, module_id, module)
+    check_module_revision(old, module, allow_preview=allow_preview)
     dest = target / "module-updates" / build
     pointer = dest / "index.json"
     entries = {}
@@ -286,7 +304,7 @@ def publish_module(source, target, build, module_id, signer):
         entries = {entry["id"]: entry for entry in previous["modules"]}
     last = entries.get(module_id)
     if last is not None and last != module:
-        check_module_revision(last, module)
+        check_module_revision(last, module, allow_preview=allow_preview)
     entries[module_id] = module
     payload = encode_metadata(module_index(base, [entries[key] for key in sorted(entries)]))
     apk_dir = dest / module["sha256"]
