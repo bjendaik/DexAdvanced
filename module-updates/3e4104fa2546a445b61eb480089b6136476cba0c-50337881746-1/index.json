@@ -132,7 +132,7 @@
       "id": "displaycontrol",
       "title": "Display Control",
       "description": "Manage display resolution, scaling, refresh rates, and brightness.",
-      "version": "1.1.0-dev.9",
+      "version": "1.1.0-dev.10",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -168,36 +168,32 @@
       "category": "display",
       "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
       "filename": "DexAdvanced-displaycontrol.apk",
-      "size": 5689630,
-      "sha256": "a7881e3ffde0993c725154e29ac0eb1e1521c8f33156ed9202b6fb299c81eb13",
+      "size": 5693726,
+      "sha256": "cfc55b1b94af0e05b738a3413d2082177e14e89f74e756ae2a322c9a5c70f579",
       "releaseNotes": {
-        "version": "1.1.0-dev.9",
+        "version": "1.1.0-dev.10",
         "releaseDate": "2026-12-21",
         "translations": {
           "en": {
             "features": [
-              "Enabled system-wide mouse, keyboard, and touch detection on external DeX displays for Adaptive refresh rate, even outside the DexAdvanced app."
+              "Kept Adaptive working seamlessly when the phone screen is turned off during wired DeX by falling back to external display decoupled render-rate pacing (keeping physical signal locked) when supported."
             ],
             "fixes": [
-              "Removed the 16 KB truncation on IBinder.dump(\"input\") that dropped PointerChoreographer, InputDispatcher, and RecentQueue on Android 17 (One UI 180000); switched to line-filtered streaming on a dedicated background thread.",
-              "Added Android 15-17 PointerChoreographer / MousePointerControllers multi-display position parsing and full RecentQueue event field tracking while keeping aging counters ignored.",
-              "Removed the dead monitorGestureInput stub and expanded getevent -p probing from 32 KB to 512 KB so USB/Bluetooth HID devices are not truncated."
+              "Fixed Adaptive getting stuck paused or stopped after turning the phone screen off and back on: automatically releases phone-panel pacing when the phone screen turns off, clears failure backoff immediately when the phone screen wakes back up, wraps tickAdaptiveOnly in try/catch/finally so the watchdog never dies silently, and guards against transient High Refresh inspection flickers while the external signal stays above 60 Hz."
             ],
             "improvements": [
-              "Exposed inputDumpBytes and inputSigLen diagnostic counters in module status."
+              "Backed up and restored external render-rate policy in RecoveryJournal so crashes or stops always revert cleanly."
             ]
           },
           "vi": {
             "features": [
-              "Bật nhận diện chuột, bàn phím và cảm ứng toàn hệ thống trên màn hình ngoài DeX cho chế độ Adaptive (không cần thao tác bên trong ứng dụng DexAdvanced)."
+              "Giữ Adaptive tiếp tục hoạt động ngay cả khi tắt màn hình điện thoại trên DeX có dây bằng cách chuyển sang điều chỉnh render rate trực tiếp trên màn hình ngoài (giữ nguyên tín hiệu vật lý) khi phần cứng hỗ trợ."
             ],
             "fixes": [
-              "Loại bỏ giới hạn cắt 16 KB của IBinder.dump(\"input\") vốn làm mất PointerChoreographer, InputDispatcher và RecentQueue trên Android 17 (One UI 180000); chuyển sang đọc lọc dòng trực tiếp trên luồng nền riêng.",
-              "Bổ sung đọc tọa độ chuột đa màn hình từ PointerChoreographer / MousePointerControllers và các trường sự kiện ổn định của RecentQueue (vẫn bỏ qua bộ đếm age=).",
-              "Loại bỏ stub monitorGestureInput không hoạt động và mở rộng giới hạn đọc getevent -p từ 32 KB lên 512 KB để không bỏ sót chuột/bàn phím USB/Bluetooth."
+              "Khắc phục lỗi Adaptive bị tạm dừng hoặc ngừng chạy sau khi tắt rồi bật màn hình điện thoại: tự giải phóng phone-panel pacing khi tắt màn hình, xóa backoff ngay khi bật màn hình lại (không cần mở app), bọc try/catch/finally cho tickAdaptiveOnly để watchdog không bị chết âm thầm và tránh dừng nhầm khi tín hiệu ngoài vẫn > 60 Hz."
             ],
             "improvements": [
-              "Bổ sung chỉ số chẩn đoán inputDumpBytes và inputSigLen trong trạng thái module."
+              "Lưu và khôi phục chính sách render rate màn hình ngoài trong RecoveryJournal để luôn hoàn nguyên sạch khi dừng hoặc khởi động lại dịch vụ."
             ]
           }
         }
