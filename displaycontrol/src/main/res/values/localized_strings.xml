@@ -145,10 +145,10 @@
     <string name="tip_display_phone_resolution">Choose a resolution supported by the phone display.</string>
     <string name="tip_display_phone_modes_apply">Apply the selected resolution and refresh rate to the phone display.</string>
     <!-- New z_display_* names sort after tip_display_phone_modes_apply to preserve published split resource IDs. -->
-    <string name="z_display_adaptive_hint">When ON: keeps %1$d Hz during activity and drops App Pacing to 60 Hz after 3s idle without changing the monitor signal.</string>
+    <string name="z_display_adaptive_hint">When ON: boosts to %1$d Hz only on mouse, keyboard, or touch input and drops App Pacing to 60 Hz after 3s idle.</string>
     <string name="z_display_adaptive_rate_60_disabled">Target rate is 60 Hz; select a rate above 60 Hz to enable Adaptive.</string>
-    <string name="z_display_adaptive_state_active">Adaptive active · %1$d Hz (drops to 60 Hz after 3s idle)</string>
-    <string name="z_display_adaptive_state_saving">Adaptive power saving · 60 Hz (monitor signal stays %1$d Hz)</string>
+    <string name="z_display_adaptive_state_active">Adaptive active · %1$d Hz (input detected; drops to 60 Hz after 3s idle)</string>
+    <string name="z_display_adaptive_state_saving">Adaptive idle · 60 Hz (monitor signal stays %1$d Hz; wakes on mouse/keyboard/touch)</string>
     <string name="z_display_adaptive_state_waiting">Adaptive waiting · %1$d Hz (3s idle check)</string>
     <string name="z_display_adaptive_toggle">Adaptive</string>
     <string name="z_display_adaptive_unavailable_conflict">Adaptive unavailable: SurfaceFlinger pacing is controlled by another app.</string>

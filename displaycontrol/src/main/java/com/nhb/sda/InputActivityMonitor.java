@@ -1,8 +1,6 @@
 package com.nhb.sda;
 
 import android.content.Context;
-import android.content.pm.ApplicationInfo;
-import android.content.pm.PackageManager;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
@@ -11,23 +9,23 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStreamReader;
 import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Low-overhead activity and motion detector for Shizuku UID 2000.
- * Prefers event-driven kernel/Binder callbacks where permitted by the running firmware,
- * and falls back to bounded in-process IBinder.dump checks without wakelocks.
+ * Input-only activity detector for Adaptive refresh rate under Shizuku UID 2000.
+ * Strictly detects mouse, keyboard, and touch input; ignores compositor FPS, video playback,
+ * game category, animations, PowerManager non-input wakes, and hardware sensors.
  */
 final class InputActivityMonitor {
     enum Backend {
         NONE,
         EVDEV_STREAM,
         GESTURE_CHANNEL,
-        BINDER_TASK_AND_DUMP
+        BINDER_INPUT_DUMP
     }
 
     interface Listener {
@@ -35,17 +33,22 @@ final class InputActivityMonitor {
         void onMotionChanged(boolean highMotionOrGame);
     }
 
-    private static final Pattern POWER_LAST_ACTIVITY = Pattern.compile(
-            "(?i)(?:mLastUserActivityTime(?:Realtime|NoChangeLights|\\([^)]*\\))?|lastUserActivityTime)\\s*[:=]\\s*([0-9]+)");
     private static final Pattern POINTER_POSITION = Pattern.compile(
             "(?i)(?:PointerController|Mouse|Cursor)[\\s\\S]{0,160}?(?:Position|Location)\\s*:\\s*\\(([^)]+)\\)|mLastEventTime\\s*[:=]\\s*([0-9]+)|lastEventTime\\s*[:=]\\s*([0-9]+)");
-    private static final Pattern TOUCH_ACTIVE = Pattern.compile(
-            "(?i)TouchState.*?(?:down=true|pointers=[1-9])|mInTouchMode\\s*=\\s*true|ButtonState:\\s*0x[1-9a-fA-F]");
-    private static final Pattern SF_FLIP_COUNT = Pattern.compile(
-            "(?i)(?:mPageFlipCount|totalFrameCount|totalFrames|flips)\\s*[:=]\\s*([0-9]+)");
-    private static final Pattern EVDEV_ADD_DEVICE = Pattern.compile("(?m)^add device [0-9]+:\\s*(/dev/input/event[0-9]+)\\s*$");
-    private static final Pattern EVDEV_KEY_OR_REL_LINE = Pattern.compile("(?i)^\\s*(?:REL|KEY)\\s*\\(000[12]\\):");
-    private static final Pattern EVDEV_ABS_LINE = Pattern.compile("(?i)^\\s*ABS\\s*\\(0003\\):");
+    private static final Pattern INPUT_EVENT_MARKER = Pattern.compile(
+            "(?m)^\\s*(?:Motion|Key)Event\\b[^\\n]*?\\b(?:eventTime|seq|id)=([^,\\s)]+)");
+    private static final Pattern TOUCH_OR_BUTTON_DOWN = Pattern.compile(
+            "(?i)TouchState[^\\n]*?(?:down=true|pointers=[1-9])|ButtonState:\\s*0x[0-9a-fA-F]*[1-9a-fA-F][0-9a-fA-F]*");
+    private static final Pattern EVDEV_ADD_DEVICE = Pattern.compile(
+            "(?m)^add device [0-9]+:\\s*(/dev/input/event[0-9]+)\\s*$");
+    private static final Pattern EVDEV_NAME = Pattern.compile(
+            "(?i)^\\s*name:\\s*\"([^\"]*)\"");
+    private static final Pattern EVDEV_KEY_OR_REL_LINE = Pattern.compile(
+            "(?i)^\\s*(?:REL|KEY)\\s*\\(000[12]\\):");
+    private static final Pattern EVDEV_ABS_LINE = Pattern.compile(
+            "(?i)^\\s*ABS\\s*\\(0003\\):");
+    private static final Pattern NON_HID_NAME = Pattern.compile(
+            "(?i)(sensor|accel|gyro|prox|light|hall|magnet|compass|baro|therm|sar|grip|jack|headset|charger|battery|uinput-fpc|fingerprint|flip|lid)");
 
     private final Context context;
     private final Handler handler;
@@ -54,23 +57,12 @@ final class InputActivityMonitor {
     private volatile Backend backend = Backend.NONE;
     private Process evdevProcess;
     private Thread evdevThread;
-    private Object taskListener;
-    private Object atmService;
-    private Object taskFpsCallback;
-    private Object windowService;
     private Object gestureChannel;
     private Object gestureReceiver;
-    private long lastPowerActivityMs = -1;
-    private long lastPowerElapsedMs = -1;
     private String lastInputSignature = "";
-    private long lastFlipCount = -1;
-    private long lastFlipSampleMs = -1;
-    private int highMotionRiseStreak;
-    private int lowMotionStreak;
-    private volatile boolean lastHighMotion;
-    private String topPackage = "";
+    private long lastActivityElapsedMs = -1;
     private volatile boolean wakeBoosted;
-    private long activeWindowIdleMs = 3_000L;
+    private final long activeWindowIdleMs = AdaptivePacingController.DEFAULT_IDLE_DELAY_MS;
 
     private final Runnable sampleRunnable = this::sampleState;
 
@@ -83,30 +75,23 @@ final class InputActivityMonitor {
     void start() {
         if (running) return;
         running = true;
-        lastPowerActivityMs = -1;
-        lastPowerElapsedMs = -1;
         lastInputSignature = "";
-        lastFlipCount = -1;
-        lastFlipSampleMs = -1;
-        highMotionRiseStreak = 0;
-        lowMotionStreak = 0;
-        lastHighMotion = false;
-        topPackage = "";
+        lastActivityElapsedMs = -1;
+        wakeBoosted = false;
 
-        registerTaskStackListener();
         if (tryStartGestureChannel()) {
             backend = Backend.GESTURE_CHANNEL;
         } else if (tryStartEvdevStream()) {
             backend = Backend.EVDEV_STREAM;
         } else {
-            backend = Backend.BINDER_TASK_AND_DUMP;
+            backend = Backend.BINDER_INPUT_DUMP;
+            scheduleSample(350L);
         }
-        scheduleSample(800);
     }
 
     void onExternalActivity(String source) {
         if (!running) return;
-        lastPowerElapsedMs = SystemClock.elapsedRealtime();
+        lastActivityElapsedMs = SystemClock.elapsedRealtime();
         handler.post(() -> {
             if (running) listener.onUserActivity(source);
         });
@@ -117,10 +102,8 @@ final class InputActivityMonitor {
         handler.removeCallbacks(sampleRunnable);
         stopGestureChannel();
         stopEvdevStream();
-        unregisterTaskFpsCallback();
-        unregisterTaskStackListener();
         backend = Backend.NONE;
-        lastHighMotion = false;
+        wakeBoosted = false;
     }
 
     Backend backend() {
@@ -128,17 +111,17 @@ final class InputActivityMonitor {
     }
 
     boolean highMotionActive() {
-        return lastHighMotion;
+        return false;
     }
 
     void setPowerSavingActive(boolean saving) {
         if (!running) return;
         if (wakeBoosted == saving) return;
         wakeBoosted = saving;
-        // When event-driven evdev or gesture channel is active, no faster polling is needed.
-        if (backend == Backend.BINDER_TASK_AND_DUMP) {
+        // Event-driven evdev/gesture channels wake immediately with zero polling.
+        if (backend == Backend.BINDER_INPUT_DUMP) {
             handler.removeCallbacks(sampleRunnable);
-            handler.postDelayed(sampleRunnable, saving ? 160L : 500L);
+            handler.postDelayed(sampleRunnable, saving ? 160L : 400L);
         }
     }
 
@@ -149,107 +132,39 @@ final class InputActivityMonitor {
     }
 
     private void sampleState() {
-        if (!running) return;
+        if (!running || backend != Backend.BINDER_INPUT_DUMP) return;
         long now = SystemClock.elapsedRealtime();
-        long nextDelay = 1_500L;
+        long nextDelay;
         try {
-            if (backend == Backend.BINDER_TASK_AND_DUMP) {
-                String powerDump = dumpService("power", new String[0]);
-                long powerActivity = parsePowerLastUserActivityMs(powerDump);
-                if (powerActivity > 0) {
-                    if (lastPowerActivityMs > 0 && powerActivity > lastPowerActivityMs) {
-                        lastPowerElapsedMs = now;
-                        listener.onUserActivity("power");
-                    } else if (lastPowerElapsedMs < 0) {
-                        lastPowerElapsedMs = now;
-                    }
-                    lastPowerActivityMs = powerActivity;
+            String inputDump = dumpService("input", new String[0]);
+            String sig = parseInputCursorSignature(inputDump);
+            boolean activeHold = isTouchOrButtonActive(inputDump);
+            if (activeHold) {
+                lastActivityElapsedMs = now;
+                listener.onUserActivity("input.hold");
+            } else if (!sig.isEmpty()) {
+                if (!lastInputSignature.isEmpty() && !sig.equals(lastInputSignature)) {
+                    lastActivityElapsedMs = now;
+                    listener.onUserActivity("input");
                 }
-                String inputDump = dumpService("input", new String[0]);
-                String sig = parseInputCursorSignature(inputDump);
-                if (!sig.isEmpty()) {
-                    if (!lastInputSignature.isEmpty() && !sig.equals(lastInputSignature)) {
-                        lastPowerElapsedMs = now;
-                        listener.onUserActivity("input");
-                    }
-                    lastInputSignature = sig;
-                }
+                lastInputSignature = sig;
             }
 
-            // Motion / Game guard checks around idle transitions and while high-motion is active.
-            long motionInterval = lastHighMotion ? 1_200L : 1_500L;
-            if (lastFlipSampleMs < 0 || now - lastFlipSampleMs >= motionInterval) {
-                updateMotionSignal(now);
-            }
-
-            if (backend == Backend.BINDER_TASK_AND_DUMP) {
-                if (wakeBoosted) {
-                    nextDelay = 200L;
-                } else if (lastHighMotion) {
-                    nextDelay = 1_200L;
-                } else if (lastPowerElapsedMs > 0) {
-                    long remaining = activeWindowIdleMs - Math.max(0L, now - lastPowerElapsedMs);
-                    nextDelay = Math.max(450L, Math.min(2_200L, remaining));
-                } else {
-                    nextDelay = 900L;
-                }
+            if (wakeBoosted) {
+                nextDelay = 180L;
+            } else if (lastActivityElapsedMs > 0) {
+                long remaining = activeWindowIdleMs - Math.max(0L, now - lastActivityElapsedMs);
+                nextDelay = Math.max(300L, Math.min(700L, remaining));
             } else {
-                nextDelay = lastHighMotion ? 1_200L : 1_500L;
+                nextDelay = 500L;
             }
         } catch (Throwable ignored) {
-            nextDelay = wakeBoosted ? 250L : 1_000L;
+            nextDelay = wakeBoosted ? 220L : 600L;
         }
         scheduleSample(nextDelay);
     }
 
-    private void updateMotionSignal(long now) {
-        refreshTopPackage();
-        boolean isGame = isGamePackage(context, topPackage);
-        boolean selfForeground = context != null && context.getPackageName().equals(topPackage);
-        double fps = 0.0;
-        if (!selfForeground) {
-            String sfDump = dumpService("SurfaceFlinger", new String[]{"--timestats", "-dump"});
-            if (sfDump.isEmpty()) sfDump = dumpService("SurfaceFlinger", new String[]{"--scheduler"});
-            long flips = parseSurfaceFlingerFlips(sfDump);
-            if (flips >= 0) {
-                if (lastFlipCount >= 0 && flips >= lastFlipCount && lastFlipSampleMs > 0 && now > lastFlipSampleMs) {
-                    fps = (flips - lastFlipCount) * 1000.0 / (now - lastFlipSampleMs);
-                }
-                lastFlipCount = flips;
-                lastFlipSampleMs = now;
-            } else {
-                lastFlipSampleMs = now;
-            }
-        } else {
-            lastFlipCount = -1;
-            lastFlipSampleMs = now;
-        }
-        boolean frameMotionNow = !selfForeground && isHighMotionOrGame(false, fps, 0.0);
-        if (frameMotionNow) {
-            highMotionRiseStreak++;
-        } else {
-            highMotionRiseStreak = 0;
-        }
-        boolean highMotionNow = isGame || highMotionRiseStreak >= 2;
-        if (highMotionNow) {
-            lowMotionStreak = 0;
-            if (!lastHighMotion) {
-                lastHighMotion = true;
-                listener.onMotionChanged(true);
-            } else {
-                listener.onMotionChanged(true);
-            }
-        } else if (lastHighMotion) {
-            lowMotionStreak++;
-            if (lowMotionStreak >= 2) {
-                lastHighMotion = false;
-                listener.onMotionChanged(false);
-            }
-        }
-    }
-
     private boolean tryStartGestureChannel() {
-        // Probe IWindowManager.monitorGestureInput dynamically; shell UID 2000 usually lacks MONITOR_INPUT.
         try {
             Object wm = HiddenApi.service("window", "android.view.IWindowManager");
             Method monitor = wm.getClass().getMethod("monitorGestureInput", String.class, int.class);
@@ -257,7 +172,6 @@ final class InputActivityMonitor {
             if (channel == null) return false;
             Class<?> receiverBase = Class.forName("android.view.InputEventReceiver");
             if (receiverBase == null) return false;
-            // Do not assume anonymous subclassing works without a public constructor; close cleanly if unusable.
             Method dispose = channel.getClass().getMethod("dispose");
             dispose.invoke(channel);
             return false;
@@ -331,22 +245,32 @@ final class InputActivityMonitor {
         if (geteventP == null || geteventP.isEmpty()) return java.util.List.of();
         var nodes = new java.util.ArrayList<String>();
         String current = null;
+        boolean excludedByName = false;
         boolean hasPointerOrKey = false;
         boolean inAbs = false;
         boolean hasMultitouch = false;
         for (String line : geteventP.split("\\r?\\n")) {
             Matcher add = EVDEV_ADD_DEVICE.matcher(line);
             if (add.matches()) {
-                if (current != null && (hasPointerOrKey || hasMultitouch)) {
+                if (current != null && !excludedByName && (hasPointerOrKey || hasMultitouch)) {
                     nodes.add(current);
                 }
                 current = add.group(1);
+                excludedByName = false;
                 hasPointerOrKey = false;
                 inAbs = false;
                 hasMultitouch = false;
                 continue;
             }
             if (current == null) continue;
+            Matcher nameMatch = EVDEV_NAME.matcher(line);
+            if (nameMatch.find()) {
+                String devName = nameMatch.group(1);
+                if (devName != null && NON_HID_NAME.matcher(devName).find()) {
+                    excludedByName = true;
+                }
+                continue;
+            }
             if (EVDEV_KEY_OR_REL_LINE.matcher(line).find()) {
                 hasPointerOrKey = true;
                 inAbs = false;
@@ -356,12 +280,13 @@ final class InputActivityMonitor {
             } else if (inAbs) {
                 if (line.trim().startsWith("0035") || line.contains("ABS_MT_POSITION_X")) {
                     hasMultitouch = true;
-                } else if (!line.startsWith("    ") && !line.startsWith("\t") && !line.trim().matches("^[0-9a-fA-F]{4}\\b.*")) {
+                } else if (!line.startsWith("    ") && !line.startsWith("\t")
+                        && !line.trim().matches("^[0-9a-fA-F]{4}\\b.*")) {
                     inAbs = false;
                 }
             }
         }
-        if (current != null && (hasPointerOrKey || hasMultitouch)) {
+        if (current != null && !excludedByName && (hasPointerOrKey || hasMultitouch)) {
             nodes.add(current);
         }
         return nodes;
@@ -385,7 +310,7 @@ final class InputActivityMonitor {
             // Stream ended or permission denied.
         } finally {
             if (running && backend == Backend.EVDEV_STREAM) {
-                backend = Backend.BINDER_TASK_AND_DUMP;
+                backend = Backend.BINDER_INPUT_DUMP;
                 handler.post(() -> scheduleSample(200L));
             }
         }
@@ -400,64 +325,6 @@ final class InputActivityMonitor {
         Thread thread = evdevThread;
         evdevThread = null;
         if (thread != null) thread.interrupt();
-    }
-
-    private void registerTaskStackListener() {
-        try {
-            Class<?> atmClass = Class.forName("android.app.ActivityTaskManager");
-            Object atm = atmClass.getMethod("getService").invoke(null);
-            Class<?> listenerItf = Class.forName("android.app.ITaskStackListener");
-            Class<?> stubClass = Class.forName("android.app.TaskStackListener");
-            // TaskStackListener is a concrete/abstract Binder stub on Android; only use if accessible.
-            if (stubClass == null || !listenerItf.isAssignableFrom(stubClass)) return;
-            atmService = atm;
-            // Registering via Proxy on ITaskStackListener does not provide IBinder.asBinder unless Stub is subclassed,
-            // so look up a public no-arg constructor only when safe; otherwise rely on top-task refresh.
-            Object proxy = Proxy.newProxyInstance(listenerItf.getClassLoader(), new Class<?>[]{listenerItf},
-                    (p, method, args) -> null);
-            if (proxy == null) return;
-        } catch (Throwable ignored) {
-            // Optional enhancement.
-        }
-        refreshTopPackage();
-    }
-
-    private void unregisterTaskStackListener() {
-        if (atmService != null && taskListener != null) {
-            try {
-                atmService.getClass().getMethod("unregisterTaskStackListener",
-                        Class.forName("android.app.ITaskStackListener")).invoke(atmService, taskListener);
-            } catch (Throwable ignored) {}
-        }
-        taskListener = null;
-        atmService = null;
-    }
-
-    private void unregisterTaskFpsCallback() {
-        if (windowService != null && taskFpsCallback != null) {
-            try {
-                windowService.getClass().getMethod("unregisterTaskFpsCallback",
-                        Class.forName("android.window.ITaskFpsCallback")).invoke(windowService, taskFpsCallback);
-            } catch (Throwable ignored) {}
-        }
-        taskFpsCallback = null;
-        windowService = null;
-    }
-
-    private void refreshTopPackage() {
-        try {
-            Object atm = HiddenApi.call(null, "android.app.ActivityTaskManager", "getService", new Class<?>[0]);
-            Object tasks = atm.getClass().getMethod("getTasks", int.class).invoke(atm, 2);
-            if (tasks instanceof java.util.List<?> list && !list.isEmpty()) {
-                Object top = list.get(0);
-                Object topActivity = top.getClass().getField("topActivity").get(top);
-                if (topActivity instanceof android.content.ComponentName cn) {
-                    topPackage = cn.getPackageName();
-                }
-            }
-        } catch (Throwable ignored) {
-            // Optional.
-        }
     }
 
     /** In-process IBinder.dump without forking /system/bin/dumpsys. */
@@ -500,17 +367,9 @@ final class InputActivityMonitor {
         }
     }
 
-    static long parsePowerLastUserActivityMs(String powerDump) {
-        if (powerDump == null || powerDump.isEmpty()) return -1L;
-        Matcher m = POWER_LAST_ACTIVITY.matcher(powerDump);
-        long latest = -1L;
-        while (m.find()) {
-            try {
-                long value = Long.parseLong(m.group(1));
-                if (value > latest) latest = value;
-            } catch (NumberFormatException ignored) {}
-        }
-        return latest;
+    static boolean isTouchOrButtonActive(String inputDump) {
+        if (inputDump == null || inputDump.isEmpty()) return false;
+        return TOUCH_OR_BUTTON_DOWN.matcher(inputDump).find();
     }
 
     static String parseInputCursorSignature(String inputDump) {
@@ -522,45 +381,23 @@ final class InputActivityMonitor {
             String evt = pos.group(2) != null ? pos.group(2) : pos.group(3);
             if (evt != null) sig.append(";evt=").append(evt.trim());
         }
-        if (TOUCH_ACTIVE.matcher(inputDump).find()) {
-            sig.append(";touch=1");
+        Matcher ev = INPUT_EVENT_MARKER.matcher(inputDump);
+        String latestEv = "";
+        while (ev.find()) {
+            latestEv = ev.group(1).trim();
+        }
+        if (!latestEv.isEmpty()) {
+            sig.append(";last=").append(latestEv.toLowerCase(Locale.ROOT));
         }
         return sig.toString();
     }
 
-    static long parseSurfaceFlingerFlips(String sfDump) {
-        if (sfDump == null || sfDump.isEmpty()) return -1L;
-        Matcher m = SF_FLIP_COUNT.matcher(sfDump);
-        long max = -1L;
-        while (m.find()) {
-            try {
-                long val = Long.parseLong(m.group(1));
-                if (val > max) max = val;
-            } catch (NumberFormatException ignored) {}
-        }
-        return max;
-    }
-
     static boolean isRelevantEvdevLine(String line) {
         if (line == null || line.isEmpty()) return false;
-        // evdev "getevent -q" lines look like: /dev/input/event3: 0002 0000 00000005 (EV_REL=2, EV_ABS=3, EV_KEY=1)
+        // evdev "getevent -q" lines: /dev/input/event3: <type> <code> <value>
+        // Strictly accept EV_KEY (0001), EV_REL (0002), EV_ABS (0003). Ignore EV_SYN (0000), EV_MSC (0004), EV_SW (0005).
         int colon = line.indexOf(':');
         String payload = colon >= 0 ? line.substring(colon + 1).trim() : line.trim();
         return payload.startsWith("0001 ") || payload.startsWith("0002 ") || payload.startsWith("0003 ");
-    }
-
-    static boolean isHighMotionOrGame(boolean foregroundIsGame, double sustainedCompositorFps, double taskFps) {
-        if (foregroundIsGame) return true;
-        return sustainedCompositorFps >= 24.0 || taskFps >= 24.0;
-    }
-
-    private static boolean isGamePackage(Context context, String packageName) {
-        if (context == null || packageName == null || packageName.isEmpty()) return false;
-        try {
-            ApplicationInfo info = context.getPackageManager().getApplicationInfo(packageName, 0);
-            return info.category == ApplicationInfo.CATEGORY_GAME;
-        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
-            return false;
-        }
     }
 }

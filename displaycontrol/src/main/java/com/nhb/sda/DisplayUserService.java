@@ -96,12 +96,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             }
 
             @Override public void onMotionChanged(boolean highMotionOrGame) {
-                if (!adaptiveEnabled) return;
-                var step = adaptiveController.onMotionState(highMotionOrGame, SystemClock.elapsedRealtime());
-                if (step.action() == AdaptivePacingController.Action.APPLY_TARGET) {
-                    applyAdaptiveStepSafe(step);
-                }
-                scheduleAdaptiveTick();
+                // Input-only mode: Adaptive boosts strictly on mouse, keyboard, or touch input.
             }
         });
         handler.post(() -> {
@@ -577,7 +572,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             out.putInt("adaptiveTargetHz", adaptiveTargetHz);
             out.putInt("adaptiveAppliedHz", adaptiveAppliedHz);
             out.putBoolean("adaptivePhoneOffPaused", adaptivePhoneOffPaused);
-            out.putBoolean("adaptiveMotionLocked", adaptiveEnabled && inputMonitor != null && inputMonitor.highMotionActive());
+            out.putBoolean("adaptiveMotionLocked", false);
             out.putString("adaptiveBlockedReason", adaptiveEnabled ? adaptiveLastIdleError : "");
             out.putString("inputBackend", inputMonitor != null ? inputMonitor.backend().name() : "NONE");
             if (!adaptiveHighRefreshReady || singleWiredAdaptive == null || singleWiredAdaptive.physical.isEmpty()) {

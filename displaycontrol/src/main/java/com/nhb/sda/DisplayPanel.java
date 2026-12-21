@@ -14,6 +14,7 @@ import android.util.DisplayMetrics;
 import android.view.ContextThemeWrapper;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -396,14 +397,29 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         phonePacingWarning.setTextColor(Color.parseColor("#E65100"));
         phonePacingWarning.setVisibility(View.GONE);
         ScrollView next = Ui.scroll(panelContext, root);
+        boolean[] restoringScroll = {true};
         next.setOnGenericMotionListener((v, event) -> {
             hintAdaptiveUserActivity();
             return false;
         });
-        next.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> hintAdaptiveUserActivity());
+        next.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+                hintAdaptiveUserActivity();
+            }
+            return false;
+        });
+        next.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+            if (!restoringScroll[0] && (scrollX != oldScrollX || scrollY != oldScrollY)) {
+                hintAdaptiveUserActivity();
+            }
+        });
         page = next;
         int savedScroll = scrollPosition;
-        next.post(() -> next.scrollTo(0, savedScroll));
+        next.post(() -> {
+            next.scrollTo(0, savedScroll);
+            restoringScroll[0] = false;
+        });
         next.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View view) {
                 if (page == view) updateVisibility();
