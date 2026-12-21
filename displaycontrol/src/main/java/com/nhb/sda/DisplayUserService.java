@@ -575,6 +575,8 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             out.putBoolean("adaptiveMotionLocked", false);
             out.putString("adaptiveBlockedReason", adaptiveEnabled ? adaptiveLastIdleError : "");
             out.putString("inputBackend", inputMonitor != null ? inputMonitor.backend().name() : "NONE");
+            out.putInt("inputDumpBytes", inputMonitor != null ? inputMonitor.lastDumpBytes() : 0);
+            out.putInt("inputSigLen", inputMonitor != null ? inputMonitor.lastSigLength() : 0);
             if (!adaptiveHighRefreshReady || singleWiredAdaptive == null || singleWiredAdaptive.physical.isEmpty()) {
                 out.putBoolean("adaptiveCapable", false);
                 out.putString("adaptiveReason", !adaptiveHighRefreshReady ? "HIGH_REFRESH_OFF" : "NO_EXTERNAL_SIGNAL");

@@ -1,5 +1,7 @@
 package com.nhb.sda;
 
+import java.io.BufferedReader;
+import java.io.StringReader;
 import java.util.List;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -18,6 +20,46 @@ public class InputActivityMonitorTest {
         assertFalse(sigA.isEmpty());
         assertEquals("Idle RecentQueue aging must not trigger fake activity", sigA, sigALater);
         assertNotEquals(sigA, sigB);
+    }
+
+    @Test public void detectsExternalMonitorPointerChoreographerPast16Kb() throws Exception {
+        StringBuilder bigDump = new StringBuilder();
+        bigDump.append("Event Hub State:\n");
+        for (int i = 0; i < 600; i++) {
+            bigDump.append("  Device ").append(i).append(": keylayout descriptor padding line 0123456789abcdef\n");
+        }
+        assertTrue(bigDump.length() > 32768);
+        String tailA = "PointerChoreographer:\n"
+                + "  MousePointerControllers:\n"
+                + "    displayId=0:\n"
+                + "      Presentation: POINTER\n"
+                + "      Position: (100.0, 200.0)\n"
+                + "    displayId=2:\n"
+                + "      Presentation: POINTER\n"
+                + "      Position: (960.0, 540.0)\n"
+                + "  RecentQueue: length=2\n"
+                + "    MotionEvent(deviceId=9, source=MOUSE, displayId=2, action=HOVER_MOVE, x=960.0, y=540.0), age=100ms\n";
+        String tailB = "PointerChoreographer:\n"
+                + "  MousePointerControllers:\n"
+                + "    displayId=0:\n"
+                + "      Presentation: POINTER\n"
+                + "      Position: (100.0, 200.0)\n"
+                + "    displayId=2:\n"
+                + "      Presentation: POINTER\n"
+                + "      Position: (1012.5, 540.0)\n"
+                + "  RecentQueue: length=2\n"
+                + "    MotionEvent(deviceId=9, source=MOUSE, displayId=2, action=HOVER_MOVE, x=1012.5, y=540.0), age=5ms\n";
+        StringBuilder filteredA = new StringBuilder();
+        int[] rawA = {0};
+        InputActivityMonitor.filterInputDumpStream(new BufferedReader(new StringReader(bigDump + tailA)), filteredA, rawA);
+        StringBuilder filteredB = new StringBuilder();
+        int[] rawB = {0};
+        InputActivityMonitor.filterInputDumpStream(new BufferedReader(new StringReader(bigDump + tailB)), filteredB, rawB);
+        assertTrue(rawA[0] > 32768);
+        String sigA = InputActivityMonitor.parseInputCursorSignature(filteredA.toString());
+        String sigB = InputActivityMonitor.parseInputCursorSignature(filteredB.toString());
+        assertFalse("Filtered dump past 16KB must retain external DeX pointer position", sigA.isEmpty());
+        assertNotEquals("Moving mouse on external display must change signature", sigA, sigB);
     }
 
     @Test public void detectsKeyboardOrTouchEventTimeAndActivePressOnly() {
