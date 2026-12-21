@@ -51,15 +51,44 @@ final class AppPacingController {
     }
 
     static Policy forPanelModeAndRenderRate(PanelMode mode, float renderHz, boolean legacy) {
+        return forPanelModeAndRenderRange(mode, renderHz - .5f, renderHz + .5f, legacy);
+    }
+
+    static Policy forPanelModeAndRenderRange(PanelMode mode, float renderMinHz, float renderMaxHz, boolean legacy) {
         int physMin = Float.floatToIntBits(mode.timing().hz() - .5f);
         int physMax = Float.floatToIntBits(mode.timing().hz() + .5f);
-        int rendMin = Float.floatToIntBits(renderHz - .5f);
-        int rendMax = Float.floatToIntBits(renderHz + .5f);
+        int rendMin = Float.floatToIntBits(Math.max(0f, renderMinHz));
+        int rendMax = Float.floatToIntBits(Math.max(Math.max(0f, renderMinHz), renderMaxHz));
         return legacy
                 ? new Policy(mode.id(), List.of(physMin, physMax, physMin, physMax), true)
                 : new Policy(mode.id(), List.of(
                         physMin, physMax, rendMin, rendMax,
                         physMin, physMax, rendMin, rendMax), false);
+    }
+
+    static String formatSummary(Policy policy) {
+        if (policy == null) return "null";
+        if (policy.legacy() && policy.bounds().size() >= 4) {
+            return String.format(java.util.Locale.US, "L mode=%d p=%.1f..%.1f a=%.1f..%.1f",
+                    policy.mode(),
+                    Float.intBitsToFloat(policy.bounds().get(0)),
+                    Float.intBitsToFloat(policy.bounds().get(1)),
+                    Float.intBitsToFloat(policy.bounds().get(2)),
+                    Float.intBitsToFloat(policy.bounds().get(3)));
+        }
+        if (policy.bounds().size() >= 8) {
+            return String.format(java.util.Locale.US, "M mode=%d p=%.1f..%.1f r=%.1f..%.1f ap=%.1f..%.1f ar=%.1f..%.1f",
+                    policy.mode(),
+                    Float.intBitsToFloat(policy.bounds().get(0)),
+                    Float.intBitsToFloat(policy.bounds().get(1)),
+                    Float.intBitsToFloat(policy.bounds().get(2)),
+                    Float.intBitsToFloat(policy.bounds().get(3)),
+                    Float.intBitsToFloat(policy.bounds().get(4)),
+                    Float.intBitsToFloat(policy.bounds().get(5)),
+                    Float.intBitsToFloat(policy.bounds().get(6)),
+                    Float.intBitsToFloat(policy.bounds().get(7)));
+        }
+        return "mode=" + policy.mode() + " len=" + policy.bounds().size();
     }
 
     static boolean matchesPolicyOrRenderRate(Policy actual, Policy expected, int targetHz) {

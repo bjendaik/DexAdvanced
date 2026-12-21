@@ -111,5 +111,10 @@ public class AdaptivePacingControllerTest {
 
         var legacy = AppPacingController.forPanelModeAndRenderRate(extMode, 60f, true);
         assertFalse(AppPacingController.matchesPhysicalRange(legacy, 100f));
+
+        var upperBound = AppPacingController.forPanelModeAndRenderRange(extMode, 0f, 60f, false);
+        assertTrue(AppPacingController.matchesPhysicalRange(upperBound, 100f));
+        assertTrue(AppPacingController.matchesPolicyOrRenderRate(upperBound, upperBound, 60));
+        assertTrue(AppPacingController.formatSummary(upperBound).contains("r=0.0..60.0"));
     }
 }

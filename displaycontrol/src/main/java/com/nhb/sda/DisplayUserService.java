@@ -52,6 +52,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private String adaptiveExternalPhysical = "";
     private boolean adaptiveExternalIdlePinned;
     private boolean adaptiveExternalIdleUnsupported;
+    private String adaptiveExtIdleDiag = "";
     private boolean adaptivePhoneOffPaused;
     private boolean adaptiveLastPhoneOff;
     private int adaptiveOffHighRefreshMisses;
@@ -585,6 +586,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             out.putBoolean("adaptivePhoneOffPaused", adaptivePhoneOffPaused);
             out.putBoolean("adaptiveMotionLocked", false);
             out.putString("adaptiveBlockedReason", adaptiveEnabled ? adaptiveLastIdleError : "");
+            out.putString("adaptiveExtIdleDiag", adaptiveEnabled ? adaptiveExtIdleDiag : "");
             out.putString("inputBackend", inputMonitor != null ? inputMonitor.backend().name() : "NONE");
             out.putInt("inputDumpBytes", inputMonitor != null ? inputMonitor.lastDumpBytes() : 0);
             out.putInt("inputSigLen", inputMonitor != null ? inputMonitor.lastSigLength() : 0);
@@ -1958,6 +1960,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             adaptiveExternalPhysical = "";
             adaptiveExternalIdlePinned = false;
             adaptiveExternalIdleUnsupported = false;
+            adaptiveExtIdleDiag = "";
             adaptivePhoneOffPaused = false;
             adaptiveLastPhoneOff = panel.displayState != Display.STATE_ON;
             adaptiveOffHighRefreshMisses = 0;
@@ -2026,7 +2029,8 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         if (adaptiveLastPhoneOff && !phoneOff) {
             // Phone panel just woke up: immediately clear pause & backoff without reopening the app.
             adaptivePhoneOffPaused = false;
-            if ("PHONE_PANEL_OFF".equals(adaptiveLastIdleError)) {
+            if ("PHONE_PANEL_OFF".equals(adaptiveLastIdleError)
+                    || adaptiveLastIdleError.startsWith("EXT_")) {
                 adaptiveLastIdleError = "";
             }
             adaptiveController.clearFailureBackoff();
@@ -2037,7 +2041,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             if (adaptiveController.state() == AdaptivePacingController.State.POWER_SAVING) {
                 if (!tryApplyExternalIdle60(target, activeAdaptiveCap, now)) {
                     adaptivePhoneOffPaused = true;
-                    adaptiveLastIdleError = "PHONE_PANEL_OFF";
+                    adaptiveLastIdleError = adaptiveExtIdleDiag.isEmpty() ? "PHONE_PANEL_OFF" : adaptiveExtIdleDiag;
                     adaptiveAppliedHz = adaptiveTargetHz;
                 }
             }
@@ -2096,7 +2100,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     return;
                 }
                 adaptivePhoneOffPaused = true;
-                adaptiveLastIdleError = "PHONE_PANEL_OFF";
+                adaptiveLastIdleError = adaptiveExtIdleDiag.isEmpty() ? "PHONE_PANEL_OFF" : adaptiveExtIdleDiag;
                 adaptiveController.onApplyResult(60, false, now);
                 return;
             }
@@ -2145,7 +2149,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                         return;
                     }
                     adaptivePhoneOffPaused = true;
-                    adaptiveLastIdleError = "PHONE_PANEL_OFF";
+                    adaptiveLastIdleError = adaptiveExtIdleDiag.isEmpty() ? "PHONE_PANEL_OFF" : adaptiveExtIdleDiag;
                 } else {
                     adaptiveLastIdleError = describe(error);
                 }
@@ -2229,6 +2233,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             var currentExt = AppPacingController.read(target.physical);
             if (currentExt.legacy()) {
                 adaptiveExternalIdleUnsupported = true;
+                adaptiveExtIdleDiag = "EXT_LEGACY: " + AppPacingController.formatSummary(currentExt);
                 return false;
             }
             if (adaptiveExternalOriginal == null || !target.physical.equals(adaptiveExternalPhysical)) {
@@ -2258,32 +2263,47 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             }
             if (extMode == null || extMode.timing().hz() <= cap.idleHz() + 0.5f) {
                 adaptiveExternalIdleUnsupported = true;
+                adaptiveExtIdleDiag = "EXT_NO_MODE: " + AppPacingController.formatSummary(original);
                 return false;
             }
-            var extIdlePolicy = AppPacingController.forPanelModeAndRenderRate(extMode, cap.idleHz(), false);
-            var backup = new AppPacingController.Backup(
-                    adaptiveIdentity, target.physical, original, extIdlePolicy, cap.idleHz(), adaptiveIdentity, null);
-            if (journal != null) {
-                journal.saveExternalPolicy(backup);
-                externalPolicy = backup;
+            // Try fixed render band first, then AOSP upper-bounded range [0, 60] (for non-divisors like 100 Hz).
+            AppPacingController.Policy[] candidates = {
+                    AppPacingController.forPanelModeAndRenderRate(extMode, cap.idleHz(), false),
+                    AppPacingController.forPanelModeAndRenderRange(extMode, 0f, cap.idleHz(), false)
+            };
+            String lastMismatch = "";
+            for (var candidate : candidates) {
+                var backup = new AppPacingController.Backup(
+                        adaptiveIdentity, target.physical, original, candidate, cap.idleHz(), adaptiveIdentity, null);
+                if (journal != null) {
+                    journal.saveExternalPolicy(backup);
+                    externalPolicy = backup;
+                }
+                try {
+                    AppPacingController.write(target.physical, candidate);
+                } catch (Exception writeError) {
+                    lastMismatch = "EXT_WRITE_ERR: " + describe(writeError);
+                    continue;
+                }
+                if (pacingCodes != null) {
+                    ExternalPacesetter.send(pacingCodes, target.physical);
+                    liveForcedPhysical = target.physical;
+                }
+                var appliedExt = AppPacingController.read(target.physical);
+                if (AppPacingController.matchesPhysicalRange(appliedExt, extMode.timing().hz())
+                        && AppPacingController.matchesPolicyOrRenderRate(appliedExt, candidate, cap.idleHz())) {
+                    adaptiveExternalIdlePinned = true;
+                    adaptivePhoneOffPaused = false;
+                    adaptiveLastIdleError = "";
+                    adaptiveExtIdleDiag = "EXT_OK: " + AppPacingController.formatSummary(appliedExt);
+                    adaptiveAppliedHz = cap.idleHz();
+                    adaptiveController.onApplyResult(cap.idleHz(), true, now);
+                    return true;
+                }
+                lastMismatch = "EXT_REJECTED: " + AppPacingController.formatSummary(appliedExt);
             }
-            AppPacingController.write(target.physical, extIdlePolicy);
-            if (pacingCodes != null) {
-                ExternalPacesetter.send(pacingCodes, target.physical);
-                liveForcedPhysical = target.physical;
-            }
-            var appliedExt = AppPacingController.read(target.physical);
-            if (!AppPacingController.matchesPhysicalRange(appliedExt, extMode.timing().hz())
-                    || !AppPacingController.matchesPolicyOrRenderRate(appliedExt, extIdlePolicy, cap.idleHz())) {
-                throw new IllegalStateException("External display does not honor decoupled 60 Hz render rate");
-            }
-            adaptiveExternalIdlePinned = true;
-            adaptivePhoneOffPaused = false;
-            adaptiveLastIdleError = "";
-            adaptiveAppliedHz = cap.idleHz();
-            adaptiveController.onApplyResult(cap.idleHz(), true, now);
-            return true;
-        } catch (Exception ignored) {
+            throw new IllegalStateException(lastMismatch.isEmpty() ? "EXT_REJECTED" : lastMismatch);
+        } catch (Exception error) {
             if (original != null) {
                 try { AppPacingController.write(target.physical, original); } catch (Exception ignoredRevert) {}
             }
@@ -2291,6 +2311,8 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             try { if (journal != null) journal.saveExternalPolicy(null); } catch (Exception ignoredJournal) {}
             adaptiveExternalIdlePinned = false;
             adaptiveExternalIdleUnsupported = true;
+            adaptiveExtIdleDiag = error.getMessage() != null && !error.getMessage().isEmpty()
+                    ? error.getMessage() : "EXT_ERR: " + error.getClass().getSimpleName();
             return false;
         }
     }
@@ -2334,6 +2356,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         adaptiveExternalPhysical = "";
         adaptiveExternalIdlePinned = false;
         adaptiveExternalIdleUnsupported = false;
+        adaptiveExtIdleDiag = "";
         adaptivePhoneOffPaused = false;
         adaptiveLastPhoneOff = false;
         adaptiveOffHighRefreshMisses = 0;

@@ -1,7 +1,7 @@
 {
   "id": "displaycontrol",
   "title": "Display Control",
-  "version": "1.1.0-dev.10",
+  "version": "1.1.0-dev.11",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",
@@ -21,29 +21,29 @@
   "requiredCapabilities": {"shizuku": 1, "display.management": 1, "display.dex_session": 1, "display.power": 1, "resources": 2, "recovery": 2, "tutorial": 1, "diagnostics": 1},
   "minSdk": 31,
   "releaseNotes": {
-    "version": "1.1.0-dev.10",
+    "version": "1.1.0-dev.11",
     "releaseDate": "2026-12-21",
     "translations": {
       "en": {
         "features": [
-          "Kept Adaptive working seamlessly when the phone screen is turned off during wired DeX by falling back to external display decoupled render-rate pacing (keeping physical signal locked) when supported."
+          "Added AOSP upper-bounded render-rate fallback [0, 60] Hz on external displays while the phone screen is off, keeping physical refresh rate locked for non-divisor signals such as 100 Hz."
         ],
         "fixes": [
-          "Fixed Adaptive getting stuck paused or stopped after turning the phone screen off and back on: automatically releases phone-panel pacing when the phone screen turns off, clears failure backoff immediately when the phone screen wakes back up, wraps tickAdaptiveOnly in try/catch/finally so the watchdog never dies silently, and guards against transient High Refresh inspection flickers while the external signal stays above 60 Hz."
+          "Surfaced exact SurfaceFlinger readback diagnostics when external decoupled render rate is rejected while the phone panel is off instead of hiding the reason behind a generic pause message."
         ],
         "improvements": [
-          "Backed up and restored external render-rate policy in RecoveryJournal so crashes or stops always revert cleanly."
+          "Added adaptiveExtIdleDiag field in module status."
         ]
       },
       "vi": {
         "features": [
-          "Giữ Adaptive tiếp tục hoạt động ngay cả khi tắt màn hình điện thoại trên DeX có dây bằng cách chuyển sang điều chỉnh render rate trực tiếp trên màn hình ngoài (giữ nguyên tín hiệu vật lý) khi phần cứng hỗ trợ."
+          "Bổ sung phương án render rate giới hạn trên [0, 60] Hz theo chuẩn AOSP trên màn hình ngoài khi tắt màn hình điện thoại, giữ nguyên tín hiệu vật lý (hỗ trợ cả mức không chia hết như 100 Hz)."
         ],
         "fixes": [
-          "Khắc phục lỗi Adaptive bị tạm dừng hoặc ngừng chạy sau khi tắt rồi bật màn hình điện thoại: tự giải phóng phone-panel pacing khi tắt màn hình, xóa backoff ngay khi bật màn hình lại (không cần mở app), bọc try/catch/finally cho tickAdaptiveOnly để watchdog không bị chết âm thầm và tránh dừng nhầm khi tín hiệu ngoài vẫn > 60 Hz."
+          "Hiển thị chính xác phản hồi đọc lại từ SurfaceFlinger nếu màn hình ngoài từ chối tách render rate khi tắt panel điện thoại thay vì ẩn sau thông báo chung."
         ],
         "improvements": [
-          "Lưu và khôi phục chính sách render rate màn hình ngoài trong RecoveryJournal để luôn hoàn nguyên sạch khi dừng hoặc khởi động lại dịch vụ."
+          "Bổ sung trường chẩn đoán adaptiveExtIdleDiag trong trạng thái module."
         ]
       }
     }
