@@ -171,6 +171,10 @@ final class AdaptivePacingController {
         return new Step(state, Action.NONE, currentTargetHz(), false);
     }
 
+    synchronized void clearFailureBackoff() {
+        dropBackoffUntilMs = 0L;
+    }
+
     synchronized long nextDeadlineDelayMs(long nowMs) {
         if (!enabled || !capabilityVerified || targetMaxHz <= idleHz) return -1L;
         if (state == State.POWER_SAVING) return -1L;

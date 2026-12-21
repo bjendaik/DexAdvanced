@@ -74,6 +74,14 @@ final class AppPacingController {
         return Math.abs(actualMax - targetHz) <= 0.6f && actualMin <= targetHz + 0.6f;
     }
 
+    static boolean matchesPhysicalRange(Policy actual, float expectedPhysicalHz) {
+        if (actual == null || actual.legacy() || actual.bounds().size() < 2) return false;
+        float physMin = Float.intBitsToFloat(actual.bounds().get(0));
+        float physMax = Float.intBitsToFloat(actual.bounds().get(1));
+        return Math.abs(physMin - expectedPhysicalHz) <= 0.6f
+                && Math.abs(physMax - expectedPhysicalHz) <= 0.6f;
+    }
+
     static boolean supportsRenderRateRanges(String physical) {
         try {
             Object specs = specs(token(physical));

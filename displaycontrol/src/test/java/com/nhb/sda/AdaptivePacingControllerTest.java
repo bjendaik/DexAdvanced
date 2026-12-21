@@ -87,4 +87,29 @@ public class AdaptivePacingControllerTest {
         assertEquals(AdaptivePacingController.State.INACTIVE, stopped.state());
         assertFalse(controller.isEnabled());
     }
+
+    @Test public void clearFailureBackoffAllowsImmediateResumeAfterPhoneScreenWakes() {
+        var controller = new AdaptivePacingController();
+        controller.configure(true, true, 120, 60, 0L);
+
+        assertEquals(AdaptivePacingController.Action.APPLY_IDLE_60, controller.onTick(3_000L).action());
+        controller.onApplyResult(60, false, 3_050L);
+        assertEquals(AdaptivePacingController.Action.NONE, controller.onTick(6_500L).action());
+
+        controller.clearFailureBackoff();
+        var resumed = controller.onTick(6_500L);
+        assertEquals(AdaptivePacingController.State.POWER_SAVING, resumed.state());
+        assertEquals(AdaptivePacingController.Action.APPLY_IDLE_60, resumed.action());
+    }
+
+    @Test public void verifiesPhysicalRangeLockWhenDecouplingExternalRenderRate() {
+        var extMode = new AppPacingController.PanelMode(7, new ModeSpec(1920, 1080, 100f));
+        var decoupled = AppPacingController.forPanelModeAndRenderRate(extMode, 60f, false);
+        assertTrue(AppPacingController.matchesPhysicalRange(decoupled, 100f));
+        assertTrue(AppPacingController.matchesPolicyOrRenderRate(decoupled, decoupled, 60));
+        assertFalse(AppPacingController.matchesPhysicalRange(decoupled, 60f));
+
+        var legacy = AppPacingController.forPanelModeAndRenderRate(extMode, 60f, true);
+        assertFalse(AppPacingController.matchesPhysicalRange(legacy, 100f));
+    }
 }

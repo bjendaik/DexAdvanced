@@ -12,7 +12,7 @@ android {
 
     defaultConfig {
         minSdk 31
-        buildConfigField 'int', 'USER_SERVICE_VERSION', '75'
+        buildConfigField 'int', 'USER_SERVICE_VERSION', '76'
     }
 
     buildFeatures {
