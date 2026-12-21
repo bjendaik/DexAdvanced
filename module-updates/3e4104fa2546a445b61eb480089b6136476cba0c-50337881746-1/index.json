@@ -132,7 +132,7 @@
       "id": "displaycontrol",
       "title": "Display Control",
       "description": "Manage display resolution, scaling, refresh rates, and brightness.",
-      "version": "1.1.0-dev.8",
+      "version": "1.1.0-dev.9",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -168,36 +168,36 @@
       "category": "display",
       "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
       "filename": "DexAdvanced-displaycontrol.apk",
-      "size": 5685534,
-      "sha256": "ab533270dc0a4880fc7a21a3af674445e92da426fec53bfb79e0ab49907a0dd3",
+      "size": 5689630,
+      "sha256": "a7881e3ffde0993c725154e29ac0eb1e1521c8f33156ed9202b6fb299c81eb13",
       "releaseNotes": {
-        "version": "1.1.0-dev.8",
+        "version": "1.1.0-dev.9",
         "releaseDate": "2026-12-21",
         "translations": {
           "en": {
             "features": [
-              "Switched Adaptive mode to strict input-only triggering: boosts App Pacing to the target high refresh rate only on mouse, keyboard, or touch input and drops to 60 Hz after 3s idle.",
-              "Kept the unified Display Recovery Manager and Display Lifecycle Manager architecture from 1.1.0-dev.7."
+              "Enabled system-wide mouse, keyboard, and touch detection on external DeX displays for Adaptive refresh rate, even outside the DexAdvanced app."
             ],
             "fixes": [
-              "Removed SurfaceFlinger compositor FPS / game-category lock and PowerManager non-input wake triggers so videos, animations, notifications, and sensors no longer boost or pin Adaptive at high refresh rate.",
-              "Filtered out non-HID sensor/grip/headset nodes from evdev monitoring, ignored permanent mInTouchMode=true state, and ignored programmatic ScrollView restores in Display Control UI."
+              "Removed the 16 KB truncation on IBinder.dump(\"input\") that dropped PointerChoreographer, InputDispatcher, and RecentQueue on Android 17 (One UI 180000); switched to line-filtered streaming on a dedicated background thread.",
+              "Added Android 15-17 PointerChoreographer / MousePointerControllers multi-display position parsing and full RecentQueue event field tracking while keeping aging counters ignored.",
+              "Removed the dead monitorGestureInput stub and expanded getevent -p probing from 32 KB to 512 KB so USB/Bluetooth HID devices are not truncated."
             ],
             "improvements": [
-              "Preserved the complete Stable 1.0.1 layout and all existing display, scale, DPI, brightness, DDC, and profile controls."
+              "Exposed inputDumpBytes and inputSigLen diagnostic counters in module status."
             ]
           },
           "vi": {
             "features": [
-              "Chuyển chế độ Adaptive sang cơ chế chỉ nhận thao tác đầu vào: chỉ đẩy App Pacing lên tần số cao mục tiêu khi có chuột, bàn phím hoặc cảm ứng; sau 3 giây nghỉ tự hạ về 60 Hz.",
-              "Giữ nguyên kiến trúc thống nhất Display Recovery Manager và Display Lifecycle Manager từ 1.1.0-dev.7."
+              "Bật nhận diện chuột, bàn phím và cảm ứng toàn hệ thống trên màn hình ngoài DeX cho chế độ Adaptive (không cần thao tác bên trong ứng dụng DexAdvanced)."
             ],
             "fixes": [
-              "Gỡ bỏ cơ chế khóa FPS cao theo SurfaceFlinger / danh mục game và bỏ qua sự kiện PowerManager không phải thao tác đầu vào để video, hiệu ứng, thông báo và cảm biến không tự đẩy tần số cao.",
-              "Loại bỏ các thiết bị cảm biến/grip/jack/tai nghe khỏi evdev, bỏ qua cờ mInTouchMode=true cố định và bỏ qua sự kiện cuộn tự động khi mở lại Display Control."
+              "Loại bỏ giới hạn cắt 16 KB của IBinder.dump(\"input\") vốn làm mất PointerChoreographer, InputDispatcher và RecentQueue trên Android 17 (One UI 180000); chuyển sang đọc lọc dòng trực tiếp trên luồng nền riêng.",
+              "Bổ sung đọc tọa độ chuột đa màn hình từ PointerChoreographer / MousePointerControllers và các trường sự kiện ổn định của RecentQueue (vẫn bỏ qua bộ đếm age=).",
+              "Loại bỏ stub monitorGestureInput không hoạt động và mở rộng giới hạn đọc getevent -p từ 32 KB lên 512 KB để không bỏ sót chuột/bàn phím USB/Bluetooth."
             ],
             "improvements": [
-              "Giữ nguyên giao diện và toàn bộ chức năng của bản Stable 1.0.1 (High Refresh, độ phân giải, tần số quét, App Pacing, Scale, DPI, độ sáng, DDC và profile màn hình)."
+              "Bổ sung chỉ số chẩn đoán inputDumpBytes và inputSigLen trong trạng thái module."
             ]
           }
         }
