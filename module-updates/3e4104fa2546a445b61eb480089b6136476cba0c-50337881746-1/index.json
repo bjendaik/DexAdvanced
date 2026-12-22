@@ -132,7 +132,7 @@
       "id": "displaycontrol",
       "title": "Display Control",
       "description": "Manage display resolution, scaling, refresh rates, and brightness.",
-      "version": "1.1.0-dev.13",
+      "version": "1.1.0-dev.14",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -169,36 +169,28 @@
       "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
       "filename": "DexAdvanced-displaycontrol.apk",
       "size": 5615902,
-      "sha256": "d28af5f64ce82f4f90ed30690b563415eb3ab4e3130b7cb991ab92482f578669",
+      "sha256": "ffd728211e6dad088be4b8e28870717c68da19204e299f4a056a7e187090ce5b",
       "releaseNotes": {
-        "version": "1.1.0-dev.13",
+        "version": "1.1.0-dev.14",
         "releaseDate": "2026-12-22",
         "translations": {
           "en": {
-            "features": [
-              "Automatically initializes each new wired Samsung DeX session in the background by restoring default Scale/DPI (100%) and applying a verified 60 Hz (or 59.94 Hz) baseline before high-refresh switching or saved-profile auto-apply."
-            ],
+            "features": [],
             "fixes": [
-              "Removed the silent 213 DPI fallback so WindowManager system DPI is strictly verified before reading, displaying, or resetting Scale/DPI (addressing spurious 107% DPI readings).",
-              "Serialized display apply requests behind initialization with bounded retries, disconnect grace, rollback safety, and protection against overwriting saved high-refresh profiles with the 60 Hz baseline.",
-              "Keyed session tracking strictly by stable wired monitor identity so transient Display ID changes and in-session Hz/DPI adjustments never re-initialize, while leaving phone, Wireless DeX, and virtual displays untouched."
+              "Gated wired DeX initialization (default 100% Scale/DPI and verified 60 Hz baseline) strictly on High Refresh being active, stopping unwanted restores when High Refresh is off.",
+              "Removed the initialization blocker from Enable High Refresh so turning High Refresh on works immediately, then initializes once after High Refresh becomes active.",
+              "Reset initialization state cleanly when High Refresh is turned off so the next High Refresh enable initializes fresh without affecting non-High-Refresh DeX."
             ],
-            "improvements": [
-              "Added step-by-step wired initialization diagnostics to the existing diagnostic report without adding any UI controls."
-            ]
+            "improvements": []
           },
           "vi": {
-            "features": [
-              "Tự động khởi tạo ngầm mỗi phiên Samsung DeX có dây mới bằng cách khôi phục Scale/DPI mặc định (100%) và áp dụng nền 60 Hz (chấp nhận 59,94 Hz) đã xác minh trước khi chuyển tần số cao hoặc tự áp dụng profile."
-            ],
+            "features": [],
             "fixes": [
-              "Loại bỏ giá trị DPI dự phòng 213 để bắt buộc xác minh DPI hệ thống thực tế từ WindowManager trước khi đọc, hiển thị hoặc đặt lại Scale/DPI (khắc phục lỗi hiển thị sai 107%).",
-              "Tuần tự hóa các thao tác áp dụng cấu hình sau bước khởi tạo với retry giới hạn, thời gian chờ ngắt kết nối, rollback an toàn và không ghi đè profile tần số cao bằng cấu hình nền 60 Hz.",
-              "Theo dõi phiên theo danh tính màn hình có dây ổn định để không khởi tạo lại khi Display ID đổi tạm thời hoặc đổi Hz/DPI trong cùng phiên, đồng thời không tác động màn hình điện thoại, Wireless DeX hay màn hình ảo."
+              "Chỉ chạy luồng khởi tạo DeX có dây (Scale/DPI 100% và nền 60 Hz) khi High Refresh đã được bật, chấm dứt hiện tượng tự khôi phục lặp lại khi High Refresh đang tắt.",
+              "Gỡ chặn khởi tạo khỏi nút bật High Refresh để bật High Refresh ngay lập tức, sau đó mới tự động khởi tạo một lần khi High Refresh hoạt động.",
+              "Tự đặt lại trạng thái khởi tạo khi tắt High Refresh để lần bật kế tiếp chạy sạch mà không ảnh hưởng chế độ DeX thường."
             ],
-            "improvements": [
-              "Bổ sung log chẩn đoán từng bước khởi tạo DeX có dây vào báo cáo chẩn đoán hiện có, không thêm giao diện mới."
-            ]
+            "improvements": []
           }
         }
       }
