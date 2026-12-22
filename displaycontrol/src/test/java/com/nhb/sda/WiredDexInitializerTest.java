@@ -208,6 +208,59 @@ public class WiredDexInitializerTest {
         assertEquals(1, init.attempts());
     }
 
+    @Test public void waitsForHighRefreshAndResetsWhenDisabled() {
+        var init = new WiredDexInitializer();
+
+        // High Refresh OFF -> never initializes, never schedules background ticks, even on forceImmediate.
+        var off1 = init.observe(MON_A, true, false, false, false, 1_000L);
+        assertFalse(off1.runNow());
+        assertEquals("waiting_high_refresh", off1.reason());
+        assertEquals(-1L, off1.nextDelayMs());
+        assertFalse(init.needsTick(1_000L));
+
+        var offForced = init.observe(MON_A, true, false, false, true, 1_200L);
+        assertFalse(offForced.runNow());
+        assertEquals("waiting_high_refresh", offForced.reason());
+        assertEquals(0, init.attempts());
+
+        // High Refresh ON -> settles and initializes once.
+        var settling = init.observe(MON_A, true, true, false, false, 2_000L);
+        assertFalse(settling.runNow());
+        assertEquals("settling", settling.reason());
+        assertTrue(init.needsTick(2_000L));
+
+        assertTrue(init.observe(MON_A, true, true, false, false, 2_800L).runNow());
+        assertTrue(init.beginAttempt(MON_A, 2_800L));
+        init.markReady(MON_A, 3_100L, "ok");
+        assertTrue(init.isReadyFor(MON_A));
+
+        // Explicit High Refresh OFF resets back to waiting without clearing session identity.
+        init.onHighRefreshDisabled(4_000L);
+        assertFalse(init.isReadyFor(MON_A));
+        assertFalse(init.isFailedFor(MON_A));
+        assertEquals(0, init.attempts());
+        assertFalse(init.needsTick(4_000L));
+
+        // Turning High Refresh ON again runs a fresh initialization cleanly.
+        assertTrue(init.observe(MON_A, true, true, false, true, 5_000L).runNow());
+    }
+
+    @Test public void highRefreshOffClearsPriorFailedStateWithoutRestoreLoop() {
+        var init = new WiredDexInitializer();
+        assertTrue(init.observe(MON_A, true, true, false, true, 1_000L).runNow());
+        assertTrue(init.beginAttempt(MON_A, 1_000L));
+        init.markFailed(MON_A, 1_200L, "init failed", true);
+        assertTrue(init.isFailedFor(MON_A));
+
+        // While High Refresh is OFF, failed state clears and stops retrying.
+        var off = init.observe(MON_A, true, false, false, false, 1_500L);
+        assertFalse(off.runNow());
+        assertEquals("waiting_high_refresh", off.reason());
+        assertFalse(init.isFailedFor(MON_A));
+        assertEquals(0, init.attempts());
+        assertFalse(init.needsTick(1_500L));
+    }
+
     private static DisplayDetectionManager.Screen screen(int id, int type, String identity) {
         var s = new DisplayDetectionManager.Screen();
         s.id = id;

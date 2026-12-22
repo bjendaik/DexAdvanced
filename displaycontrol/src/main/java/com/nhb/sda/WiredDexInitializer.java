@@ -34,6 +34,7 @@ final class WiredDexInitializer {
     private long stableSinceMs = -1L;
     private long missingSinceMs = -1L;
     private long nextRetryAtMs = -1L;
+    private boolean waitingForHighRefresh;
     private int attempts;
     private String lastMessage = "";
     private final ArrayDeque<String> logs = new ArrayDeque<>();
@@ -76,13 +77,18 @@ final class WiredDexInitializer {
 
     /**
      * Observes the current wired external display topology and decides whether initialization
-     * should run now, wait for settle/retry, or stay idle.
+     * should run now, wait for High Refresh / settle / retry, or stay idle.
      *
      * <p>Keyed strictly by stable monitor {@code identity}, never by transient Android Display ID,
      * mode, DPI, resolution, or high-refresh flags.</p>
      */
     synchronized Decision observe(String wiredIdentity, boolean dexActive, boolean recoveryBusy,
                                     boolean forceImmediate, long nowMs) {
+        return observe(wiredIdentity, dexActive, true, recoveryBusy, forceImmediate, nowMs);
+    }
+
+    synchronized Decision observe(String wiredIdentity, boolean dexActive, boolean highRefreshActive,
+                                    boolean recoveryBusy, boolean forceImmediate, long nowMs) {
         if (wiredIdentity == null || wiredIdentity.isEmpty()) {
             if (phase == Phase.NONE) {
                 return new Decision(false, -1L, "no_wired_display");
@@ -113,17 +119,33 @@ final class WiredDexInitializer {
             phase = Phase.WAITING_READY;
             stableSinceMs = -1L;
             nextRetryAtMs = -1L;
+            waitingForHighRefresh = false;
             attempts = 0;
             lastMessage = "";
         }
 
         if (phase == Phase.READY) {
+            waitingForHighRefresh = false;
             return new Decision(false, -1L, "already_ready");
         }
 
         if (phase == Phase.INITIALIZING) {
+            waitingForHighRefresh = false;
             return new Decision(false, 250L, "already_initializing");
         }
+
+        if (!highRefreshActive) {
+            stableSinceMs = -1L;
+            nextRetryAtMs = -1L;
+            waitingForHighRefresh = true;
+            if (phase == Phase.FAILED) {
+                phase = Phase.WAITING_READY;
+                attempts = 0;
+            }
+            lastMessage = "";
+            return new Decision(false, -1L, "waiting_high_refresh");
+        }
+        waitingForHighRefresh = false;
 
         if (phase == Phase.FAILED) {
             if (attempts >= MAX_ATTEMPTS) {
@@ -166,12 +188,24 @@ final class WiredDexInitializer {
         return new Decision(true, 0L, "ready_to_initialize");
     }
 
+    synchronized void onHighRefreshDisabled(long nowMs) {
+        if (phase == Phase.NONE) return;
+        recordLog(nowMs, "session.high_refresh_off identity=" + shortId(sessionIdentity) + " prevPhase=" + phase);
+        phase = Phase.WAITING_READY;
+        stableSinceMs = -1L;
+        nextRetryAtMs = -1L;
+        waitingForHighRefresh = true;
+        attempts = 0;
+        lastMessage = "";
+    }
+
     synchronized boolean beginAttempt(String identity, long nowMs) {
         if (identity == null || identity.isEmpty() || !identity.equals(sessionIdentity)) return false;
         if (phase == Phase.READY || phase == Phase.INITIALIZING || attempts >= MAX_ATTEMPTS) return false;
         phase = Phase.INITIALIZING;
         attempts++;
         nextRetryAtMs = -1L;
+        waitingForHighRefresh = false;
         recordLog(nowMs, "init.start identity=" + shortId(identity) + " attempt=" + attempts + "/" + MAX_ATTEMPTS);
         return true;
     }
@@ -180,6 +214,7 @@ final class WiredDexInitializer {
         if (identity == null || !identity.equals(sessionIdentity)) return;
         phase = Phase.READY;
         nextRetryAtMs = -1L;
+        waitingForHighRefresh = false;
         lastMessage = detail == null ? "" : detail;
         recordLog(nowMs, "init.ready identity=" + shortId(identity)
                 + (lastMessage.isEmpty() ? "" : " " + lastMessage));
@@ -188,6 +223,7 @@ final class WiredDexInitializer {
     synchronized void markFailed(String identity, long nowMs, String reason, boolean retryable) {
         if (identity == null || !identity.equals(sessionIdentity)) return;
         phase = Phase.FAILED;
+        waitingForHighRefresh = false;
         lastMessage = reason == null ? "Khởi tạo màn hình DeX thất bại" : reason;
         if (retryable && attempts < MAX_ATTEMPTS) {
             nextRetryAtMs = nowMs + RETRY_BACKOFF_MS;
@@ -206,6 +242,7 @@ final class WiredDexInitializer {
         stableSinceMs = -1L;
         missingSinceMs = -1L;
         nextRetryAtMs = -1L;
+        waitingForHighRefresh = false;
         attempts = 0;
         lastMessage = "";
     }
@@ -216,6 +253,7 @@ final class WiredDexInitializer {
             return left > 0 ? Math.max(50L, left) : 50L;
         }
         if (phase == Phase.WAITING_READY) {
+            if (waitingForHighRefresh) return -1L;
             if (stableSinceMs < 0L) return 1_000L;
             long left = STABLE_SETTLE_MS - (nowMs - stableSinceMs);
             return left > 0 ? Math.max(50L, left) : 50L;

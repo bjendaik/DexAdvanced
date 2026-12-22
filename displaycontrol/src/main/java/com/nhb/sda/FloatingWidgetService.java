@@ -154,15 +154,15 @@ public final class FloatingWidgetService extends Service implements DisplayManag
                 || com.dexadvanced.sdk.CoreServices.packageChange().isPreparingFor("displaycontrol")
                 || !state.getString("token", "").isEmpty()
                 || "EXTERNAL".equals(state.getString("pacingOwnership"))) return;
-        if (!state.getBoolean("wiredInitReady")) {
+        boolean samsungActive = identity.equals(state.getString("samsungTarget", ""));
+        boolean externalHighRefresh = state.getBoolean("highRefreshExternal");
+        boolean legacyPhonePacing = state.getBoolean("legacyPacingSupported");
+        if ((samsungActive || externalHighRefresh) && !state.getBoolean("wiredInitReady")) {
             if (state.getBoolean("wiredInitFailed")) {
                 profileMessage = state.getString("wiredInitMessage", "");
             }
             return;
         }
-        boolean samsungActive = identity.equals(state.getString("samsungTarget", ""));
-        boolean externalHighRefresh = state.getBoolean("highRefreshExternal");
-        boolean legacyPhonePacing = state.getBoolean("legacyPacingSupported");
         if (!DisplayCapability.canAutoApplyExternal(
                 app.settings.autoApply(),
                 wired.size() == 1,

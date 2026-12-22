@@ -374,11 +374,25 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 || lightRecovery;
     }
 
+    private boolean isHighRefreshActiveFor(DisplayDetectionManager.Screen target) {
+        if (target == null || !target.wired() || samsungRestore) return false;
+        if (ownsSamsungDisplay(target.identity) && !samsungNeedsApply) return true;
+        var hrInspect = inspectHighRefresh(false);
+        if (hrInspect.systemState() == SamsungHighRefresh.SystemState.ON) return true;
+        ModeSpec activeSignal = !target.physical.isEmpty() ? surface.activeMode(target.physical) : null;
+        if (activeSignal == null) activeSignal = ModeSpec.of(target.active);
+        return activeSignal != null && activeSignal.hz() > 60.1f
+                && hrInspect.systemState() != SamsungHighRefresh.SystemState.OFF;
+    }
+
     private void observeWiredInit(java.util.List<DisplayDetectionManager.Screen> screens) {
         String wiredIdentity = WiredDexInitializer.singleWiredIdentity(screens);
+        var target = wiredIdentity.isEmpty() ? null : unique(screens, wiredIdentity);
+        boolean highRefreshActive = target != null && isHighRefreshActiveFor(target);
         boolean dexActive = !wiredIdentity.isEmpty() && WiredDexController.desktopActive();
         boolean recoveryBusy = isRecoveryBusyForInit(screens);
-        var decision = wiredInit.observe(wiredIdentity, dexActive, recoveryBusy, false, SystemClock.elapsedRealtime());
+        var decision = wiredInit.observe(wiredIdentity, dexActive, highRefreshActive, recoveryBusy, false,
+                SystemClock.elapsedRealtime());
         if (decision.runNow() && !wiredIdentity.isEmpty()) {
             runWiredInitLocked(wiredIdentity);
         }
@@ -389,13 +403,21 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         var screens = displays.list();
         String singleWired = WiredDexInitializer.singleWiredIdentity(screens);
         if (!identity.equals(singleWired)) return null;
+        var target = unique(screens, identity);
+        boolean highRefreshActive = target != null && isHighRefreshActiveFor(target);
+        if (!highRefreshActive) {
+            wiredInit.observe(identity, WiredDexController.desktopActive(), false,
+                    isRecoveryBusyForInit(screens), false, SystemClock.elapsedRealtime());
+            return null;
+        }
         if (wiredInit.isReadyFor(identity)) return null;
         if (savedProfile && wiredInit.isFailedFor(identity)) {
             return response(false, wiredInit.lastMessage());
         }
         boolean dexActive = WiredDexController.desktopActive();
         boolean recoveryBusy = isRecoveryBusyForInit(screens);
-        var decision = wiredInit.observe(identity, dexActive, recoveryBusy, true, SystemClock.elapsedRealtime());
+        var decision = wiredInit.observe(identity, dexActive, true, recoveryBusy, true,
+                SystemClock.elapsedRealtime());
         if (decision.runNow()) {
             runWiredInitLocked(identity);
         }
@@ -443,6 +465,10 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             var screen = unique(screens, identity);
             if (screen == null || !screen.wired()) {
                 throw new IllegalStateException("Không xác minh được danh tính màn hình ngoài có dây");
+            }
+            if (!isHighRefreshActiveFor(screen)) {
+                wiredInit.onHighRefreshDisabled(SystemClock.elapsedRealtime());
+                return;
             }
 
             // Step A: Read verified system DPI from WindowManager (no 213 DPI fallback) and restore defaults.
@@ -1074,8 +1100,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     @Override public Bundle enableSamsungHighRefresh(int id, String identity) {
         return work(() -> {
             requireJournal();
-            Bundle initBlock = ensureWiredInitialized(identity, false);
-            if (initBlock != null) return initBlock;
             boolean activeOtherState = state != null
                     && !(isBaselineOnlyState(identity) && !state.pending() && !state.rollback());
             if (activeOtherState || samsungRestore || !restoreLights.isEmpty() || phoneTrial != null) {
@@ -1253,6 +1277,8 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         activeSamsungBackend = SamsungHighRefresh.Backend.UNKNOWN;
         samsungRestore = false;
         samsungNeedsApply = false;
+        wiredInit.onHighRefreshDisabled(SystemClock.elapsedRealtime());
+        clearBaselineFlag();
         message = "Đã tắt Samsung High Refresh";
     }
 
@@ -1264,6 +1290,8 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         activeSamsungBackend = SamsungHighRefresh.Backend.UNKNOWN;
         samsungRestore = false;
         samsungNeedsApply = false;
+        wiredInit.onHighRefreshDisabled(SystemClock.elapsedRealtime());
+        clearBaselineFlag();
         message = "High Refresh đã được tắt từ bên ngoài";
     }
 
