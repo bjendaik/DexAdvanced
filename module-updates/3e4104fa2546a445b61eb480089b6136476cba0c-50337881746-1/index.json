@@ -132,7 +132,7 @@
       "id": "displaycontrol",
       "title": "Display Control",
       "description": "Manage display resolution, scaling, refresh rates, and brightness.",
-      "version": "1.1.0-dev.11",
+      "version": "1.1.0-dev.12",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -168,33 +168,29 @@
       "category": "display",
       "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
       "filename": "DexAdvanced-displaycontrol.apk",
-      "size": 5693726,
-      "sha256": "2903263e74f1ec2ad582c6d532f64b6a26cab3d9ecd70abce5e988b0194374d2",
+      "size": 5599518,
+      "sha256": "b5480ed0391bf0c7a7bb63420d2507efb69d1a96c2f22bad6fd010508bac06a0",
       "releaseNotes": {
-        "version": "1.1.0-dev.11",
-        "releaseDate": "2026-12-21",
+        "version": "1.1.0-dev.12",
+        "releaseDate": "2026-12-22",
         "translations": {
           "en": {
-            "features": [
-              "Added AOSP upper-bounded render-rate fallback [0, 60] Hz on external displays while the phone screen is off, keeping physical refresh rate locked for non-divisor signals such as 100 Hz."
-            ],
+            "features": [],
             "fixes": [
-              "Surfaced exact SurfaceFlinger readback diagnostics when external decoupled render rate is rejected while the phone panel is off instead of hiding the reason behind a generic pause message."
+              "Synced Display Control DEV back to the Stable 1.0.2 baseline, removing experimental Adaptive refresh and recovery refactor changes.",
+              "Kept Android 17 StablePhysical external display identification, deferred Scale recovery journal handling for disconnected displays, and clean UserService teardown.",
+              "Bumped UserService version so Shizuku restarts into the Stable 1.0.2 service after updating from 1.1.0-dev.11."
             ],
-            "improvements": [
-              "Added adaptiveExtIdleDiag field in module status."
-            ]
+            "improvements": []
           },
           "vi": {
-            "features": [
-              "Bổ sung phương án render rate giới hạn trên [0, 60] Hz theo chuẩn AOSP trên màn hình ngoài khi tắt màn hình điện thoại, giữ nguyên tín hiệu vật lý (hỗ trợ cả mức không chia hết như 100 Hz)."
-            ],
+            "features": [],
             "fixes": [
-              "Hiển thị chính xác phản hồi đọc lại từ SurfaceFlinger nếu màn hình ngoài từ chối tách render rate khi tắt panel điện thoại thay vì ẩn sau thông báo chung."
+              "Đồng bộ Display Control bản DEV về đúng nền Stable 1.0.2, gỡ bỏ toàn bộ thay đổi thử nghiệm Adaptive và tái cấu trúc recovery.",
+              "Giữ nguyên hỗ trợ nhận diện màn hình ngoài StablePhysical trên Android 17, cơ chế hoãn nhật ký Scale cho màn hình đang ngắt kết nối và dừng sạch UserService.",
+              "Tăng phiên bản UserService để Shizuku khởi động lại đúng dịch vụ Stable 1.0.2 sau khi cập nhật từ 1.1.0-dev.11."
             ],
-            "improvements": [
-              "Bổ sung trường chẩn đoán adaptiveExtIdleDiag trong trạng thái module."
-            ]
+            "improvements": []
           }
         }
       }
