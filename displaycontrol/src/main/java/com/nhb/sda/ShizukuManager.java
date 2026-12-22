@@ -27,7 +27,6 @@ final class ShizukuManager {
     private final CopyOnWriteArrayList<Runnable> listeners = new CopyOnWriteArrayList<>();
     private volatile IDisplayControl service;
     private volatile Bundle snapshot = new Bundle();
-    private volatile boolean cleanupExclusive;
     private boolean binding;
     private boolean refreshing;
     private final Runnable reconnect = this::connect;
@@ -70,7 +69,7 @@ final class ShizukuManager {
         main.removeCallbacks(bindTimeout);
         snapshot = new Bundle();
         changed();
-        if (ready() && !cleanupExclusive && !CoreServices.packageChange().isPreparingFor("displaycontrol")) {
+        if (ready() && !CoreServices.packageChange().isPreparingFor("displaycontrol")) {
             main.postDelayed(reconnect, 1800);
         }
     }
@@ -98,7 +97,7 @@ final class ShizukuManager {
     }
 
     private void connect(boolean cleanup) {
-        if (!cleanup && (cleanupExclusive || CoreServices.packageChange().isPreparingFor("displaycontrol"))) return;
+        if (!cleanup && CoreServices.packageChange().isPreparingFor("displaycontrol")) return;
         if (connected() || !ready() || binding) { changed(); return; }
         try {
             binding = true;
@@ -118,34 +117,16 @@ final class ShizukuManager {
     Bundle snapshot() { return snapshot; }
 
     void refresh() {
-        if (cleanupExclusive || !connected() || refreshing) return;
+        if (!connected() || refreshing) return;
         refreshing = true;
         IDisplayControl expected = service;
-        submit(api -> api.status(false), result -> {
+        submitForCleanup(api -> api.status(false), result -> {
             refreshing = false;
-            if (service == expected && !cleanupExclusive) {
+            if (service == expected) {
                 snapshot = result;
                 changed();
             }
-        }, false);
-    }
-
-    void beginExclusiveCleanup() {
-        cleanupExclusive = true;
-        refreshing = false;
-        main.removeCallbacks(reconnect);
-        // Drain any already-queued background refresh tasks before teardown mutates markers.
-        var drained = new CountDownLatch(1);
-        worker.execute(drained::countDown);
-        try {
-            drained.await(1, TimeUnit.SECONDS);
-        } catch (InterruptedException ignored) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
-    void endExclusiveCleanup() {
-        cleanupExclusive = false;
+        });
     }
 
     void submit(Command command, Consumer<Bundle> result) {
@@ -213,16 +194,15 @@ final class ShizukuManager {
             Bundle response;
             IDisplayControl api = service;
             try {
-                if (!cleanup && (cleanupExclusive || CoreServices.packageChange().isPreparingFor("displaycontrol"))) {
+                if (!cleanup && CoreServices.packageChange().isPreparingFor("displaycontrol")) {
                     response = DisplayUserService.response(false, "Lab is preparing an APK change");
                 } else {
                     response = api == null ? DisplayUserService.response(false, context.getString(R.string.shizuku_user_service_disconnected))
                             : command.run(api);
                 }
-                if (!cleanup && !cleanupExclusive && response.getBoolean("ok") && response.containsKey("ownedChanges")) {
-                    DexApplication.from(context).recovery.updateFromUserServiceBundle(context, response, true);
-                } else if (cleanup && response.getBoolean("ok") && response.containsKey("ownedChanges")) {
-                    DexApplication.from(context).recovery.updateFromUserServiceBundle(context, response, false);
+                if (response.getBoolean("ok") && response.containsKey("ownedChanges")) {
+                    context.getSharedPreferences("lab_display_recovery", Context.MODE_PRIVATE).edit()
+                            .putBoolean("owned_changes", response.getBoolean("ownedChanges")).apply();
                 }
             } catch (Exception e) {
                 com.dexadvanced.shizuku.DiagnosticLog.record(context, "displaycontrol", "binder.command", e);

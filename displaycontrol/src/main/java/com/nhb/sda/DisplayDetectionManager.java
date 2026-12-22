@@ -165,7 +165,6 @@ final class DisplayDetectionManager {
             Bundle b = new Bundle();
             b.putInt("id", id);
             b.putInt("type", type);
-            b.putBoolean("wired", wired());
             b.putString("name", name);
             b.putString("identity", identity);
             b.putString("physical", physical);

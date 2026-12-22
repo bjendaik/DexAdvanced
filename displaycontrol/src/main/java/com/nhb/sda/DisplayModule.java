@@ -5,12 +5,18 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.SystemClock;
 import androidx.annotation.Nullable;
 import com.dexadvanced.sdk.CoreServices;
 import com.dexadvanced.sdk.RecoveryRegistry;
 import com.dexadvanced.sdk.ResourceCatalog;
+import com.dexadvanced.shizuku.ShizukuAccess;
+import com.dexadvanced.shizuku.ShizukuStatus;
+import java.io.File;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -19,6 +25,9 @@ import org.json.JSONObject;
 public final class DisplayModule {
     public static final String OPEN_DISPLAY = "com.dexadvanced.app.OPEN_DISPLAY";
     private final DexApplication app;
+    private boolean changingHighRefresh;
+    private boolean answeringTrial;
+    private String answeredToken = "";
 
     public enum Operation { HIGH_REFRESH, MODE_TRIAL, SCALE, APP_PACING }
     public record Signal(int displayId, int width, int height, float rate) {}
@@ -80,23 +89,43 @@ public final class DisplayModule {
 
             @Override public List<RecoveryRegistry.Item> inspect(Object context) {
                 if (!(context instanceof Context ctx)) return List.of();
-                return app.recovery.buildRecoveryItems(ctx, app.shizuku);
+                Bundle snap = app.shizuku.snapshot();
+                boolean recovering = snap.getBoolean("recovering");
+                int scaledDisplayCount = snap.getInt("scaledDisplayCount", 0);
+                boolean ownedMarker = ctx.getSharedPreferences("lab_display_recovery", Context.MODE_PRIVATE)
+                        .getBoolean("owned_changes", false);
+                File dir = new File("/data/local/tmp", ctx.getPackageName() + "-display-recovery");
+                File[] files = dir.isDirectory() ? dir.listFiles() : null;
+                boolean hasFiles = files != null && files.length > 0;
+                if (!recovering && scaledDisplayCount == 0 && !ownedMarker && !hasFiles) return List.of();
+                return List.of(new RecoveryRegistry.Item(
+                        "displaycontrol.journal",
+                        "displaycontrol",
+                        "Display Control Configuration",
+                        recovering ? "Display recovery is active in Shizuku UserService."
+                                : scaledDisplayCount > 0 ? "Display scale recovery entries are active on device."
+                                : "Display recovery journal files exist on device.",
+                        true,
+                        ShizukuAccess.INSTANCE.status() == ShizukuStatus.READY,
+                        false,
+                        "Open Display Control or reconnect Shizuku to restore display mode, scale, and brightness."
+                ));
             }
 
             @Override public String recover(Object context) throws Exception {
                 if (!(context instanceof Context ctx)) throw new IllegalArgumentException("Android Context required");
-                return app.lifecycle.runManualRestore(ctx);
+                prepareForPackageChange(ctx);
+                app.shizuku.refresh();
+                return "Display settings restored.";
             }
         });
     }
 
     private void publishCoreSnapshot() {
-        Bundle snap = app.shizuku.snapshot();
-        app.recovery.syncSnapshot(app.context, snap, !app.lifecycle.isCleaningUp());
         State s = state();
         CoreServices.DisplaySignal sig = s.signal() == null ? null
                 : new CoreServices.DisplaySignal(s.signal().displayId(), s.signal().width(), s.signal().height(), s.signal().rate());
-        int extCount = (int) RefreshRateMonitor.screens(snap).stream()
+        int extCount = (int) RefreshRateMonitor.screens(app.shizuku.snapshot()).stream()
                 .filter(RefreshRateMonitor::external).count();
         CoreServices.updateDisplayState(new CoreServices.DisplayStateSnapshot(
                 s.wiredDisplayConnected(), extCount, sig,
@@ -110,19 +139,88 @@ public final class DisplayModule {
     public static DisplayModule from(Context context) { return DexApplication.from(context).display; }
 
     public void start(Activity host) {
-        app.lifecycle.start(host);
+        if (CoreServices.packageChange().isPreparingFor("displaycontrol")) return;
+        if (!FloatingWidgetService.running) FloatingWidgetService.start(host);
+        app.shizuku.connect();
+        app.shizuku.refresh();
     }
 
-    public void onPackageChangeFinished(Activity host) {
-        app.lifecycle.onPackageChangeFinished(host);
+    private boolean hasPendingRecovery(Context context) {
+        var marker = context.getSharedPreferences("lab_display_recovery", Context.MODE_PRIVATE);
+        return marker.getBoolean("owned_changes", false)
+                || app.shizuku.snapshot().getBoolean("recovering")
+                || !CoreServices.recovery().inspectOwners(context, Set.of("displaycontrol")).isEmpty();
+    }
+
+    private void ensureConnectedForCleanup(Context context) throws InterruptedException {
+        if (!app.shizuku.connected() && ShizukuAccess.INSTANCE.status() == ShizukuStatus.READY
+                && (app.shizuku.isBinding() || hasPendingRecovery(context))) {
+            app.shizuku.connectForRemoval();
+        }
     }
 
     public void prepareForPackageChange(Context context) throws Exception {
-        app.lifecycle.prepareForUpdate(context);
+        prepareForPackageChange(context, false);
     }
 
     public void prepareForRemoval(Context context) throws Exception {
-        app.lifecycle.prepareForRemoval(context);
+        prepareForPackageChange(context, true);
+    }
+
+    private void prepareForPackageChange(Context context, boolean removing) throws Exception {
+        app.settings.pauseAutoApplyForRemoval();
+        context.stopService(new Intent(context, FloatingWidgetService.class));
+        long stopDeadline = SystemClock.uptimeMillis() + 1_500;
+        while (FloatingWidgetService.running && SystemClock.uptimeMillis() < stopDeadline) {
+            Thread.sleep(50);
+        }
+        ensureConnectedForCleanup(context);
+        if (!app.shizuku.connected()) {
+            if (hasPendingRecovery(context)) {
+                throw new IllegalStateException("Reconnect Shizuku to restore display settings.");
+            }
+            return;
+        }
+        long deadline = SystemClock.uptimeMillis() + 12_000;
+        boolean clean = false;
+        do {
+            CountDownLatch done = new CountDownLatch(1);
+            Bundle[] response = new Bundle[1];
+            app.shizuku.submitForCleanup(
+                    removing ? IDisplayControl::restore : IDisplayControl::prepareForPackageChange,
+                    result -> {
+                        response[0] = result;
+                        done.countDown();
+                    });
+            if (!done.await(Math.max(1, deadline - SystemClock.uptimeMillis()), TimeUnit.MILLISECONDS)) break;
+            Bundle result = response[0];
+            if (!result.getBoolean("ok")) {
+                if (!app.shizuku.connected() && !hasPendingRecovery(context)) {
+                    clean = true;
+                    break;
+                }
+                throw new IllegalStateException(result.getString("message"));
+            }
+            if (!removing) {
+                if (!result.getBoolean("pendingCleanup", result.getBoolean("ownedChanges"))) {
+                    clean = true;
+                    break;
+                }
+            } else {
+                Bundle status = app.shizuku.snapshot();
+                if (!status.getBoolean("recovering") && status.getInt("scaledDisplayCount", 0) == 0) {
+                    clean = true;
+                    break;
+                }
+            }
+            Thread.sleep(250);
+        } while (SystemClock.uptimeMillis() < deadline);
+        if (!clean) {
+            throw new IllegalStateException("Display settings have not been restored yet.");
+        }
+        context.getSharedPreferences("lab_display_recovery", Context.MODE_PRIVATE)
+                .edit().putBoolean("owned_changes", false).commit();
+        app.shizuku.stopForRemoval();
     }
 
     public AutoCloseable observe(Runnable listener) {
@@ -162,45 +260,84 @@ public final class DisplayModule {
     @Nullable
     public Operation lastFailedOperation() { return app.diagnostics.lastFailedOperation(); }
 
-    Trial trial() { return app.controller.trial(); }
-
-    boolean autoApply() { return app.controller.autoApply(); }
-
-    void setAutoApply(boolean enabled) { app.controller.setAutoApply(enabled); }
-
-    boolean adaptiveEnabled() { return app.controller.adaptiveEnabled(); }
-
-    AdaptivePacingController.State adaptiveState() { return app.controller.adaptiveState(); }
-
-    boolean adaptiveCapable() { return app.controller.adaptiveCapable(); }
-
-    String adaptiveReason() { return app.controller.adaptiveReason(); }
-
-    int adaptiveAppliedHz() { return app.controller.adaptiveAppliedHz(); }
-
-    void notifyUserActivity() { app.controller.notifyUserActivity(); }
-
-    void clearDisconnectedScales(Consumer<Bundle> callback) {
-        app.controller.clearDisconnectedScales(callback);
+    Trial trial() {
+        Bundle snapshot = app.shizuku.snapshot();
+        String token = snapshot.getString("token", "");
+        if (token.isEmpty()) answeredToken = "";
+        return token.isEmpty() || token.equals(answeredToken) ? null : new Trial(
+                token, snapshot.getLong("deadline"), snapshot.getBoolean("verified"),
+                snapshot.getString("verifiedMode", ""), answeringTrial);
     }
 
-    void setAdaptive(Activity host, String identity, String displayName, boolean enabled,
-                     int targetHz, Consumer<Bundle> callback) {
-        app.controller.setAdaptive(host, identity, displayName, enabled, targetHz, callback);
+    boolean autoApply() { return app.settings.autoApply(); }
+
+    void setAutoApply(boolean enabled) {
+        app.settings.setAutoApply(enabled);
+        app.shizuku.changed();
     }
 
     public void toggleHighRefresh(Activity host, Consumer<Bundle> callback) {
         toggleHighRefresh(host, quickTarget(app.shizuku.snapshot()), callback);
     }
 
-    boolean canToggle(Bundle screen) { return app.controller.canToggle(screen); }
+    boolean canToggle(Bundle screen) {
+        Bundle snapshot = app.shizuku.snapshot();
+        if (changingHighRefresh || !app.shizuku.connected() || !snapshot.getBoolean("journal")
+                || snapshot.getBoolean("recovering") || !snapshot.getString("token", "").isEmpty()) return false;
+        if (snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession")) return true;
+        return screen != null && screen.getInt("type") == DisplayDetectionManager.EXTERNAL
+                && !screen.getString("identity", "").isEmpty() && app.settings.on(SettingsRepository.WIRED);
+    }
 
     void toggleHighRefresh(Activity host, Bundle screen, Consumer<Bundle> callback) {
-        app.controller.toggleHighRefresh(host, screen, callback);
+        if (!canToggle(screen)) return;
+        var snapshot = app.shizuku.snapshot();
+        changingHighRefresh = true;
+        app.shizuku.changed();
+        if (snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession")) {
+            app.shizuku.submit(IDisplayControl::disableSamsungHighRefresh, result -> finishToggle(result, callback));
+        } else {
+            FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
+            int id = screen.getInt("id");
+            String identity = screen.getString("identity");
+            app.shizuku.submit(api -> api.enableSamsungHighRefresh(id, identity), result -> finishToggle(result, callback));
+        }
+    }
+
+    private void finishToggle(Bundle result, Consumer<Bundle> callback) {
+        changingHighRefresh = false;
+        completed(Operation.HIGH_REFRESH, result, callback);
     }
 
     void finishTrial(String token, boolean keep, Consumer<Bundle> callback) {
-        app.controller.finishTrial(token, keep, callback);
+        var trial = trial();
+        if (trial == null || !trial.token().equals(token) || !trial.canAnswer(SystemClock.elapsedRealtime())) return;
+        answeringTrial = true;
+        app.shizuku.changed();
+        app.shizuku.submit(api -> api.finishTrial(token, keep), result -> {
+            if (result.getBoolean("ok")) {
+                answeredToken = token;
+                if (keep && result.containsKey("saved")) {
+                    var saved = ModeSpec.parse(result.getString("saved"));
+                    if (saved != null) app.profiles.saveMode(result.getString("identity"), result.getString("name"), saved);
+                }
+            }
+            answeringTrial = false;
+            completed(Operation.MODE_TRIAL, result, callback);
+        });
+    }
+
+    private void completed(Operation operation, Bundle result, Consumer<Bundle> callback) {
+        String rawMessage = result.getString("message");
+        app.diagnostics.recordResult(operation, result);
+        if (rawMessage != null && !rawMessage.isEmpty()) {
+            Bundle localized = new Bundle(result);
+            localized.putString("message", ServiceMessageLocalizer.localize(app.context, rawMessage));
+            result = localized;
+        }
+        app.shizuku.changed();
+        app.shizuku.refresh();
+        callback.accept(result);
     }
 
     private static Bundle quickTarget(Bundle snapshot) {

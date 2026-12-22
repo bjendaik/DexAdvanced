@@ -144,29 +144,4 @@
     <string name="tip_display_dex_screen_off">Keep the phone\'s physical screen off while DeX runs (auto-wakes briefly for biometric prompts).</string>
     <string name="tip_display_phone_resolution">Choose a resolution supported by the phone display.</string>
     <string name="tip_display_phone_modes_apply">Apply the selected resolution and refresh rate to the phone display.</string>
-    <!-- New z_display_* names sort after tip_display_phone_modes_apply to preserve published split resource IDs. -->
-    <string name="z_display_adaptive_hint">When ON: boosts to %1$d Hz only on mouse, keyboard, or touch input and drops App Pacing to 60 Hz after 3s idle.</string>
-    <string name="z_display_adaptive_rate_60_disabled">Target rate is 60 Hz; select a rate above 60 Hz to enable Adaptive.</string>
-    <string name="z_display_adaptive_state_active">Adaptive active · %1$d Hz (input detected; drops to 60 Hz after 3s idle)</string>
-    <string name="z_display_adaptive_state_saving">Adaptive idle · 60 Hz (monitor signal stays %1$d Hz; wakes on mouse/keyboard/touch)</string>
-    <string name="z_display_adaptive_state_waiting">Adaptive waiting · %1$d Hz (3s idle check)</string>
-    <string name="z_display_adaptive_toggle">Adaptive</string>
-    <string name="z_display_adaptive_unavailable_conflict">Adaptive unavailable: SurfaceFlinger pacing is controlled by another app.</string>
-    <string name="z_display_adaptive_unavailable_generic">Adaptive unavailable: firmware cannot verify safe pacing switching without changing the physical signal.</string>
-    <string name="z_display_adaptive_unavailable_no_pacesetter">Adaptive unavailable: firmware does not support External Pacesetter switching without changing the physical signal.</string>
-    <string name="z_display_adaptive_unavailable_no_phone">Adaptive unavailable: phone panel does not support a safe 60 Hz idle pacing target.</string>
-    <string name="z_display_phone_off_adaptive_paused">Phone screen is off; Adaptive stays at target rate instead of dropping via Phone Panel.</string>
-    <string name="z_display_tip_adaptive">Automatically boosts App Pacing to your selected rate during DeX input and drops to 60 Hz after 3 seconds idle without changing the physical display signal.</string>
-    <string name="z_display_z_adaptive_unavailable_60hz_signal">External monitor signal is currently 60 Hz; apply a refresh rate above 60 Hz first to enable Adaptive.</string>
-    <string name="z_display_z_adaptive_unavailable_signal_mismatch">Selected target rate exceeds or mismatches the active external display signal.</string>
-    <string name="z_display_zz_adaptive_motion_locked">Continuous game or high-FPS video detected; holding target rate.</string>
-    <string name="z_display_zz_offline_scale_body">%1$d disconnected monitor(s) still have a Scale recovery entry. Reconnect the original monitor to restore its stock Scale, or clear the offline journal below if you no longer use that monitor.</string>
-    <string name="z_display_zz_offline_scale_clear">Clear offline Scale journal</string>
-    <string name="z_display_zz_offline_scale_confirm_body">Only Scale backups for currently disconnected monitors will be removed. If you still connect that monitor later, reset Scale in Display Control. Continue?</string>
-    <string name="z_display_zz_offline_scale_confirm_title">Clear offline Scale journal?</string>
-    <string name="z_display_zz_offline_scale_title">Offline Display Scale Recovery</string>
-    <string name="z_display_zzz_busy_operation">Another display operation is in progress; please try again.</string>
-    <string name="z_display_zzz_busy_teardown">Display recovery or package transition is in progress.</string>
-    <string name="z_display_zzz_shizuku_required_action">Shizuku is not connected; connect Shizuku before changing display settings.</string>
-    <string name="z_display_zzz_shizuku_required_clear_scale">Shizuku is not connected; cannot verify and clear the offline Scale journal.</string>
 </resources>

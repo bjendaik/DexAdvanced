@@ -51,12 +51,10 @@ class DisplayFeatureEntry : ModularFeature {
         DisplayModule.from(context).prepareForRemoval(context)
 
     override fun onPackageChangeFinished(host: HostContext) {
-        module?.onPackageChangeFinished(host.activity)
-    }
-
-    override fun onRemovalFinished(host: HostContext) {
         module?.start(host.activity)
     }
+
+    override fun onRemovalFinished(host: HostContext) = onPackageChangeFinished(host)
 
     override fun handlesIntent(intent: Intent): Boolean =
         intent.getBooleanExtra(DisplayModule.OPEN_DISPLAY, false)

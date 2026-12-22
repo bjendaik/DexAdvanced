@@ -14,9 +14,6 @@ interface IDisplayControl {
     Bundle disableSamsungHighRefresh() = 8;
     Bundle scaleDisplay(int displayId, String identity, int width, int height, int density) = 9;
     Bundle prepareForPackageChange() = 10;
-    Bundle setAdaptive(String identity, boolean enabled, int targetHz) = 11;
-    void notifyUserActivity() = 12;
-    Bundle clearDisconnectedScales() = 13;
     const int DESTROY_TRANSACTION = 16777114;
     void destroy() = 16777114;
 }

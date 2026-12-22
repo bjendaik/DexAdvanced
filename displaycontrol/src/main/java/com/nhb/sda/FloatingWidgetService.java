@@ -176,8 +176,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
             profileMessage = "";
             return;
         }
-        boolean wantAdaptive = app.profiles.adaptive(identity) && kept.hz() > 60.5f && state.getBoolean("adaptiveCapable");
-        String connection = screen.getInt("id") + ":" + identity + ":" + samsungActive + ":" + externalHighRefresh + ":" + legacyPhonePacing + ":" + wantAdaptive;
+        String connection = screen.getInt("id") + ":" + identity + ":" + samsungActive + ":" + externalHighRefresh + ":" + legacyPhonePacing;
         String attempt = connection + ":" + kept.encode();
         if (!attempt.equals(attemptedMode)) {
             attemptedMode = attempt;
@@ -186,8 +185,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         }
         if (attempt.equals(appliedConnection) || applyAttempts >= 2
                 || SystemClock.elapsedRealtime() < retryProfileAt) return;
-        boolean adaptiveSynced = !wantAdaptive || state.getBoolean("adaptiveEnabled");
-        if (state.getInt("pacingRate") > 0 && kept.encode().equals(state.getString("confirmed", "")) && adaptiveSynced) {
+        if (state.getInt("pacingRate") > 0 && kept.encode().equals(state.getString("confirmed", ""))) {
             appliedConnection = attempt;
             profileMessage = "";
             return;
@@ -196,14 +194,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         applyAttempts++;
         profileApplying = true;
         String savedPhone = app.profiles.savedPhoneTiming(state);
-        app.shizuku.submit(api -> {
-            Bundle res = api.appPacing(identity, kept.encode(), true, savedPhone);
-            if (res.getBoolean("ok") && wantAdaptive) {
-                Bundle adaptiveRes = api.setAdaptive(identity, true, Math.round(kept.hz()));
-                if (!adaptiveRes.getBoolean("ok")) return adaptiveRes;
-            }
-            return res;
-        }, result -> {
+        app.shizuku.submit(api -> api.appPacing(identity, kept.encode(), true, savedPhone), result -> {
             profileApplying = false;
             if (attempt.equals(attemptedMode)) {
                 if (result.getBoolean("ok")) appliedConnection = attempt;

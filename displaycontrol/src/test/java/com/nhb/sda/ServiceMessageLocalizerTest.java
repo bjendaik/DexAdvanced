@@ -19,9 +19,5 @@ public class ServiceMessageLocalizerTest {
                 ServiceMessageLocalizer.toEnglish("Đã tắt Samsung High Refresh"));
         assertEquals("Applied DeX Scale · 1920 × 1080 · 213 DPI",
                 ServiceMessageLocalizer.toEnglish("Đã đổi Scale DeX · 1920 × 1080 · 213 DPI"));
-        assertEquals("Adaptive enabled · Max 100 Hz (drops to 60 Hz after 3s idle)",
-                ServiceMessageLocalizer.toEnglish("Adaptive đã bật · Tối đa 100 Hz (nghỉ 3 giây về 60 Hz)"));
-        assertEquals("Turned off Adaptive and restored App Pacing to 100 Hz",
-                ServiceMessageLocalizer.toEnglish("Đã tắt Adaptive và trả App Pacing về 100 Hz"));
     }
 }
