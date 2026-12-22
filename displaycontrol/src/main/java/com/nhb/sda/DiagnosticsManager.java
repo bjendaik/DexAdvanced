@@ -96,10 +96,17 @@ final class DiagnosticsManager {
                 .append(", active=").append(valueOrDash(state.getString("pacingActiveSourceId", ""))).append(")")
                 .append("\nNguyên nhân không thể xác minh trạng thái · ")
                 .append(valueOrDash(state.getString("highRefreshUnverifiedReason", "")))
+                .append("\nWired DeX Init · ").append(state.getString("wiredInitPhase", "NONE"))
+                .append(state.getString("wiredInitMessage", "").isEmpty() ? "" : " · " + state.getString("wiredInitMessage", ""))
                 .append("\n\nSurfaceFlinger Scheduler / Pacesetter\n")
                 .append(state.getString("scheduler", "").isEmpty() ? "Không đọc được\n" : state.getString("scheduler"))
-                .append("\n").append(state.getString("paceApi", "")).append("\n").append(state.getString("samsungApi", ""))
-                .append("\n\nNhật ký phiên\n");
+                .append("\n").append(state.getString("paceApi", "")).append("\n").append(state.getString("samsungApi", ""));
+        var initLogs = state.getStringArrayList("wiredInitLogs");
+        if (initLogs != null && !initLogs.isEmpty()) {
+            out.append("\n\nKhởi tạo DeX có dây\n");
+            for (String entry : initLogs) out.append(entry).append("\n");
+        }
+        out.append("\n\nNhật ký phiên\n");
         for (String event : events) out.append(event).append("\n");
         return out.toString();
     }

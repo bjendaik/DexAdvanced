@@ -1,7 +1,7 @@
 {
   "id": "displaycontrol",
   "title": "Display Control",
-  "version": "1.1.0-dev.12",
+  "version": "1.1.0-dev.13",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",
@@ -21,26 +21,34 @@
   "requiredCapabilities": {"shizuku": 1, "display.management": 1, "display.dex_session": 1, "display.power": 1, "resources": 2, "recovery": 2, "tutorial": 1, "diagnostics": 1},
   "minSdk": 31,
   "releaseNotes": {
-    "version": "1.1.0-dev.12",
+    "version": "1.1.0-dev.13",
     "releaseDate": "2026-12-22",
     "translations": {
       "en": {
-        "features": [],
-        "fixes": [
-          "Synced Display Control DEV back to the Stable 1.0.2 baseline, removing experimental Adaptive refresh and recovery refactor changes.",
-          "Kept Android 17 StablePhysical external display identification, deferred Scale recovery journal handling for disconnected displays, and clean UserService teardown.",
-          "Bumped UserService version so Shizuku restarts into the Stable 1.0.2 service after updating from 1.1.0-dev.11."
+        "features": [
+          "Automatically initializes each new wired Samsung DeX session in the background by restoring default Scale/DPI (100%) and applying a verified 60 Hz (or 59.94 Hz) baseline before high-refresh switching or saved-profile auto-apply."
         ],
-        "improvements": []
+        "fixes": [
+          "Removed the silent 213 DPI fallback so WindowManager system DPI is strictly verified before reading, displaying, or resetting Scale/DPI (addressing spurious 107% DPI readings).",
+          "Serialized display apply requests behind initialization with bounded retries, disconnect grace, rollback safety, and protection against overwriting saved high-refresh profiles with the 60 Hz baseline.",
+          "Keyed session tracking strictly by stable wired monitor identity so transient Display ID changes and in-session Hz/DPI adjustments never re-initialize, while leaving phone, Wireless DeX, and virtual displays untouched."
+        ],
+        "improvements": [
+          "Added step-by-step wired initialization diagnostics to the existing diagnostic report without adding any UI controls."
+        ]
       },
       "vi": {
-        "features": [],
-        "fixes": [
-          "Đồng bộ Display Control bản DEV về đúng nền Stable 1.0.2, gỡ bỏ toàn bộ thay đổi thử nghiệm Adaptive và tái cấu trúc recovery.",
-          "Giữ nguyên hỗ trợ nhận diện màn hình ngoài StablePhysical trên Android 17, cơ chế hoãn nhật ký Scale cho màn hình đang ngắt kết nối và dừng sạch UserService.",
-          "Tăng phiên bản UserService để Shizuku khởi động lại đúng dịch vụ Stable 1.0.2 sau khi cập nhật từ 1.1.0-dev.11."
+        "features": [
+          "Tự động khởi tạo ngầm mỗi phiên Samsung DeX có dây mới bằng cách khôi phục Scale/DPI mặc định (100%) và áp dụng nền 60 Hz (chấp nhận 59,94 Hz) đã xác minh trước khi chuyển tần số cao hoặc tự áp dụng profile."
         ],
-        "improvements": []
+        "fixes": [
+          "Loại bỏ giá trị DPI dự phòng 213 để bắt buộc xác minh DPI hệ thống thực tế từ WindowManager trước khi đọc, hiển thị hoặc đặt lại Scale/DPI (khắc phục lỗi hiển thị sai 107%).",
+          "Tuần tự hóa các thao tác áp dụng cấu hình sau bước khởi tạo với retry giới hạn, thời gian chờ ngắt kết nối, rollback an toàn và không ghi đè profile tần số cao bằng cấu hình nền 60 Hz.",
+          "Theo dõi phiên theo danh tính màn hình có dây ổn định để không khởi tạo lại khi Display ID đổi tạm thời hoặc đổi Hz/DPI trong cùng phiên, đồng thời không tác động màn hình điện thoại, Wireless DeX hay màn hình ảo."
+        ],
+        "improvements": [
+          "Bổ sung log chẩn đoán từng bước khởi tạo DeX có dây vào báo cáo chẩn đoán hiện có, không thêm giao diện mới."
+        ]
       }
     }
   }
