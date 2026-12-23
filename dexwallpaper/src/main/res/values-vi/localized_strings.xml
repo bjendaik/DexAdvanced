@@ -40,8 +40,19 @@
     <string name="dwp_scale_fit">Vừa khung</string>
     <string name="dwp_scale_fill">Lấp đầy</string>
     <string name="dwp_scale_stretch">Kéo giãn</string>
-    <string name="dwp_notes_title">Lưu ý</string>
-    <string name="dwp_safety_note">• Chỉ tác động khe DeX (which=9), không đổi hình nền điện thoại hay màn hình khóa.\n• Trên One UI 9.0, trình phát video gốc của Samsung tự dừng sau khoảng 5 phút; module tự chạy lại bằng file MP4 sẵn có (~0,5 giây, có thể chớp nhẹ 1 lần).\n• Thông tin chẩn đoán nằm trong Cài đặt → Nhật ký hoạt động / Báo cáo lỗi. Nếu gỡ module khi Shizuku đang tắt, hãy đặt lại hình nền DeX trong Cài đặt Samsung.</string>
+
+    <string name="tip_dwp_enable">Bật hoặc tắt hình nền động riêng cho khe DeX (which=9), không đổi hình nền điện thoại hay màn hình khóa. Trên One UI 9.0, trình phát gốc tự dừng sau ~5 phút và module tự chạy lại (~0,5 giây, chớp nhẹ 1 lần).</string>
+    <string name="tip_dwp_mode_video">Dùng video MP4/WebM/MKV lặp vô hạn không tiếng làm hình nền DeX.</string>
+    <string name="tip_dwp_mode_images">Chọn nhiều ảnh để tự động chuyển ảnh mượt mà bằng hiệu ứng mờ dần trên DeX.</string>
+    <string name="tip_dwp_pick_video">Chọn tệp video từ bộ nhớ máy. Nếu đang bật, video mới sẽ được áp dụng ngay lên DeX.</string>
+    <string name="tip_dwp_pick_images">Chọn nhiều ảnh từ máy để tạo trình chiếu hình nền động trên DeX.</string>
+    <string name="tip_dwp_add_images">Thêm ảnh vào danh sách trình chiếu hiện tại.</string>
+    <string name="tip_dwp_clear">Xóa nội dung đã chọn và khôi phục hình nền DeX mặc định.</string>
+    <string name="tip_dwp_slide_interval">Thời gian hiển thị mỗi ảnh trước khi chuyển mượt sang ảnh tiếp theo.</string>
+    <string name="tip_dwp_scale_fit">Hiển thị toàn bộ khung hình gốc, giữ đúng tỉ lệ và có thể có viền đen.</string>
+    <string name="tip_dwp_scale_fill">Lấp đầy màn hình DeX, giữ tỉ lệ và cắt bớt phần thừa nếu cần.</string>
+    <string name="tip_dwp_scale_stretch">Kéo giãn vừa khít toàn bộ độ phân giải màn hình DeX.</string>
+    <string name="tip_dwp_auto_apply">Tự áp dụng lại hình nền đã lưu khi kết nối DeX và Shizuku sẵn sàng. Chẩn đoán nằm ở Cài đặt → Nhật ký hoạt động / Báo cáo lỗi.</string>
 
     <string name="dwp_shizuku_needed">Hãy bật Shizuku (UID 2000) để bật hoặc thay đổi hình nền DeX.</string>
     <string name="dwp_manage_shizuku">Quản lý Shizuku</string>

@@ -195,6 +195,7 @@ class DexWallpaperFeatureEntry : ModularFeature {
                 settings = updated
                 WallpaperPrefs.save(ctx, updated)
             },
+            tooltip = tooltip,
             heading = heading,
         )
     }
