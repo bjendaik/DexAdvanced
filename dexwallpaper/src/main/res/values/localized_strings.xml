@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="dwp_dist_title">DeX Live Wallpaper</string>
     <string name="dwp_service_label">DeX Live Wallpaper (POC)</string>
     <string name="dwp_service_description">Hardware-decoded video live wallpaper engine for Samsung DeX (POC).</string>
 

@@ -3,7 +3,7 @@
 
     <dist:module
         dist:instant="false"
-        dist:title="@string/dwp_dist_title">
+        dist:title="@string/app_name">
         <dist:delivery>
             <dist:on-demand />
         </dist:delivery>
