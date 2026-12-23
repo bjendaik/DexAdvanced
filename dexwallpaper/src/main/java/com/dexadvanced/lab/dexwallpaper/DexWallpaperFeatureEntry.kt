@@ -43,7 +43,7 @@ class DexWallpaperFeatureEntry : ModularFeature {
         return CoroutineScope(SupervisorJob() + Dispatchers.IO).also { autoApplyScope = it }
     }
 
-    private fun triggerAutoApplyIfNeeded(context: Context, displayId: Int) {
+    private fun triggerAutoApplyIfNeeded(context: Context, displayId: Int, forceVerify: Boolean = false) {
         if (displayId <= 0) {
             DexWallpaperController.resetSessionCache()
             DexWallpaperProbeClient.release()
@@ -51,7 +51,7 @@ class DexWallpaperFeatureEntry : ModularFeature {
         }
         val app = context.applicationContext ?: context
         scope().launch {
-            val result = DexWallpaperController.ensureAppliedIfNeeded(app, displayId)
+            val result = DexWallpaperController.ensureAppliedIfNeeded(app, displayId, forceVerify = forceVerify)
             if (result is WallpaperApplyResult.Applied) {
                 val refreshed = WallpaperPrefs.load(app)
                 withContext(Dispatchers.Main) { settings = refreshed }
@@ -63,7 +63,7 @@ class DexWallpaperFeatureEntry : ModularFeature {
         val ctx = host.activity
         settings = WallpaperPrefs.load(ctx)
         dexDisplayId = DexWallpaperAppProbe.activeDexDisplay(ctx)?.displayId ?: -1
-        triggerAutoApplyIfNeeded(ctx, dexDisplayId)
+        triggerAutoApplyIfNeeded(ctx, dexDisplayId, forceVerify = false)
     }
 
     override fun onHostResume(host: HostContext) {
@@ -71,7 +71,7 @@ class DexWallpaperFeatureEntry : ModularFeature {
         settings = WallpaperPrefs.load(ctx)
         val newDexId = DexWallpaperAppProbe.activeDexDisplay(ctx)?.displayId ?: -1
         dexDisplayId = newDexId
-        triggerAutoApplyIfNeeded(ctx, newDexId)
+        triggerAutoApplyIfNeeded(ctx, newDexId, forceVerify = true)
     }
 
     override fun onDisplaysChanged(context: Context) {

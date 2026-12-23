@@ -48,8 +48,14 @@
     <string name="dwp_section_diagnostics">Diagnostics</string>
     <string name="dwp_show">Show</string>
     <string name="dwp_hide">Hide</string>
+    <string name="dwp_save_baseline">Save baseline</string>
+    <string name="dwp_baseline_active">Baseline saved: %1$s</string>
+    <string name="dwp_baseline_saved_toast">Baseline snapshot saved. Re-run diagnostics when the freeze occurs.</string>
+    <string name="dwp_resume_playback">Resume (reuse MP4)</string>
+    <string name="dwp_resuming">Resuming DeX wallpaper without re-encoding…</string>
+    <string name="dwp_resume_ok">Resume command sent using existing MP4.</string>
     <string name="dwp_run_probe">Run diagnostics</string>
     <string name="dwp_copy_report">Copy report</string>
     <string name="dwp_copied">Diagnostics report copied to clipboard.</string>
-    <string name="dwp_probe_empty">Tap “Run diagnostics” to inspect device wallpaper status.</string>
+    <string name="dwp_probe_empty">Tap “Save baseline” before waiting, then “Run diagnostics” if playback freezes.</string>
 </resources>

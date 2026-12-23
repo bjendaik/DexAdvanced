@@ -10,5 +10,6 @@ interface IDexWallpaperProbe {
     String applyActiveVideo(int dexDisplayId, String stagingPath, boolean forceReapply) = 7;
     String clearActiveVideo(boolean onlyIfOwned) = 8;
     String readActiveVideoState() = 9;
+    String recoverActiveVideo(int dexDisplayId, boolean preferNoClear) = 10;
     void destroy() = 16777114;
 }

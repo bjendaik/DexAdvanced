@@ -22,52 +22,231 @@ class DexWallpaperProbeService @JvmOverloads constructor(
 
     override fun runReadOnlyProbe(dexDisplayId: Int): String {
         val sb = StringBuilder()
-        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.0-dev.6) ===")
+        val nowWall = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date())
+        val elapsedMs = android.os.SystemClock.elapsedRealtime()
+        val uptimeMs = android.os.SystemClock.uptimeMillis()
+
+        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.0-dev.7) ===")
+        sb.appendLine("timestamp=$nowWall elapsedRealtimeMs=$elapsedMs uptimeMs=$uptimeMs")
         sb.appendLine("uid=${Process.myUid()} pid=${Process.myPid()} sdk=${Build.VERSION.SDK_INT}")
         sb.appendLine("desktopmode=${SamsungDexSession.state()}")
         sb.appendLine("oneui=${readProp("ro.build.version.oneui")}")
         sb.appendLine("displayId.requested=$dexDisplayId")
 
-        sb.appendLine("\n--- Shell permissions (IPackageManager.checkUidPermission uid=2000) ---")
-        val permsToCheck = listOf(
-            "android.permission.SET_WALLPAPER",
-            "android.permission.SET_WALLPAPER_HINTS",
-            "android.permission.SET_WALLPAPER_COMPONENT",
-            "android.permission.READ_WALLPAPER_INTERNAL",
-            "android.permission.INTERNAL_SYSTEM_WINDOW",
-            "android.permission.MANAGE_APP_TOKENS",
-            "android.permission.ADD_TRUSTED_DISPLAY",
-            "android.permission.ACCESS_SURFACE_FLINGER",
-            "android.permission.WRITE_SECURE_SETTINGS",
-            "android.permission.WRITE_SETTINGS",
-            "android.permission.INTERACT_ACROSS_USERS_FULL",
-            "android.permission.STATUS_BAR_SERVICE",
-            "com.samsung.android.permission.SET_WALLPAPER_COMPONENT",
-            "com.samsung.android.permission.ACCESS_WALLPAPER_DATA",
-        )
-        for (perm in permsToCheck) {
-            sb.appendLine("$perm=${checkUidPermission(perm, 2000)}")
+        val wm = resolveIWallpaperManager()
+        val stagedFile = java.io.File(WallpaperLogic.ACTIVE_VIDEO_PATH)
+        val stagedExists = stagedFile.isFile
+        val stagedSize = if (stagedExists) stagedFile.length() else 0L
+        val stagedModified = if (stagedExists) {
+            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date(stagedFile.lastModified()))
+        } else {
+            "missing"
         }
 
-        sb.appendLine("\n--- dumpsys package com.android.shell (raw permission hits) ---")
-        val shellPkgDump = runShell(arrayOf("dumpsys", "package", "com.android.shell"), maxLines = 2500, maxChars = 120000)
-        sb.appendLine(
-            filterInterestingLines(
-                shellPkgDump,
-                listOf("WALLPAPER", "MANAGE_APP_TOKENS", "INTERNAL_SYSTEM_WINDOW", "WRITE_SECURE_SETTINGS", "INTERACT_ACROSS_USERS"),
-                maxLines = 40,
-            ),
-        )
+        val dexType = wm?.let { callWpInt(it, "semGetWallpaperType", 9, 0) } ?: -1
+        val videoPath = wm?.let { callWpString(it, "getVideoFilePath", 9) }.orEmpty()
+        val isVideoWp = wm?.let { callWpNoArg(it, "isVideoWallpaper") }.orEmpty()
+        val hasVideoWp = wm?.let { callWpNoArg(it, "hasVideoWallpaper") }.orEmpty()
+        val phoneSummary = wm?.let { readPhoneSummary(it) } ?: "NO_WM"
 
-        sb.appendLine("\n--- IWallpaperManager read-only state for which=9 (SYSTEM|DEX) ---")
+        sb.appendLine("\n--- Active MP4 cache ---")
+        sb.appendLine("path=${stagedFile.absolutePath} exists=$stagedExists size=$stagedSize lastModified=$stagedModified")
+
+        sb.appendLine("\n--- IWallpaperManager read-only state (phone=5, dex=9) ---")
+        sb.appendLine("phone(which=5) $phoneSummary")
         sb.appendLine(readDexWallpaperViaBinder())
 
-        sb.appendLine("\n--- dumpsys wallpaper (DEX WallpaperDataManager block) ---")
-        val wpDump = runShell(arrayOf("dumpsys", "wallpaper"), maxLines = 1200, maxChars = 80000)
-        sb.appendLine(extractDexWallpaperSection(wpDump))
+        sb.appendLine("\n--- IWallpaperManager video/command/ambient/loop methods ---")
+        sb.appendLine(inspectWallpaperControlSignatures())
 
-        sb.appendLine("\n--- dumpsys package (live wallpaper/video wallpaper providers) ---")
-        sb.appendLine(runShell(arrayOf("cmd", "package", "query-services", "--brief", "-a", "android.service.wallpaper.WallpaperService"), maxLines = 50, maxChars = 4000))
+        sb.appendLine("\n--- dumpsys wallpaper (DEX WallpaperDataManager block) ---")
+        val wpDump = runShell(arrayOf("dumpsys", "wallpaper"), maxLines = 1800, maxChars = 120000)
+        val dexWpSection = extractDexWallpaperSection(wpDump)
+        sb.appendLine(dexWpSection)
+        val lastDiedTime = extractLastField(dexWpSection, "mLastDiedTime")
+        val engineSummary = extractEngineSummary(dexWpSection)
+
+        sb.appendLine("\n--- dumpsys display (state summary) ---")
+        val displayDump = runShell(arrayOf("dumpsys", "display"), maxLines = 3000, maxChars = 160000)
+        val displaySummary = filterInterestingLines(
+            displayDump,
+            listOf(
+                "DisplayDeviceInfo{",
+                "mDisplayId=",
+                "mState=",
+                "mCommittedState=",
+                "mScreenState=",
+                "mActualState=",
+                "Display Power:",
+                "mDoze",
+                "mBrightness=",
+                "mRefreshRate",
+                "mActiveModeId=",
+                "mBaseDisplayInfo=",
+            ),
+            maxLines = 70,
+        )
+        sb.appendLine(displaySummary.ifBlank { "(no matching display lines)" })
+        val display0State = extractDisplayStateForId(displayDump, 0)
+        val dexDisplayState = if (dexDisplayId > 0) extractDisplayStateForId(displayDump, dexDisplayId) else "none"
+
+        sb.appendLine("\n--- dumpsys power (wake/idle/timeout summary) ---")
+        val powerDump = runShell(arrayOf("dumpsys", "power"), maxLines = 1500, maxChars = 90000)
+        val powerSummary = filterInterestingLines(
+            powerDump,
+            listOf(
+                "mWakefulness=",
+                "mInteractive=",
+                "mHoldingWakeLockSuspendBlocker=",
+                "mHoldingDisplaySuspendBlocker=",
+                "mDeviceIdleMode=",
+                "mLightDeviceIdleMode=",
+                "mLowPowerModeEnabled=",
+                "mScreenOffTimeoutSetting=",
+                "mSleepTimeoutSetting=",
+                "mUserActivityTimeoutOverrideFromWindowManager=",
+                "mLastUserActivityTime=",
+                "mLastSleepTime=",
+                "mLastWakeTime=",
+                "mHalAutoSuspendModeEnabled=",
+                "Display Power:",
+                "Power Group",
+                "mState=",
+            ),
+            maxLines = 60,
+        )
+        sb.appendLine(powerSummary.ifBlank { "(no matching power lines)" })
+        val wakefulness = FreezeDiagnostics.extractKeyValue(powerDump, "mWakefulness")
+        val interactive = FreezeDiagnostics.extractKeyValue(powerDump, "mInteractive")
+        val deviceIdleMode = FreezeDiagnostics.extractKeyValue(powerDump, "mDeviceIdleMode")
+        val lowPowerMode = FreezeDiagnostics.extractKeyValue(powerDump, "mLowPowerModeEnabled")
+        val screenOffTimeout = FreezeDiagnostics.extractKeyValue(powerDump, "mScreenOffTimeoutSetting")
+        val lastUserActivity = extractLineContaining(powerDump, "mLastUserActivityTime=")
+        val dexDisplayPowerState = extractDexDisplayPowerState(powerDump, dexDisplayId)
+
+        sb.appendLine("\n--- dumpsys deviceidle (concise) ---")
+        val idleDump = runShell(arrayOf("dumpsys", "deviceidle"), maxLines = 150, maxChars = 12000)
+        sb.appendLine(
+            filterInterestingLines(
+                idleDump,
+                listOf("mState=", "mLightState=", "mScreenOn=", "mDeepEnabled=", "mLightEnabled=", "mForceIdle=", "mCharging="),
+                maxLines = 20,
+            ).ifBlank { "(no matching deviceidle lines)" },
+        )
+
+        sb.appendLine("\n--- WindowManager wallpaper layers (displayId=$dexDisplayId) ---")
+        val winDump = runShell(arrayOf("dumpsys", "window", "windows"), maxLines = 4500, maxChars = 220000)
+        sb.appendLine(
+            filterInterestingLines(
+                winDump,
+                listOf("ty=WALLPAPER", "mIsWallpaper=true", "ImageWallpaper", "mWallpaperToken", "mHasSurface=", "mViewVisibility=", "mShown=", "WallpaperService-", "displayId=$dexDisplayId mSession"),
+                maxLines = 50,
+            ).ifBlank { "(no matching window lines)" },
+        )
+
+        sb.appendLine("\n--- SurfaceFlinger --list (wallpaper/video layers) ---")
+        val sfList = runShell(arrayOf("dumpsys", "SurfaceFlinger", "--list"), maxLines = 2500, maxChars = 120000)
+        val sfHits = filterInterestingLines(
+            sfList,
+            listOf("wallpaper", "video", "imagewallpaper"),
+            maxLines = 35,
+        )
+        sb.appendLine(sfHits.ifBlank { "(no matching layers)" })
+
+        val sfLayerName = FreezeDiagnostics.extractWallpaperLayerName(sfList).orEmpty()
+        var sfValidFrames = 0
+        var sfLastPresentNs = "none"
+        sb.appendLine("\n--- SurfaceFlinger --latency (active DeX wallpaper layer) ---")
+        if (sfLayerName.isNotBlank()) {
+            val latencyOut = runShell(arrayOf("dumpsys", "SurfaceFlinger", "--latency", sfLayerName), maxLines = 140, maxChars = 16000)
+            val parsed = FreezeDiagnostics.summarizeLatency(latencyOut)
+            sfValidFrames = parsed.first
+            sfLastPresentNs = parsed.second
+            sb.appendLine("layer=$sfLayerName validFrames=$sfValidFrames lastPresentNs=$sfLastPresentNs")
+            if (sfValidFrames == 0 && latencyOut.isNotBlank()) {
+                sb.appendLine("raw.head=${latencyOut.lineSequence().take(6).joinToString(" | ")}")
+            }
+        } else {
+            sb.appendLine("(no active wallpaper BBQ layer found)")
+        }
+
+        sb.appendLine("\n--- dumpsys media.player (filtered) ---")
+        val mediaPlayerDump = runShell(arrayOf("dumpsys", "media.player"), maxLines = 600, maxChars = 40000)
+        val mediaPlayerHits = filterInterestingLines(
+            mediaPlayerDump,
+            listOf("client", "pid", "systemui", "dexwallpaper", "video", "avc", "state", "pause", "stop", "loop", "error", "duration", "position", "surface", "timeout"),
+            maxLines = 40,
+        )
+        sb.appendLine(mediaPlayerHits.ifBlank { "(no active media.player matches)" })
+        val mediaPlayerSummary = mediaPlayerHits.lineSequence().take(3).joinToString(" ; ").take(160)
+
+        sb.appendLine("\n--- dumpsys media.codec (filtered) ---")
+        val mediaCodecDump = runShell(arrayOf("dumpsys", "media.codec"), maxLines = 400, maxChars = 30000)
+        sb.appendLine(
+            filterInterestingLines(
+                mediaCodecDump,
+                listOf("video", "avc", "hevc", "c2.", "decoder", "systemui", "error", "state", "client"),
+                maxLines = 30,
+            ).ifBlank { "(no media.codec matches)" },
+        )
+
+        sb.appendLine("\n--- dumpsys media.metrics (recent video/codec/wallpaper) ---")
+        val mediaMetricsDump = runShell(arrayOf("dumpsys", "media.metrics"), maxLines = 800, maxChars = 60000)
+        val metricLines = mediaMetricsDump.lineSequence()
+            .map { it.trim() }
+            .filter { line ->
+                val low = line.lowercase()
+                listOf("video", "avc", "hevc", "codec", "mediaplayer", "systemui", "wallpaper", "dexwallpaper", "pause", "timeout", "error")
+                    .any { low.contains(it) }
+            }
+            .toList()
+        sb.appendLine(metricLines.takeLast(30).joinToString("\n").ifBlank { "(no media.metrics matches)" })
+
+        sb.appendLine("\n--- dumpsys activity services com.android.systemui (wallpaper) ---")
+        val sysuiSvc = runShell(arrayOf("dumpsys", "activity", "services", "com.android.systemui"), maxLines = 1500, maxChars = 90000)
+        sb.appendLine(
+            filterInterestingLines(
+                sysuiSvc,
+                listOf("ImageWallpaper", "VideoWallpaper", "Wallpaper", "lastActivity=", "createTime=", "restartCount=", "isForeground=", "processName="),
+                maxLines = 35,
+            ).ifBlank { "(no matching SystemUI wallpaper service lines)" },
+        )
+
+        sb.appendLine("\n--- logcat (main,system tail 1200, wallpaper/video/codec/power/timeout) ---")
+        val lc = runShell(arrayOf("logcat", "-d", "-b", "main,system", "-v", "time", "-t", "1200"), maxLines = 1250, maxChars = 180000)
+        val lcHits = filterFreezeLogcat(lc, maxLines = 120)
+        sb.appendLine(lcHits.ifBlank { "(no matching logcat lines)" })
+
+        val snapshot = FreezeSnapshot(
+            timestamp = nowWall,
+            elapsedRealtimeMs = elapsedMs,
+            uptimeMs = uptimeMs,
+            dexDisplayId = dexDisplayId,
+            dexType = dexType,
+            videoPath = videoPath,
+            isVideoWallpaper = isVideoWp,
+            hasVideoWallpaper = hasVideoWp,
+            stagedSize = stagedSize,
+            phoneSummary = phoneSummary,
+            lastDiedTime = lastDiedTime,
+            engineSummary = engineSummary,
+            display0State = display0State,
+            dexDisplayState = dexDisplayState,
+            wakefulness = wakefulness,
+            interactive = interactive,
+            deviceIdleMode = deviceIdleMode,
+            lowPowerMode = lowPowerMode,
+            screenOffTimeoutMs = screenOffTimeout,
+            lastUserActivity = lastUserActivity,
+            dexDisplayPowerState = dexDisplayPowerState,
+            sfLayerName = sfLayerName,
+            sfLastPresentNs = sfLastPresentNs,
+            sfValidFrames = sfValidFrames,
+            mediaPlayerState = mediaPlayerSummary,
+        )
+        sb.appendLine("\n${FreezeDiagnostics.META_BEGIN}")
+        sb.appendLine(FreezeDiagnostics.serializeSnapshot(snapshot))
+        sb.appendLine(FreezeDiagnostics.META_END)
 
         return sb.toString()
     }
@@ -507,6 +686,112 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         return "dexType=$dexType|videoPath=$videoPath|stagedExists=${staged.isFile}|stagedSize=${if (staged.isFile) staged.length() else 0L}|phone=$phone"
     }
 
+    override fun recoverActiveVideo(dexDisplayId: Int, preferNoClear: Boolean): String {
+        if (dexDisplayId <= 0) return "ERROR:NO_DEX_DISPLAY"
+        val wm = resolveIWallpaperManager() ?: return "ERROR:NO_WALLPAPER_MANAGER"
+        val activeFile = java.io.File(WallpaperLogic.ACTIVE_VIDEO_PATH)
+        if (!activeFile.isFile || activeFile.length() <= 0L) {
+            return "ERROR:ACTIVE_FILE_MISSING"
+        }
+
+        val phoneBefore = readPhoneSummary(wm)
+        val beforeType = callWpInt(wm, "semGetWallpaperType", 9, 0)
+        val beforePath = callWpString(wm, "getVideoFilePath", 9)
+
+        val setVideoMethod = wm.javaClass.methods.firstOrNull {
+            it.name == "setVideoWallpaper" && it.parameterTypes.size == 8
+        } ?: return "ERROR:NO_SET_VIDEO_METHOD"
+
+        fun invokeSetVideo(): Throwable? = runCatching {
+            setVideoMethod.invoke(
+                wm,
+                activeFile.absolutePath,
+                "com.android.shell",
+                activeFile.name,
+                "com.android.shell",
+                0, // userId = 0
+                9, // which = FLAG_SYSTEM (1) | SEM_FLAG_DEX (8)
+                false, // isPreloaded
+                android.os.Bundle(),
+            )
+        }.exceptionOrNull()
+
+        if (preferNoClear && beforeType == 8) {
+            val noClearErr = invokeSetVideo()
+            if (noClearErr == null) {
+                Thread.sleep(600)
+                if (readPhoneSummary(wm) != phoneBefore) {
+                    return "ERROR:PHONE_CHANGED_AFTER_RECOVER_NO_CLEAR"
+                }
+                val afterType = callWpInt(wm, "semGetWallpaperType", 9, 0)
+                val afterPath = callWpString(wm, "getVideoFilePath", 9)
+                if (afterType == 8 && afterPath == activeFile.absolutePath) {
+                    return "OK:RECOVERED_NO_CLEAR|size=${activeFile.length()}|beforeType=$beforeType|afterType=$afterType|path=$afterPath"
+                }
+            }
+        }
+
+        val clearMethod = wm.javaClass.methods.firstOrNull {
+            it.name == "clearWallpaper" &&
+                it.parameterTypes.size == 3 &&
+                it.parameterTypes[0] == String::class.java &&
+                it.parameterTypes[1] == Int::class.javaPrimitiveType &&
+                it.parameterTypes[2] == Int::class.javaPrimitiveType
+        } ?: return "ERROR:NO_CLEAR_METHOD"
+
+        runCatching { clearMethod.invoke(wm, "com.android.shell", 9, 0) }
+            .onFailure {
+                val c = it.cause ?: it
+                return "ERROR:RECOVER_CLEAR:${c.javaClass.simpleName}:${c.message}"
+            }
+        Thread.sleep(450)
+        if (readPhoneSummary(wm) != phoneBefore) {
+            return "ERROR:PHONE_CHANGED_AFTER_RECOVER_CLEAR"
+        }
+
+        val setErr = invokeSetVideo()
+        if (setErr != null) {
+            val c = setErr.cause ?: setErr
+            return "ERROR:RECOVER_SET_VIDEO:${c.javaClass.simpleName}:${c.message}"
+        }
+        Thread.sleep(800)
+        if (readPhoneSummary(wm) != phoneBefore) {
+            return "ERROR:PHONE_CHANGED_AFTER_RECOVER_APPLY"
+        }
+        val afterType = callWpInt(wm, "semGetWallpaperType", 9, 0)
+        val afterPath = callWpString(wm, "getVideoFilePath", 9)
+        return if (afterType == 8 && afterPath == activeFile.absolutePath) {
+            "OK:RECOVERED_WITH_CLEAR|size=${activeFile.length()}|beforeType=$beforeType|beforePath=$beforePath|afterType=$afterType|path=$afterPath"
+        } else {
+            "ERROR:RECOVER_NOT_APPLIED|afterType=$afterType|path=$afterPath"
+        }
+    }
+
+    private fun callWpInt(wm: Any, name: String, arg0: Int, arg1: Int): Int = runCatching {
+        wm.javaClass.getMethod(name, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            .invoke(wm, arg0, arg1) as? Int ?: -1
+    }.getOrDefault(-1)
+
+    private fun callWpString(wm: Any, name: String, arg0: Int): String = runCatching {
+        wm.javaClass.getMethod(name, Int::class.javaPrimitiveType)
+            .invoke(wm, arg0) as? String ?: ""
+    }.getOrDefault("")
+
+    private fun callWpNoArg(wm: Any, name: String): String = runCatching {
+        wm.javaClass.getMethod(name).invoke(wm)?.toString() ?: "null"
+    }.getOrElse { "ERR(${(it.cause ?: it).javaClass.simpleName})" }
+
+    private fun inspectWallpaperControlSignatures(): String = runCatching {
+        val iface = Class.forName("android.app.IWallpaperManager")
+        val keys = listOf("video", "command", "ambient", "pause", "resume", "play", "loop", "timeout", "semsend", "sleep")
+        iface.declaredMethods
+            .filter { m -> keys.any { k -> m.name.contains(k, ignoreCase = true) } }
+            .map { m -> "${m.name}(${m.parameterTypes.joinToString(",") { it.simpleName }})->${m.returnType.simpleName}" }
+            .sorted()
+            .joinToString("\n")
+            .ifBlank { "(none matched)" }
+    }.getOrElse { "ERR(${it.javaClass.simpleName}: ${it.message})" }
+
     private fun cleanupStagedFiles() {
         runCatching { java.io.File(WallpaperLogic.ACTIVE_VIDEO_PATH).delete() }
         runCatching { java.io.File(WallpaperLogic.ACTIVE_VIDEO_TMP_PATH).delete() }
@@ -843,10 +1128,111 @@ class DexWallpaperProbeService @JvmOverloads constructor(
                 }
                 if (capturing) {
                     out.add(raw)
-                    if (out.size >= 140) break
+                    if (out.size >= 220) break
                 }
             }
             return if (out.isEmpty()) "(no DEX WallpaperDataManager block matched)" else out.joinToString("\n")
+        }
+
+        internal fun extractLastField(section: String, fieldName: String): String {
+            var last = ""
+            for (raw in section.lineSequence()) {
+                val idx = raw.indexOf("$fieldName=")
+                if (idx >= 0) {
+                    last = raw.substring(idx + fieldName.length + 1).trim().substringBefore(' ')
+                }
+            }
+            return last
+        }
+
+        internal fun extractEngineSummary(section: String): String {
+            val hits = section.lineSequence()
+                .map { it.trim() }
+                .filter {
+                    it.startsWith("mEngine=") ||
+                        it.startsWith("mService=") ||
+                        it.startsWith("mDisplayId=") ||
+                        it.startsWith("mBindSource=") ||
+                        it.startsWith("mWpType=")
+                }
+                .take(8)
+                .toList()
+            return hits.joinToString(" | ").take(240)
+        }
+
+        internal fun extractDisplayStateForId(displayDump: String, targetDisplayId: Int): String {
+            var inTarget = false
+            val targetMarkers = listOf("displayId=$targetDisplayId ", "mDisplayId=$targetDisplayId", "Display $targetDisplayId:")
+            for (raw in displayDump.lineSequence()) {
+                val line = raw.trim()
+                if (targetMarkers.any { line.contains(it) }) {
+                    inTarget = true
+                    val inline = FreezeDiagnostics.extractKeyValue(line, "state")
+                    if (inline.isNotBlank()) return inline
+                    val mState = FreezeDiagnostics.extractKeyValue(line, "mState")
+                    if (mState.isNotBlank()) return mState
+                    continue
+                }
+                if (inTarget) {
+                    if (line.startsWith("DisplayDeviceInfo{") || line.startsWith("LogicalDisplay{") || line.startsWith("mDisplayId=")) {
+                        inTarget = false
+                        continue
+                    }
+                    val st = FreezeDiagnostics.extractKeyValue(line, "mState")
+                        .ifBlank { FreezeDiagnostics.extractKeyValue(line, "mCommittedState") }
+                        .ifBlank { FreezeDiagnostics.extractKeyValue(line, "mScreenState") }
+                    if (st.isNotBlank()) return st
+                }
+            }
+            return ""
+        }
+
+        internal fun extractLineContaining(text: String, needle: String): String =
+            text.lineSequence().map { it.trim() }.firstOrNull { it.contains(needle) }.orEmpty().take(120)
+
+        internal fun extractDexDisplayPowerState(powerDump: String, dexDisplayId: Int): String {
+            val lines = powerDump.lineSequence().map { it.trim() }.toList()
+            if (dexDisplayId > 0) {
+                lines.firstOrNull {
+                    it.contains("Display Power:") && it.contains("$dexDisplayId")
+                }?.let { return it.take(120) }
+            }
+            return lines.firstOrNull { it.startsWith("Display Power:") || it.contains("Power Group") && it.contains("state=") }
+                .orEmpty()
+                .take(120)
+        }
+
+        internal fun filterFreezeLogcat(logcat: String, maxLines: Int): String {
+            val strongKeys = listOf(
+                "imagewallpaper",
+                "videowallpaper",
+                "semwallpaper",
+                "setvideo",
+                "wallpaper_svc",
+                "wallpaperservice",
+                "wallpapermanager",
+                "dexwallpaper",
+                "dexwp",
+                "300000",
+                "displaypower",
+                "powermanagerservice",
+                "deviceidle",
+                "blastbufferqueue",
+                "onvisibilitychanged",
+                "setinambientmode",
+            )
+            val secondaryTags = listOf("mediaplayer", "exoplayer", "ccodec", "mediacodec", "surfaceflinger", "systemui")
+            val secondaryEvents = listOf("pause", "stop", "timeout", "idle", "suspend", "freeze", "died", "error", "release", "destroy", "video", "wallpaper")
+            return logcat.lineSequence()
+                .map { it.trim() }
+                .filter { line ->
+                    val low = line.lowercase()
+                    strongKeys.any { low.contains(it) } ||
+                        (secondaryTags.any { low.contains(it) } && secondaryEvents.any { low.contains(it) })
+                }
+                .toList()
+                .takeLast(maxLines)
+                .joinToString("\n")
         }
 
         internal fun filterInterestingLines(text: String, keywords: List<String>, maxLines: Int): String {

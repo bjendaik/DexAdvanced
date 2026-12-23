@@ -48,8 +48,14 @@
     <string name="dwp_section_diagnostics">Chẩn đoán</string>
     <string name="dwp_show">Mở</string>
     <string name="dwp_hide">Thu gọn</string>
+    <string name="dwp_save_baseline">Lưu mốc trước</string>
+    <string name="dwp_baseline_active">Mốc đã lưu: %1$s</string>
+    <string name="dwp_baseline_saved_toast">Đã lưu mốc trước. Nhấn “Chạy chẩn đoán” khi thấy đứng hình để so sánh.</string>
+    <string name="dwp_resume_playback">Khôi phục phát (dùng lại MP4)</string>
+    <string name="dwp_resuming">Đang khôi phục hình nền DeX (không mã hóa lại)…</string>
+    <string name="dwp_resume_ok">Đã gửi lệnh khôi phục bằng MP4 sẵn có.</string>
     <string name="dwp_run_probe">Chạy chẩn đoán</string>
     <string name="dwp_copy_report">Sao chép báo cáo</string>
     <string name="dwp_copied">Đã sao chép báo cáo chẩn đoán vào bộ nhớ tạm.</string>
-    <string name="dwp_probe_empty">Nhấn “Chạy chẩn đoán” để xem trạng thái hình nền trên thiết bị.</string>
+    <string name="dwp_probe_empty">Nhấn “Lưu mốc trước” khi đang chạy bình thường, sau đó nhấn “Chạy chẩn đoán” khi đứng hình.</string>
 </resources>

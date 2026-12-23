@@ -28,6 +28,8 @@ sealed interface WallpaperApplyResult {
 object DexWallpaperController {
     private const val STAGING_FILENAME = "dexwallpaper_staging.mp4"
     private const val LEGACY_CACHE_FILENAME = "dexwp_poc.mp4"
+    private const val BASELINE_FILENAME = "dwp_freeze_baseline.txt"
+    private const val VERIFY_COOLDOWN_MS = 5_000L
 
     private val mutex = Mutex()
 
@@ -35,19 +37,38 @@ object DexWallpaperController {
     private var lastVerifiedDisplayId: Int = -1
 
     @Volatile
+    private var lastVerifyAttemptMs: Long = 0L
+
+    @Volatile
     var lastErrorDetail: String? = null
 
     fun resetSessionCache() {
         lastVerifiedDisplayId = -1
+        lastVerifyAttemptMs = 0L
     }
 
     fun cacheStagingFile(context: Context): File =
         File(context.externalCacheDir ?: context.cacheDir, STAGING_FILENAME)
 
+    private fun baselineFile(context: Context): File =
+        File(context.cacheDir, BASELINE_FILENAME)
+
+    fun saveBaseline(context: Context, snapshot: FreezeSnapshot) {
+        runCatching {
+            baselineFile(context).writeText(FreezeDiagnostics.serializeSnapshot(snapshot))
+        }
+    }
+
+    fun loadBaseline(context: Context): FreezeSnapshot? = runCatching {
+        val f = baselineFile(context)
+        if (!f.isFile || f.length() <= 0L) null else FreezeDiagnostics.deserializeSnapshot(f.readText())
+    }.getOrNull()
+
     fun deleteLocalCacheFiles(context: Context) {
         val dir = context.externalCacheDir ?: context.cacheDir
         runCatching { File(dir, STAGING_FILENAME).delete() }
         runCatching { File(dir, LEGACY_CACHE_FILENAME).delete() }
+        runCatching { baselineFile(context).delete() }
     }
 
     fun hasSelectedMedia(settings: WallpaperSettings): Boolean = when (settings.mediaMode) {
@@ -229,12 +250,42 @@ object DexWallpaperController {
         }
     }
 
-    suspend fun ensureAppliedIfNeeded(context: Context, dexDisplayId: Int): WallpaperApplyResult {
-        if (dexDisplayId <= 0) {
-            lastVerifiedDisplayId = -1
-            return WallpaperApplyResult.Skipped
+    suspend fun recoverActiveVideo(
+        context: Context,
+        dexDisplayId: Int,
+        preferNoClear: Boolean = true,
+    ): String = mutex.withLock {
+        if (dexDisplayId <= 0) return@withLock "ERROR:NO_DEX_DISPLAY"
+        if (ShizukuAccess.status() != ShizukuStatus.READY) return@withLock "ERROR:NO_SHIZUKU"
+        val response = DexWallpaperProbeClient.recoverActiveVideo(
+            context = context,
+            dexDisplayId = dexDisplayId,
+            preferNoClear = preferNoClear,
+        )
+        DiagnosticLog.detail(
+            context,
+            "dexwallpaper",
+            "media.recover",
+            "RecoverActiveMedia",
+            "$response | preferNoClear=$preferNoClear displayId=$dexDisplayId",
+        )
+        if (response.startsWith("OK:")) {
+            lastVerifiedDisplayId = dexDisplayId
+            lastVerifyAttemptMs = System.currentTimeMillis()
+            lastErrorDetail = null
+        } else {
+            lastErrorDetail = "RECOVER_FAILED: $response"
         }
-        if (dexDisplayId == lastVerifiedDisplayId) {
+        response
+    }
+
+    suspend fun ensureAppliedIfNeeded(
+        context: Context,
+        dexDisplayId: Int,
+        forceVerify: Boolean = false,
+    ): WallpaperApplyResult {
+        if (dexDisplayId <= 0) {
+            resetSessionCache()
             return WallpaperApplyResult.Skipped
         }
         val settings = WallpaperPrefs.load(context)
@@ -247,6 +298,20 @@ object DexWallpaperController {
             alreadyActiveOnDeX = false,
         )
         if (!shouldRun) return WallpaperApplyResult.Skipped
+
+        if (dexDisplayId == lastVerifiedDisplayId) {
+            if (!forceVerify) return WallpaperApplyResult.Skipped
+            val now = System.currentTimeMillis()
+            if (now - lastVerifyAttemptMs < VERIFY_COOLDOWN_MS) {
+                return WallpaperApplyResult.Skipped
+            }
+            lastVerifyAttemptMs = now
+            val remote = readState(context) ?: return WallpaperApplyResult.Skipped
+            if (remote.isManagedActive) {
+                return WallpaperApplyResult.Skipped
+            }
+        }
+        lastVerifyAttemptMs = System.currentTimeMillis()
         return applySelectedVideo(context, dexDisplayId, settings, forceReapply = false)
     }
 

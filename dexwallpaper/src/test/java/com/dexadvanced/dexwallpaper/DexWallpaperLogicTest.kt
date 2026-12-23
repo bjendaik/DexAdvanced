@@ -216,4 +216,79 @@ class DexWallpaperLogicTest {
         assertEquals(sigA, sigB)
         assertFalse(sigA == sigC)
     }
+
+    @Test
+    fun freezeDiagnosticsExtractsLayerSummarizesLatencyAndFormatsDiff() {
+        val sfList = """
+            RequestedLayerState{Wallpaper BBQ wrapper 7_phone|systemlock#100 parentId=7}
+            RequestedLayerState{Wallpaper BBQ wrapper 9_desktop|system#24850 parentId=24849}
+        """.trimIndent()
+        assertEquals(
+            "Wallpaper BBQ wrapper 9_desktop|system#24850",
+            FreezeDiagnostics.extractWallpaperLayerName(sfList),
+        )
+
+        val latency = """
+            16666666
+            1000000 1005000 1002000
+            2000000 9223372036854775807 2001000
+            3000000 3005000 3002000
+        """.trimIndent()
+        val (valid, lastNs) = FreezeDiagnostics.summarizeLatency(latency)
+        assertEquals(2, valid)
+        assertEquals("3005000", lastNs)
+
+        val base = FreezeSnapshot(
+            timestamp = "2026-12-23 20:00:00.000",
+            elapsedRealtimeMs = 10_000L,
+            uptimeMs = 8_000L,
+            dexDisplayId = 46,
+            dexType = 8,
+            videoPath = WallpaperLogic.ACTIVE_VIDEO_PATH,
+            wakefulness = "Awake",
+            display0State = "ON",
+            dexDisplayState = "ON",
+            sfLastPresentNs = "3005000",
+            sfValidFrames = 2,
+        )
+        val report = "${FreezeDiagnostics.META_BEGIN}\n${FreezeDiagnostics.serializeSnapshot(base)}\n${FreezeDiagnostics.META_END}"
+        val parsed = FreezeDiagnostics.parseSnapshotFromReport(report)!!
+        assertEquals(base, parsed)
+
+        val after = base.copy(
+            timestamp = "2026-12-23 20:05:05.000",
+            elapsedRealtimeMs = 315_000L,
+            uptimeMs = 200_000L,
+            wakefulness = "Asleep",
+            display0State = "OFF",
+            sfLastPresentNs = "3005000",
+        )
+        val diff = FreezeDiagnostics.formatDiff(parsed, after)
+        assertTrue(diff.contains("+305.0s"))
+        assertTrue(diff.contains("power.wakefulness: Awake -> Asleep  [CHANGED]"))
+        assertTrue(diff.contains("display0.state: ON -> OFF  [CHANGED]"))
+        assertTrue(diff.contains("NO new frame timestamp"))
+    }
+
+    @Test
+    fun probeHelpersExtractPowerDisplayAndFilterLogcat() {
+        val powerDump = """
+            mWakefulness=Awake
+            mInteractive=true
+            mLastUserActivityTime=123456 (5000 ms ago)
+            Display Power: displayId=46 state=ON
+        """.trimIndent()
+        assertEquals("Awake", FreezeDiagnostics.extractKeyValue(powerDump, "mWakefulness"))
+        assertTrue(DexWallpaperProbeService.extractDexDisplayPowerState(powerDump, 46).contains("displayId=46"))
+
+        val logcat = """
+            12-23 20:00:01.000 I/Unrelated(100): hello world
+            12-23 20:00:02.000 D/ImageWallpaper(200): video paused on timeout
+            12-23 20:00:03.000 W/CCodec(300): buffer error
+        """.trimIndent()
+        val filtered = DexWallpaperProbeService.filterFreezeLogcat(logcat, maxLines = 10)
+        assertFalse(filtered.contains("Unrelated"))
+        assertTrue(filtered.contains("ImageWallpaper"))
+        assertTrue(filtered.contains("CCodec"))
+    }
 }

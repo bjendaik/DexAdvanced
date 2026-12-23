@@ -580,39 +580,104 @@ fun DexWallpaperPanel(
                     }
 
                     if (diagnosticsExpanded) {
+                        var baselineTime by remember {
+                            mutableStateOf(DexWallpaperController.loadBaseline(context)?.timestamp.orEmpty())
+                        }
+
+                        fun runDiagnostics(saveAsBaseline: Boolean) {
+                            if (busy) return
+                            busy = true
+                            scope.launch {
+                                val (report, savedTs) = withContext(Dispatchers.IO) {
+                                    val appPart = DexWallpaperAppProbe.buildAppReport(context, dexDisplayId)
+                                    val shellPart = if (shizuku == ShizukuStatus.READY) {
+                                        DexWallpaperProbeClient.runReadOnlyProbe(context, dexDisplayId)
+                                    } else {
+                                        "=== Shizuku ===\nskipped ($shizuku)"
+                                    }
+                                    val lastErr = DexWallpaperController.lastErrorDetail
+                                    val errBlock = if (!lastErr.isNullOrBlank()) "\n=== Last Error ===\n$lastErr\n" else ""
+                                    val rawCombined = "$appPart$errBlock\n$shellPart"
+                                    val currentSnap = FreezeDiagnostics.parseSnapshotFromReport(shellPart)
+                                    val header = if (saveAsBaseline && currentSnap != null) {
+                                        DexWallpaperController.saveBaseline(context, currentSnap)
+                                        "=== Baseline Saved (${currentSnap.timestamp}) ===\n\n"
+                                    } else {
+                                        val prev = DexWallpaperController.loadBaseline(context)
+                                        if (prev != null && currentSnap != null) {
+                                            "${FreezeDiagnostics.formatDiff(prev, currentSnap)}\n\n"
+                                        } else {
+                                            ""
+                                        }
+                                    }
+                                    val finalReport = "$header$rawCombined"
+                                    val tag = if (saveAsBaseline) "diag.baseline" else "diag.probe"
+                                    DiagnosticLog.detail(context, "dexwallpaper", tag, "WallpaperDiagnostics", finalReport)
+                                    finalReport to (if (saveAsBaseline && currentSnap != null) currentSnap.timestamp else null)
+                                }
+                                if (savedTs != null) {
+                                    baselineTime = savedTs
+                                    host.showMessage(context.getString(R.string.dwp_baseline_saved_toast))
+                                }
+                                probeReport = report
+                                busy = false
+                            }
+                        }
+
                         Text(
                             text = stringResource(R.string.dwp_safety_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (baselineTime.isNotBlank()) {
+                            Text(
+                                text = stringResource(R.string.dwp_baseline_active, baselineTime),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             OutlinedButton(
                                 enabled = !busy,
-                                onClick = {
-                                    busy = true
-                                    scope.launch {
-                                        val report = withContext(Dispatchers.IO) {
-                                            val appPart = DexWallpaperAppProbe.buildAppReport(context, dexDisplayId)
-                                            val shellPart = if (shizuku == ShizukuStatus.READY) {
-                                                DexWallpaperProbeClient.runReadOnlyProbe(context, dexDisplayId)
-                                            } else {
-                                                "=== Shizuku ===\nskipped ($shizuku)"
-                                            }
-                                            val lastErr = DexWallpaperController.lastErrorDetail
-                                            val errBlock = if (!lastErr.isNullOrBlank()) "\n=== Last Error ===\n$lastErr\n" else ""
-                                            val combined = "$appPart$errBlock\n$shellPart"
-                                            DiagnosticLog.detail(context, "dexwallpaper", "diag.probe", "WallpaperDiagnostics", combined)
-                                            combined
-                                        }
-                                        probeReport = report
-                                        busy = false
-                                    }
-                                },
+                                onClick = { runDiagnostics(saveAsBaseline = true) },
+                            ) {
+                                Text(stringResource(R.string.dwp_save_baseline))
+                            }
+                            OutlinedButton(
+                                enabled = !busy,
+                                onClick = { runDiagnostics(saveAsBaseline = false) },
                             ) {
                                 Text(stringResource(R.string.dwp_run_probe))
+                            }
+                            if (settings.enabled && hasMedia && shizuku == ShizukuStatus.READY && dexDisplayId > 0) {
+                                OutlinedButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        busy = true
+                                        actionIsError = false
+                                        actionMessage = context.getString(R.string.dwp_resuming)
+                                        scope.launch {
+                                            val result = DexWallpaperController.recoverActiveVideo(
+                                                context = context,
+                                                dexDisplayId = dexDisplayId,
+                                                preferNoClear = true,
+                                            )
+                                            actionIsError = !result.startsWith("OK:")
+                                            actionMessage = if (result.startsWith("OK:")) {
+                                                context.getString(R.string.dwp_resume_ok)
+                                            } else {
+                                                "${context.getString(R.string.dwp_msg_apply_failed)}: $result"
+                                            }
+                                            probeReport = "=== Recovery Attempt ===\n$result\n\n$probeReport"
+                                            busy = false
+                                        }
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.dwp_resume_playback))
+                                }
                             }
                             if (probeReport.isNotBlank()) {
                                 OutlinedButton(
