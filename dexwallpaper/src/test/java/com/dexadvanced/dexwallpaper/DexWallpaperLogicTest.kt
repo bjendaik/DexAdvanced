@@ -83,4 +83,22 @@ class DexWallpaperLogicTest {
         val out = DexWallpaperProbeService.filterInterestingLines(src, listOf("mdisplayid=", "desktop"), maxLines = 10)
         assertEquals("mDisplayId=2\nDesktopMode enabled", out)
     }
+
+    @Test
+    fun extractDexWallpaperSectionCapturesOnlyDexBlock() {
+        val dump = """
+            WallpaperDataManager (SYSTEM | PHONE)
+              id=35
+            WallpaperDataManager (SYSTEM | DEX)
+              id=6
+              mWpType=0
+            SemWallpaperManagerService end
+            after=ignored
+        """.trimIndent()
+        val out = DexWallpaperProbeService.extractDexWallpaperSection(dump)
+        assertTrue(out.contains("id=6"))
+        assertTrue(out.contains("mWpType=0"))
+        assertFalse(out.contains("id=35"))
+        assertFalse(out.contains("after=ignored"))
+    }
 }

@@ -39,6 +39,7 @@
     <string name="dwp_running_probe">Probing…</string>
     <string name="dwp_test_token">Test TYPE_WALLPAPER token</string>
     <string name="dwp_test_token_desc">Creates and immediately removes an empty window token on the active DeX display via Shizuku UID 2000 (invisible, zero side effects).</string>
+    <string name="dwp_test_gate">Test which=9 permission</string>
     <string name="dwp_copy_report">Copy report</string>
     <string name="dwp_copied">Probe report copied to clipboard.</string>
     <string name="dwp_probe_empty">Tap “Run probe” to collect firmware capability facts from this device.</string>

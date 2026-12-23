@@ -22,13 +22,13 @@ class DexWallpaperProbeService @JvmOverloads constructor(
 
     override fun runReadOnlyProbe(dexDisplayId: Int): String {
         val sb = StringBuilder()
-        sb.appendLine("=== Shizuku UID 2000 Probe ===")
+        sb.appendLine("=== Shizuku UID 2000 Probe (dev.2) ===")
         sb.appendLine("uid=${Process.myUid()} pid=${Process.myPid()} sdk=${Build.VERSION.SDK_INT}")
         sb.appendLine("desktopmode=${SamsungDexSession.state()}")
         sb.appendLine("oneui=${readProp("ro.build.version.oneui")}")
         sb.appendLine("displayId.requested=$dexDisplayId")
 
-        sb.appendLine("\n--- Shell permissions (wallpaper/window/surface) ---")
+        sb.appendLine("\n--- Shell permissions (IPackageManager.checkUidPermission uid=2000) ---")
         val permsToCheck = listOf(
             "android.permission.SET_WALLPAPER",
             "android.permission.SET_WALLPAPER_HINTS",
@@ -41,41 +41,85 @@ class DexWallpaperProbeService @JvmOverloads constructor(
             "android.permission.WRITE_SECURE_SETTINGS",
             "android.permission.WRITE_SETTINGS",
             "android.permission.INTERACT_ACROSS_USERS_FULL",
-            "com.samsung.android.permission.SEM_WRITE_CAPTURED_URL",
+            "android.permission.STATUS_BAR_SERVICE",
+            "com.samsung.android.permission.SET_WALLPAPER_COMPONENT",
+            "com.samsung.android.permission.ACCESS_WALLPAPER_DATA",
         )
-        val shellPkgDump = runShell(arrayOf("dumpsys", "package", "com.android.shell"), maxLines = 1500)
-        val grantedSection = extractGrantedPermissions(shellPkgDump)
         for (perm in permsToCheck) {
-            val granted = grantedSection.contains(perm)
-            sb.appendLine("$perm=$granted")
+            sb.appendLine("$perm=${checkUidPermission(perm, 2000)}")
         }
 
-        sb.appendLine("\n--- System config bools ---")
-        sb.appendLine("config_isLiveWallpaperSupportedInDesktopExperience=${readSystemBool("config_isLiveWallpaperSupportedInDesktopExperience")}")
-        sb.appendLine("config_enableMultiDisplayWallpaper=${readSystemBool("config_enableMultiDisplayWallpaper")}")
-        sb.appendLine("config_isDesktopExperienceSupported=${readSystemBool("config_isDesktopExperienceSupported")}")
+        sb.appendLine("\n--- dumpsys package com.android.shell (raw permission hits) ---")
+        val shellPkgDump = runShell(arrayOf("dumpsys", "package", "com.android.shell"), maxLines = 2500, maxChars = 120000)
+        sb.appendLine(
+            filterInterestingLines(
+                shellPkgDump,
+                listOf("WALLPAPER", "MANAGE_APP_TOKENS", "INTERNAL_SYSTEM_WINDOW", "WRITE_SECURE_SETTINGS", "INTERACT_ACROSS_USERS"),
+                maxLines = 40,
+            ),
+        )
 
-        sb.appendLine("\n--- IWallpaperManager binder methods ---")
-        sb.appendLine(inspectIWallpaperManager())
+        sb.appendLine("\n--- IWallpaperManager read-only state for which=9 (SYSTEM|DEX) ---")
+        sb.appendLine(readDexWallpaperViaBinder())
 
-        sb.appendLine("\n--- cmd wallpaper help ---")
-        sb.appendLine(runShell(arrayOf("cmd", "wallpaper", "help"), maxLines = 60, maxChars = 3000))
+        sb.appendLine("\n--- dumpsys wallpaper (DEX WallpaperDataManager block) ---")
+        val wpDump = runShell(arrayOf("dumpsys", "wallpaper"), maxLines = 1200, maxChars = 80000)
+        sb.appendLine(extractDexWallpaperSection(wpDump))
 
-        sb.appendLine("\n--- dumpsys wallpaper (summary) ---")
-        sb.appendLine(runShell(arrayOf("dumpsys", "wallpaper"), maxLines = 160, maxChars = 8000))
+        sb.appendLine("\n--- dumpsys package (live wallpaper/video wallpaper providers) ---")
+        sb.appendLine(runShell(arrayOf("cmd", "package", "query-services", "--brief", "-a", "android.service.wallpaper.WallpaperService"), maxLines = 50, maxChars = 4000))
 
-        sb.appendLine("\n--- dumpsys display (mDisplayId / desktop / layerStack) ---")
-        val displayDump = runShell(arrayOf("dumpsys", "display"), maxLines = 1200, maxChars = 60000)
-        sb.appendLine(filterInterestingLines(displayDump, listOf("mDisplayId=", "mLayerStack=", "mType=", "DisplayInfo{", "mOwnerPackageName=", "DESKTOP"), maxLines = 60))
+        return sb.toString()
+    }
 
-        sb.appendLine("\n--- settings dex/wallpaper keys ---")
-        for (ns in listOf("system", "secure", "global")) {
-            val out = runShell(arrayOf("settings", "list", ns), maxLines = 1000, maxChars = 40000)
-            val hits = filterInterestingLines(out, listOf("wallpaper", "dex", "desktop_mode", "multi_display"), maxLines = 30)
-            if (hits.isNotBlank()) {
-                sb.appendLine("[$ns]")
-                sb.appendLine(hits)
-            }
+    override fun testDexWallpaperPermissionGate(dexDisplayId: Int): String {
+        val sb = StringBuilder()
+        sb.appendLine("=== Permission Gate Test (which=9, nonexistent component) ===")
+        sb.appendLine("dexDisplayId=$dexDisplayId")
+        val wm = resolveIWallpaperManager()
+            ?: return sb.appendLine("FAILED: IWallpaperManager is null").toString()
+
+        val fakeComponent = android.content.ComponentName("com.dexadvanced.nonexistent", ".NoSuchWallpaper")
+        // Test 1: setWallpaperComponentChecked(WallpaperDescription, callingPackage, userId, which=9, extras)
+        sb.appendLine("\n[1] IWallpaperManager.setWallpaperComponentChecked(nonexistent, which=9)")
+        runCatching {
+            val descBuilderCls = Class.forName("android.app.wallpaper.WallpaperDescription\$Builder")
+            val builder = descBuilderCls.getDeclaredConstructor().newInstance()
+            descBuilderCls.getMethod("setComponent", android.content.ComponentName::class.java).invoke(builder, fakeComponent)
+            val desc = descBuilderCls.getMethod("build").invoke(builder)
+            val method = wm.javaClass.methods.firstOrNull {
+                it.name == "setWallpaperComponentChecked" && it.parameterTypes.size == 5
+            } ?: error("method not found")
+            method.invoke(wm, desc, "com.android.shell", 0, 9, null)
+            sb.appendLine("RESULT: UNEXPECTED_SUCCESS (check DeX wallpaper!)")
+        }.onFailure { t ->
+            val cause = t.cause ?: t
+            sb.appendLine("RESULT: ${cause.javaClass.simpleName}: ${cause.message}")
+        }
+
+        // Test 2: Inspect WallpaperManager setVideo* / sem* / dex* signatures
+        sb.appendLine("\n[2] WallpaperManager setVideo*/setWallpaperComponent* signatures")
+        runCatching {
+            val cls = android.app.WallpaperManager::class.java
+            val sigs = cls.declaredMethods
+                .filter { m ->
+                    val low = m.name.lowercase()
+                    low.contains("video") || low.contains("wallpapercomponent") || low.contains("semset")
+                }
+                .map { m -> "${m.name}(${m.parameterTypes.joinToString(",") { it.simpleName }})->${m.returnType.simpleName}" }
+                .sorted()
+            if (sigs.isEmpty()) sb.appendLine("(none)") else sigs.forEach { sb.appendLine(it) }
+        }.onFailure {
+            sb.appendLine("ERROR: ${it.javaClass.simpleName}: ${it.message}")
+        }
+
+        // Test 3: Also report current which=9 wallpaper ID before/after confirming no mutation
+        runCatching {
+            val getType = wm.javaClass.methods.firstOrNull { it.name == "semGetWallpaperType" && it.parameterTypes.size == 2 }
+            val getComp = wm.javaClass.methods.firstOrNull { it.name == "semGetWallpaperComponent" && it.parameterTypes.size == 2 }
+            sb.appendLine("\n[3] Post-test which=9 check:")
+            sb.appendLine("semGetWallpaperType(9,0)=${getType?.invoke(wm, 9, 0)}")
+            sb.appendLine("semGetWallpaperComponent(9,0)=${getComp?.invoke(wm, 9, 0)}")
         }
         return sb.toString()
     }
@@ -144,35 +188,57 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         exitProcess(0)
     }
 
+    private fun checkUidPermission(permission: String, uid: Int): String = runCatching {
+        val binder = Class.forName("android.os.ServiceManager")
+            .getMethod("getService", String::class.java)
+            .invoke(null, "package") as? IBinder ?: return "ERR_NO_PM"
+        val ipm = Class.forName("android.content.pm.IPackageManager\$Stub")
+            .getMethod("asInterface", IBinder::class.java)
+            .invoke(null, binder) ?: return "ERR_NO_IPM"
+        val res = ipm.javaClass.getMethod("checkUidPermission", String::class.java, Int::class.javaPrimitiveType)
+            .invoke(ipm, permission, uid) as Int
+        if (res == 0) "GRANTED" else "DENIED($res)"
+    }.getOrElse { "ERR(${(it.cause ?: it).javaClass.simpleName}: ${(it.cause ?: it).message})" }
+
+    private fun resolveIWallpaperManager(): Any? = runCatching {
+        val binder = Class.forName("android.os.ServiceManager")
+            .getMethod("getService", String::class.java)
+            .invoke(null, "wallpaper") as? IBinder ?: return null
+        Class.forName("android.app.IWallpaperManager\$Stub")
+            .getMethod("asInterface", IBinder::class.java)
+            .invoke(null, binder)
+    }.getOrNull()
+
+    private fun readDexWallpaperViaBinder(): String {
+        val wm = resolveIWallpaperManager() ?: return "IWallpaperManager=null"
+        val sb = StringBuilder()
+        fun call(label: String, block: () -> Any?) {
+            val value = runCatching { block() }.getOrElse { t ->
+                val c = t.cause ?: t
+                "ERR(${c.javaClass.simpleName}: ${c.message})"
+            }
+            sb.appendLine("$label=$value")
+        }
+        val whichDex = 9 // FLAG_SYSTEM (1) | SEM_FLAG_DEX (8)
+        call("isDesktopMode()") { wm.javaClass.getMethod("isDesktopMode").invoke(wm) }
+        call("isDesktopModeEnabled(9)") { wm.javaClass.getMethod("isDesktopModeEnabled", Int::class.javaPrimitiveType).invoke(wm, whichDex) }
+        call("getDisplayId(9)") { wm.javaClass.getMethod("getDisplayId", Int::class.javaPrimitiveType).invoke(wm, whichDex) }
+        call("isVideoWallpaper()") { wm.javaClass.getMethod("isVideoWallpaper").invoke(wm) }
+        call("hasVideoWallpaper()") { wm.javaClass.getMethod("hasVideoWallpaper").invoke(wm) }
+        call("semGetWallpaperType(9,0)") { wm.javaClass.getMethod("semGetWallpaperType", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).invoke(wm, whichDex, 0) }
+        call("semGetWallpaperComponent(9,0)") { wm.javaClass.getMethod("semGetWallpaperComponent", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).invoke(wm, whichDex, 0) }
+        call("getWallpaperInfoWithFlags(9,0)") { wm.javaClass.getMethod("getWallpaperInfoWithFlags", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).invoke(wm, whichDex, 0) }
+        call("getVideoFilePath(9)") { wm.javaClass.getMethod("getVideoFilePath", Int::class.javaPrimitiveType).invoke(wm, whichDex) }
+        call("getVideoPackage(9)") { wm.javaClass.getMethod("getVideoPackage", Int::class.javaPrimitiveType).invoke(wm, whichDex) }
+        call("getVideoFileName(9)") { wm.javaClass.getMethod("getVideoFileName", Int::class.javaPrimitiveType).invoke(wm, whichDex) }
+        call("semGetUri(9)") { wm.javaClass.getMethod("semGetUri", Int::class.javaPrimitiveType, String::class.java).invoke(wm, whichDex, "com.android.shell") }
+        return sb.toString().trimEnd()
+    }
+
     private fun readProp(key: String): String = runCatching {
         val c = Class.forName("android.os.SystemProperties")
         c.getMethod("get", String::class.java, String::class.java).invoke(null, key, "") as? String ?: ""
     }.getOrDefault("")
-
-    private fun readSystemBool(name: String): String = runCatching {
-        val res = android.content.res.Resources.getSystem()
-        val id = res.getIdentifier(name, "bool", "android")
-        if (id == 0) "MISSING" else res.getBoolean(id).toString()
-    }.getOrElse { "ERROR(${it.javaClass.simpleName})" }
-
-    private fun inspectIWallpaperManager(): String = runCatching {
-        val iface = Class.forName("android.app.IWallpaperManager")
-        val methods = iface.declaredMethods
-            .filter { !Modifier.isStatic(it.modifiers) }
-            .map { m ->
-                val params = m.parameterTypes.joinToString(",") { it.simpleName }
-                "${m.name}($params)->${m.returnType.simpleName}"
-            }
-            .filter { sig ->
-                val low = sig.lowercase()
-                low.contains("component") || low.contains("dex") || low.contains("desktop") ||
-                    low.contains("display") || low.contains("video") || low.contains("live") ||
-                    low.contains("which") || low.contains("flag") || low.contains("mode") ||
-                    low.contains("wallpaperinfo") || low.contains("sem") || low.contains("clear")
-            }
-            .sorted()
-        if (methods.isEmpty()) "(none matched)" else methods.take(80).joinToString("\n")
-    }.getOrElse { "ERROR: ${it.javaClass.simpleName}: ${it.message}" }
 
     private fun runShell(cmd: Array<String>, maxLines: Int = 200, maxChars: Int = 16000): String = runCatching {
         val proc = ProcessBuilder(*cmd).redirectErrorStream(true).start()
@@ -215,6 +281,24 @@ class DexWallpaperProbeService @JvmOverloads constructor(
                 }
             }
             return result
+        }
+
+        internal fun extractDexWallpaperSection(dumpsysWallpaper: String): String {
+            val out = mutableListOf<String>()
+            var capturing = false
+            for (raw in dumpsysWallpaper.lineSequence()) {
+                val trimmed = raw.trim()
+                if (trimmed.startsWith("WallpaperDataManager (") || trimmed.startsWith("mLastDexWallpaper")) {
+                    capturing = trimmed.contains("DEX", ignoreCase = true) || trimmed.contains("DESKTOP", ignoreCase = true)
+                } else if (trimmed.startsWith("SemWallpaperManagerService end")) {
+                    capturing = false
+                }
+                if (capturing) {
+                    out.add(raw)
+                    if (out.size >= 140) break
+                }
+            }
+            return if (out.isEmpty()) "(no DEX WallpaperDataManager block matched)" else out.joinToString("\n")
         }
 
         internal fun filterInterestingLines(text: String, keywords: List<String>, maxLines: Int): String {

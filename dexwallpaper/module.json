@@ -5,29 +5,31 @@
     "en": "DeX Live Wallpaper",
     "vi": "Hình nền động DeX"
   },
-  "version": "0.1.0-dev.1",
+  "version": "0.1.0-dev.2",
   "releaseNotes": {
-    "version": "0.1.0-dev.1",
+    "version": "0.1.0-dev.2",
     "releaseDate": "2026-12-23",
     "translations": {
       "en": {
         "features": [
-          "Technical POC build to verify true live wallpaper support on Samsung DeX (Android 17 / One UI 180000) without modifying phone/lock wallpaper or using fullscreen overlays.",
-          "Adds hardware-decoded video selection and muted looping inline preview with Fit/Fill/Stretch and 24/30/60 FPS preference.",
-          "Adds read-only app and Shizuku UID 2000 probes for config_isLiveWallpaperSupportedInDesktopExperience, dumpsys wallpaper, shell permissions, WallpaperManager/IWallpaperManager reflection, and an explicit non-destructive TYPE_WALLPAPER token check.",
-          "Copies the diagnostic probe report to clipboard for real-device review without USB/ADB."
+          "Adds accurate PackageManager.checkPermission checks for com.android.shell (UID 2000) and app context, plus raw dumpsys wallpaper/package filters.",
+          "Inspects Samsung One UI 9.0 dedicated DeX wallpaper slot (which=9, SEM_FLAG_DEX=8): component, type, video fields, displayId, and WallpaperDataManager DEX block.",
+          "Adds an explicit non-destructive permission-gate test for setWallpaperComponent(nonexistent, which=9) and lists setVideo* methods on WallpaperManager."
         ],
-        "fixes": [],
+        "fixes": [
+          "Fixed dumpsys package permission parser returning false on Android 17 by querying PackageManager directly."
+        ],
         "improvements": []
       },
       "vi": {
         "features": [
-          "Bản POC kỹ thuật xác minh khả năng đặt hình nền động thực sự trên Samsung DeX (Android 17 / One UI 180000), không đụng tới hình nền điện thoại/màn hình khóa và không dùng overlay giả lập.",
-          "Bổ sung chọn video từ bộ nhớ máy và xem trước giải mã phần cứng (lặp vô hạn, mặc định tắt tiếng) với Fit/Fill/Stretch và tùy chọn 24/30/60 FPS.",
-          "Bổ sung kiểm tra chỉ đọc qua app và Shizuku UID 2000 cho config_isLiveWallpaperSupportedInDesktopExperience, dumpsys wallpaper, quyền shell, API ẩn WallpaperManager/IWallpaperManager và nút thử nghiệm không phá hủy cho token TYPE_WALLPAPER.",
-          "Hỗ trợ sao chép báo cáo chẩn đoán để gửi kết quả trực tiếp từ điện thoại không cần USB/ADB."
+          "Kiểm tra chính xác quyền của com.android.shell (UID 2000) và app bằng PackageManager.checkPermission, kèm lọc trực tiếp dumpsys wallpaper/package.",
+          "Kiểm tra khe hình nền DeX riêng của Samsung One UI 9.0 (which=9, SEM_FLAG_DEX=8): component, loại hình nền, video, displayId và khối WallpaperDataManager DEX.",
+          "Thêm nút kiểm tra cổng quyền không phá hủy cho setWallpaperComponent(component giả, which=9) và liệt kê các hàm setVideo* trên WallpaperManager."
         ],
-        "fixes": [],
+        "fixes": [
+          "Khắc phục lỗi parser dumpsys package trả về false trên Android 17 bằng cách gọi trực tiếp PackageManager."
+        ],
         "improvements": []
       }
     }

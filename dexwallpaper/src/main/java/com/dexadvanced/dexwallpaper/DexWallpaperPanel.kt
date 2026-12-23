@@ -195,6 +195,21 @@ fun DexWallpaperPanel(
                         Text(stringResource(R.string.dwp_test_token))
                     }
 
+                    OutlinedButton(
+                        enabled = !probeBusy && shizuku == ShizukuStatus.READY,
+                        onClick = {
+                            probeBusy = true
+                            scope.launch {
+                                val result = DexWallpaperProbeClient.testDexWallpaperPermissionGate(context, dexDisplayId)
+                                DiagnosticLog.detail(context, "dexwallpaper", "poc.gate-test", "DexPermissionGate", result)
+                                probeReport = if (probeReport.isBlank()) result else "$probeReport\n\n$result"
+                                probeBusy = false
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.dwp_test_gate))
+                    }
+
                     if (probeReport.isNotBlank()) {
                         OutlinedButton(
                             onClick = {

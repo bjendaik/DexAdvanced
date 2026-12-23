@@ -30,6 +30,9 @@ object DexWallpaperProbeClient {
     suspend fun testWallpaperToken(context: Context, dexDisplayId: Int): String =
         withService(context) { it.testWallpaperToken(dexDisplayId) }
 
+    suspend fun testDexWallpaperPermissionGate(context: Context, dexDisplayId: Int): String =
+        withService(context) { it.testDexWallpaperPermissionGate(dexDisplayId) }
+
     fun release() {
         val args = activeArgs
         val conn = activeConnection
