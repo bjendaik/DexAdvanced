@@ -101,4 +101,69 @@ class DexWallpaperLogicTest {
         assertFalse(out.contains("id=35"))
         assertFalse(out.contains("after=ignored"))
     }
+
+    @Test
+    fun managedVideoPathAcceptsOnlyModulePrefixes() {
+        assertTrue(WallpaperLogic.isManagedVideoPath(WallpaperLogic.ACTIVE_VIDEO_PATH))
+        assertTrue(WallpaperLogic.isManagedVideoPath(WallpaperLogic.LEGACY_POC_VIDEO_PATH))
+        assertFalse(WallpaperLogic.isManagedVideoPath("/data/system/users/0/custom.mp4"))
+        assertFalse(WallpaperLogic.isManagedVideoPath(null))
+    }
+
+    @Test
+    fun parseActiveVideoStateReadsFieldsSafely() {
+        val state = WallpaperLogic.parseActiveVideoState(
+            "dexType=8|videoPath=/data/local/tmp/dexwallpaper_active.mp4|stagedExists=true|stagedSize=12345|phone=type=7",
+        )
+        assertEquals(8, state.dexType)
+        assertEquals(WallpaperLogic.ACTIVE_VIDEO_PATH, state.videoPath)
+        assertTrue(state.stagedExists)
+        assertEquals(12345L, state.stagedSize)
+        assertTrue(state.isManagedActive)
+        assertFalse(WallpaperLogic.parseActiveVideoState("").isManagedActive)
+    }
+
+    @Test
+    fun shouldAutoApplyRequiresAllPreconditions() {
+        assertTrue(
+            WallpaperLogic.shouldAutoApply(
+                enabled = true,
+                autoApply = true,
+                hasVideo = true,
+                dexDisplayId = 42,
+                shizukuReady = true,
+                alreadyActiveOnDeX = false,
+            ),
+        )
+        assertFalse(
+            WallpaperLogic.shouldAutoApply(
+                enabled = true,
+                autoApply = true,
+                hasVideo = true,
+                dexDisplayId = 0,
+                shizukuReady = true,
+                alreadyActiveOnDeX = false,
+            ),
+        )
+        assertFalse(
+            WallpaperLogic.shouldAutoApply(
+                enabled = false,
+                autoApply = true,
+                hasVideo = true,
+                dexDisplayId = 42,
+                shizukuReady = true,
+                alreadyActiveOnDeX = false,
+            ),
+        )
+        assertFalse(
+            WallpaperLogic.shouldAutoApply(
+                enabled = true,
+                autoApply = true,
+                hasVideo = true,
+                dexDisplayId = 42,
+                shizukuReady = true,
+                alreadyActiveOnDeX = true,
+            ),
+        )
+    }
 }

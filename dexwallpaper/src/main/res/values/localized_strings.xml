@@ -1,55 +1,62 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="dwp_service_label">DeX Live Wallpaper (POC)</string>
-    <string name="dwp_service_description">Hardware-decoded video live wallpaper engine for Samsung DeX (POC).</string>
+    <string name="dwp_service_label">DeX Live Wallpaper</string>
+    <string name="dwp_service_description">Separate video live wallpaper for Samsung DeX powered by Samsung native wallpaper slot (which=9).</string>
 
     <string name="dwp_title">DeX Live Wallpaper</string>
-    <string name="dwp_poc_badge">POC · DEV</string>
-    <string name="dwp_poc_notice">This DEV build verifies whether your Samsung DeX firmware allows a true video wallpaper behind desktop icons without touching phone/lock wallpaper or using fullscreen overlays.</string>
+    <string name="dwp_dev_badge">DEV · Native DeX Video</string>
 
     <string name="dwp_overview_status">Status</string>
     <string name="dwp_overview_dex">DeX display</string>
     <string name="dwp_overview_video">Selected video</string>
     <string name="dwp_overview_open">Open DeX Live Wallpaper</string>
-    <string name="dwp_status_poc">POC probe ready</string>
+    <string name="dwp_status_active">Active on DeX</string>
+    <string name="dwp_status_waiting_dex">Enabled · waiting for DeX</string>
     <string name="dwp_status_no_video">No video selected</string>
-    <string name="dwp_status_video_ready">Video ready (preview only)</string>
+    <string name="dwp_status_video_ready">Ready (off)</string>
     <string name="dwp_status_dex_connected">Connected (#%1$d)</string>
     <string name="dwp_status_dex_disconnected">Not connected</string>
 
-    <string name="dwp_section_video">Video &amp; Preview</string>
+    <string name="dwp_enable_label">Enable DeX live wallpaper</string>
+    <string name="dwp_enable_desc">Places your video behind DeX desktop icons and taskbar without changing phone home or lock wallpaper.</string>
+    <string name="dwp_applying">Applying video wallpaper to DeX…</string>
+    <string name="dwp_restoring">Restoring default DeX wallpaper…</string>
+    <string name="dwp_msg_applied">Video wallpaper applied to DeX.</string>
+    <string name="dwp_msg_already_active">Video wallpaper is already active on DeX.</string>
+    <string name="dwp_msg_restored">Default DeX wallpaper restored.</string>
+    <string name="dwp_msg_apply_failed">Could not apply video</string>
+    <string name="dwp_msg_restore_failed">Could not restore wallpaper</string>
+
     <string name="dwp_pick_video">Choose video</string>
+    <string name="dwp_reapply">Reapply now</string>
     <string name="dwp_clear_video">Clear</string>
-    <string name="dwp_preview_empty">Select a local MP4/WebM/MKV video to test hardware-decoded looping preview.</string>
-    <string name="dwp_scale_mode">Scale mode</string>
+    <string name="dwp_restore_dex">Restore default DeX wallpaper</string>
+    <string name="dwp_preview_empty">Choose a local MP4/WebM/MKV video to preview and apply to Samsung DeX.</string>
+    <string name="dwp_auto_apply_label">Auto-apply when DeX connects</string>
+    <string name="dwp_auto_apply_desc">Checks and reapplies your saved video automatically when Samsung DeX connects with Shizuku ready.</string>
+
+    <string name="dwp_section_options">Preview &amp; Playback Options</string>
+    <string name="dwp_scale_mode">Scale mode (preview)</string>
     <string name="dwp_scale_fit">Fit</string>
     <string name="dwp_scale_fill">Fill</string>
     <string name="dwp_scale_stretch">Stretch</string>
-    <string name="dwp_fps_limit">FPS limit</string>
+    <string name="dwp_scale_note">Fit/Fill/Stretch applies to the in-app preview. On DeX, Samsung’s native video wallpaper engine controls scaling automatically.</string>
+    <string name="dwp_fps_limit">FPS limit (preview)</string>
     <string name="dwp_fps_format">%1$d FPS</string>
-    <string name="dwp_fps_note">Hardware decoder hint only; actual frame rate depends on video source and display Surface support.</string>
-    <string name="dwp_mute_label">Mute audio (default)</string>
-    <string name="dwp_auto_apply_label">Auto-apply when DeX connects (after POC passes)</string>
-    <string name="dwp_enable_label">Enable DeX wallpaper</string>
-    <string name="dwp_enable_blocked">Blocked in POC until real-firmware probe confirms a non-overlay method that keeps phone and lock screen wallpapers unchanged.</string>
+    <string name="dwp_fps_note">Applies as a Surface hint in preview. On DeX, Samsung’s native video engine controls playback frame rate.</string>
+    <string name="dwp_mute_label">Mute audio in preview (default)</string>
+    <string name="dwp_mute_note">Samsung’s native video wallpaper engine plays silently by default on DeX.</string>
+    <string name="dwp_safety_note">Only DeX slot (which=9) is used. Phone home and lock screen wallpapers are never modified. No overlays or root are used. If you uninstall this module while Shizuku is offline, reset the DeX wallpaper in Samsung Settings.</string>
 
-    <string name="dwp_section_probe">Firmware &amp; Shizuku POC Probe</string>
-    <string name="dwp_probe_desc">Checks Android 17 / One UI 180000 wallpaper flags, DisplayContext, WallpaperManager/IWallpaperManager hidden APIs, and Shizuku UID 2000 permissions. Does not modify any wallpaper.</string>
-    <string name="dwp_run_probe">Run probe</string>
-    <string name="dwp_running_probe">Probing…</string>
-    <string name="dwp_test_token">Test TYPE_WALLPAPER token</string>
-    <string name="dwp_test_token_desc">DEV.7 (Option A, no Base update): fixes setVideoWallpaper arg order to (userId=0, which=9) found in dev.6 logcat. Tip: pick a short MP4 for faster testing.</string>
-    <string name="dwp_test_gate">Inspect wallpaper APIs</string>
-    <string name="dwp_test_live">Test AiWallpaper on DeX</string>
-    <string name="dwp_test_infinity">Test InfinityWallpaper on DeX</string>
-    <string name="dwp_test_video">Test Native Video on DeX</string>
-    <string name="dwp_restore_dex">Restore DeX wallpaper</string>
-    <string name="dwp_copy_report">Copy report</string>
-    <string name="dwp_copied">Probe report copied to clipboard.</string>
-    <string name="dwp_probe_empty">Tap “Run probe” to collect firmware capability facts from this device.</string>
-    <string name="dwp_shizuku_needed">Shizuku (UID 2000) is not connected. App-level checks still run; connect Shizuku to inspect dumpsys wallpaper, shell permissions, and IWallpaperManager.</string>
+    <string name="dwp_shizuku_needed">Shizuku (UID 2000) is not connected. Connect Shizuku to apply or restore the DeX video wallpaper.</string>
     <string name="dwp_manage_shizuku">Manage Shizuku</string>
 
-    <string name="dwp_section_limits">Current Technical Findings</string>
-    <string name="dwp_limits_body">• AOSP Android 16/17 defaults config_isLiveWallpaperSupportedInDesktopExperience to false.\n• Public WallpaperManager cannot set a WallpaperService exclusively for an external display without replacing display 0.\n• No fullscreen overlay is used in this module.\n• This probe checks whether Samsung One UI 180000 overrides these limits or exposes a separate DeX wallpaper path under Shizuku UID 2000.</string>
+    <string name="dwp_section_diagnostics">Technical Diagnostics</string>
+    <string name="dwp_show">Show</string>
+    <string name="dwp_hide">Hide</string>
+    <string name="dwp_diagnostics_desc">Read-only inspection for Samsung DeX wallpaper slot (which=9), DisplayContext, and Shizuku permissions.</string>
+    <string name="dwp_run_probe">Run diagnostics</string>
+    <string name="dwp_copy_report">Copy report</string>
+    <string name="dwp_copied">Diagnostics report copied to clipboard.</string>
+    <string name="dwp_probe_empty">Tap “Run diagnostics” to inspect device wallpaper status.</string>
 </resources>

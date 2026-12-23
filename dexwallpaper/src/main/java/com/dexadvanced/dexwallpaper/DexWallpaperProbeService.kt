@@ -22,7 +22,7 @@ class DexWallpaperProbeService @JvmOverloads constructor(
 
     override fun runReadOnlyProbe(dexDisplayId: Int): String {
         val sb = StringBuilder()
-        sb.appendLine("=== Shizuku UID 2000 Probe (dev.7) ===")
+        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.0-dev.1) ===")
         sb.appendLine("uid=${Process.myUid()} pid=${Process.myPid()} sdk=${Build.VERSION.SDK_INT}")
         sb.appendLine("desktopmode=${SamsungDexSession.state()}")
         sb.appendLine("oneui=${readProp("ro.build.version.oneui")}")
@@ -331,6 +331,186 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         appendWhich9AndPhoneCheck(sb, wm)
         sb.appendLine("restored=$restored cleared=$cleared")
         return sb.toString()
+    }
+
+    override fun applyActiveVideo(dexDisplayId: Int, stagingPath: String, forceReapply: Boolean): String {
+        if (dexDisplayId <= 0) return "ERROR:NO_DEX_DISPLAY"
+        val wm = resolveIWallpaperManager() ?: return "ERROR:NO_WALLPAPER_MANAGER"
+        val phoneBefore = readPhoneSummary(wm)
+
+        val activeFile = java.io.File(WallpaperLogic.ACTIVE_VIDEO_PATH)
+        val tmpFile = java.io.File(WallpaperLogic.ACTIVE_VIDEO_TMP_PATH)
+        val hasNewStaging = stagingPath.isNotBlank()
+
+        if (hasNewStaging) {
+            val src = java.io.File(stagingPath)
+            if (!src.isFile || src.length() <= 0L) {
+                return "ERROR:STAGING_UNREADABLE:$stagingPath"
+            }
+            val copyErr = runCatching {
+                src.copyTo(tmpFile, overwrite = true)
+                tmpFile.setReadable(true, false)
+                runShell(arrayOf("chmod", "644", tmpFile.absolutePath), maxLines = 5, maxChars = 200)
+                if (!tmpFile.renameTo(activeFile)) {
+                    activeFile.delete()
+                    check(tmpFile.renameTo(activeFile)) { "renameTo failed" }
+                }
+                activeFile.setReadable(true, false)
+                runShell(arrayOf("chmod", "644", activeFile.absolutePath), maxLines = 5, maxChars = 200)
+            }.exceptionOrNull()
+            if (copyErr != null) {
+                runCatching { tmpFile.delete() }
+                return "ERROR:STAGE_COPY:${copyErr.javaClass.simpleName}:${copyErr.message}"
+            }
+        } else if (!activeFile.isFile || activeFile.length() <= 0L) {
+            return "ERROR:ACTIVE_FILE_MISSING"
+        }
+
+        val currentType = runCatching {
+            wm.javaClass.getMethod("semGetWallpaperType", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .invoke(wm, 9, 0) as? Int
+        }.getOrNull()
+        val currentPath = runCatching {
+            wm.javaClass.getMethod("getVideoFilePath", Int::class.javaPrimitiveType)
+                .invoke(wm, 9) as? String
+        }.getOrNull()
+        if (!forceReapply && !hasNewStaging && currentType == 8 && currentPath == activeFile.absolutePath) {
+            return "OK:ALREADY_ACTIVE|size=${activeFile.length()}|type=$currentType"
+        }
+
+        val clearMethod = wm.javaClass.methods.firstOrNull {
+            it.name == "clearWallpaper" &&
+                it.parameterTypes.size == 3 &&
+                it.parameterTypes[0] == String::class.java &&
+                it.parameterTypes[1] == Int::class.javaPrimitiveType &&
+                it.parameterTypes[2] == Int::class.javaPrimitiveType
+        } ?: return "ERROR:NO_CLEAR_METHOD"
+
+        val setVideoMethod = wm.javaClass.methods.firstOrNull {
+            it.name == "setVideoWallpaper" && it.parameterTypes.size == 8
+        } ?: return "ERROR:NO_SET_VIDEO_METHOD"
+
+        runCatching { clearMethod.invoke(wm, "com.android.shell", 9, 0) }
+            .onFailure {
+                val c = it.cause ?: it
+                return "ERROR:PRECLEAR:${c.javaClass.simpleName}:${c.message}"
+            }
+        Thread.sleep(450)
+        if (readPhoneSummary(wm) != phoneBefore) {
+            return "ERROR:PHONE_CHANGED_AFTER_PRECLEAR"
+        }
+
+        val setErr = runCatching {
+            setVideoMethod.invoke(
+                wm,
+                activeFile.absolutePath,
+                "com.android.shell",
+                activeFile.name,
+                "com.android.shell",
+                0, // userId = 0
+                9, // which = FLAG_SYSTEM (1) | SEM_FLAG_DEX (8)
+                false, // isPreloaded
+                android.os.Bundle(),
+            )
+        }.exceptionOrNull()
+        if (setErr != null) {
+            val c = setErr.cause ?: setErr
+            return "ERROR:SET_VIDEO:${c.javaClass.simpleName}:${c.message}"
+        }
+
+        Thread.sleep(800)
+        if (readPhoneSummary(wm) != phoneBefore) {
+            return "ERROR:PHONE_CHANGED_AFTER_APPLY"
+        }
+        runCatching { java.io.File(WallpaperLogic.LEGACY_POC_VIDEO_PATH).delete() }
+
+        val afterType = runCatching {
+            wm.javaClass.getMethod("semGetWallpaperType", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .invoke(wm, 9, 0) as? Int
+        }.getOrNull() ?: -1
+        val afterPath = runCatching {
+            wm.javaClass.getMethod("getVideoFilePath", Int::class.javaPrimitiveType)
+                .invoke(wm, 9) as? String
+        }.getOrNull()
+        val hasVideo = runCatching {
+            wm.javaClass.getMethod("hasVideoWallpaper").invoke(wm) as? Boolean
+        }.getOrNull() ?: false
+
+        return if (afterType == 8 || !afterPath.isNullOrBlank() || hasVideo) {
+            "OK:APPLIED|size=${activeFile.length()}|type=$afterType|path=$afterPath"
+        } else {
+            "ERROR:NOT_APPLIED|type=$afterType|path=$afterPath|hasVideo=$hasVideo"
+        }
+    }
+
+    override fun clearActiveVideo(onlyIfOwned: Boolean): String {
+        val wm = resolveIWallpaperManager() ?: return "ERROR:NO_WALLPAPER_MANAGER"
+        val phoneBefore = readPhoneSummary(wm)
+
+        val currentType = runCatching {
+            wm.javaClass.getMethod("semGetWallpaperType", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .invoke(wm, 9, 0) as? Int
+        }.getOrNull() ?: -1
+        val currentPath = runCatching {
+            wm.javaClass.getMethod("getVideoFilePath", Int::class.javaPrimitiveType)
+                .invoke(wm, 9) as? String
+        }.getOrNull()
+
+        if (onlyIfOwned) {
+            if (!currentPath.isNullOrBlank() && !WallpaperLogic.isManagedVideoPath(currentPath)) {
+                cleanupStagedFiles()
+                return "OK:SKIPPED_NOT_OWNED|type=$currentType|path=$currentPath"
+            }
+            if (currentPath.isNullOrBlank() && currentType != 8) {
+                cleanupStagedFiles()
+                return "OK:SKIPPED_NOT_VIDEO|type=$currentType"
+            }
+        }
+
+        val clearMethod = wm.javaClass.methods.firstOrNull {
+            it.name == "clearWallpaper" &&
+                it.parameterTypes.size == 3 &&
+                it.parameterTypes[0] == String::class.java &&
+                it.parameterTypes[1] == Int::class.javaPrimitiveType &&
+                it.parameterTypes[2] == Int::class.javaPrimitiveType
+        } ?: return "ERROR:NO_CLEAR_METHOD"
+
+        val clearErr = runCatching { clearMethod.invoke(wm, "com.android.shell", 9, 0) }.exceptionOrNull()
+        cleanupStagedFiles()
+        if (clearErr != null) {
+            val c = clearErr.cause ?: clearErr
+            return "ERROR:CLEAR:${c.javaClass.simpleName}:${c.message}"
+        }
+        Thread.sleep(500)
+        if (readPhoneSummary(wm) != phoneBefore) {
+            return "ERROR:PHONE_CHANGED_AFTER_CLEAR"
+        }
+        val afterType = runCatching {
+            wm.javaClass.getMethod("semGetWallpaperType", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .invoke(wm, 9, 0) as? Int
+        }.getOrNull() ?: -1
+        return "OK:CLEARED|type=$afterType"
+    }
+
+    override fun readActiveVideoState(): String {
+        val wm = resolveIWallpaperManager() ?: return "ERROR:NO_WALLPAPER_MANAGER"
+        val dexType = runCatching {
+            wm.javaClass.getMethod("semGetWallpaperType", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .invoke(wm, 9, 0) as? Int
+        }.getOrNull() ?: -1
+        val videoPath = runCatching {
+            wm.javaClass.getMethod("getVideoFilePath", Int::class.javaPrimitiveType)
+                .invoke(wm, 9) as? String
+        }.getOrNull().orEmpty()
+        val staged = java.io.File(WallpaperLogic.ACTIVE_VIDEO_PATH)
+        val phone = readPhoneSummary(wm)
+        return "dexType=$dexType|videoPath=$videoPath|stagedExists=${staged.isFile}|stagedSize=${if (staged.isFile) staged.length() else 0L}|phone=$phone"
+    }
+
+    private fun cleanupStagedFiles() {
+        runCatching { java.io.File(WallpaperLogic.ACTIVE_VIDEO_PATH).delete() }
+        runCatching { java.io.File(WallpaperLogic.ACTIVE_VIDEO_TMP_PATH).delete() }
+        runCatching { java.io.File(WallpaperLogic.LEGACY_POC_VIDEO_PATH).delete() }
     }
 
     private fun buildWallpaperDescription(component: android.content.ComponentName): Any {

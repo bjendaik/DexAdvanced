@@ -5,27 +5,31 @@
     "en": "DeX Live Wallpaper",
     "vi": "Hình nền động DeX"
   },
-  "version": "0.1.0-dev.7",
+  "version": "0.2.0-dev.1",
   "releaseNotes": {
-    "version": "0.1.0-dev.7",
+    "version": "0.2.0-dev.1",
     "releaseDate": "2026-12-23",
     "translations": {
       "en": {
-        "features": [],
-        "fixes": [
-          "Fixes IWallpaperManager.setVideoWallpaper parameter order on One UI 9.0 (arg 5 is userId=0, arg 6 is which=9) discovered from dev.6 logcat."
+        "features": [
+          "Enables true separate Samsung DeX video wallpaper via Samsung native IWallpaperManager.setVideoWallpaper (userId=0, which=9) with zero Base/Core update, zero overlay, and zero root.",
+          "Adds live Enable/Disable switch, Reapply button, auto-apply on DeX connect, safe default restoration when disabled or uninstalled (leaving phone home/lock wallpaper untouched), and atomic video staging with duplicate cache cleanup.",
+          "Moves technical probe output into a collapsible Diagnostics card and presents a clean VI/EN control screen with hardware-decoded preview (Fit/Fill/Stretch, FPS hint, mute default)."
         ],
+        "fixes": [],
         "improvements": [
-          "Adds VideoWallpaper, ImageWallpaper, MediaPlayer, and ExoPlayer keywords to filtered logcat output."
+          "Preserves active DeX wallpaper and preferences across module updates while restoring DeX wallpaper safely on confirmed uninstall."
         ]
       },
       "vi": {
-        "features": [],
-        "fixes": [
-          "Sửa đúng thứ tự tham số IWallpaperManager.setVideoWallpaper trên One UI 9.0 (tham số 5 là userId=0, tham số 6 là which=9) phát hiện từ logcat bản dev.6."
+        "features": [
+          "Hoàn thiện hình nền video riêng cho Samsung DeX bằng Samsung native IWallpaperManager.setVideoWallpaper (userId=0, which=9), không nâng Base/Core, không dùng overlay và không cần root.",
+          "Bổ sung công tắc Bật/Tắt hoạt động thật, nút Áp dụng lại ngay, tự áp dụng khi kết nối DeX, khôi phục an toàn khi tắt hoặc gỡ module (giữ nguyên hình nền điện thoại/màn hình khóa) và sao chép video nguyên tử tự dọn file tạm trùng.",
+          "Thu gọn phần chẩn đoán POC vào mục Chẩn đoán kỹ thuật và hoàn thiện giao diện VI/EN gọn gàng với khung xem trước giải mã phần cứng (Fit/Fill/Stretch, gợi ý FPS, tắt âm mặc định)."
         ],
+        "fixes": [],
         "improvements": [
-          "Bổ sung từ khóa VideoWallpaper, ImageWallpaper, MediaPlayer và ExoPlayer vào logcat chẩn đoán."
+          "Giữ nguyên hình nền DeX và cài đặt khi cập nhật module; tự dọn sạch tài nguyên và khôi phục khe which=9 khi xác nhận gỡ module."
         ]
       }
     }
@@ -34,10 +38,10 @@
   "distributionApproved": true,
   "category": "display",
   "iconName": "ic_display",
-  "description": "POC for separate Samsung DeX video wallpaper: checks firmware/Shizuku capability and previews video without touching phone wallpaper.",
+  "description": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
   "descriptionTranslations": {
-    "en": "POC for separate Samsung DeX video wallpaper: checks firmware/Shizuku capability and previews video without touching phone wallpaper.",
-    "vi": "POC hình nền video riêng cho Samsung DeX: kiểm tra khả năng firmware/Shizuku và xem trước video, không ảnh hưởng hình nền điện thoại."
+    "en": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
+    "vi": "Hình nền video riêng cho Samsung DeX qua khe hình nền gốc của Samsung (which=9), giữ nguyên hình nền điện thoại."
   },
   "minSdk": 31,
   "minCoreApiVersion": 2,
@@ -56,7 +60,8 @@
   ],
   "entryClass": "com.dexadvanced.lab.dexwallpaper.DexWallpaperFeatureEntry",
   "capabilities": [
-    "dexwallpaper.poc_probe",
-    "dexwallpaper.video_preview"
+    "dexwallpaper.native_video",
+    "dexwallpaper.video_preview",
+    "dexwallpaper.auto_apply"
   ]
 }

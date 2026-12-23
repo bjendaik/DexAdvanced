@@ -1,55 +1,62 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="dwp_service_label">Hình nền động DeX (POC)</string>
-    <string name="dwp_service_description">Engine phát video nền bằng phần cứng cho Samsung DeX (POC).</string>
+    <string name="dwp_service_label">Hình nền động DeX</string>
+    <string name="dwp_service_description">Hình nền video riêng cho Samsung DeX sử dụng khe hình nền gốc của Samsung (which=9).</string>
 
     <string name="dwp_title">Hình nền động DeX</string>
-    <string name="dwp_poc_badge">POC · DEV</string>
-    <string name="dwp_poc_notice">Bản DEV này xác minh firmware Samsung DeX thực tế có cho phép đặt hình nền video thật phía sau desktop hay không, không ảnh hưởng hình nền điện thoại/màn hình khóa và không dùng overlay giả lập.</string>
+    <string name="dwp_dev_badge">DEV · Video gốc DeX</string>
 
     <string name="dwp_overview_status">Trạng thái</string>
     <string name="dwp_overview_dex">Màn hình DeX</string>
     <string name="dwp_overview_video">Video đã chọn</string>
     <string name="dwp_overview_open">Mở Hình nền động DeX</string>
-    <string name="dwp_status_poc">Sẵn sàng chạy POC</string>
+    <string name="dwp_status_active">Đang phát trên DeX</string>
+    <string name="dwp_status_waiting_dex">Đã bật · chờ kết nối DeX</string>
     <string name="dwp_status_no_video">Chưa chọn video</string>
-    <string name="dwp_status_video_ready">Đã có video (chỉ xem trước)</string>
+    <string name="dwp_status_video_ready">Sẵn sàng (đang tắt)</string>
     <string name="dwp_status_dex_connected">Đã kết nối (#%1$d)</string>
     <string name="dwp_status_dex_disconnected">Chưa kết nối</string>
 
-    <string name="dwp_section_video">Video &amp; Xem trước</string>
+    <string name="dwp_enable_label">Bật hình nền động DeX</string>
+    <string name="dwp_enable_desc">Đặt video nằm phía sau biểu tượng desktop và thanh tác vụ DeX mà không đổi hình nền điện thoại hay màn hình khóa.</string>
+    <string name="dwp_applying">Đang áp dụng hình nền video cho DeX…</string>
+    <string name="dwp_restoring">Đang khôi phục hình nền DeX mặc định…</string>
+    <string name="dwp_msg_applied">Đã áp dụng hình nền video cho DeX.</string>
+    <string name="dwp_msg_already_active">Hình nền video này đang phát trên DeX.</string>
+    <string name="dwp_msg_restored">Đã khôi phục hình nền DeX mặc định.</string>
+    <string name="dwp_msg_apply_failed">Không thể áp dụng video</string>
+    <string name="dwp_msg_restore_failed">Không thể khôi phục hình nền</string>
+
     <string name="dwp_pick_video">Chọn video</string>
+    <string name="dwp_reapply">Áp dụng lại ngay</string>
     <string name="dwp_clear_video">Xóa</string>
-    <string name="dwp_preview_empty">Chọn video MP4/WebM/MKV trên máy để thử xem trước lặp vô hạn bằng giải mã phần cứng.</string>
-    <string name="dwp_scale_mode">Chế độ tỉ lệ</string>
+    <string name="dwp_restore_dex">Khôi phục hình nền DeX gốc</string>
+    <string name="dwp_preview_empty">Chọn video MP4/WebM/MKV trên máy để xem trước và đặt làm hình nền Samsung DeX.</string>
+    <string name="dwp_auto_apply_label">Tự áp dụng khi kết nối DeX</string>
+    <string name="dwp_auto_apply_desc">Tự kiểm tra và áp dụng lại video đã lưu khi kết nối Samsung DeX và Shizuku sẵn sàng.</string>
+
+    <string name="dwp_section_options">Tùy chọn xem trước &amp; phát</string>
+    <string name="dwp_scale_mode">Chế độ tỉ lệ (xem trước)</string>
     <string name="dwp_scale_fit">Fit</string>
     <string name="dwp_scale_fill">Fill</string>
     <string name="dwp_scale_stretch">Stretch</string>
-    <string name="dwp_fps_limit">Giới hạn FPS</string>
+    <string name="dwp_scale_note">Fit/Fill/Stretch áp dụng cho khung xem trước trong app. Trên màn hình DeX, engine video gốc của Samsung tự điều chỉnh khung hình.</string>
+    <string name="dwp_fps_limit">Giới hạn FPS (xem trước)</string>
     <string name="dwp_fps_format">%1$d FPS</string>
-    <string name="dwp_fps_note">Chỉ là gợi ý cho decoder/Surface; tốc độ thực tế phụ thuộc video gốc và khả năng hỗ trợ của màn hình.</string>
-    <string name="dwp_mute_label">Tắt âm thanh (mặc định)</string>
-    <string name="dwp_auto_apply_label">Tự áp dụng khi kết nối DeX (sau khi POC khả thi)</string>
-    <string name="dwp_enable_label">Bật hình nền động DeX</string>
-    <string name="dwp_enable_blocked">Đang khóa trong bản POC cho tới khi kiểm tra máy thật xác nhận có phương pháp không dùng overlay và không đổi hình nền điện thoại/màn hình khóa.</string>
+    <string name="dwp_fps_note">Áp dụng làm gợi ý Surface trong khung xem trước. Trên DeX, engine gốc của Samsung tự điều khiển tốc độ phát.</string>
+    <string name="dwp_mute_label">Tắt âm thanh xem trước (mặc định)</string>
+    <string name="dwp_mute_note">Engine hình nền video gốc của Samsung mặc định phát không tiếng trên DeX.</string>
+    <string name="dwp_safety_note">Chỉ tác động khe DeX (which=9). Không đổi hình nền điện thoại/màn hình khóa, không dùng overlay giả lập và không cần root. Nếu gỡ module khi Shizuku đang tắt, hãy đặt lại hình nền DeX trong Cài đặt Samsung.</string>
 
-    <string name="dwp_section_probe">Kiểm tra POC Firmware &amp; Shizuku</string>
-    <string name="dwp_probe_desc">Kiểm tra cờ hình nền Android 17 / One UI 180000, DisplayContext, API ẩn WallpaperManager/IWallpaperManager và quyền Shizuku UID 2000. Không thay đổi hình nền hiện tại.</string>
-    <string name="dwp_run_probe">Chạy kiểm tra</string>
-    <string name="dwp_running_probe">Đang kiểm tra…</string>
-    <string name="dwp_test_token">Thử token TYPE_WALLPAPER</string>
-    <string name="dwp_test_token_desc">DEV.7 (Phương án A, không nâng Base): sửa đúng thứ tự tham số setVideoWallpaper thành (userId=0, which=9) từ logcat dev.6. Nên chọn video MP4 ngắn để thử nhanh.</string>
-    <string name="dwp_test_gate">Xem API hình nền</string>
-    <string name="dwp_test_live">Thử AiWallpaper trên DeX</string>
-    <string name="dwp_test_infinity">Thử InfinityWallpaper trên DeX</string>
-    <string name="dwp_test_video">Thử Video gốc trên DeX</string>
-    <string name="dwp_restore_dex">Khôi phục hình nền DeX</string>
-    <string name="dwp_copy_report">Sao chép báo cáo</string>
-    <string name="dwp_copied">Đã sao chép báo cáo POC vào bộ nhớ tạm.</string>
-    <string name="dwp_probe_empty">Nhấn “Chạy kiểm tra” để thu thập thông tin thực tế từ firmware máy này.</string>
-    <string name="dwp_shizuku_needed">Chưa kết nối Shizuku (UID 2000). Kiểm tra ở mức app vẫn chạy; hãy bật Shizuku để đọc dumpsys wallpaper, quyền shell và IWallpaperManager.</string>
+    <string name="dwp_shizuku_needed">Chưa kết nối Shizuku (UID 2000). Hãy bật Shizuku để áp dụng hoặc khôi phục hình nền video DeX.</string>
     <string name="dwp_manage_shizuku">Quản lý Shizuku</string>
 
-    <string name="dwp_section_limits">Kết quả kỹ thuật hiện tại</string>
-    <string name="dwp_limits_body">• AOSP Android 16/17 mặc định config_isLiveWallpaperSupportedInDesktopExperience = false.\n• WallpaperManager công khai không thể gán WallpaperService riêng cho màn hình ngoài mà giữ nguyên display 0.\n• Module tuyệt đối không dùng fullscreen overlay giả lập.\n• Bản POC này kiểm tra xem Samsung One UI 180000 có mở hỗ trợ riêng cho DeX hoặc cho phép qua Shizuku UID 2000 hay không.</string>
+    <string name="dwp_section_diagnostics">Chẩn đoán kỹ thuật</string>
+    <string name="dwp_show">Mở</string>
+    <string name="dwp_hide">Thu gọn</string>
+    <string name="dwp_diagnostics_desc">Kiểm tra chỉ đọc khe hình nền Samsung DeX (which=9), DisplayContext và quyền Shizuku.</string>
+    <string name="dwp_run_probe">Chạy chẩn đoán</string>
+    <string name="dwp_copy_report">Sao chép báo cáo</string>
+    <string name="dwp_copied">Đã sao chép báo cáo chẩn đoán vào bộ nhớ tạm.</string>
+    <string name="dwp_probe_empty">Nhấn “Chạy chẩn đoán” để xem trạng thái hình nền trên thiết bị.</string>
 </resources>

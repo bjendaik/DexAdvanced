@@ -98,4 +98,52 @@ object WallpaperLogic {
 
     fun shouldPlayOnDisplay(displayId: Int, defaultDisplayId: Int = 0): Boolean =
         displayId != defaultDisplayId
+
+    const val ACTIVE_VIDEO_PATH = "/data/local/tmp/dexwallpaper_active.mp4"
+    const val ACTIVE_VIDEO_TMP_PATH = "/data/local/tmp/dexwallpaper_active.mp4.tmp"
+    const val LEGACY_POC_VIDEO_PATH = "/data/local/tmp/dexwp_poc.mp4"
+
+    fun isManagedVideoPath(path: String?): Boolean {
+        val clean = path?.trim().orEmpty()
+        return clean.startsWith("/data/local/tmp/dexwallpaper_") ||
+            clean.startsWith("/data/local/tmp/dexwp_")
+    }
+
+    fun shouldAutoApply(
+        enabled: Boolean,
+        autoApply: Boolean,
+        hasVideo: Boolean,
+        dexDisplayId: Int,
+        shizukuReady: Boolean,
+        alreadyActiveOnDeX: Boolean,
+    ): Boolean = enabled && autoApply && hasVideo && shouldPlayOnDisplay(dexDisplayId) && dexDisplayId > 0 && shizukuReady && !alreadyActiveOnDeX
+
+    fun parseActiveVideoState(raw: String?): ActiveVideoState {
+        if (raw.isNullOrBlank()) return ActiveVideoState()
+        val map = mutableMapOf<String, String>()
+        for (part in raw.trim().split('|')) {
+            val eq = part.indexOf('=')
+            if (eq > 0) {
+                map[part.substring(0, eq).trim()] = part.substring(eq + 1).trim()
+            }
+        }
+        return ActiveVideoState(
+            dexType = map["dexType"]?.toIntOrNull() ?: -1,
+            videoPath = map["videoPath"]?.takeIf { it.isNotBlank() && it != "null" },
+            stagedExists = map["stagedExists"]?.toBooleanStrictOrNull() ?: false,
+            stagedSize = map["stagedSize"]?.toLongOrNull() ?: 0L,
+            phoneSummary = map["phone"].orEmpty(),
+        )
+    }
+}
+
+data class ActiveVideoState(
+    val dexType: Int = -1,
+    val videoPath: String? = null,
+    val stagedExists: Boolean = false,
+    val stagedSize: Long = 0L,
+    val phoneSummary: String = "",
+) {
+    val isManagedActive: Boolean
+        get() = dexType == 8 && WallpaperLogic.isManagedVideoPath(videoPath)
 }
