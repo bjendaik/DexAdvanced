@@ -5,30 +5,44 @@
     "en": "DeX Live Wallpaper",
     "vi": "Hình nền động DeX"
   },
-  "version": "0.2.0-dev.13",
+  "version": "0.2.0",
   "releaseNotes": {
-    "version": "0.2.0-dev.13",
+    "version": "0.2.0",
     "releaseDate": "2026-12-23",
     "translations": {
       "en": {
-        "features": [],
-        "fixes": [],
+        "features": [
+          "Separate muted looping video live wallpaper for Samsung DeX via Samsung's native wallpaper slot (which=9), keeping phone home and lock screen wallpapers untouched.",
+          "Multi-image slideshow mode with smooth 30fps crossfade transitions and 5s/10s/15s/30s intervals.",
+          "GPU-rendered Fit, Fill, and Stretch scaling applied directly to DeX, with live preview, auto-apply on DeX connect, restore on disable/uninstall, and data preservation on update."
+        ],
+        "fixes": [
+          "Automatically detects and recovers playback via the cached MP4 (~0.5s) when Samsung One UI 9.0's native ImageWallpaper_9[VideoController] releases video after ~5 minutes, without WakeLocks, blind timers, or re-encoding.",
+          "Localized scale modes in Vietnamese (Vừa khung, Lấp đầy, Kéo giãn)."
+        ],
         "improvements": [
-          "Removed the bottom Notes card for a cleaner layout.",
-          "Added hover tooltips (VI/EN) matching other DexAdvanced modules across switches, mode chips, media pickers, slideshow interval, and scale modes — including the One UI 9.0 ~5-minute note and Settings diagnostics pointer."
+          "Streamlined UI with hover tooltips (VI/EN) matching other DexAdvanced modules and diagnostics consolidated under Settings → Activity log / Report a bug.",
+          "DeX Live Wallpaper is now available on the Stable channel."
         ]
       },
       "vi": {
-        "features": [],
-        "fixes": [],
+        "features": [
+          "Hình nền động video không tiếng lặp vô hạn riêng cho Samsung DeX qua khe hình nền gốc của Samsung (which=9), không ảnh hưởng hình nền điện thoại hay màn hình khóa.",
+          "Chế độ trình chiếu nhiều ảnh chuyển mượt bằng hiệu ứng mờ dần 30fps với mốc thời gian 5s/10s/15s/30s.",
+          "Chế độ tỉ lệ Vừa khung, Lấp đầy và Kéo giãn xử lý bằng GPU áp dụng trực tiếp lên màn hình DeX, kèm xem trước, tự áp dụng khi kết nối DeX, khôi phục khi tắt/gỡ và bảo toàn dữ liệu khi cập nhật."
+        ],
+        "fixes": [
+          "Tự phát hiện đứng hình và khôi phục phát lại bằng file MP4 sẵn có (~0,5 giây) khi trình phát gốc ImageWallpaper_9[VideoController] trên One UI 9.0 tự giải phóng video sau khoảng 5 phút, không giữ WakeLock, không dùng timer mù và không mã hóa lại.",
+          "Việt hóa nhãn chế độ tỉ lệ (Vừa khung, Lấp đầy, Kéo giãn)."
+        ],
         "improvements": [
-          "Bỏ khung Lưu ý ở cuối trang để giao diện gọn gàng hơn.",
-          "Thêm chú thích khi di chuột (VI/EN) đồng nhất với các module khác trên công tắc, nút chọn chế độ, chọn video/ảnh, thời gian chuyển ảnh và chế độ tỉ lệ — bao gồm thông tin mốc ~5 phút của One UI 9.0 và vị trí chẩn đoán trong Cài đặt."
+          "Giao diện gọn gàng với chú thích khi di chuột (VI/EN) đồng nhất với các module khác và thông tin chẩn đoán gom về Cài đặt → Nhật ký hoạt động / Báo cáo lỗi.",
+          "Hình nền động DeX đã được phát hành chính thức trên kênh Stable."
         ]
       }
     }
   },
-  "releaseState": "dev",
+  "releaseState": "stable",
   "distributionApproved": true,
   "category": "display",
   "iconName": "ic_display",
