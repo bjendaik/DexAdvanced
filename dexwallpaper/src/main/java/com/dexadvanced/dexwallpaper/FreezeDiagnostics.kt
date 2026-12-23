@@ -37,17 +37,28 @@ object FreezeDiagnostics {
     const val META_END = "--- FREEZE_META_END ---"
     private const val MAX_VALID_TIMESTAMP = Long.MAX_VALUE - 1_000_000L
 
-    /** Extracts the active desktop wallpaper SurfaceFlinger layer name from `--list` output. */
+    /** Extracts the active desktop SYSTEM wallpaper SurfaceFlinger layer name (`9_desktop|system`), never lock (`10_desktop|lock`). */
     fun extractWallpaperLayerName(sfListOutput: String): String? {
         val lines = sfListOutput.lineSequence().map { it.trim() }.toList()
+        fun isLock(line: String): Boolean {
+            val low = line.lowercase()
+            return low.contains("|lock") || low.contains("10_desktop")
+        }
         val preferred = lines.firstOrNull { line ->
             line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
-                (line.contains("desktop", ignoreCase = true) || line.contains("9_", ignoreCase = true))
+                line.contains("9_desktop", ignoreCase = true) &&
+                !isLock(line)
         } ?: lines.firstOrNull { line ->
-            line.contains("WallpaperService-", ignoreCase = true) &&
-                line.contains("systemui", ignoreCase = true)
+            line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
+                line.contains("desktop|system", ignoreCase = true)
         } ?: lines.firstOrNull { line ->
-            line.contains("Wallpaper BBQ wrapper", ignoreCase = true)
+            line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
+                line.contains("desktop", ignoreCase = true) &&
+                !isLock(line)
+        } ?: lines.firstOrNull { line ->
+            line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
+                line.contains("9_", ignoreCase = true) &&
+                !isLock(line)
         } ?: return null
 
         // Format is typically: RequestedLayerState{<LayerName>#<id> parentId=...}
@@ -59,6 +70,38 @@ object FreezeDiagnostics {
             if (candidate.isNotBlank()) return candidate
         }
         return preferred.takeIf { it.isNotBlank() }
+    }
+
+    /** Extracts PID from `dumpsys activity service` header (`SERVICE ... pid=4373 user=0`). */
+    fun extractServicePid(serviceDump: String): Int? {
+        val match = Regex("""\bpid=(\d+)\b""").find(serviceDump)
+        return match?.groupValues?.getOrNull(1)?.toIntOrNull()
+    }
+
+    /**
+     * Strips verbose `supportedModes [...]` and `mConfiguration={...}` lines from
+     * `dumpsys activity service ImageWallpaper` so the inner VideoEngine/ImageEngine state is never truncated.
+     */
+    fun compactImageWallpaperDump(rawDump: String, maxChars: Int = 8000): String {
+        val sb = StringBuilder()
+        for (raw in rawDump.lineSequence()) {
+            val line = raw.trimEnd()
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) continue
+            val compact = when {
+                trimmed.startsWith("mDisplay=") -> {
+                    val head = trimmed.substringBefore("supportedModes").trimEnd(',', ' ')
+                    val statePart = Regex("""state\s+[A-Z_]+,\s*committedState\s+[A-Z_]+""").find(trimmed)?.value.orEmpty()
+                    "        $head ${if (statePart.isNotBlank()) "[$statePart]" else ""}".trimEnd()
+                }
+                trimmed.startsWith("mConfiguration=") -> "        mConfiguration=(omitted)"
+                trimmed.startsWith("ClientWindowFrames{") -> line.take(120)
+                else -> line
+            }
+            if (sb.length + compact.length + 1 > maxChars) break
+            sb.appendLine(compact)
+        }
+        return sb.toString().trimEnd()
     }
 
     /**

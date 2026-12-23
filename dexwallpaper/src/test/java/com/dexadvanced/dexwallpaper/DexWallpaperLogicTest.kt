@@ -315,4 +315,31 @@ class DexWallpaperLogicTest {
         assertTrue(FreezeDiagnostics.shouldTriggerRecovery(stallCount = 2, nowMs = 165_000L, lastRecoveryMs = 100_000L, consecutiveUnconfirmedRecoveries = 1))
         assertFalse(FreezeDiagnostics.shouldTriggerRecovery(stallCount = 2, nowMs = 300_000L, lastRecoveryMs = 100_000L, consecutiveUnconfirmedRecoveries = 2))
     }
+
+    @Test
+    fun extractLayerStrictlySkipsDesktopLockAndCompactsImageWallpaperDump() {
+        val sfList = """
+            RequestedLayerState{Wallpaper BBQ wrapper 7_phone|systemlock#24144 parentId=24143}
+            RequestedLayerState{Wallpaper BBQ wrapper 10_desktop|lock#33423 parentId=33422}
+            RequestedLayerState{Wallpaper BBQ wrapper 9_desktop|system#36387 parentId=36386}
+        """.trimIndent()
+        assertEquals(
+            "Wallpaper BBQ wrapper 9_desktop|system#36387",
+            FreezeDiagnostics.extractWallpaperLayerName(sfList),
+        )
+
+        val iwDump = """
+            SERVICE com.android.systemui/.wallpapers.ImageWallpaper 8ff6cc5 pid=4373 user=0
+              Engine com.android.systemui.wallpapers.ImageWallpaper${'$'}IntegratedEngine@41d1b79:
+                mDisplay=Display id 77: DisplayInfo{"Q27G40ZE", displayId 77, supportedModes [{id=1155, huge}], state ON, committedState ON}
+                mConfiguration={huge config blob}
+                Engine=com.android.systemui.wallpaper.engines.video.VideoEngine@abc
+        """.trimIndent()
+        assertEquals(4373, FreezeDiagnostics.extractServicePid(iwDump))
+        val compacted = FreezeDiagnostics.compactImageWallpaperDump(iwDump)
+        assertFalse(compacted.contains("supportedModes"))
+        assertFalse(compacted.contains("huge config blob"))
+        assertTrue(compacted.contains("state ON, committedState ON"))
+        assertTrue(compacted.contains("VideoEngine@abc"))
+    }
 }

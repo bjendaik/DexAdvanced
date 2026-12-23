@@ -270,12 +270,32 @@ class DexWallpaperGuardService @JvmOverloads constructor(
         appendLog("STALL_EVIDENCE displayId=$displayId layer=$layer validFrames=$validFrames currNs=$currNs prevNs=$prevNs")
         val iwDump = runShell(
             arrayOf("dumpsys", "activity", "service", "com.android.systemui/.wallpapers.ImageWallpaper"),
-            maxLines = 80,
-            maxChars = 4000,
+            maxLines = 250,
+            maxChars = 48000,
         )
         if (iwDump.isNotBlank()) {
-            val condensed = iwDump.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(25).joinToString(" | ")
-            appendLog("IMAGE_WP_DUMP: ${condensed.take(1800)}")
+            val compacted = FreezeDiagnostics.compactImageWallpaperDump(iwDump, maxChars = 4000)
+            appendLog("IMAGE_WP_DUMP:\n$compacted")
+            val pid = FreezeDiagnostics.extractServicePid(iwDump)
+            if (pid != null && pid > 0) {
+                val pidLog = runShell(
+                    arrayOf("logcat", "-d", "--pid=$pid", "-v", "time", "-t", "2500"),
+                    maxLines = 2600,
+                    maxChars = 240000,
+                )
+                val hits = pidLog.lineSequence()
+                    .map { it.trim() }
+                    .filter { line ->
+                        val low = line.lowercase()
+                        listOf("video", "wallpaper", "player", "pause", "stop", "timeout", "loop", "codec", "surface", "engine", "media", "eos", "error", "300", "seek", "play")
+                            .any { low.contains(it) }
+                    }
+                    .toList()
+                    .takeLast(35)
+                if (hits.isNotEmpty()) {
+                    appendLog("SYSUI_PID($pid)_LOGCAT:\n  ${hits.joinToString("\n  ")}")
+                }
+            }
         }
         val tagLog = runShell(
             arrayOf(
@@ -371,6 +391,6 @@ class DexWallpaperGuardService @JvmOverloads constructor(
         private const val RECOVERY_COOLDOWN_MS = 60_000L
         private const val MAX_UNCONFIRMED_RECOVERIES = 2
         private const val MAX_DETAILED_CAPTURE_EVENTS = 3
-        private const val MAX_LOG_BYTES = 16_384L
+        private const val MAX_LOG_BYTES = 32_768L
     }
 }

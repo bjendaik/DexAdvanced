@@ -26,7 +26,7 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         val elapsedMs = android.os.SystemClock.elapsedRealtime()
         val uptimeMs = android.os.SystemClock.uptimeMillis()
 
-        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.0-dev.8) ===")
+        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.0-dev.9) ===")
         sb.appendLine("timestamp=$nowWall elapsedRealtimeMs=$elapsedMs uptimeMs=$uptimeMs")
         sb.appendLine("uid=${Process.myUid()} pid=${Process.myPid()} sdk=${Build.VERSION.SDK_INT}")
         sb.appendLine("desktopmode=${SamsungDexSession.state()}")
@@ -210,13 +210,38 @@ class DexWallpaperProbeService @JvmOverloads constructor(
             .toList()
         sb.appendLine(metricLines.takeLast(30).joinToString("\n").ifBlank { "(no media.metrics matches)" })
 
-        sb.appendLine("\n--- dumpsys activity service com.android.systemui/.wallpapers.ImageWallpaper ---")
+        sb.appendLine("\n--- dumpsys activity service com.android.systemui/.wallpapers.ImageWallpaper (compacted) ---")
         val iwServiceDump = runShell(
             arrayOf("dumpsys", "activity", "service", "com.android.systemui/.wallpapers.ImageWallpaper"),
-            maxLines = 180,
-            maxChars = 16000,
+            maxLines = 400,
+            maxChars = 64000,
         )
-        sb.appendLine(iwServiceDump.ifBlank { "(empty ImageWallpaper service dump)" })
+        sb.appendLine(
+            if (iwServiceDump.isNotBlank()) {
+                FreezeDiagnostics.compactImageWallpaperDump(iwServiceDump, maxChars = 12000)
+            } else {
+                "(empty ImageWallpaper service dump)"
+            },
+        )
+        val sysuiPid = FreezeDiagnostics.extractServicePid(iwServiceDump)
+        if (sysuiPid != null && sysuiPid > 0) {
+            sb.appendLine("\n--- logcat (SystemUI pid=$sysuiPid, video/wallpaper/player/timeout) ---")
+            val pidLog = runShell(
+                arrayOf("logcat", "-d", "--pid=$sysuiPid", "-v", "time", "-t", "3000"),
+                maxLines = 3100,
+                maxChars = 280000,
+            )
+            val pidHits = pidLog.lineSequence()
+                .map { it.trim() }
+                .filter { line ->
+                    val low = line.lowercase()
+                    listOf("video", "wallpaper", "player", "pause", "stop", "timeout", "loop", "codec", "surface", "engine", "media", "eos", "error", "300", "seek", "play")
+                        .any { low.contains(it) }
+                }
+                .toList()
+                .takeLast(80)
+            sb.appendLine(pidHits.joinToString("\n").ifBlank { "(no matching SystemUI PID logcat lines)" })
+        }
 
         sb.appendLine("\n--- logcat (native tag filter across ring buffer) ---")
         val lcTagged = runShell(
