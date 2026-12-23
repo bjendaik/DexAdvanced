@@ -187,10 +187,10 @@ object DisplayRecoveryProvider : RecoveryRegistry.Provider {
                     hasLocalPending(c),
                     hasCorrupted(c),
                     prefs(c).getBoolean(KEY_VERIFIED, false),
-                    shizukuReady = true,
-                    shellInspected = true,
-                    shellPending = info.getBoolean("pending"),
-                    shellCorrupted = info.getBoolean("corrupted"),
+                    true,
+                    true,
+                    info.getBoolean("pending"),
+                    info.getBoolean("corrupted"),
                 )
             }.getOrDefault(false)
         }
@@ -198,10 +198,10 @@ object DisplayRecoveryProvider : RecoveryRegistry.Provider {
             hasLocalPending(c),
             hasCorrupted(c),
             prefs(c).getBoolean(KEY_VERIFIED, false),
-            shizukuReady = false,
-            shellInspected = false,
-            shellPending = false,
-            shellCorrupted = false,
+            false,
+            false,
+            false,
+            false,
         )
     }
 
