@@ -44,12 +44,12 @@ public class OtaUpgrade0430RegressionTest {
             assertEquals(ModuleReleaseState.STABLE, spec.releaseState());
             assertTrue(ModuleRegistry.isVisibleInCatalog(spec, ModuleReleaseState.STABLE, false, false));
         }
-        // Display Control is developed as a DEV preview while the other principal splits stay Stable.
+        // Display Control 1.1.0 is promoted to Stable and visible without Developer Mode.
         var display = ModuleRegistry.find("displaycontrol");
         assertNotNull(display);
         assertTrue(ModuleRegistry.isPrincipal("displaycontrol"));
-        assertEquals(ModuleReleaseState.DEV, display.releaseState());
-        assertTrue(ModuleRegistry.isVisibleInCatalog(display, ModuleReleaseState.DEV, false, true));
+        assertEquals(ModuleReleaseState.STABLE, display.releaseState());
+        assertTrue(ModuleRegistry.isVisibleInCatalog(display, ModuleReleaseState.STABLE, false, false));
 
         var camera = ModuleRegistry.find("camera");
         assertNotNull(camera);
