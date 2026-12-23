@@ -60,8 +60,7 @@
   ],
   "entryClass": "com.dexadvanced.lab.dexwallpaper.DexWallpaperFeatureEntry",
   "capabilities": [
-    "dexwallpaper.native_video",
-    "dexwallpaper.video_preview",
-    "dexwallpaper.auto_apply"
+    "dexwallpaper.poc_probe",
+    "dexwallpaper.video_preview"
   ]
 }
