@@ -1,0 +1,86 @@
+package com.dexadvanced.dexwallpaper
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DexWallpaperLogicTest {
+    @Test
+    fun stretchFillsViewWithoutTranslation() {
+        val t = WallpaperLogic.computeTextureTransform(1920f, 1080f, 1080f, 1920f, WallpaperScaleMode.STRETCH)
+        assertEquals(1f, t.scaleX, 0.0001f)
+        assertEquals(1f, t.scaleY, 0.0001f)
+        assertEquals(0f, t.translateX, 0.0001f)
+        assertEquals(0f, t.translateY, 0.0001f)
+    }
+
+    @Test
+    fun fitLetterboxesPortraitVideoInsideLandscapeView() {
+        val t = WallpaperLogic.computeTextureTransform(1600f, 900f, 900f, 1600f, WallpaperScaleMode.FIT)
+        assertTrue(t.scaleX < 1f)
+        assertEquals(1f, t.scaleY, 0.0001f)
+        assertTrue(t.translateX > 0f)
+        assertEquals(0f, t.translateY, 0.0001f)
+    }
+
+    @Test
+    fun fillCropsWiderVideoInsideNarrowerView() {
+        val t = WallpaperLogic.computeTextureTransform(1000f, 1000f, 2000f, 1000f, WallpaperScaleMode.FILL)
+        assertEquals(2f, t.scaleX, 0.0001f)
+        assertEquals(1f, t.scaleY, 0.0001f)
+        assertEquals(-500f, t.translateX, 0.0001f)
+        assertEquals(0f, t.translateY, 0.0001f)
+    }
+
+    @Test
+    fun invalidDimensionsReturnIdentityTransform() {
+        val t = WallpaperLogic.computeTextureTransform(0f, 1080f, 1920f, 1080f, WallpaperScaleMode.FILL)
+        assertEquals(TransformRect(1f, 1f, 0f, 0f), t)
+    }
+
+    @Test
+    fun secondaryDisplayGuardRejectsDefaultDisplay() {
+        assertFalse(WallpaperLogic.shouldPlayOnDisplay(0))
+        assertTrue(WallpaperLogic.shouldPlayOnDisplay(2))
+        assertTrue(WallpaperLogic.shouldPlayOnDisplay(111))
+    }
+
+    @Test
+    fun fpsCapAndScaleModeParsingFallbackSafely() {
+        assertEquals(WallpaperFpsCap.FPS_24, WallpaperFpsCap.fromFps(24))
+        assertEquals(WallpaperFpsCap.FPS_60, WallpaperFpsCap.fromFps(60))
+        assertEquals(WallpaperFpsCap.FPS_30, WallpaperFpsCap.fromFps(144))
+        assertEquals(WallpaperScaleMode.FIT, WallpaperScaleMode.fromKey("FIT"))
+        assertEquals(WallpaperScaleMode.FILL, WallpaperScaleMode.fromKey("unknown"))
+    }
+
+    @Test
+    fun extractGrantedPermissionsReadsInstallAndRuntimeSections() {
+        val dump = """
+            install permissions:
+              android.permission.INTERNAL_SYSTEM_WINDOW: granted=true
+              android.permission.SET_WALLPAPER_COMPONENT: granted=false
+              android.permission.SET_WALLPAPER: granted=true
+            User 0: ceDataInode=1
+              runtime permissions:
+                android.permission.READ_MEDIA_VIDEO: granted=true
+            User 10: ceDataInode=2
+              runtime permissions:
+                android.permission.FAKE_OTHER_USER: granted=true
+        """.trimIndent()
+        val granted = DexWallpaperProbeService.extractGrantedPermissions(dump)
+        assertTrue("android.permission.INTERNAL_SYSTEM_WINDOW" in granted)
+        assertTrue("android.permission.SET_WALLPAPER" in granted)
+        assertTrue("android.permission.READ_MEDIA_VIDEO" in granted)
+        assertFalse("android.permission.SET_WALLPAPER_COMPONENT" in granted)
+        assertFalse("android.permission.FAKE_OTHER_USER" in granted)
+    }
+
+    @Test
+    fun filterInterestingLinesLimitsAndMatchesCaseInsensitively() {
+        val src = "foo=1\nmDisplayId=2\nbar=3\nDesktopMode enabled\nmLayerStack=2"
+        val out = DexWallpaperProbeService.filterInterestingLines(src, listOf("mdisplayid=", "desktop"), maxLines = 10)
+        assertEquals("mDisplayId=2\nDesktopMode enabled", out)
+    }
+}

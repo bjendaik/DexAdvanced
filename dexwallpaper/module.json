@@ -1,0 +1,65 @@
+{
+  "id": "dexwallpaper",
+  "title": "DeX Live Wallpaper",
+  "titleTranslations": {
+    "en": "DeX Live Wallpaper",
+    "vi": "Hình nền động DeX"
+  },
+  "version": "0.1.0-dev.1",
+  "releaseNotes": {
+    "version": "0.1.0-dev.1",
+    "releaseDate": "2026-12-23",
+    "translations": {
+      "en": {
+        "features": [
+          "Technical POC build to verify true live wallpaper support on Samsung DeX (Android 17 / One UI 180000) without modifying phone/lock wallpaper or using fullscreen overlays.",
+          "Adds hardware-decoded video selection and muted looping inline preview with Fit/Fill/Stretch and 24/30/60 FPS preference.",
+          "Adds read-only app and Shizuku UID 2000 probes for config_isLiveWallpaperSupportedInDesktopExperience, dumpsys wallpaper, shell permissions, WallpaperManager/IWallpaperManager reflection, and an explicit non-destructive TYPE_WALLPAPER token check.",
+          "Copies the diagnostic probe report to clipboard for real-device review without USB/ADB."
+        ],
+        "fixes": [],
+        "improvements": []
+      },
+      "vi": {
+        "features": [
+          "Bản POC kỹ thuật xác minh khả năng đặt hình nền động thực sự trên Samsung DeX (Android 17 / One UI 180000), không đụng tới hình nền điện thoại/màn hình khóa và không dùng overlay giả lập.",
+          "Bổ sung chọn video từ bộ nhớ máy và xem trước giải mã phần cứng (lặp vô hạn, mặc định tắt tiếng) với Fit/Fill/Stretch và tùy chọn 24/30/60 FPS.",
+          "Bổ sung kiểm tra chỉ đọc qua app và Shizuku UID 2000 cho config_isLiveWallpaperSupportedInDesktopExperience, dumpsys wallpaper, quyền shell, API ẩn WallpaperManager/IWallpaperManager và nút thử nghiệm không phá hủy cho token TYPE_WALLPAPER.",
+          "Hỗ trợ sao chép báo cáo chẩn đoán để gửi kết quả trực tiếp từ điện thoại không cần USB/ADB."
+        ],
+        "fixes": [],
+        "improvements": []
+      }
+    }
+  },
+  "releaseState": "dev",
+  "distributionApproved": true,
+  "category": "display",
+  "iconName": "ic_display",
+  "description": "POC for separate Samsung DeX video wallpaper: checks firmware/Shizuku capability and previews video without touching phone wallpaper.",
+  "descriptionTranslations": {
+    "en": "POC for separate Samsung DeX video wallpaper: checks firmware/Shizuku capability and previews video without touching phone wallpaper.",
+    "vi": "POC hình nền video riêng cho Samsung DeX: kiểm tra khả năng firmware/Shizuku và xem trước video, không ảnh hưởng hình nền điện thoại."
+  },
+  "minSdk": 31,
+  "minCoreApiVersion": 2,
+  "requiredCapabilities": {
+    "shizuku": 1,
+    "display.management": 1,
+    "display.dex_session": 1,
+    "resources": 2,
+    "diagnostics": 1
+  },
+  "resources": [
+    "display.dex.wallpaper"
+  ],
+  "permissions": [
+    "Shizuku (UID 2000)",
+    "SET_WALLPAPER"
+  ],
+  "entryClass": "com.dexadvanced.lab.dexwallpaper.DexWallpaperFeatureEntry",
+  "capabilities": [
+    "dexwallpaper.poc_probe",
+    "dexwallpaper.video_preview"
+  ]
+}

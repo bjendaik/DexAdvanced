@@ -1,0 +1,29 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:dist="http://schemas.android.com/apk/distribution">
+
+    <dist:module
+        dist:instant="false"
+        dist:title="@string/dwp_dist_title">
+        <dist:delivery>
+            <dist:on-demand />
+        </dist:delivery>
+        <dist:fusing dist:include="false" />
+    </dist:module>
+
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+
+    <application>
+        <service
+            android:name="com.dexadvanced.dexwallpaper.DexLiveWallpaperService"
+            android:exported="true"
+            android:label="@string/dwp_service_label"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/dwp_wallpaper" />
+        </service>
+    </application>
+</manifest>

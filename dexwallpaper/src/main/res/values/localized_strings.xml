@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dwp_dist_title">DeX Live Wallpaper</string>
+    <string name="dwp_service_label">DeX Live Wallpaper (POC)</string>
+    <string name="dwp_service_description">Hardware-decoded video live wallpaper engine for Samsung DeX (POC).</string>
+
+    <string name="dwp_title">DeX Live Wallpaper</string>
+    <string name="dwp_poc_badge">POC · DEV</string>
+    <string name="dwp_poc_notice">This DEV build verifies whether your Samsung DeX firmware allows a true video wallpaper behind desktop icons without touching phone/lock wallpaper or using fullscreen overlays.</string>
+
+    <string name="dwp_overview_status">Status</string>
+    <string name="dwp_overview_dex">DeX display</string>
+    <string name="dwp_overview_video">Selected video</string>
+    <string name="dwp_overview_open">Open DeX Live Wallpaper</string>
+    <string name="dwp_status_poc">POC probe ready</string>
+    <string name="dwp_status_no_video">No video selected</string>
+    <string name="dwp_status_video_ready">Video ready (preview only)</string>
+    <string name="dwp_status_dex_connected">Connected (#%1$d)</string>
+    <string name="dwp_status_dex_disconnected">Not connected</string>
+
+    <string name="dwp_section_video">Video &amp; Preview</string>
+    <string name="dwp_pick_video">Choose video</string>
+    <string name="dwp_clear_video">Clear</string>
+    <string name="dwp_preview_empty">Select a local MP4/WebM/MKV video to test hardware-decoded looping preview.</string>
+    <string name="dwp_scale_mode">Scale mode</string>
+    <string name="dwp_scale_fit">Fit</string>
+    <string name="dwp_scale_fill">Fill</string>
+    <string name="dwp_scale_stretch">Stretch</string>
+    <string name="dwp_fps_limit">FPS limit</string>
+    <string name="dwp_fps_format">%1$d FPS</string>
+    <string name="dwp_fps_note">Hardware decoder hint only; actual frame rate depends on video source and display Surface support.</string>
+    <string name="dwp_mute_label">Mute audio (default)</string>
+    <string name="dwp_auto_apply_label">Auto-apply when DeX connects (after POC passes)</string>
+    <string name="dwp_enable_label">Enable DeX wallpaper</string>
+    <string name="dwp_enable_blocked">Blocked in POC until real-firmware probe confirms a non-overlay method that keeps phone and lock screen wallpapers unchanged.</string>
+
+    <string name="dwp_section_probe">Firmware &amp; Shizuku POC Probe</string>
+    <string name="dwp_probe_desc">Checks Android 17 / One UI 180000 wallpaper flags, DisplayContext, WallpaperManager/IWallpaperManager hidden APIs, and Shizuku UID 2000 permissions. Does not modify any wallpaper.</string>
+    <string name="dwp_run_probe">Run probe</string>
+    <string name="dwp_running_probe">Probing…</string>
+    <string name="dwp_test_token">Test TYPE_WALLPAPER token</string>
+    <string name="dwp_test_token_desc">Creates and immediately removes an empty window token on the active DeX display via Shizuku UID 2000 (invisible, zero side effects).</string>
+    <string name="dwp_copy_report">Copy report</string>
+    <string name="dwp_copied">Probe report copied to clipboard.</string>
+    <string name="dwp_probe_empty">Tap “Run probe” to collect firmware capability facts from this device.</string>
+    <string name="dwp_shizuku_needed">Shizuku (UID 2000) is not connected. App-level checks still run; connect Shizuku to inspect dumpsys wallpaper, shell permissions, and IWallpaperManager.</string>
+    <string name="dwp_manage_shizuku">Manage Shizuku</string>
+
+    <string name="dwp_section_limits">Current Technical Findings</string>
+    <string name="dwp_limits_body">• AOSP Android 16/17 defaults config_isLiveWallpaperSupportedInDesktopExperience to false.\n• Public WallpaperManager cannot set a WallpaperService exclusively for an external display without replacing display 0.\n• No fullscreen overlay is used in this module.\n• This probe checks whether Samsung One UI 180000 overrides these limits or exposes a separate DeX wallpaper path under Shizuku UID 2000.</string>
+</resources>
