@@ -33,7 +33,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 object VideoScaleRenderer {
     private const val TIMEOUT_US = 10_000L
     private const val FRAME_WAIT_MS = 2_500L
-    private const val RECORDABLE_ANDROID = 0x3142
 
     fun renderScaledMp4(
         context: Context,
@@ -311,7 +310,7 @@ private class EglTranscodeSurface(
             EGL14.EGL_BLUE_SIZE, 8,
             EGL14.EGL_ALPHA_SIZE, 8,
             EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-            RECORDABLE_ANDROID, 1,
+            EGL_RECORDABLE_ANDROID, 1,
             EGL14.EGL_NONE,
         )
         val configs = arrayOfNulls<EGLConfig>(1)
@@ -447,6 +446,7 @@ private class EglTranscodeSurface(
     }
 
     companion object {
+        private const val EGL_RECORDABLE_ANDROID = 0x3142
         private const val VERTEX_SHADER = """
             uniform mat4 uMvpMatrix;
             uniform mat4 uStMatrix;
