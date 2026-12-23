@@ -2157,7 +2157,9 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 systemRefresh = null;
             }
             Bundle out = beginRestore(true);
-            out.putBoolean("pendingCleanup", hasPendingPackageCleanup(displays.list()));
+            boolean pendingCleanup = hasPendingPackageCleanup(displays.list());
+            out.putBoolean("pendingCleanup", pendingCleanup);
+            out.putBoolean("deferredRecovery", hasOwnedChanges() && !pendingCleanup);
             return out;
         });
     }
@@ -2227,7 +2229,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         if (displayManager != null && panelWatcher != null) {
             try { displayManager.unregisterDisplayListener(panelWatcher); } catch (Exception ignored) {}
         }
-        restore();
+        prepareForPackageChange();
         System.exit(0);
     }
 

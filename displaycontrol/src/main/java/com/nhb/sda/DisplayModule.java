@@ -82,43 +82,8 @@ public final class DisplayModule {
     DisplayModule(DexApplication app) {
         this.app = app;
         app.shizuku.add(this::publishCoreSnapshot);
-        CoreServices.recovery().register(new RecoveryRegistry.Provider() {
-            @Override public String moduleId() { return "displaycontrol"; }
-
-            @Override public boolean canRecoverOnPackageChange() { return true; }
-
-            @Override public List<RecoveryRegistry.Item> inspect(Object context) {
-                if (!(context instanceof Context ctx)) return List.of();
-                Bundle snap = app.shizuku.snapshot();
-                boolean recovering = snap.getBoolean("recovering");
-                int scaledDisplayCount = snap.getInt("scaledDisplayCount", 0);
-                boolean ownedMarker = ctx.getSharedPreferences("lab_display_recovery", Context.MODE_PRIVATE)
-                        .getBoolean("owned_changes", false);
-                File dir = new File("/data/local/tmp", ctx.getPackageName() + "-display-recovery");
-                File[] files = dir.isDirectory() ? dir.listFiles() : null;
-                boolean hasFiles = files != null && files.length > 0;
-                if (!recovering && scaledDisplayCount == 0 && !ownedMarker && !hasFiles) return List.of();
-                return List.of(new RecoveryRegistry.Item(
-                        "displaycontrol.journal",
-                        "displaycontrol",
-                        "Display Control Configuration",
-                        recovering ? "Display recovery is active in Shizuku UserService."
-                                : scaledDisplayCount > 0 ? "Display scale recovery entries are active on device."
-                                : "Display recovery journal files exist on device.",
-                        true,
-                        ShizukuAccess.INSTANCE.status() == ShizukuStatus.READY,
-                        false,
-                        "Open Display Control or reconnect Shizuku to restore display mode, scale, and brightness."
-                ));
-            }
-
-            @Override public String recover(Object context) throws Exception {
-                if (!(context instanceof Context ctx)) throw new IllegalArgumentException("Android Context required");
-                prepareForPackageChange(ctx);
-                app.shizuku.refresh();
-                return "Display settings restored.";
-            }
-        });
+        // Recovery provider is owned by Base (DisplayRecoveryProvider in :core-shizuku) so journals
+        // remain inspectable and recoverable even after the displaycontrol split is uninstalled.
     }
 
     private void publishCoreSnapshot() {
@@ -146,8 +111,7 @@ public final class DisplayModule {
     }
 
     private boolean hasPendingRecovery(Context context) {
-        var marker = context.getSharedPreferences("lab_display_recovery", Context.MODE_PRIVATE);
-        return marker.getBoolean("owned_changes", false)
+        return com.dexadvanced.shizuku.DisplayRecoveryProvider.hasLocalPending(context)
                 || app.shizuku.snapshot().getBoolean("recovering")
                 || !CoreServices.recovery().inspectOwners(context, Set.of("displaycontrol")).isEmpty();
     }
@@ -156,6 +120,19 @@ public final class DisplayModule {
         if (!app.shizuku.connected() && ShizukuAccess.INSTANCE.status() == ShizukuStatus.READY
                 && (app.shizuku.isBinding() || hasPendingRecovery(context))) {
             app.shizuku.connectForRemoval();
+        }
+    }
+
+    private void disableTelemetryWidget(Context context) {
+        try {
+            android.content.ComponentName component =
+                    new android.content.ComponentName(context, TelemetryWidget.class);
+            context.getPackageManager().setComponentEnabledSetting(
+                    component,
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    android.content.pm.PackageManager.DONT_KILL_APP);
+        } catch (RuntimeException ignored) {
+            // Optional home-screen widget may already be absent or disabled.
         }
     }
 
@@ -168,58 +145,70 @@ public final class DisplayModule {
     }
 
     private void prepareForPackageChange(Context context, boolean removing) throws Exception {
+        // 1. Always stop active resources first (Auto Apply, foreground service, optional widget).
         app.settings.pauseAutoApplyForRemoval();
         context.stopService(new Intent(context, FloatingWidgetService.class));
         long stopDeadline = SystemClock.uptimeMillis() + 1_500;
         while (FloatingWidgetService.running && SystemClock.uptimeMillis() < stopDeadline) {
             Thread.sleep(50);
         }
+        if (removing) disableTelemetryWidget(context);
+
+        // 2. If Shizuku is unavailable, skip Shizuku immediately when nothing is pending; on removal
+        //    only allow deferral when a durable non-corrupted journal exists for Base to recover.
         ensureConnectedForCleanup(context);
         if (!app.shizuku.connected()) {
-            if (hasPendingRecovery(context)) {
-                throw new IllegalStateException("Reconnect Shizuku to restore display settings.");
+            if (!hasPendingRecovery(context)) return;
+            if (removing && com.dexadvanced.shizuku.DisplayRecoveryProvider.verifyAndPrepareDefer(context)) {
+                return;
             }
-            return;
+            if (com.dexadvanced.shizuku.DisplayRecoveryProvider.hasCorrupted(context)) {
+                throw new IllegalStateException("Corrupted display recovery journal; verify display settings before changing module.");
+            }
+            throw new IllegalStateException("Reconnect Shizuku to restore display settings.");
         }
+
+        // 3. Restore all currently connected/recoverable settings immediately via DisplayUserService.
+        //    Disconnected monitor entries remain durably in RecoveryJournal for Base recovery.
         long deadline = SystemClock.uptimeMillis() + 12_000;
         boolean clean = false;
+        boolean hasDeferred = false;
         do {
             CountDownLatch done = new CountDownLatch(1);
             Bundle[] response = new Bundle[1];
-            app.shizuku.submitForCleanup(
-                    removing ? IDisplayControl::restore : IDisplayControl::prepareForPackageChange,
-                    result -> {
-                        response[0] = result;
-                        done.countDown();
-                    });
+            app.shizuku.submitForCleanup(IDisplayControl::prepareForPackageChange, result -> {
+                response[0] = result;
+                done.countDown();
+            });
             if (!done.await(Math.max(1, deadline - SystemClock.uptimeMillis()), TimeUnit.MILLISECONDS)) break;
             Bundle result = response[0];
             if (!result.getBoolean("ok")) {
                 if (!app.shizuku.connected() && !hasPendingRecovery(context)) {
                     clean = true;
+                    hasDeferred = false;
                     break;
                 }
                 throw new IllegalStateException(result.getString("message"));
             }
-            if (!removing) {
-                if (!result.getBoolean("pendingCleanup", result.getBoolean("ownedChanges"))) {
-                    clean = true;
-                    break;
-                }
-            } else {
-                Bundle status = app.shizuku.snapshot();
-                if (!status.getBoolean("recovering") && status.getInt("scaledDisplayCount", 0) == 0) {
-                    clean = true;
-                    break;
-                }
+            boolean ownedChanges = result.getBoolean("ownedChanges");
+            boolean pendingCleanup = result.getBoolean("pendingCleanup", ownedChanges);
+            if (!pendingCleanup) {
+                clean = true;
+                hasDeferred = ownedChanges;
+                break;
             }
             Thread.sleep(250);
         } while (SystemClock.uptimeMillis() < deadline);
         if (!clean) {
             throw new IllegalStateException("Display settings have not been restored yet.");
         }
-        context.getSharedPreferences("lab_display_recovery", Context.MODE_PRIVATE)
-                .edit().putBoolean("owned_changes", false).commit();
+        if (hasDeferred) {
+            if (removing && !com.dexadvanced.shizuku.DisplayRecoveryProvider.verifyAndPrepareDefer(context)) {
+                throw new IllegalStateException("Could not verify durable display recovery journal before deferral.");
+            }
+        } else {
+            com.dexadvanced.shizuku.DisplayRecoveryProvider.clearState(context);
+        }
         app.shizuku.stopForRemoval();
     }
 

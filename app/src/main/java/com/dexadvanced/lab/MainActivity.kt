@@ -336,6 +336,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, HostCo
         lifecycleScope.launch(Dispatchers.IO) { ModuleUpdates.check(applicationContext) }
         ModulePackageChange.resume(this)
         com.dexadvanced.shizuku.DexSessionScale.resume(this)
+        com.dexadvanced.shizuku.DisplayRecoveryProvider.resume(this)
         InstallStatusReceiver.listener = installRefresh
         shizukuStatus = ShizukuAccess.status()
         installRefresh.run()
@@ -381,7 +382,11 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, HostCo
         loadedFeatures.values.forEach { it.observeFailure("host.configuration") { onHostConfigurationChanged() } }
     }
 
-    override fun onDisplayAdded(displayId: Int) = updateDisplays()
+    override fun onDisplayAdded(displayId: Int) {
+        updateDisplays()
+        com.dexadvanced.shizuku.DexSessionScale.resume(this)
+        com.dexadvanced.shizuku.DisplayRecoveryProvider.resume(this)
+    }
     override fun onDisplayRemoved(displayId: Int) = updateDisplays()
     override fun onDisplayChanged(displayId: Int) = updateDisplays()
 

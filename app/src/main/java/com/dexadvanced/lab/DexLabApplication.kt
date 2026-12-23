@@ -4,6 +4,7 @@ import android.app.Application
 import com.chargingdisplay.test.BypassRecoveryProvider
 import com.dexadvanced.shizuku.PhoneScreenRecovery
 import com.dexadvanced.shizuku.DexSessionScale
+import com.dexadvanced.shizuku.DisplayRecoveryProvider
 import com.dexadvanced.shizuku.DiagnosticLog
 import kotlin.concurrent.thread
 
@@ -25,6 +26,8 @@ class DexLabApplication : Application() {
         }
         BypassRecoveryProvider.register()
         PhoneScreenRecovery.register()
+        DisplayRecoveryProvider.register()
+        DisplayRecoveryProvider.monitor(this)
         DexSessionScale.monitor(this)
         ModuleUpdates.schedule(this)
     }

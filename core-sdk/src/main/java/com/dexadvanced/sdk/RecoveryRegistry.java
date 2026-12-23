@@ -21,6 +21,7 @@ public final class RecoveryRegistry {
         List<Item> inspect(Object context);
         String recover(Object context) throws Exception;
         default boolean canRecoverOnPackageChange() { return false; }
+        default boolean canDeferOnRemoval(Object context) { return false; }
     }
 
     public record RecoveryOutcome(String moduleId, boolean success, String message) {}
@@ -78,7 +79,7 @@ public final class RecoveryRegistry {
         prepareForOwners(context, Set.copyOf(providers.keySet()));
     }
 
-    /** Inspect and recover only the providers associated with the removed split. */
+    /** Inspect and recover only the providers associated with the updated or replaced split. */
     public void prepareForOwners(Object context, Set<String> owners) {
         Set<String> recoverable = new LinkedHashSet<>();
         for (Item item : inspectOwners(context, owners)) {
@@ -97,6 +98,41 @@ public final class RecoveryRegistry {
         }
         for (Item item : inspectOwners(context, owners)) {
             if (item.pending() || item.corrupted()) throw new IllegalStateException(item.title() + ": " + item.detail());
+        }
+    }
+
+    /**
+     * Removal variant: recovers immediately when possible, blocks on corrupted or non-deferrable
+     * journals, and allows removal only when remaining pending items belong to a Base-resident
+     * provider that explicitly verifies durable recovery without the removed split.
+     */
+    public void prepareForRemovalOwners(Object context, Set<String> owners) {
+        Set<String> recoverable = new LinkedHashSet<>();
+        for (Item item : inspectOwners(context, owners)) {
+            Provider provider = providers.get(item.moduleId());
+            if (item.corrupted()) throw new IllegalStateException(item.title() + ": " + item.detail());
+            if (item.pending() && item.recoverableNow() && provider != null && provider.canRecoverOnPackageChange()) {
+                recoverable.add(item.moduleId());
+            }
+        }
+        for (String id : recoverable) {
+            Provider provider = Objects.requireNonNull(providers.get(id), "No recovery provider: " + id);
+            try {
+                provider.recover(context);
+            } catch (Exception | LinkageError error) {
+                if (!provider.canDeferOnRemoval(context)) {
+                    throw new IllegalStateException(id + ": " + error.getMessage(), error);
+                }
+            }
+        }
+        for (Item item : inspectOwners(context, owners)) {
+            if (item.corrupted()) throw new IllegalStateException(item.title() + ": " + item.detail());
+            if (item.pending()) {
+                Provider provider = providers.get(item.moduleId());
+                if (provider == null || !provider.canDeferOnRemoval(context)) {
+                    throw new IllegalStateException(item.title() + ": " + item.detail());
+                }
+            }
         }
     }
 

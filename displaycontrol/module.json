@@ -1,7 +1,7 @@
 {
   "id": "displaycontrol",
   "title": "Display Control",
-  "version": "1.1.0-dev.14",
+  "version": "1.1.0-dev.15",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",
@@ -21,24 +21,28 @@
   "requiredCapabilities": {"shizuku": 1, "display.management": 1, "display.dex_session": 1, "display.power": 1, "resources": 2, "recovery": 2, "tutorial": 1, "diagnostics": 1},
   "minSdk": 31,
   "releaseNotes": {
-    "version": "1.1.0-dev.14",
-    "releaseDate": "2026-12-22",
+    "version": "1.1.0-dev.15",
+    "releaseDate": "2026-12-23",
     "translations": {
       "en": {
-        "features": [],
+        "features": [
+          "Kept Display Control DEV.14 High Refresh-gated initialization (100% Scale/DPI and verified 60 Hz baseline) while delegating durable journal recovery to Base."
+        ],
         "fixes": [
-          "Gated wired DeX initialization (default 100% Scale/DPI and verified 60 Hz baseline) strictly on High Refresh being active, stopping unwanted restores when High Refresh is off.",
-          "Removed the initialization blocker from Enable High Refresh so turning High Refresh on works immediately, then initializes once after High Refresh becomes active.",
-          "Reset initialization state cleanly when High Refresh is turned off so the next High Refresh enable initializes fresh without affecting non-High-Refresh DeX."
+          "Separated active resource teardown (Auto Apply, foreground service, optional widget, UserService binder) from immediate vs deferred recovery during removal.",
+          "Allowed uninstalling Display Control without Shizuku when nothing is pending, or safely deferring durable non-corrupted recovery journals to Base DisplayRecoveryProvider when Shizuku or the original monitor is unavailable.",
+          "Prevented DisplayUserService.destroy() and DisplayFeatureEntry.onRemovalFinished() from rejecting disconnected displays or restarting services after removal."
         ],
         "improvements": []
       },
       "vi": {
-        "features": [],
+        "features": [
+          "Giữ nguyên cơ chế khởi tạo theo High Refresh của DEV.14 (Scale/DPI 100% và nền 60 Hz đã xác minh) và bàn giao recovery bền vững cho Base."
+        ],
         "fixes": [
-          "Chỉ chạy luồng khởi tạo DeX có dây (Scale/DPI 100% và nền 60 Hz) khi High Refresh đã được bật, chấm dứt hiện tượng tự khôi phục lặp lại khi High Refresh đang tắt.",
-          "Gỡ chặn khởi tạo khỏi nút bật High Refresh để bật High Refresh ngay lập tức, sau đó mới tự động khởi tạo một lần khi High Refresh hoạt động.",
-          "Tự đặt lại trạng thái khởi tạo khi tắt High Refresh để lần bật kế tiếp chạy sạch mà không ảnh hưởng chế độ DeX thường."
+          "Tách riêng bước giải phóng tài nguyên hoạt động (Auto Apply, dịch vụ nền, widget, UserService binder) khỏi khôi phục thiết lập ngay hoặc hoãn lại khi gỡ module.",
+          "Cho phép gỡ Display Control không cần Shizuku nếu không có thay đổi chờ phục hồi, hoặc hoãn an toàn sang DisplayRecoveryProvider của Base khi thiếu Shizuku/màn hình gốc với journal bền vững hợp lệ.",
+          "Tránh lỗi ngắt kết nối màn hình trong DisplayUserService.destroy() và không khởi động lại dịch vụ trong DisplayFeatureEntry.onRemovalFinished()."
         ],
         "improvements": []
       }

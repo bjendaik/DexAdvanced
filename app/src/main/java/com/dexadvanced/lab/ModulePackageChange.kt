@@ -566,6 +566,20 @@ internal object ModulePackageChange {
         }
     }
 
+    private fun restoreOrDeferLegacyScaleIfPending(app: Context) {
+        if (!DexSessionScale.pending(app)) return
+        val restored = if (ShizukuAccess.status() == com.dexadvanced.shizuku.ShizukuStatus.READY) {
+            runCatching { DexSessionScale.restoreForRemoval(app) }.getOrDefault(false)
+        } else {
+            false
+        }
+        if (restored) return
+        check(DexSessionScale.canDeferForRemoval(app)) {
+            "Reconnect the original display to verify restoration of its size and density"
+        }
+        DiagnosticLog.event(DexSessionScale.ORIGIN_MODULE, "package.remove.dex-scale-deferred")
+    }
+
     @JvmStatic fun prepareRemoval(context: Context, id: String) {
         val app = context.applicationContext
         val installed = ModuleRegistry.installedIds(app)
@@ -576,10 +590,6 @@ internal object ModulePackageChange {
         var phase = R.string.package_remove_services
         try {
             change.prepareForOwners(owners, listOf(PackageChange.Cleanup {
-                if (id == DexSessionScale.ORIGIN_MODULE) {
-                    phase = R.string.package_remove_display_scale
-                    restoreLegacyScaleIfPending(app)
-                }
                 phase = R.string.package_remove_services
                 runBlocking {
                     if (spec.entryClass != null) {
@@ -593,8 +603,12 @@ internal object ModulePackageChange {
                         DexScreenOffService.prepareForRemoval(app)
                     }
                 }
+                if (id == DexSessionScale.ORIGIN_MODULE) {
+                    phase = R.string.package_remove_display_scale
+                    restoreOrDeferLegacyScaleIfPending(app)
+                }
                 phase = R.string.package_remove_journal
-                CoreServices.recovery().prepareForOwners(app, owners)
+                CoreServices.recovery().prepareForRemovalOwners(app, owners)
                 phase = R.string.package_remove_resources
                 val remaining = CoreServices.resources().snapshot().filterValues { it in owners }
                 check(remaining.isEmpty()) { "Unreleased resources: ${remaining.keys.joinToString()}" }
