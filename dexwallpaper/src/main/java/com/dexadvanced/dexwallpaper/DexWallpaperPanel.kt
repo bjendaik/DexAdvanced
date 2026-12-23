@@ -92,9 +92,7 @@ fun DexWallpaperPanel(
                     }
                 }
                 is WallpaperApplyResult.Error -> {
-                    onSettingsChanged(
-                        targetSettings.copy(enabled = false),
-                    )
+                    onSettingsChanged(targetSettings.copy(enabled = false))
                     actionIsError = true
                     actionStatus = "${context.getString(R.string.dwp_msg_apply_failed)}: ${result.code}"
                 }
@@ -299,11 +297,12 @@ fun DexWallpaperPanel(
                         )
                     }
 
+                    // Preview is always muted to match Samsung's silent native DeX video engine.
                     VideoWallpaperPreview(
                         videoUri = settings.videoUri,
                         scaleMode = settings.scaleMode,
                         fpsCap = settings.fpsCap,
-                        muted = settings.muted,
+                        muted = true,
                     )
 
                     if (settings.videoName.isNotBlank()) {
@@ -355,48 +354,6 @@ fun DexWallpaperPanel(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.dwp_auto_apply_label),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Text(
-                                text = stringResource(R.string.dwp_auto_apply_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Switch(
-                            checked = settings.autoApply,
-                            onCheckedChange = { onSettingsChanged(settings.copy(autoApply = it)) },
-                        )
-                    }
-
-                    OutlinedButton(
-                        enabled = !busy && shizuku == ShizukuStatus.READY,
-                        onClick = { disableAndRestore(clearVideoSelection = false) },
-                    ) {
-                        Text(stringResource(R.string.dwp_restore_dex))
-                    }
-                }
-            }
-
-            // Preview & playback options card
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.dwp_section_options),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-
                     Text(
                         text = stringResource(R.string.dwp_scale_mode),
                         style = MaterialTheme.typography.labelLarge,
@@ -421,44 +378,25 @@ fun DexWallpaperPanel(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    Text(
-                        text = stringResource(R.string.dwp_fps_limit),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WallpaperFpsCap.entries.forEach { cap ->
-                            FilterChip(
-                                selected = settings.fpsCap == cap,
-                                onClick = { onSettingsChanged(settings.copy(fpsCap = cap)) },
-                                label = { Text(stringResource(R.string.dwp_fps_format, cap.fps)) },
-                            )
-                        }
-                    }
-                    Text(
-                        text = stringResource(R.string.dwp_fps_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.dwp_mute_label),
+                                text = stringResource(R.string.dwp_auto_apply_label),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Text(
-                                text = stringResource(R.string.dwp_mute_note),
+                                text = stringResource(R.string.dwp_auto_apply_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Spacer(Modifier.width(8.dp))
                         Switch(
-                            checked = settings.muted,
-                            onCheckedChange = { onSettingsChanged(settings.copy(muted = it)) },
+                            checked = settings.autoApply,
+                            onCheckedChange = { onSettingsChanged(settings.copy(autoApply = it)) },
                         )
                     }
 

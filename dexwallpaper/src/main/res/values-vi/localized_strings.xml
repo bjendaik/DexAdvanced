@@ -18,7 +18,7 @@
     <string name="dwp_status_dex_disconnected">Chưa kết nối</string>
 
     <string name="dwp_enable_label">Bật hình nền động DeX</string>
-    <string name="dwp_enable_desc">Đặt video nằm phía sau biểu tượng desktop và thanh tác vụ DeX mà không đổi hình nền điện thoại hay màn hình khóa.</string>
+    <string name="dwp_enable_desc">Bật để phát video phía sau biểu tượng desktop và thanh tác vụ DeX. Tắt để tự về hình nền DeX mặc định.</string>
     <string name="dwp_applying">Đang áp dụng hình nền video cho DeX…</string>
     <string name="dwp_restoring">Đang khôi phục hình nền DeX mặc định…</string>
     <string name="dwp_msg_applied">Đã áp dụng hình nền video cho DeX.</string>
@@ -30,25 +30,18 @@
     <string name="dwp_pick_video">Chọn video</string>
     <string name="dwp_reapply">Áp dụng lại ngay</string>
     <string name="dwp_clear_video">Xóa</string>
-    <string name="dwp_restore_dex">Khôi phục hình nền DeX gốc</string>
-    <string name="dwp_preview_empty">Chọn video MP4/WebM/MKV trên máy để xem trước và đặt làm hình nền Samsung DeX.</string>
+    <string name="dwp_preview_empty">Chọn video MP4/WebM/MKV trên máy để xem trước (không tiếng) và đặt làm hình nền Samsung DeX.</string>
     <string name="dwp_auto_apply_label">Tự áp dụng khi kết nối DeX</string>
     <string name="dwp_auto_apply_desc">Tự kiểm tra và áp dụng lại video đã lưu khi kết nối Samsung DeX và Shizuku sẵn sàng.</string>
 
-    <string name="dwp_section_options">Tùy chọn xem trước &amp; phát</string>
     <string name="dwp_scale_mode">Chế độ tỉ lệ (xem trước)</string>
     <string name="dwp_scale_fit">Fit</string>
     <string name="dwp_scale_fill">Fill</string>
     <string name="dwp_scale_stretch">Stretch</string>
-    <string name="dwp_scale_note">Fit/Fill/Stretch áp dụng cho khung xem trước trong app. Trên màn hình DeX, engine video gốc của Samsung tự điều chỉnh khung hình.</string>
-    <string name="dwp_fps_limit">Giới hạn FPS (xem trước)</string>
-    <string name="dwp_fps_format">%1$d FPS</string>
-    <string name="dwp_fps_note">Áp dụng làm gợi ý Surface trong khung xem trước. Trên DeX, engine gốc của Samsung tự điều khiển tốc độ phát.</string>
-    <string name="dwp_mute_label">Tắt âm thanh xem trước (mặc định)</string>
-    <string name="dwp_mute_note">Engine hình nền video gốc của Samsung mặc định phát không tiếng trên DeX.</string>
-    <string name="dwp_safety_note">Chỉ tác động khe DeX (which=9). Không đổi hình nền điện thoại/màn hình khóa, không dùng overlay giả lập và không cần root. Nếu gỡ module khi Shizuku đang tắt, hãy đặt lại hình nền DeX trong Cài đặt Samsung.</string>
+    <string name="dwp_scale_note">Áp dụng cho khung xem trước trong app. Trên DeX, engine gốc của Samsung luôn phát không tiếng và tự điều khiển khung hình, tốc độ phát.</string>
+    <string name="dwp_safety_note">Chỉ tác động khe DeX (which=9). Không đổi hình nền điện thoại hay màn hình khóa. Nếu gỡ module khi Shizuku đang tắt, hãy đặt lại hình nền DeX trong Cài đặt Samsung.</string>
 
-    <string name="dwp_shizuku_needed">Chưa kết nối Shizuku (UID 2000). Hãy bật Shizuku để áp dụng hoặc khôi phục hình nền video DeX.</string>
+    <string name="dwp_shizuku_needed">Chưa kết nối Shizuku (UID 2000). Hãy bật Shizuku để bật hoặc tắt hình nền video DeX.</string>
     <string name="dwp_manage_shizuku">Quản lý Shizuku</string>
 
     <string name="dwp_section_diagnostics">Chẩn đoán kỹ thuật</string>

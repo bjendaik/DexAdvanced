@@ -18,7 +18,7 @@
     <string name="dwp_status_dex_disconnected">Not connected</string>
 
     <string name="dwp_enable_label">Enable DeX live wallpaper</string>
-    <string name="dwp_enable_desc">Places your video behind DeX desktop icons and taskbar without changing phone home or lock wallpaper.</string>
+    <string name="dwp_enable_desc">Turn on to play video behind DeX desktop icons and taskbar. Turn off to restore the default DeX wallpaper.</string>
     <string name="dwp_applying">Applying video wallpaper to DeX…</string>
     <string name="dwp_restoring">Restoring default DeX wallpaper…</string>
     <string name="dwp_msg_applied">Video wallpaper applied to DeX.</string>
@@ -30,25 +30,18 @@
     <string name="dwp_pick_video">Choose video</string>
     <string name="dwp_reapply">Reapply now</string>
     <string name="dwp_clear_video">Clear</string>
-    <string name="dwp_restore_dex">Restore default DeX wallpaper</string>
-    <string name="dwp_preview_empty">Choose a local MP4/WebM/MKV video to preview and apply to Samsung DeX.</string>
+    <string name="dwp_preview_empty">Choose a local MP4/WebM/MKV video to preview (muted) and apply to Samsung DeX.</string>
     <string name="dwp_auto_apply_label">Auto-apply when DeX connects</string>
     <string name="dwp_auto_apply_desc">Checks and reapplies your saved video automatically when Samsung DeX connects with Shizuku ready.</string>
 
-    <string name="dwp_section_options">Preview &amp; Playback Options</string>
-    <string name="dwp_scale_mode">Scale mode (preview)</string>
+    <string name="dwp_scale_mode">Preview scale mode</string>
     <string name="dwp_scale_fit">Fit</string>
     <string name="dwp_scale_fill">Fill</string>
     <string name="dwp_scale_stretch">Stretch</string>
-    <string name="dwp_scale_note">Fit/Fill/Stretch applies to the in-app preview. On DeX, Samsung’s native video wallpaper engine controls scaling automatically.</string>
-    <string name="dwp_fps_limit">FPS limit (preview)</string>
-    <string name="dwp_fps_format">%1$d FPS</string>
-    <string name="dwp_fps_note">Applies as a Surface hint in preview. On DeX, Samsung’s native video engine controls playback frame rate.</string>
-    <string name="dwp_mute_label">Mute audio in preview (default)</string>
-    <string name="dwp_mute_note">Samsung’s native video wallpaper engine plays silently by default on DeX.</string>
-    <string name="dwp_safety_note">Only DeX slot (which=9) is used. Phone home and lock screen wallpapers are never modified. No overlays or root are used. If you uninstall this module while Shizuku is offline, reset the DeX wallpaper in Samsung Settings.</string>
+    <string name="dwp_scale_note">Applies to the in-app preview. On DeX, Samsung’s native engine plays muted and manages framing and frame rate automatically.</string>
+    <string name="dwp_safety_note">Only DeX slot (which=9) is used. Phone home and lock wallpapers are never modified. If you uninstall while Shizuku is offline, reset DeX wallpaper in Samsung Settings.</string>
 
-    <string name="dwp_shizuku_needed">Shizuku (UID 2000) is not connected. Connect Shizuku to apply or restore the DeX video wallpaper.</string>
+    <string name="dwp_shizuku_needed">Shizuku (UID 2000) is not connected. Connect Shizuku to apply or turn off the DeX video wallpaper.</string>
     <string name="dwp_manage_shizuku">Manage Shizuku</string>
 
     <string name="dwp_section_diagnostics">Technical Diagnostics</string>
