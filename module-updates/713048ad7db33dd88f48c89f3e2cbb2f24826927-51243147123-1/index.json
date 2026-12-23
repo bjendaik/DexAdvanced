@@ -132,7 +132,7 @@
       "id": "dexwallpaper",
       "title": "DeX Live Wallpaper",
       "description": "POC for separate Samsung DeX video wallpaper: checks firmware/Shizuku capability and previews video without touching phone wallpaper.",
-      "version": "0.1.0-dev.5",
+      "version": "0.1.0-dev.6",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -165,33 +165,29 @@
         "vi": "POC hình nền video riêng cho Samsung DeX: kiểm tra khả năng firmware/Shizuku và xem trước video, không ảnh hưởng hình nền điện thoại."
       },
       "filename": "DexAdvanced-dexwallpaper.apk",
-      "size": 225574,
-      "sha256": "6aa1a587dd5c9ceb691e2de079e5e9fd4a956352c280715e6aade9f8e264fa65",
+      "size": 233766,
+      "sha256": "228472d9e6ccc3b1467c1c87a23fa0b9415312859ad4e43885cc422f95cc1020",
       "releaseNotes": {
-        "version": "0.1.0-dev.5",
+        "version": "0.1.0-dev.6",
         "releaseDate": "2026-12-23",
         "translations": {
           "en": {
             "features": [
-              "Adds a quick Choose video button directly next to Test Native Video on DeX."
+              "Clears DeX slot (which=9) before testing Samsung native setVideoWallpaper and retries staged/original/null-package/flag variants while verifying phone wallpaper stays unchanged.",
+              "Adds read-only window, SurfaceFlinger, and filtered logcat diagnostics to explain why live wallpaper rendered black and why setVideoWallpaper returned without changing which=9.",
+              "Adds an optional test button for Samsung InfinityWallpaper on DeX (which=9) without modifying Base."
             ],
-            "fixes": [
-              "Fixes missing vertical scroll on the DeX Live Wallpaper screen so Video & Preview, Choose video, and settings cards are reachable on phone screens."
-            ],
-            "improvements": [
-              "Matches DexAdvanced page margins and constrains the POC report area to a scrollable box so long dumps do not push controls off-screen."
-            ]
+            "fixes": [],
+            "improvements": []
           },
           "vi": {
             "features": [
-              "Thêm nút Chọn video nhanh ngay cạnh nút Thử Video gốc trên DeX."
+              "Tự xóa riêng khe DeX (which=9) trước khi thử Samsung setVideoWallpaper và thử các biến thể đường dẫn/package/cờ, đồng thời kiểm tra đảm bảo hình nền điện thoại không đổi.",
+              "Bổ sung đọc chẩn đoán cửa sổ WindowManager, lớp SurfaceFlinger và logcat lọc theo từ khóa hình nền để xác định rõ lý do màn hình đen và lý do setVideoWallpaper chưa áp dụng.",
+              "Thêm nút thử nhanh InfinityWallpaper của Samsung trên DeX (which=9), hoàn toàn không nâng Base."
             ],
-            "fixes": [
-              "Sửa lỗi màn hình Hình nền động DeX không cuộn dọc được, khiến mục Video & Xem trước, nút Chọn video và các tùy chọn bị khuất khỏi màn hình điện thoại."
-            ],
-            "improvements": [
-              "Đồng bộ lề trang theo chuẩn DexAdvanced và giới hạn chiều cao khung báo cáo POC (cuộn riêng) để không đẩy các nút điều khiển xuống dưới."
-            ]
+            "fixes": [],
+            "improvements": []
           }
         }
       }
