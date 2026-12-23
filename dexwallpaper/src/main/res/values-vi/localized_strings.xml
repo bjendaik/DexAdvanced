@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="dwp_service_label">Hình nền động DeX</string>
-    <string name="dwp_service_description">Hình nền video riêng cho Samsung DeX sử dụng khe hình nền gốc của Samsung (which=9).</string>
+    <string name="dwp_service_description">Hình nền video và trình chiếu ảnh mượt mà riêng cho Samsung DeX qua khe hình nền gốc của Samsung (which=9).</string>
 
     <string name="dwp_title">Hình nền động DeX</string>
     <string name="dwp_overview_status">Trạng thái</string>
@@ -9,7 +9,7 @@
     <string name="dwp_overview_open">Mở Hình nền động DeX</string>
     <string name="dwp_status_active">Đang phát trên DeX</string>
     <string name="dwp_status_waiting_dex">Đã bật · chờ kết nối DeX</string>
-    <string name="dwp_status_no_video">Chưa chọn video</string>
+    <string name="dwp_status_no_video">Chưa chọn nội dung</string>
     <string name="dwp_status_video_ready">Sẵn sàng (đang tắt)</string>
     <string name="dwp_status_dex_connected">Đã kết nối (#%1$d)</string>
     <string name="dwp_status_dex_disconnected">Chưa kết nối</string>
@@ -18,15 +18,23 @@
     <string name="dwp_enable_desc">Phát không tiếng phía sau biểu tượng và thanh tác vụ DeX. Tắt để về mặc định.</string>
     <string name="dwp_applying">Đang áp dụng lên DeX…</string>
     <string name="dwp_rendering_scale">Đang xử lý tỉ lệ video cho DeX… %1$d%%</string>
+    <string name="dwp_rendering_slideshow">Đang tạo trình chiếu chuyển ảnh mượt… %1$d%%</string>
     <string name="dwp_restoring">Đang khôi phục hình nền DeX mặc định…</string>
-    <string name="dwp_msg_apply_failed">Không thể áp dụng video</string>
+    <string name="dwp_msg_apply_failed">Không thể áp dụng hình nền</string>
     <string name="dwp_msg_restore_failed">Không thể khôi phục hình nền</string>
 
+    <string name="dwp_mode_video">Video</string>
+    <string name="dwp_mode_images">Hình ảnh</string>
     <string name="dwp_pick_video">Chọn video</string>
+    <string name="dwp_pick_images">Chọn ảnh</string>
+    <string name="dwp_add_images">Thêm ảnh</string>
     <string name="dwp_clear_video">Xóa</string>
     <string name="dwp_preview_empty">Chọn video MP4/WebM/MKV trên máy để xem trước và đặt làm hình nền Samsung DeX.</string>
+    <string name="dwp_images_empty">Chọn nhiều hình ảnh để tự động chuyển ảnh mượt mà bằng hiệu ứng mờ dần trên Samsung DeX.</string>
+    <string name="dwp_slide_interval">Chuyển ảnh mỗi</string>
+    <string name="dwp_seconds_format">%1$ds</string>
     <string name="dwp_auto_apply_label">Tự áp dụng khi kết nối DeX</string>
-    <string name="dwp_auto_apply_desc">Tự áp dụng lại video đã lưu khi kết nối Samsung DeX và Shizuku sẵn sàng.</string>
+    <string name="dwp_auto_apply_desc">Tự áp dụng lại hình nền đã lưu khi kết nối Samsung DeX và Shizuku sẵn sàng.</string>
 
     <string name="dwp_scale_mode">Chế độ tỉ lệ</string>
     <string name="dwp_scale_fit">Fit</string>
@@ -34,7 +42,7 @@
     <string name="dwp_scale_stretch">Stretch</string>
     <string name="dwp_safety_note">Chỉ tác động khe DeX (which=9). Không đổi hình nền điện thoại hay màn hình khóa. Nếu gỡ module khi Shizuku đang tắt, hãy đặt lại hình nền DeX trong Cài đặt Samsung.</string>
 
-    <string name="dwp_shizuku_needed">Hãy bật Shizuku (UID 2000) để bật hoặc thay đổi hình nền video DeX.</string>
+    <string name="dwp_shizuku_needed">Hãy bật Shizuku (UID 2000) để bật hoặc thay đổi hình nền DeX.</string>
     <string name="dwp_manage_shizuku">Quản lý Shizuku</string>
 
     <string name="dwp_section_diagnostics">Chẩn đoán</string>

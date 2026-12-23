@@ -122,25 +122,27 @@ class DexWallpaperFeatureEntry : ModularFeature {
         val dex = DexWallpaperAppProbe.activeDexDisplay(context)?.displayId ?: -1
         return listOf(
             "dexwallpaper.mode=native-video-which9",
+            "dexwallpaper.mediaMode=${s.mediaMode.key}",
             "dexwallpaper.enabled=${s.enabled}",
             "dexwallpaper.autoApply=${s.autoApply}",
             "dexwallpaper.dexDisplayId=$dex",
             "dexwallpaper.hasVideo=${!s.videoUri.isNullOrBlank()}",
+            "dexwallpaper.imageCount=${s.imageUris.size}",
+            "dexwallpaper.intervalSec=${s.slideIntervalSec}",
             "dexwallpaper.appliedSize=${s.appliedVideoSize}",
             "dexwallpaper.scale=${s.scaleMode.key}",
-            "dexwallpaper.fps=${s.fpsCap.fps}",
-            "dexwallpaper.muted=${s.muted}",
         )
     }
 
     @Composable
     override fun buildOverviewCard(host: HostContext, shizuku: ShizukuStatus): OverviewCardState {
+        val hasMedia = DexWallpaperController.hasSelectedMedia(settings)
         val status = when {
-            settings.enabled && !settings.videoUri.isNullOrBlank() && dexDisplayId > 0 ->
+            settings.enabled && hasMedia && dexDisplayId > 0 ->
                 stringResource(R.string.dwp_status_active)
-            settings.enabled && !settings.videoUri.isNullOrBlank() ->
+            settings.enabled && hasMedia ->
                 stringResource(R.string.dwp_status_waiting_dex)
-            !settings.videoUri.isNullOrBlank() ->
+            hasMedia ->
                 stringResource(R.string.dwp_status_video_ready)
             else ->
                 stringResource(R.string.dwp_status_no_video)

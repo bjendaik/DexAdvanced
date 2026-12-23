@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -69,15 +71,21 @@ fun DexWallpaperPanel(
     var actionIsError by remember { mutableStateOf(false) }
     var diagnosticsExpanded by remember { mutableStateOf(false) }
     var probeReport by remember { mutableStateOf("") }
+    var appendImagesNext by remember { mutableStateOf(false) }
 
-    val hasVideo = !settings.videoUri.isNullOrBlank()
+    val hasMedia = DexWallpaperController.hasSelectedMedia(settings)
 
-    fun applyVideo(targetSettings: WallpaperSettings, forceReapply: Boolean) {
+    fun applyMedia(targetSettings: WallpaperSettings, forceReapply: Boolean) {
         if (busy) return
         busy = true
         renderProgress = null
         actionIsError = false
         actionMessage = context.getString(R.string.dwp_applying)
+        val progressRes = if (targetSettings.mediaMode == WallpaperMediaMode.IMAGES) {
+            R.string.dwp_rendering_slideshow
+        } else {
+            R.string.dwp_rendering_scale
+        }
         scope.launch {
             val result = DexWallpaperController.applySelectedVideo(
                 context = context,
@@ -88,7 +96,7 @@ fun DexWallpaperPanel(
                     scope.launch(Dispatchers.Main) {
                         renderProgress = frac
                         if (frac != null) {
-                            actionMessage = context.getString(R.string.dwp_rendering_scale, (frac * 100f).toInt())
+                            actionMessage = context.getString(progressRes, (frac * 100f).toInt())
                         } else if (busy) {
                             actionMessage = context.getString(R.string.dwp_applying)
                         }
@@ -114,22 +122,24 @@ fun DexWallpaperPanel(
         }
     }
 
-    fun disableAndRestore(clearVideoSelection: Boolean = false) {
+    fun disableAndRestore(clearVideo: Boolean = false, clearImages: Boolean = false) {
         if (busy) return
         busy = true
         renderProgress = null
         actionIsError = false
         actionMessage = context.getString(R.string.dwp_restoring)
         scope.launch {
-            val result = DexWallpaperController.restoreDefaultDexWallpaper(context, onlyIfOwned = !clearVideoSelection)
+            val result = DexWallpaperController.restoreDefaultDexWallpaper(context, onlyIfOwned = !(clearVideo || clearImages))
             val updated = settings.copy(
-                videoUri = if (clearVideoSelection) null else settings.videoUri,
-                videoName = if (clearVideoSelection) "" else settings.videoName,
+                videoUri = if (clearVideo) null else settings.videoUri,
+                videoName = if (clearVideo) "" else settings.videoName,
+                imageUris = if (clearImages) emptyList() else settings.imageUris,
                 enabled = false,
                 appliedVideoUri = null,
                 appliedVideoSize = 0L,
                 appliedScaleMode = null,
                 appliedAspectKey = null,
+                appliedSignature = null,
             )
             onSettingsChanged(updated)
             when (result) {
@@ -157,13 +167,42 @@ fun DexWallpaperPanel(
             }
             val name = WallpaperPrefs.resolveDisplayName(context, uri)
             val updated = settings.copy(
+                mediaMode = WallpaperMediaMode.VIDEO,
                 videoUri = uri.toString(),
                 videoName = name,
             )
             onSettingsChanged(updated)
             if (updated.enabled && shizuku == ShizukuStatus.READY && dexDisplayId > 0) {
-                applyVideo(updated, forceReapply = true)
+                applyMedia(updated, forceReapply = true)
             }
+        }
+    }
+
+    val multiImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        uris.forEach { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+        }
+        val picked = uris.map { it.toString() }
+        val merged = if (appendImagesNext) {
+            (settings.imageUris + picked).distinct().take(WallpaperLogic.MAX_SLIDESHOW_IMAGES)
+        } else {
+            picked.distinct().take(WallpaperLogic.MAX_SLIDESHOW_IMAGES)
+        }
+        val updated = settings.copy(
+            mediaMode = WallpaperMediaMode.IMAGES,
+            imageUris = merged,
+        )
+        onSettingsChanged(updated)
+        if (shizuku == ShizukuStatus.READY && dexDisplayId > 0) {
+            applyMedia(updated.copy(enabled = true), forceReapply = true)
         }
     }
 
@@ -206,18 +245,18 @@ fun DexWallpaperPanel(
                         Spacer(Modifier.width(8.dp))
                         Switch(
                             checked = settings.enabled,
-                            enabled = !busy && (settings.enabled || hasVideo) && shizuku == ShizukuStatus.READY,
+                            enabled = !busy && (settings.enabled || hasMedia) && shizuku == ShizukuStatus.READY,
                             onCheckedChange = { enable ->
                                 if (enable) {
                                     if (dexDisplayId > 0) {
-                                        applyVideo(settings.copy(enabled = true), forceReapply = false)
+                                        applyMedia(settings.copy(enabled = true), forceReapply = false)
                                     } else {
                                         onSettingsChanged(settings.copy(enabled = true))
                                         actionIsError = false
                                         actionMessage = context.getString(R.string.dwp_status_waiting_dex)
                                     }
                                 } else {
-                                    disableAndRestore(clearVideoSelection = false)
+                                    disableAndRestore()
                                 }
                             },
                         )
@@ -258,55 +297,195 @@ fun DexWallpaperPanel(
                         )
                     }
 
-                    // Preview is always muted to match Samsung's silent native DeX video engine.
-                    VideoWallpaperPreview(
-                        videoUri = settings.videoUri,
-                        scaleMode = settings.scaleMode,
-                        fpsCap = settings.fpsCap,
-                        muted = true,
-                    )
-
-                    if (settings.videoName.isNotBlank()) {
-                        Text(
-                            text = settings.videoName,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Button(
-                            enabled = !busy,
-                            onClick = pickVideo,
-                        ) {
-                            Text(stringResource(R.string.dwp_pick_video))
-                        }
-                        if (hasVideo) {
-                            OutlinedButton(
+                    // Source mode switch: Video vs Images slideshow
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WallpaperMediaMode.entries.forEach { m ->
+                            val label = when (m) {
+                                WallpaperMediaMode.VIDEO -> stringResource(R.string.dwp_mode_video)
+                                WallpaperMediaMode.IMAGES -> stringResource(R.string.dwp_mode_images)
+                            }
+                            FilterChip(
+                                selected = settings.mediaMode == m,
                                 enabled = !busy,
                                 onClick = {
-                                    if (settings.enabled && shizuku == ShizukuStatus.READY) {
-                                        disableAndRestore(clearVideoSelection = true)
-                                    } else {
-                                        DexWallpaperController.deleteLocalCacheFiles(context)
-                                        onSettingsChanged(
-                                            settings.copy(
-                                                videoUri = null,
-                                                videoName = "",
-                                                enabled = false,
-                                                appliedVideoUri = null,
-                                                appliedVideoSize = 0L,
-                                                appliedScaleMode = null,
-                                                appliedAspectKey = null,
-                                            ),
-                                        )
+                                    if (settings.mediaMode == m) return@FilterChip
+                                    val updated = settings.copy(mediaMode = m)
+                                    onSettingsChanged(updated)
+                                    if (settings.enabled && DexWallpaperController.hasSelectedMedia(updated) &&
+                                        shizuku == ShizukuStatus.READY && dexDisplayId > 0
+                                    ) {
+                                        applyMedia(updated, forceReapply = true)
                                     }
                                 },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+
+                    when (settings.mediaMode) {
+                        WallpaperMediaMode.VIDEO -> {
+                            VideoWallpaperPreview(
+                                videoUri = settings.videoUri,
+                                scaleMode = settings.scaleMode,
+                                fpsCap = settings.fpsCap,
+                                muted = true,
+                            )
+
+                            if (settings.videoName.isNotBlank()) {
+                                Text(
+                                    text = settings.videoName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(stringResource(R.string.dwp_clear_video))
+                                Button(
+                                    enabled = !busy,
+                                    onClick = pickVideo,
+                                ) {
+                                    Text(stringResource(R.string.dwp_pick_video))
+                                }
+                                if (!settings.videoUri.isNullOrBlank()) {
+                                    OutlinedButton(
+                                        enabled = !busy,
+                                        onClick = {
+                                            if (settings.enabled && shizuku == ShizukuStatus.READY) {
+                                                disableAndRestore(clearVideo = true)
+                                            } else {
+                                                DexWallpaperController.deleteLocalCacheFiles(context)
+                                                onSettingsChanged(
+                                                    settings.copy(
+                                                        videoUri = null,
+                                                        videoName = "",
+                                                        enabled = false,
+                                                        appliedVideoUri = null,
+                                                        appliedVideoSize = 0L,
+                                                        appliedScaleMode = null,
+                                                        appliedAspectKey = null,
+                                                        appliedSignature = null,
+                                                    ),
+                                                )
+                                            }
+                                        },
+                                    ) {
+                                        Text(stringResource(R.string.dwp_clear_video))
+                                    }
+                                }
+                            }
+                        }
+
+                        WallpaperMediaMode.IMAGES -> {
+                            ImageSlideshowPreview(
+                                imageUris = settings.imageUris,
+                                scaleMode = settings.scaleMode,
+                                intervalSec = settings.slideIntervalSec,
+                            )
+
+                            if (settings.imageUris.isNotEmpty()) {
+                                SelectedImagesStrip(
+                                    imageUris = settings.imageUris,
+                                    enabled = !busy,
+                                    onRemove = { idx ->
+                                        val remaining = settings.imageUris.toMutableList().apply {
+                                            if (idx in indices) removeAt(idx)
+                                        }
+                                        if (remaining.isEmpty()) {
+                                            if (settings.enabled && shizuku == ShizukuStatus.READY) {
+                                                disableAndRestore(clearImages = true)
+                                            } else {
+                                                DexWallpaperController.deleteLocalCacheFiles(context)
+                                                onSettingsChanged(
+                                                    settings.copy(
+                                                        imageUris = emptyList(),
+                                                        enabled = false,
+                                                        appliedSignature = null,
+                                                    ),
+                                                )
+                                            }
+                                        } else {
+                                            val updated = settings.copy(imageUris = remaining)
+                                            onSettingsChanged(updated)
+                                            if (updated.enabled && shizuku == ShizukuStatus.READY && dexDisplayId > 0) {
+                                                applyMedia(updated, forceReapply = true)
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    enabled = !busy,
+                                    onClick = {
+                                        appendImagesNext = false
+                                        multiImagePicker.launch(arrayOf("image/*"))
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.dwp_pick_images))
+                                }
+                                if (settings.imageUris.isNotEmpty() && settings.imageUris.size < WallpaperLogic.MAX_SLIDESHOW_IMAGES) {
+                                    OutlinedButton(
+                                        enabled = !busy,
+                                        onClick = {
+                                            appendImagesNext = true
+                                            multiImagePicker.launch(arrayOf("image/*"))
+                                        },
+                                    ) {
+                                        Text(stringResource(R.string.dwp_add_images))
+                                    }
+                                }
+                                if (settings.imageUris.isNotEmpty()) {
+                                    OutlinedButton(
+                                        enabled = !busy,
+                                        onClick = {
+                                            if (settings.enabled && shizuku == ShizukuStatus.READY) {
+                                                disableAndRestore(clearImages = true)
+                                            } else {
+                                                DexWallpaperController.deleteLocalCacheFiles(context)
+                                                onSettingsChanged(
+                                                    settings.copy(
+                                                        imageUris = emptyList(),
+                                                        enabled = false,
+                                                        appliedSignature = null,
+                                                    ),
+                                                )
+                                            }
+                                        },
+                                    ) {
+                                        Text(stringResource(R.string.dwp_clear_video))
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = stringResource(R.string.dwp_slide_interval),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                WallpaperLogic.SLIDESHOW_INTERVALS.forEach { sec ->
+                                    FilterChip(
+                                        selected = settings.slideIntervalSec == sec,
+                                        enabled = !busy,
+                                        onClick = {
+                                            val changed = settings.slideIntervalSec != sec
+                                            val updated = settings.copy(slideIntervalSec = sec)
+                                            onSettingsChanged(updated)
+                                            if (changed && updated.imageUris.isNotEmpty() &&
+                                                shizuku == ShizukuStatus.READY && dexDisplayId > 0 && updated.enabled
+                                            ) {
+                                                applyMedia(updated, forceReapply = true)
+                                            }
+                                        },
+                                        label = { Text(stringResource(R.string.dwp_seconds_format, sec)) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -329,8 +508,8 @@ fun DexWallpaperPanel(
                                     val changed = settings.scaleMode != mode
                                     val updated = settings.copy(scaleMode = mode)
                                     onSettingsChanged(updated)
-                                    if (hasVideo && shizuku == ShizukuStatus.READY && dexDisplayId > 0 && (changed || !settings.enabled)) {
-                                        applyVideo(updated.copy(enabled = true), forceReapply = true)
+                                    if (hasMedia && shizuku == ShizukuStatus.READY && dexDisplayId > 0 && (changed || !settings.enabled)) {
+                                        applyMedia(updated.copy(enabled = true), forceReapply = true)
                                     }
                                 },
                                 label = { Text(label) },

@@ -197,4 +197,23 @@ class DexWallpaperLogicTest {
         assertEquals(1f, fillX, 0.0001f)
         assertTrue(fillY > 3f)
     }
+
+    @Test
+    fun slideshowHelpersHandleModeEasingSamplingAndSignature() {
+        assertEquals(WallpaperMediaMode.IMAGES, WallpaperMediaMode.fromKey("images"))
+        assertEquals(WallpaperMediaMode.VIDEO, WallpaperMediaMode.fromKey("invalid"))
+        assertEquals(0f, WallpaperLogic.smoothstep(-1f), 0.0001f)
+        assertEquals(0.5f, WallpaperLogic.smoothstep(0.5f), 0.0001f)
+        assertEquals(1f, WallpaperLogic.smoothstep(2f), 0.0001f)
+        assertEquals(1, WallpaperLogic.computeSampleSize(1920, 1080, 2048))
+        assertEquals(4, WallpaperLogic.computeSampleSize(12000, 9000, 2048))
+        assertEquals(10, WallpaperLogic.normalizeSlideInterval(99))
+        assertEquals(15, WallpaperLogic.normalizeSlideInterval(15))
+
+        val sigA = WallpaperLogic.slideshowCacheSignature(listOf("u1", "u2"), WallpaperScaleMode.FIT, 10, "2560x1440")
+        val sigB = WallpaperLogic.slideshowCacheSignature(listOf("u1", "u2"), WallpaperScaleMode.FIT, 10, "2560x1440")
+        val sigC = WallpaperLogic.slideshowCacheSignature(listOf("u1", "u2"), WallpaperScaleMode.FILL, 10, "2560x1440")
+        assertEquals(sigA, sigB)
+        assertFalse(sigA == sigC)
+    }
 }

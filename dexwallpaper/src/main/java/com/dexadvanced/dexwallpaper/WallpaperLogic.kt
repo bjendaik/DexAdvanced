@@ -24,6 +24,17 @@ enum class WallpaperFpsCap(val fps: Int) {
     }
 }
 
+/** Source media mode for DeX wallpaper. */
+enum class WallpaperMediaMode(val key: String) {
+    VIDEO("video"),
+    IMAGES("images");
+
+    companion object {
+        fun fromKey(key: String?): WallpaperMediaMode =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: VIDEO
+    }
+}
+
 data class TransformRect(
     val scaleX: Float,
     val scaleY: Float,
@@ -33,6 +44,42 @@ data class TransformRect(
 
 /** Pure math helpers for video scaling and FPS selection (JVM-testable). */
 object WallpaperLogic {
+    const val MAX_SLIDESHOW_IMAGES = 30
+    val SLIDESHOW_INTERVALS = listOf(5, 10, 15, 30)
+
+    fun smoothstep(t: Float): Float {
+        val x = t.coerceIn(0f, 1f)
+        return x * x * (3f - 2f * x)
+    }
+
+    fun computeSampleSize(srcW: Int, srcH: Int, maxEdge: Int): Int {
+        if (srcW <= 0 || srcH <= 0 || maxEdge <= 0) return 1
+        var sample = 1
+        while (srcW / (sample * 2) >= maxEdge || srcH / (sample * 2) >= maxEdge) {
+            sample *= 2
+        }
+        return sample
+    }
+
+    fun normalizeSlideInterval(seconds: Int): Int =
+        if (seconds in SLIDESHOW_INTERVALS) seconds else 10
+
+    fun slideshowCacheSignature(
+        uris: List<String>,
+        mode: WallpaperScaleMode,
+        intervalSec: Int,
+        aspectKey: String,
+    ): String {
+        val raw = "img|${mode.key}|$intervalSec|$aspectKey|${uris.joinToString("\n")}"
+        var h = 1125899906842597L
+        for (c in raw) {
+            h = 31L * h + c.code.toLong()
+        }
+        return "img:${uris.size}:${mode.key}:$intervalSec:$aspectKey:${java.lang.Long.toHexString(h)}"
+    }
+
+    fun videoCacheSignature(uri: String, mode: WallpaperScaleMode, aspectKey: String): String =
+        "vid:${mode.key}:$aspectKey:${uri.hashCode()}"
     fun computeTextureTransform(
         viewWidth: Float,
         viewHeight: Float,

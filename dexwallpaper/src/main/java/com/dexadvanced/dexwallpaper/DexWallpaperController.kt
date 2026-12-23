@@ -22,8 +22,8 @@ sealed interface WallpaperApplyResult {
 }
 
 /**
- * Coordinates scaling (Fit/Stretch via GPU MediaCodec when needed), staging,
- * atomic handoff to Shizuku UID 2000, auto-apply on DeX connect, and safe restoration.
+ * Coordinates scaling (Fit/Stretch video via GPU MediaCodec), multi-image smooth-crossfade
+ * slideshow rendering, atomic handoff to Shizuku UID 2000, auto-apply on DeX connect, and safe restoration.
  */
 object DexWallpaperController {
     private const val STAGING_FILENAME = "dexwallpaper_staging.mp4"
@@ -47,6 +47,11 @@ object DexWallpaperController {
         runCatching { File(dir, LEGACY_CACHE_FILENAME).delete() }
     }
 
+    fun hasSelectedMedia(settings: WallpaperSettings): Boolean = when (settings.mediaMode) {
+        WallpaperMediaMode.VIDEO -> !settings.videoUri.isNullOrBlank()
+        WallpaperMediaMode.IMAGES -> settings.imageUris.isNotEmpty()
+    }
+
     suspend fun readState(context: Context): ActiveVideoState? {
         if (ShizukuAccess.status() != ShizukuStatus.READY) return null
         val raw = DexWallpaperProbeClient.readActiveVideoState(context)
@@ -61,8 +66,9 @@ object DexWallpaperController {
         forceReapply: Boolean = false,
         onProgress: ((Float?) -> Unit)? = null,
     ): WallpaperApplyResult = mutex.withLock {
-        val uriStr = settings.videoUri?.takeIf { it.isNotBlank() }
-            ?: return@withLock WallpaperApplyResult.Error("NO_VIDEO", "No video selected")
+        if (!hasSelectedMedia(settings)) {
+            return@withLock WallpaperApplyResult.Error("NO_MEDIA", "No video or image selected")
+        }
         if (dexDisplayId <= 0) {
             return@withLock WallpaperApplyResult.Error("NO_DEX", "DeX display not connected")
         }
@@ -75,13 +81,26 @@ object DexWallpaperController {
         val targetH = dexSnap?.height?.takeIf { it > 0 } ?: 1080
         val aspectKey = WallpaperLogic.displayAspectKey(targetW, targetH)
         val mode = settings.scaleMode
+        val signature = when (settings.mediaMode) {
+            WallpaperMediaMode.VIDEO -> WallpaperLogic.videoCacheSignature(settings.videoUri!!, mode, aspectKey)
+            WallpaperMediaMode.IMAGES -> WallpaperLogic.slideshowCacheSignature(
+                settings.imageUris,
+                mode,
+                settings.slideIntervalSec,
+                aspectKey,
+            )
+        }
 
         val remoteState = readState(context)
+        val matchesPrev = settings.appliedSignature == signature ||
+            (settings.mediaMode == WallpaperMediaMode.VIDEO &&
+                settings.appliedSignature == null &&
+                settings.appliedVideoUri == settings.videoUri &&
+                settings.appliedScaleMode == mode.key &&
+                settings.appliedAspectKey == aspectKey)
         val canReuseRemote = remoteState?.stagedExists == true &&
             remoteState.stagedSize > 0L &&
-            settings.appliedVideoUri == uriStr &&
-            settings.appliedScaleMode == mode.key &&
-            settings.appliedAspectKey == aspectKey
+            matchesPrev
 
         if (canReuseRemote && remoteState.isManagedActive && !forceReapply) {
             lastVerifiedDisplayId = dexDisplayId
@@ -95,30 +114,47 @@ object DexWallpaperController {
         try {
             if (!canReuseRemote) {
                 wroteLocalStaging = true
-                val uri = Uri.parse(uriStr)
-                val needsTranscode = withContext(Dispatchers.IO) {
-                    mode != WallpaperScaleMode.FILL && !isVideoAspectClose(context, uri, targetW, targetH)
-                }
                 copiedSize = withContext(Dispatchers.IO) {
-                    if (needsTranscode) {
-                        onProgress?.invoke(0f)
-                        VideoScaleRenderer.renderScaledMp4(
-                            context = context,
-                            inputUri = uri,
-                            outputFile = stagingFile,
-                            targetWidth = targetW,
-                            targetHeight = targetH,
-                            mode = mode,
-                            cancelled = AtomicBoolean(false),
-                            onProgress = { frac -> onProgress?.invoke(frac) },
-                        )
-                    } else {
-                        onProgress?.invoke(null)
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            stagingFile.outputStream().use { output -> input.copyTo(output) }
-                        } ?: error("Cannot open video URI")
-                        require(stagingFile.isFile && stagingFile.length() > 0L) { "Staged video is empty" }
-                        stagingFile.length()
+                    when (settings.mediaMode) {
+                        WallpaperMediaMode.IMAGES -> {
+                            onProgress?.invoke(0f)
+                            SlideshowRenderer.renderSlideshowMp4(
+                                context = context,
+                                imageUris = settings.imageUris.map { Uri.parse(it) },
+                                outputFile = stagingFile,
+                                targetWidth = targetW,
+                                targetHeight = targetH,
+                                scaleMode = mode,
+                                intervalSec = settings.slideIntervalSec,
+                                cancelled = AtomicBoolean(false),
+                                onProgress = { frac -> onProgress?.invoke(frac) },
+                            )
+                        }
+                        WallpaperMediaMode.VIDEO -> {
+                            val uri = Uri.parse(settings.videoUri!!)
+                            val needsTranscode = mode != WallpaperScaleMode.FILL &&
+                                !isVideoAspectClose(context, uri, targetW, targetH)
+                            if (needsTranscode) {
+                                onProgress?.invoke(0f)
+                                VideoScaleRenderer.renderScaledMp4(
+                                    context = context,
+                                    inputUri = uri,
+                                    outputFile = stagingFile,
+                                    targetWidth = targetW,
+                                    targetHeight = targetH,
+                                    mode = mode,
+                                    cancelled = AtomicBoolean(false),
+                                    onProgress = { frac -> onProgress?.invoke(frac) },
+                                )
+                            } else {
+                                onProgress?.invoke(null)
+                                context.contentResolver.openInputStream(uri)?.use { input ->
+                                    stagingFile.outputStream().use { output -> input.copyTo(output) }
+                                } ?: error("Cannot open video URI")
+                                require(stagingFile.isFile && stagingFile.length() > 0L) { "Staged video is empty" }
+                                stagingFile.length()
+                            }
+                        }
                     }
                 }
                 stagedPath = stagingFile.absolutePath
@@ -131,40 +167,34 @@ object DexWallpaperController {
                 stagingPath = stagedPath,
                 forceReapply = forceReapply,
             )
-            DiagnosticLog.detail(context, "dexwallpaper", "video.apply", "ApplyActiveVideo", "$response | mode=${mode.key} aspect=$aspectKey")
+            DiagnosticLog.detail(
+                context,
+                "dexwallpaper",
+                "media.apply",
+                "ApplyActiveMedia",
+                "$response | media=${settings.mediaMode.key} mode=${mode.key} aspect=$aspectKey",
+            )
 
-            if (response.startsWith("OK:ALREADY_ACTIVE")) {
-                lastVerifiedDisplayId = dexDisplayId
-                WallpaperPrefs.save(
-                    context,
-                    settings.copy(
-                        enabled = true,
-                        appliedVideoUri = uriStr,
-                        appliedVideoSize = copiedSize,
-                        appliedScaleMode = mode.key,
-                        appliedAspectKey = aspectKey,
-                    ),
-                )
-                WallpaperApplyResult.Applied(copiedSize, alreadyActive = true)
-            } else if (response.startsWith("OK:APPLIED")) {
+            if (response.startsWith("OK:ALREADY_ACTIVE") || response.startsWith("OK:APPLIED")) {
                 lastVerifiedDisplayId = dexDisplayId
                 val sizeFromResp = Regex("size=(\\d+)").find(response)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: copiedSize
                 WallpaperPrefs.save(
                     context,
                     settings.copy(
                         enabled = true,
-                        appliedVideoUri = uriStr,
+                        appliedVideoUri = if (settings.mediaMode == WallpaperMediaMode.VIDEO) settings.videoUri else null,
                         appliedVideoSize = sizeFromResp,
                         appliedScaleMode = mode.key,
                         appliedAspectKey = aspectKey,
+                        appliedSignature = signature,
                     ),
                 )
-                WallpaperApplyResult.Applied(sizeFromResp, alreadyActive = false)
+                WallpaperApplyResult.Applied(sizeFromResp, alreadyActive = response.startsWith("OK:ALREADY_ACTIVE"))
             } else {
                 WallpaperApplyResult.Error("APPLY_FAILED", response)
             }
         } catch (t: Throwable) {
-            DiagnosticLog.detail(context, "dexwallpaper", "video.render-error", "RenderError", "${t.javaClass.simpleName}: ${t.message}")
+            DiagnosticLog.detail(context, "dexwallpaper", "media.render-error", "RenderError", "${t.javaClass.simpleName}: ${t.message}")
             WallpaperApplyResult.Error("RENDER_FAILED", "${t.javaClass.simpleName}: ${t.message}")
         } finally {
             onProgress?.invoke(null)
@@ -183,7 +213,7 @@ object DexWallpaperController {
             return@withLock WallpaperApplyResult.Error("NO_SHIZUKU", "Shizuku is not ready")
         }
         val response = DexWallpaperProbeClient.clearActiveVideo(context, onlyIfOwned)
-        DiagnosticLog.detail(context, "dexwallpaper", "video.clear", "ClearActiveVideo", response)
+        DiagnosticLog.detail(context, "dexwallpaper", "media.clear", "ClearActiveMedia", response)
         deleteLocalCacheFiles(context)
         if (response.startsWith("OK:")) {
             WallpaperApplyResult.Restored
@@ -204,7 +234,7 @@ object DexWallpaperController {
         val shouldRun = WallpaperLogic.shouldAutoApply(
             enabled = settings.enabled,
             autoApply = settings.autoApply,
-            hasVideo = !settings.videoUri.isNullOrBlank(),
+            hasVideo = hasSelectedMedia(settings),
             dexDisplayId = dexDisplayId,
             shizukuReady = ShizukuAccess.status() == ShizukuStatus.READY,
             alreadyActiveOnDeX = false,
@@ -219,7 +249,7 @@ object DexWallpaperController {
             if (ShizukuAccess.status() == ShizukuStatus.READY) {
                 runCatching {
                     val response = DexWallpaperProbeClient.clearActiveVideo(context, onlyIfOwned = true)
-                    DiagnosticLog.detail(context, "dexwallpaper", "video.uninstall-cleanup", "UninstallCleanup", response)
+                    DiagnosticLog.detail(context, "dexwallpaper", "media.uninstall-cleanup", "UninstallCleanup", response)
                 }
             }
             deleteLocalCacheFiles(context)
