@@ -52,8 +52,37 @@ internal fun OverviewPage(
     val scope = rememberCoroutineScope()
     val unknown = stringResource(R.string.unknown_status)
     var recoveryItems by remember { mutableStateOf<List<RecoveryRegistry.Item>>(emptyList()) }
+    var autoAttemptedKey by remember { mutableStateOf("") }
     LaunchedEffect(refreshNonce, shizuku) {
-        recoveryItems = withContext(Dispatchers.IO) { CoreServices.recovery().inspectAll(context) }
+        val attemptKey = "$refreshNonce:$shizuku"
+        val (items, changed) = withContext(Dispatchers.IO) {
+            var updated = false
+            if (shizuku == ShizukuStatus.READY && autoAttemptedKey != attemptKey) {
+                if (com.dexadvanced.shizuku.DisplayRecoveryProvider.shouldAutoRecover(context)) {
+                    if (com.dexadvanced.shizuku.DisplayRecoveryProvider.recoverIfAutoEligible(context)) {
+                        updated = true
+                    }
+                }
+                if (DexSessionScale.pending(context)) {
+                    val restored = runCatching { DexSessionScale.restore(context) }.getOrDefault(false)
+                    if (restored) updated = true
+                }
+                val initial = CoreServices.recovery().inspectAll(context)
+                for (item in initial) {
+                    if (item.pending() && item.recoverableNow() && !item.corrupted()
+                        && item.moduleId() != com.dexadvanced.shizuku.DisplayRecoveryProvider.MODULE_ID
+                        && item.moduleId() !in loadedFeatures
+                    ) {
+                        val outcome = CoreServices.recovery().recoverModule(context, item.moduleId())
+                        if (outcome.success()) updated = true
+                    }
+                }
+            }
+            CoreServices.recovery().inspectAll(context) to updated
+        }
+        autoAttemptedKey = attemptKey
+        recoveryItems = items
+        if (changed) onRefresh()
     }
     val operation = ModulePackageChange.operation.collectAsStateWithLifecycle().value
     val busy = operation != null || ModuleInstaller.busy(context)

@@ -35,12 +35,29 @@ object DisplayRecoveryProvider : RecoveryRegistry.Provider {
 
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<Runnable>()
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     @Volatile private var monitoring = false
     private var displayListener: DisplayManager.DisplayListener? = null
     private var listenerThread: HandlerThread? = null
 
     fun register() {
         CoreServices.recovery().register(this)
+    }
+
+    @JvmStatic
+    fun addListener(listener: Runnable) {
+        listeners.addIfAbsent(listener)
+    }
+
+    @JvmStatic
+    fun removeListener(listener: Runnable) {
+        listeners.remove(listener)
+    }
+
+    private fun notifyListeners() {
+        if (listeners.isEmpty()) return
+        mainHandler.post { listeners.forEach { runCatching { it.run() } } }
     }
 
     private fun prefs(context: Context) =
@@ -118,16 +135,38 @@ object DisplayRecoveryProvider : RecoveryRegistry.Provider {
     }
 
     @JvmStatic
+    fun shouldAutoRecover(context: Context): Boolean {
+        val app = context.applicationContext
+        return prefs(app).getBoolean(KEY_DEFERRED, false) || hasOrphanedPending(app)
+    }
+
+    @JvmStatic
+    fun recoverIfAutoEligible(context: Context): Boolean {
+        val app = context.applicationContext
+        if (!shouldAutoRecover(app)) return false
+        if (ShizukuAccess.status() != ShizukuStatus.READY) return false
+        if (CoreServices.packageChange().isPreparingFor(MODULE_ID)) return false
+        val hadPending = hasLocalPending(app)
+        runCatching { recover(app) }.onFailure {
+            DiagnosticLog.record(app, "core", "display.recovery-auto", it)
+        }
+        val changed = hadPending != hasLocalPending(app)
+        if (changed) notifyListeners()
+        return changed
+    }
+
+    @JvmStatic
     fun resume(context: Context) {
         val app = context.applicationContext
-        val p = prefs(app)
-        if (!p.getBoolean(KEY_DEFERRED, false) && !hasOrphanedPending(app)) return
+        if (!shouldAutoRecover(app)) return
         if (ShizukuAccess.status() != ShizukuStatus.READY) return
         if (CoreServices.packageChange().isPreparingFor(MODULE_ID)) return
         background.launch {
+            val hadPending = hasLocalPending(app)
             runCatching { recover(app) }.onFailure {
                 DiagnosticLog.record(app, "core", "display.recovery-resume", it, coroutine = "DisplayRecoveryProvider.resume")
             }
+            if (hadPending != hasLocalPending(app)) notifyListeners()
         }
     }
 

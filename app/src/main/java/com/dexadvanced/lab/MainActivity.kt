@@ -338,6 +338,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, HostCo
         com.dexadvanced.shizuku.DexSessionScale.resume(this)
         com.dexadvanced.shizuku.DisplayRecoveryProvider.resume(this)
         InstallStatusReceiver.listener = installRefresh
+        com.dexadvanced.shizuku.DisplayRecoveryProvider.addListener(installRefresh)
         shizukuStatus = ShizukuAccess.status()
         installRefresh.run()
         resumeSharedScreenPower()
@@ -350,6 +351,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, HostCo
     }
 
     override fun onPause() {
+        com.dexadvanced.shizuku.DisplayRecoveryProvider.removeListener(installRefresh)
         if (InstallStatusReceiver.listener === installRefresh) {
             InstallStatusReceiver.listener = null
         }
