@@ -132,7 +132,7 @@
       "id": "dexwallpaper",
       "title": "DeX Live Wallpaper",
       "description": "POC for separate Samsung DeX video wallpaper: checks firmware/Shizuku capability and previews video without touching phone wallpaper.",
-      "version": "0.1.0-dev.3",
+      "version": "0.1.0-dev.4",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -165,28 +165,26 @@
         "vi": "POC hình nền video riêng cho Samsung DeX: kiểm tra khả năng firmware/Shizuku và xem trước video, không ảnh hưởng hình nền điện thoại."
       },
       "filename": "DexAdvanced-dexwallpaper.apk",
-      "size": 213286,
-      "sha256": "bd41ac6f9579e1bcb16500ec07e3acbaa1b2407e473f22ec9cc9cee40b5364cb",
+      "size": 221478,
+      "sha256": "174edecfe9842f45cf9865c086fa8c4aa2488d5a298f01093e4fa96da94a32f7",
       "releaseNotes": {
-        "version": "0.1.0-dev.3",
+        "version": "0.1.0-dev.4",
         "releaseDate": "2026-12-23",
         "translations": {
           "en": {
             "features": [
-              "Fixes setWallpaperComponentChecked parameter order to (desc, pkg, which=9, userId=0, extras).",
-              "Adds backup-first live POC test to bind an installed WallpaperService (AiWallpaperService) strictly to the DeX slot (which=9, displayId=42) without touching phone/lock wallpaper.",
-              "Adds backup-first POC test for Samsung native IWallpaperManager.setVideoWallpaper on which=9 using a chosen local video.",
-              "Adds one-tap Restore DeX wallpaper using Samsung semRestoreBackupWallpaper (and saved image fallback) before any mutation."
+              "Removes the nonexistent-component gate test (already proven allowed on SM-S928B One UI 9.0).",
+              "Unblocks the live AiWallpaperService and Samsung native setVideoWallpaper POC tests on which=9 (displayId=42) even when makeBackup(9) is unavailable, while attempting raw file backup and restoring cleanly via saved file or clearWallpaper(which=9).",
+              "Prints exact IWallpaperManager backup/getWallpaper/setWallpaper/clearWallpaper signatures for diagnostics."
             ],
             "fixes": [],
             "improvements": []
           },
           "vi": {
             "features": [
-              "Sửa đúng thứ tự tham số setWallpaperComponentChecked thành (desc, pkg, which=9, userId=0, extras).",
-              "Thêm nút thử nghiệm POC có sao lưu trước để gắn WallpaperService có sẵn (AiWallpaperService) riêng vào khe DeX (which=9, displayId=42), không đụng hình nền điện thoại/màn hình khóa.",
-              "Thêm nút thử nghiệm POC có sao lưu trước cho API video gốc của Samsung (IWallpaperManager.setVideoWallpaper) trên which=9 với video đã chọn.",
-              "Thêm nút Khôi phục hình nền DeX ban đầu bằng semRestoreBackupWallpaper (kèm fallback ảnh gốc) trước mọi thay đổi."
+              "Gỡ nút thử component giả (đã xác nhận cổng quyền which=9 được mở trên SM-S928B One UI 9.0).",
+              "Cho phép chạy thật 2 bài test AiWallpaperService và Samsung setVideoWallpaper trên which=9 (displayId=42) ngay cả khi makeBackup(9) không khả dụng, vẫn thử sao lưu file gốc và hỗ trợ khôi phục bằng file gốc hoặc clearWallpaper(which=9).",
+              "In thêm chữ ký chính xác của backup/getWallpaper/setWallpaper/clearWallpaper trên IWallpaperManager."
             ],
             "fixes": [],
             "improvements": []
