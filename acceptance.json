@@ -1,7 +1,7 @@
 {
-  "buildId": "3763e81568e976aec82b42b6fdff8fb40017f471-51232701458-1",
-  "hostVersionCode": 113,
-  "hostVersionName": "0.4.38",
+  "buildId": "50100a3882adc1d7ddefd2bd25f9e546e3b90f9c-51235970424-1",
+  "hostVersionCode": 114,
+  "hostVersionName": "0.4.39",
   "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
   "signingMode": "persistent",
   "core": {
@@ -120,28 +120,36 @@
   },
   "base": {
     "filename": "DexAdvanced-base.apk",
-    "size": 19573558,
-    "sha256": "3a017d4cde0d7a49af1fcb2516f9d4e2eb89c0cbce3cec59c8efa70fefb2af50"
+    "size": 19610422,
+    "sha256": "30f82d48bf589bec73a284f20038f178029a5ac20486197d3b5700de4dc85d65"
   },
   "releaseNotes": {
-    "version": "0.4.38",
+    "version": "0.4.39",
     "releaseDate": "2026-12-23",
     "translations": {
       "en": {
-        "features": [],
-        "fixes": [
-          "Automatically ran eligible pending recovery (deferred/orphaned Display Control journals, legacy DexSessionScale, and uninstalled modules) in the background when opening the app or Overview tab without requiring a manual button press.",
-          "Added a listener notification in DisplayRecoveryProvider so the Overview UI updates automatically once background recovery completes while keeping the manual fallback only for non-recoverable items (e.g. disconnected monitor or corrupted journal)."
+        "features": [
+          "Added per-module data cleanup on confirmed uninstall: removing any module deletes that module's saved settings, profiles, tutorial state, update notices, release notes history, and pin entry while preserving other modules and Base data. Updates keep all data intact.",
+          "Added fresh-install cleanup for stale Shizuku /data/local/tmp/<pkg>-* journals left behind after uninstalling and reinstalling DeX Advanced, without affecting upgrades.",
+          "Added an explicit \"Release disconnected displays\" confirmation action on Overview to drop pending records only for monitors that are currently disconnected (never dropping connected displays or falsely reporting hardware restoration)."
         ],
-        "improvements": []
+        "fixes": [],
+        "improvements": [
+          "Updated the module uninstall confirmation message to note that the module's saved settings and data will be deleted.",
+          "Excluded file and database domains alongside shared preferences in data_extraction_rules.xml."
+        ]
       },
       "vi": {
-        "features": [],
-        "fixes": [
-          "Tự động chạy phục hồi ngầm cho các journal đủ điều kiện (Display Control bị hoãn/sau khi gỡ, legacy DexSessionScale và các module đã gỡ) khi mở ứng dụng hoặc tab Tổng quan mà không cần bấm nút thủ công.",
-          "Bổ sung callback làm mới giao diện trong DisplayRecoveryProvider để tab Tổng quan tự cập nhật khi phục hồi xong; chỉ giữ nút thủ công cho trường hợp chưa thể tự khôi phục (như màn hình gốc chưa kết nối hoặc journal lỗi)."
+        "features": [
+          "Tự động xóa sạch dữ liệu riêng của từng module khi xác nhận gỡ cài đặt (cài đặt, profile, hướng dẫn, thông báo cập nhật, lịch sử ghi chú và ghim), không ảnh hưởng module khác hay Base. Cập nhật module vẫn giữ nguyên dữ liệu.",
+          "Tự động dọn các thư mục journal Shizuku cũ trong /data/local/tmp/<pkg>-* khi cài mới lại DeX Advanced sau khi gỡ app (không chạy khi nâng cấp từ bản cũ).",
+          "Thêm nút \"Giải phóng màn hình đã ngắt kết nối\" có xác nhận trong Tổng quan để chỉ xóa hồ sơ chờ phục hồi của màn hình đang ngắt kết nối (giữ nguyên màn hình đang cắm và không báo sai là đã khôi phục phần cứng)."
         ],
-        "improvements": []
+        "fixes": [],
+        "improvements": [
+          "Cập nhật nội dung hộp thoại xác nhận gỡ module cho rõ việc sẽ xóa toàn bộ dữ liệu của module đó.",
+          "Bổ sung loại trừ file và database bên cạnh sharedpref trong data_extraction_rules.xml."
+        ]
       }
     }
   }
