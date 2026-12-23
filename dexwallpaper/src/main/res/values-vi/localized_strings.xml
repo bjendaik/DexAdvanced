@@ -38,8 +38,8 @@
     <string name="dwp_run_probe">Chạy kiểm tra</string>
     <string name="dwp_running_probe">Đang kiểm tra…</string>
     <string name="dwp_test_token">Thử token TYPE_WALLPAPER</string>
-    <string name="dwp_test_token_desc">Tạo rồi gỡ ngay một window token rỗng trên màn hình DeX qua Shizuku UID 2000 (vô hình, không ảnh hưởng hiển thị).</string>
-    <string name="dwp_test_gate">Kiểm tra quyền which=9</string>
+    <string name="dwp_test_token_desc">DEV.4 thử thật AiWallpaperService và Samsung setVideoWallpaper trên which=9 (chỉ DeX). Khi khôi phục sẽ dùng clearWallpaper(which=9) nếu không có bản sao lưu. “Xem API hình nền” chỉ đọc, không thay đổi gì.</string>
+    <string name="dwp_test_gate">Xem API hình nền</string>
     <string name="dwp_test_live">Thử Live Wallpaper trên DeX</string>
     <string name="dwp_test_video">Thử Video gốc trên DeX</string>
     <string name="dwp_restore_dex">Khôi phục hình nền DeX</string>

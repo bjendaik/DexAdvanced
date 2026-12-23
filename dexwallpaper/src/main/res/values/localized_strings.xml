@@ -38,8 +38,8 @@
     <string name="dwp_run_probe">Run probe</string>
     <string name="dwp_running_probe">Probing…</string>
     <string name="dwp_test_token">Test TYPE_WALLPAPER token</string>
-    <string name="dwp_test_token_desc">Creates and immediately removes an empty window token on the active DeX display via Shizuku UID 2000 (invisible, zero side effects).</string>
-    <string name="dwp_test_gate">Test which=9 permission</string>
+    <string name="dwp_test_token_desc">DEV.4 tests real AiWallpaperService and Samsung native setVideoWallpaper on which=9 (DeX only). Restore falls back to clearWallpaper(which=9) if no backup is available. “Inspect wallpaper APIs” is strictly read-only.</string>
+    <string name="dwp_test_gate">Inspect wallpaper APIs</string>
     <string name="dwp_test_live">Test Live Wallpaper on DeX</string>
     <string name="dwp_test_video">Test Native Video on DeX</string>
     <string name="dwp_restore_dex">Restore DeX wallpaper</string>

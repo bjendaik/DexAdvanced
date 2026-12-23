@@ -197,22 +197,7 @@ fun DexWallpaperPanel(
                         Text(stringResource(R.string.dwp_test_token))
                     }
 
-                    OutlinedButton(
-                        enabled = !probeBusy && shizuku == ShizukuStatus.READY,
-                        onClick = {
-                            probeBusy = true
-                            scope.launch {
-                                val result = DexWallpaperProbeClient.testDexWallpaperPermissionGate(context, dexDisplayId)
-                                DiagnosticLog.detail(context, "dexwallpaper", "poc.gate-test", "DexPermissionGate", result)
-                                probeReport = if (probeReport.isBlank()) result else "$probeReport\n\n$result"
-                                probeBusy = false
-                            }
-                        },
-                    ) {
-                        Text(stringResource(R.string.dwp_test_gate))
-                    }
-
-                    OutlinedButton(
+                    Button(
                         enabled = !probeBusy && shizuku == ShizukuStatus.READY && dexDisplayId > 0,
                         onClick = {
                             probeBusy = true
@@ -231,7 +216,7 @@ fun DexWallpaperPanel(
                         Text(stringResource(R.string.dwp_test_live))
                     }
 
-                    OutlinedButton(
+                    Button(
                         enabled = !probeBusy && shizuku == ShizukuStatus.READY && dexDisplayId > 0 && !settings.videoUri.isNullOrBlank(),
                         onClick = {
                             probeBusy = true
@@ -271,6 +256,21 @@ fun DexWallpaperPanel(
                         },
                     ) {
                         Text(stringResource(R.string.dwp_restore_dex))
+                    }
+
+                    OutlinedButton(
+                        enabled = !probeBusy && shizuku == ShizukuStatus.READY,
+                        onClick = {
+                            probeBusy = true
+                            scope.launch {
+                                val result = DexWallpaperProbeClient.testDexWallpaperPermissionGate(context, dexDisplayId)
+                                DiagnosticLog.detail(context, "dexwallpaper", "poc.api-sigs", "DexWallpaperApiSigs", result)
+                                probeReport = if (probeReport.isBlank()) result else "$probeReport\n\n$result"
+                                probeBusy = false
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.dwp_test_gate))
                     }
 
                     if (probeReport.isNotBlank()) {
