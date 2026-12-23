@@ -192,20 +192,25 @@ class DexWallpaperProbeService @JvmOverloads constructor(
     companion object {
         internal fun extractGrantedPermissions(dumpsysPackage: String): Set<String> {
             val result = mutableSetOf<String>()
-            var inInstall = false
+            var inSection = false
+            var inOtherUser = false
             for (raw in dumpsysPackage.lineSequence()) {
                 val line = raw.trim()
-                if (line.startsWith("install permissions:") || line.startsWith("runtime permissions:")) {
-                    inInstall = true
+                if (line.startsWith("User ")) {
+                    inOtherUser = !line.startsWith("User 0:")
+                    inSection = false
                     continue
                 }
-                if (inInstall && (line.startsWith("User ") || line.startsWith("Shared users:") || line.startsWith("Queries:"))) {
-                    if (!line.startsWith("User 0:")) {
-                        inInstall = false
-                        continue
-                    }
+                if (line.startsWith("Shared users:") || line.startsWith("Queries:")) {
+                    inSection = false
+                    inOtherUser = false
+                    continue
                 }
-                if (inInstall && line.contains(": granted=true")) {
+                if (line.startsWith("install permissions:") || line.startsWith("runtime permissions:")) {
+                    inSection = !inOtherUser
+                    continue
+                }
+                if (inSection && line.contains(": granted=true")) {
                     result.add(line.substringBefore(":").trim())
                 }
             }
