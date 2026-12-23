@@ -73,9 +73,14 @@
     <string name="module_no_resources">Không dùng tài nguyên độc quyền</string>
     <string name="module_no_permissions">Không cần quyền đặc biệt</string>
     <string name="module_confirm_remove_title">Gỡ cài đặt %1$s?</string>
-    <string name="module_confirm_remove_body">Chỉ module này được gỡ. Lab sẽ dừng an toàn các chức năng có thể bị gián đoạn. Android có thể khởi động lại ứng dụng.</string>
+    <string name="module_confirm_remove_body">Chỉ module này được gỡ và toàn bộ cài đặt, dữ liệu của module này sẽ bị xóa sạch. Lab sẽ dừng an toàn các chức năng đang chạy trước. Android có thể khởi động lại ứng dụng.</string>
     <string name="recovery_center_title">Phục hồi hệ thống</string>
     <string name="recovery_run_all">Phục hồi tất cả</string>
+    <string name="recovery_release_disconnected">Giải phóng màn hình đã ngắt kết nối</string>
+    <string name="recovery_release_disconnected_title">Giải phóng hồ sơ màn hình đã ngắt kết nối?</string>
+    <string name="recovery_release_disconnected_body">Chỉ xóa hồ sơ chờ phục hồi của các màn hình hiện đang ngắt kết nối; màn hình đang cắm không bị bỏ qua. Android có thể vẫn giữ độ phân giải/DPI cũ trên màn hình đó cho đến khi cắm lại và đặt lại.</string>
+    <string name="recovery_release_disconnected_confirm">Giải phóng</string>
+    <string name="recovery_release_disconnected_done">Đã xóa hồ sơ màn hình ngắt kết nối (chưa khôi phục phần cứng).</string>
     <string name="recovery_pending_warning">Phát hiện cấu hình hệ thống chưa hoàn nguyên từ phiên trước. Hãy phục hồi trước khi cài/gỡ/cập nhật module.</string>
     <string name="lab_update_confirmation_pending">Đang chờ Android xác nhận cập nhật Lab…</string>
     <string name="lab_update_complete">Đã cập nhật Lab.</string>

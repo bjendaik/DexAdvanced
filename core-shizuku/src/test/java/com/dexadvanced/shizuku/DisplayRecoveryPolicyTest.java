@@ -51,4 +51,11 @@ public class DisplayRecoveryPolicyTest {
         assertTrue(DisplayRecoveryPolicy.shouldPreserveAfterRecover(true, true, false));
         assertFalse(DisplayRecoveryPolicy.shouldPreserveAfterRecover(true, true, true));
     }
+
+    @Test public void discardsOnlyDisconnectedOrOtherUserEntries() {
+        assertFalse(DisplayRecoveryPolicy.canDiscardDisconnectedEntry(true, true));
+        assertTrue(DisplayRecoveryPolicy.canDiscardDisconnectedEntry(false, true));
+        assertTrue(DisplayRecoveryPolicy.canDiscardDisconnectedEntry(true, false));
+        assertTrue(DisplayRecoveryPolicy.canDiscardDisconnectedEntry(false, false));
+    }
 }

@@ -74,6 +74,11 @@ final class DisplayRecoveryPolicy {
         return !targetConnected || !userMatches || !verified;
     }
 
+    /** Returns true only when a journal entry's target display is not currently connected or belongs to another user. */
+    static boolean canDiscardDisconnectedEntry(boolean targetConnected, boolean userMatches) {
+        return !targetConnected || !userMatches;
+    }
+
     /** Returns true if the active Display.Mode spec matches what Display Control wrote or observed. */
     static boolean matchesMode(String currentEncoded, String appliedEncoded) {
         return currentEncoded != null && !currentEncoded.isEmpty() && currentEncoded.equals(appliedEncoded);

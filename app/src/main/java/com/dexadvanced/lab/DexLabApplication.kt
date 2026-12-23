@@ -14,6 +14,7 @@ class DexLabApplication : Application() {
         // The Camera worker uses the same UID, but only the host owns Core and package lifecycle tasks.
         if (getProcessName() != packageName) return
         LegacyUpgradeMigration.initialize(this)
+        ModuleDataCleaner.initFreshInstallCleanup(this)
         DiagnosticLog.initialize { module -> diagnosticBuild(this, module) }
         CrashReport.install(this)
         ModulePackageChange.resume(this)

@@ -72,6 +72,18 @@ object DexSessionScale {
 
     fun restoreForRemoval(context: Context): Boolean = restore(context, true)
 
+    /** Restores if the display is connected; otherwise discards the stale scale.json record. */
+    @JvmStatic
+    fun discardDisconnected(context: Context): Boolean = synchronized(lock) {
+        if (!pending(context)) return@synchronized true
+        if (ShizukuAccess.status() != ShizukuStatus.READY) return@synchronized false
+        withService(context, stopWhen = { cleared: Boolean -> cleared }) { api, binder ->
+            val remains = api.discardDisconnected(binder)
+            rememberJournal(context, remains)
+            !remains
+        }
+    }
+
     /** Returns true when a durable legacy scale.json journal exists and Base can recover it later. */
     fun canDeferForRemoval(context: Context): Boolean = synchronized(lock) {
         if (!pending(context)) return@synchronized true

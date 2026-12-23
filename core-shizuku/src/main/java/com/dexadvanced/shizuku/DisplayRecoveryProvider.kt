@@ -32,6 +32,7 @@ object DisplayRecoveryProvider : RecoveryRegistry.Provider {
     const val KEY_CORRUPTED = "journal_corrupted"
     const val KEY_SUMMARY = "pending_summary"
     const val KEY_MANUAL_HINT = "pending_manual_hint"
+    const val KEY_DISCONNECTED = "pending_disconnected"
 
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
@@ -75,6 +76,9 @@ object DisplayRecoveryProvider : RecoveryRegistry.Provider {
     fun hasCorrupted(context: Context): Boolean = prefs(context).getBoolean(KEY_CORRUPTED, false)
 
     @JvmStatic
+    fun hasDisconnected(context: Context): Boolean = prefs(context).getBoolean(KEY_DISCONNECTED, false)
+
+    @JvmStatic
     fun markDeferred(context: Context, verified: Boolean, summary: String = "") {
         val edit = prefs(context).edit()
             .putBoolean(KEY_OWNED, true)
@@ -94,6 +98,7 @@ object DisplayRecoveryProvider : RecoveryRegistry.Provider {
                 .remove(KEY_CORRUPTED)
                 .remove(KEY_SUMMARY)
                 .remove(KEY_MANUAL_HINT)
+                .remove(KEY_DISCONNECTED)
                 .commit()
         ) { "Could not clear display recovery state" }
     }
@@ -325,6 +330,45 @@ object DisplayRecoveryProvider : RecoveryRegistry.Provider {
         }
     }
 
+    @JvmStatic
+    fun discardDisconnected(context: Context): String {
+        val c = context.applicationContext
+        check(ShizukuAccess.status() == ShizukuStatus.READY) { "Shizuku ADB shell (UID 2000) is not ready." }
+        return synchronized(lock) {
+            val result = withShell(c) { it.discardDisconnected() }
+            val stillPending = result.getBoolean("pending")
+            val corrupted = result.getBoolean("corrupted")
+            val wasDeferred = prefs(c).getBoolean(KEY_DEFERRED, false)
+            if (!stillPending && !corrupted) {
+                clearState(c)
+            } else {
+                persistInspection(c, result, keepDeferred = wasDeferred)
+            }
+            notifyListeners()
+            result.getString("message", "").orEmpty().ifEmpty {
+                if (stillPending) "Remaining display records are still connected or corrupted."
+                else "Disconnected display records cleared."
+            }
+        }
+    }
+
+    @JvmStatic
+    fun clearStaleOnFreshInstall(context: Context): Boolean {
+        val c = context.applicationContext
+        if (ShizukuAccess.status() != ShizukuStatus.READY) return false
+        return synchronized(lock) {
+            val result = withShell(c) { it.clearStaleOnFreshInstall() }
+            val ok = result.getBoolean("ok")
+            if (ok) {
+                clearState(c)
+                c.getSharedPreferences("lab_dex_session", Context.MODE_PRIVATE).edit().clear().commit()
+                c.getSharedPreferences("lab_multimonitor_recovery", Context.MODE_PRIVATE).edit().clear().commit()
+                notifyListeners()
+            }
+            ok
+        }
+    }
+
     private fun persistInspection(context: Context, info: Bundle, keepDeferred: Boolean) {
         val pending = info.getBoolean("pending")
         val corrupted = info.getBoolean("corrupted")
@@ -337,6 +381,7 @@ object DisplayRecoveryProvider : RecoveryRegistry.Provider {
             .putBoolean(KEY_CORRUPTED, corrupted)
             .putBoolean(KEY_VERIFIED, !corrupted)
             .putBoolean(KEY_DEFERRED, keepDeferred && pending && !corrupted)
+            .putBoolean(KEY_DISCONNECTED, info.getBoolean("hasDisconnected") && !corrupted)
         val summary = info.getString("summary", "")
         if (!summary.isNullOrEmpty()) edit.putString(KEY_SUMMARY, summary)
         val hint = info.getString("manualHint", "")

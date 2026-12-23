@@ -175,6 +175,9 @@ public final class InstallStatusReceiver extends BroadcastReceiver {
         boolean first = PackageActivityLog.finish(context, operation, outcome,
                 status == PackageInstaller.STATUS_SUCCESS ? "" : "PackageInstaller " + status + ": " + detail);
         if (first && status == PackageInstaller.STATUS_SUCCESS) {
+            if (action == ModulePackageChange.Action.REMOVE && operation.getModuleId() != null) {
+                ModuleDataCleaner.clearForRemovedModule(context, operation.getModuleId());
+            }
             var pinModules = intent.getStringArrayListExtra(EXTRA_PIN_MODULES);
             if (pinModules != null) {
                 for (String id : pinModules) {

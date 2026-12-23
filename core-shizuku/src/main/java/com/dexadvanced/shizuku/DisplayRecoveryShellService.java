@@ -84,6 +84,18 @@ public final class DisplayRecoveryShellService extends IDisplayRecoveryShell.Stu
     }
 
     @Override
+    public synchronized Bundle discardDisconnected() {
+        authorize();
+        return discardDisconnectedInternal();
+    }
+
+    @Override
+    public synchronized Bundle clearStaleOnFreshInstall() {
+        authorize();
+        return clearStaleOnFreshInstallInternal();
+    }
+
+    @Override
     public void destroy() {
         int caller = Binder.getCallingUid();
         if (Process.myUid() != 2000 || (caller != ownerUid && caller != 2000)) {
@@ -99,6 +111,7 @@ public final class DisplayRecoveryShellService extends IDisplayRecoveryShell.Stu
             out.putBoolean("pending", false);
             out.putBoolean("corrupted", false);
             out.putBoolean("recoverableNow", false);
+            out.putBoolean("hasDisconnected", false);
             out.putString("summary", "");
             return out;
         }
@@ -210,6 +223,7 @@ public final class DisplayRecoveryShellService extends IDisplayRecoveryShell.Stu
         out.putBoolean("pending", pending);
         out.putBoolean("corrupted", corrupted);
         out.putBoolean("recoverableNow", recoverableNow && !corrupted);
+        out.putBoolean("hasDisconnected", needsReconnect && !corrupted);
         if (corrupted) {
             out.putString("summary", "Corrupted display recovery journal: " + String.join(", ", corruptParts));
             out.putString("manualHint", "Check monitor resolution/scale and reinstall Display Control if needed. Corrupted journals are preserved.");
@@ -268,6 +282,177 @@ public final class DisplayRecoveryShellService extends IDisplayRecoveryShell.Stu
         status.putString("message", msg);
         status.putBoolean("ok", errors.isEmpty() && !status.getBoolean("corrupted"));
         return status;
+    }
+
+    private Bundle discardDisconnectedInternal() {
+        List<String> notes = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
+        if (!directory.exists()) {
+            Bundle out = new Bundle();
+            out.putBoolean("ok", true);
+            out.putBoolean("pending", false);
+            out.putBoolean("corrupted", false);
+            out.putBoolean("hasDisconnected", false);
+            out.putString("message", "No pending display recovery.");
+            return out;
+        }
+        try {
+            // First restore everything that IS currently connected or system-global.
+            recoverInternal();
+            ensureSafeDir();
+            List<ScreenInfo> screens = listDisplays();
+            int currentUser = currentUserId();
+
+            // external-scale.json: drop ONLY disconnected/other-user entries.
+            try {
+                JSONObject data = readJson("external-scale.json");
+                if (data != null) {
+                    Map<String, JSONObject> keep = new LinkedHashMap<>();
+                    int dropped = 0;
+                    for (Iterator<String> it = data.keys(); it.hasNext(); ) {
+                        String identity = it.next();
+                        JSONObject entry = data.getJSONObject(identity);
+                        int user = entry.getInt("user");
+                        boolean connected = findUniqueExternal(screens, identity) != null;
+                        if (DisplayRecoveryPolicy.canDiscardDisconnectedEntry(connected, user == currentUser)) {
+                            dropped++;
+                        } else {
+                            keep.put(identity, entry);
+                        }
+                    }
+                    if (keep.isEmpty()) {
+                        deleteJson("external-scale.json");
+                    } else {
+                        JSONObject next = new JSONObject();
+                        for (var e : keep.entrySet()) next.put(e.getKey(), e.getValue());
+                        writeJson("external-scale.json", next);
+                    }
+                    if (dropped > 0) notes.add("Dropped " + dropped + " disconnected external scale record(s)");
+                }
+            } catch (Exception e) {
+                errors.add("external-scale.json: " + describe(e));
+            }
+
+            // brightness.json: DDC/CI monitor brightness cannot be restored without reconnecting the monitor.
+            try {
+                JSONObject data = readJson("brightness.json");
+                if (data != null) {
+                    validateBrightness(data);
+                    deleteJson("brightness.json");
+                    notes.add("Dropped monitor brightness record");
+                }
+            } catch (Exception e) {
+                errors.add("brightness.json: " + describe(e));
+            }
+
+            // mode.json: drop only if target display is disconnected.
+            try {
+                JSONObject data = readJson("mode.json");
+                if (data != null) {
+                    String identity = data.getString("display");
+                    if (findUniqueExternal(screens, identity) == null) {
+                        deleteJson("mode.json");
+                        notes.add("Dropped disconnected mode marker");
+                    }
+                }
+            } catch (Exception e) {
+                errors.add("mode.json: " + describe(e));
+            }
+
+            // samsung.json: drop only if target display is disconnected or already disabled.
+            try {
+                JSONObject data = readJson("samsung.json");
+                if (data != null) {
+                    String identity = data.getString("display");
+                    if (!data.optBoolean("enabled", true) || findUniqueExternal(screens, identity) == null) {
+                        deleteJson("samsung.json");
+                        notes.add("Dropped disconnected Samsung High Refresh marker");
+                    }
+                }
+            } catch (Exception e) {
+                errors.add("samsung.json: " + describe(e));
+            }
+
+            // Clean up empty directory once nothing remains.
+            deleteIfEmptyDir(directory);
+        } catch (Exception error) {
+            errors.add(describe(error));
+        }
+        Bundle status = inspectInternal();
+        String msg;
+        if (!notes.isEmpty() && errors.isEmpty()) {
+            msg = String.join(" · ", notes);
+        } else if (!errors.isEmpty()) {
+            msg = String.join(" · ", errors);
+        } else {
+            msg = status.getString("summary", "");
+        }
+        status.putString("message", msg);
+        status.putBoolean("ok", errors.isEmpty() && !status.getBoolean("corrupted"));
+        return status;
+    }
+
+    private Bundle clearStaleOnFreshInstallInternal() {
+        List<String> notes = new ArrayList<>();
+        // Attempt safe restoration of any still-connected settings before removing stale tmp directories.
+        try {
+            if (directory.exists()) {
+                recoverInternal();
+            }
+        } catch (Exception ignored) { }
+
+        String pkg = context.getPackageName();
+        String[] dirs = {
+                pkg + "-display-recovery",
+                pkg + "-dex-session",
+                pkg + "-multimonitor-recovery",
+        };
+        File tmpRoot = new File("/data/local/tmp");
+        for (String name : dirs) {
+            File target = new File(tmpRoot, name);
+            if (target.exists() && deleteRecursiveIfSafe(tmpRoot, target, name)) {
+                notes.add("Cleared " + name);
+            }
+        }
+        Bundle out = new Bundle();
+        out.putBoolean("ok", true);
+        out.putBoolean("pending", false);
+        out.putBoolean("corrupted", false);
+        out.putBoolean("hasDisconnected", false);
+        out.putString("message", notes.isEmpty() ? "No stale data found." : String.join(" · ", notes));
+        return out;
+    }
+
+    private static boolean deleteRecursiveIfSafe(File tmpRoot, File target, String expectedName) {
+        try {
+            File canonicalRoot = tmpRoot.getCanonicalFile();
+            File canonicalTarget = target.getCanonicalFile();
+            if (!expectedName.equals(canonicalTarget.getName())) return false;
+            if (!Objects.equals(canonicalTarget.getParentFile(), canonicalRoot)) return false;
+            return deleteTree(canonicalTarget);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean deleteTree(File file) {
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    deleteTree(child);
+                }
+            }
+        }
+        return file.delete();
+    }
+
+    private static void deleteIfEmptyDir(File dir) {
+        if (!dir.isDirectory()) return;
+        String[] files = dir.list();
+        if (files != null && files.length == 0) {
+            dir.delete();
+        }
     }
 
     private void recoverExternalScales(List<ScreenInfo> screens, int currentUser,
