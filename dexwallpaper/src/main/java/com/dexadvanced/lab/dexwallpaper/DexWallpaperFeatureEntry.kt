@@ -55,6 +55,7 @@ class DexWallpaperFeatureEntry : ModularFeature {
 
     override suspend fun prepareForRemoval(context: Context) {
         DexWallpaperProbeClient.release()
+        runCatching { java.io.File(context.externalCacheDir ?: context.cacheDir, "dexwp_poc.mp4").delete() }
         WallpaperPrefs.clearAll(context)
         settings = WallpaperSettings()
         CoreServices.resources().release(MODULE_ID)

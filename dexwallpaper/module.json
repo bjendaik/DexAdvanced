@@ -5,31 +5,29 @@
     "en": "DeX Live Wallpaper",
     "vi": "Hình nền động DeX"
   },
-  "version": "0.1.0-dev.2",
+  "version": "0.1.0-dev.3",
   "releaseNotes": {
-    "version": "0.1.0-dev.2",
+    "version": "0.1.0-dev.3",
     "releaseDate": "2026-12-23",
     "translations": {
       "en": {
         "features": [
-          "Adds accurate PackageManager.checkPermission checks for com.android.shell (UID 2000) and app context, plus raw dumpsys wallpaper/package filters.",
-          "Inspects Samsung One UI 9.0 dedicated DeX wallpaper slot (which=9, SEM_FLAG_DEX=8): component, type, video fields, displayId, and WallpaperDataManager DEX block.",
-          "Adds an explicit non-destructive permission-gate test for setWallpaperComponent(nonexistent, which=9) and lists setVideo* methods on WallpaperManager."
+          "Fixes setWallpaperComponentChecked parameter order to (desc, pkg, which=9, userId=0, extras).",
+          "Adds backup-first live POC test to bind an installed WallpaperService (AiWallpaperService) strictly to the DeX slot (which=9, displayId=42) without touching phone/lock wallpaper.",
+          "Adds backup-first POC test for Samsung native IWallpaperManager.setVideoWallpaper on which=9 using a chosen local video.",
+          "Adds one-tap Restore DeX wallpaper using Samsung semRestoreBackupWallpaper (and saved image fallback) before any mutation."
         ],
-        "fixes": [
-          "Fixed dumpsys package permission parser returning false on Android 17 by querying PackageManager directly."
-        ],
+        "fixes": [],
         "improvements": []
       },
       "vi": {
         "features": [
-          "Kiểm tra chính xác quyền của com.android.shell (UID 2000) và app bằng PackageManager.checkPermission, kèm lọc trực tiếp dumpsys wallpaper/package.",
-          "Kiểm tra khe hình nền DeX riêng của Samsung One UI 9.0 (which=9, SEM_FLAG_DEX=8): component, loại hình nền, video, displayId và khối WallpaperDataManager DEX.",
-          "Thêm nút kiểm tra cổng quyền không phá hủy cho setWallpaperComponent(component giả, which=9) và liệt kê các hàm setVideo* trên WallpaperManager."
+          "Sửa đúng thứ tự tham số setWallpaperComponentChecked thành (desc, pkg, which=9, userId=0, extras).",
+          "Thêm nút thử nghiệm POC có sao lưu trước để gắn WallpaperService có sẵn (AiWallpaperService) riêng vào khe DeX (which=9, displayId=42), không đụng hình nền điện thoại/màn hình khóa.",
+          "Thêm nút thử nghiệm POC có sao lưu trước cho API video gốc của Samsung (IWallpaperManager.setVideoWallpaper) trên which=9 với video đã chọn.",
+          "Thêm nút Khôi phục hình nền DeX ban đầu bằng semRestoreBackupWallpaper (kèm fallback ảnh gốc) trước mọi thay đổi."
         ],
-        "fixes": [
-          "Khắc phục lỗi parser dumpsys package trả về false trên Android 17 bằng cách gọi trực tiếp PackageManager."
-        ],
+        "fixes": [],
         "improvements": []
       }
     }

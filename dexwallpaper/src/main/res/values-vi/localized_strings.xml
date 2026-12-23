@@ -40,6 +40,9 @@
     <string name="dwp_test_token">Thử token TYPE_WALLPAPER</string>
     <string name="dwp_test_token_desc">Tạo rồi gỡ ngay một window token rỗng trên màn hình DeX qua Shizuku UID 2000 (vô hình, không ảnh hưởng hiển thị).</string>
     <string name="dwp_test_gate">Kiểm tra quyền which=9</string>
+    <string name="dwp_test_live">Thử Live Wallpaper trên DeX</string>
+    <string name="dwp_test_video">Thử Video gốc trên DeX</string>
+    <string name="dwp_restore_dex">Khôi phục hình nền DeX</string>
     <string name="dwp_copy_report">Sao chép báo cáo</string>
     <string name="dwp_copied">Đã sao chép báo cáo POC vào bộ nhớ tạm.</string>
     <string name="dwp_probe_empty">Nhấn “Chạy kiểm tra” để thu thập thông tin thực tế từ firmware máy này.</string>

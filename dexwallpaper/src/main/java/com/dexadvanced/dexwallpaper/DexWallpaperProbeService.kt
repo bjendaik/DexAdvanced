@@ -74,54 +74,264 @@ class DexWallpaperProbeService @JvmOverloads constructor(
 
     override fun testDexWallpaperPermissionGate(dexDisplayId: Int): String {
         val sb = StringBuilder()
-        sb.appendLine("=== Permission Gate Test (which=9, nonexistent component) ===")
+        sb.appendLine("=== Permission Gate Test (which=9, userId=0, nonexistent component) ===")
         sb.appendLine("dexDisplayId=$dexDisplayId")
         val wm = resolveIWallpaperManager()
             ?: return sb.appendLine("FAILED: IWallpaperManager is null").toString()
 
         val fakeComponent = android.content.ComponentName("com.dexadvanced.nonexistent", ".NoSuchWallpaper")
-        // Test 1: setWallpaperComponentChecked(WallpaperDescription, callingPackage, userId, which=9, extras)
-        sb.appendLine("\n[1] IWallpaperManager.setWallpaperComponentChecked(nonexistent, which=9)")
+        sb.appendLine("\n[1] IWallpaperManager.setWallpaperComponentChecked(nonexistent, 'com.android.shell', which=9, userId=0, null)")
         runCatching {
-            val descBuilderCls = Class.forName("android.app.wallpaper.WallpaperDescription\$Builder")
-            val builder = descBuilderCls.getDeclaredConstructor().newInstance()
-            descBuilderCls.getMethod("setComponent", android.content.ComponentName::class.java).invoke(builder, fakeComponent)
-            val desc = descBuilderCls.getMethod("build").invoke(builder)
+            val desc = buildWallpaperDescription(fakeComponent)
             val method = wm.javaClass.methods.firstOrNull {
                 it.name == "setWallpaperComponentChecked" && it.parameterTypes.size == 5
             } ?: error("method not found")
-            method.invoke(wm, desc, "com.android.shell", 0, 9, null)
-            sb.appendLine("RESULT: UNEXPECTED_SUCCESS (check DeX wallpaper!)")
+            method.invoke(wm, desc, "com.android.shell", 9, 0, null)
+            sb.appendLine("RESULT: UNEXPECTED_SUCCESS")
         }.onFailure { t ->
             val cause = t.cause ?: t
             sb.appendLine("RESULT: ${cause.javaClass.simpleName}: ${cause.message}")
         }
 
-        // Test 2: Inspect WallpaperManager setVideo* / sem* / dex* signatures
-        sb.appendLine("\n[2] WallpaperManager setVideo*/setWallpaperComponent* signatures")
+        sb.appendLine("\n[2] IWallpaperManager backup/restore signatures")
         runCatching {
-            val cls = android.app.WallpaperManager::class.java
-            val sigs = cls.declaredMethods
-                .filter { m ->
-                    val low = m.name.lowercase()
-                    low.contains("video") || low.contains("wallpapercomponent") || low.contains("semset")
-                }
+            val iface = Class.forName("android.app.IWallpaperManager")
+            iface.declaredMethods
+                .filter { m -> m.name.contains("Backup", ignoreCase = true) || m.name.contains("setVideo", ignoreCase = true) }
                 .map { m -> "${m.name}(${m.parameterTypes.joinToString(",") { it.simpleName }})->${m.returnType.simpleName}" }
                 .sorted()
-            if (sigs.isEmpty()) sb.appendLine("(none)") else sigs.forEach { sb.appendLine(it) }
-        }.onFailure {
-            sb.appendLine("ERROR: ${it.javaClass.simpleName}: ${it.message}")
+                .forEach { sb.appendLine(it) }
         }
 
-        // Test 3: Also report current which=9 wallpaper ID before/after confirming no mutation
-        runCatching {
-            val getType = wm.javaClass.methods.firstOrNull { it.name == "semGetWallpaperType" && it.parameterTypes.size == 2 }
-            val getComp = wm.javaClass.methods.firstOrNull { it.name == "semGetWallpaperComponent" && it.parameterTypes.size == 2 }
-            sb.appendLine("\n[3] Post-test which=9 check:")
-            sb.appendLine("semGetWallpaperType(9,0)=${getType?.invoke(wm, 9, 0)}")
-            sb.appendLine("semGetWallpaperComponent(9,0)=${getComp?.invoke(wm, 9, 0)}")
-        }
+        sb.appendLine("\n[3] Current which=9 state (must remain unchanged):")
+        appendWhich9AndPhoneCheck(sb, wm)
         return sb.toString()
+    }
+
+    override fun testLiveComponentOnDex(dexDisplayId: Int, componentFlat: String): String {
+        val sb = StringBuilder()
+        sb.appendLine("=== Live WallpaperService Test on DeX (which=9, displayId=$dexDisplayId) ===")
+        val wm = resolveIWallpaperManager()
+            ?: return sb.appendLine("FAILED: IWallpaperManager is null").toString()
+        val target = android.content.ComponentName.unflattenFromString(componentFlat)
+            ?: return sb.appendLine("FAILED: invalid component '$componentFlat'").toString()
+
+        val backupKey = backupDexWallpaper(sb, wm)
+        sb.appendLine("backupKey=$backupKey")
+        if (backupKey < 0 && !java.io.File(BACKUP_IMAGE_PATH).isFile) {
+            sb.appendLine("ABORTED: backup failed; refusing to modify DeX wallpaper.")
+            return sb.toString()
+        }
+
+        runCatching {
+            val desc = buildWallpaperDescription(target)
+            val method = wm.javaClass.methods.firstOrNull {
+                it.name == "setWallpaperComponentChecked" && it.parameterTypes.size == 5
+            } ?: error("setWallpaperComponentChecked not found")
+            method.invoke(wm, desc, "com.android.shell", 9, 0, null)
+            sb.appendLine("CALL_OK: setWallpaperComponentChecked($componentFlat, which=9, userId=0)")
+        }.onFailure { t ->
+            val cause = t.cause ?: t
+            sb.appendLine("CALL_ERROR: ${cause.javaClass.simpleName}: ${cause.message}")
+        }
+
+        Thread.sleep(800)
+        appendWhich9AndPhoneCheck(sb, wm)
+        val wpDump = runShell(arrayOf("dumpsys", "wallpaper"), maxLines = 1200, maxChars = 80000)
+        sb.appendLine("\n--- Post-test DEX WallpaperDataManager ---")
+        sb.appendLine(extractDexWallpaperSection(wpDump))
+        return sb.toString()
+    }
+
+    override fun testNativeVideoOnDex(dexDisplayId: Int, videoPath: String): String {
+        val sb = StringBuilder()
+        sb.appendLine("=== Samsung Native setVideoWallpaper Test on DeX (which=9, displayId=$dexDisplayId) ===")
+        val wm = resolveIWallpaperManager()
+            ?: return sb.appendLine("FAILED: IWallpaperManager is null").toString()
+        val src = java.io.File(videoPath)
+        if (!src.isFile || src.length() <= 0L) {
+            return sb.appendLine("FAILED: video file unreadable from UID 2000: $videoPath").toString()
+        }
+
+        val staged = java.io.File(STAGED_VIDEO_PATH)
+        runCatching {
+            src.copyTo(staged, overwrite = true)
+            staged.setReadable(true, false)
+        }.onFailure {
+            return sb.appendLine("FAILED: stage copy error: ${it.javaClass.simpleName}: ${it.message}").toString()
+        }
+
+        val backupKey = backupDexWallpaper(sb, wm)
+        sb.appendLine("backupKey=$backupKey staged=${staged.absolutePath} (${staged.length()} bytes)")
+        if (backupKey < 0 && !java.io.File(BACKUP_IMAGE_PATH).isFile) {
+            sb.appendLine("ABORTED: backup failed; refusing to modify DeX wallpaper.")
+            return sb.toString()
+        }
+
+        val method = wm.javaClass.methods.firstOrNull {
+            it.name == "setVideoWallpaper" && it.parameterTypes.size == 8
+        } ?: return sb.appendLine("FAILED: IWallpaperManager.setVideoWallpaper(8 args) not found").toString()
+
+        // Try (path, pkg, fileName, callingPkg, which=9, userId=0, isBackup=false, extras=null)
+        // If framework replies with "user 9", retry with (..., userId=0, which=9, ...).
+        val firstAttempt = runCatching {
+            method.invoke(wm, staged.absolutePath, "com.android.shell", staged.name, "com.android.shell", 9, 0, false, null)
+            "OK(which=9,user=0)"
+        }.getOrElse { t ->
+            val cause = t.cause ?: t
+            "ERR(${cause.javaClass.simpleName}: ${cause.message})"
+        }
+        sb.appendLine("attempt1=$firstAttempt")
+        if (firstAttempt.contains("user 9", ignoreCase = true) || firstAttempt.contains("Invalid user", ignoreCase = true)) {
+            val secondAttempt = runCatching {
+                method.invoke(wm, staged.absolutePath, "com.android.shell", staged.name, "com.android.shell", 0, 9, false, null)
+                "OK(user=0,which=9)"
+            }.getOrElse { t ->
+                val cause = t.cause ?: t
+                "ERR(${cause.javaClass.simpleName}: ${cause.message})"
+            }
+            sb.appendLine("attempt2=$secondAttempt")
+        }
+
+        Thread.sleep(800)
+        appendWhich9AndPhoneCheck(sb, wm)
+        val wpDump = runShell(arrayOf("dumpsys", "wallpaper"), maxLines = 1200, maxChars = 80000)
+        sb.appendLine("\n--- Post-test DEX WallpaperDataManager ---")
+        sb.appendLine(extractDexWallpaperSection(wpDump))
+        return sb.toString()
+    }
+
+    override fun restoreDexWallpaper(backupKey: Int): String {
+        val sb = StringBuilder()
+        sb.appendLine("=== Restore DeX Wallpaper (which=9) ===")
+        val wm = resolveIWallpaperManager()
+            ?: return sb.appendLine("FAILED: IWallpaperManager is null").toString()
+
+        var restored = false
+        val savedKey = if (backupKey > 0) backupKey else readSavedBackupKey()
+        if (savedKey > 0) {
+            runCatching {
+                val m = wm.javaClass.methods.firstOrNull {
+                    it.name.contains("RestoreBackup", ignoreCase = true) && it.parameterTypes.size == 2
+                }
+                if (m != null) {
+                    val res = m.invoke(wm, savedKey, 0)
+                    sb.appendLine("restoreBackup(key=$savedKey, user=0)=$res")
+                    restored = (res as? Boolean) == true
+                } else {
+                    val m1 = wm.javaClass.methods.firstOrNull {
+                        it.name.contains("RestoreBackup", ignoreCase = true) && it.parameterTypes.size == 1
+                    }
+                    if (m1 != null) {
+                        val res = m1.invoke(wm, savedKey)
+                        sb.appendLine("restoreBackup(key=$savedKey)=$res")
+                        restored = (res as? Boolean) == true
+                    } else {
+                        sb.appendLine("restoreBackup method not found on IWallpaperManager")
+                    }
+                }
+            }.onFailure {
+                val c = it.cause ?: it
+                sb.appendLine("restoreBackup.error=${c.javaClass.simpleName}: ${c.message}")
+            }
+        }
+
+        if (!restored) {
+            val file = java.io.File(BACKUP_IMAGE_PATH)
+            if (file.isFile && file.length() > 0L) {
+                runCatching {
+                    val pfd = wm.javaClass.methods.firstOrNull {
+                        it.name == "setWallpaper" && it.parameterTypes.size == 9
+                    }?.invoke(
+                        wm, null, "com.android.shell", null, false, android.os.Bundle(),
+                        9, null, 0, null,
+                    ) as? android.os.ParcelFileDescriptor
+                    if (pfd != null) {
+                        android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfd).use { out ->
+                            file.inputStream().use { input -> input.copyTo(out) }
+                        }
+                        restored = true
+                        sb.appendLine("fallback.setWallpaper(which=9)=OK (${file.length()} bytes)")
+                    } else {
+                        sb.appendLine("fallback.setWallpaper(which=9)=null pfd")
+                    }
+                }.onFailure {
+                    val c = it.cause ?: it
+                    sb.appendLine("fallback.error=${c.javaClass.simpleName}: ${c.message}")
+                }
+            }
+        }
+
+        runCatching { java.io.File(STAGED_VIDEO_PATH).delete() }
+        Thread.sleep(600)
+        appendWhich9AndPhoneCheck(sb, wm)
+        sb.appendLine("restored=$restored")
+        return sb.toString()
+    }
+
+    private fun buildWallpaperDescription(component: android.content.ComponentName): Any {
+        val descBuilderCls = Class.forName("android.app.wallpaper.WallpaperDescription\$Builder")
+        val builder = descBuilderCls.getDeclaredConstructor().newInstance()
+        descBuilderCls.getMethod("setComponent", android.content.ComponentName::class.java).invoke(builder, component)
+        return descBuilderCls.getMethod("build").invoke(builder)!!
+    }
+
+    private fun backupDexWallpaper(sb: StringBuilder, wm: Any): Int {
+        var key = -1
+        runCatching {
+            val m = wm.javaClass.methods.firstOrNull {
+                it.name.contains("MakeBackup", ignoreCase = true) && it.parameterTypes.size == 2
+            }
+            val m1 = wm.javaClass.methods.firstOrNull {
+                it.name.contains("MakeBackup", ignoreCase = true) && it.parameterTypes.size == 1
+            }
+            val res = when {
+                m != null -> m.invoke(wm, 9, 0)
+                m1 != null -> m1.invoke(wm, 9)
+                else -> null
+            }
+            if (res is Int && res > 0) {
+                key = res
+                runCatching { java.io.File(BACKUP_KEY_PATH).writeText(res.toString()) }
+            }
+            sb.appendLine("makeBackup(9)=$res")
+        }.onFailure {
+            val c = it.cause ?: it
+            sb.appendLine("makeBackup.error=${c.javaClass.simpleName}: ${c.message}")
+        }
+
+        // Also attempt raw byte backup of which=9 via getWallpaperWithFeature / getWallpaper.
+        runCatching {
+            val getWp = wm.javaClass.methods.firstOrNull {
+                it.name == "getWallpaperWithFeature" && it.parameterTypes.size == 6
+            }
+            val pfd = getWp?.invoke(wm, "com.android.shell", null, 9, android.os.Bundle(), 0, true)
+                as? android.os.ParcelFileDescriptor
+            if (pfd != null) {
+                val dest = java.io.File(BACKUP_IMAGE_PATH)
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+                    dest.outputStream().use { out -> input.copyTo(out) }
+                }
+                sb.appendLine("fileBackup=${dest.length()} bytes")
+            }
+        }.onFailure {
+            val c = it.cause ?: it
+            sb.appendLine("fileBackup.error=${c.javaClass.simpleName}: ${c.message}")
+        }
+        return key
+    }
+
+    private fun readSavedBackupKey(): Int = runCatching {
+        java.io.File(BACKUP_KEY_PATH).takeIf { it.isFile }?.readText()?.trim()?.toInt() ?: -1
+    }.getOrDefault(-1)
+
+    private fun appendWhich9AndPhoneCheck(sb: StringBuilder, wm: Any) {
+        val getType = wm.javaClass.methods.firstOrNull { it.name == "semGetWallpaperType" && it.parameterTypes.size == 2 }
+        val getComp = wm.javaClass.methods.firstOrNull { it.name == "semGetWallpaperComponent" && it.parameterTypes.size == 2 }
+        val getVid = wm.javaClass.methods.firstOrNull { it.name == "getVideoFilePath" && it.parameterTypes.size == 1 }
+        val getInfo = wm.javaClass.methods.firstOrNull { it.name == "getWallpaperInfoWithFlags" && it.parameterTypes.size == 2 }
+        runCatching { sb.appendLine("phone(which=5) type=${getType?.invoke(wm, 5, 0)} comp=${getComp?.invoke(wm, 5, 0)}") }
+        runCatching { sb.appendLine("dex(which=9) type=${getType?.invoke(wm, 9, 0)} comp=${getComp?.invoke(wm, 9, 0)} info=${getInfo?.invoke(wm, 9, 0)} video=${getVid?.invoke(wm, 9)}") }
     }
 
     override fun testWallpaperToken(dexDisplayId: Int): String {
@@ -256,6 +466,10 @@ class DexWallpaperProbeService @JvmOverloads constructor(
     }.getOrElse { "EXEC_ERROR: ${it.javaClass.simpleName}: ${it.message}" }
 
     companion object {
+        const val BACKUP_KEY_PATH = "/data/local/tmp/dexwp_backup_key"
+        const val BACKUP_IMAGE_PATH = "/data/local/tmp/dexwp_orig_backup.bin"
+        const val STAGED_VIDEO_PATH = "/data/local/tmp/dexwp_poc.mp4"
+
         internal fun extractGrantedPermissions(dumpsysPackage: String): Set<String> {
             val result = mutableSetOf<String>()
             var inSection = false

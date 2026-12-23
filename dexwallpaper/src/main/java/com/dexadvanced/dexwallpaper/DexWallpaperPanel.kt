@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import java.io.File
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -208,6 +210,67 @@ fun DexWallpaperPanel(
                         },
                     ) {
                         Text(stringResource(R.string.dwp_test_gate))
+                    }
+
+                    OutlinedButton(
+                        enabled = !probeBusy && shizuku == ShizukuStatus.READY && dexDisplayId > 0,
+                        onClick = {
+                            probeBusy = true
+                            scope.launch {
+                                val result = DexWallpaperProbeClient.testLiveComponentOnDex(
+                                    context,
+                                    dexDisplayId,
+                                    "com.google.android.apps.aiwallpapers/.service.AiWallpaperService",
+                                )
+                                DiagnosticLog.detail(context, "dexwallpaper", "poc.live-test", "DexLiveTest", result)
+                                probeReport = if (probeReport.isBlank()) result else "$probeReport\n\n$result"
+                                probeBusy = false
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.dwp_test_live))
+                    }
+
+                    OutlinedButton(
+                        enabled = !probeBusy && shizuku == ShizukuStatus.READY && dexDisplayId > 0 && !settings.videoUri.isNullOrBlank(),
+                        onClick = {
+                            probeBusy = true
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    val cacheDir = context.externalCacheDir ?: context.cacheDir
+                                    val dest = File(cacheDir, "dexwp_poc.mp4")
+                                    runCatching {
+                                        context.contentResolver.openInputStream(Uri.parse(settings.videoUri!!))?.use { input ->
+                                            dest.outputStream().use { out -> input.copyTo(out) }
+                                        } ?: error("Cannot open selected video URI")
+                                    }.onFailure {
+                                        return@withContext "FAILED: copy selected video: ${it.javaClass.simpleName}: ${it.message}"
+                                    }
+                                    DexWallpaperProbeClient.testNativeVideoOnDex(context, dexDisplayId, dest.absolutePath)
+                                }
+                                DiagnosticLog.detail(context, "dexwallpaper", "poc.video-test", "DexVideoTest", result)
+                                probeReport = if (probeReport.isBlank()) result else "$probeReport\n\n$result"
+                                probeBusy = false
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.dwp_test_video))
+                    }
+
+                    OutlinedButton(
+                        enabled = !probeBusy && shizuku == ShizukuStatus.READY,
+                        onClick = {
+                            probeBusy = true
+                            scope.launch {
+                                val result = DexWallpaperProbeClient.restoreDexWallpaper(context, -1)
+                                runCatching { File(context.externalCacheDir ?: context.cacheDir, "dexwp_poc.mp4").delete() }
+                                DiagnosticLog.detail(context, "dexwallpaper", "poc.restore", "DexRestore", result)
+                                probeReport = if (probeReport.isBlank()) result else "$probeReport\n\n$result"
+                                probeBusy = false
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.dwp_restore_dex))
                     }
 
                     if (probeReport.isNotBlank()) {

@@ -33,6 +33,15 @@ object DexWallpaperProbeClient {
     suspend fun testDexWallpaperPermissionGate(context: Context, dexDisplayId: Int): String =
         withService(context) { it.testDexWallpaperPermissionGate(dexDisplayId) }
 
+    suspend fun testLiveComponentOnDex(context: Context, dexDisplayId: Int, componentFlat: String): String =
+        withService(context) { it.testLiveComponentOnDex(dexDisplayId, componentFlat) }
+
+    suspend fun testNativeVideoOnDex(context: Context, dexDisplayId: Int, videoPath: String): String =
+        withService(context) { it.testNativeVideoOnDex(dexDisplayId, videoPath) }
+
+    suspend fun restoreDexWallpaper(context: Context, backupKey: Int): String =
+        withService(context) { it.restoreDexWallpaper(backupKey) }
+
     fun release() {
         val args = activeArgs
         val conn = activeConnection
