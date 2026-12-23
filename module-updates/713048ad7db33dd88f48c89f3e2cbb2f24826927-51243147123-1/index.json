@@ -132,7 +132,7 @@
       "id": "dexwallpaper",
       "title": "DeX Live Wallpaper",
       "description": "POC for separate Samsung DeX video wallpaper: checks firmware/Shizuku capability and previews video without touching phone wallpaper.",
-      "version": "0.1.0-dev.6",
+      "version": "0.1.0-dev.7",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -166,28 +166,28 @@
       },
       "filename": "DexAdvanced-dexwallpaper.apk",
       "size": 233766,
-      "sha256": "228472d9e6ccc3b1467c1c87a23fa0b9415312859ad4e43885cc422f95cc1020",
+      "sha256": "006584189e37a08359a55268e0af2e2e0d1ea88d069f82075086e354724f0c2e",
       "releaseNotes": {
-        "version": "0.1.0-dev.6",
+        "version": "0.1.0-dev.7",
         "releaseDate": "2026-12-23",
         "translations": {
           "en": {
-            "features": [
-              "Clears DeX slot (which=9) before testing Samsung native setVideoWallpaper and retries staged/original/null-package/flag variants while verifying phone wallpaper stays unchanged.",
-              "Adds read-only window, SurfaceFlinger, and filtered logcat diagnostics to explain why live wallpaper rendered black and why setVideoWallpaper returned without changing which=9.",
-              "Adds an optional test button for Samsung InfinityWallpaper on DeX (which=9) without modifying Base."
+            "features": [],
+            "fixes": [
+              "Fixes IWallpaperManager.setVideoWallpaper parameter order on One UI 9.0 (arg 5 is userId=0, arg 6 is which=9) discovered from dev.6 logcat."
             ],
-            "fixes": [],
-            "improvements": []
+            "improvements": [
+              "Adds VideoWallpaper, ImageWallpaper, MediaPlayer, and ExoPlayer keywords to filtered logcat output."
+            ]
           },
           "vi": {
-            "features": [
-              "Tự xóa riêng khe DeX (which=9) trước khi thử Samsung setVideoWallpaper và thử các biến thể đường dẫn/package/cờ, đồng thời kiểm tra đảm bảo hình nền điện thoại không đổi.",
-              "Bổ sung đọc chẩn đoán cửa sổ WindowManager, lớp SurfaceFlinger và logcat lọc theo từ khóa hình nền để xác định rõ lý do màn hình đen và lý do setVideoWallpaper chưa áp dụng.",
-              "Thêm nút thử nhanh InfinityWallpaper của Samsung trên DeX (which=9), hoàn toàn không nâng Base."
+            "features": [],
+            "fixes": [
+              "Sửa đúng thứ tự tham số IWallpaperManager.setVideoWallpaper trên One UI 9.0 (tham số 5 là userId=0, tham số 6 là which=9) phát hiện từ logcat bản dev.6."
             ],
-            "fixes": [],
-            "improvements": []
+            "improvements": [
+              "Bổ sung từ khóa VideoWallpaper, ImageWallpaper, MediaPlayer và ExoPlayer vào logcat chẩn đoán."
+            ]
           }
         }
       }
