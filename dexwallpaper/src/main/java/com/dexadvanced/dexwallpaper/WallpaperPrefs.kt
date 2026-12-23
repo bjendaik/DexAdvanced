@@ -15,6 +15,8 @@ data class WallpaperSettings(
     val enabled: Boolean = false,
     val appliedVideoUri: String? = null,
     val appliedVideoSize: Long = 0L,
+    val appliedScaleMode: String? = null,
+    val appliedAspectKey: String? = null,
 )
 
 /** Module-scoped SharedPreferences storage; wiped on uninstall in prepareForRemoval(). */
@@ -29,6 +31,8 @@ object WallpaperPrefs {
     private const val KEY_ENABLED = "enabled"
     private const val KEY_APPLIED_VIDEO_URI = "applied_video_uri"
     private const val KEY_APPLIED_VIDEO_SIZE = "applied_video_size"
+    private const val KEY_APPLIED_SCALE_MODE = "applied_scale_mode"
+    private const val KEY_APPLIED_ASPECT_KEY = "applied_aspect_key"
 
     fun load(context: Context): WallpaperSettings {
         val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -42,6 +46,8 @@ object WallpaperPrefs {
             enabled = p.getBoolean(KEY_ENABLED, false),
             appliedVideoUri = p.getString(KEY_APPLIED_VIDEO_URI, null)?.takeIf { it.isNotBlank() },
             appliedVideoSize = p.getLong(KEY_APPLIED_VIDEO_SIZE, 0L),
+            appliedScaleMode = p.getString(KEY_APPLIED_SCALE_MODE, null)?.takeIf { it.isNotBlank() },
+            appliedAspectKey = p.getString(KEY_APPLIED_ASPECT_KEY, null)?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -56,6 +62,8 @@ object WallpaperPrefs {
             .putBoolean(KEY_ENABLED, settings.enabled)
             .putString(KEY_APPLIED_VIDEO_URI, settings.appliedVideoUri)
             .putLong(KEY_APPLIED_VIDEO_SIZE, settings.appliedVideoSize)
+            .putString(KEY_APPLIED_SCALE_MODE, settings.appliedScaleMode)
+            .putString(KEY_APPLIED_ASPECT_KEY, settings.appliedAspectKey)
             .apply()
     }
 

@@ -166,4 +166,35 @@ class DexWallpaperLogicTest {
             ),
         )
     }
+
+    @Test
+    fun encodedDimensionsMatchAspectAndAlignTo8() {
+        val (w, h) = WallpaperLogic.computeEncodedDimensions(2560, 1440)
+        assertEquals(0, w % 8)
+        assertEquals(0, h % 8)
+        assertEquals(1920, w)
+        assertEquals(1080, h)
+        val (uw, uh) = WallpaperLogic.computeEncodedDimensions(1920, 1080)
+        assertEquals(1920, uw)
+        assertEquals(1080, uh)
+    }
+
+    @Test
+    fun quadScaleHandlesFitStretchAndRotation() {
+        val (fitX, fitY) = WallpaperLogic.computeQuadScale(1080, 1920, 0, 1920, 1080, WallpaperScaleMode.FIT)
+        assertTrue(fitX < 0.35f && fitX > 0.30f)
+        assertEquals(1f, fitY, 0.0001f)
+
+        val (rotX, rotY) = WallpaperLogic.computeQuadScale(1920, 1080, 90, 1920, 1080, WallpaperScaleMode.FIT)
+        assertEquals(fitX, rotX, 0.0001f)
+        assertEquals(fitY, rotY, 0.0001f)
+
+        val (strX, strY) = WallpaperLogic.computeQuadScale(1080, 1920, 0, 1920, 1080, WallpaperScaleMode.STRETCH)
+        assertEquals(1f, strX, 0.0001f)
+        assertEquals(1f, strY, 0.0001f)
+
+        val (fillX, fillY) = WallpaperLogic.computeQuadScale(1080, 1920, 0, 1920, 1080, WallpaperScaleMode.FILL)
+        assertEquals(1f, fillX, 0.0001f)
+        assertTrue(fillY > 3f)
+    }
 }

@@ -99,6 +99,61 @@ object WallpaperLogic {
     fun shouldPlayOnDisplay(displayId: Int, defaultDisplayId: Int = 0): Boolean =
         displayId != defaultDisplayId
 
+    fun displayAspectKey(width: Int, height: Int): String =
+        if (width > 0 && height > 0) "${width}x${height}" else "1920x1080"
+
+    fun computeEncodedDimensions(
+        displayWidth: Int,
+        displayHeight: Int,
+        maxLongEdge: Int = 1920,
+        align: Int = 8,
+    ): Pair<Int, Int> {
+        val srcW = if (displayWidth > 0) displayWidth else 1920
+        val srcH = if (displayHeight > 0) displayHeight else 1080
+        val longEdge = maxOf(srcW, srcH).toFloat()
+        val scale = if (longEdge > maxLongEdge) maxLongEdge / longEdge else 1f
+        val safeAlign = align.coerceAtLeast(2)
+        val w = (((srcW * scale) / safeAlign).toInt().coerceAtLeast(1)) * safeAlign
+        val h = (((srcH * scale) / safeAlign).toInt().coerceAtLeast(1)) * safeAlign
+        return w to h
+    }
+
+    /** Normalized OpenGL quad scale [-1..1] for an oriented video frame inside targetWidth x targetHeight. */
+    fun computeQuadScale(
+        videoWidth: Int,
+        videoHeight: Int,
+        rotationDegrees: Int,
+        targetWidth: Int,
+        targetHeight: Int,
+        mode: WallpaperScaleMode,
+    ): Pair<Float, Float> {
+        if (videoWidth <= 0 || videoHeight <= 0 || targetWidth <= 0 || targetHeight <= 0) {
+            return 1f to 1f
+        }
+        val rotated = ((rotationDegrees % 360) + 360) % 360
+        val effW = if (rotated == 90 || rotated == 270) videoHeight.toFloat() else videoWidth.toFloat()
+        val effH = if (rotated == 90 || rotated == 270) videoWidth.toFloat() else videoHeight.toFloat()
+        val videoAspect = effW / effH
+        val targetAspect = targetWidth.toFloat() / targetHeight.toFloat()
+        return when (mode) {
+            WallpaperScaleMode.STRETCH -> 1f to 1f
+            WallpaperScaleMode.FIT -> {
+                if (videoAspect > targetAspect) {
+                    1f to (targetAspect / videoAspect)
+                } else {
+                    (videoAspect / targetAspect) to 1f
+                }
+            }
+            WallpaperScaleMode.FILL -> {
+                if (videoAspect > targetAspect) {
+                    (videoAspect / targetAspect) to 1f
+                } else {
+                    1f to (targetAspect / videoAspect)
+                }
+            }
+        }
+    }
+
     const val ACTIVE_VIDEO_PATH = "/data/local/tmp/dexwallpaper_active.mp4"
     const val ACTIVE_VIDEO_TMP_PATH = "/data/local/tmp/dexwallpaper_active.mp4.tmp"
     const val LEGACY_POC_VIDEO_PATH = "/data/local/tmp/dexwp_poc.mp4"

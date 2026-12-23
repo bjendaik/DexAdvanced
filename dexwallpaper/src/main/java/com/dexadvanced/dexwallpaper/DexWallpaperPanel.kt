@@ -25,9 +25,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -43,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dexadvanced.bridge.HostContext
@@ -66,38 +64,52 @@ fun DexWallpaperPanel(
     val context = host.activity
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    var actionStatus by remember { mutableStateOf<String?>(null) }
+    var renderProgress by remember { mutableStateOf<Float?>(null) }
+    var actionMessage by remember { mutableStateOf<String?>(null) }
     var actionIsError by remember { mutableStateOf(false) }
     var diagnosticsExpanded by remember { mutableStateOf(false) }
     var probeReport by remember { mutableStateOf("") }
 
     val hasVideo = !settings.videoUri.isNullOrBlank()
-    val canApplyNow = !busy && hasVideo && shizuku == ShizukuStatus.READY && dexDisplayId > 0
 
     fun applyVideo(targetSettings: WallpaperSettings, forceReapply: Boolean) {
         if (busy) return
         busy = true
+        renderProgress = null
         actionIsError = false
-        actionStatus = context.getString(R.string.dwp_applying)
+        actionMessage = context.getString(R.string.dwp_applying)
         scope.launch {
-            val result = DexWallpaperController.applySelectedVideo(context, dexDisplayId, targetSettings, forceReapply)
+            val result = DexWallpaperController.applySelectedVideo(
+                context = context,
+                dexDisplayId = dexDisplayId,
+                settings = targetSettings,
+                forceReapply = forceReapply,
+                onProgress = { frac ->
+                    scope.launch(Dispatchers.Main) {
+                        renderProgress = frac
+                        if (frac != null) {
+                            actionMessage = context.getString(R.string.dwp_rendering_scale, (frac * 100f).toInt())
+                        } else if (busy) {
+                            actionMessage = context.getString(R.string.dwp_applying)
+                        }
+                    }
+                },
+            )
             when (result) {
                 is WallpaperApplyResult.Applied -> {
                     onSettingsChanged(WallpaperPrefs.load(context))
                     actionIsError = false
-                    actionStatus = if (result.alreadyActive) {
-                        context.getString(R.string.dwp_msg_already_active)
-                    } else {
-                        context.getString(R.string.dwp_msg_applied)
-                    }
+                    actionMessage = null
                 }
                 is WallpaperApplyResult.Error -> {
-                    onSettingsChanged(targetSettings.copy(enabled = false))
+                    val rollback = if (targetSettings.enabled && forceReapply) settings else targetSettings.copy(enabled = false)
+                    onSettingsChanged(rollback)
                     actionIsError = true
-                    actionStatus = "${context.getString(R.string.dwp_msg_apply_failed)}: ${result.code}"
+                    actionMessage = "${context.getString(R.string.dwp_msg_apply_failed)}: ${result.code}"
                 }
                 else -> {}
             }
+            renderProgress = null
             busy = false
         }
     }
@@ -105,34 +117,29 @@ fun DexWallpaperPanel(
     fun disableAndRestore(clearVideoSelection: Boolean = false) {
         if (busy) return
         busy = true
+        renderProgress = null
         actionIsError = false
-        actionStatus = context.getString(R.string.dwp_restoring)
+        actionMessage = context.getString(R.string.dwp_restoring)
         scope.launch {
             val result = DexWallpaperController.restoreDefaultDexWallpaper(context, onlyIfOwned = !clearVideoSelection)
-            val updated = if (clearVideoSelection) {
-                settings.copy(
-                    videoUri = null,
-                    videoName = "",
-                    enabled = false,
-                    appliedVideoUri = null,
-                    appliedVideoSize = 0L,
-                )
-            } else {
-                settings.copy(
-                    enabled = false,
-                    appliedVideoUri = null,
-                    appliedVideoSize = 0L,
-                )
-            }
+            val updated = settings.copy(
+                videoUri = if (clearVideoSelection) null else settings.videoUri,
+                videoName = if (clearVideoSelection) "" else settings.videoName,
+                enabled = false,
+                appliedVideoUri = null,
+                appliedVideoSize = 0L,
+                appliedScaleMode = null,
+                appliedAspectKey = null,
+            )
             onSettingsChanged(updated)
             when (result) {
                 WallpaperApplyResult.Restored -> {
                     actionIsError = false
-                    actionStatus = context.getString(R.string.dwp_msg_restored)
+                    actionMessage = null
                 }
                 is WallpaperApplyResult.Error -> {
                     actionIsError = true
-                    actionStatus = "${context.getString(R.string.dwp_msg_restore_failed)}: ${result.code}"
+                    actionMessage = "${context.getString(R.string.dwp_msg_restore_failed)}: ${result.code}"
                 }
                 else -> {}
             }
@@ -176,87 +183,6 @@ fun DexWallpaperPanel(
         ) {
             heading()
 
-            // Status card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                ),
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.dwp_dev_badge),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-                        if (busy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.height(14.dp).width(14.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        }
-                    }
-
-                    val statusText = when {
-                        settings.enabled && hasVideo && dexDisplayId > 0 -> stringResource(R.string.dwp_status_active)
-                        settings.enabled && hasVideo -> stringResource(R.string.dwp_status_waiting_dex)
-                        hasVideo -> stringResource(R.string.dwp_status_video_ready)
-                        else -> stringResource(R.string.dwp_status_no_video)
-                    }
-                    Text(
-                        text = "${stringResource(R.string.dwp_overview_status)}: $statusText",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                    Text(
-                        text = if (dexDisplayId > 0) {
-                            "${stringResource(R.string.dwp_overview_dex)}: ${stringResource(R.string.dwp_status_dex_connected, dexDisplayId)}"
-                        } else {
-                            "${stringResource(R.string.dwp_overview_dex)}: ${stringResource(R.string.dwp_status_dex_disconnected)}"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                    if (shizuku != ShizukuStatus.READY) {
-                        Text(
-                            text = stringResource(R.string.dwp_shizuku_needed),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        OutlinedButton(onClick = { host.manageShizuku() }) {
-                            Text(stringResource(R.string.dwp_manage_shizuku))
-                        }
-                    }
-                    if (!actionStatus.isNullOrBlank()) {
-                        Text(
-                            text = actionStatus!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (actionIsError) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                        )
-                    }
-                }
-            }
-
-            // Main control & preview card
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -288,11 +214,46 @@ fun DexWallpaperPanel(
                                     } else {
                                         onSettingsChanged(settings.copy(enabled = true))
                                         actionIsError = false
-                                        actionStatus = context.getString(R.string.dwp_status_waiting_dex)
+                                        actionMessage = context.getString(R.string.dwp_status_waiting_dex)
                                     }
                                 } else {
                                     disableAndRestore(clearVideoSelection = false)
                                 }
+                            },
+                        )
+                    }
+
+                    if (shizuku != ShizukuStatus.READY) {
+                        Text(
+                            text = stringResource(R.string.dwp_shizuku_needed),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        OutlinedButton(onClick = { host.manageShizuku() }) {
+                            Text(stringResource(R.string.dwp_manage_shizuku))
+                        }
+                    }
+
+                    if (busy) {
+                        val prog = renderProgress
+                        if (prog != null) {
+                            LinearProgressIndicator(
+                                progress = { prog.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+
+                    if (!actionMessage.isNullOrBlank()) {
+                        Text(
+                            text = actionMessage!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (actionIsError) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
                             },
                         )
                     }
@@ -307,7 +268,7 @@ fun DexWallpaperPanel(
 
                     if (settings.videoName.isNotBlank()) {
                         Text(
-                            text = "${stringResource(R.string.dwp_overview_video)}: ${settings.videoName}",
+                            text = settings.videoName,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -325,12 +286,6 @@ fun DexWallpaperPanel(
                         }
                         if (hasVideo) {
                             OutlinedButton(
-                                enabled = canApplyNow,
-                                onClick = { applyVideo(settings.copy(enabled = true), forceReapply = true) },
-                            ) {
-                                Text(stringResource(R.string.dwp_reapply))
-                            }
-                            OutlinedButton(
                                 enabled = !busy,
                                 onClick = {
                                     if (settings.enabled && shizuku == ShizukuStatus.READY) {
@@ -344,6 +299,8 @@ fun DexWallpaperPanel(
                                                 enabled = false,
                                                 appliedVideoUri = null,
                                                 appliedVideoSize = 0L,
+                                                appliedScaleMode = null,
+                                                appliedAspectKey = null,
                                             ),
                                         )
                                     }
@@ -367,16 +324,19 @@ fun DexWallpaperPanel(
                             }
                             FilterChip(
                                 selected = settings.scaleMode == mode,
-                                onClick = { onSettingsChanged(settings.copy(scaleMode = mode)) },
+                                enabled = !busy,
+                                onClick = {
+                                    val changed = settings.scaleMode != mode
+                                    val updated = settings.copy(scaleMode = mode)
+                                    onSettingsChanged(updated)
+                                    if (hasVideo && shizuku == ShizukuStatus.READY && dexDisplayId > 0 && (changed || !settings.enabled)) {
+                                        applyVideo(updated.copy(enabled = true), forceReapply = true)
+                                    }
+                                },
                                 label = { Text(label) },
                             )
                         }
                     }
-                    Text(
-                        text = stringResource(R.string.dwp_scale_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -399,16 +359,10 @@ fun DexWallpaperPanel(
                             onCheckedChange = { onSettingsChanged(settings.copy(autoApply = it)) },
                         )
                     }
-
-                    Text(
-                        text = stringResource(R.string.dwp_safety_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
 
-            // Collapsible diagnostics card
+            // Quiet collapsible diagnostics card at the bottom
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -422,7 +376,7 @@ fun DexWallpaperPanel(
                     ) {
                         Text(
                             text = stringResource(R.string.dwp_section_diagnostics),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                         )
                         Text(
@@ -436,7 +390,7 @@ fun DexWallpaperPanel(
 
                     if (diagnosticsExpanded) {
                         Text(
-                            text = stringResource(R.string.dwp_diagnostics_desc),
+                            text = stringResource(R.string.dwp_safety_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

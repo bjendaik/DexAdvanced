@@ -1,11 +1,14 @@
 package com.dexadvanced.dexwallpaper
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.dexadvanced.shizuku.DiagnosticLog
 import com.dexadvanced.shizuku.ShizukuAccess
 import com.dexadvanced.shizuku.ShizukuStatus
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,8 +22,8 @@ sealed interface WallpaperApplyResult {
 }
 
 /**
- * Coordinates staging, atomic handoff to Shizuku UID 2000, auto-apply on DeX connect,
- * and safe restoration on disable or module removal.
+ * Coordinates scaling (Fit/Stretch via GPU MediaCodec when needed), staging,
+ * atomic handoff to Shizuku UID 2000, auto-apply on DeX connect, and safe restoration.
  */
 object DexWallpaperController {
     private const val STAGING_FILENAME = "dexwallpaper_staging.mp4"
@@ -56,6 +59,7 @@ object DexWallpaperController {
         dexDisplayId: Int,
         settings: WallpaperSettings,
         forceReapply: Boolean = false,
+        onProgress: ((Float?) -> Unit)? = null,
     ): WallpaperApplyResult = mutex.withLock {
         val uriStr = settings.videoUri?.takeIf { it.isNotBlank() }
             ?: return@withLock WallpaperApplyResult.Error("NO_VIDEO", "No video selected")
@@ -66,10 +70,18 @@ object DexWallpaperController {
             return@withLock WallpaperApplyResult.Error("NO_SHIZUKU", "Shizuku is not ready")
         }
 
+        val dexSnap = DexWallpaperAppProbe.activeDexDisplay(context)
+        val targetW = dexSnap?.width?.takeIf { it > 0 } ?: 1920
+        val targetH = dexSnap?.height?.takeIf { it > 0 } ?: 1080
+        val aspectKey = WallpaperLogic.displayAspectKey(targetW, targetH)
+        val mode = settings.scaleMode
+
         val remoteState = readState(context)
         val canReuseRemote = remoteState?.stagedExists == true &&
             remoteState.stagedSize > 0L &&
-            settings.appliedVideoUri == uriStr
+            settings.appliedVideoUri == uriStr &&
+            settings.appliedScaleMode == mode.key &&
+            settings.appliedAspectKey == aspectKey
 
         if (canReuseRemote && remoteState.isManagedActive && !forceReapply) {
             lastVerifiedDisplayId = dexDisplayId
@@ -83,51 +95,79 @@ object DexWallpaperController {
         try {
             if (!canReuseRemote) {
                 wroteLocalStaging = true
+                val uri = Uri.parse(uriStr)
+                val needsTranscode = withContext(Dispatchers.IO) {
+                    mode != WallpaperScaleMode.FILL && !isVideoAspectClose(context, uri, targetW, targetH)
+                }
                 copiedSize = withContext(Dispatchers.IO) {
-                    val uri = Uri.parse(uriStr)
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        stagingFile.outputStream().use { output -> input.copyTo(output) }
-                    } ?: error("Cannot open video URI")
-                    require(stagingFile.isFile && stagingFile.length() > 0L) { "Staged video is empty" }
-                    stagingFile.length()
+                    if (needsTranscode) {
+                        onProgress?.invoke(0f)
+                        VideoScaleRenderer.renderScaledMp4(
+                            context = context,
+                            inputUri = uri,
+                            outputFile = stagingFile,
+                            targetWidth = targetW,
+                            targetHeight = targetH,
+                            mode = mode,
+                            cancelled = AtomicBoolean(false),
+                            onProgress = { frac -> onProgress?.invoke(frac) },
+                        )
+                    } else {
+                        onProgress?.invoke(null)
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            stagingFile.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("Cannot open video URI")
+                        require(stagingFile.isFile && stagingFile.length() > 0L) { "Staged video is empty" }
+                        stagingFile.length()
+                    }
                 }
                 stagedPath = stagingFile.absolutePath
             }
 
+            onProgress?.invoke(null)
             val response = DexWallpaperProbeClient.applyActiveVideo(
                 context = context,
                 dexDisplayId = dexDisplayId,
                 stagingPath = stagedPath,
                 forceReapply = forceReapply,
             )
-            DiagnosticLog.detail(context, "dexwallpaper", "video.apply", "ApplyActiveVideo", response)
+            DiagnosticLog.detail(context, "dexwallpaper", "video.apply", "ApplyActiveVideo", "$response | mode=${mode.key} aspect=$aspectKey")
 
             if (response.startsWith("OK:ALREADY_ACTIVE")) {
                 lastVerifiedDisplayId = dexDisplayId
-                val updated = settings.copy(
-                    enabled = true,
-                    appliedVideoUri = uriStr,
-                    appliedVideoSize = copiedSize,
+                WallpaperPrefs.save(
+                    context,
+                    settings.copy(
+                        enabled = true,
+                        appliedVideoUri = uriStr,
+                        appliedVideoSize = copiedSize,
+                        appliedScaleMode = mode.key,
+                        appliedAspectKey = aspectKey,
+                    ),
                 )
-                WallpaperPrefs.save(context, updated)
                 WallpaperApplyResult.Applied(copiedSize, alreadyActive = true)
             } else if (response.startsWith("OK:APPLIED")) {
                 lastVerifiedDisplayId = dexDisplayId
                 val sizeFromResp = Regex("size=(\\d+)").find(response)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: copiedSize
-                val updated = settings.copy(
-                    enabled = true,
-                    appliedVideoUri = uriStr,
-                    appliedVideoSize = sizeFromResp,
+                WallpaperPrefs.save(
+                    context,
+                    settings.copy(
+                        enabled = true,
+                        appliedVideoUri = uriStr,
+                        appliedVideoSize = sizeFromResp,
+                        appliedScaleMode = mode.key,
+                        appliedAspectKey = aspectKey,
+                    ),
                 )
-                WallpaperPrefs.save(context, updated)
                 WallpaperApplyResult.Applied(sizeFromResp, alreadyActive = false)
             } else {
                 WallpaperApplyResult.Error("APPLY_FAILED", response)
             }
         } catch (t: Throwable) {
-            WallpaperApplyResult.Error("COPY_FAILED", "${t.javaClass.simpleName}: ${t.message}")
+            DiagnosticLog.detail(context, "dexwallpaper", "video.render-error", "RenderError", "${t.javaClass.simpleName}: ${t.message}")
+            WallpaperApplyResult.Error("RENDER_FAILED", "${t.javaClass.simpleName}: ${t.message}")
         } finally {
-            // Avoid keeping a duplicate or partial copy of large videos in app cache.
+            onProgress?.invoke(null)
             if (wroteLocalStaging) {
                 runCatching { stagingFile.delete() }
             }
@@ -184,6 +224,27 @@ object DexWallpaperController {
             }
             deleteLocalCacheFiles(context)
             WallpaperPrefs.clearAll(context)
+        }
+    }
+
+    private fun isVideoAspectClose(context: Context, uri: Uri, targetW: Int, targetH: Int): Boolean {
+        if (targetW <= 0 || targetH <= 0) return false
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context.applicationContext, uri)
+            val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: return false
+            val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: return false
+            val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            if (w <= 0 || h <= 0) return false
+            val effW = if (((rot % 360) + 360) % 360 in setOf(90, 270)) h.toFloat() else w.toFloat()
+            val effH = if (((rot % 360) + 360) % 360 in setOf(90, 270)) w.toFloat() else h.toFloat()
+            val videoAspect = effW / effH
+            val targetAspect = targetW.toFloat() / targetH.toFloat()
+            abs(videoAspect - targetAspect) / targetAspect <= 0.02f
+        } catch (_: Throwable) {
+            false
+        } finally {
+            runCatching { retriever.release() }
         }
     }
 }
