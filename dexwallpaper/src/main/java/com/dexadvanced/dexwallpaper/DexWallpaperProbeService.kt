@@ -22,7 +22,7 @@ class DexWallpaperProbeService @JvmOverloads constructor(
 
     override fun runReadOnlyProbe(dexDisplayId: Int): String {
         val sb = StringBuilder()
-        sb.appendLine("=== Shizuku UID 2000 Probe (dev.6) ===")
+        sb.appendLine("=== Shizuku UID 2000 Probe (dev.7) ===")
         sb.appendLine("uid=${Process.myUid()} pid=${Process.myPid()} sdk=${Build.VERSION.SDK_INT}")
         sb.appendLine("desktopmode=${SamsungDexSession.state()}")
         sb.appendLine("oneui=${readProp("ro.build.version.oneui")}")
@@ -195,10 +195,10 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         )
 
         val attempts = listOf(
-            VideoCall("A1(staged,shell,name,which=9,user=0,false)", staged.absolutePath, "com.android.shell", staged.name, "com.android.shell", 9, 0, false),
-            VideoCall("A2(orig,empty,name,which=9,user=0,false)", src.absolutePath, "", src.name, "com.android.shell", 9, 0, false),
-            VideoCall("A3(staged,null,null,which=9,user=0,false)", staged.absolutePath, null, null, "com.android.shell", 9, 0, false),
-            VideoCall("A4(staged,shell,name,which=9,user=0,true)", staged.absolutePath, "com.android.shell", staged.name, "com.android.shell", 9, 0, true),
+            VideoCall("A1(staged,shell,name,user=0,which=9,false)", staged.absolutePath, "com.android.shell", staged.name, "com.android.shell", 0, 9, false),
+            VideoCall("A2(staged,null,null,user=0,which=9,false)", staged.absolutePath, null, null, "com.android.shell", 0, 9, false),
+            VideoCall("A3(orig,null,null,user=0,which=9,false)", src.absolutePath, null, null, "com.android.shell", 0, 9, false),
+            VideoCall("A4(staged,shell,name,user=0,which=9,true)", staged.absolutePath, "com.android.shell", staged.name, "com.android.shell", 0, 9, true),
         )
 
         var applied = false
@@ -210,7 +210,7 @@ class DexWallpaperProbeService @JvmOverloads constructor(
                 val cause = t.cause ?: t
                 "ERR(${cause.javaClass.simpleName}: ${cause.message})"
             }
-            Thread.sleep(700)
+            Thread.sleep(900)
             val wpType = runCatching { wm.javaClass.getMethod("semGetWallpaperType", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).invoke(wm, 9, 0) }.getOrNull()
             val vidPath = runCatching { wm.javaClass.getMethod("getVideoFilePath", Int::class.javaPrimitiveType).invoke(wm, 9) }.getOrNull()
             val isVid = runCatching { wm.javaClass.getMethod("isVideoWallpaper").invoke(wm) }.getOrNull()
@@ -481,8 +481,8 @@ class DexWallpaperProbeService @JvmOverloads constructor(
             val lc = runShell(arrayOf("logcat", "-d", "-b", "main,system", "-v", "time", "-t", "400"), maxLines = 450, maxChars = 90000)
             val lcHits = filterInterestingLines(
                 lc,
-                listOf("wallpaper", "semwallpaper", "setvideo", "aiwallpaper", "infinity", "dexwp", "avc:"),
-                maxLines = 60,
+                listOf("wallpaper", "semwallpaper", "setvideo", "imagewallpaper", "videowallpaper", "mediaplayer", "exoplayer", "dexwp", "avc:"),
+                maxLines = 80,
             )
             sb.appendLine(lcHits.ifBlank { "(no matching logcat lines)" })
         }

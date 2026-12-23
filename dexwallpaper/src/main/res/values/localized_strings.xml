@@ -38,7 +38,7 @@
     <string name="dwp_run_probe">Run probe</string>
     <string name="dwp_running_probe">Probing…</string>
     <string name="dwp_test_token">Test TYPE_WALLPAPER token</string>
-    <string name="dwp_test_token_desc">DEV.6 (Option A, no Base update): clears which=9 before retrying Samsung setVideoWallpaper variants and captures WindowManager/SurfaceFlinger/logcat diagnostics. “Inspect wallpaper APIs” is strictly read-only.</string>
+    <string name="dwp_test_token_desc">DEV.7 (Option A, no Base update): fixes setVideoWallpaper arg order to (userId=0, which=9) found in dev.6 logcat. Tip: pick a short MP4 for faster testing.</string>
     <string name="dwp_test_gate">Inspect wallpaper APIs</string>
     <string name="dwp_test_live">Test AiWallpaper on DeX</string>
     <string name="dwp_test_infinity">Test InfinityWallpaper on DeX</string>

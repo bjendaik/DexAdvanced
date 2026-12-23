@@ -38,7 +38,7 @@
     <string name="dwp_run_probe">Chạy kiểm tra</string>
     <string name="dwp_running_probe">Đang kiểm tra…</string>
     <string name="dwp_test_token">Thử token TYPE_WALLPAPER</string>
-    <string name="dwp_test_token_desc">DEV.6 (Phương án A, không nâng Base): xóa riêng which=9 rồi thử các biến thể Samsung setVideoWallpaper và ghi nhận WindowManager/SurfaceFlinger/logcat. “Xem API hình nền” chỉ đọc.</string>
+    <string name="dwp_test_token_desc">DEV.7 (Phương án A, không nâng Base): sửa đúng thứ tự tham số setVideoWallpaper thành (userId=0, which=9) từ logcat dev.6. Nên chọn video MP4 ngắn để thử nhanh.</string>
     <string name="dwp_test_gate">Xem API hình nền</string>
     <string name="dwp_test_live">Thử AiWallpaper trên DeX</string>
     <string name="dwp_test_infinity">Thử InfinityWallpaper trên DeX</string>
