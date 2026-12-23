@@ -1,0 +1,198 @@
+{
+  "schemaVersion": 3,
+  "hostId": "com.dexadvanced.app",
+  "sdkApiVersion": 1,
+  "buildId": "713048ad7db33dd88f48c89f3e2cbb2f24826927-51243147123-1",
+  "hostVersionCode": 116,
+  "hostVersionName": "0.4.35",
+  "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
+  "signingMode": "persistent",
+  "core": {
+    "coreVersion": "1.4.1",
+    "coreApiVersion": 2,
+    "capabilities": {
+      "shizuku": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "shizuku"
+      },
+      "display.management": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": ""
+      },
+      "display.dex_session": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "display.wired": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.virtual": {
+        "version": 1,
+        "minSdk": 34,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.power": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.injection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.virtual_mouse": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "bluetooth": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "bluetooth",
+        "access": "bluetooth.connect"
+      },
+      "battery.telemetry": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "battery",
+        "access": ""
+      },
+      "battery.protection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "overlay": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "overlay"
+      },
+      "permissions": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "notifications": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "notifications"
+      },
+      "resources": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "diagnostics": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "tutorial": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "recovery": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      }
+    }
+  },
+  "base": {
+    "filename": "DexAdvanced-base.apk",
+    "size": 19581750,
+    "sha256": "704be9e41757391c5469201d29ba2a43bcca6b261ae404f26a8956c6eaac8077"
+  },
+  "moduleUpdateProtocol": 1,
+  "modules": [
+    {
+      "id": "dexwallpaper",
+      "title": "DeX Live Wallpaper",
+      "description": "POC for separate Samsung DeX video wallpaper: checks firmware/Shizuku capability and previews video without touching phone wallpaper.",
+      "version": "0.1.0-dev.1",
+      "releaseState": "dev",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.management": 1,
+        "display.dex_session": 1,
+        "resources": 2,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.dex.wallpaper"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)"
+      ],
+      "capabilities": [
+        "dexwallpaper.poc_probe",
+        "dexwallpaper.video_preview"
+      ],
+      "category": "display",
+      "entryClass": "com.dexadvanced.lab.dexwallpaper.DexWallpaperFeatureEntry",
+      "iconName": "ic_display",
+      "titleTranslations": {
+        "en": "DeX Live Wallpaper",
+        "vi": "Hình nền động DeX"
+      },
+      "descriptionTranslations": {
+        "en": "POC for separate Samsung DeX video wallpaper: checks firmware/Shizuku capability and previews video without touching phone wallpaper.",
+        "vi": "POC hình nền video riêng cho Samsung DeX: kiểm tra khả năng firmware/Shizuku và xem trước video, không ảnh hưởng hình nền điện thoại."
+      },
+      "filename": "DexAdvanced-dexwallpaper.apk",
+      "size": 176422,
+      "sha256": "0ad49297869ebc74c3447680a814c3023d6bd6a4888c35f274b748002ac7f0e1",
+      "releaseNotes": {
+        "version": "0.1.0-dev.1",
+        "releaseDate": "2026-12-23",
+        "translations": {
+          "en": {
+            "features": [
+              "Technical POC build to verify true live wallpaper support on Samsung DeX (Android 17 / One UI 180000) without modifying phone/lock wallpaper or using fullscreen overlays.",
+              "Adds hardware-decoded video selection and muted looping inline preview with Fit/Fill/Stretch and 24/30/60 FPS preference.",
+              "Adds read-only app and Shizuku UID 2000 probes for config_isLiveWallpaperSupportedInDesktopExperience, dumpsys wallpaper, shell permissions, WallpaperManager/IWallpaperManager reflection, and an explicit non-destructive TYPE_WALLPAPER token check.",
+              "Copies the diagnostic probe report to clipboard for real-device review without USB/ADB."
+            ],
+            "fixes": [],
+            "improvements": []
+          },
+          "vi": {
+            "features": [
+              "Bản POC kỹ thuật xác minh khả năng đặt hình nền động thực sự trên Samsung DeX (Android 17 / One UI 180000), không đụng tới hình nền điện thoại/màn hình khóa và không dùng overlay giả lập.",
+              "Bổ sung chọn video từ bộ nhớ máy và xem trước giải mã phần cứng (lặp vô hạn, mặc định tắt tiếng) với Fit/Fill/Stretch và tùy chọn 24/30/60 FPS.",
+              "Bổ sung kiểm tra chỉ đọc qua app và Shizuku UID 2000 cho config_isLiveWallpaperSupportedInDesktopExperience, dumpsys wallpaper, quyền shell, API ẩn WallpaperManager/IWallpaperManager và nút thử nghiệm không phá hủy cho token TYPE_WALLPAPER.",
+              "Hỗ trợ sao chép báo cáo chẩn đoán để gửi kết quả trực tiếp từ điện thoại không cần USB/ADB."
+            ],
+            "fixes": [],
+            "improvements": []
+          }
+        }
+      }
+    }
+  ]
+}
