@@ -125,18 +125,24 @@ class DexWallpaperFeatureEntry : ModularFeature {
     override fun collectDiagnostics(context: Context): List<String> {
         val s = WallpaperPrefs.load(context)
         val dex = DexWallpaperAppProbe.activeDexDisplay(context)?.displayId ?: -1
-        return listOf(
-            "dexwallpaper.mode=native-video-which9",
-            "dexwallpaper.mediaMode=${s.mediaMode.key}",
-            "dexwallpaper.enabled=${s.enabled}",
-            "dexwallpaper.autoApply=${s.autoApply}",
-            "dexwallpaper.dexDisplayId=$dex",
-            "dexwallpaper.hasVideo=${!s.videoUri.isNullOrBlank()}",
-            "dexwallpaper.imageCount=${s.imageUris.size}",
-            "dexwallpaper.intervalSec=${s.slideIntervalSec}",
-            "dexwallpaper.appliedSize=${s.appliedVideoSize}",
-            "dexwallpaper.scale=${s.scaleMode.key}",
-        )
+        val lastErr = DexWallpaperController.lastErrorDetail.orEmpty()
+        return buildList {
+            add("dexwallpaper.mode=native-video-which9")
+            add("dexwallpaper.autoRecover=dwp_guard(no-clear,which=9)")
+            add("dexwallpaper.knownLimit=oneui9_300s_video_release")
+            add("dexwallpaper.mediaMode=${s.mediaMode.key}")
+            add("dexwallpaper.enabled=${s.enabled}")
+            add("dexwallpaper.autoApply=${s.autoApply}")
+            add("dexwallpaper.dexDisplayId=$dex")
+            add("dexwallpaper.hasVideo=${!s.videoUri.isNullOrBlank()}")
+            add("dexwallpaper.imageCount=${s.imageUris.size}")
+            add("dexwallpaper.intervalSec=${s.slideIntervalSec}")
+            add("dexwallpaper.appliedSize=${s.appliedVideoSize}")
+            add("dexwallpaper.scale=${s.scaleMode.key}")
+            if (lastErr.isNotBlank()) {
+                add("dexwallpaper.lastError=${lastErr.lineSequence().firstOrNull().orEmpty()}")
+            }
+        }
     }
 
     @Composable

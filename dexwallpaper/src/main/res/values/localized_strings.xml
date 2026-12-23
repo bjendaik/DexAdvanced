@@ -40,7 +40,8 @@
     <string name="dwp_scale_fit">Fit</string>
     <string name="dwp_scale_fill">Fill</string>
     <string name="dwp_scale_stretch">Stretch</string>
-    <string name="dwp_safety_note">Only DeX slot (which=9) is used. Phone home and lock wallpapers are never modified. If you uninstall while Shizuku is offline, reset DeX wallpaper in Samsung Settings.</string>
+    <string name="dwp_notes_title">Notes</string>
+    <string name="dwp_safety_note">• Only the DeX slot (which=9) is used; phone home and lock wallpapers are never modified.\n• On One UI 9.0, Samsung\'s native video wallpaper player stops after about 5 minutes; this module automatically restarts it using the cached MP4 (~0.5s, one brief flash).\n• Diagnostics are available under Settings → Activity log / Report a bug. If you uninstall while Shizuku is offline, reset DeX wallpaper in Samsung Settings.</string>
 
     <string name="dwp_shizuku_needed">Connect Shizuku (UID 2000) to enable or change the DeX wallpaper.</string>
     <string name="dwp_manage_shizuku">Manage Shizuku</string>

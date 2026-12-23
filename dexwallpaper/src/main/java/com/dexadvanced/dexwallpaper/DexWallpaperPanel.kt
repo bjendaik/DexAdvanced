@@ -1,12 +1,8 @@
 package com.dexadvanced.dexwallpaper
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -17,12 +13,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -31,7 +25,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,15 +36,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dexadvanced.bridge.HostContext
 import com.dexadvanced.shizuku.DiagnosticLog
 import com.dexadvanced.shizuku.ShizukuStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -69,8 +59,6 @@ fun DexWallpaperPanel(
     var renderProgress by remember { mutableStateOf<Float?>(null) }
     var actionMessage by remember { mutableStateOf<String?>(null) }
     var actionIsError by remember { mutableStateOf(false) }
-    var diagnosticsExpanded by remember { mutableStateOf(false) }
-    var probeReport by remember { mutableStateOf("") }
     var appendImagesNext by remember { mutableStateOf(false) }
 
     val hasMedia = DexWallpaperController.hasSelectedMedia(settings)
@@ -114,6 +102,7 @@ fun DexWallpaperPanel(
                     onSettingsChanged(rollback)
                     actionIsError = true
                     actionMessage = "${context.getString(R.string.dwp_msg_apply_failed)}: ${result.code}\n${result.detail}"
+                    DiagnosticLog.detail(context, "dexwallpaper", "apply.error", "WallpaperApply", "${result.code}: ${result.detail}")
                 }
                 else -> {}
             }
@@ -150,6 +139,7 @@ fun DexWallpaperPanel(
                 is WallpaperApplyResult.Error -> {
                     actionIsError = true
                     actionMessage = "${context.getString(R.string.dwp_msg_restore_failed)}: ${result.code}"
+                    DiagnosticLog.detail(context, "dexwallpaper", "restore.error", "WallpaperRestore", "${result.code}: ${result.detail}")
                 }
                 else -> {}
             }
@@ -553,171 +543,20 @@ fun DexWallpaperPanel(
                 }
             }
 
-            // Quiet collapsible diagnostics card at the bottom
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { diagnosticsExpanded = !diagnosticsExpanded },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.dwp_section_diagnostics),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = stringResource(
-                                if (diagnosticsExpanded) R.string.dwp_hide else R.string.dwp_show,
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-
-                    if (diagnosticsExpanded) {
-                        var baselineTime by remember {
-                            mutableStateOf(DexWallpaperController.loadBaseline(context)?.timestamp.orEmpty())
-                        }
-
-                        fun runDiagnostics(saveAsBaseline: Boolean) {
-                            if (busy) return
-                            busy = true
-                            scope.launch {
-                                val (report, savedTs) = withContext(Dispatchers.IO) {
-                                    val appPart = DexWallpaperAppProbe.buildAppReport(context, dexDisplayId)
-                                    val shellPart = if (shizuku == ShizukuStatus.READY) {
-                                        val guardStatus = if (settings.enabled && hasMedia && dexDisplayId > 0) {
-                                            runCatching { DexWallpaperGuardClient.readStatus(context) }
-                                                .getOrElse { "ERR(${it.javaClass.simpleName})" }
-                                        } else {
-                                            "inactive (enabled=${settings.enabled} dexDisplayId=$dexDisplayId)"
-                                        }
-                                        "=== Guard Daemon Status ===\n$guardStatus\n\n" +
-                                            DexWallpaperProbeClient.runReadOnlyProbe(context, dexDisplayId)
-                                    } else {
-                                        "=== Shizuku ===\nskipped ($shizuku)"
-                                    }
-                                    val lastErr = DexWallpaperController.lastErrorDetail
-                                    val errBlock = if (!lastErr.isNullOrBlank()) "\n=== Last Error ===\n$lastErr\n" else ""
-                                    val rawCombined = "$appPart$errBlock\n$shellPart"
-                                    val currentSnap = FreezeDiagnostics.parseSnapshotFromReport(shellPart)
-                                    val header = if (saveAsBaseline && currentSnap != null) {
-                                        DexWallpaperController.saveBaseline(context, currentSnap)
-                                        "=== Baseline Saved (${currentSnap.timestamp}) ===\n\n"
-                                    } else {
-                                        val prev = DexWallpaperController.loadBaseline(context)
-                                        if (prev != null && currentSnap != null) {
-                                            "${FreezeDiagnostics.formatDiff(prev, currentSnap)}\n\n"
-                                        } else {
-                                            ""
-                                        }
-                                    }
-                                    val finalReport = "$header$rawCombined"
-                                    val tag = if (saveAsBaseline) "diag.baseline" else "diag.probe"
-                                    DiagnosticLog.detail(context, "dexwallpaper", tag, "WallpaperDiagnostics", finalReport)
-                                    finalReport to (if (saveAsBaseline && currentSnap != null) currentSnap.timestamp else null)
-                                }
-                                if (savedTs != null) {
-                                    baselineTime = savedTs
-                                    host.showMessage(context.getString(R.string.dwp_baseline_saved_toast))
-                                }
-                                probeReport = report
-                                busy = false
-                            }
-                        }
-
-                        Text(
-                            text = stringResource(R.string.dwp_safety_note),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (baselineTime.isNotBlank()) {
-                            Text(
-                                text = stringResource(R.string.dwp_baseline_active, baselineTime),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedButton(
-                                enabled = !busy,
-                                onClick = { runDiagnostics(saveAsBaseline = true) },
-                            ) {
-                                Text(stringResource(R.string.dwp_save_baseline))
-                            }
-                            OutlinedButton(
-                                enabled = !busy,
-                                onClick = { runDiagnostics(saveAsBaseline = false) },
-                            ) {
-                                Text(stringResource(R.string.dwp_run_probe))
-                            }
-                            if (settings.enabled && hasMedia && shizuku == ShizukuStatus.READY && dexDisplayId > 0) {
-                                OutlinedButton(
-                                    enabled = !busy,
-                                    onClick = {
-                                        busy = true
-                                        actionIsError = false
-                                        actionMessage = context.getString(R.string.dwp_resuming)
-                                        scope.launch {
-                                            val result = DexWallpaperController.recoverActiveVideo(
-                                                context = context,
-                                                dexDisplayId = dexDisplayId,
-                                                preferNoClear = true,
-                                            )
-                                            actionIsError = !result.startsWith("OK:")
-                                            actionMessage = if (result.startsWith("OK:")) {
-                                                context.getString(R.string.dwp_resume_ok)
-                                            } else {
-                                                "${context.getString(R.string.dwp_msg_apply_failed)}: $result"
-                                            }
-                                            probeReport = "=== Recovery Attempt ===\n$result\n\n$probeReport"
-                                            busy = false
-                                        }
-                                    },
-                                ) {
-                                    Text(stringResource(R.string.dwp_resume_playback))
-                                }
-                            }
-                            if (probeReport.isNotBlank()) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        cm?.setPrimaryClip(ClipData.newPlainText("DeX Live Wallpaper Diagnostics", probeReport))
-                                        host.showMessage(context.getString(R.string.dwp_copied))
-                                    },
-                                ) {
-                                    Text(stringResource(R.string.dwp_copy_report))
-                                }
-                            }
-                        }
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 280.dp)
-                                .verticalScroll(rememberScrollState()),
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                        ) {
-                            SelectionContainer {
-                                Text(
-                                    text = probeReport.ifBlank { stringResource(R.string.dwp_probe_empty) },
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                    lineHeight = 15.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(10.dp),
-                                )
-                            }
-                        }
-                    }
+                    Text(
+                        text = stringResource(R.string.dwp_notes_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = stringResource(R.string.dwp_safety_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 

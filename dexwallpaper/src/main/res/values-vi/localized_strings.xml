@@ -37,10 +37,11 @@
     <string name="dwp_auto_apply_desc">Tự áp dụng lại hình nền đã lưu khi kết nối Samsung DeX và Shizuku sẵn sàng.</string>
 
     <string name="dwp_scale_mode">Chế độ tỉ lệ</string>
-    <string name="dwp_scale_fit">Fit</string>
-    <string name="dwp_scale_fill">Fill</string>
-    <string name="dwp_scale_stretch">Stretch</string>
-    <string name="dwp_safety_note">Chỉ tác động khe DeX (which=9). Không đổi hình nền điện thoại hay màn hình khóa. Nếu gỡ module khi Shizuku đang tắt, hãy đặt lại hình nền DeX trong Cài đặt Samsung.</string>
+    <string name="dwp_scale_fit">Vừa khung</string>
+    <string name="dwp_scale_fill">Lấp đầy</string>
+    <string name="dwp_scale_stretch">Kéo giãn</string>
+    <string name="dwp_notes_title">Lưu ý</string>
+    <string name="dwp_safety_note">• Chỉ tác động khe DeX (which=9), không đổi hình nền điện thoại hay màn hình khóa.\n• Trên One UI 9.0, trình phát video gốc của Samsung tự dừng sau khoảng 5 phút; module tự chạy lại bằng file MP4 sẵn có (~0,5 giây, có thể chớp nhẹ 1 lần).\n• Thông tin chẩn đoán nằm trong Cài đặt → Nhật ký hoạt động / Báo cáo lỗi. Nếu gỡ module khi Shizuku đang tắt, hãy đặt lại hình nền DeX trong Cài đặt Samsung.</string>
 
     <string name="dwp_shizuku_needed">Hãy bật Shizuku (UID 2000) để bật hoặc thay đổi hình nền DeX.</string>
     <string name="dwp_manage_shizuku">Quản lý Shizuku</string>
