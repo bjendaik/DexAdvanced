@@ -19,7 +19,7 @@ import rikka.shizuku.Shizuku
  */
 object DexWallpaperGuardClient {
     private const val PROCESS_SUFFIX = "dwp_guard"
-    private const val SERVICE_VERSION = 2
+    private const val SERVICE_VERSION = 3
     private const val BIND_TIMEOUT_MS = 8_000L
 
     suspend fun start(context: Context, dexDisplayId: Int): String =

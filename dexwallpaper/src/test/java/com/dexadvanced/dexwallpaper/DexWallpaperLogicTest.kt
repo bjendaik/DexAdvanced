@@ -344,12 +344,12 @@ class DexWallpaperLogicTest {
     }
 
     @Test
-    fun zeroFlashCommandsContainOnlySafeWakeResumeActions() {
-        val cmds = DexWallpaperGuardService.ZERO_FLASH_COMMANDS
-        assertTrue(cmds.isNotEmpty())
-        for (cmd in cmds) {
-            val low = cmd.lowercase()
-            assertFalse("Unsafe command: $cmd", low.contains("clear") || low.contains("sleep") || low.contains("delete"))
-        }
+    fun sysuiLogcatSilencedTagsSuppressesKnownSpam() {
+        val tags = DexWallpaperGuardService.SYSUI_LOGCAT_SILENCED_TAGS
+        assertTrue(tags.contains("CCodecConfig"))
+        assertTrue(tags.contains("RecentTasksController"))
+        assertFalse(tags.contains("WallpaperManagerService"))
+        assertFalse(tags.contains("ImageWallpaper"))
+        assertFalse(tags.contains("MediaPlayer"))
     }
 }

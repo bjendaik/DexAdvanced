@@ -5,27 +5,29 @@
     "en": "DeX Live Wallpaper",
     "vi": "Hình nền động DeX"
   },
-  "version": "0.2.0-dev.10",
+  "version": "0.2.0-dev.11",
   "releaseNotes": {
-    "version": "0.2.0-dev.10",
+    "version": "0.2.0-dev.11",
     "releaseDate": "2026-12-23",
     "translations": {
       "en": {
         "features": [],
-        "fixes": [],
+        "fixes": [
+          "Clears cached SurfaceFlinger layer ID after recovery so dwp_guard tracks the newly created 9_desktop|system layer instead of falsely flagging the old dead layer (fixes stall#4 false recovery every 60s).",
+          "Adds -t tail and silences RecentTasksController/WM Shell spam in SystemUI --pid logcat so the exact message at the 300s stop mark is captured instead of stopping at old buffer lines."
+        ],
         "improvements": [
-          "Silences noisy CCodecConfig and WM Shell tags in SystemUI --pid logcat so the exact message emitted when Samsung stops video playback around 5 minutes is captured cleanly.",
-          "Probes non-destructive which=9 semSendWallpaperCommand wake/resume actions before falling back to setVideoWallpaper, logging whether any command restores frames without a black flash.",
-          "Adds read-only system/secure/global settings inspection for wallpaper/dex/desktop/video keys inside Diagnostics."
+          "Removes the 5 semSendWallpaperCommand probes (all confirmed OK with validFrames=0 on SM-S928B One UI 9.0) so recovery runs immediately (~0.5s instead of ~10.5s frozen)."
         ]
       },
       "vi": {
         "features": [],
-        "fixes": [],
+        "fixes": [
+          "Xóa bộ nhớ đệm layer ID SurfaceFlinger sau khi khôi phục để dwp_guard theo dõi đúng layer 9_desktop|system mới thay vì báo nhầm layer cũ đã chết (sửa lỗi stall#4 gây tự khôi phục sai mỗi 60 giây).",
+          "Thêm -t tail và chặn spam RecentTasksController/WM Shell trong logcat --pid SystemUI để bắt trọn log đúng thời điểm dừng 300s thay vì kẹt ở đầu bộ đệm."
+        ],
         "improvements": [
-          "Chặn spam CCodecConfig và các tag WM Shell ồn khi lọc logcat theo PID SystemUI để bắt trọn thông báo gốc lúc Samsung dừng video quanh mốc 5 phút.",
-          "Thử các lệnh semSendWallpaperCommand (chỉ phạm vi which=9) trước khi fallback sang setVideoWallpaper, ghi log xem lệnh nào khôi phục khung hình mà không chớp đen.",
-          "Bổ sung đọc chỉ-đọc các khóa settings (system/secure/global) liên quan wallpaper/dex/desktop/video trong mục Chẩn đoán."
+          "Bỏ 5 lệnh thử semSendWallpaperCommand (tất cả đều trả OK nhưng validFrames=0 trên SM-S928B One UI 9.0) để khôi phục chạy ngay (~0,5 giây thay vì chờ đứng hình ~10,5 giây)."
         ]
       }
     }

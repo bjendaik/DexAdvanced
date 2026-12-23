@@ -203,15 +203,12 @@ class DexWallpaperGuardService @JvmOverloads constructor(
                     captureStallEvidence(wpDisplayId, cachedLayer, validFrames, currPresentNs, prevPresentNs)
                 }
 
-                // Try non-destructive which=9 wake/resume commands first (avoids black flash if accepted).
-                val zeroFlashHit = tryZeroFlashCommands(wm, cachedLayer, phoneCheck = true)
-                val res = if (zeroFlashHit != null) {
-                    "OK:ZERO_FLASH($zeroFlashHit)"
-                } else {
-                    invokeNoClearResume(wm, activeFile)
-                }
+                // All 5 semSendWallpaperCommand candidates returned OK with validFrames=0 on SM-S928B One UI 9.0,
+                // so recover immediately via no-clear setVideoWallpaper (~0.5s instead of 10s frozen).
+                val res = invokeNoClearResume(wm, activeFile)
                 lastRecoveryMs.set(System.currentTimeMillis())
                 recoveryCount.incrementAndGet()
+                cachedLayer = ""
                 stallCount = 0
                 prevPresentNs = ""
                 unconfirmedRecoveries++
@@ -228,44 +225,6 @@ class DexWallpaperGuardService @JvmOverloads constructor(
                 exitProcess(0)
             }
         }
-    }
-
-    private fun tryZeroFlashCommands(wm: Any, layer: String, phoneCheck: Boolean): String? {
-        val sendCmd = wm.javaClass.methods.firstOrNull {
-            it.name == "semSendWallpaperCommand" &&
-                it.parameterTypes.size == 3 &&
-                it.parameterTypes[0] == Int::class.javaPrimitiveType &&
-                it.parameterTypes[1] == String::class.java &&
-                it.parameterTypes[2] == Bundle::class.java
-        } ?: return null
-
-        val phoneBefore = if (phoneCheck) readPhoneSummary(wm) else ""
-        for (cmd in ZERO_FLASH_COMMANDS) {
-            if (!running.get()) return null
-            val callRes = runCatching {
-                sendCmd.invoke(wm, 9, cmd, Bundle())
-                "OK"
-            }.getOrElse { t ->
-                val c = t.cause ?: t
-                "ERR(${c.javaClass.simpleName}:${c.message})"
-            }
-            if (phoneCheck && readPhoneSummary(wm) != phoneBefore) {
-                appendLog("ZERO_FLASH_ABORT cmd=$cmd reason=phone_changed")
-                return null
-            }
-            try {
-                Thread.sleep(2_000L)
-            } catch (_: InterruptedException) {
-                return null
-            }
-            val lat = runShell(arrayOf("dumpsys", "SurfaceFlinger", "--latency", layer), maxLines = 140, maxChars = 16000)
-            val (vf, lastNs) = FreezeDiagnostics.summarizeLatency(lat)
-            appendLog("ZERO_FLASH_TRY cmd=$cmd call=$callRes validFrames=$vf lastNs=$lastNs")
-            if (vf > 0) {
-                return "$cmd|frames=$vf"
-            }
-        }
-        return null
     }
 
     private fun invokeNoClearResume(wm: Any, activeFile: File): String {
@@ -322,24 +281,20 @@ class DexWallpaperGuardService @JvmOverloads constructor(
             appendLog("IMAGE_WP_DUMP:\n$compacted")
             val pid = FreezeDiagnostics.extractServicePid(iwDump)
             if (pid != null && pid > 0) {
-                val pidLog = runShell(
-                    arrayOf(
-                        "logcat", "-d", "--pid=$pid", "-v", "time",
-                        "CCodecConfig:S",
-                        "SurfaceControlRegistry:S",
-                        "BLASTBufferQueue_Java:S",
-                        "DisplayLifecycle:S",
-                        "MultiWindowEdgeDetector:S",
-                        "ShellDesktopMode:S",
-                        "WindowManagerShell:S",
-                        "TaskbarDelegate:S",
-                        "CentralSurfaces:S",
-                        "NavigationBarControllerImpl:S",
-                        "*:V",
-                    ),
-                    maxLines = 4000,
-                    maxChars = 300000,
-                )
+                val cmd = buildList {
+                    add("logcat")
+                    add("-d")
+                    add("--pid=$pid")
+                    add("-v")
+                    add("time")
+                    add("-t")
+                    add("300")
+                    for (tag in SYSUI_LOGCAT_SILENCED_TAGS) {
+                        add("$tag:S")
+                    }
+                    add("*:V")
+                }.toTypedArray()
+                val pidLog = runShell(cmd, maxLines = 320, maxChars = 48000)
                 val hits = pidLog.lineSequence()
                     .map { it.trim() }
                     .filter { it.isNotEmpty() && !it.startsWith("---") }
@@ -438,12 +393,23 @@ class DexWallpaperGuardService @JvmOverloads constructor(
     }.getOrDefault("")
 
     companion object {
-        internal val ZERO_FLASH_COMMANDS = listOf(
-            "android.wallpaper.wakingup",
-            "android.wallpaper.reapply",
-            "android.wallpaper.keyguardgoingaway",
-            "com.samsung.android.wallpaper.resume",
-            "samsung.android.wallpaper.resume",
+        internal val SYSUI_LOGCAT_SILENCED_TAGS = listOf(
+            "CCodecConfig",
+            "SurfaceControlRegistry",
+            "BLASTBufferQueue_Java",
+            "DisplayLifecycle",
+            "MultiWindowEdgeDetector",
+            "ShellDesktopMode",
+            "WindowManagerShell",
+            "TaskbarDelegate",
+            "CentralSurfaces",
+            "NavigationBarControllerImpl",
+            "RecentTasksController",
+            "ShellRecents",
+            "ShellSplitScreen",
+            "Resources",
+            "ShellDragAndDrop",
+            "Bubbles",
         )
 
         private const val HEALTHY_INTERVAL_MS = 15_000L

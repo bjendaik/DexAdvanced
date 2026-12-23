@@ -26,7 +26,7 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         val elapsedMs = android.os.SystemClock.elapsedRealtime()
         val uptimeMs = android.os.SystemClock.uptimeMillis()
 
-        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.0-dev.10) ===")
+        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.0-dev.11) ===")
         sb.appendLine("timestamp=$nowWall elapsedRealtimeMs=$elapsedMs uptimeMs=$uptimeMs")
         sb.appendLine("uid=${Process.myUid()} pid=${Process.myPid()} sdk=${Build.VERSION.SDK_INT}")
         sb.appendLine("desktopmode=${SamsungDexSession.state()}")
@@ -225,25 +225,21 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         )
         val sysuiPid = FreezeDiagnostics.extractServicePid(iwServiceDump)
         if (sysuiPid != null && sysuiPid > 0) {
-            sb.appendLine("\n--- logcat (SystemUI pid=$sysuiPid, CCodecConfig silenced) ---")
-            val pidLog = runShell(
-                arrayOf(
-                    "logcat", "-d", "--pid=$sysuiPid", "-v", "time",
-                    "CCodecConfig:S",
-                    "SurfaceControlRegistry:S",
-                    "BLASTBufferQueue_Java:S",
-                    "DisplayLifecycle:S",
-                    "MultiWindowEdgeDetector:S",
-                    "ShellDesktopMode:S",
-                    "WindowManagerShell:S",
-                    "TaskbarDelegate:S",
-                    "CentralSurfaces:S",
-                    "NavigationBarControllerImpl:S",
-                    "*:V",
-                ),
-                maxLines = 4000,
-                maxChars = 300000,
-            )
+            sb.appendLine("\n--- logcat (SystemUI pid=$sysuiPid, tail=400, spam silenced) ---")
+            val cmd = buildList {
+                add("logcat")
+                add("-d")
+                add("--pid=$sysuiPid")
+                add("-v")
+                add("time")
+                add("-t")
+                add("400")
+                for (tag in DexWallpaperGuardService.SYSUI_LOGCAT_SILENCED_TAGS) {
+                    add("$tag:S")
+                }
+                add("*:V")
+            }.toTypedArray()
+            val pidLog = runShell(cmd, maxLines = 420, maxChars = 64000)
             val pidHits = pidLog.lineSequence()
                 .map { it.trim() }
                 .filter { it.isNotEmpty() && !it.startsWith("---") }
