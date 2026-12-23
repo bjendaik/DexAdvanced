@@ -132,7 +132,7 @@
       "id": "dexwallpaper",
       "title": "DeX Live Wallpaper",
       "description": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
-      "version": "0.2.0-dev.4",
+      "version": "0.2.0-dev.5",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -165,31 +165,29 @@
         "vi": "Hình nền video riêng cho Samsung DeX qua khe hình nền gốc của Samsung (which=9), giữ nguyên hình nền điện thoại."
       },
       "filename": "DexAdvanced-dexwallpaper.apk",
-      "size": 274726,
-      "sha256": "827d773654a75602a9eb88586e07c6a2ab6972159f19f8a01b4563b6cc91b316",
+      "size": 344358,
+      "sha256": "da3249e7095ba35f982ba9259000c7fab037118ba6d19772fc557a9b953c1fd8",
       "releaseNotes": {
-        "version": "0.2.0-dev.4",
+        "version": "0.2.0-dev.5",
         "releaseDate": "2026-12-23",
         "translations": {
           "en": {
             "features": [
-              "Applies Fit, Fill, and Stretch directly on Samsung DeX using on-device hardware-accelerated EGL/MediaCodec scaling when needed (matching the active DeX display aspect ratio) with inline progress feedback.",
-              "Tapping a scale mode chip immediately applies it to DeX."
+              "Adds multi-image slideshow mode (up to 30 images) with smooth 1.0s GPU crossfade transitions compiled into a seamless looping MP4 for Samsung DeX (which=9).",
+              "Supports choosing multiple images, adding/removing images from the thumbnail strip, selecting slide interval (5s/10s/15s/30s), EXIF orientation correction, and Fit/Fill/Stretch applied directly on DeX.",
+              "Adds smooth crossfade in-app preview for selected images."
             ],
             "fixes": [],
-            "improvements": [
-              "Removes the top DEV status card and duplicate Reapply button so the screen focuses directly on wallpaper controls."
-            ]
+            "improvements": []
           },
           "vi": {
             "features": [
-              "Áp dụng chế độ tỉ lệ Fit, Fill và Stretch trực tiếp lên cả màn hình Samsung DeX bằng bộ chuyển đổi phần cứng EGL/MediaCodec trên máy (khớp đúng tỉ lệ màn hình DeX) kèm thanh tiến trình.",
-              "Nhấn trực tiếp vào Fit/Fill/Stretch sẽ tự áp dụng ngay lên DeX."
+              "Thêm chế độ Hình ảnh cho phép chọn nhiều ảnh (tối đa 30 ảnh) và chuyển ảnh lần lượt mượt mà bằng hiệu ứng mờ dần 1.0s (biên dịch thành MP4 lặp vô hạn gốc trên Samsung DeX which=9).",
+              "Hỗ trợ chọn nhiều ảnh cùng lúc, thêm/xóa từng ảnh ngay trên dải ảnh thu nhỏ, chọn thời gian chuyển (5s/10s/15s/30s), tự xoay đúng hướng EXIF và áp dụng trực tiếp Fit/Fill/Stretch lên DeX.",
+              "Thêm xem trước chuyển ảnh mượt mà ngay trong ứng dụng."
             ],
             "fixes": [],
-            "improvements": [
-              "Bỏ hẳn thẻ trạng thái “DEV · Video gốc DeX” ở trên cùng và bỏ nút Áp dụng lại ngay bị trùng với công tắc bật/tắt để tập trung vào phần chỉnh."
-            ]
+            "improvements": []
           }
         }
       }
