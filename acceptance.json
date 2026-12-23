@@ -1,7 +1,7 @@
 {
-  "buildId": "e4a3f88a4f79a4a70a4498a22901a398d51aa733-51230501748-1",
-  "hostVersionCode": 112,
-  "hostVersionName": "0.4.37",
+  "buildId": "3763e81568e976aec82b42b6fdff8fb40017f471-51232701458-1",
+  "hostVersionCode": 113,
+  "hostVersionName": "0.4.38",
   "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
   "signingMode": "persistent",
   "core": {
@@ -120,26 +120,26 @@
   },
   "base": {
     "filename": "DexAdvanced-base.apk",
-    "size": 19569462,
-    "sha256": "695b809834e334e541f9f02d4fe699ca3ab8f8288799d67fe395a3a7b11f889a"
+    "size": 19573558,
+    "sha256": "3a017d4cde0d7a49af1fcb2516f9d4e2eb89c0cbce3cec59c8efa70fefb2af50"
   },
   "releaseNotes": {
-    "version": "0.4.37",
+    "version": "0.4.38",
     "releaseDate": "2026-12-23",
     "translations": {
       "en": {
         "features": [],
         "fixes": [
-          "Fixed lag/freeze when opening the Overview tab after uninstalling Display Control by moving RecoveryRegistry.inspectAll() off the UI thread onto Dispatchers.IO.",
-          "Prevented DisplayRecoveryProvider from binding DisplayRecoveryShellService on the main looper, eliminating the 6-second Shizuku bind wait/deadlock while keeping cached recovery status immediate."
+          "Automatically ran eligible pending recovery (deferred/orphaned Display Control journals, legacy DexSessionScale, and uninstalled modules) in the background when opening the app or Overview tab without requiring a manual button press.",
+          "Added a listener notification in DisplayRecoveryProvider so the Overview UI updates automatically once background recovery completes while keeping the manual fallback only for non-recoverable items (e.g. disconnected monitor or corrupted journal)."
         ],
         "improvements": []
       },
       "vi": {
         "features": [],
         "fixes": [
-          "Khắc phục tình trạng giật/chậm khi bấm vào tab Tổng quan sau khi gỡ Display Control bằng cách chuyển RecoveryRegistry.inspectAll() sang nền (Dispatchers.IO).",
-          "Chặn DisplayRecoveryProvider kết nối DisplayRecoveryShellService trên main thread, loại bỏ thời gian chờ/deadlock 6 giây của Shizuku trong khi vẫn đọc trạng thái phục hồi tức thì từ bộ nhớ đệm."
+          "Tự động chạy phục hồi ngầm cho các journal đủ điều kiện (Display Control bị hoãn/sau khi gỡ, legacy DexSessionScale và các module đã gỡ) khi mở ứng dụng hoặc tab Tổng quan mà không cần bấm nút thủ công.",
+          "Bổ sung callback làm mới giao diện trong DisplayRecoveryProvider để tab Tổng quan tự cập nhật khi phục hồi xong; chỉ giữ nút thủ công cho trường hợp chưa thể tự khôi phục (như màn hình gốc chưa kết nối hoặc journal lỗi)."
         ],
         "improvements": []
       }
