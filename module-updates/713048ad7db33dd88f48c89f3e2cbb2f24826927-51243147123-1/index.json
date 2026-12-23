@@ -132,7 +132,7 @@
       "id": "dexwallpaper",
       "title": "DeX Live Wallpaper",
       "description": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
-      "version": "0.2.0-dev.8",
+      "version": "0.2.0-dev.9",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -165,34 +165,30 @@
         "vi": "Hình nền video riêng cho Samsung DeX qua khe hình nền gốc của Samsung (which=9), giữ nguyên hình nền điện thoại."
       },
       "filename": "DexAdvanced-dexwallpaper.apk",
-      "size": 430374,
-      "sha256": "3efd6dff8bf3e250c6479e3907ca08d8d3b03b127294588469c05cbc4c70ccc6",
+      "size": 434470,
+      "sha256": "e42ab22fb3597d5c7673fa62606db4a654db79120f1b206044dd6143473791c9",
       "releaseNotes": {
-        "version": "0.2.0-dev.8",
+        "version": "0.2.0-dev.9",
         "releaseDate": "2026-12-23",
         "translations": {
           "en": {
-            "features": [
-              "Adds automatic frame-stall recovery (Shizuku UID 2000 dwp_guard daemon) driven by real SurfaceFlinger --latency measurements on Wallpaper BBQ wrapper 9_desktop|system — no blind 5-minute timer, no WakeLock, no fake mouse input."
-            ],
+            "features": [],
             "fixes": [
-              "Fixes display0/dexDisplay state parsing for One UI 9.0 dumpsys display format (state ON/OFF inside mBaseDisplayInfo)."
+              "Fixes SurfaceFlinger layer selection so dwp_guard and diagnostics strictly monitor Wallpaper BBQ wrapper 9_desktop|system instead of lock screen layer 10_desktop|lock (eliminates false recoveries after start)."
             ],
             "improvements": [
-              "Automatically resumes stalled playback using the existing staged MP4 via no-clear setVideoWallpaper (zero re-encoding, zero flicker, phone wallpaper untouched).",
-              "Records stall evidence (ImageWallpaper service dump and native tag-filtered logcat across the ring buffer) right when a stall is detected inside /data/local/tmp/dexwallpaper_guard.log and Diagnostics."
+              "Compacts dumpsys activity service ImageWallpaper output (strips verbose supportedModes/mConfiguration lines) so the full inner VideoEngine state is preserved without truncation.",
+              "Adds targeted logcat capture for SystemUI PID (--pid) to pinpoint the exact message emitted when playback stops around 5 minutes."
             ]
           },
           "vi": {
-            "features": [
-              "Bổ sung tự động khôi phục khi đứng hình (Shizuku UID 2000 dwp_guard) dựa trên đo thực tế SurfaceFlinger --latency của lớp Wallpaper BBQ wrapper 9_desktop|system — không dùng timer 5 phút, không giữ WakeLock, không giả lập chuột."
-            ],
+            "features": [],
             "fixes": [
-              "Sửa bộ phân tích trạng thái màn hình display0/dexDisplay cho đúng định dạng dumpsys display trên One UI 9.0 (state ON/OFF trong mBaseDisplayInfo)."
+              "Sửa bộ chọn lớp SurfaceFlinger để dwp_guard và Chẩn đoán luôn theo dõi đúng lớp Wallpaper BBQ wrapper 9_desktop|system thay vì nhầm sang lớp màn hình khóa 10_desktop|lock (hết khôi phục nhầm ngay sau khi bật)."
             ],
             "improvements": [
-              "Tự khôi phục phát bằng MP4 sẵn có qua setVideoWallpaper không xóa trước (không mã hóa lại, không nhấp nháy màn hình, không đổi hình nền điện thoại).",
-              "Ghi lại bằng chứng ngay tại thời điểm đứng hình (dumpsys activity service ImageWallpaper và logcat lọc theo tag trên toàn bộ ring buffer) vào báo cáo Chẩn đoán."
+              "Rút gọn dòng supportedModes/mConfiguration quá dài trong dumpsys activity service ImageWallpaper để không cắt mất trạng thái VideoEngine bên trong.",
+              "Bổ sung thu logcat theo đúng PID của SystemUI (--pid) để bắt chính xác nguyên nhân dừng phát quanh mốc 5 phút."
             ]
           }
         }
