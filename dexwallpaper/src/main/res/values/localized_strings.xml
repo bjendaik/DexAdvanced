@@ -38,9 +38,10 @@
     <string name="dwp_run_probe">Run probe</string>
     <string name="dwp_running_probe">Probing…</string>
     <string name="dwp_test_token">Test TYPE_WALLPAPER token</string>
-    <string name="dwp_test_token_desc">DEV.4 tests real AiWallpaperService and Samsung native setVideoWallpaper on which=9 (DeX only). Restore falls back to clearWallpaper(which=9) if no backup is available. “Inspect wallpaper APIs” is strictly read-only.</string>
+    <string name="dwp_test_token_desc">DEV.6 (Option A, no Base update): clears which=9 before retrying Samsung setVideoWallpaper variants and captures WindowManager/SurfaceFlinger/logcat diagnostics. “Inspect wallpaper APIs” is strictly read-only.</string>
     <string name="dwp_test_gate">Inspect wallpaper APIs</string>
-    <string name="dwp_test_live">Test Live Wallpaper on DeX</string>
+    <string name="dwp_test_live">Test AiWallpaper on DeX</string>
+    <string name="dwp_test_infinity">Test InfinityWallpaper on DeX</string>
     <string name="dwp_test_video">Test Native Video on DeX</string>
     <string name="dwp_restore_dex">Restore DeX wallpaper</string>
     <string name="dwp_copy_report">Copy report</string>

@@ -249,6 +249,25 @@ fun DexWallpaperPanel(
                     }
 
                     OutlinedButton(
+                        enabled = !probeBusy && shizuku == ShizukuStatus.READY && dexDisplayId > 0,
+                        onClick = {
+                            probeBusy = true
+                            scope.launch {
+                                val result = DexWallpaperProbeClient.testLiveComponentOnDex(
+                                    context,
+                                    dexDisplayId,
+                                    "com.samsung.android.wallpaper.live/.infinity.InfinityWallpaper",
+                                )
+                                DiagnosticLog.detail(context, "dexwallpaper", "poc.infinity-test", "DexInfinityTest", result)
+                                probeReport = if (probeReport.isBlank()) result else "$probeReport\n\n$result"
+                                probeBusy = false
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.dwp_test_infinity))
+                    }
+
+                    OutlinedButton(
                         enabled = !probeBusy,
                         onClick = pickVideo,
                     ) {

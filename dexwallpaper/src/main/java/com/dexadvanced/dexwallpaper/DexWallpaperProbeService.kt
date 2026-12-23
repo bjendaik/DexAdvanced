@@ -22,7 +22,7 @@ class DexWallpaperProbeService @JvmOverloads constructor(
 
     override fun runReadOnlyProbe(dexDisplayId: Int): String {
         val sb = StringBuilder()
-        sb.appendLine("=== Shizuku UID 2000 Probe (dev.5) ===")
+        sb.appendLine("=== Shizuku UID 2000 Probe (dev.6) ===")
         sb.appendLine("uid=${Process.myUid()} pid=${Process.myPid()} sdk=${Build.VERSION.SDK_INT}")
         sb.appendLine("desktopmode=${SamsungDexSession.state()}")
         sb.appendLine("oneui=${readProp("ro.build.version.oneui")}")
@@ -74,7 +74,7 @@ class DexWallpaperProbeService @JvmOverloads constructor(
 
     override fun testDexWallpaperPermissionGate(dexDisplayId: Int): String {
         val sb = StringBuilder()
-        sb.appendLine("=== IWallpaperManager API Signatures (read-only) ===")
+        sb.appendLine("=== IWallpaperManager API Signatures & Layer Check (read-only) ===")
         sb.appendLine("dexDisplayId=$dexDisplayId")
         val wm = resolveIWallpaperManager()
             ?: return sb.appendLine("FAILED: IWallpaperManager is null").toString()
@@ -94,6 +94,7 @@ class DexWallpaperProbeService @JvmOverloads constructor(
 
         sb.appendLine("\n[2] Current phone (which=5) and DeX (which=9) state (unchanged):")
         appendWhich9AndPhoneCheck(sb, wm)
+        appendWallpaperDiagnostics(sb, dexDisplayId, includeLogcat = true)
         return sb.toString()
     }
 
@@ -124,8 +125,9 @@ class DexWallpaperProbeService @JvmOverloads constructor(
             sb.appendLine("CALL_ERROR: ${cause.javaClass.simpleName}: ${cause.message}")
         }
 
-        Thread.sleep(1000)
+        Thread.sleep(1500)
         appendWhich9AndPhoneCheck(sb, wm)
+        appendWallpaperDiagnostics(sb, dexDisplayId, includeLogcat = true)
         val wpDump = runShell(arrayOf("dumpsys", "wallpaper"), maxLines = 1200, maxChars = 80000)
         sb.appendLine("\n--- Post-test DEX WallpaperDataManager ---")
         sb.appendLine(extractDexWallpaperSection(wpDump))
@@ -146,45 +148,91 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         runCatching {
             src.copyTo(staged, overwrite = true)
             staged.setReadable(true, false)
+            runShell(arrayOf("chmod", "644", staged.absolutePath), maxLines = 5, maxChars = 200)
         }.onFailure {
             return sb.appendLine("FAILED: stage copy error: ${it.javaClass.simpleName}: ${it.message}").toString()
         }
 
-        val backupKey = backupDexWallpaper(sb, wm)
-        val hasFileBackup = java.io.File(BACKUP_IMAGE_PATH).let { it.isFile && it.length() > 0L }
-        sb.appendLine("backupKey=$backupKey hasFileBackup=$hasFileBackup staged=${staged.absolutePath} (${staged.length()} bytes)")
-        if (backupKey < 0 && !hasFileBackup) {
-            sb.appendLine("backup=unavailable (restore will use clearWallpaper(which=9) or DeX Settings)")
+        val phoneBefore = readPhoneSummary(wm)
+        sb.appendLine("phone.before=$phoneBefore")
+        sb.appendLine("staged=${staged.absolutePath} (${staged.length()} bytes) orig=$videoPath")
+
+        // Step 0: clear ONLY which=9 to static (type=0) so setVideoWallpaper is not blocked by an active live wallpaper.
+        runCatching {
+            val clear = wm.javaClass.methods.firstOrNull {
+                it.name == "clearWallpaper" &&
+                    it.parameterTypes.size == 3 &&
+                    it.parameterTypes[0] == String::class.java &&
+                    it.parameterTypes[1] == Int::class.javaPrimitiveType &&
+                    it.parameterTypes[2] == Int::class.javaPrimitiveType
+            } ?: error("clearWallpaper(String,int,int) not found")
+            clear.invoke(wm, "com.android.shell", 9, 0)
+            sb.appendLine("preClear(which=9,userId=0)=OK")
+        }.onFailure { t ->
+            val cause = t.cause ?: t
+            sb.appendLine("preClear.err=${cause.javaClass.simpleName}: ${cause.message}")
+        }
+        Thread.sleep(600)
+        appendWhich9AndPhoneCheck(sb, wm)
+        if (readPhoneSummary(wm) != phoneBefore) {
+            sb.appendLine("ABORTED: phone wallpaper changed after preClear(9)!")
+            return sb.toString()
         }
 
         val method = wm.javaClass.methods.firstOrNull {
             it.name == "setVideoWallpaper" && it.parameterTypes.size == 8
         } ?: return sb.appendLine("FAILED: IWallpaperManager.setVideoWallpaper(8 args) not found").toString()
 
-        // Try (path, pkg, fileName, callingPkg, which=9, userId=0, isBackup=false, extras=Bundle())
-        // If framework replies with "user 9", retry with (..., userId=0, which=9, ...).
-        val firstAttempt = runCatching {
-            method.invoke(wm, staged.absolutePath, "com.android.shell", staged.name, "com.android.shell", 9, 0, false, android.os.Bundle())
-            "OK(which=9,user=0)"
-        }.getOrElse { t ->
-            val cause = t.cause ?: t
-            "ERR(${cause.javaClass.simpleName}: ${cause.message})"
-        }
-        sb.appendLine("attempt1=$firstAttempt")
-        if (firstAttempt.contains("user 9", ignoreCase = true) || firstAttempt.contains("Invalid user", ignoreCase = true)) {
-            val secondAttempt = runCatching {
-                method.invoke(wm, staged.absolutePath, "com.android.shell", staged.name, "com.android.shell", 0, 9, false, android.os.Bundle())
-                "OK(user=0,which=9)"
+        data class VideoCall(
+            val label: String,
+            val path: String?,
+            val pkg: String?,
+            val fileName: String?,
+            val callingPkg: String,
+            val which: Int,
+            val userId: Int,
+            val flag: Boolean,
+        )
+
+        val attempts = listOf(
+            VideoCall("A1(staged,shell,name,which=9,user=0,false)", staged.absolutePath, "com.android.shell", staged.name, "com.android.shell", 9, 0, false),
+            VideoCall("A2(orig,empty,name,which=9,user=0,false)", src.absolutePath, "", src.name, "com.android.shell", 9, 0, false),
+            VideoCall("A3(staged,null,null,which=9,user=0,false)", staged.absolutePath, null, null, "com.android.shell", 9, 0, false),
+            VideoCall("A4(staged,shell,name,which=9,user=0,true)", staged.absolutePath, "com.android.shell", staged.name, "com.android.shell", 9, 0, true),
+        )
+
+        var applied = false
+        for (a in attempts) {
+            val res = runCatching {
+                method.invoke(wm, a.path, a.pkg, a.fileName, a.callingPkg, a.which, a.userId, a.flag, android.os.Bundle())
+                "OK"
             }.getOrElse { t ->
                 val cause = t.cause ?: t
                 "ERR(${cause.javaClass.simpleName}: ${cause.message})"
             }
-            sb.appendLine("attempt2=$secondAttempt")
+            Thread.sleep(700)
+            val wpType = runCatching { wm.javaClass.getMethod("semGetWallpaperType", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).invoke(wm, 9, 0) }.getOrNull()
+            val vidPath = runCatching { wm.javaClass.getMethod("getVideoFilePath", Int::class.javaPrimitiveType).invoke(wm, 9) }.getOrNull()
+            val isVid = runCatching { wm.javaClass.getMethod("isVideoWallpaper").invoke(wm) }.getOrNull()
+            val hasVid = runCatching { wm.javaClass.getMethod("hasVideoWallpaper").invoke(wm) }.getOrNull()
+            sb.appendLine("${a.label} -> $res | type(9)=$wpType videoPath(9)=$vidPath isVideo=$isVid hasVideo=$hasVid")
+
+            if (readPhoneSummary(wm) != phoneBefore) {
+                sb.appendLine("STOPPED: phone(which=5) changed unexpectedly!")
+                break
+            }
+            if (wpType == 8 || !vidPath?.toString().isNullOrBlank() || isVid == true || hasVid == true) {
+                applied = true
+                sb.appendLine("DETECTED_VIDEO_STATE=true (stopping further attempts)")
+                break
+            }
         }
 
-        Thread.sleep(1000)
+        // Also check wallpaper package/asset paths and SystemUI/Wallpaper logs to learn exact Samsung rejection reason.
+        sb.appendLine("videoApplied=$applied")
         appendWhich9AndPhoneCheck(sb, wm)
         appendVideoStateCheck(sb, wm)
+        appendWallpaperDiagnostics(sb, dexDisplayId, includeLogcat = true)
         val wpDump = runShell(arrayOf("dumpsys", "wallpaper"), maxLines = 1200, maxChars = 80000)
         sb.appendLine("\n--- Post-test DEX WallpaperDataManager ---")
         sb.appendLine(extractDexWallpaperSection(wpDump))
@@ -399,6 +447,45 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         runCatching { sb.appendLine("getVideoFilePath(9)=${wm.javaClass.getMethod("getVideoFilePath", Int::class.javaPrimitiveType).invoke(wm, 9)}") }
         runCatching { sb.appendLine("getVideoPackage(9)=${wm.javaClass.getMethod("getVideoPackage", Int::class.javaPrimitiveType).invoke(wm, 9)}") }
         runCatching { sb.appendLine("getVideoFileName(9)=${wm.javaClass.getMethod("getVideoFileName", Int::class.javaPrimitiveType).invoke(wm, 9)}") }
+    }
+
+    private fun readPhoneSummary(wm: Any): String {
+        val getType = wm.javaClass.methods.firstOrNull { it.name == "semGetWallpaperType" && it.parameterTypes.size == 2 }
+        val getComp = wm.javaClass.methods.firstOrNull { it.name == "semGetWallpaperComponent" && it.parameterTypes.size == 2 }
+        return runCatching {
+            "type=${getType?.invoke(wm, 5, 0)} comp=${getComp?.invoke(wm, 5, 0)}"
+        }.getOrElse { "ERR(${it.javaClass.simpleName})" }
+    }
+
+    private fun appendWallpaperDiagnostics(sb: StringBuilder, dexDisplayId: Int, includeLogcat: Boolean) {
+        sb.appendLine("\n--- WindowManager wallpaper layers (displayId=$dexDisplayId) ---")
+        val winDump = runShell(arrayOf("dumpsys", "window", "windows"), maxLines = 4500, maxChars = 220000)
+        val winHits = filterInterestingLines(
+            winDump,
+            listOf("wallpaper", "aiwallpaper", "infinitywallpaper", "mWallpaperToken", "displayId=$dexDisplayId", "mDisplayId=$dexDisplayId"),
+            maxLines = 45,
+        )
+        sb.appendLine(winHits.ifBlank { "(no matching lines)" })
+
+        sb.appendLine("\n--- SurfaceFlinger --list (wallpaper/video layers) ---")
+        val sfDump = runShell(arrayOf("dumpsys", "SurfaceFlinger", "--list"), maxLines = 2500, maxChars = 120000)
+        val sfHits = filterInterestingLines(
+            sfDump,
+            listOf("wallpaper", "aiwallpaper", "infinity", "video"),
+            maxLines = 35,
+        )
+        sb.appendLine(sfHits.ifBlank { "(no matching layers)" })
+
+        if (includeLogcat) {
+            sb.appendLine("\n--- logcat (main,system tail 400, wallpaper/video/avc) ---")
+            val lc = runShell(arrayOf("logcat", "-d", "-b", "main,system", "-v", "time", "-t", "400"), maxLines = 450, maxChars = 90000)
+            val lcHits = filterInterestingLines(
+                lc,
+                listOf("wallpaper", "semwallpaper", "setvideo", "aiwallpaper", "infinity", "dexwp", "avc:"),
+                maxLines = 60,
+            )
+            sb.appendLine(lcHits.ifBlank { "(no matching logcat lines)" })
+        }
     }
 
     override fun testWallpaperToken(dexDisplayId: Int): String {
