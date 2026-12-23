@@ -10,6 +10,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +25,7 @@ import com.dexadvanced.phonemirror.DexScreenOffService
 import com.dexadvanced.bridge.HostContext
 import com.dexadvanced.bridge.ModularFeature
 import com.dexadvanced.sdk.CoreServices
+import com.dexadvanced.sdk.RecoveryRegistry
 import com.dexadvanced.shizuku.ShizukuStatus
 import com.dexadvanced.shizuku.DexSessionScale
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +51,10 @@ internal fun OverviewPage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val unknown = stringResource(R.string.unknown_status)
-    val recoveryItems = remember(refreshNonce, shizuku) { CoreServices.recovery().inspectAll(context) }
+    var recoveryItems by remember { mutableStateOf<List<RecoveryRegistry.Item>>(emptyList()) }
+    LaunchedEffect(refreshNonce, shizuku) {
+        recoveryItems = withContext(Dispatchers.IO) { CoreServices.recovery().inspectAll(context) }
+    }
     val operation = ModulePackageChange.operation.collectAsStateWithLifecycle().value
     val busy = operation != null || ModuleInstaller.busy(context)
     var recoveryMessage by remember { mutableStateOf("") }

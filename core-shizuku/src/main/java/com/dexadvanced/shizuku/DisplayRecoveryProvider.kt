@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Looper
 import com.dexadvanced.sdk.CoreServices
 import com.dexadvanced.sdk.RecoveryRegistry
 import kotlinx.coroutines.CoroutineScope
@@ -211,7 +212,8 @@ object DisplayRecoveryProvider : RecoveryRegistry.Provider {
         val localPending = hasLocalPending(c)
         if (!localPending && ShizukuAccess.status() != ShizukuStatus.READY) return emptyList()
 
-        if (ShizukuAccess.status() == ShizukuStatus.READY && localPending) {
+        val onMainThread = Looper.myLooper() == Looper.getMainLooper()
+        if (!onMainThread && ShizukuAccess.status() == ShizukuStatus.READY && localPending) {
             val shellInfo = runCatching { withShell(c) { it.inspect() } }.getOrNull()
             if (shellInfo != null) {
                 persistInspection(c, shellInfo, keepDeferred = p.getBoolean(KEY_DEFERRED, false))
@@ -304,6 +306,9 @@ object DisplayRecoveryProvider : RecoveryRegistry.Provider {
     }
 
     private fun <T> withShell(context: Context, block: (IDisplayRecoveryShell) -> T): T {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Cannot bind DisplayRecoveryShellService on the main thread."
+        }
         val args = ShizukuAccess.service(
             ComponentName(context, DisplayRecoveryShellService::class.java),
             "lab_display_recovery",
