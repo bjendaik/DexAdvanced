@@ -1,7 +1,7 @@
 {
-  "buildId": "3e4104fa2546a445b61eb480089b6136476cba0c-50337881746-1",
-  "hostVersionCode": 110,
-  "hostVersionName": "0.4.35",
+  "buildId": "8ef0d13e4eb066d977b35fcece0070a6e8c4700c-51223515719-1",
+  "hostVersionCode": 111,
+  "hostVersionName": "0.4.36",
   "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
   "signingMode": "persistent",
   "core": {
@@ -120,39 +120,37 @@
   },
   "base": {
     "filename": "DexAdvanced-base.apk",
-    "size": 19528502,
-    "sha256": "ab0ab60451bca39146cf5625e071f00bbe9fdaa354e18cd4ee8c2adebf67280a"
+    "size": 19569462,
+    "sha256": "e36defc5dcf2c1b28e673bed29452fa4563f0305f15f36ba7733f488540b8ccd"
   },
   "releaseNotes": {
-    "version": "0.4.35",
-    "releaseDate": "2026-12-18",
+    "version": "0.4.36",
+    "releaseDate": "2026-12-23",
     "translations": {
       "en": {
         "features": [
-          "Added Dynamic Module Discovery in Base 0.4.35: new modules self-register metadata, category, icons, permissions, dependencies, and lifecycle from OTA catalogs and installed splits without hardcoding in the host.",
-          "Added Automatic Module OTA lifecycle orchestration with bounded retry, service/observer teardown, RecoveryJournal verification, ResourceManager enforcement, and post-install SHA-256 verification.",
-          "Added ADD_MODULE pipeline and compatibility verification alongside Display Control Adaptive DEV support."
+          "Added Base-resident Display Control recovery (DisplayRecoveryProvider and UID 2000 DisplayRecoveryShellService) mirroring Battery Protection so durable display-recovery journals can be inspected and restored after crash, force-stop, reboot, or even after uninstalling the Display Control split.",
+          "Added backwards-compatible RecoveryRegistry.Provider.canDeferOnRemoval() and prepareForRemovalOwners() so split removals can safely defer durable non-corrupted journals instead of blocking when Shizuku or the original monitor is unavailable."
         ],
         "fixes": [
-          "Fixed Display Control Stable-to-DEV module OTA cleanup and catalog transition failures.",
-          "Preserved pinned navigation order and recovery states for dynamically discovered modules."
+          "Allowed Display Control and legacy DexSessionScale removal to defer cleanly when the original display is disconnected or Shizuku is offline while still blocking corrupted journals and unreleased active resources.",
+          "Automatically resumed deferred Display Control recovery when Shizuku becomes ready, the app resumes, or the original external display reconnects without overwriting user or other modules' settings."
         ],
         "improvements": [
-          "Preserved Core 1.4.1 / API 2 binary compatibility across all Base 109 and Base 110 modules."
+          "Kept Core 1.4.1 / API 2 compatibility and preserved Display Control DEV.14 High Refresh-gated initialization and user profiles."
         ]
       },
       "vi": {
         "features": [
-          "Thêm Dynamic Module Discovery trong Base 0.4.35: module mới tự khai báo metadata, danh mục, biểu tượng, quyền, phụ thuộc và vòng đời từ danh mục OTA và split đã cài mà không cần hardcode trong Host.",
-          "Hoàn thiện Automatic Module OTA tự động tạm dừng module, dọn dẹp service/observer/worker, kiểm tra Recovery Journal và ResourceManager có thử lại giới hạn, cài bằng MODE_INHERIT_EXISTING và xác minh SHA-256 sau khi cài.",
-          "Bổ sung quy trình ADD_MODULE tương thích Base/Core cùng hỗ trợ Display Control Adaptive DEV."
+          "Bổ sung cơ chế khôi phục Display Control ngay trong Base (DisplayRecoveryProvider và DisplayRecoveryShellService UID 2000) theo kiến trúc Battery Protection để vẫn kiểm tra và khôi phục journal sau crash, force-stop, khởi động lại hoặc sau khi gỡ split Display Control.",
+          "Mở rộng tương thích ngược RecoveryRegistry.Provider.canDeferOnRemoval() và prepareForRemovalOwners() để cho phép gỡ module an toàn khi journal bền vững hợp lệ dù thiếu Shizuku hoặc màn hình gốc chưa kết nối."
         ],
         "fixes": [
-          "Khắc phục lỗi cập nhật Display Control Stable 1.0.1 lên DEV do dọn dẹp UserService, Recovery Registry và chính sách danh mục.",
-          "Giữ nguyên thứ tự ghim, profile và trạng thái phục hồi cho các module phát hiện động."
+          "Cho phép gỡ Display Control và legacy DexSessionScale khi màn hình gốc ngắt kết nối hoặc Shizuku tắt nếu journal hợp lệ và bền vững; vẫn chặn cứng journal lỗi hoặc tài nguyên đang giữ chưa giải phóng.",
+          "Tự động khôi phục journal Display Control bị hoãn khi Shizuku sẵn sàng, mở lại ứng dụng hoặc cắm lại màn hình gốc mà không ghi đè thay đổi của người dùng hay module khác."
         ],
         "improvements": [
-          "Giữ nguyên Core 1.4.1 / API 2 và toàn bộ dữ liệu khi nâng cấp từ Base 109 lên Base 110."
+          "Giữ tương thích Core 1.4.1 / API 2, bảo toàn toàn bộ thay đổi Display Control DEV.14 và profile người dùng."
         ]
       }
     }
