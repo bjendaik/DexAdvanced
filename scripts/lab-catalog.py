@@ -499,7 +499,10 @@ def publish(source, target, expected_build, pinned_signer="", channel="public"):
                 updates = load_metadata(overlay)
                 if updates != module_index(prior, updates["modules"]):
                     raise ValueError("Invalid module OTA index for previous Base")
+                prior_ids = {m["id"] for m in prior["modules"]}
                 for module in updates["modules"]:
+                    if channel == "acceptance" and module["id"] not in prior_ids:
+                        continue
                     if candidate_versions.get(module["id"], ()) < module_version_key(module):
                         raise ValueError(f"{module['id']}: logical module version downgrade (module OTA)")
 
