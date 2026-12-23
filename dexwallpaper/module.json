@@ -5,27 +5,27 @@
     "en": "DeX Live Wallpaper",
     "vi": "Hình nền động DeX"
   },
-  "version": "0.2.0-dev.2",
+  "version": "0.2.0-dev.3",
   "releaseNotes": {
-    "version": "0.2.0-dev.2",
+    "version": "0.2.0-dev.3",
     "releaseDate": "2026-12-23",
     "translations": {
       "en": {
         "features": [],
-        "fixes": [],
+        "fixes": [
+          "Fixes preview freezing on the previous video when choosing a different video directly (now recreates the TextureView and restarts playback immediately without clearing first)."
+        ],
         "improvements": [
-          "Removes the redundant Restore default DeX wallpaper button (turning off the Enable switch already restores the default DeX wallpaper).",
-          "Removes preview-only audio toggle and ineffective FPS limit controls; in-app preview now stays muted to match Samsung's native DeX video engine.",
-          "Combines scale mode selection cleanly into the main card with a clear note that DeX framing, mute, and frame rate are controlled by Samsung's native engine."
+          "Removes the redundant Restore default DeX wallpaper button, preview-only audio toggle, and ineffective FPS limit controls; preview stays muted to match Samsung's native DeX video engine."
         ]
       },
       "vi": {
         "features": [],
-        "fixes": [],
+        "fixes": [
+          "Sửa lỗi khung xem trước bị đứng ở video cũ khi chọn video mới trực tiếp (giờ tự khởi tạo lại TextureView và phát video mới ngay mà không cần nhấn Xóa trước)."
+        ],
         "improvements": [
-          "Bỏ nút Khôi phục hình nền DeX gốc dư thừa (tắt công tắc Bật hình nền động DeX đã tự động về mặc định).",
-          "Bỏ công tắc âm thanh (chỉ có tác dụng ở khung xem trước) và tùy chọn giới hạn FPS (không có tác dụng với engine DeX); khung xem trước luôn phát không tiếng để đồng bộ với DeX.",
-          "Gộp chế độ tỉ lệ xem trước vào thẻ chính gọn gàng hơn kèm ghi chú rõ ràng."
+          "Bỏ nút Khôi phục hình nền DeX gốc dư thừa, bỏ công tắc âm thanh xem trước và bỏ giới hạn FPS không có tác dụng trên DeX; khung xem trước luôn tắt tiếng đồng bộ với engine Samsung."
         ]
       }
     }

@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,54 +64,56 @@ fun VideoWallpaperPreview(
         return
     }
 
-    var videoW by remember(videoUri) { mutableIntStateOf(0) }
-    var videoH by remember(videoUri) { mutableIntStateOf(0) }
-    val holder = remember(videoUri) { PreviewPlayerHolder() }
+    key(videoUri) {
+        var videoW by remember { mutableIntStateOf(0) }
+        var videoH by remember { mutableIntStateOf(0) }
+        val holder = remember { PreviewPlayerHolder() }
 
-    DisposableEffect(videoUri) {
-        onDispose { holder.release() }
-    }
+        DisposableEffect(Unit) {
+            onDispose { holder.release() }
+        }
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.Black),
-    ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                TextureView(ctx).apply {
-                    isOpaque = true
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
-                            holder.start(ctx, Uri.parse(videoUri), st, muted, fpsCap) { w, h ->
-                                videoW = w
-                                videoH = h
-                                applyMatrix(this@apply, w, h, scaleMode)
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.Black),
+        ) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    TextureView(ctx).apply {
+                        isOpaque = true
+                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                                holder.start(ctx, Uri.parse(videoUri), st, muted, fpsCap) { w, h ->
+                                    videoW = w
+                                    videoH = h
+                                    applyMatrix(this@apply, w, h, scaleMode)
+                                }
                             }
-                        }
 
-                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
-                            applyMatrix(this@apply, videoW, videoH, scaleMode)
-                        }
+                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+                                applyMatrix(this@apply, videoW, videoH, scaleMode)
+                            }
 
-                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                            holder.release()
-                            return true
-                        }
+                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                holder.release()
+                                return true
+                            }
 
-                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+                        }
                     }
-                }
-            },
-            update = { view ->
-                holder.setMuted(muted)
-                holder.setFpsCap(fpsCap)
-                applyMatrix(view, videoW, videoH, scaleMode)
-            },
-        )
+                },
+                update = { view ->
+                    holder.setMuted(muted)
+                    holder.setFpsCap(fpsCap)
+                    applyMatrix(view, videoW, videoH, scaleMode)
+                },
+            )
+        }
     }
 }
 
