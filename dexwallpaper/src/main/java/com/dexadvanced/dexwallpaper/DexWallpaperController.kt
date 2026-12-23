@@ -214,6 +214,7 @@ object DexWallpaperController {
                         appliedSignature = signature,
                     ),
                 )
+                runCatching { DexWallpaperGuardClient.start(context, dexDisplayId) }
                 WallpaperApplyResult.Applied(sizeFromResp, alreadyActive = response.startsWith("OK:ALREADY_ACTIVE"))
             } else {
                 lastErrorDetail = "APPLY_FAILED: $response | media=${settings.mediaMode.key} count=${settings.imageUris.size} mode=${mode.key} aspect=$aspectKey"
@@ -240,6 +241,7 @@ object DexWallpaperController {
         if (ShizukuAccess.status() != ShizukuStatus.READY) {
             return@withLock WallpaperApplyResult.Error("NO_SHIZUKU", "Shizuku is not ready")
         }
+        runCatching { DexWallpaperGuardClient.stop(context) }
         val response = DexWallpaperProbeClient.clearActiveVideo(context, onlyIfOwned)
         DiagnosticLog.detail(context, "dexwallpaper", "media.clear", "ClearActiveMedia", response)
         deleteLocalCacheFiles(context)
@@ -273,6 +275,7 @@ object DexWallpaperController {
             lastVerifiedDisplayId = dexDisplayId
             lastVerifyAttemptMs = System.currentTimeMillis()
             lastErrorDetail = null
+            runCatching { DexWallpaperGuardClient.start(context, dexDisplayId) }
         } else {
             lastErrorDetail = "RECOVER_FAILED: $response"
         }
@@ -308,6 +311,7 @@ object DexWallpaperController {
             lastVerifyAttemptMs = now
             val remote = readState(context) ?: return WallpaperApplyResult.Skipped
             if (remote.isManagedActive) {
+                runCatching { DexWallpaperGuardClient.start(context, dexDisplayId) }
                 return WallpaperApplyResult.Skipped
             }
         }
@@ -319,6 +323,7 @@ object DexWallpaperController {
         mutex.withLock {
             lastVerifiedDisplayId = -1
             if (ShizukuAccess.status() == ShizukuStatus.READY) {
+                runCatching { DexWallpaperGuardClient.stop(context) }
                 runCatching {
                     val response = DexWallpaperProbeClient.clearActiveVideo(context, onlyIfOwned = true)
                     DiagnosticLog.detail(context, "dexwallpaper", "media.uninstall-cleanup", "UninstallCleanup", response)

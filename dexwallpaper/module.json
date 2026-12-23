@@ -5,29 +5,33 @@
     "en": "DeX Live Wallpaper",
     "vi": "Hình nền động DeX"
   },
-  "version": "0.2.0-dev.7",
+  "version": "0.2.0-dev.8",
   "releaseNotes": {
-    "version": "0.2.0-dev.7",
+    "version": "0.2.0-dev.8",
     "releaseDate": "2026-12-23",
     "translations": {
       "en": {
-        "features": [],
+        "features": [
+          "Adds automatic frame-stall recovery (Shizuku UID 2000 dwp_guard daemon) driven by real SurfaceFlinger --latency measurements on Wallpaper BBQ wrapper 9_desktop|system — no blind 5-minute timer, no WakeLock, no fake mouse input."
+        ],
         "fixes": [
-          "Re-verifies active DeX wallpaper state (which=9) on host resume with cooldown instead of skipping blindly when Display ID is unchanged, without flickering active playback."
+          "Fixes display0/dexDisplay state parsing for One UI 9.0 dumpsys display format (state ON/OFF inside mBaseDisplayInfo)."
         ],
         "improvements": [
-          "Adds Shizuku UID 2000 freeze diagnostics (Wallpaper Engine, Display/Power/DeviceIdle state, SurfaceFlinger --latency frame timestamps, MediaPlayer/Codec/Metrics, SystemUI service, and filtered logcat) with persistent Baseline vs Current diff comparison.",
-          "Adds a Resume (reuse MP4) recovery action inside Diagnostics that reuses the staged MP4 without re-encoding and attempts non-destructive setVideoWallpaper before falling back to clear+set."
+          "Automatically resumes stalled playback using the existing staged MP4 via no-clear setVideoWallpaper (zero re-encoding, zero flicker, phone wallpaper untouched).",
+          "Records stall evidence (ImageWallpaper service dump and native tag-filtered logcat across the ring buffer) right when a stall is detected inside /data/local/tmp/dexwallpaper_guard.log and Diagnostics."
         ]
       },
       "vi": {
-        "features": [],
+        "features": [
+          "Bổ sung tự động khôi phục khi đứng hình (Shizuku UID 2000 dwp_guard) dựa trên đo thực tế SurfaceFlinger --latency của lớp Wallpaper BBQ wrapper 9_desktop|system — không dùng timer 5 phút, không giữ WakeLock, không giả lập chuột."
+        ],
         "fixes": [
-          "Kiểm tra lại trạng thái khe hình nền DeX (which=9) khi mở lại ứng dụng (có giới hạn tần suất) thay vì bỏ qua hoàn toàn khi Display ID không đổi, không gây nhấp nháy khi video đang chạy đúng."
+          "Sửa bộ phân tích trạng thái màn hình display0/dexDisplay cho đúng định dạng dumpsys display trên One UI 9.0 (state ON/OFF trong mBaseDisplayInfo)."
         ],
         "improvements": [
-          "Bổ sung chẩn đoán đứng hình qua Shizuku UID 2000 (Wallpaper Engine, Display/Power/DeviceIdle, SurfaceFlinger --latency, MediaPlayer/Codec/Metrics, dịch vụ SystemUI và logcat lọc) kèm lưu mốc trước và so sánh chênh lệch.",
-          "Thêm nút Khôi phục phát (dùng lại MP4) trong mục Chẩn đoán, tái sử dụng MP4 đã tạo (không render/mã hóa lại) và ưu tiên setVideoWallpaper không xóa trước."
+          "Tự khôi phục phát bằng MP4 sẵn có qua setVideoWallpaper không xóa trước (không mã hóa lại, không nhấp nháy màn hình, không đổi hình nền điện thoại).",
+          "Ghi lại bằng chứng ngay tại thời điểm đứng hình (dumpsys activity service ImageWallpaper và logcat lọc theo tag trên toàn bộ ring buffer) vào báo cáo Chẩn đoán."
         ]
       }
     }

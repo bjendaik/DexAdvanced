@@ -216,6 +216,65 @@ object FreezeDiagnostics {
         }
     }.trimEnd()
 
+    /**
+     * Parses display power state (ON/OFF/DOZE/...) for a display ID from `dumpsys display`.
+     * Supports both `mBaseDisplayInfo=DisplayInfo{..., displayId 77, ..., state ON, committedState ON}`
+     * and `mDisplayId=77` / `mState=ON` layouts on One UI 9.0 / Android 17.
+     */
+    fun extractDisplayState(displayDump: String, targetDisplayId: Int): String {
+        val infoPattern = Regex("""\bdisplayId\s+$targetDisplayId\b.*?\bstate\s+([A-Z_]+)""")
+        for (raw in displayDump.lineSequence()) {
+            val line = raw.trim()
+            if (line.startsWith("mBaseDisplayInfo=") || line.contains("DisplayInfo{")) {
+                infoPattern.find(line)?.groupValues?.getOrNull(1)?.let { return it }
+            }
+        }
+        var inTarget = false
+        for (raw in displayDump.lineSequence()) {
+            val line = raw.trim()
+            if (line == "mDisplayId=$targetDisplayId" || line.contains("displayId=$targetDisplayId ")) {
+                inTarget = true
+                val inline = extractKeyValue(line, "mState").ifBlank { extractKeyValue(line, "state") }
+                if (inline.isNotBlank()) return inline
+                continue
+            }
+            if (inTarget) {
+                if (line.startsWith("mDisplayId=") || line.startsWith("DisplayDeviceInfo{") || line.startsWith("LogicalDisplay{")) {
+                    inTarget = false
+                    continue
+                }
+                val st = extractKeyValue(line, "mState")
+                    .ifBlank { extractKeyValue(line, "mCommittedState") }
+                    .ifBlank { extractKeyValue(line, "mScreenState") }
+                if (st.isNotBlank()) return st
+            }
+        }
+        return ""
+    }
+
+    /** True when SurfaceFlinger latency indicates no new frames are being presented. */
+    fun isStallDetected(prevPresentNs: String, currValidFrames: Int, currPresentNs: String): Boolean {
+        if (currValidFrames <= 0) return true
+        if (prevPresentNs.isNotBlank() && prevPresentNs != "none" && currPresentNs == prevPresentNs) {
+            return true
+        }
+        return false
+    }
+
+    /** Guardrail preventing rapid loops or blind timer-based wallpaper reapplication. */
+    fun shouldTriggerRecovery(
+        stallCount: Int,
+        nowMs: Long,
+        lastRecoveryMs: Long,
+        consecutiveUnconfirmedRecoveries: Int,
+        requiredStalls: Int = 2,
+        cooldownMs: Long = 60_000L,
+        maxUnconfirmed: Int = 2,
+    ): Boolean =
+        stallCount >= requiredStalls &&
+            consecutiveUnconfirmedRecoveries < maxUnconfirmed &&
+            (lastRecoveryMs <= 0L || nowMs - lastRecoveryMs >= cooldownMs)
+
     /** Extracts a single value after `key=` on the first matching line, stopping at whitespace/comma/semicolon. */
     fun extractKeyValue(text: String, key: String): String {
         val regex = Regex("""\b${Regex.escape(key)}=([^\s,;\)]+)""")
@@ -225,7 +284,7 @@ object FreezeDiagnostics {
     private fun formatDurationMs(ms: Long): String {
         val sign = if (ms < 0L) "-" else "+"
         val absSec = kotlin.math.abs(ms) / 1000.0
-        return "$sign${"%.1f".format(absSec)}s"
+        return String.format(java.util.Locale.US, "%s%.1fs", sign, absSec)
     }
 
     private fun sanitize(value: String): String =

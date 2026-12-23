@@ -14,6 +14,7 @@ import com.dexadvanced.bridge.OverviewCardState
 import com.dexadvanced.bridge.OverviewItem
 import com.dexadvanced.dexwallpaper.DexWallpaperAppProbe
 import com.dexadvanced.dexwallpaper.DexWallpaperController
+import com.dexadvanced.dexwallpaper.DexWallpaperGuardClient
 import com.dexadvanced.dexwallpaper.DexWallpaperPanel
 import com.dexadvanced.dexwallpaper.DexWallpaperProbeClient
 import com.dexadvanced.dexwallpaper.R
@@ -81,6 +82,8 @@ class DexWallpaperFeatureEntry : ModularFeature {
         if (current <= 0 && previous > 0) {
             DexWallpaperController.resetSessionCache()
             DexWallpaperProbeClient.release()
+            val app = context.applicationContext ?: context
+            scope().launch { runCatching { DexWallpaperGuardClient.stop(app) } }
         } else if (current > 0 && current != previous) {
             triggerAutoApplyIfNeeded(context, current)
         }
@@ -94,6 +97,8 @@ class DexWallpaperFeatureEntry : ModularFeature {
 
     override suspend fun prepareForPackageChange(context: Context) {
         // Preserve active DeX wallpaper, staged video, and preferences across module updates.
+        // Stop the old daemon so the updated split starts a fresh guard cleanly.
+        runCatching { DexWallpaperGuardClient.stop(context) }
         autoApplyScope?.cancel()
         autoApplyScope = null
         DexWallpaperController.resetSessionCache()

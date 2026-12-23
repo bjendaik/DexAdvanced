@@ -204,6 +204,7 @@ object WallpaperLogic {
     const val ACTIVE_VIDEO_PATH = "/data/local/tmp/dexwallpaper_active.mp4"
     const val ACTIVE_VIDEO_TMP_PATH = "/data/local/tmp/dexwallpaper_active.mp4.tmp"
     const val LEGACY_POC_VIDEO_PATH = "/data/local/tmp/dexwp_poc.mp4"
+    const val GUARD_LOG_PATH = "/data/local/tmp/dexwallpaper_guard.log"
 
     fun isManagedVideoPath(path: String?): Boolean {
         val clean = path?.trim().orEmpty()

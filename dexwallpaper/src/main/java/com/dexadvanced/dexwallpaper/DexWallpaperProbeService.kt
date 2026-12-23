@@ -26,7 +26,7 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         val elapsedMs = android.os.SystemClock.elapsedRealtime()
         val uptimeMs = android.os.SystemClock.uptimeMillis()
 
-        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.0-dev.7) ===")
+        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.0-dev.8) ===")
         sb.appendLine("timestamp=$nowWall elapsedRealtimeMs=$elapsedMs uptimeMs=$uptimeMs")
         sb.appendLine("uid=${Process.myUid()} pid=${Process.myPid()} sdk=${Build.VERSION.SDK_INT}")
         sb.appendLine("desktopmode=${SamsungDexSession.state()}")
@@ -51,6 +51,14 @@ class DexWallpaperProbeService @JvmOverloads constructor(
 
         sb.appendLine("\n--- Active MP4 cache ---")
         sb.appendLine("path=${stagedFile.absolutePath} exists=$stagedExists size=$stagedSize lastModified=$stagedModified")
+
+        sb.appendLine("\n--- Auto-recovery guard log (${WallpaperLogic.GUARD_LOG_PATH}) ---")
+        val guardLogFile = java.io.File(WallpaperLogic.GUARD_LOG_PATH)
+        if (guardLogFile.isFile && guardLogFile.length() > 0L) {
+            sb.appendLine(runCatching { guardLogFile.readLines().takeLast(80).joinToString("\n") }.getOrDefault("(unreadable)"))
+        } else {
+            sb.appendLine("(no guard events recorded yet)")
+        }
 
         sb.appendLine("\n--- IWallpaperManager read-only state (phone=5, dex=9) ---")
         sb.appendLine("phone(which=5) $phoneSummary")
@@ -87,8 +95,8 @@ class DexWallpaperProbeService @JvmOverloads constructor(
             maxLines = 70,
         )
         sb.appendLine(displaySummary.ifBlank { "(no matching display lines)" })
-        val display0State = extractDisplayStateForId(displayDump, 0)
-        val dexDisplayState = if (dexDisplayId > 0) extractDisplayStateForId(displayDump, dexDisplayId) else "none"
+        val display0State = FreezeDiagnostics.extractDisplayState(displayDump, 0)
+        val dexDisplayState = if (dexDisplayId > 0) FreezeDiagnostics.extractDisplayState(displayDump, dexDisplayId) else "none"
 
         sb.appendLine("\n--- dumpsys power (wake/idle/timeout summary) ---")
         val powerDump = runShell(arrayOf("dumpsys", "power"), maxLines = 1500, maxChars = 90000)
@@ -202,19 +210,36 @@ class DexWallpaperProbeService @JvmOverloads constructor(
             .toList()
         sb.appendLine(metricLines.takeLast(30).joinToString("\n").ifBlank { "(no media.metrics matches)" })
 
-        sb.appendLine("\n--- dumpsys activity services com.android.systemui (wallpaper) ---")
-        val sysuiSvc = runShell(arrayOf("dumpsys", "activity", "services", "com.android.systemui"), maxLines = 1500, maxChars = 90000)
-        sb.appendLine(
-            filterInterestingLines(
-                sysuiSvc,
-                listOf("ImageWallpaper", "VideoWallpaper", "Wallpaper", "lastActivity=", "createTime=", "restartCount=", "isForeground=", "processName="),
-                maxLines = 35,
-            ).ifBlank { "(no matching SystemUI wallpaper service lines)" },
+        sb.appendLine("\n--- dumpsys activity service com.android.systemui/.wallpapers.ImageWallpaper ---")
+        val iwServiceDump = runShell(
+            arrayOf("dumpsys", "activity", "service", "com.android.systemui/.wallpapers.ImageWallpaper"),
+            maxLines = 180,
+            maxChars = 16000,
         )
+        sb.appendLine(iwServiceDump.ifBlank { "(empty ImageWallpaper service dump)" })
+
+        sb.appendLine("\n--- logcat (native tag filter across ring buffer) ---")
+        val lcTagged = runShell(
+            arrayOf(
+                "logcat", "-d", "-b", "main,system", "-v", "time",
+                "-s",
+                "ImageWallpaper:*",
+                "VideoWallpaper:*",
+                "SemWallpaperManagerService:*",
+                "WallpaperManagerService:*",
+                "ExoPlayerImpl:*",
+                "MediaPlayer:*",
+                "NuPlayerDriver:*",
+            ),
+            maxLines = 250,
+            maxChars = 32000,
+        )
+        val lcTaggedTail = lcTagged.lineSequence().filter { it.isNotBlank() }.toList().takeLast(120).joinToString("\n")
+        sb.appendLine(lcTaggedTail.ifBlank { "(no matching tag-filtered logcat lines)" })
 
         sb.appendLine("\n--- logcat (main,system tail 1200, wallpaper/video/codec/power/timeout) ---")
         val lc = runShell(arrayOf("logcat", "-d", "-b", "main,system", "-v", "time", "-t", "1200"), maxLines = 1250, maxChars = 180000)
-        val lcHits = filterFreezeLogcat(lc, maxLines = 120)
+        val lcHits = filterFreezeLogcat(lc, maxLines = 60)
         sb.appendLine(lcHits.ifBlank { "(no matching logcat lines)" })
 
         val snapshot = FreezeSnapshot(
@@ -796,6 +821,7 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         runCatching { java.io.File(WallpaperLogic.ACTIVE_VIDEO_PATH).delete() }
         runCatching { java.io.File(WallpaperLogic.ACTIVE_VIDEO_TMP_PATH).delete() }
         runCatching { java.io.File(WallpaperLogic.LEGACY_POC_VIDEO_PATH).delete() }
+        runCatching { java.io.File(WallpaperLogic.GUARD_LOG_PATH).delete() }
     }
 
     private fun buildWallpaperDescription(component: android.content.ComponentName): Any {

@@ -591,7 +591,14 @@ fun DexWallpaperPanel(
                                 val (report, savedTs) = withContext(Dispatchers.IO) {
                                     val appPart = DexWallpaperAppProbe.buildAppReport(context, dexDisplayId)
                                     val shellPart = if (shizuku == ShizukuStatus.READY) {
-                                        DexWallpaperProbeClient.runReadOnlyProbe(context, dexDisplayId)
+                                        val guardStatus = if (settings.enabled && hasMedia && dexDisplayId > 0) {
+                                            runCatching { DexWallpaperGuardClient.readStatus(context) }
+                                                .getOrElse { "ERR(${it.javaClass.simpleName})" }
+                                        } else {
+                                            "inactive (enabled=${settings.enabled} dexDisplayId=$dexDisplayId)"
+                                        }
+                                        "=== Guard Daemon Status ===\n$guardStatus\n\n" +
+                                            DexWallpaperProbeClient.runReadOnlyProbe(context, dexDisplayId)
                                     } else {
                                         "=== Shizuku ===\nskipped ($shizuku)"
                                     }

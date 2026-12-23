@@ -291,4 +291,28 @@ class DexWallpaperLogicTest {
         assertTrue(filtered.contains("ImageWallpaper"))
         assertTrue(filtered.contains("CCodec"))
     }
+
+    @Test
+    fun guardHelpersParseOneUiDisplayStateAndEnforceRecoveryLimits() {
+        val dump = """
+            mDisplayId=0
+            mBaseDisplayInfo=DisplayInfo{"Màn hình tích hợp", displayId 0, displayGroupId 0, real 1080 x 2340, state OFF, committedState OFF, type INTERNAL}
+            mDisplayId=77
+            mBaseDisplayInfo=DisplayInfo{"Q27G40ZE", displayId 77, displayGroupId 2, real 2560 x 1440, state ON, committedState ON, type EXTERNAL}
+        """.trimIndent()
+        assertEquals("OFF", FreezeDiagnostics.extractDisplayState(dump, 0))
+        assertEquals("ON", FreezeDiagnostics.extractDisplayState(dump, 77))
+        assertEquals("", FreezeDiagnostics.extractDisplayState(dump, 99))
+
+        assertTrue(FreezeDiagnostics.isStallDetected("100", 0, "none"))
+        assertTrue(FreezeDiagnostics.isStallDetected("100", 12, "100"))
+        assertFalse(FreezeDiagnostics.isStallDetected("100", 12, "150"))
+        assertFalse(FreezeDiagnostics.isStallDetected("", 12, "150"))
+
+        assertFalse(FreezeDiagnostics.shouldTriggerRecovery(stallCount = 1, nowMs = 100_000L, lastRecoveryMs = 0L, consecutiveUnconfirmedRecoveries = 0))
+        assertTrue(FreezeDiagnostics.shouldTriggerRecovery(stallCount = 2, nowMs = 100_000L, lastRecoveryMs = 0L, consecutiveUnconfirmedRecoveries = 0))
+        assertFalse(FreezeDiagnostics.shouldTriggerRecovery(stallCount = 2, nowMs = 130_000L, lastRecoveryMs = 100_000L, consecutiveUnconfirmedRecoveries = 0))
+        assertTrue(FreezeDiagnostics.shouldTriggerRecovery(stallCount = 2, nowMs = 165_000L, lastRecoveryMs = 100_000L, consecutiveUnconfirmedRecoveries = 1))
+        assertFalse(FreezeDiagnostics.shouldTriggerRecovery(stallCount = 2, nowMs = 300_000L, lastRecoveryMs = 100_000L, consecutiveUnconfirmedRecoveries = 2))
+    }
 }
