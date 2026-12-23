@@ -132,7 +132,7 @@
       "id": "dexwallpaper",
       "title": "DeX Live Wallpaper",
       "description": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
-      "version": "0.2.0-dev.12",
+      "version": "0.2.0-dev.13",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -165,30 +165,26 @@
         "vi": "Hình nền video riêng cho Samsung DeX qua khe hình nền gốc của Samsung (which=9), giữ nguyên hình nền điện thoại."
       },
       "filename": "DexAdvanced-dexwallpaper.apk",
-      "size": 418086,
-      "sha256": "68f361540fdeafa5d201a37db38df0b4e43d7f2ad2fc3ae54bd79006518b6657",
+      "size": 430374,
+      "sha256": "85084ca11b6c00b5d3d12123580af01ee8b9d0375880b2c42257f0f65abc5392",
       "releaseNotes": {
-        "version": "0.2.0-dev.12",
+        "version": "0.2.0-dev.13",
         "releaseDate": "2026-12-23",
         "translations": {
           "en": {
             "features": [],
-            "fixes": [
-              "Localized scale mode chips in Vietnamese (Vừa khung, Lấp đầy, Kéo giãn) instead of showing English Fit/Fill/Stretch."
-            ],
+            "fixes": [],
             "improvements": [
-              "Removed the inline Diagnostics panel from the DeX Live Wallpaper page; diagnostics are now collected under Settings → Activity log / Report a bug (with richer read-only state).",
-              "Added a concise Notes card explaining DeX-only isolation, Samsung One UI 9.0's ~5-minute native video release with automatic ~0.5s restart, and where to find diagnostics."
+              "Removed the bottom Notes card for a cleaner layout.",
+              "Added hover tooltips (VI/EN) matching other DexAdvanced modules across switches, mode chips, media pickers, slideshow interval, and scale modes — including the One UI 9.0 ~5-minute note and Settings diagnostics pointer."
             ]
           },
           "vi": {
             "features": [],
-            "fixes": [
-              "Việt hóa nhãn chế độ tỉ lệ (Vừa khung, Lấp đầy, Kéo giãn) thay vì hiển thị tiếng Anh Fit/Fill/Stretch."
-            ],
+            "fixes": [],
             "improvements": [
-              "Gỡ bảng Chẩn đoán khỏi giao diện chính; thông tin chẩn đoán và lỗi được gom về Cài đặt → Nhật ký hoạt động / Báo cáo lỗi.",
-              "Thêm khung Lưu ý ngắn gọn giải thích giới hạn ~5 phút của trình phát gốc One UI 9.0 (tự chạy lại sau ~0,5 giây), chỉ tác động khe DeX và vị trí xem chẩn đoán."
+              "Bỏ khung Lưu ý ở cuối trang để giao diện gọn gàng hơn.",
+              "Thêm chú thích khi di chuột (VI/EN) đồng nhất với các module khác trên công tắc, nút chọn chế độ, chọn video/ảnh, thời gian chuyển ảnh và chế độ tỉ lệ — bao gồm thông tin mốc ~5 phút của One UI 9.0 và vị trí chẩn đoán trong Cài đặt."
             ]
           }
         }
