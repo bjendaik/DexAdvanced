@@ -22,7 +22,7 @@ class DexWallpaperProbeService @JvmOverloads constructor(
 
     override fun runReadOnlyProbe(dexDisplayId: Int): String {
         val sb = StringBuilder()
-        sb.appendLine("=== Shizuku UID 2000 Probe (dev.4) ===")
+        sb.appendLine("=== Shizuku UID 2000 Probe (dev.5) ===")
         sb.appendLine("uid=${Process.myUid()} pid=${Process.myPid()} sdk=${Build.VERSION.SDK_INT}")
         sb.appendLine("desktopmode=${SamsungDexSession.state()}")
         sb.appendLine("oneui=${readProp("ro.build.version.oneui")}")

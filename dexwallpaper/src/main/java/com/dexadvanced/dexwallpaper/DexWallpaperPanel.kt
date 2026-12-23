@@ -7,17 +7,23 @@ import android.content.Intent
 import android.net.Uri
 import java.io.File
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -63,12 +69,38 @@ fun DexWallpaperPanel(
     var probeBusy by remember { mutableStateOf(false) }
     var tokenResult by remember { mutableStateOf("") }
 
-    Column(
+    val pickVideo: () -> Unit = {
+        host.launchDocumentPicker(arrayOf("video/*")) { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            val name = WallpaperPrefs.resolveDisplayName(context, uri)
+            onSettingsChanged(
+                settings.copy(
+                    videoUri = uri.toString(),
+                    videoName = name,
+                ),
+            )
+        }
+    }
+
+    BoxWithConstraints(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.TopCenter,
     ) {
+        val horizontalPadding = if (maxWidth >= 680.dp) 32.dp else 18.dp
+        Column(
+            modifier = Modifier
+                .widthIn(max = 1050.dp)
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
         heading()
 
         Card(
@@ -216,6 +248,13 @@ fun DexWallpaperPanel(
                         Text(stringResource(R.string.dwp_test_live))
                     }
 
+                    OutlinedButton(
+                        enabled = !probeBusy,
+                        onClick = pickVideo,
+                    ) {
+                        Text(stringResource(R.string.dwp_pick_video))
+                    }
+
                     Button(
                         enabled = !probeBusy && shizuku == ShizukuStatus.READY && dexDisplayId > 0 && !settings.videoUri.isNullOrBlank(),
                         onClick = {
@@ -292,8 +331,19 @@ fun DexWallpaperPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
+                if (settings.videoName.isNotBlank()) {
+                    Text(
+                        text = "${stringResource(R.string.dwp_overview_video)}: ${settings.videoName}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                 ) {
@@ -337,25 +387,7 @@ fun DexWallpaperPanel(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            host.launchDocumentPicker(arrayOf("video/*")) { uri ->
-                                runCatching {
-                                    context.contentResolver.takePersistableUriPermission(
-                                        uri,
-                                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                                    )
-                                }
-                                val name = WallpaperPrefs.resolveDisplayName(context, uri)
-                                onSettingsChanged(
-                                    settings.copy(
-                                        videoUri = uri.toString(),
-                                        videoName = name,
-                                    ),
-                                )
-                            }
-                        },
-                    ) {
+                    Button(onClick = pickVideo) {
                         Text(stringResource(R.string.dwp_pick_video))
                     }
                     if (!settings.videoUri.isNullOrBlank()) {
@@ -487,5 +519,6 @@ fun DexWallpaperPanel(
             }
         }
         Spacer(Modifier.height(12.dp))
+        }
     }
 }
