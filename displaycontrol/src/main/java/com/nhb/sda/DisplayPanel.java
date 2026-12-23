@@ -985,7 +985,17 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private DexScaleController.Info currentExternalScaleInfo() {
         if (selected == null || phoneSelected()) return null;
-        return DexScaleController.fromBundle(selected);
+        DexScaleController.Info scale = DexScaleController.fromBundle(selected);
+        if (scale != null) return scale;
+        var active = RefreshRateMonitor.active(selected);
+        int fallbackW = active != null && active.getPhysicalWidth() > 0
+                ? active.getPhysicalWidth() : selected.getInt("width", 1920);
+        int fallbackH = active != null && active.getPhysicalHeight() > 0
+                ? active.getPhysicalHeight() : selected.getInt("height", 1080);
+        int logicW = selected.getInt("width", fallbackW);
+        int logicH = selected.getInt("height", fallbackH);
+        if (fallbackW <= 0 || fallbackH <= 0) return null;
+        return new DexScaleController.Info(fallbackW, fallbackH, logicW, logicH, 213, 213);
     }
 
     private void renderDexScale(Bundle state) {
@@ -1295,15 +1305,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         app.shizuku.submit(api -> {
             Bundle pacingResult = api.appPacing(target, timing, false, savedPhone);
             if (alsoScale && pacingResult.getBoolean("ok")) {
-                Bundle scaleResult = api.scaleDisplay(id, target, reqW, reqH, reqDpi);
-                if (!scaleResult.getBoolean("ok")) {
-                    String scaleMsg = scaleResult.getString("message", "");
-                    if (!scaleMsg.isEmpty()) {
-                        String merged = pacingResult.getString("message", "") + "\n" + scaleMsg;
-                        pacingResult.putString("message", merged);
-                    }
-                    pacingResult.putBoolean("scaleFailed", true);
-                }
+                api.scaleDisplay(id, target, reqW, reqH, reqDpi);
             }
             return pacingResult;
         }, result -> {

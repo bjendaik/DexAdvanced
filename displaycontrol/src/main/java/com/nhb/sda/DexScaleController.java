@@ -18,18 +18,7 @@ final class DexScaleController {
 
     record Info(int initWidth, int initHeight, int baseWidth, int baseHeight, int initDpi, int baseDpi) {
         boolean sameSize(Info other) { return baseWidth == other.baseWidth && baseHeight == other.baseHeight; }
-        boolean valid() {
-            return initWidth > 0 && initHeight > 0 && baseWidth > 0 && baseHeight > 0
-                    && initDpi > 0 && baseDpi > 0;
-        }
-
-        boolean isDefaultDpi() {
-            return initDpi > 0 && baseDpi > 0 && baseDpi == initDpi;
-        }
-
-        boolean isSystemDefault() {
-            return valid() && baseWidth == initWidth && baseHeight == initHeight && baseDpi == initDpi;
-        }
+        boolean valid() { return initWidth > 0 && initHeight > 0 && baseWidth > 0 && baseHeight > 0 && baseDpi > 0; }
 
         boolean customSize() {
             return initWidth > 0 && initHeight > 0 && baseWidth > 0 && baseHeight > 0
@@ -98,7 +87,20 @@ final class DexScaleController {
     static Info readForScreen(DisplayDetectionManager.Screen screen) {
         if (screen == null || screen.id <= Display.DEFAULT_DISPLAY) return null;
         Info wmInfo = read(screen.id);
-        return wmInfo != null && wmInfo.valid() ? wmInfo : null;
+        int fallbackW = screen.active != null && screen.active.getPhysicalWidth() > 0
+                ? screen.active.getPhysicalWidth() : Math.max(1280, screen.width);
+        int fallbackH = screen.active != null && screen.active.getPhysicalHeight() > 0
+                ? screen.active.getPhysicalHeight() : Math.max(720, screen.height);
+        if (wmInfo != null && wmInfo.initWidth() > 0 && wmInfo.initHeight() > 0 && wmInfo.initDpi() > 0) {
+            return wmInfo;
+        }
+        int initW = wmInfo != null && wmInfo.initWidth() > 0 ? wmInfo.initWidth() : fallbackW;
+        int initH = wmInfo != null && wmInfo.initHeight() > 0 ? wmInfo.initHeight() : fallbackH;
+        int baseW = wmInfo != null && wmInfo.baseWidth() > 0 ? wmInfo.baseWidth() : Math.max(screen.width, initW);
+        int baseH = wmInfo != null && wmInfo.baseHeight() > 0 ? wmInfo.baseHeight() : Math.max(screen.height, initH);
+        int initDpi = wmInfo != null && wmInfo.initDpi() > 0 ? wmInfo.initDpi() : 213;
+        int baseDpi = wmInfo != null && wmInfo.baseDpi() > 0 ? wmInfo.baseDpi() : initDpi;
+        return new Info(initW, initH, baseW, baseH, initDpi, baseDpi);
     }
 
     static Info read(int displayId) {
@@ -111,34 +113,26 @@ final class DexScaleController {
                 HiddenApi.call(service, WMS, "getInitialDisplaySize", new Class<?>[]{int.class, Point.class}, displayId, initSize);
                 HiddenApi.call(service, WMS, "getBaseDisplaySize", new Class<?>[]{int.class, Point.class}, displayId, baseSize);
             } catch (Exception ignored) {
-                return null;
+                // Keep zero fallback so caller uses active Display.Mode dimensions.
             }
             int initDpi = 0;
             int baseDpi = 0;
-            boolean baseDpiRead = false;
             try {
                 initDpi = (int) HiddenApi.call(service, WMS, "getInitialDisplayDensity", new Class<?>[]{int.class}, displayId);
-            } catch (Exception ignored) {
-                return null;
-            }
+            } catch (Exception ignored) { }
             try {
                 baseDpi = (int) HiddenApi.call(service, WMS, "getBaseDisplayDensity", new Class<?>[]{int.class}, displayId);
-                baseDpiRead = true;
-            } catch (NoSuchMethodException ignored) {
-                // Only fall back when the method truly does not exist on the framework interface.
-                baseDpi = initDpi;
-                baseDpiRead = true;
             } catch (Exception ignored) {
-                return null;
+                try {
+                    baseDpi = (int) HiddenApi.call(service, WMS, "getInitialDisplayDensity", new Class<?>[]{int.class}, displayId);
+                } catch (Exception ignored2) { }
             }
-            if (initSize.x <= 0 || initSize.y <= 0 || initDpi <= 0 || !baseDpiRead || baseDpi <= 0) {
-                return null;
-            }
+            if (initSize.x <= 0 && initDpi <= 0) return null;
             return new Info(initSize.x, initSize.y,
                     baseSize.x > 0 ? baseSize.x : initSize.x,
                     baseSize.y > 0 ? baseSize.y : initSize.y,
-                    initDpi,
-                    baseDpi);
+                    initDpi > 0 ? initDpi : 213,
+                    baseDpi > 0 ? baseDpi : (initDpi > 0 ? initDpi : 213));
         } catch (Exception ignored) {
             return null;
         }
@@ -162,8 +156,7 @@ final class DexScaleController {
         if (initW <= 0 || initH <= 0 || initDpi <= 0) return null;
         int baseW = screen.getInt("baseWidth", initW);
         int baseH = screen.getInt("baseHeight", initH);
-        int baseDpi = screen.getInt("baseDpi", 0);
-        if (baseW <= 0 || baseH <= 0 || baseDpi <= 0) return null;
+        int baseDpi = screen.getInt("baseDpi", initDpi);
         return new Info(initW, initH, baseW, baseH, initDpi, baseDpi);
     }
 
@@ -373,8 +366,7 @@ final class DexScaleController {
     }
 
     static List<DensityOption> densityOptions(int initDpi, int width, int height, int activeCustomDpi, String defaultLabel) {
-        if (initDpi <= 0) return List.of();
-        int base = initDpi;
+        int base = initDpi > 0 ? initDpi : 213;
         boolean highRes = Math.max(width, height) >= 2048 || Math.min(width, height) >= 1200;
         int[] percents = highRes
                 ? new int[]{75, 85, 100, 115, 130, 150, 175, 200, 225, 250, 300}

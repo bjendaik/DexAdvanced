@@ -106,12 +106,10 @@ public final class FloatingWidgetService extends Service implements DisplayManag
             handler.postDelayed(refresh, token.isEmpty() ? 2200 : 500);
         }
         String confirmed = state.getString("confirmed", "");
-        if (app.shizuku.connected() && !confirmed.isEmpty() && !state.getBoolean("baselineInit")) {
+        if (app.shizuku.connected() && !confirmed.isEmpty()) {
             String target = state.getString("target");
             ModeSpec saved = ModeSpec.parse(confirmed);
-            if (saved != null && !saved.equals(app.profiles.mode(target))) {
-                app.profiles.saveMode(target, state.getString("name"), saved);
-            }
+            if (!saved.equals(app.profiles.mode(target))) app.profiles.saveMode(target, state.getString("name"), saved);
         }
         reapplySavedProfile(state);
         boolean hasScreen = RefreshRateMonitor.screens(state).stream().anyMatch(RefreshRateMonitor::external);
@@ -157,12 +155,6 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         boolean samsungActive = identity.equals(state.getString("samsungTarget", ""));
         boolean externalHighRefresh = state.getBoolean("highRefreshExternal");
         boolean legacyPhonePacing = state.getBoolean("legacyPacingSupported");
-        if ((samsungActive || externalHighRefresh) && !state.getBoolean("wiredInitReady")) {
-            if (state.getBoolean("wiredInitFailed")) {
-                profileMessage = state.getString("wiredInitMessage", "");
-            }
-            return;
-        }
         if (!DisplayCapability.canAutoApplyExternal(
                 app.settings.autoApply(),
                 wired.size() == 1,
@@ -184,7 +176,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
             profileMessage = "";
             return;
         }
-        String connection = identity + ":" + samsungActive + ":" + externalHighRefresh + ":" + legacyPhonePacing;
+        String connection = screen.getInt("id") + ":" + identity + ":" + samsungActive + ":" + externalHighRefresh + ":" + legacyPhonePacing;
         String attempt = connection + ":" + kept.encode();
         if (!attempt.equals(attemptedMode)) {
             attemptedMode = attempt;

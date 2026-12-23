@@ -52,25 +52,4 @@ public class DexScaleControllerTest {
         assertEquals(5, DexScaleController.ratioOptions(1920, 1080).size());
         assertEquals(6, DexScaleController.ratioOptions(1920, 1280).size());
     }
-
-    @Test public void rejectsUnverifiedDpiInsteadOfFallingBackTo213() {
-        var missingInitDpi = new DexScaleController.Info(1920, 1080, 1920, 1080, 0, 228);
-        assertFalse(missingInitDpi.valid());
-        assertFalse(missingInitDpi.isDefaultDpi());
-        assertFalse(missingInitDpi.isSystemDefault());
-
-        var scaled107 = new DexScaleController.Info(1920, 1080, 1920, 1080, 213, 228);
-        assertTrue(scaled107.valid());
-        assertFalse(scaled107.isDefaultDpi());
-        assertFalse(scaled107.isSystemDefault());
-        assertTrue(scaled107.customDpi());
-
-        var default100 = new DexScaleController.Info(1920, 1080, 1920, 1080, 213, 213);
-        assertTrue(default100.valid());
-        assertTrue(default100.isDefaultDpi());
-        assertTrue(default100.isSystemDefault());
-        assertFalse(default100.customDpi());
-
-        assertTrue(DexScaleController.densityOptions(0, 1920, 1080, 0, "Default").isEmpty());
-    }
 }

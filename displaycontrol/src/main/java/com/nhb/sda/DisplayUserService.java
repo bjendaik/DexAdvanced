@@ -58,9 +58,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private String message = "";
     private String modeUnavailable = "";
     private boolean samsungApiAvailable;
-    private final WiredDexInitializer wiredInit = new WiredDexInitializer();
-    private boolean baselineOnlyState;
-    private String baselineStateIdentity = "";
     private IBinder shizuku;
     private final IBinder.DeathRecipient shizukuDeath = () -> requestRestoreOnDeath();
     private android.hardware.display.DisplayManager displayManager;
@@ -220,7 +217,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     }
                 }
             }
-            if (journal != null) observeWiredInit(screens);
         } catch (Exception error) {
             message = describe(error);
         } finally {
@@ -230,19 +226,14 @@ public final class DisplayUserService extends IDisplayControl.Stub {
 
     private void schedule() {
         handler.removeCallbacks(watchdog);
-        if (journal == null) return;
-        long now = SystemClock.elapsedRealtime();
-        long delay = Long.MAX_VALUE;
-        if (hasOwnedChanges()) {
-            delay = state != null && state.pending()
-                    ? Math.max(0, Math.min(500, state.deadline() - now)) : 2000;
+        if (journal != null && hasOwnedChanges()) {
+            long delay = state != null && state.pending()
+                    ? Math.max(0, Math.min(500, state.deadline() - SystemClock.elapsedRealtime())) : 2000;
             if (pacing != null && !phonePacing() && !pacingRestore) delay = Math.min(delay, 700);
             if (phoneTrial != null) delay = Math.min(delay, Math.max(0,
-                    Math.min(500, phoneTrial.deadline() - now)));
+                    Math.min(500, phoneTrial.deadline() - SystemClock.elapsedRealtime())));
+            handler.postDelayed(watchdog, delay);
         }
-        long initDelay = wiredInit.pendingDelayMs(now);
-        if (initDelay > 0) delay = Math.min(delay, initDelay);
-        if (delay < Long.MAX_VALUE) handler.postDelayed(watchdog, delay);
     }
 
     private static DisplayDetectionManager.Screen unique(
@@ -353,368 +344,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             qualcommSignature = "";
             pacingBeforeTrial = null;
             qualcommRecoveryAttempted = false;
-            clearBaselineFlag();
         }
-    }
-
-    private boolean isBaselineOnlyState(String identity) {
-        return baselineOnlyState && identity != null && identity.equals(baselineStateIdentity);
-    }
-
-    private void clearBaselineFlag() {
-        baselineOnlyState = false;
-        baselineStateIdentity = "";
-    }
-
-    private boolean isRecoveryBusyForInit(java.util.List<DisplayDetectionManager.Screen> screens) {
-        boolean lightRecovery = screens.stream().anyMatch(screen -> restoreLights.contains(screen.identity));
-        return (state != null && (state.pending() || state.rollback()))
-                || samsungRestore || externalPacingRestore || pacingRestore
-                || phoneDisplayRestore || phoneTrial != null || phoneScaleBackup != null
-                || lightRecovery;
-    }
-
-    private boolean isHighRefreshActiveFor(DisplayDetectionManager.Screen target) {
-        if (target == null || !target.wired() || samsungRestore) return false;
-        if (ownsSamsungDisplay(target.identity) && !samsungNeedsApply) return true;
-        var hrInspect = inspectHighRefresh(false);
-        if (hrInspect.systemState() == SamsungHighRefresh.SystemState.ON) return true;
-        ModeSpec activeSignal = !target.physical.isEmpty() ? surface.activeMode(target.physical) : null;
-        if (activeSignal == null) activeSignal = ModeSpec.of(target.active);
-        return activeSignal != null && activeSignal.hz() > 60.1f
-                && hrInspect.systemState() != SamsungHighRefresh.SystemState.OFF;
-    }
-
-    private void observeWiredInit(java.util.List<DisplayDetectionManager.Screen> screens) {
-        String wiredIdentity = WiredDexInitializer.singleWiredIdentity(screens);
-        var target = wiredIdentity.isEmpty() ? null : unique(screens, wiredIdentity);
-        boolean highRefreshActive = target != null && isHighRefreshActiveFor(target);
-        boolean dexActive = !wiredIdentity.isEmpty() && WiredDexController.desktopActive();
-        boolean recoveryBusy = isRecoveryBusyForInit(screens);
-        var decision = wiredInit.observe(wiredIdentity, dexActive, highRefreshActive, recoveryBusy, false,
-                SystemClock.elapsedRealtime());
-        if (decision.runNow() && !wiredIdentity.isEmpty()) {
-            runWiredInitLocked(wiredIdentity);
-        }
-    }
-
-    private Bundle ensureWiredInitialized(String identity, boolean savedProfile) {
-        if (identity == null || identity.isEmpty() || identity.startsWith("phone:")) return null;
-        var screens = displays.list();
-        String singleWired = WiredDexInitializer.singleWiredIdentity(screens);
-        if (!identity.equals(singleWired)) return null;
-        var target = unique(screens, identity);
-        boolean highRefreshActive = target != null && isHighRefreshActiveFor(target);
-        if (!highRefreshActive) {
-            wiredInit.observe(identity, WiredDexController.desktopActive(), false,
-                    isRecoveryBusyForInit(screens), false, SystemClock.elapsedRealtime());
-            return null;
-        }
-        if (wiredInit.isReadyFor(identity)) return null;
-        if (savedProfile && wiredInit.isFailedFor(identity)) {
-            return response(false, wiredInit.lastMessage());
-        }
-        boolean dexActive = WiredDexController.desktopActive();
-        boolean recoveryBusy = isRecoveryBusyForInit(screens);
-        var decision = wiredInit.observe(identity, dexActive, true, recoveryBusy, true,
-                SystemClock.elapsedRealtime());
-        if (decision.runNow()) {
-            runWiredInitLocked(identity);
-        }
-        if (wiredInit.isReadyFor(identity)) return null;
-        String detail = wiredInit.lastMessage();
-        return response(false, detail.isEmpty()
-                ? "Chưa hoàn tất khởi tạo màn hình DeX (DPI 100% và 60 Hz)"
-                : detail);
-    }
-
-    private DexScaleController.Info waitForVerifiedScale(String identity, boolean requireDefault, long timeoutMs) {
-        long end = SystemClock.elapsedRealtime() + timeoutMs;
-        do {
-            var screen = unique(displays.list(), identity);
-            if (screen != null && screen.wired()) {
-                var info = DexScaleController.read(screen.id);
-                if (info != null && info.valid() && (!requireDefault || info.isSystemDefault())) {
-                    return info;
-                }
-            }
-            SystemClock.sleep(100);
-        } while (SystemClock.elapsedRealtime() < end);
-        return null;
-    }
-
-    private void runWiredInitLocked(String identity) {
-        long startNow = SystemClock.elapsedRealtime();
-        if (!wiredInit.beginAttempt(identity, startNow)) return;
-        DisplaySafetyManager.State prevState = state;
-        boolean touchedMode = false;
-        boolean touchedExternalPacing = false;
-        boolean touchedLegacyPacing = false;
-        try {
-            var screens = displays.list();
-            String singleWired = WiredDexInitializer.singleWiredIdentity(screens);
-            if (!identity.equals(singleWired)) {
-                throw new IllegalStateException("Màn hình DeX có dây đã thay đổi trước khi khởi tạo");
-            }
-            if (!WiredDexController.desktopActive()) {
-                throw new IllegalStateException("Samsung DeX hai màn hình chưa sẵn sàng");
-            }
-            if (isRecoveryBusyForInit(screens)) {
-                throw new IllegalStateException("Đang có quá trình khôi phục màn hình chờ hoàn tất");
-            }
-            var screen = unique(screens, identity);
-            if (screen == null || !screen.wired()) {
-                throw new IllegalStateException("Không xác minh được danh tính màn hình ngoài có dây");
-            }
-            if (!isHighRefreshActiveFor(screen)) {
-                wiredInit.onHighRefreshDisabled(SystemClock.elapsedRealtime());
-                return;
-            }
-
-            // Step A: Read verified system DPI from WindowManager (no 213 DPI fallback) and restore defaults.
-            DexScaleController.Info beforeScale = waitForVerifiedScale(identity, false, WiredDexInitializer.DPI_VERIFY_TIMEOUT_MS);
-            if (beforeScale == null) {
-                throw new IllegalStateException("WindowManager chưa trả về DPI hệ thống thực tế");
-            }
-            wiredInit.recordLog(SystemClock.elapsedRealtime(), "init.scale.before displayId=" + screen.id
-                    + " init=" + beforeScale.initWidth() + "x" + beforeScale.initHeight() + "@" + beforeScale.initDpi()
-                    + " base=" + beforeScale.baseWidth() + "x" + beforeScale.baseHeight() + "@" + beforeScale.baseDpi());
-
-            screen = unique(displays.list(), identity);
-            if (screen == null || !screen.wired()) {
-                throw new IllegalStateException("Màn hình ngoài mất kết nối khi đặt lại Scale/DPI");
-            }
-            resetScaleToDefaultInternal(screen);
-            DexScaleController.Info verifiedScale = waitForVerifiedScale(identity, true, WiredDexInitializer.DPI_VERIFY_TIMEOUT_MS);
-            if (verifiedScale == null || !verifiedScale.isSystemDefault()) {
-                throw new IllegalStateException("Chưa xác minh được DPI 100% và kích thước mặc định từ WindowManager");
-            }
-            wiredInit.recordLog(SystemClock.elapsedRealtime(), "init.scale.verified displayId=" + screen.id
-                    + " scale=" + verifiedScale.baseWidth() + "x" + verifiedScale.baseHeight() + "@" + verifiedScale.baseDpi());
-
-            // Step B: Re-verify screen and choose supported 60 Hz (accepting 59.94 Hz) baseline mode.
-            screens = displays.list();
-            screen = unique(screens, identity);
-            if (screen == null || !screen.wired()) {
-                throw new IllegalStateException("Màn hình ngoài mất kết nối trước khi chọn mode 60 Hz");
-            }
-            ModeSpec link = !screen.physical.isEmpty() ? surface.activeMode(screen.physical) : null;
-            if (link == null) link = ModeSpec.of(screen.active);
-            if (link == null) {
-                throw new IllegalStateException("Chưa đọc được mode hiện tại của màn hình ngoài");
-            }
-            if (pacingCodes != null) {
-                String ownForced = externalPacing != null && !externalPacingRestore ? externalPacing.physical() : "";
-                if (surface.ownership(ownForced) == SurfaceFlingerController.PacesetterOwnership.CONFLICT) {
-                    throw new IllegalStateException("SurfaceFlinger đang bị ứng dụng khác điều khiển nguồn nhịp");
-                }
-            }
-            boolean qualcommApi = QualcommModeController.available();
-            boolean useQualcomm = !modeUnavailable.isEmpty() && qualcommApi;
-            var candidates = new ArrayList<ModeSpec>();
-            candidates.add(link);
-            if (useQualcomm) {
-                try {
-                    for (var candidate : QualcommModeController.open().timings()) candidates.add(candidate.mode());
-                } catch (Exception ignored) { }
-            } else if (modeUnavailable.isEmpty() && screen.modes != null) {
-                for (var item : screen.modes) candidates.add(ModeSpec.of(item));
-            }
-            ModeSpec mode60 = WiredDexInitializer.chooseBaseline60Mode(candidates, link);
-            if (mode60 == null) {
-                throw new IllegalStateException("Màn hình ngoài không hỗ trợ mode 60 Hz / 59,94 Hz ở độ phân giải hiện tại");
-            }
-            wiredInit.recordLog(SystemClock.elapsedRealtime(), "init.mode60.selected target=" + mode60.encode()
-                    + " active=" + link.encode() + " qualcomm=" + useQualcomm + " extPacing=" + (pacingCodes != null));
-
-            // Step C: Apply 60 Hz mode + pacing + confirm baseline safely without overwriting user profiles.
-            if (pacingCodes != null) {
-                if (screen.physical.isEmpty()) {
-                    throw new IllegalStateException("Thiếu Physical Display ID để áp dụng pacing nền 60 Hz");
-                }
-                if (!phonePacing() && pacing != null) releasePacing();
-                if (!link.near(mode60)) {
-                    if (useQualcomm) {
-                        Bundle trial = beginQualcommTrial(screen, mode60);
-                        if (!trial.getBoolean("ok")) {
-                            throw new IllegalStateException(trial.getString("message", "Không đổi được mode Qualcomm 60 Hz"));
-                        }
-                    } else {
-                        Display.Mode selected = screen.match(mode60);
-                        if (selected == null) {
-                            throw new IllegalStateException("Mode 60 Hz không còn khả dụng trên màn hình ngoài");
-                        }
-                        Bundle trial = tryModeInternal(screen.id, identity, selected.getModeId());
-                        if (!trial.getBoolean("ok")) {
-                            throw new IllegalStateException(trial.getString("message", "Không đổi được mode 60 Hz"));
-                        }
-                    }
-                    touchedMode = true;
-                    screen = unique(displays.list(), identity);
-                    if (screen == null || !verifiedManual(screen, mode60)) {
-                        throw new IllegalStateException("Không xác minh được mode nền 60 Hz");
-                    }
-                } else {
-                    if (!verifiedManual(screen, mode60)) {
-                        throw new IllegalStateException("Timing SurfaceFlinger chưa khớp mode 60 Hz");
-                    }
-                    if (state == null || (!state.pending() && !state.rollback())) {
-                        var currentSource = ExternalPacesetter.state(surface.scheduler());
-                        boolean alreadyForced = externalPacing != null
-                                && screen.physical.equals(externalPacing.physical())
-                                && currentSource != null
-                                && screen.physical.equals(currentSource.forced())
-                                && screen.physical.equals(currentSource.source());
-                        if (!alreadyForced) {
-                            store(DisplaySafetyManager.begin(state, identity, link, mode60, SystemClock.elapsedRealtime()));
-                            touchedMode = true;
-                        }
-                    }
-                }
-                var currentSource = ExternalPacesetter.state(surface.scheduler());
-                boolean alreadyForced = externalPacing != null
-                        && screen.physical.equals(externalPacing.physical())
-                        && currentSource != null
-                        && screen.physical.equals(currentSource.forced())
-                        && screen.physical.equals(currentSource.source());
-                if (!alreadyForced) {
-                    forceExternalPacing(screen, Math.round(mode60.hz()));
-                    touchedExternalPacing = true;
-                }
-                if (state != null && state.pending()) {
-                    var decision = DisplaySafetyManager.decide(state, state.token(), true, SystemClock.elapsedRealtime());
-                    store(decision);
-                    if (decision.rollback()) {
-                        throw new IllegalStateException("Xác nhận cấu hình nền 60 Hz đã quá hạn");
-                    }
-                    baselineOnlyState = true;
-                    baselineStateIdentity = identity;
-                } else if (prevState == null && state != null && !state.rollback() && state.confirmed() != null) {
-                    baselineOnlyState = true;
-                    baselineStateIdentity = identity;
-                }
-                wiredInit.recordLog(SystemClock.elapsedRealtime(), "init.mode60.verified mode=" + mode60.encode()
-                        + " pacing=" + Math.round(mode60.hz()) + "Hz");
-            } else {
-                if (!link.near(mode60) && modeUnavailable.isEmpty()) {
-                    Display.Mode selected = screen.match(mode60);
-                    if (selected == null) {
-                        throw new IllegalStateException("Mode 60 Hz không còn khả dụng trên màn hình ngoài");
-                    }
-                    Bundle trial = tryModeInternal(screen.id, identity, selected.getModeId());
-                    if (!trial.getBoolean("ok")) {
-                        throw new IllegalStateException(trial.getString("message", "Không đổi được mode 60 Hz"));
-                    }
-                    touchedMode = true;
-                    screen = unique(displays.list(), identity);
-                    if (screen == null || !mode.verified(screen, mode60)) {
-                        throw new IllegalStateException("Không xác minh được mode nền 60 Hz");
-                    }
-                    if (state != null && state.pending()) {
-                        var decision = DisplaySafetyManager.decide(state, state.token(), true, SystemClock.elapsedRealtime());
-                        store(decision);
-                        if (decision.rollback()) {
-                            throw new IllegalStateException("Xác nhận cấu hình nền 60 Hz đã quá hạn");
-                        }
-                        baselineOnlyState = true;
-                        baselineStateIdentity = identity;
-                    }
-                }
-                var ctx = resolveLegacyContext(displays.list(), screen);
-                if (ctx.error != null) {
-                    throw new IllegalStateException(ctx.error.getString("message", "Chưa xác minh được pacing nền 60 Hz"));
-                }
-                touchedLegacyPacing = true;
-                Bundle legacyResult = applyLegacyContext(ctx, identity, mode60, true);
-                if (!legacyResult.getBoolean("ok")) {
-                    throw new IllegalStateException(legacyResult.getString("message", "Không áp dụng được pacing nền 60 Hz"));
-                }
-                if (prevState == null) {
-                    baselineOnlyState = true;
-                    baselineStateIdentity = identity;
-                }
-                wiredInit.recordLog(SystemClock.elapsedRealtime(), "init.mode60.verified legacy mode=" + mode60.encode());
-            }
-
-            // Step D: Final verification before marking session READY.
-            screen = unique(displays.list(), identity);
-            if (screen == null || !screen.wired()) {
-                throw new IllegalStateException("Màn hình ngoài đã ngắt kết nối khi xác minh cuối");
-            }
-            DexScaleController.Info finalScale = DexScaleController.read(screen.id);
-            if (finalScale == null || !finalScale.isSystemDefault()) {
-                throw new IllegalStateException("Xác minh cuối DPI 100% và kích thước mặc định thất bại");
-            }
-            if (pacingCodes != null) {
-                if (!verifiedManual(screen, mode60)) {
-                    throw new IllegalStateException("Xác minh cuối mode 60 Hz thất bại");
-                }
-                var finalSource = ExternalPacesetter.state(surface.scheduler());
-                if (finalSource == null || !screen.physical.equals(finalSource.forced())
-                        || !screen.physical.equals(finalSource.source())) {
-                    throw new IllegalStateException("Xác minh cuối nguồn nhịp 60 Hz thất bại");
-                }
-            }
-            wiredInit.markReady(identity, SystemClock.elapsedRealtime(),
-                    "scale=" + finalScale.baseWidth() + "x" + finalScale.baseHeight() + "@" + finalScale.baseDpi()
-                            + " mode=" + mode60.encode());
-        } catch (Exception error) {
-            String reason = describe(error);
-            wiredInit.markFailed(identity, SystemClock.elapsedRealtime(), reason, true);
-            message = reason;
-            // Roll back any unconfirmed changes from this failed attempt safely.
-            try {
-                if (touchedExternalPacing && externalPacing != null) {
-                    resetExternalPacing();
-                }
-            } catch (Exception ignored) { }
-            try {
-                if (touchedLegacyPacing && pacing != null && !phonePacing()) {
-                    releasePacing();
-                }
-            } catch (Exception ignored) { }
-            try {
-                if (state != null && state.pending()) {
-                    store(DisplaySafetyManager.rollback(state, false));
-                    var screen = unique(displays.list(), identity);
-                    if (screen != null) restoreMode(screen);
-                } else if (prevState == null && state != null && touchedMode && isBaselineOnlyState(identity)) {
-                    store(DisplaySafetyManager.rollback(state, false));
-                    var screen = unique(displays.list(), identity);
-                    if (screen != null) restoreMode(screen);
-                    clearBaselineFlag();
-                } else if (prevState == null && touchedMode) {
-                    clearBaselineFlag();
-                }
-            } catch (Exception ignored) { }
-        }
-    }
-
-    private void resetScaleToDefaultInternal(DisplayDetectionManager.Screen screen) throws Exception {
-        var before = DexScaleController.read(screen.id);
-        if (before == null || !before.valid()) {
-            throw new IllegalStateException("Chưa đọc được DPI/Scale thực tế từ WindowManager");
-        }
-        int user = DexScaleController.currentUserId();
-        var backup = scaledDisplays.get(screen.identity);
-        if (backup != null && backup.user() != user) {
-            throw new IllegalStateException("Scale belongs to a different Android user");
-        }
-        var previous = backup == null ? before : backup.original();
-        boolean sizeOwned = backup != null && before.sameSize(backup.applied());
-        boolean dpiOwned = backup != null && before.baseDpi() == backup.applied().baseDpi();
-        var original = new DexScaleController.Info(before.initWidth(), before.initHeight(),
-                sizeOwned ? previous.baseWidth() : before.baseWidth(),
-                sizeOwned ? previous.baseHeight() : before.baseHeight(), before.initDpi(),
-                dpiOwned ? previous.baseDpi() : before.baseDpi());
-        var expected = DexScaleController.target(before, 0, 0, 0);
-        storeScale(screen.identity, new RecoveryJournal.Scale(user, original, expected, before));
-        var applied = DexScaleController.apply(screen.id, 0, 0, 0);
-        if (applied == null || !applied.valid()) {
-            throw new IllegalStateException("WindowManager chưa trả về Scale/DPI sau khi đặt mặc định");
-        }
-        storeScale(screen.identity, applied.sameSize(original) && applied.baseDpi() == original.baseDpi()
-                ? null : new RecoveryJournal.Scale(user, original, applied, applied));
     }
 
     private void requireJournal() {
@@ -918,13 +548,10 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 }
                 if (state != null && !state.pending() && !state.rollback() && state.identity().equals(screen.identity)) {
                     out.putBoolean("managed", verifiedManual(screen, state.confirmed()));
-                    if (!isBaselineOnlyState(screen.identity)) {
-                        out.putString("confirmed", state.confirmed().encode());
-                        out.putString("name", screen.name);
-                    }
+                    out.putString("confirmed", state.confirmed().encode());
+                    out.putString("name", screen.name);
                 }
-                if (legacyExternalActive && phoneTrial == null && pacing.externalIdentity().equals(screen.identity)
-                        && !isBaselineOnlyState(screen.identity)) {
+                if (legacyExternalActive && phoneTrial == null && pacing.externalIdentity().equals(screen.identity)) {
                     ModeSpec link = !screen.physical.isEmpty() ? surface.activeMode(screen.physical) : null;
                     if (link == null) link = ModeSpec.of(screen.active);
                     if (link != null) {
@@ -966,15 +593,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                             + displayMode.height() + " · " + RefreshRateMonitor.hz(requested.hz()) + " Hz");
                 }
             }
-            String singleWiredId = WiredDexInitializer.singleWiredIdentity(screens);
-            out.putString("wiredInitPhase", wiredInit.phase().name());
-            out.putBoolean("wiredInitReady", !singleWiredId.isEmpty() && wiredInit.isReadyFor(singleWiredId));
-            out.putBoolean("wiredInitFailed", !singleWiredId.isEmpty() && wiredInit.isFailedFor(singleWiredId));
-            out.putString("wiredInitMessage", !singleWiredId.isEmpty() && wiredInit.isSessionTracked(singleWiredId)
-                    ? wiredInit.lastMessage() : "");
-            out.putBoolean("baselineInit", !singleWiredId.isEmpty() && isBaselineOnlyState(singleWiredId));
             if (diagnostics) {
-                out.putStringArrayList("wiredInitLogs", new ArrayList<>(wiredInit.logs()));
                 out.putString("phoneConfiguredShell", PhoneRefreshController.readWithShell());
                 out.putString("scheduler", state != null && state.pending()
                         ? "Tạm hoãn truy vấn scheduler trong phiên thử mode" : surface.scheduler());
@@ -991,10 +610,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
 
     private Bundle tryModeInternal(int id, String identity, int modeId) throws Exception {
             requireJournal();
-            if (!wiredInit.isActiveFor(identity)) {
-                Bundle initBlock = ensureWiredInitialized(identity, false);
-                if (initBlock != null) return initBlock;
-            }
             if (samsung != null && !ownsSamsungDisplay(identity)) {
                 return response(false, "High Refresh đang khôi phục hoặc thuộc màn hình khác");
             }
@@ -1100,9 +715,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     @Override public Bundle enableSamsungHighRefresh(int id, String identity) {
         return work(() -> {
             requireJournal();
-            boolean activeOtherState = state != null
-                    && !(isBaselineOnlyState(identity) && !state.pending() && !state.rollback());
-            if (activeOtherState || samsungRestore || !restoreLights.isEmpty() || phoneTrial != null) {
+            if (state != null || samsungRestore || !restoreLights.isEmpty() || phoneTrial != null) {
                 return response(false, "Đang có thay đổi màn hình hoặc quá trình khôi phục");
             }
             var screens = displays.list();
@@ -1168,10 +781,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             }
             if (target.physical.isEmpty()) {
                 return response(false, "Cần đúng một màn hình ngoài có dây đã xác minh");
-            }
-            if (isBaselineOnlyState(identity) && externalPacing != null && identity.equals(externalPacing.identity())) {
-                resetExternalPacing();
-                store(null);
             }
             ModeSpec baseline = ModeSpec.of(target.active);
             if (baseline == null || !mode.verified(target, baseline) || !surface.idleForModeChange()) {
@@ -1277,8 +886,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         activeSamsungBackend = SamsungHighRefresh.Backend.UNKNOWN;
         samsungRestore = false;
         samsungNeedsApply = false;
-        wiredInit.onHighRefreshDisabled(SystemClock.elapsedRealtime());
-        clearBaselineFlag();
         message = "Đã tắt Samsung High Refresh";
     }
 
@@ -1290,8 +897,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         activeSamsungBackend = SamsungHighRefresh.Backend.UNKNOWN;
         samsungRestore = false;
         samsungNeedsApply = false;
-        wiredInit.onHighRefreshDisabled(SystemClock.elapsedRealtime());
-        clearBaselineFlag();
         message = "High Refresh đã được tắt từ bên ngoài";
     }
 
@@ -1370,7 +975,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 return response(!keep, keep ? "Phiên xác nhận đã hết hạn" : "Đã yêu cầu khôi phục mode");
             }
             pacingBeforeTrial = null;
-            clearBaselineFlag();
             message = "Đã lưu cấu hình màn hình ngoài";
             Bundle result = response(true, message);
             result.putString("saved", state.confirmed().encode());
@@ -1715,16 +1319,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     || screens.stream().filter(DisplayDetectionManager.Screen::external).count() != 1) {
                 return response(false, "Cần đúng một màn hình ngoài có dây đã xác minh");
             }
-            if (timing != null && !"".equals(timing)) {
-                Bundle initBlock = ensureWiredInitialized(identity, savedProfile);
-                if (initBlock != null) return initBlock;
-                screens = displays.list();
-                target = unique(screens, identity);
-                if (target == null || !target.wired()
-                        || screens.stream().filter(DisplayDetectionManager.Screen::external).count() != 1) {
-                    return response(false, "Cần đúng một màn hình ngoài có dây đã xác minh");
-                }
-            }
             if (pacingCodes == null) {
                 if (timing == null) {
                     return readLegacyExternalPhonePacing(screens, target);
@@ -1821,7 +1415,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 var decision = DisplaySafetyManager.decide(state, state.token(), true, SystemClock.elapsedRealtime());
                 store(decision);
                 if (decision.rollback()) return response(false, "Áp lại cấu hình đã quá hạn. Đã yêu cầu khôi phục.");
-                clearBaselineFlag();
                 out.putString("message", "Đã áp lại cấu hình đã lưu");
             } else if (state != null && state.pending()) {
                 out.putString("message", "Đã đổi mode và nguồn nhịp. Chọn Giữ thay đổi trong " + DisplaySafetyManager.TIMEOUT_MS / 1000 + " giây.");
@@ -2064,12 +1657,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             }
             if (screen == null) return response(false, "Chưa xác minh được màn hình ngoài");
             requireJournal();
-            if (width > 0 || height > 0 || density > 0) {
-                Bundle initBlock = ensureWiredInitialized(screen.identity, false);
-                if (initBlock != null) return initBlock;
-                screen = unique(displays.list(), screen.identity);
-                if (screen == null) return response(false, "Chưa xác minh được màn hình ngoài");
-            }
             var before = DexScaleController.read(screen.id);
             if (before == null || !before.valid()) return response(false, "Chưa đọc được Scale hiện tại để phục hồi");
             int user = DexScaleController.currentUserId();
