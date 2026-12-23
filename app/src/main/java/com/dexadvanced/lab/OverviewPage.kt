@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -15,7 +14,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -30,7 +28,6 @@ import com.dexadvanced.sdk.RecoveryRegistry
 import com.dexadvanced.shizuku.ShizukuStatus
 import com.dexadvanced.shizuku.DexSessionScale
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -50,7 +47,6 @@ internal fun OverviewPage(
     refreshNonce: Int,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val unknown = stringResource(R.string.unknown_status)
     var recoveryItems by remember { mutableStateOf<List<RecoveryRegistry.Item>>(emptyList()) }
     var autoAttemptedKey by remember { mutableStateOf("") }
@@ -58,6 +54,13 @@ internal fun OverviewPage(
         val attemptKey = "$refreshNonce:$shizuku"
         val (items, changed) = withContext(Dispatchers.IO) {
             var updated = false
+            val installedIds = installedSpecs.map { it.id }.toSet()
+            if ("displaycontrol" !in installedIds && "phonemirror" !in installedIds
+                && DexScreenOffService.isEnabled(context)
+            ) {
+                DexScreenOffService.setEnabled(context, false)
+                updated = true
+            }
             if (shizuku == ShizukuStatus.READY && autoAttemptedKey != attemptKey) {
                 if (com.dexadvanced.shizuku.DisplayRecoveryProvider.shouldAutoRecover(context)) {
                     if (com.dexadvanced.shizuku.DisplayRecoveryProvider.recoverIfAutoEligible(context)) {
@@ -72,7 +75,7 @@ internal fun OverviewPage(
                 for (item in initial) {
                     if (item.pending() && item.recoverableNow() && !item.corrupted()
                         && item.moduleId() != com.dexadvanced.shizuku.DisplayRecoveryProvider.MODULE_ID
-                        && item.moduleId() !in loadedFeatures
+                        && item.moduleId() !in installedIds
                     ) {
                         val outcome = CoreServices.recovery().recoverModule(context, item.moduleId())
                         if (outcome.success()) updated = true
@@ -87,136 +90,9 @@ internal fun OverviewPage(
     }
     val operation = ModulePackageChange.operation.collectAsStateWithLifecycle().value
     val busy = operation != null || ModuleInstaller.busy(context)
-    var recoveryMessage by remember { mutableStateOf("") }
-    var recovering by remember { mutableStateOf(false) }
-    var confirmReleaseDisconnected by remember { mutableStateOf(false) }
-    val showDisconnectedRelease = shizuku == ShizukuStatus.READY && (
-        DexSessionScale.pending(context) ||
-            com.dexadvanced.shizuku.DisplayRecoveryProvider.hasDisconnected(context)
-        )
-
-    if (confirmReleaseDisconnected) {
-        AlertDialog(
-            onDismissRequest = { confirmReleaseDisconnected = false },
-            title = { Text(stringResource(R.string.recovery_release_disconnected_title)) },
-            text = { Text(stringResource(R.string.recovery_release_disconnected_body)) },
-            confirmButton = {
-                TextButton(
-                    enabled = !recovering,
-                    onClick = {
-                        confirmReleaseDisconnected = false
-                        recovering = true
-                        scope.launch {
-                            val message = withContext(Dispatchers.IO) {
-                                val parts = mutableListOf<String>()
-                                if (com.dexadvanced.shizuku.DisplayRecoveryProvider.hasLocalPending(context)) {
-                                    runCatching { com.dexadvanced.shizuku.DisplayRecoveryProvider.discardDisconnected(context) }
-                                        .onSuccess { if (it.isNotBlank()) parts += it }
-                                        .onFailure { parts += it.message.orEmpty() }
-                                }
-                                if (DexSessionScale.pending(context)) {
-                                    val cleared = runCatching { DexSessionScale.discardDisconnected(context) }
-                                        .getOrDefault(false)
-                                    parts += if (cleared) {
-                                        context.getString(R.string.recovery_release_disconnected_done)
-                                    } else {
-                                        context.getString(R.string.dex_session_scale_reconnect)
-                                    }
-                                }
-                                parts.filter(String::isNotBlank).joinToString("\n")
-                            }
-                            recoveryMessage = message
-                            if (message.isNotEmpty()) host.showMessage(message)
-                            recovering = false
-                            onRefresh()
-                        }
-                    },
-                ) {
-                    Text(stringResource(R.string.recovery_release_disconnected_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmReleaseDisconnected = false }) {
-                    Text(stringResource(android.R.string.cancel))
-                }
-            },
-        )
-    }
 
     Page(stringResource(R.string.nav_overview), R.drawable.ic_dashboard) {
         if (shizuku != ShizukuStatus.READY) ShizukuPanel(shizuku, onShizuku)
-        if (DexSessionScale.pending(context)) {
-            Panel(stringResource(R.string.dex_session_scale_title)) {
-                Text(stringResource(R.string.dex_session_scale_recovery))
-                ResponsiveActionRow(Modifier.fillMaxWidth()) {
-                    OutlinedButton(enabled = !recovering && shizuku == ShizukuStatus.READY, onClick = {
-                        scope.launch {
-                            recovering = true
-                            val restored = withContext(Dispatchers.IO) {
-                                runCatching { DexSessionScale.restore(context) }.getOrDefault(false)
-                            }
-                            recovering = false
-                            host.showMessage(context.getString(if (restored) R.string.dex_session_scale_restored
-                                else R.string.dex_session_scale_reconnect))
-                            onRefresh()
-                        }
-                    }) { Text(stringResource(R.string.dex_session_scale_stop)) }
-                    if (shizuku == ShizukuStatus.READY) {
-                        TextButton(enabled = !recovering, onClick = { confirmReleaseDisconnected = true }) {
-                            Text(stringResource(R.string.recovery_release_disconnected))
-                        }
-                    }
-                }
-            }
-        }
-        if ("displaycontrol" !in loadedFeatures && "phonemirror" !in loadedFeatures) {
-            val screenPower = DexScreenOffService.statusFlow.collectAsStateWithLifecycle().value
-            if (screenPower.enabled || DexScreenOffService.isEnabled(context)) {
-                Panel(stringResource(R.string.orphan_screen_power_title)) {
-                    Text(stringResource(R.string.orphan_screen_power_message))
-                    OutlinedButton(onClick = {
-                        DexScreenOffService.setEnabled(context, false)
-                        onRefresh()
-                    }) { Text(stringResource(R.string.orphan_screen_power_disable)) }
-                }
-            }
-        }
-        if (recoveryItems.isNotEmpty()) {
-            Panel(stringResource(R.string.recovery_center_title)) {
-                Text(stringResource(R.string.recovery_pending_warning), color = MaterialTheme.colorScheme.error)
-                for (item in recoveryItems) {
-                    StatusLine("${item.title()} (${item.moduleId()})", item.detail())
-                    Text(item.manualHint(), style = MaterialTheme.typography.bodySmall)
-                }
-                if (recoveryMessage.isNotEmpty()) {
-                    Text(recoveryMessage, style = MaterialTheme.typography.bodySmall)
-                }
-                ResponsiveActionRow(Modifier.fillMaxWidth()) {
-                    Button(
-                        enabled = !recovering,
-                        onClick = {
-                            recovering = true
-                            scope.launch {
-                                val outcomes = withContext(Dispatchers.IO) { CoreServices.recovery().recoverAll(context) }
-                                recoveryMessage = outcomes.joinToString("\n") { "${it.moduleId()}: ${it.message()}" }
-                                recovering = false
-                                onRefresh()
-                            }
-                        },
-                    ) {
-                        Text(stringResource(R.string.recovery_run_all))
-                    }
-                    if (showDisconnectedRelease && recoveryItems.any { it.moduleId() == com.dexadvanced.shizuku.DisplayRecoveryProvider.MODULE_ID }) {
-                        OutlinedButton(
-                            enabled = !recovering,
-                            onClick = { confirmReleaseDisconnected = true },
-                        ) {
-                            Text(stringResource(R.string.recovery_release_disconnected))
-                        }
-                    }
-                }
-            }
-        }
 
         PairedPanels(
             first = {

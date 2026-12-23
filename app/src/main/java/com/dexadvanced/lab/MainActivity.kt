@@ -194,6 +194,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, HostCo
         shizukuObservation = ShizukuAccess.observe { status ->
             shizukuStatus = status
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) resumeSharedScreenPower()
+            if (status == ShizukuStatus.READY) runAutoRecoveryInBackground()
             DiagnosticLog.event("core", "shizuku.${status.name}")
             val packageChange = com.dexadvanced.sdk.CoreServices.packageChange()
             loadedFeatures.values.forEach {
@@ -331,9 +332,31 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, HostCo
         loadedFeatures.values.forEach { it.observeFailure("host.start") { onHostStart(this@MainActivity) } }
     }
 
+    private fun runAutoRecoveryInBackground() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            if (ShizukuAccess.status() != ShizukuStatus.READY) return@launch
+            val installed = ModuleRegistry.installedIds(applicationContext)
+            if ("displaycontrol" !in installed && "phonemirror" !in installed
+                && com.dexadvanced.phonemirror.DexScreenOffService.isEnabled(applicationContext)
+            ) {
+                com.dexadvanced.phonemirror.DexScreenOffService.setEnabled(applicationContext, false)
+            }
+            val items = com.dexadvanced.sdk.CoreServices.recovery().inspectAll(applicationContext)
+            for (item in items) {
+                if (item.pending() && item.recoverableNow() && !item.corrupted()
+                    && item.moduleId() != com.dexadvanced.shizuku.DisplayRecoveryProvider.MODULE_ID
+                    && item.moduleId() !in installed
+                ) {
+                    com.dexadvanced.sdk.CoreServices.recovery().recoverModule(applicationContext, item.moduleId())
+                }
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         lifecycleScope.launch(Dispatchers.IO) { ModuleUpdates.check(applicationContext) }
+        runAutoRecoveryInBackground()
         ModulePackageChange.resume(this)
         com.dexadvanced.shizuku.DexSessionScale.resume(this)
         com.dexadvanced.shizuku.DisplayRecoveryProvider.resume(this)
