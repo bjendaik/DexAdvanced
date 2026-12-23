@@ -67,7 +67,7 @@ object DexWallpaperAppProbe {
     fun buildAppReport(context: Context, dexDisplayId: Int): String {
         val sb = StringBuilder()
         sb.appendLine("=== DeX Live Wallpaper POC Report ===")
-        sb.appendLine("module=dexwallpaper version=0.2.0-dev.5")
+        sb.appendLine("module=dexwallpaper version=0.2.0-dev.6")
         sb.appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         sb.appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT} display=${Build.DISPLAY}")
         sb.appendLine("oneui=${readProp("ro.build.version.oneui")}")

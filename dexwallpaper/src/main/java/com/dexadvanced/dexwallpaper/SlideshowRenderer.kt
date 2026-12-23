@@ -3,6 +3,7 @@ package com.dexadvanced.dexwallpaper
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.media.MediaCodec
@@ -58,6 +59,7 @@ object SlideshowRenderer {
         val pixelRatio = (outW.toFloat() * outH.toFloat()) / (1920f * 1080f)
         val bitrate = (6_000_000f * pixelRatio).toInt().coerceIn(2_000_000, 8_000_000)
 
+        var step = "INIT"
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, outW, outH).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
@@ -75,12 +77,16 @@ object SlideshowRenderer {
         var egl: EglCrossfadeSurface? = null
 
         try {
+            step = "ENCODER_SETUP"
             encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val inputSurface = encoder.createInputSurface()
             encoder.start()
 
+            step = "EGL_SETUP"
             egl = EglCrossfadeSurface(inputSurface)
+
+            step = "MUXER_SETUP"
             muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
 
             val encInfo = MediaCodec.BufferInfo()
@@ -126,27 +132,34 @@ object SlideshowRenderer {
                 }
             }
 
-            fun loadIntoTexture(uri: Uri, texSlot: Int): Pair<Float, Float> {
+            fun loadIntoTexture(index: Int, uri: Uri, texSlot: Int): Pair<Float, Float> {
+                step = "DECODE_IMG_$index"
                 val bmp = decodeOrientedBitmap(context, uri, MAX_DECODE_EDGE)
-                    ?: error("Cannot decode image: $uri")
+                    ?: error("Cannot decode image #$index ($uri)")
+                val uploadBmp = if (bmp.config != Bitmap.Config.ARGB_8888 || bmp.isRecycled) {
+                    bmp.copy(Bitmap.Config.ARGB_8888, false).also { if (it !== bmp) bmp.recycle() }
+                } else {
+                    bmp
+                }
                 try {
-                    egl.uploadBitmap(texSlot, bmp)
+                    step = "GL_UPLOAD_$index"
+                    egl.uploadBitmap(texSlot, uploadBmp)
                     return WallpaperLogic.computeQuadScale(
-                        videoWidth = bmp.width,
-                        videoHeight = bmp.height,
+                        videoWidth = uploadBmp.width,
+                        videoHeight = uploadBmp.height,
                         rotationDegrees = 0,
                         targetWidth = outW,
                         targetHeight = outH,
                         mode = scaleMode,
                     )
                 } finally {
-                    bmp.recycle()
+                    uploadBmp.recycle()
                 }
             }
 
             var slotA = 0
             var slotB = 1
-            var scaleA = loadIntoTexture(imageUris[0], slotA)
+            var scaleA = loadIntoTexture(0, imageUris[0], slotA)
             var scaleB = scaleA
             var ptsUs = 0L
             var rendered = 0
@@ -165,7 +178,7 @@ object SlideshowRenderer {
             for (i in imageUris.indices) {
                 if (cancelled.get()) throw IllegalStateException("Cancelled")
 
-                // Hold current image
+                step = "DRAW_HOLD_$i"
                 repeat(holdSteps) {
                     if (cancelled.get()) throw IllegalStateException("Cancelled")
                     egl.drawFrame(slotA, slotB, scaleA, scaleB, 0f, ptsUs * 1000L)
@@ -174,10 +187,10 @@ object SlideshowRenderer {
                     reportProgress()
                 }
 
-                // Smooth crossfade to next image (wrapping last -> first for seamless loop)
                 if (imageUris.size >= 2) {
                     val nextIdx = (i + 1) % imageUris.size
-                    scaleB = loadIntoTexture(imageUris[nextIdx], slotB)
+                    scaleB = loadIntoTexture(nextIdx, imageUris[nextIdx], slotB)
+                    step = "DRAW_FADE_${i}_$nextIdx"
                     for (f in 1..fadeSteps) {
                         if (cancelled.get()) throw IllegalStateException("Cancelled")
                         val mix = WallpaperLogic.smoothstep(f.toFloat() / fadeSteps.toFloat())
@@ -186,7 +199,6 @@ object SlideshowRenderer {
                         drainEncoder(false)
                         reportProgress()
                     }
-                    // Swap textures so next iteration holds the newly faded image without re-decoding.
                     val tmpSlot = slotA
                     slotA = slotB
                     slotB = tmpSlot
@@ -194,15 +206,17 @@ object SlideshowRenderer {
                 }
             }
 
+            step = "DRAIN_EOS"
             drainEncoder(endOfStream = true)
+            step = "FINALIZE"
             check(encoderDone && muxerStarted && outputFile.isFile && outputFile.length() > 0L) {
-                "Slideshow output is empty"
+                "Slideshow output invalid (encoderDone=$encoderDone muxerStarted=$muxerStarted len=${outputFile.length()})"
             }
             onProgress(1f)
             return outputFile.length()
         } catch (t: Throwable) {
             runCatching { outputFile.delete() }
-            throw t
+            throw RuntimeException("[$step] ${t.javaClass.simpleName}: ${t.message}", t)
         } finally {
             runCatching { egl?.release() }
             runCatching { encoder?.stop() }
@@ -216,6 +230,33 @@ object SlideshowRenderer {
 
     internal fun decodeOrientedBitmap(context: Context, uri: Uri, maxEdge: Int): Bitmap? {
         val resolver = context.applicationContext.contentResolver
+        // Try ImageDecoder first (handles HEIC/AVIF/WebP/EXIF orientation natively on API 31+).
+        val decodedViaImageDecoder = runCatching {
+            val source = ImageDecoder.createSource(resolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = false
+                val w = info.size.width
+                val h = info.size.height
+                val longEdge = maxOf(w, h)
+                if (longEdge > maxEdge && w > 0 && h > 0) {
+                    val scale = maxEdge.toFloat() / longEdge.toFloat()
+                    val tw = (w * scale).toInt().coerceAtLeast(1)
+                    val th = (h * scale).toInt().coerceAtLeast(1)
+                    decoder.setTargetSize(tw, th)
+                }
+            }
+        }.getOrNull()
+        if (decodedViaImageDecoder != null) {
+            return if (decodedViaImageDecoder.config == Bitmap.Config.ARGB_8888) {
+                decodedViaImageDecoder
+            } else {
+                decodedViaImageDecoder.copy(Bitmap.Config.ARGB_8888, false)
+                    .also { if (it !== decodedViaImageDecoder) decodedViaImageDecoder.recycle() }
+            }
+        }
+
+        // Fallback: BitmapFactory + ExifInterface.
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
         val sample = WallpaperLogic.computeSampleSize(bounds.outWidth, bounds.outHeight, maxEdge)
@@ -309,6 +350,7 @@ private class EglCrossfadeSurface(outputSurface: Surface) {
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
         }
+        checkGl("glGenTextures")
 
         val verts = floatArrayOf(
             -1f, -1f,
@@ -342,6 +384,7 @@ private class EglCrossfadeSurface(outputSurface: Surface) {
     fun uploadBitmap(slot: Int, bitmap: Bitmap) {
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texIds[slot])
         GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+        checkGl("texImage2D(${bitmap.width}x${bitmap.height},${bitmap.config})")
     }
 
     fun drawFrame(
@@ -374,7 +417,7 @@ private class EglCrossfadeSurface(outputSurface: Surface) {
         GLES20.glDisableVertexAttribArray(posHandle)
 
         EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, presentationTimeNs)
-        EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+        check(EGL14.eglSwapBuffers(eglDisplay, eglSurface)) { "eglSwapBuffers failed: 0x${Integer.toHexString(EGL14.eglGetError())}" }
     }
 
     fun release() {
@@ -387,6 +430,11 @@ private class EglCrossfadeSurface(outputSurface: Surface) {
             EGL14.eglReleaseThread()
             EGL14.eglTerminate(eglDisplay)
         }
+    }
+
+    private fun checkGl(op: String) {
+        val err = GLES20.glGetError()
+        check(err == GLES20.GL_NO_ERROR) { "GL error at $op: 0x${Integer.toHexString(err)}" }
     }
 
     private fun compileShader(type: Int, code: String): Int {

@@ -113,7 +113,7 @@ fun DexWallpaperPanel(
                     val rollback = if (targetSettings.enabled && forceReapply) settings else targetSettings.copy(enabled = false)
                     onSettingsChanged(rollback)
                     actionIsError = true
-                    actionMessage = "${context.getString(R.string.dwp_msg_apply_failed)}: ${result.code}"
+                    actionMessage = "${context.getString(R.string.dwp_msg_apply_failed)}: ${result.code}\n${result.detail}"
                 }
                 else -> {}
             }
@@ -286,15 +286,17 @@ fun DexWallpaperPanel(
                     }
 
                     if (!actionMessage.isNullOrBlank()) {
-                        Text(
-                            text = actionMessage!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (actionIsError) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                        )
+                        SelectionContainer {
+                            Text(
+                                text = actionMessage!!,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (actionIsError) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                            )
+                        }
                     }
 
                     // Source mode switch: Video vs Images slideshow
@@ -425,7 +427,12 @@ fun DexWallpaperPanel(
                                     enabled = !busy,
                                     onClick = {
                                         appendImagesNext = false
-                                        multiImagePicker.launch(arrayOf("image/*"))
+                                        runCatching { multiImagePicker.launch(arrayOf("image/*")) }.onFailure { t ->
+                                            val msg = "PICKER_FAILED: ${t.javaClass.simpleName}: ${t.message}"
+                                            DexWallpaperController.lastErrorDetail = msg
+                                            actionIsError = true
+                                            actionMessage = msg
+                                        }
                                     },
                                 ) {
                                     Text(stringResource(R.string.dwp_pick_images))
@@ -435,7 +442,12 @@ fun DexWallpaperPanel(
                                         enabled = !busy,
                                         onClick = {
                                             appendImagesNext = true
-                                            multiImagePicker.launch(arrayOf("image/*"))
+                                            runCatching { multiImagePicker.launch(arrayOf("image/*")) }.onFailure { t ->
+                                                val msg = "PICKER_FAILED: ${t.javaClass.simpleName}: ${t.message}"
+                                                DexWallpaperController.lastErrorDetail = msg
+                                                actionIsError = true
+                                                actionMessage = msg
+                                            }
                                         },
                                     ) {
                                         Text(stringResource(R.string.dwp_add_images))
@@ -589,7 +601,9 @@ fun DexWallpaperPanel(
                                             } else {
                                                 "=== Shizuku ===\nskipped ($shizuku)"
                                             }
-                                            val combined = "$appPart\n$shellPart"
+                                            val lastErr = DexWallpaperController.lastErrorDetail
+                                            val errBlock = if (!lastErr.isNullOrBlank()) "\n=== Last Error ===\n$lastErr\n" else ""
+                                            val combined = "$appPart$errBlock\n$shellPart"
                                             DiagnosticLog.detail(context, "dexwallpaper", "diag.probe", "WallpaperDiagnostics", combined)
                                             combined
                                         }

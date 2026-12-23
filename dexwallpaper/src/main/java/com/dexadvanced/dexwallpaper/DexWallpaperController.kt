@@ -34,6 +34,9 @@ object DexWallpaperController {
     @Volatile
     private var lastVerifiedDisplayId: Int = -1
 
+    @Volatile
+    var lastErrorDetail: String? = null
+
     fun resetSessionCache() {
         lastVerifiedDisplayId = -1
     }
@@ -177,6 +180,7 @@ object DexWallpaperController {
 
             if (response.startsWith("OK:ALREADY_ACTIVE") || response.startsWith("OK:APPLIED")) {
                 lastVerifiedDisplayId = dexDisplayId
+                lastErrorDetail = null
                 val sizeFromResp = Regex("size=(\\d+)").find(response)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: copiedSize
                 WallpaperPrefs.save(
                     context,
@@ -191,11 +195,14 @@ object DexWallpaperController {
                 )
                 WallpaperApplyResult.Applied(sizeFromResp, alreadyActive = response.startsWith("OK:ALREADY_ACTIVE"))
             } else {
+                lastErrorDetail = "APPLY_FAILED: $response | media=${settings.mediaMode.key} count=${settings.imageUris.size} mode=${mode.key} aspect=$aspectKey"
                 WallpaperApplyResult.Error("APPLY_FAILED", response)
             }
         } catch (t: Throwable) {
-            DiagnosticLog.detail(context, "dexwallpaper", "media.render-error", "RenderError", "${t.javaClass.simpleName}: ${t.message}")
-            WallpaperApplyResult.Error("RENDER_FAILED", "${t.javaClass.simpleName}: ${t.message}")
+            val msg = "${t.javaClass.simpleName}: ${t.message} | media=${settings.mediaMode.key} count=${settings.imageUris.size} mode=${mode.key} aspect=$aspectKey"
+            lastErrorDetail = "RENDER_FAILED: $msg"
+            DiagnosticLog.detail(context, "dexwallpaper", "media.render-error", "RenderError", msg)
+            WallpaperApplyResult.Error("RENDER_FAILED", msg)
         } finally {
             onProgress?.invoke(null)
             if (wroteLocalStaging) {

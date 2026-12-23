@@ -5,28 +5,28 @@
     "en": "DeX Live Wallpaper",
     "vi": "Hình nền động DeX"
   },
-  "version": "0.2.0-dev.5",
+  "version": "0.2.0-dev.6",
   "releaseNotes": {
-    "version": "0.2.0-dev.5",
+    "version": "0.2.0-dev.6",
     "releaseDate": "2026-12-23",
     "translations": {
       "en": {
-        "features": [
-          "Adds multi-image slideshow mode (up to 30 images) with smooth 1.0s GPU crossfade transitions compiled into a seamless looping MP4 for Samsung DeX (which=9).",
-          "Supports choosing multiple images, adding/removing images from the thumbnail strip, selecting slide interval (5s/10s/15s/30s), EXIF orientation correction, and Fit/Fill/Stretch applied directly on DeX.",
-          "Adds smooth crossfade in-app preview for selected images."
+        "features": [],
+        "fixes": [
+          "Uses ImageDecoder with software ARGB_8888 output first (with BitmapFactory + EXIF fallback) to reliably decode HEIC/HEIF, AVIF, WebP, JPEG, and PNG photos on Android 17."
         ],
-        "fixes": [],
-        "improvements": []
+        "improvements": [
+          "Displays exact step-tagged error details in the UI (selectable) and inside the Diagnostics report for immediate debugging."
+        ]
       },
       "vi": {
-        "features": [
-          "Thêm chế độ Hình ảnh cho phép chọn nhiều ảnh (tối đa 30 ảnh) và chuyển ảnh lần lượt mượt mà bằng hiệu ứng mờ dần 1.0s (biên dịch thành MP4 lặp vô hạn gốc trên Samsung DeX which=9).",
-          "Hỗ trợ chọn nhiều ảnh cùng lúc, thêm/xóa từng ảnh ngay trên dải ảnh thu nhỏ, chọn thời gian chuyển (5s/10s/15s/30s), tự xoay đúng hướng EXIF và áp dụng trực tiếp Fit/Fill/Stretch lên DeX.",
-          "Thêm xem trước chuyển ảnh mượt mà ngay trong ứng dụng."
+        "features": [],
+        "fixes": [
+          "Chuyển sang giải mã ảnh ưu tiên ImageDecoder (xuất ARGB_8888 phần mềm, dự phòng BitmapFactory + EXIF) để đọc ổn định ảnh HEIC/HEIF, AVIF, WebP, JPEG, PNG trên Android 17."
         ],
-        "fixes": [],
-        "improvements": []
+        "improvements": [
+          "Hiển thị chi tiết lỗi kèm bước xảy ra (cho phép bôi đen sao chép) ngay trên giao diện và tự đính kèm vào báo cáo Chẩn đoán."
+        ]
       }
     }
   },
