@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="dwp_dist_title">Hình nền động DeX</string>
     <string name="dwp_service_label">Hình nền động DeX (POC)</string>
     <string name="dwp_service_description">Engine phát video nền bằng phần cứng cho Samsung DeX (POC).</string>
 
