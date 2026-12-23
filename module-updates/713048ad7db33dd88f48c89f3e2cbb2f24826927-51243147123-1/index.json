@@ -132,7 +132,7 @@
       "id": "dexwallpaper",
       "title": "DeX Live Wallpaper",
       "description": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
-      "version": "0.2.0-dev.3",
+      "version": "0.2.0-dev.4",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -165,28 +165,30 @@
         "vi": "Hình nền video riêng cho Samsung DeX qua khe hình nền gốc của Samsung (which=9), giữ nguyên hình nền điện thoại."
       },
       "filename": "DexAdvanced-dexwallpaper.apk",
-      "size": 254246,
-      "sha256": "b69d774af26c8e3205cb4a4f4d9ef0cd91b0148c6355ce92d8fbf66cc2524e66",
+      "size": 274726,
+      "sha256": "827d773654a75602a9eb88586e07c6a2ab6972159f19f8a01b4563b6cc91b316",
       "releaseNotes": {
-        "version": "0.2.0-dev.3",
+        "version": "0.2.0-dev.4",
         "releaseDate": "2026-12-23",
         "translations": {
           "en": {
-            "features": [],
-            "fixes": [
-              "Fixes preview freezing on the previous video when choosing a different video directly (now recreates the TextureView and restarts playback immediately without clearing first)."
+            "features": [
+              "Applies Fit, Fill, and Stretch directly on Samsung DeX using on-device hardware-accelerated EGL/MediaCodec scaling when needed (matching the active DeX display aspect ratio) with inline progress feedback.",
+              "Tapping a scale mode chip immediately applies it to DeX."
             ],
+            "fixes": [],
             "improvements": [
-              "Removes the redundant Restore default DeX wallpaper button, preview-only audio toggle, and ineffective FPS limit controls; preview stays muted to match Samsung's native DeX video engine."
+              "Removes the top DEV status card and duplicate Reapply button so the screen focuses directly on wallpaper controls."
             ]
           },
           "vi": {
-            "features": [],
-            "fixes": [
-              "Sửa lỗi khung xem trước bị đứng ở video cũ khi chọn video mới trực tiếp (giờ tự khởi tạo lại TextureView và phát video mới ngay mà không cần nhấn Xóa trước)."
+            "features": [
+              "Áp dụng chế độ tỉ lệ Fit, Fill và Stretch trực tiếp lên cả màn hình Samsung DeX bằng bộ chuyển đổi phần cứng EGL/MediaCodec trên máy (khớp đúng tỉ lệ màn hình DeX) kèm thanh tiến trình.",
+              "Nhấn trực tiếp vào Fit/Fill/Stretch sẽ tự áp dụng ngay lên DeX."
             ],
+            "fixes": [],
             "improvements": [
-              "Bỏ nút Khôi phục hình nền DeX gốc dư thừa, bỏ công tắc âm thanh xem trước và bỏ giới hạn FPS không có tác dụng trên DeX; khung xem trước luôn tắt tiếng đồng bộ với engine Samsung."
+              "Bỏ hẳn thẻ trạng thái “DEV · Video gốc DeX” ở trên cùng và bỏ nút Áp dụng lại ngay bị trùng với công tắc bật/tắt để tập trung vào phần chỉnh."
             ]
           }
         }
