@@ -132,7 +132,7 @@
       "id": "dexwallpaper",
       "title": "DeX Live Wallpaper",
       "description": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
-      "version": "0.2.0-dev.6",
+      "version": "0.2.0-dev.7",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -165,28 +165,30 @@
         "vi": "Hình nền video riêng cho Samsung DeX qua khe hình nền gốc của Samsung (which=9), giữ nguyên hình nền điện thoại."
       },
       "filename": "DexAdvanced-dexwallpaper.apk",
-      "size": 348454,
-      "sha256": "4efe81aa6a72259e7b0bef1f6b353e09088c19849e7f0ce02c94f4050deaa09e",
+      "size": 401702,
+      "sha256": "15acecbfba93058175a7f32e9f6eba500b308c0994ba116288ae08869aa97088",
       "releaseNotes": {
-        "version": "0.2.0-dev.6",
+        "version": "0.2.0-dev.7",
         "releaseDate": "2026-12-23",
         "translations": {
           "en": {
             "features": [],
             "fixes": [
-              "Uses ImageDecoder with software ARGB_8888 output first (with BitmapFactory + EXIF fallback) to reliably decode HEIC/HEIF, AVIF, WebP, JPEG, and PNG photos on Android 17."
+              "Re-verifies active DeX wallpaper state (which=9) on host resume with cooldown instead of skipping blindly when Display ID is unchanged, without flickering active playback."
             ],
             "improvements": [
-              "Displays exact step-tagged error details in the UI (selectable) and inside the Diagnostics report for immediate debugging."
+              "Adds Shizuku UID 2000 freeze diagnostics (Wallpaper Engine, Display/Power/DeviceIdle state, SurfaceFlinger --latency frame timestamps, MediaPlayer/Codec/Metrics, SystemUI service, and filtered logcat) with persistent Baseline vs Current diff comparison.",
+              "Adds a Resume (reuse MP4) recovery action inside Diagnostics that reuses the staged MP4 without re-encoding and attempts non-destructive setVideoWallpaper before falling back to clear+set."
             ]
           },
           "vi": {
             "features": [],
             "fixes": [
-              "Chuyển sang giải mã ảnh ưu tiên ImageDecoder (xuất ARGB_8888 phần mềm, dự phòng BitmapFactory + EXIF) để đọc ổn định ảnh HEIC/HEIF, AVIF, WebP, JPEG, PNG trên Android 17."
+              "Kiểm tra lại trạng thái khe hình nền DeX (which=9) khi mở lại ứng dụng (có giới hạn tần suất) thay vì bỏ qua hoàn toàn khi Display ID không đổi, không gây nhấp nháy khi video đang chạy đúng."
             ],
             "improvements": [
-              "Hiển thị chi tiết lỗi kèm bước xảy ra (cho phép bôi đen sao chép) ngay trên giao diện và tự đính kèm vào báo cáo Chẩn đoán."
+              "Bổ sung chẩn đoán đứng hình qua Shizuku UID 2000 (Wallpaper Engine, Display/Power/DeviceIdle, SurfaceFlinger --latency, MediaPlayer/Codec/Metrics, dịch vụ SystemUI và logcat lọc) kèm lưu mốc trước và so sánh chênh lệch.",
+              "Thêm nút Khôi phục phát (dùng lại MP4) trong mục Chẩn đoán, tái sử dụng MP4 đã tạo (không render/mã hóa lại) và ưu tiên setVideoWallpaper không xóa trước."
             ]
           }
         }
