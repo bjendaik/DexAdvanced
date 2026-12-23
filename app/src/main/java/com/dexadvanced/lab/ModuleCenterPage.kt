@@ -136,7 +136,7 @@ internal fun ModuleCenterPage(
         val remote = newerBuild?.catalog
         val sdk = android.os.Build.VERSION.SDK_INT
         val current = catalogSnapshot
-        val visibleSpecs = ModuleRegistry.visibleSpecs().filter { spec ->
+        val visibleSpecs = ModuleRegistry.visibleSpecs(context).filter { spec ->
             val installed = spec.id in installedIds
             val local = current?.modules?.get(spec.id)
             spec.id == operation?.moduleId ||
@@ -151,8 +151,8 @@ internal fun ModuleCenterPage(
         val availableCategories = remember(visibleSpecs, remoteModules) {
             ModuleCategory.entries.filter { category ->
                 category == ModuleCategory.ALL ||
-                    visibleSpecs.any { ModuleCategory.of(it.id) == category } ||
-                    remoteModules.any { ModuleCategory.of(it.id) == category }
+                    visibleSpecs.any { ModuleCategory.of(it) == category } ||
+                    remoteModules.any { ModuleCategory.fromCategoryKey(it.category, it.id) == category }
             }
         }
         var categoryName by rememberSaveable { mutableStateOf(ModuleCategory.ALL.name) }
@@ -173,8 +173,8 @@ internal fun ModuleCenterPage(
         }
 
         val matchingSpecs = visibleSpecs.filter { spec ->
-            (activeCategory == ModuleCategory.ALL || ModuleCategory.of(spec.id) == activeCategory) &&
-                matchesModuleSearch(query, stringResource(spec.titleRes), spec.title, spec.id)
+            (activeCategory == ModuleCategory.ALL || ModuleCategory.of(spec) == activeCategory) &&
+                matchesModuleSearch(query, spec.title(context), spec.title, spec.id)
         }
         val sampleInstalled = matchingSpecs.firstOrNull { it.id in installedIds }?.id
         for (spec in matchingSpecs) {
@@ -182,12 +182,13 @@ internal fun ModuleCenterPage(
             val feature = loadedFeatures[spec.id]
             val requirements = spec.requirements()
             val compatible = requirements.compatibleWith(CoreContract.CURRENT, sdk)
+            val missingDependencies = spec.missingDependencies(installedIds)
             val local = current?.modules?.get(spec.id)?.takeIf {
                 ModuleRegistry.isPrincipal(spec.id) || it.releaseState.visible(experimental, installed)
             }
             val independent = offers.installs[spec.id]?.takeIf { local == null || ModuleVersion.newer(it.version, local.version) }
-            val canInstall = independent != null || current != null && local
-                ?.installableOn(current, requirements, spec.resources, CoreContract.CURRENT, sdk) == true
+            val canInstall = missingDependencies.isEmpty() && (independent != null || current != null && local
+                ?.installableOn(current, requirements, spec.resources, CoreContract.CURRENT, sdk) == true)
             val next = remote?.modules?.get(spec.id)?.takeIf {
                 ModuleRegistry.isPrincipal(spec.id) || it.releaseState.visible(experimental, installed)
             }
@@ -208,6 +209,12 @@ internal fun ModuleCenterPage(
                 !compatible || next != null -> R.string.module_requires_app_update
                 else -> null
             }
+            val installStatusMessage = when {
+                installStatus != null -> stringResource(installStatus)
+                !installed && missingDependencies.isNotEmpty() ->
+                    stringResource(R.string.z_module_missing_dependencies, missingDependencies.joinToString())
+                else -> null
+            }
             ModuleCard(
                 spec = spec,
                 releaseState = revision?.releaseState() ?: displayed?.releaseState ?: spec.releaseState(),
@@ -217,7 +224,7 @@ internal fun ModuleCenterPage(
                 pinned = spec.id in pinnedIds,
                 canOpen = spec.activityClass != null || feature != null,
                 canInstall = canInstall,
-                installStatus = installStatus,
+                installStatus = installStatusMessage,
                 onInstallWithUpdate = update?.let { { installUpdate(it, spec.id) } },
                 updateVersion = updateVersion,
                 availableNotes = offers.updateNotes[spec.id] ?: paired?.releaseNotes ?:
@@ -246,12 +253,13 @@ internal fun ModuleCenterPage(
         }
         if (newerBuild != null && remote != null) {
             for (entry in remoteModules) {
-                if ((activeCategory != ModuleCategory.ALL && ModuleCategory.of(entry.id) != activeCategory) ||
-                    !matchesModuleSearch(query, entry.title, entry.id)
+                if ((activeCategory != ModuleCategory.ALL && ModuleCategory.fromCategoryKey(entry.category, entry.id) != activeCategory) ||
+                    !matchesModuleSearch(query, entry.localizedTitle(context), entry.title, entry.id)
                 ) continue
-                val title = releaseTitle(entry.title, entry.releaseState)
+                val title = releaseTitle(entry.localizedTitle(context), entry.releaseState)
                 Panel("$title · ${stringResource(R.string.module_not_installed_badge)}", R.drawable.ic_menu) {
-                    if (entry.description.isNotBlank()) Text(entry.description, style = MaterialTheme.typography.bodySmall)
+                    val desc = entry.localizedDescription(context)
+                    if (desc.isNotBlank()) Text(desc, style = MaterialTheme.typography.bodySmall)
                     Text(stringResource(R.string.module_version_label, entry.version), style = MaterialTheme.typography.labelMedium)
                     Text(stringResource(if (entry.minSdk > sdk) R.string.module_android_unsupported
                         else R.string.module_requires_app_update))
@@ -321,7 +329,7 @@ private fun ModuleCard(
     pinned: Boolean,
     canOpen: Boolean,
     canInstall: Boolean,
-    installStatus: Int?,
+    installStatus: String?,
     onInstallWithUpdate: (() -> Unit)?,
     updateVersion: String?,
     availableNotes: ReleaseNotes?,
@@ -347,16 +355,17 @@ private fun ModuleCard(
     } else {
         ""
     }
-    val title = releaseTitle(stringResource(spec.titleRes), releaseState)
-    Panel("$title · $badge$pinSuffix", spec.iconRes, updateAvailable = updateVersion != null) {
-        Text(stringResource(spec.descriptionRes), style = MaterialTheme.typography.bodySmall)
+    val specTitle = spec.title(context)
+    val title = releaseTitle(specTitle, releaseState)
+    Panel("$title · $badge$pinSuffix", spec.iconRes(context), updateAvailable = updateVersion != null) {
+        Text(spec.description(context), style = MaterialTheme.typography.bodySmall)
         if (version.isNotBlank()) Text(stringResource(R.string.module_version_label, version), style = MaterialTheme.typography.labelMedium)
         if (updateVersion != null) Text(stringResource(R.string.release_notes_available, updateVersion))
         if (broken && InstallStatusReceiver.pendingOpen(context) == spec.id) {
-            Text(stringResource(R.string.module_open_after_restart, stringResource(spec.titleRes)))
+            Text(stringResource(R.string.module_open_after_restart, specTitle))
         }
         if (installStatus != null) {
-            Text(stringResource(installStatus), style = MaterialTheme.typography.bodySmall)
+            Text(installStatus, style = MaterialTheme.typography.bodySmall)
         }
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -399,7 +408,7 @@ private fun ModuleCard(
                     modifier = if (tourSample) Modifier.tourAnchor("remove") else Modifier,
                     onClick = {
                         AlertDialog.Builder(context)
-                            .setTitle(context.getString(R.string.module_confirm_remove_title, context.getString(spec.titleRes)))
+                            .setTitle(context.getString(R.string.module_confirm_remove_title, specTitle))
                             .setMessage(context.getString(R.string.module_confirm_remove_body))
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton(R.string.module_uninstall) { _, _ ->

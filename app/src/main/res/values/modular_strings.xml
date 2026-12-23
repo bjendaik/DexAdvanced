@@ -74,9 +74,14 @@
     <string name="module_no_resources">No exclusive resources</string>
     <string name="module_no_permissions">No special permissions</string>
     <string name="module_confirm_remove_title">Uninstall %1$s?</string>
-    <string name="module_confirm_remove_body">Only this module will be uninstalled. Lab will safely stop features that may be interrupted. Android may restart the app.</string>
+    <string name="module_confirm_remove_body">Only this module will be uninstalled, and all saved settings and data for this module will be deleted. Lab will safely stop active features first. Android may restart the app.</string>
     <string name="recovery_center_title">System Recovery</string>
     <string name="recovery_run_all">Restore all</string>
+    <string name="recovery_release_disconnected">Release disconnected displays</string>
+    <string name="recovery_release_disconnected_title">Release disconnected display records?</string>
+    <string name="recovery_release_disconnected_body">Only pending records for displays that are currently disconnected will be deleted. Connected displays are not dropped. Android may keep the previous resolution or DPI on a disconnected monitor until it is reconnected and reset.</string>
+    <string name="recovery_release_disconnected_confirm">Release</string>
+    <string name="recovery_release_disconnected_done">Disconnected display record cleared (not hardware-restored).</string>
     <string name="recovery_pending_warning">Unrestored system settings detected from a previous session. Restore them before changing modules.</string>
     <string name="lab_update_confirmation_pending">Waiting for Android to confirm the Lab update…</string>
     <string name="lab_update_complete">Lab updated.</string>
@@ -113,4 +118,6 @@
     <string name="migration_batch_title">6 DeX Advanced modules</string>
     <string name="migration_choose_individually">Choose in Module Center</string>
     <string name="migration_dismiss">Hide reminder</string>
+    <string name="z_module_missing_dependencies">Requires installed module(s): %1$s</string>
+    <string name="z_package_update_failed">%1$s: update stopped at %2$s. See Bug report.</string>
 </resources>

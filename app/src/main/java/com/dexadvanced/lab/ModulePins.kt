@@ -13,10 +13,13 @@ internal object ModulePins {
     fun pinned(context: Context): List<String> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val registryOrder = ModuleRegistry.ALL.map { it.id }
-        val ids = prefs.getStringSet(KEY_PINNED, emptySet()).orEmpty().intersect(registryOrder.toSet())
+        val knownIds = (ModuleRegistry.specs(context).map { it.id } + ModuleRegistry.installedIds(context)).toSet()
+        val ids = prefs.getStringSet(KEY_PINNED, emptySet()).orEmpty()
+            .filter { it in knownIds || CatalogPolicy.validSplitId(it) }
+            .toSet()
         val order = prefs.getString(KEY_ORDER, null)?.split(',').orEmpty()
-        // Older builds only stored membership; use their original registry order.
-        return (order + registryOrder).filter { it in ids }.distinct()
+        // Older builds only stored membership; preserve original registry order first, then dynamically discovered modules.
+        return (order + registryOrder + ids.sorted()).filter { it in ids }.distinct()
     }
 
     fun migrateLegacyPins(context: Context, installed: List<ModuleRegistry.Spec>) {

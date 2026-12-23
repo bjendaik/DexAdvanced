@@ -54,6 +54,14 @@ final class ModuleCatalog {
         final Set<String> resources;
         final Set<String> permissions;
         final Set<String> capabilities;
+        final String category;
+        final String entryClass;
+        final String activityClass;
+        final String iconName;
+        final List<String> dependencies;
+        final Map<String, String> titleTranslations;
+        final Map<String, String> descriptionTranslations;
+        final boolean principal;
         final String supportStatus;
         final ModuleReleaseState releaseState;
         final ReleaseNotes releaseNotes;
@@ -61,6 +69,19 @@ final class ModuleCatalog {
         Entry(String id, String title, String description, String filename, String version, int minSdk, int hostVersionCode, int sdkApiVersion,
               String packageName, long size, String sha256, String signingSha256,
               Set<String> resources, Set<String> permissions, Set<String> capabilities,
+              String supportStatus, String releaseState, Requirements requirements, ReleaseNotes releaseNotes) {
+            this(id, title, description, filename, version, minSdk, hostVersionCode, sdkApiVersion,
+                    packageName, size, sha256, signingSha256, resources, permissions, capabilities,
+                    "", null, null, null, List.of(), Map.of(), Map.of(), false,
+                    supportStatus, releaseState, requirements, releaseNotes);
+        }
+
+        Entry(String id, String title, String description, String filename, String version, int minSdk, int hostVersionCode, int sdkApiVersion,
+              String packageName, long size, String sha256, String signingSha256,
+              Set<String> resources, Set<String> permissions, Set<String> capabilities,
+              String category, String entryClass, String activityClass, String iconName,
+              List<String> dependencies, Map<String, String> titleTranslations, Map<String, String> descriptionTranslations,
+              boolean principal,
               String supportStatus, String releaseState, Requirements requirements, ReleaseNotes releaseNotes) {
             this.id = id;
             this.title = title;
@@ -77,10 +98,32 @@ final class ModuleCatalog {
             this.resources = resources;
             this.permissions = permissions;
             this.capabilities = capabilities;
+            this.category = category == null ? "" : category;
+            this.entryClass = entryClass;
+            this.activityClass = activityClass;
+            this.iconName = iconName;
+            this.dependencies = List.copyOf(dependencies);
+            this.titleTranslations = Map.copyOf(titleTranslations);
+            this.descriptionTranslations = Map.copyOf(descriptionTranslations);
+            this.principal = principal;
             this.supportStatus = supportStatus;
             this.releaseState = ModuleReleaseState.parse(releaseState);
             this.requirements = requirements;
             this.releaseNotes = releaseNotes;
+        }
+
+        String localizedTitle(Context context) {
+            if (context == null || titleTranslations.isEmpty()) return title;
+            String lang = context.getResources().getConfiguration().getLocales().get(0).getLanguage();
+            String translated = titleTranslations.get(lang);
+            return translated != null && !translated.isBlank() ? translated : title;
+        }
+
+        String localizedDescription(Context context) {
+            if (context == null || descriptionTranslations.isEmpty()) return description;
+            String lang = context.getResources().getConfiguration().getLocales().get(0).getLanguage();
+            String translated = descriptionTranslations.get(lang);
+            return translated != null && !translated.isBlank() ? translated : description;
         }
 
         boolean compatibleWith(CatalogSnapshot catalog, int sdk) {
@@ -202,7 +245,7 @@ final class ModuleCatalog {
                                       String signer, ModuleRegistry.Spec spec) throws Exception {
         Entry updated = independentEntry(context, index, spec, null);
         Entry original = baseline.modules.get(spec.id);
-        if (updated != null && original != null && ModuleVersion.newer(updated.version, original.version)) {
+        if (updated != null && (original == null || ModuleVersion.newer(updated.version, original.version))) {
             return new InstallOffer(updated, index);
         }
         return new InstallOffer(verifyInstallableEntry(context, baseline, signer, spec), null);
@@ -237,7 +280,10 @@ final class ModuleCatalog {
                     !entry.resources.equals(readStringSet(contract.optJSONArray("resources") != null
                             ? contract.getJSONArray("resources") : contract.getJSONArray("resourceRequests"))) ||
                     !entry.permissions.equals(readStringSet(contract.getJSONArray("permissions"))) ||
-                    !entry.capabilities.equals(readStringSet(contract.getJSONArray("capabilities")))) {
+                    !entry.capabilities.equals(readStringSet(contract.getJSONArray("capabilities"))) ||
+                    !entry.dependencies.equals(readStringList(contract.optJSONArray("dependencies"))) ||
+                    !Objects.equals(entry.entryClass, blankToNull(contract.optString("entryClass", ""))) ||
+                    !Objects.equals(entry.activityClass, blankToNull(contract.optString("activityClass", "")))) {
                 throw new IOException("Module APK contract differs from catalog: " + entry.id);
             }
         }
@@ -262,6 +308,18 @@ final class ModuleCatalog {
 
     interface CatalogSource {
         String read() throws IOException;
+    }
+
+    static CatalogSnapshot cachedCurrentBuildCatalog(Context context) {
+        String buildId = BuildConfig.LAB_BUILD_ID;
+        if (!CatalogPolicy.validBuildId(buildId)) return null;
+        try {
+            String saved = context.getSharedPreferences("verified_current_catalog", Context.MODE_PRIVATE)
+                    .getString("catalog", null);
+            return saved == null ? null : parseForBuild(saved, buildId, BuildConfig.VERSION_CODE, installedSigner(context));
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     static CatalogSnapshot fetchCurrentBuildCatalog(Context context) throws Exception {
@@ -352,6 +410,14 @@ final class ModuleCatalog {
                     resources,
                     permissions,
                     capabilities,
+                    m.optString("category", ""),
+                    blankToNull(m.optString("entryClass", "")),
+                    blankToNull(m.optString("activityClass", "")),
+                    blankToNull(m.optString("iconName", "")),
+                    readStringList(m.optJSONArray("dependencies")),
+                    readTranslations(m.optJSONObject("titleTranslations")),
+                    readTranslations(m.optJSONObject("descriptionTranslations")),
+                    m.optBoolean("principal", false),
                     m.optString("supportStatus", "supported"),
                     m.optString("releaseState", "stable"),
                     readRequirements(m, versionedCore),
@@ -395,7 +461,7 @@ final class ModuleCatalog {
         return id.matches("[a-z][a-z0-9_.]{0,63}");
     }
 
-    private static Set<String> readStringSet(JSONArray arr) throws Exception {
+    static Set<String> readStringSet(JSONArray arr) throws Exception {
         if (arr == null) return Set.of();
         Set<String> out = new LinkedHashSet<>();
         for (int i = 0; i < arr.length(); i++) {
@@ -405,12 +471,42 @@ final class ModuleCatalog {
         return Collections.unmodifiableSet(out);
     }
 
+    static List<String> readStringList(JSONArray arr) throws Exception {
+        if (arr == null) return List.of();
+        List<String> out = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (int i = 0; i < arr.length(); i++) {
+            String v = arr.getString(i);
+            if (!CatalogPolicy.validSplitId(v) || !seen.add(v)) {
+                throw new IOException("Invalid dependency entry: " + v);
+            }
+            out.add(v);
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    static Map<String, String> readTranslations(JSONObject json) {
+        if (json == null) return Map.of();
+        Map<String, String> out = new LinkedHashMap<>();
+        for (var keys = json.keys(); keys.hasNext();) {
+            String lang = keys.next();
+            String value = json.optString(lang, "");
+            if (!lang.isBlank() && !value.isBlank()) out.put(lang.toLowerCase(Locale.ROOT), value);
+        }
+        return Collections.unmodifiableMap(out);
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
     static Entry verifyInstallableEntry(Context context, CatalogSnapshot snapshot, String signer, ModuleRegistry.Spec spec)
             throws Exception {
         String buildId = BuildConfig.LAB_BUILD_ID;
         Entry module = snapshot.modules.get(spec.id);
         if (module == null) throw new IOException("Module missing from catalog: " + spec.id);
-        if (!ModuleRegistry.isPrincipal(spec.id) && !module.releaseState.visible(ExperimentalMode.INSTANCE.enabled(context), false)) {
+        if (!spec.explicitPrincipal && !ModuleRegistry.isPrincipal(spec.id) &&
+                !module.releaseState.visible(ExperimentalMode.INSTANCE.enabled(context), false)) {
             throw new IOException("Experimental mode is disabled");
         }
         if (!spec.id.equals(module.id) ||

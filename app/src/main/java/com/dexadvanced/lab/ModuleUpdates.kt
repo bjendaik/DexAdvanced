@@ -114,13 +114,18 @@ internal object ModuleUpdates {
         evaluateModules(context, ModuleCatalog.cachedModuleIndex(context))
     }
 
+    @JvmStatic
+    fun refreshOffersSync(context: Context) {
+        kotlinx.coroutines.runBlocking { runCatching { policyChanged(context) } }
+    }
+
     private fun evaluateModules(context: Context, index: ModuleCatalog.UpdateIndex?) {
         val ids = ModuleRegistry.installedIds(context)
         val installed = ids.mapNotNull { id -> ModuleRegistry.installedRevision(context, id)?.let { id to it } }.toMap()
         val updates = LabUpdateManager.moduleUpdates(context, index, installed)
         val installs = if (index == null) emptyMap() else index.catalog().modules.keys.mapNotNull { id ->
             if (id in ids) return@mapNotNull null
-            val spec = ModuleRegistry.find(id) ?: return@mapNotNull null
+            val spec = ModuleRegistry.find(context, id) ?: return@mapNotNull null
             ModuleCatalog.independentEntry(context, index, spec, null)?.let { id to it }
         }.toMap()
         val updateNotes = updates.keys.mapNotNull { id ->
@@ -149,9 +154,9 @@ internal object ModuleUpdates {
         manager.createNotificationChannel(NotificationChannel(CHANNEL, title, NotificationManager.IMPORTANCE_DEFAULT))
         val prefs = context.getSharedPreferences("module_update_notices", Context.MODE_PRIVATE)
         val unseen = updates.filter { (id, version) -> version !in prefs.getStringSet(id, emptySet()).orEmpty() }
-        val names = updates.keys.mapNotNull { ModuleRegistry.find(it)?.titleRes }
-            .sortedBy { context.getString(it) }
-            .joinToString(context.getString(R.string.module_updates_separator)) { context.getString(it) }
+        val names = updates.keys.mapNotNull { ModuleRegistry.find(context, it)?.title(context) }
+            .sorted()
+            .joinToString(context.getString(R.string.module_updates_separator))
         if (unseen.isEmpty()) {
             val current = manager.activeNotifications.firstOrNull { it.id == NOTIFICATION_ID }?.notification
             if (current == null || (current.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == names &&

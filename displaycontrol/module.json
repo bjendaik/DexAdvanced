@@ -1,10 +1,11 @@
 {
   "id": "displaycontrol",
   "title": "Display Control",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "releaseState": "stable",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",
+  "category": "display",
   "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
   "resources": [
     "display.external.mode",
@@ -18,5 +19,39 @@
   "capabilities": ["display.mode", "display.scale", "display.refresh", "display.ddc", "display.high_refresh"],
   "minCoreApiVersion": 1,
   "requiredCapabilities": {"shizuku": 1, "display.management": 1, "display.dex_session": 1, "display.power": 1, "resources": 2, "recovery": 2, "tutorial": 1, "diagnostics": 1},
-  "minSdk": 31
+  "minSdk": 31,
+  "releaseNotes": {
+    "version": "1.1.0",
+    "releaseDate": "2026-12-23",
+    "translations": {
+      "en": {
+        "features": [
+          "Added Android 17 StablePhysical display identity support and delegated durable recovery journals to Base DisplayRecoveryProvider."
+        ],
+        "fixes": [
+          "Separated active resource teardown (Auto Apply, foreground service, optional widget, UserService binder) from immediate vs deferred recovery during removal.",
+          "Allowed uninstalling Display Control without Shizuku when nothing is pending, or safely deferring durable non-corrupted recovery journals to Base when Shizuku or the original monitor is unavailable.",
+          "Prevented DisplayUserService.destroy() and DisplayFeatureEntry.onRemovalFinished() from rejecting disconnected displays or restarting services after removal.",
+          "Removed experimental wired DeX 100% DPI / 60 Hz auto-initialization before Stable release."
+        ],
+        "improvements": [
+          "Display Control 1.1.0 is now published on the Stable channel."
+        ]
+      },
+      "vi": {
+        "features": [
+          "Hỗ trợ định danh màn hình StablePhysical trên Android 17 và bàn giao journal phục hồi bền vững cho DisplayRecoveryProvider của Base."
+        ],
+        "fixes": [
+          "Tách riêng bước giải phóng tài nguyên hoạt động (Auto Apply, dịch vụ nền, widget, UserService binder) khỏi khôi phục thiết lập ngay hoặc hoãn lại khi gỡ module.",
+          "Cho phép gỡ Display Control không cần Shizuku khi không có thay đổi chờ phục hồi, hoặc hoãn an toàn sang Base khi thiếu Shizuku/màn hình gốc với journal bền vững hợp lệ.",
+          "Tránh lỗi ngắt kết nối màn hình trong DisplayUserService.destroy() và không khởi động lại dịch vụ trong DisplayFeatureEntry.onRemovalFinished().",
+          "Bỏ cơ chế thử nghiệm tự khởi tạo Scale/DPI 100% và nền 60 Hz cho DeX có dây trước khi phát hành Stable."
+        ],
+        "improvements": [
+          "Display Control 1.1.0 đã sẵn sàng trên kênh Stable."
+        ]
+      }
+    }
+  }
 }

@@ -75,15 +75,19 @@ internal object PackageActivityLog {
             ModulePackageChange.Action.UPDATE, ModulePackageChange.Action.SPLIT_UPDATE -> R.string.package_action_update
             ModulePackageChange.Action.REMOVE -> R.string.package_action_remove
         })
-        val subject = ModuleRegistry.find(request.moduleId)?.let { context.getString(it.titleRes) } ?: request.title
-        val message = if (error is ModulePackageChange.RemovalFailure) {
-            context.getString(R.string.package_remove_failed, subject, context.getString(error.reason))
-        } else context.getString(when (outcome) {
-            Outcome.SUCCESS -> R.string.package_result_ok
-            Outcome.FAILED -> R.string.package_result_failed
-            Outcome.CANCELLED -> R.string.package_result_cancelled
-            Outcome.DEX_ACTIVE -> R.string.package_result_dex_active
-        }, subject, action)
+        val subject = ModuleRegistry.find(context, request.moduleId)?.title(context) ?: request.title
+        val message = when (error) {
+            is ModulePackageChange.RemovalFailure ->
+                context.getString(R.string.package_remove_failed, subject, context.getString(error.reason))
+            is ModulePackageChange.UpdateCleanupFailure ->
+                context.getString(R.string.z_package_update_failed, subject, context.getString(error.reason))
+            else -> context.getString(when (outcome) {
+                Outcome.SUCCESS -> R.string.package_result_ok
+                Outcome.FAILED -> R.string.package_result_failed
+                Outcome.CANCELLED -> R.string.package_result_cancelled
+                Outcome.DEX_ACTIVE -> R.string.package_result_dex_active
+            }, subject, action)
+        }
         val module = request.moduleId ?: "host"
         val operation = "package.${request.action.name.lowercase()}"
         val diagnostic = if (outcome != Outcome.FAILED) null

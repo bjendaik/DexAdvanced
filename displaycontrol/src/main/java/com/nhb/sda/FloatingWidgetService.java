@@ -149,6 +149,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         var screen = wired.get(0);
         String identity = screen.getString("identity", "");
         if (identity.isEmpty() || profileApplying || state.getBoolean("recovering")
+                || com.dexadvanced.sdk.CoreServices.packageChange().isPreparingFor("displaycontrol")
                 || !state.getString("token", "").isEmpty()
                 || "EXTERNAL".equals(state.getString("pacingOwnership"))) return;
         boolean samsungActive = identity.equals(state.getString("samsungTarget", ""));

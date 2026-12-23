@@ -82,6 +82,8 @@ final class ShizukuManager {
 
     boolean connected() { return service != null && service.asBinder().isBinderAlive(); }
 
+    boolean isBinding() { return binding; }
+
     String label() {
         var status = ShizukuAccess.INSTANCE.status();
         if (status != ShizukuStatus.READY) return status.getLabel(context);

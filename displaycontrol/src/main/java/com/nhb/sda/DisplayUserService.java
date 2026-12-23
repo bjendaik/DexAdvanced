@@ -474,6 +474,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             out.putBoolean("dex", desktop.dual());
             out.putString("dexStatus", desktop.label());
             boolean lightRecovery = screens.stream().anyMatch(screen -> restoreLights.contains(screen.identity));
+            out.putInt("scaledDisplayCount", scaledDisplays.size());
             out.putBoolean("recovering", (state != null && state.rollback()) || samsungRestore
                     || externalPacingRestore || pacingRestore || phoneDisplayRestore || lightRecovery
                     || phoneScaleBackup != null);
@@ -1700,12 +1701,20 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         scaledDisplays.putAll(updated);
     }
 
-    @Override public Bundle restore() { return work(this::beginRestore); }
+    @Override public Bundle restore() { return work(() -> beginRestore(false)); }
 
     private boolean hasOwnedChanges() {
         return state != null || samsung != null || pacing != null || externalPacing != null
                 || externalPolicy != null || systemRefresh != null || phoneScaleBackup != null
                 || phoneTrial != null || !lights.isEmpty() || !scaledDisplays.isEmpty();
+    }
+
+    private boolean hasPendingPackageCleanup(java.util.List<DisplayDetectionManager.Screen> screens) {
+        boolean connectedLights = lights.keySet().stream().anyMatch(id -> unique(screens, id) != null);
+        boolean connectedScaled = scaledDisplays.keySet().stream().anyMatch(id -> unique(screens, id) != null);
+        return state != null || samsung != null || pacing != null || externalPacing != null
+                || externalPolicy != null || systemRefresh != null || phoneScaleBackup != null
+                || phoneTrial != null || connectedLights || connectedScaled;
     }
 
     private void requestSamsungRestore() throws Exception {
@@ -1734,17 +1743,23 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 journal.saveSystemRefresh(null);
                 systemRefresh = null;
             }
-            beginRestore();
-            return response(true, message);
+            Bundle out = beginRestore(true);
+            boolean pendingCleanup = hasPendingPackageCleanup(displays.list());
+            out.putBoolean("pendingCleanup", pendingCleanup);
+            out.putBoolean("deferredRecovery", hasOwnedChanges() && !pendingCleanup);
+            return out;
         });
     }
 
-    private Bundle beginRestore() throws Exception {
+    private Bundle beginRestore(boolean allowDeferredDisconnected) throws Exception {
         var screens = displays.list();
         for (var entry : new ArrayList<>(scaledDisplays.entrySet())) {
             var backup = entry.getValue();
             var screen = unique(screens, entry.getKey());
-            if (screen == null) throw new IllegalStateException("Reconnect the display to restore its Scale.");
+            if (screen == null) {
+                if (allowDeferredDisconnected) continue;
+                throw new IllegalStateException("Reconnect the display to restore its Scale.");
+            }
             if (DexScaleController.currentUserId() != backup.user()) throw new IllegalStateException("Wrong user for display Scale");
             var current = DexScaleController.read(screen.id);
             if (current == null || !current.valid()) throw new IllegalStateException("Could not read the current display Scale");
@@ -1801,7 +1816,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         if (displayManager != null && panelWatcher != null) {
             try { displayManager.unregisterDisplayListener(panelWatcher); } catch (Exception ignored) {}
         }
-        restore();
+        prepareForPackageChange();
         System.exit(0);
     }
 

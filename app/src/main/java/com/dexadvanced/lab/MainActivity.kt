@@ -129,16 +129,21 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, HostCo
 
     private val installRefresh = Runnable {
         refreshModules()
+        val packageChange = com.dexadvanced.sdk.CoreServices.packageChange()
         if (packageChangeRevision != ModulePackageChange.revision) {
             packageChangeRevision = ModulePackageChange.revision
             val removed = ModulePackageChange.finishedRemovalId
             val updated = ModulePackageChange.finishedUpdateId
-            if (updated != null) {
+            if (updated != null && !packageChange.isPreparingFor(updated)) {
                 loadedFeatures[updated]?.observeFailure("package.update-finished") { onPackageChangeFinished(this@MainActivity) }
-            } else if (removed == null) {
+            } else if (removed == null && updated == null && !packageChange.isPreparing) {
                 resumeSharedScreenPower()
-                loadedFeatures.values.forEach { it.observeFailure("package.finished") { onPackageChangeFinished(this@MainActivity) } }
-            } else {
+                loadedFeatures.values.forEach { feature ->
+                    if (!packageChange.isPreparingFor(feature.id)) {
+                        feature.observeFailure("package.finished") { onPackageChangeFinished(this@MainActivity) }
+                    }
+                }
+            } else if (removed != null && !packageChange.isPreparingFor(removed)) {
                 loadedFeatures[removed]?.observeFailure("package.remove-finished") { onRemovalFinished(this@MainActivity) }
             }
         }
@@ -189,8 +194,14 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, HostCo
         shizukuObservation = ShizukuAccess.observe { status ->
             shizukuStatus = status
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) resumeSharedScreenPower()
+            if (status == ShizukuStatus.READY) runAutoRecoveryInBackground()
             DiagnosticLog.event("core", "shizuku.${status.name}")
-            loadedFeatures.values.forEach { it.observeFailure("shizuku.changed") { onShizukuChanged(this@MainActivity, status) } }
+            val packageChange = com.dexadvanced.sdk.CoreServices.packageChange()
+            loadedFeatures.values.forEach {
+                if (!packageChange.isPreparingFor(it.id)) {
+                    it.observeFailure("shizuku.changed") { onShizukuChanged(this@MainActivity, status) }
+                }
+            }
         }
 
         setContent {
@@ -241,7 +252,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, HostCo
 
     private fun refreshModules(savedInstanceState: Bundle? = null) {
         val splits = ModuleRegistry.installedIds(this)
-        val installed = ModuleRegistry.visibleSpecs().filter { it.id in splits }
+        val installed = ModuleRegistry.visibleSpecs(this).filter { it.id in splits }
         if (installed == installedSpecs && installed.none { it.entryClass != null && it.id !in loadedFeatures }) return
         val updated = LinkedHashMap<String, ModularFeature>()
         for (spec in installed) {
@@ -321,19 +332,49 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, HostCo
         loadedFeatures.values.forEach { it.observeFailure("host.start") { onHostStart(this@MainActivity) } }
     }
 
+    private fun runAutoRecoveryInBackground() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            if (ShizukuAccess.status() != ShizukuStatus.READY) return@launch
+            val installed = ModuleRegistry.installedIds(applicationContext)
+            if ("displaycontrol" !in installed && "phonemirror" !in installed
+                && com.dexadvanced.phonemirror.DexScreenOffService.isEnabled(applicationContext)
+            ) {
+                com.dexadvanced.phonemirror.DexScreenOffService.setEnabled(applicationContext, false)
+            }
+            val items = com.dexadvanced.sdk.CoreServices.recovery().inspectAll(applicationContext)
+            for (item in items) {
+                if (item.pending() && item.recoverableNow() && !item.corrupted()
+                    && item.moduleId() != com.dexadvanced.shizuku.DisplayRecoveryProvider.MODULE_ID
+                    && item.moduleId() !in installed
+                ) {
+                    com.dexadvanced.sdk.CoreServices.recovery().recoverModule(applicationContext, item.moduleId())
+                }
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         lifecycleScope.launch(Dispatchers.IO) { ModuleUpdates.check(applicationContext) }
+        runAutoRecoveryInBackground()
         ModulePackageChange.resume(this)
         com.dexadvanced.shizuku.DexSessionScale.resume(this)
+        com.dexadvanced.shizuku.DisplayRecoveryProvider.resume(this)
         InstallStatusReceiver.listener = installRefresh
+        com.dexadvanced.shizuku.DisplayRecoveryProvider.addListener(installRefresh)
         shizukuStatus = ShizukuAccess.status()
         installRefresh.run()
         resumeSharedScreenPower()
-        loadedFeatures.values.forEach { it.observeFailure("host.resume") { onHostResume(this@MainActivity) } }
+        val packageChange = com.dexadvanced.sdk.CoreServices.packageChange()
+        loadedFeatures.values.forEach {
+            if (!packageChange.isPreparingFor(it.id)) {
+                it.observeFailure("host.resume") { onHostResume(this@MainActivity) }
+            }
+        }
     }
 
     override fun onPause() {
+        com.dexadvanced.shizuku.DisplayRecoveryProvider.removeListener(installRefresh)
         if (InstallStatusReceiver.listener === installRefresh) {
             InstallStatusReceiver.listener = null
         }
@@ -366,13 +407,22 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, HostCo
         loadedFeatures.values.forEach { it.observeFailure("host.configuration") { onHostConfigurationChanged() } }
     }
 
-    override fun onDisplayAdded(displayId: Int) = updateDisplays()
+    override fun onDisplayAdded(displayId: Int) {
+        updateDisplays()
+        com.dexadvanced.shizuku.DexSessionScale.resume(this)
+        com.dexadvanced.shizuku.DisplayRecoveryProvider.resume(this)
+    }
     override fun onDisplayRemoved(displayId: Int) = updateDisplays()
     override fun onDisplayChanged(displayId: Int) = updateDisplays()
 
     private fun updateDisplays() {
         displayStatus = DisplayStatus.read(this)
-        loadedFeatures.values.forEach { it.observeFailure("host.displays") { onDisplaysChanged(this@MainActivity) } }
+        val packageChange = com.dexadvanced.sdk.CoreServices.packageChange()
+        loadedFeatures.values.forEach {
+            if (!packageChange.isPreparingFor(it.id)) {
+                it.observeFailure("host.displays") { onDisplaysChanged(this@MainActivity) }
+            }
+        }
     }
 
     private fun resolveRequestedPage(intent: Intent): String? {
@@ -391,6 +441,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, HostCo
 
     private fun resumeSharedScreenPower() {
         if ("displaycontrol" !in loadedFeatures && "phonemirror" !in loadedFeatures) return
+        if (com.dexadvanced.sdk.CoreServices.packageChange().isPreparingFor(DexScreenOffService.RESOURCE_OWNER)) return
         if (DexScreenOffService.isEnabled(this) && ShizukuAccess.status() == ShizukuStatus.READY) {
             runCatching { DexScreenOffService.sync(this) }.onFailure { DiagnosticLog.report(this, "core", "screen-power", it) }
         }

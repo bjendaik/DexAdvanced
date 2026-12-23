@@ -10,10 +10,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -24,10 +24,10 @@ import com.dexadvanced.phonemirror.DexScreenOffService
 import com.dexadvanced.bridge.HostContext
 import com.dexadvanced.bridge.ModularFeature
 import com.dexadvanced.sdk.CoreServices
+import com.dexadvanced.sdk.RecoveryRegistry
 import com.dexadvanced.shizuku.ShizukuStatus
 import com.dexadvanced.shizuku.DexSessionScale
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -47,71 +47,52 @@ internal fun OverviewPage(
     refreshNonce: Int,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val unknown = stringResource(R.string.unknown_status)
-    val recoveryItems = remember(refreshNonce, shizuku) { CoreServices.recovery().inspectAll(context) }
+    var recoveryItems by remember { mutableStateOf<List<RecoveryRegistry.Item>>(emptyList()) }
+    var autoAttemptedKey by remember { mutableStateOf("") }
+    LaunchedEffect(refreshNonce, shizuku) {
+        val attemptKey = "$refreshNonce:$shizuku"
+        val (items, changed) = withContext(Dispatchers.IO) {
+            var updated = false
+            val installedIds = installedSpecs.map { it.id }.toSet()
+            if ("displaycontrol" !in installedIds && "phonemirror" !in installedIds
+                && DexScreenOffService.isEnabled(context)
+            ) {
+                DexScreenOffService.setEnabled(context, false)
+                updated = true
+            }
+            if (shizuku == ShizukuStatus.READY && autoAttemptedKey != attemptKey) {
+                if (com.dexadvanced.shizuku.DisplayRecoveryProvider.shouldAutoRecover(context)) {
+                    if (com.dexadvanced.shizuku.DisplayRecoveryProvider.recoverIfAutoEligible(context)) {
+                        updated = true
+                    }
+                }
+                if (DexSessionScale.pending(context)) {
+                    val restored = runCatching { DexSessionScale.restore(context) }.getOrDefault(false)
+                    if (restored) updated = true
+                }
+                val initial = CoreServices.recovery().inspectAll(context)
+                for (item in initial) {
+                    if (item.pending() && item.recoverableNow() && !item.corrupted()
+                        && item.moduleId() != com.dexadvanced.shizuku.DisplayRecoveryProvider.MODULE_ID
+                        && item.moduleId() !in installedIds
+                    ) {
+                        val outcome = CoreServices.recovery().recoverModule(context, item.moduleId())
+                        if (outcome.success()) updated = true
+                    }
+                }
+            }
+            CoreServices.recovery().inspectAll(context) to updated
+        }
+        autoAttemptedKey = attemptKey
+        recoveryItems = items
+        if (changed) onRefresh()
+    }
     val operation = ModulePackageChange.operation.collectAsStateWithLifecycle().value
     val busy = operation != null || ModuleInstaller.busy(context)
-    var recoveryMessage by remember { mutableStateOf("") }
-    var recovering by remember { mutableStateOf(false) }
 
     Page(stringResource(R.string.nav_overview), R.drawable.ic_dashboard) {
         if (shizuku != ShizukuStatus.READY) ShizukuPanel(shizuku, onShizuku)
-        if (DexSessionScale.pending(context)) {
-            Panel(stringResource(R.string.dex_session_scale_title)) {
-                Text(stringResource(R.string.dex_session_scale_recovery))
-                OutlinedButton(enabled = !recovering && shizuku == ShizukuStatus.READY, onClick = {
-                    scope.launch {
-                        recovering = true
-                        val restored = withContext(Dispatchers.IO) {
-                            runCatching { DexSessionScale.restore(context) }.getOrDefault(false)
-                        }
-                        recovering = false
-                        host.showMessage(context.getString(if (restored) R.string.dex_session_scale_restored
-                            else R.string.dex_session_scale_reconnect))
-                        onRefresh()
-                    }
-                }) { Text(stringResource(R.string.dex_session_scale_stop)) }
-            }
-        }
-        if ("displaycontrol" !in loadedFeatures && "phonemirror" !in loadedFeatures) {
-            val screenPower = DexScreenOffService.statusFlow.collectAsStateWithLifecycle().value
-            if (screenPower.enabled || DexScreenOffService.isEnabled(context)) {
-                Panel(stringResource(R.string.orphan_screen_power_title)) {
-                    Text(stringResource(R.string.orphan_screen_power_message))
-                    OutlinedButton(onClick = {
-                        DexScreenOffService.setEnabled(context, false)
-                        onRefresh()
-                    }) { Text(stringResource(R.string.orphan_screen_power_disable)) }
-                }
-            }
-        }
-        if (recoveryItems.isNotEmpty()) {
-            Panel(stringResource(R.string.recovery_center_title)) {
-                Text(stringResource(R.string.recovery_pending_warning), color = MaterialTheme.colorScheme.error)
-                for (item in recoveryItems) {
-                    StatusLine("${item.title()} (${item.moduleId()})", item.detail())
-                    Text(item.manualHint(), style = MaterialTheme.typography.bodySmall)
-                }
-                if (recoveryMessage.isNotEmpty()) {
-                    Text(recoveryMessage, style = MaterialTheme.typography.bodySmall)
-                }
-                Button(
-                    enabled = !recovering,
-                    onClick = {
-                        recovering = true
-                        scope.launch {
-                            val outcomes = withContext(Dispatchers.IO) { CoreServices.recovery().recoverAll(context) }
-                            recoveryMessage = outcomes.joinToString("\n") { "${it.moduleId()}: ${it.message()}" }
-                            recovering = false
-                            onRefresh()
-                        }
-                    },
-                ) {
-                    Text(stringResource(R.string.recovery_run_all))
-                }
-            }
-        }
 
         PairedPanels(
             first = {
@@ -167,8 +148,7 @@ internal fun OverviewPage(
         }
         if (missingMigrationIds.isNotEmpty()) {
             val batchOp = operation?.takeIf { it.action == ModulePackageChange.Action.INSTALL && it.moduleId == null }
-            val moduleNames = missingMigrationIds.mapNotNull { ModuleRegistry.find(it)?.titleRes }
-                .map { stringResource(it) }
+            val moduleNames = missingMigrationIds.mapNotNull { ModuleRegistry.find(context, it)?.title(context) }
                 .joinToString(stringResource(R.string.module_updates_separator))
             val hasPendingRecovery = recoveryItems.isNotEmpty() || DexSessionScale.pending(context)
             Panel(stringResource(R.string.migration_title), R.drawable.ic_menu) {
@@ -206,7 +186,7 @@ internal fun OverviewPage(
                 }
             }
         }
-        val visibleSpecs = ModuleRegistry.visibleSpecs().filter { spec ->
+        val visibleSpecs = ModuleRegistry.visibleSpecs(context).filter { spec ->
             ModuleRegistry.isVisibleInCatalog(spec, spec.releaseState(), experimental, spec.id in installedIds)
         }
         Panel(stringResource(R.string.nav_modules)) {
@@ -249,8 +229,8 @@ internal fun OverviewPage(
                     }
                 }
             } else if (spec.activityClass != null) {
-                Panel(stringResource(spec.titleRes)) {
-                    Text(stringResource(spec.descriptionRes), style = MaterialTheme.typography.bodySmall)
+                Panel(spec.title(context)) {
+                    Text(spec.description(context), style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = { onOpenForegroundModule(spec) }) {
                         Text(stringResource(R.string.module_open))
                     }

@@ -14,6 +14,16 @@ internal enum class ModuleCategory(@StringRes val titleRes: Int) {
     OTHER(R.string.category_other);
 
     companion object {
+        fun fromCategoryKey(category: String?, specId: String): ModuleCategory = when (category?.lowercase()) {
+            "display" -> DISPLAY
+            "battery" -> BATTERY
+            "pen" -> PEN
+            "other" -> OTHER
+            else -> of(specId)
+        }
+
+        fun of(spec: ModuleRegistry.Spec): ModuleCategory = fromCategoryKey(spec.category, spec.id)
+
         fun of(specId: String): ModuleCategory = when (specId) {
             "displaycontrol", "phonemirror", "multimonitor", "dexweb", "displayinventory" -> DISPLAY
             "bypass", "batterymonitor" -> BATTERY

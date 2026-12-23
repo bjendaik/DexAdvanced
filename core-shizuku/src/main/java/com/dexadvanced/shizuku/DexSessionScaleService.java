@@ -124,6 +124,31 @@ public final class DexSessionScaleService extends IDexSessionScale.Stub {
         });
     }
 
+    @Override public boolean discardDisconnected(IBinder server) {
+        authorize();
+        return run(() -> {
+            observeServer(server);
+            JSONObject journal = read();
+            if (journal == null) return false;
+            requestRestore(journal);
+            reconcile();
+            journal = read();
+            if (journal == null) return false;
+            int user = journal.getInt("user");
+            boolean targetConnected = user == ScaleAccess.userId() && Target.find(journal.getString("display")) >= 0;
+            if (DisplayRecoveryPolicy.canDiscardDisconnectedEntry(targetConnected, user == ScaleAccess.userId())) {
+                journalFile().delete();
+                File parent = path.getParentFile();
+                if (parent != null && parent.isDirectory()) {
+                    String[] files = parent.list();
+                    if (files != null && files.length == 0) parent.delete();
+                }
+                return false;
+            }
+            return true;
+        });
+    }
+
     private <T> T run(Callable<T> operation) {
         var task = new FutureTask<T>(() -> {
             try { return operation.call(); }

@@ -161,9 +161,9 @@ internal fun SettingsPage(
                     }
                     loadedFeatures.values.filter { it.isSupported(context) && it.tutorial(context)?.steps
                         ?.any { step -> step.applicable(context) } == true }.forEach { feature ->
-                        val spec = ModuleRegistry.find(feature.id)
+                        val spec = ModuleRegistry.find(context, feature.id)
                         if (spec != null) TextButton(onClick = { showGuides = false; onReplay(feature.id) }) {
-                            Text(stringResource(spec.titleRes))
+                            Text(spec.title(context))
                         }
                     }
                 }
