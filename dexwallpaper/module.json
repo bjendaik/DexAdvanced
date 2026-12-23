@@ -54,8 +54,7 @@
     "display.dex.wallpaper"
   ],
   "permissions": [
-    "Shizuku (UID 2000)",
-    "SET_WALLPAPER"
+    "Shizuku (UID 2000)"
   ],
   "entryClass": "com.dexadvanced.lab.dexwallpaper.DexWallpaperFeatureEntry",
   "capabilities": [

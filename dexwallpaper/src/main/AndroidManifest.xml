@@ -9,6 +9,4 @@
         </dist:delivery>
         <dist:fusing dist:include="false" />
     </dist:module>
-
-    <uses-permission android:name="android.permission.SET_WALLPAPER" />
 </manifest>
