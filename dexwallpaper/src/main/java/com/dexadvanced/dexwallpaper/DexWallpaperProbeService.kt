@@ -26,7 +26,7 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         val elapsedMs = android.os.SystemClock.elapsedRealtime()
         val uptimeMs = android.os.SystemClock.uptimeMillis()
 
-        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.0-dev.9) ===")
+        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.0-dev.10) ===")
         sb.appendLine("timestamp=$nowWall elapsedRealtimeMs=$elapsedMs uptimeMs=$uptimeMs")
         sb.appendLine("uid=${Process.myUid()} pid=${Process.myPid()} sdk=${Build.VERSION.SDK_INT}")
         sb.appendLine("desktopmode=${SamsungDexSession.state()}")
@@ -225,22 +225,42 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         )
         val sysuiPid = FreezeDiagnostics.extractServicePid(iwServiceDump)
         if (sysuiPid != null && sysuiPid > 0) {
-            sb.appendLine("\n--- logcat (SystemUI pid=$sysuiPid, video/wallpaper/player/timeout) ---")
+            sb.appendLine("\n--- logcat (SystemUI pid=$sysuiPid, CCodecConfig silenced) ---")
             val pidLog = runShell(
-                arrayOf("logcat", "-d", "--pid=$sysuiPid", "-v", "time", "-t", "3000"),
-                maxLines = 3100,
-                maxChars = 280000,
+                arrayOf(
+                    "logcat", "-d", "--pid=$sysuiPid", "-v", "time",
+                    "CCodecConfig:S",
+                    "SurfaceControlRegistry:S",
+                    "BLASTBufferQueue_Java:S",
+                    "DisplayLifecycle:S",
+                    "MultiWindowEdgeDetector:S",
+                    "ShellDesktopMode:S",
+                    "WindowManagerShell:S",
+                    "TaskbarDelegate:S",
+                    "CentralSurfaces:S",
+                    "NavigationBarControllerImpl:S",
+                    "*:V",
+                ),
+                maxLines = 4000,
+                maxChars = 300000,
             )
             val pidHits = pidLog.lineSequence()
                 .map { it.trim() }
-                .filter { line ->
-                    val low = line.lowercase()
-                    listOf("video", "wallpaper", "player", "pause", "stop", "timeout", "loop", "codec", "surface", "engine", "media", "eos", "error", "300", "seek", "play")
-                        .any { low.contains(it) }
-                }
+                .filter { it.isNotEmpty() && !it.startsWith("---") }
                 .toList()
-                .takeLast(80)
+                .takeLast(120)
             sb.appendLine(pidHits.joinToString("\n").ifBlank { "(no matching SystemUI PID logcat lines)" })
+        }
+
+        sb.appendLine("\n--- settings (system/secure/global wallpaper/dex/video) ---")
+        val sKeys = listOf("wallpaper", "dex_mode", "desktop", "video_wall", "timeout")
+        for (ns in listOf("system", "secure", "global")) {
+            val out = runShell(arrayOf("settings", "list", ns), maxLines = 600, maxChars = 40000)
+            val hits = filterInterestingLines(out, sKeys, maxLines = 25)
+            if (hits.isNotBlank()) {
+                sb.appendLine("[$ns]")
+                sb.appendLine(hits)
+            }
         }
 
         sb.appendLine("\n--- logcat (native tag filter across ring buffer) ---")

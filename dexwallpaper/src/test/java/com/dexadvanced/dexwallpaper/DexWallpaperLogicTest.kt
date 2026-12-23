@@ -342,4 +342,14 @@ class DexWallpaperLogicTest {
         assertTrue(compacted.contains("state ON, committedState ON"))
         assertTrue(compacted.contains("VideoEngine@abc"))
     }
+
+    @Test
+    fun zeroFlashCommandsContainOnlySafeWakeResumeActions() {
+        val cmds = DexWallpaperGuardService.ZERO_FLASH_COMMANDS
+        assertTrue(cmds.isNotEmpty())
+        for (cmd in cmds) {
+            val low = cmd.lowercase()
+            assertFalse("Unsafe command: $cmd", low.contains("clear") || low.contains("sleep") || low.contains("delete"))
+        }
+    }
 }

@@ -5,29 +5,27 @@
     "en": "DeX Live Wallpaper",
     "vi": "Hình nền động DeX"
   },
-  "version": "0.2.0-dev.9",
+  "version": "0.2.0-dev.10",
   "releaseNotes": {
-    "version": "0.2.0-dev.9",
+    "version": "0.2.0-dev.10",
     "releaseDate": "2026-12-23",
     "translations": {
       "en": {
         "features": [],
-        "fixes": [
-          "Fixes SurfaceFlinger layer selection so dwp_guard and diagnostics strictly monitor Wallpaper BBQ wrapper 9_desktop|system instead of lock screen layer 10_desktop|lock (eliminates false recoveries after start)."
-        ],
+        "fixes": [],
         "improvements": [
-          "Compacts dumpsys activity service ImageWallpaper output (strips verbose supportedModes/mConfiguration lines) so the full inner VideoEngine state is preserved without truncation.",
-          "Adds targeted logcat capture for SystemUI PID (--pid) to pinpoint the exact message emitted when playback stops around 5 minutes."
+          "Silences noisy CCodecConfig and WM Shell tags in SystemUI --pid logcat so the exact message emitted when Samsung stops video playback around 5 minutes is captured cleanly.",
+          "Probes non-destructive which=9 semSendWallpaperCommand wake/resume actions before falling back to setVideoWallpaper, logging whether any command restores frames without a black flash.",
+          "Adds read-only system/secure/global settings inspection for wallpaper/dex/desktop/video keys inside Diagnostics."
         ]
       },
       "vi": {
         "features": [],
-        "fixes": [
-          "Sửa bộ chọn lớp SurfaceFlinger để dwp_guard và Chẩn đoán luôn theo dõi đúng lớp Wallpaper BBQ wrapper 9_desktop|system thay vì nhầm sang lớp màn hình khóa 10_desktop|lock (hết khôi phục nhầm ngay sau khi bật)."
-        ],
+        "fixes": [],
         "improvements": [
-          "Rút gọn dòng supportedModes/mConfiguration quá dài trong dumpsys activity service ImageWallpaper để không cắt mất trạng thái VideoEngine bên trong.",
-          "Bổ sung thu logcat theo đúng PID của SystemUI (--pid) để bắt chính xác nguyên nhân dừng phát quanh mốc 5 phút."
+          "Chặn spam CCodecConfig và các tag WM Shell ồn khi lọc logcat theo PID SystemUI để bắt trọn thông báo gốc lúc Samsung dừng video quanh mốc 5 phút.",
+          "Thử các lệnh semSendWallpaperCommand (chỉ phạm vi which=9) trước khi fallback sang setVideoWallpaper, ghi log xem lệnh nào khôi phục khung hình mà không chớp đen.",
+          "Bổ sung đọc chỉ-đọc các khóa settings (system/secure/global) liên quan wallpaper/dex/desktop/video trong mục Chẩn đoán."
         ]
       }
     }
