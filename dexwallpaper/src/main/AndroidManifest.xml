@@ -11,19 +11,4 @@
     </dist:module>
 
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
-
-    <application>
-        <service
-            android:name="com.dexadvanced.dexwallpaper.DexLiveWallpaperService"
-            android:exported="true"
-            android:label="@string/dwp_service_label"
-            android:permission="android.permission.BIND_WALLPAPER">
-            <intent-filter>
-                <action android:name="android.service.wallpaper.WallpaperService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.service.wallpaper"
-                android:resource="@xml/dwp_wallpaper" />
-        </service>
-    </application>
 </manifest>

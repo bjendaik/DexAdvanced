@@ -94,7 +94,9 @@ object DexWallpaperAppProbe {
             it.serviceInfo.packageName == expected.packageName && it.serviceInfo.name == expected.className
         }
         sb.appendLine("registered=${found != null} permission=${found?.serviceInfo?.permission} exported=${found?.serviceInfo?.exported}")
-        if (found != null) {
+        if (found == null) {
+            sb.appendLine("note=WallpaperService omitted from split manifest in add-module POC because android:resource=@xml/... must live in Base APK (Base 0.4.35 kept immutable).")
+        } else {
             runCatching {
                 val info = android.app.WallpaperInfo(context, found)
                 sb.appendLine("supportsMultipleDisplays=${readWallpaperSupportsMulti(info)}")
