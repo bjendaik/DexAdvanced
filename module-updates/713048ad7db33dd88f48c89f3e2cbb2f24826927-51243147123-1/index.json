@@ -132,7 +132,7 @@
       "id": "dexwallpaper",
       "title": "DeX Live Wallpaper",
       "description": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
-      "version": "0.2.0-dev.1",
+      "version": "0.2.0-dev.3",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -165,32 +165,28 @@
         "vi": "Hình nền video riêng cho Samsung DeX qua khe hình nền gốc của Samsung (which=9), giữ nguyên hình nền điện thoại."
       },
       "filename": "DexAdvanced-dexwallpaper.apk",
-      "size": 266534,
-      "sha256": "28974f842b1335ba4cccdd3b38c32f149de0eb739734652f1afefac90d1eb54c",
+      "size": 254246,
+      "sha256": "b69d774af26c8e3205cb4a4f4d9ef0cd91b0148c6355ce92d8fbf66cc2524e66",
       "releaseNotes": {
-        "version": "0.2.0-dev.1",
+        "version": "0.2.0-dev.3",
         "releaseDate": "2026-12-23",
         "translations": {
           "en": {
-            "features": [
-              "Enables true separate Samsung DeX video wallpaper via Samsung native IWallpaperManager.setVideoWallpaper (userId=0, which=9) with zero Base/Core update, zero overlay, and zero root.",
-              "Adds live Enable/Disable switch, Reapply button, auto-apply on DeX connect, safe default restoration when disabled or uninstalled (leaving phone home/lock wallpaper untouched), and atomic video staging with duplicate cache cleanup.",
-              "Moves technical probe output into a collapsible Diagnostics card and presents a clean VI/EN control screen with hardware-decoded preview (Fit/Fill/Stretch, FPS hint, mute default)."
+            "features": [],
+            "fixes": [
+              "Fixes preview freezing on the previous video when choosing a different video directly (now recreates the TextureView and restarts playback immediately without clearing first)."
             ],
-            "fixes": [],
             "improvements": [
-              "Preserves active DeX wallpaper and preferences across module updates while restoring DeX wallpaper safely on confirmed uninstall."
+              "Removes the redundant Restore default DeX wallpaper button, preview-only audio toggle, and ineffective FPS limit controls; preview stays muted to match Samsung's native DeX video engine."
             ]
           },
           "vi": {
-            "features": [
-              "Hoàn thiện hình nền video riêng cho Samsung DeX bằng Samsung native IWallpaperManager.setVideoWallpaper (userId=0, which=9), không nâng Base/Core, không dùng overlay và không cần root.",
-              "Bổ sung công tắc Bật/Tắt hoạt động thật, nút Áp dụng lại ngay, tự áp dụng khi kết nối DeX, khôi phục an toàn khi tắt hoặc gỡ module (giữ nguyên hình nền điện thoại/màn hình khóa) và sao chép video nguyên tử tự dọn file tạm trùng.",
-              "Thu gọn phần chẩn đoán POC vào mục Chẩn đoán kỹ thuật và hoàn thiện giao diện VI/EN gọn gàng với khung xem trước giải mã phần cứng (Fit/Fill/Stretch, gợi ý FPS, tắt âm mặc định)."
+            "features": [],
+            "fixes": [
+              "Sửa lỗi khung xem trước bị đứng ở video cũ khi chọn video mới trực tiếp (giờ tự khởi tạo lại TextureView và phát video mới ngay mà không cần nhấn Xóa trước)."
             ],
-            "fixes": [],
             "improvements": [
-              "Giữ nguyên hình nền DeX và cài đặt khi cập nhật module; tự dọn sạch tài nguyên và khôi phục khe which=9 khi xác nhận gỡ module."
+              "Bỏ nút Khôi phục hình nền DeX gốc dư thừa, bỏ công tắc âm thanh xem trước và bỏ giới hạn FPS không có tác dụng trên DeX; khung xem trước luôn tắt tiếng đồng bộ với engine Samsung."
             ]
           }
         }
