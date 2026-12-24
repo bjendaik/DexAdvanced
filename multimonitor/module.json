@@ -1,8 +1,8 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.1.0-dev.1",
-  "releaseState": "dev",
+  "version": "1.1.0",
+  "releaseState": "stable",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
   "minSdk": 31,
@@ -31,25 +31,27 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.1.0-dev.1",
+    "version": "1.1.0",
     "releaseDate": "2026-12-24",
     "translations": {
       "en": {
         "features": [
-          "Experimental native window drag between two independent external Samsung DeX displays using Shizuku."
+          "Native window drag between two independent external Samsung DeX displays using Shizuku."
         ],
         "fixes": [],
         "improvements": [
-          "Preserves existing Fluid Resizing overrides and journals changes for recovery."
+          "Preserves existing Fluid Resizing overrides and journals changes for recovery.",
+          "Multi Monitor 1.1.0 is now published on the Stable channel."
         ]
       },
       "vi": {
         "features": [
-          "Thử nghiệm kéo cửa sổ gốc giữa hai màn hình Samsung DeX ngoài độc lập bằng Shizuku."
+          "Hỗ trợ kéo cửa sổ gốc giữa hai màn hình Samsung DeX ngoài độc lập bằng Shizuku."
         ],
         "fixes": [],
         "improvements": [
-          "Giữ nguyên thiết lập Fluid Resizing đã có và ghi lại thay đổi để khôi phục."
+          "Giữ nguyên thiết lập Fluid Resizing đã có và ghi lại thay đổi để khôi phục.",
+          "Multi Monitor 1.1.0 đã được phát hành trên kênh Stable."
         ]
       }
     }
