@@ -1,7 +1,7 @@
 {
-  "buildId": "89f9332a7bcffe367d8b5f0d72940ec87c971abe-51619976120-1",
-  "hostVersionCode": 119,
-  "hostVersionName": "0.4.38",
+  "buildId": "26281c392bdf4c5135ce19ee2b8543e69b1c433e-51626198799-2",
+  "hostVersionCode": 120,
+  "hostVersionName": "0.4.36",
   "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
   "signingMode": "persistent",
   "core": {
@@ -121,38 +121,42 @@
   "base": {
     "filename": "DexAdvanced-base.apk",
     "size": 19581834,
-    "sha256": "1a856a64226050c33a9c080612a1711625bdf84329f0949185912d12d9b80a9a"
+    "sha256": "9f4c6a3ddfffdc4f6cbc7b98ea6109572d0f7c2560c3b699a68cb72f3484ead3"
   },
   "releaseNotes": {
-    "version": "0.4.38",
+    "version": "0.4.36",
     "releaseDate": "2026-12-24",
     "translations": {
       "en": {
         "features": [
-          "Promoted Multi Monitor 1.1.0 to Stable with native window drag between two independent external Samsung DeX displays using Shizuku.",
           "Bundled DeX Live Wallpaper 0.2.2 Stable (with its own LIVE frame icon) in the release catalog so existing users on 0.4.35 upgrade seamlessly without missing splits.",
           "Allows dynamic modules to declare and resolve their own drawable icon via iconName."
         ],
         "fixes": [
+          "Keeps cross-display DeX window drag out of the Stable channel; it remains available only in the separate Multi Monitor DEV branch for on-device testing.",
+          "Ships Multi Monitor 1.1.1 Stable for users who installed 1.1.0, without the experimental cross-display drag feature.",
           "Synced built-in ModuleRegistry permissions and capabilities with module.json for Multi Monitor, PhoneMirror, DeX Web, and S Pen Air Mouse so independent module-only OTA updates work without being silently filtered out.",
           "Added explicit empty capabilities array to S Pen Air Mouse module.json to prevent a JSONException when verifying module-only OTA downloads."
         ],
         "improvements": [
+          "Uses versionCode 120 with Base version name 0.4.36 so Android accepts a normal upgrade over published 0.4.38 (119) without downgrading versionCode.",
           "Added regression tests verifying all built-in module contracts match module.json and that Multi Monitor DEV updates remain gated behind Experimental Mode.",
           "Preserves Core 1.4.1 (API 2) and all existing signature, SHA-256, resource, and compatibility checks."
         ]
       },
       "vi": {
         "features": [
-          "Phát hành chính thức Multi Monitor 1.1.0 Stable với tính năng kéo cửa sổ gốc giữa hai màn hình Samsung DeX ngoài độc lập bằng Shizuku.",
           "Đưa Hình nền động DeX 0.2.2 Stable (kèm icon khung chữ LIVE riêng) vào catalog phát hành để người dùng 0.4.35 đã cài module này nâng cấp liền mạch, không bị thiếu split.",
           "Cho phép các module động tự quy định và nạp biểu tượng riêng qua iconName."
         ],
         "fixes": [
+          "Giữ tính năng kéo cửa sổ xuyên màn hình DeX ngoài kênh Stable; tính năng chỉ còn trong nhánh Multi Monitor DEV riêng để thử nghiệm trên máy thật.",
+          "Phát hành Multi Monitor 1.1.1 Stable cho người đã cài bản 1.1.0, không kèm tính năng kéo cửa sổ thử nghiệm.",
           "Đồng bộ permissions và capabilities trong ModuleRegistry với module.json cho Multi Monitor, PhoneMirror, DeX Web và S Pen Air Mouse để bản cập nhật module-only OTA không còn bị loại bỏ âm thầm.",
           "Bổ sung mảng capabilities rỗng tường minh trong spen/module.json để tránh lỗi JSONException khi xác minh gói tải module-only OTA."
         ],
         "improvements": [
+          "Dùng versionCode 120 với tên Base 0.4.36 để Android chấp nhận nâng cấp bình thường từ 0.4.38 (119) đã phát hành mà không hạ versionCode.",
           "Bổ sung regression test kiểm tra toàn bộ contract của các module tích hợp khớp với module.json và đảm bảo bản DEV của Multi Monitor chỉ hiện khi bật Experimental Mode.",
           "Giữ nguyên Core 1.4.1 (API 2) cùng toàn bộ kiểm tra chữ ký, SHA-256, tài nguyên và tương thích."
         ]
