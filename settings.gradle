@@ -7,7 +7,7 @@ dependencyResolutionManagement {
 }
 rootProject.name = 'DexAdvanced'
 include ':app', ':core-sdk', ':core-bridge', ':core-shizuku', ':core-notifications', ':charging-data', ':charging-presentation'
-include ':bypass', ':displaycontrol', ':phonemirror', ':multimonitor', ':dexweb', ':spen', ':camera'
+include ':bypass', ':displaycontrol', ':phonemirror', ':multimonitor', ':dexweb', ':spen', ':camera', ':dexwallpaper'
 def addModuleId = providers.gradleProperty('labAddModuleId').orNull
 if (addModuleId && file("$addModuleId/build.gradle").isFile()) {
     include ":$addModuleId"

@@ -114,7 +114,7 @@ jobs:
             extra_flags=()
             if [[ "$BUILD_MODE" == add-module ]]; then extra_flags+=("-PlabAddModuleId=$MODULE_ID"); fi
           else
-            checks=(:core-sdk:test :core-shizuku:testDebugUnitTest :app:testDebugUnitTest :bypass:testDebugUnitTest :displaycontrol:testDebugUnitTest :phonemirror:testDebugUnitTest :multimonitor:testDebugUnitTest :dexweb:testDebugUnitTest :spen:testDebugUnitTest :camera:testDebugUnitTest :app:lintDebug)
+            checks=(:core-sdk:test :core-shizuku:testDebugUnitTest :app:testDebugUnitTest :bypass:testDebugUnitTest :displaycontrol:testDebugUnitTest :phonemirror:testDebugUnitTest :multimonitor:testDebugUnitTest :dexweb:testDebugUnitTest :spen:testDebugUnitTest :camera:testDebugUnitTest :dexwallpaper:testDebugUnitTest :app:lintDebug)
             extra_flags=()
           fi
           gradle --no-daemon --build-cache --console=plain --stacktrace "${extra_flags[@]}" :checkFeatureIsolation "${checks[@]}" 2>&1 | tee gradle-check.log

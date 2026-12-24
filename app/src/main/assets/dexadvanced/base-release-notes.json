@@ -1,11 +1,12 @@
 {
-  "version": "0.4.37",
+  "version": "0.4.38",
   "releaseDate": "2026-12-24",
   "translations": {
     "en": {
       "features": [
         "Promoted Multi Monitor 1.1.0 to Stable with native window drag between two independent external Samsung DeX displays using Shizuku.",
-        "Allows dynamic modules to declare and resolve their own drawable icon via iconName (with a dedicated LIVE icon fallback for DeX Live Wallpaper)."
+        "Bundled DeX Live Wallpaper 0.2.2 Stable (with its own LIVE frame icon) in the release catalog so existing users on 0.4.35 upgrade seamlessly without missing splits.",
+        "Allows dynamic modules to declare and resolve their own drawable icon via iconName."
       ],
       "fixes": [
         "Synced built-in ModuleRegistry permissions and capabilities with module.json for Multi Monitor, PhoneMirror, DeX Web, and S Pen Air Mouse so independent module-only OTA updates work without being silently filtered out.",
@@ -13,13 +14,14 @@
       ],
       "improvements": [
         "Added regression tests verifying all built-in module contracts match module.json and that Multi Monitor DEV updates remain gated behind Experimental Mode.",
-        "Supports DeX Live Wallpaper 0.2.2 Stable with its own LIVE frame icon via Module Center while preserving Core 1.4.1 (API 2) and all signature, SHA-256, resource, and compatibility checks."
+        "Preserves Core 1.4.1 (API 2) and all existing signature, SHA-256, resource, and compatibility checks."
       ]
     },
     "vi": {
       "features": [
         "Phát hành chính thức Multi Monitor 1.1.0 Stable với tính năng kéo cửa sổ gốc giữa hai màn hình Samsung DeX ngoài độc lập bằng Shizuku.",
-        "Cho phép các module động tự quy định và nạp biểu tượng riêng qua iconName (kèm biểu tượng khung chữ LIVE riêng cho Hình nền động DeX)."
+        "Đưa Hình nền động DeX 0.2.2 Stable (kèm icon khung chữ LIVE riêng) vào catalog phát hành để người dùng 0.4.35 đã cài module này nâng cấp liền mạch, không bị thiếu split.",
+        "Cho phép các module động tự quy định và nạp biểu tượng riêng qua iconName."
       ],
       "fixes": [
         "Đồng bộ permissions và capabilities trong ModuleRegistry với module.json cho Multi Monitor, PhoneMirror, DeX Web và S Pen Air Mouse để bản cập nhật module-only OTA không còn bị loại bỏ âm thầm.",
@@ -27,7 +29,7 @@
       ],
       "improvements": [
         "Bổ sung regression test kiểm tra toàn bộ contract của các module tích hợp khớp với module.json và đảm bảo bản DEV của Multi Monitor chỉ hiện khi bật Experimental Mode.",
-        "Hỗ trợ DeX Live Wallpaper 0.2.2 Stable với icon khung chữ LIVE riêng qua Trung tâm module, giữ nguyên Core 1.4.1 (API 2) và toàn bộ kiểm tra chữ ký, SHA-256, tài nguyên và tương thích."
+        "Giữ nguyên Core 1.4.1 (API 2) cùng toàn bộ kiểm tra chữ ký, SHA-256, tài nguyên và tương thích."
       ]
     }
   }
