@@ -26,7 +26,7 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         val elapsedMs = android.os.SystemClock.elapsedRealtime()
         val uptimeMs = android.os.SystemClock.uptimeMillis()
 
-        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.0) ===")
+        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.1) ===")
         sb.appendLine("timestamp=$nowWall elapsedRealtimeMs=$elapsedMs uptimeMs=$uptimeMs")
         sb.appendLine("uid=${Process.myUid()} pid=${Process.myPid()} sdk=${Build.VERSION.SDK_INT}")
         sb.appendLine("desktopmode=${SamsungDexSession.state()}")

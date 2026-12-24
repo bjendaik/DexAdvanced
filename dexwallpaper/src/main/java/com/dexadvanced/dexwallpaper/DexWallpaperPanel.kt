@@ -546,30 +546,6 @@ fun DexWallpaperPanel(
                             }
                         }
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.dwp_auto_apply_label),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Text(
-                                text = stringResource(R.string.dwp_auto_apply_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        tooltip(stringResource(R.string.tip_dwp_auto_apply)) {
-                            Switch(
-                                checked = settings.autoApply,
-                                onCheckedChange = { onSettingsChanged(settings.copy(autoApply = it)) },
-                            )
-                        }
-                    }
                 }
             }
 

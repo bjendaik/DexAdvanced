@@ -54,7 +54,7 @@ object WallpaperPrefs {
             scaleMode = WallpaperScaleMode.fromKey(p.getString(KEY_SCALE_MODE, null)),
             fpsCap = WallpaperFpsCap.fromFps(p.getInt(KEY_FPS_CAP, WallpaperFpsCap.FPS_30.fps)),
             muted = p.getBoolean(KEY_MUTED, true),
-            autoApply = p.getBoolean(KEY_AUTO_APPLY, true),
+            autoApply = true,
             enabled = p.getBoolean(KEY_ENABLED, false),
             appliedVideoUri = p.getString(KEY_APPLIED_VIDEO_URI, null)?.takeIf { it.isNotBlank() },
             appliedVideoSize = p.getLong(KEY_APPLIED_VIDEO_SIZE, 0L),
@@ -74,7 +74,7 @@ object WallpaperPrefs {
             .putString(KEY_SCALE_MODE, settings.scaleMode.key)
             .putInt(KEY_FPS_CAP, settings.fpsCap.fps)
             .putBoolean(KEY_MUTED, settings.muted)
-            .putBoolean(KEY_AUTO_APPLY, settings.autoApply)
+            .putBoolean(KEY_AUTO_APPLY, true)
             .putBoolean(KEY_ENABLED, settings.enabled)
             .putString(KEY_APPLIED_VIDEO_URI, settings.appliedVideoUri)
             .putLong(KEY_APPLIED_VIDEO_SIZE, settings.appliedVideoSize)
@@ -97,7 +97,7 @@ object WallpaperPrefs {
             .put("scaleMode", s.scaleMode.key)
             .put("fpsCap", s.fpsCap.fps)
             .put("muted", s.muted)
-            .put("autoApply", s.autoApply)
+            .put("autoApply", true)
     }
 
     fun applyRestoreJson(context: Context, data: JSONObject) {
@@ -110,7 +110,7 @@ object WallpaperPrefs {
                 scaleMode = WallpaperScaleMode.fromKey(data.optString("scaleMode", current.scaleMode.key)),
                 fpsCap = WallpaperFpsCap.fromFps(data.optInt("fpsCap", current.fpsCap.fps)),
                 muted = data.optBoolean("muted", current.muted),
-                autoApply = data.optBoolean("autoApply", current.autoApply),
+                autoApply = true,
             ),
         )
     }
