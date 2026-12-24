@@ -214,11 +214,23 @@ def apk_payload(apk):
                     r"META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))", name, re.IGNORECASE)}
 
 
-def verify_base_payload(original, rebuilt):
+def verify_base_payload(original, rebuilt, ignore=()):
     before, after = apk_payload(original), apk_payload(rebuilt)
-    changed = sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
+    ignored = set(ignore)
+    changed = sorted(
+        name for name in before.keys() | after.keys()
+        if name not in ignored and before.get(name) != after.get(name)
+    )
     if changed:
         raise ValueError(f"Rebuilt Base differs from target: {', '.join(changed[:10])}")
+
+
+def verify_base_permissions(original, rebuilt, aapt2):
+    def perms(apk):
+        out = subprocess.check_output([aapt2, "dump", "permissions", str(apk)], text=True, encoding="utf-8")
+        return sorted(line.strip() for line in out.splitlines() if line.strip().startswith("uses-permission"))
+    if perms(original) != perms(rebuilt):
+        raise ValueError("Rebuilt Base permissions differ from target")
 
 
 def verify_apk(folder, metadata, filename):
@@ -309,7 +321,12 @@ def generate_module(folder, rebuilt_base, target, build, module_id, signer, aapt
         raise ValueError("Source and target Base use different Android versions")
     filename = f"DexAdvanced-{module_id}.apk"
     verify_apk(target, base["base"], "DexAdvanced-base.apk")
-    verify_base_payload(target / "DexAdvanced-base.apk", rebuilt_base)
+    if allow_add:
+        verify_base_payload(target / "DexAdvanced-base.apk", rebuilt_base,
+                            ignore=("AndroidManifest.xml", "res/xml/splits0.xml"))
+        verify_base_permissions(target / "DexAdvanced-base.apk", rebuilt_base, aapt2)
+    else:
+        verify_base_payload(target / "DexAdvanced-base.apk", rebuilt_base)
     old = next((m for m in base["modules"] if m["id"] == module_id), None)
     module = module_entry(folder, module_id, base["core"])
     if allow_add:

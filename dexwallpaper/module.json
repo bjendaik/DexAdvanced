@@ -1,0 +1,62 @@
+{
+  "id": "dexwallpaper",
+  "title": "DeX Live Wallpaper",
+  "titleTranslations": {
+    "en": "DeX Live Wallpaper",
+    "vi": "Hình nền động DeX"
+  },
+  "version": "0.2.2",
+  "releaseNotes": {
+    "version": "0.2.2",
+    "releaseDate": "2026-12-24",
+    "translations": {
+      "en": {
+        "features": [
+          "Added a dedicated LIVE frame icon bundled inside the dexwallpaper module to distinguish DeX Live Wallpaper from Display Control."
+        ],
+        "fixes": [],
+        "improvements": [
+          "Declares its own iconName (ic_dex_live_wallpaper) for independent module icon resolution."
+        ]
+      },
+      "vi": {
+        "features": [
+          "Bổ sung biểu tượng khung chữ LIVE riêng ngay trong module dexwallpaper để phân biệt rõ với màn hình Display Control."
+        ],
+        "fixes": [],
+        "improvements": [
+          "Tự quy định iconName (ic_dex_live_wallpaper) để module chủ động quản lý biểu tượng riêng."
+        ]
+      }
+    }
+  },
+  "releaseState": "stable",
+  "distributionApproved": true,
+  "category": "display",
+  "iconName": "ic_dex_live_wallpaper",
+  "description": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
+  "descriptionTranslations": {
+    "en": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
+    "vi": "Hình nền video riêng cho Samsung DeX qua khe hình nền gốc của Samsung (which=9), giữ nguyên hình nền điện thoại."
+  },
+  "minSdk": 31,
+  "minCoreApiVersion": 2,
+  "requiredCapabilities": {
+    "shizuku": 1,
+    "display.management": 1,
+    "display.dex_session": 1,
+    "resources": 2,
+    "diagnostics": 1
+  },
+  "resources": [
+    "display.dex.wallpaper"
+  ],
+  "permissions": [
+    "Shizuku (UID 2000)"
+  ],
+  "entryClass": "com.dexadvanced.lab.dexwallpaper.DexWallpaperFeatureEntry",
+  "capabilities": [
+    "dexwallpaper.poc_probe",
+    "dexwallpaper.video_preview"
+  ]
+}

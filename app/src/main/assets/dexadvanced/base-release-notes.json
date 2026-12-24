@@ -1,37 +1,33 @@
 {
-  "version": "0.4.35",
-  "releaseDate": "2026-12-23",
+  "version": "0.4.36",
+  "releaseDate": "2026-12-24",
   "translations": {
     "en": {
       "features": [
-        "Added Base-resident Display Control recovery (DisplayRecoveryProvider and DisplayRecoveryShellService) so Display Control can be uninstalled safely even when Shizuku or the original monitor is unavailable, while preserving durable journals for later recovery.",
-        "Added per-module data cleanup on confirmed uninstall (settings, profiles, tutorial progress, update notices, release notes history, and pin entry) without affecting other modules or updates, plus fresh-install cleanup of stale Shizuku /data/local/tmp/<pkg>-* journals.",
-        "Supports dynamic add-module discovery, module-only OTA updates, and Camera Viewer 0.1.0 Stable without requiring a Base rebuild."
+        "Includes Multi Monitor 1.1.0-dev.1 (DEV) with experimental native window drag between two independent external Samsung DeX displays using Shizuku.",
+        "Allows dynamic modules to declare and resolve their own drawable icon via iconName (with a dedicated LIVE icon fallback for DeX Live Wallpaper)."
       ],
       "fixes": [
-        "Fixed lag when opening the Overview tab by moving recovery inspection off the main thread and guarding Shizuku service binds against main-thread deadlocks.",
-        "Fixed module removal and update deferral checks for legacy DeX session scale journals and Android 17 StablePhysical display identities."
+        "Synced built-in ModuleRegistry permissions and capabilities with module.json for Multi Monitor, PhoneMirror, DeX Web, and S Pen Air Mouse so independent module-only OTA updates are no longer silently filtered out.",
+        "Added explicit empty capabilities array to S Pen Air Mouse module.json to prevent a JSONException when verifying module-only OTA downloads."
       ],
       "improvements": [
-        "Removed manual recovery cards from Overview and expanded silent background recovery to run automatically on app resume, when Shizuku becomes ready, and on display hotplug.",
-        "Excluded file and database domains alongside shared preferences in data_extraction_rules.xml.",
-        "Updated Display Control to 1.1.0 Stable (without experimental wired DeX 100% DPI / 60 Hz auto-initialization)."
+        "Added regression tests verifying all built-in module contracts match module.json and that Multi Monitor 1.0.0 -> 1.1.0-dev.1 appears only when Experimental Mode is enabled.",
+        "Preserves Core 1.4.1 (API 2) and all existing signature, SHA-256, resource, and compatibility checks."
       ]
     },
     "vi": {
       "features": [
-        "Bổ sung cơ chế phục hồi Display Control ngay trong Base (DisplayRecoveryProvider và DisplayRecoveryShellService) giúp gỡ Display Control an toàn ngay cả khi thiếu Shizuku hoặc màn hình gốc chưa kết nối, đồng thời vẫn giữ journal bền vững để phục hồi sau.",
-        "Tự động xóa sạch dữ liệu riêng của từng module khi xác nhận gỡ cài đặt (cài đặt, profile, hướng dẫn, thông báo cập nhật, lịch sử ghi chú và ghim) mà không ảnh hưởng module khác hay khi cập nhật; tự dọn các thư mục journal Shizuku cũ trong /data/local/tmp/<pkg>-* khi cài mới lại app.",
-        "Hỗ trợ khám phá/cài module động (add-module), cập nhật OTA từng module riêng lẻ và Camera Viewer 0.1.0 Stable mà không cần build lại Base."
+        "Bao gồm Multi Monitor 1.1.0-dev.1 (DEV) với thử nghiệm kéo cửa sổ gốc giữa hai màn hình Samsung DeX ngoài độc lập bằng Shizuku.",
+        "Cho phép các module động tự quy định và nạp biểu tượng riêng qua iconName (kèm biểu tượng khung chữ LIVE riêng cho Hình nền động DeX)."
       ],
       "fixes": [
-        "Khắc phục tình trạng chậm/lag khi mở tab Tổng quan bằng cách chuyển kiểm tra recovery sang luồng nền và chặn deadlock bind Shizuku trên main thread.",
-        "Hoàn thiện kiểm tra hoãn phục hồi khi gỡ/cập nhật đối với journal DeX session scale cũ và định danh màn hình StablePhysical trên Android 17."
+        "Đồng bộ permissions và capabilities trong ModuleRegistry với module.json cho Multi Monitor, PhoneMirror, DeX Web và S Pen Air Mouse để bản cập nhật module-only OTA không còn bị loại bỏ âm thầm.",
+        "Bổ sung mảng capabilities rỗng tường minh trong spen/module.json để tránh lỗi JSONException khi xác minh gói tải module-only OTA."
       ],
       "improvements": [
-        "Ẩn các thẻ phục hồi thủ công khỏi Tổng quan và mở rộng tự động phục hồi ngầm khi mở/quay lại app, khi Shizuku sẵn sàng và khi cắm lại màn hình.",
-        "Bổ sung loại trừ file và database bên cạnh sharedpref trong data_extraction_rules.xml.",
-        "Cập nhật Display Control lên 1.1.0 Stable (đã bỏ cơ chế thử nghiệm tự khởi tạo Scale/DPI 100% và nền 60 Hz cho DeX có dây)."
+        "Bổ sung regression test kiểm tra toàn bộ contract của các module tích hợp khớp với module.json và xác nhận Multi Monitor 1.0.0 -> 1.1.0-dev.1 chỉ hiển thị khi bật Experimental Mode.",
+        "Giữ nguyên Core 1.4.1 (API 2) cùng toàn bộ kiểm tra chữ ký, SHA-256, tài nguyên và tương thích."
       ]
     }
   }
