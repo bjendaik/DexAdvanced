@@ -191,6 +191,65 @@
           }
         }
       }
+    },
+    {
+      "id": "multimonitor",
+      "title": "Multi Monitor",
+      "description": "Manage external displays and pointer layout.",
+      "version": "1.1.0-dev.1",
+      "releaseState": "dev",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.wired": 1,
+        "resources": 2,
+        "recovery": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.wireless.miracast",
+        "display.pointer.layout"
+      ],
+      "permissions": [
+        "SHIZUKU",
+        "ACCESS_WIFI_STATE"
+      ],
+      "capabilities": [
+        "miracast_discovery",
+        "wireless_dex_multi_display",
+        "pointer_layout_arrangement",
+        "wired_display_recovery"
+      ],
+      "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
+      "filename": "DexAdvanced-multimonitor.apk",
+      "size": 332070,
+      "sha256": "21d7c48f35f6304febd20cbef87febe265bc8f464e356790f97990030bb2a781",
+      "releaseNotes": {
+        "version": "1.1.0-dev.1",
+        "releaseDate": "2026-12-24",
+        "translations": {
+          "en": {
+            "features": [
+              "Experimental native window drag between two independent external Samsung DeX displays using Shizuku."
+            ],
+            "fixes": [],
+            "improvements": [
+              "Preserves existing Fluid Resizing overrides and journals changes for recovery."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Thử nghiệm kéo cửa sổ gốc giữa hai màn hình Samsung DeX ngoài độc lập bằng Shizuku."
+            ],
+            "fixes": [],
+            "improvements": [
+              "Giữ nguyên thiết lập Fluid Resizing đã có và ghi lại thay đổi để khôi phục."
+            ]
+          }
+        }
+      }
     }
   ]
 }
