@@ -1,0 +1,507 @@
+{
+  "schemaVersion": 3,
+  "hostId": "com.dexadvanced.app",
+  "sdkApiVersion": 1,
+  "buildId": "0020ecb7947f582b856fac5b4f1989d344e80296-51617221991-2",
+  "hostVersionCode": 118,
+  "hostVersionName": "0.4.37",
+  "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
+  "signingMode": "persistent",
+  "core": {
+    "coreVersion": "1.4.1",
+    "coreApiVersion": 2,
+    "capabilities": {
+      "shizuku": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "shizuku"
+      },
+      "display.management": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": ""
+      },
+      "display.dex_session": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "display.wired": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.virtual": {
+        "version": 1,
+        "minSdk": 34,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.power": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.injection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.virtual_mouse": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "bluetooth": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "bluetooth",
+        "access": "bluetooth.connect"
+      },
+      "battery.telemetry": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "battery",
+        "access": ""
+      },
+      "battery.protection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "overlay": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "overlay"
+      },
+      "permissions": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "notifications": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "notifications"
+      },
+      "resources": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "diagnostics": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "tutorial": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "recovery": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      }
+    }
+  },
+  "base": {
+    "filename": "DexAdvanced-base.apk",
+    "size": 19581834,
+    "sha256": "3caac65b57e70ca4ccf0627fb24709ed49bcb1c5609ba9990489acecc6e86f20"
+  },
+  "modules": [
+    {
+      "id": "bypass",
+      "title": "Bypass Charging",
+      "description": "Set charge limits and automate battery protection during wired DeX.",
+      "version": "1.0.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "battery.protection": 1,
+        "battery.telemetry": 1,
+        "display.wired": 1,
+        "resources": 2,
+        "recovery": 1,
+        "notifications": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "power.battery.protection"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [
+        "battery.power_monitor",
+        "battery.protection_limit",
+        "battery.wired_dex_auto"
+      ],
+      "entryClass": "com.dexadvanced.lab.bypass.BypassFeatureEntry",
+      "filename": "DexAdvanced-bypass.apk",
+      "size": 139552,
+      "sha256": "c2f756307d0b2989aab1beae6b0a7bd377cf11dcf7f3e6105d02bb19cb9b4760"
+    },
+    {
+      "id": "displaycontrol",
+      "title": "Display Control",
+      "description": "Manage display resolution, scaling, refresh rates, and brightness.",
+      "version": "1.1.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.management": 1,
+        "display.dex_session": 1,
+        "display.power": 1,
+        "resources": 2,
+        "recovery": 2,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.external.mode",
+        "display.external.scale",
+        "display.external.pacing",
+        "display.external.brightness",
+        "display.phone.refresh",
+        "display.phone.scale"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [
+        "display.mode",
+        "display.scale",
+        "display.refresh",
+        "display.ddc",
+        "display.high_refresh"
+      ],
+      "category": "display",
+      "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
+      "filename": "DexAdvanced-displaycontrol.apk",
+      "size": 5599518,
+      "sha256": "12e6d10a2b7794081fcceaa8cd1bbed5bedff2c43d841aa640df08d011d454c9",
+      "releaseNotes": {
+        "version": "1.1.0",
+        "releaseDate": "2026-12-23",
+        "translations": {
+          "en": {
+            "features": [
+              "Added Android 17 StablePhysical display identity support and delegated durable recovery journals to Base DisplayRecoveryProvider."
+            ],
+            "fixes": [
+              "Separated active resource teardown (Auto Apply, foreground service, optional widget, UserService binder) from immediate vs deferred recovery during removal.",
+              "Allowed uninstalling Display Control without Shizuku when nothing is pending, or safely deferring durable non-corrupted recovery journals to Base when Shizuku or the original monitor is unavailable.",
+              "Prevented DisplayUserService.destroy() and DisplayFeatureEntry.onRemovalFinished() from rejecting disconnected displays or restarting services after removal.",
+              "Removed experimental wired DeX 100% DPI / 60 Hz auto-initialization before Stable release."
+            ],
+            "improvements": [
+              "Display Control 1.1.0 is now published on the Stable channel."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Hỗ trợ định danh màn hình StablePhysical trên Android 17 và bàn giao journal phục hồi bền vững cho DisplayRecoveryProvider của Base."
+            ],
+            "fixes": [
+              "Tách riêng bước giải phóng tài nguyên hoạt động (Auto Apply, dịch vụ nền, widget, UserService binder) khỏi khôi phục thiết lập ngay hoặc hoãn lại khi gỡ module.",
+              "Cho phép gỡ Display Control không cần Shizuku khi không có thay đổi chờ phục hồi, hoặc hoãn an toàn sang Base khi thiếu Shizuku/màn hình gốc với journal bền vững hợp lệ.",
+              "Tránh lỗi ngắt kết nối màn hình trong DisplayUserService.destroy() và không khởi động lại dịch vụ trong DisplayFeatureEntry.onRemovalFinished().",
+              "Bỏ cơ chế thử nghiệm tự khởi tạo Scale/DPI 100% và nền 60 Hz cho DeX có dây trước khi phát hành Stable."
+            ],
+            "improvements": [
+              "Display Control 1.1.0 đã sẵn sàng trên kênh Stable."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "phonemirror",
+      "title": "PhoneMirror",
+      "description": "Mirror and control your phone on a DeX display.",
+      "version": "1.0.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.power": 1,
+        "input.injection": 1,
+        "resources": 2,
+        "recovery": 1,
+        "overlay": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.virtual.mirror",
+        "input.injection.phone",
+        "overlay.window"
+      ],
+      "permissions": [
+        "SHIZUKU",
+        "SYSTEM_ALERT_WINDOW",
+        "FOREGROUND_SERVICE_SPECIAL_USE"
+      ],
+      "capabilities": [
+        "virtual_display_mirror",
+        "frame_capture_fallback",
+        "input_injection",
+        "pip_overlay",
+        "dex_screen_off_biometric_wake"
+      ],
+      "entryClass": "com.dexadvanced.lab.phonemirror.PhoneMirrorFeatureEntry",
+      "filename": "DexAdvanced-phonemirror.apk",
+      "size": 230343,
+      "sha256": "07e95c243085f63d32b171da325527196b96a2d724cc8ed0fdd1f450e8c70c12"
+    },
+    {
+      "id": "multimonitor",
+      "title": "Multi Monitor",
+      "description": "Manage external displays and pointer layout.",
+      "version": "1.1.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.wired": 1,
+        "resources": 2,
+        "recovery": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.wireless.miracast",
+        "display.pointer.layout"
+      ],
+      "permissions": [
+        "SHIZUKU",
+        "ACCESS_WIFI_STATE"
+      ],
+      "capabilities": [
+        "miracast_discovery",
+        "wireless_dex_multi_display",
+        "pointer_layout_arrangement",
+        "wired_display_recovery"
+      ],
+      "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
+      "filename": "DexAdvanced-multimonitor.apk",
+      "size": 332070,
+      "sha256": "2ba81964490177ae4280baf5ee7dce32676b35c0971bcf4cdae7fcc294c59287",
+      "releaseNotes": {
+        "version": "1.1.0",
+        "releaseDate": "2026-12-24",
+        "translations": {
+          "en": {
+            "features": [
+              "Native window drag between two independent external Samsung DeX displays using Shizuku."
+            ],
+            "fixes": [],
+            "improvements": [
+              "Preserves existing Fluid Resizing overrides and journals changes for recovery.",
+              "Multi Monitor 1.1.0 is now published on the Stable channel."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Hỗ trợ kéo cửa sổ gốc giữa hai màn hình Samsung DeX ngoài độc lập bằng Shizuku."
+            ],
+            "fixes": [],
+            "improvements": [
+              "Giữ nguyên thiết lập Fluid Resizing đã có và ghi lại thay đổi để khôi phục.",
+              "Multi Monitor 1.1.0 đã được phát hành trên kênh Stable."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "dexweb",
+      "title": "DeX Web",
+      "description": "Stream a DeX session to a browser on your local network.",
+      "version": "1.0.2",
+      "releaseState": "stable",
+      "minSdk": 34,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.virtual": 1,
+        "input.injection": 1,
+        "input.virtual_mouse": 1,
+        "resources": 2,
+        "notifications": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.virtual.dexweb",
+        "display.wireless.miracast"
+      ],
+      "permissions": [
+        "SHIZUKU",
+        "INTERNET",
+        "POST_NOTIFICATIONS",
+        "FOREGROUND_SERVICE_SPECIAL_USE"
+      ],
+      "capabilities": [
+        "dexweb.lan_stream",
+        "dexweb.virtual_display",
+        "dexweb.file_transfer"
+      ],
+      "entryClass": "com.dexadvanced.lab.dexweb.DexWebFeatureEntry",
+      "filename": "DexAdvanced-dexweb.apk",
+      "size": 250569,
+      "sha256": "bd95262a786129a0412a3fbfe8c0f5113b18ed154b5acc513458c6f1772b5db2"
+    },
+    {
+      "id": "camera",
+      "title": "Camera Viewer",
+      "description": "View built-in cameras, USB UVC webcams, and HDMI capture cards directly or in a floating DeX window.",
+      "version": "0.1.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "overlay": 1,
+        "permissions": 1,
+        "resources": 2,
+        "diagnostics": 1
+      },
+      "resources": [
+        "camera.preview"
+      ],
+      "permissions": [
+        "CAMERA",
+        "SYSTEM_ALERT_WINDOW",
+        "FOREGROUND_SERVICE_CAMERA"
+      ],
+      "capabilities": [
+        "camera.front",
+        "camera.back",
+        "camera.floating_overlay"
+      ],
+      "entryClass": "com.dexadvanced.lab.camera.CameraFeatureEntry",
+      "filename": "DexAdvanced-camera.apk",
+      "size": 873945,
+      "sha256": "18c090021483768bf4a62145f0f4df2eaf6f23a4bdc8e254213c83002de6876f",
+      "releaseNotes": {
+        "version": "0.1.0",
+        "releaseDate": "2026-12-17",
+        "translations": {
+          "en": {
+            "features": [
+              "Built-in front and back cameras, UVC USB webcams, and UVC HDMI capture cards work inline or in a free-resizing floating DeX window with Fit/Fill/Stretch, rotation, and flip.",
+              "USB UVC cameras support hot-plug reconnection and run in an isolated worker process so a native failure does not block built-in cameras."
+            ],
+            "fixes": [],
+            "improvements": [
+              "In the floating DeX window, controls appear only after a click and hide 1.5 seconds after the pointer leaves.",
+              "Camera Viewer is now available on the Stable channel."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Camera trước/sau của điện thoại, webcam USB UVC và bộ thu HDMI UVC hoạt động trực tiếp hoặc trong cửa sổ nổi DeX có thể đổi kích thước tự do với Fit/Fill/Stretch, xoay và lật.",
+              "Camera USB UVC hỗ trợ tự kết nối lại khi cắm/rút và chạy trong tiến trình riêng để lỗi native không làm gián đoạn camera của điện thoại."
+            ],
+            "fixes": [],
+            "improvements": [
+              "Trong cửa sổ nổi DeX, nút điều khiển chỉ hiện khi bấm và tự ẩn sau 1,5 giây khi chuột rời khỏi cửa sổ.",
+              "Camera Viewer đã được phát hành trên kênh Stable."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "spen",
+      "title": "S Pen Air Mouse",
+      "description": "Use a compatible Samsung S Pen as a pointer.",
+      "version": "1.0.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "bluetooth": 1,
+        "shizuku": 1,
+        "resources": 2,
+        "notifications": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "bluetooth.spen",
+        "input.virtual.mouse"
+      ],
+      "permissions": [
+        "BLUETOOTH_CONNECT",
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [],
+      "entryClass": "vn.spenairmouse.dex.SpenFeatureEntry",
+      "filename": "DexAdvanced-spen.apk",
+      "size": 225784,
+      "sha256": "d81ec8b577bf5a9a74551ccc8630f59d85df4a231041f104a68a00e130ed5d81"
+    }
+  ],
+  "releaseNotes": {
+    "version": "0.4.37",
+    "releaseDate": "2026-12-24",
+    "translations": {
+      "en": {
+        "features": [
+          "Promoted Multi Monitor 1.1.0 to Stable with native window drag between two independent external Samsung DeX displays using Shizuku.",
+          "Allows dynamic modules to declare and resolve their own drawable icon via iconName (with a dedicated LIVE icon fallback for DeX Live Wallpaper)."
+        ],
+        "fixes": [
+          "Synced built-in ModuleRegistry permissions and capabilities with module.json for Multi Monitor, PhoneMirror, DeX Web, and S Pen Air Mouse so independent module-only OTA updates work without being silently filtered out.",
+          "Added explicit empty capabilities array to S Pen Air Mouse module.json to prevent a JSONException when verifying module-only OTA downloads."
+        ],
+        "improvements": [
+          "Added regression tests verifying all built-in module contracts match module.json and that Multi Monitor DEV updates remain gated behind Experimental Mode.",
+          "Supports DeX Live Wallpaper 0.2.2 Stable with its own LIVE frame icon via Module Center while preserving Core 1.4.1 (API 2) and all signature, SHA-256, resource, and compatibility checks."
+        ]
+      },
+      "vi": {
+        "features": [
+          "Phát hành chính thức Multi Monitor 1.1.0 Stable với tính năng kéo cửa sổ gốc giữa hai màn hình Samsung DeX ngoài độc lập bằng Shizuku.",
+          "Cho phép các module động tự quy định và nạp biểu tượng riêng qua iconName (kèm biểu tượng khung chữ LIVE riêng cho Hình nền động DeX)."
+        ],
+        "fixes": [
+          "Đồng bộ permissions và capabilities trong ModuleRegistry với module.json cho Multi Monitor, PhoneMirror, DeX Web và S Pen Air Mouse để bản cập nhật module-only OTA không còn bị loại bỏ âm thầm.",
+          "Bổ sung mảng capabilities rỗng tường minh trong spen/module.json để tránh lỗi JSONException khi xác minh gói tải module-only OTA."
+        ],
+        "improvements": [
+          "Bổ sung regression test kiểm tra toàn bộ contract của các module tích hợp khớp với module.json và đảm bảo bản DEV của Multi Monitor chỉ hiện khi bật Experimental Mode.",
+          "Hỗ trợ DeX Live Wallpaper 0.2.2 Stable với icon khung chữ LIVE riêng qua Trung tâm module, giữ nguyên Core 1.4.1 (API 2) và toàn bộ kiểm tra chữ ký, SHA-256, tài nguyên và tương thích."
+        ]
+      }
+    }
+  }
+}
