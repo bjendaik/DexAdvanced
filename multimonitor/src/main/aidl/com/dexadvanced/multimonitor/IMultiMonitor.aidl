@@ -13,6 +13,5 @@ interface IMultiMonitor {
     boolean prepareForPackageChange(boolean wirelessPending, boolean removing) = 14;
     void resumeAfterPackageChange() = 15;
     void restorePointerLayout() = 16;
-    void setWindowDragEnabled(boolean enabled) = 17;
     void destroy() = 16777114;
 }

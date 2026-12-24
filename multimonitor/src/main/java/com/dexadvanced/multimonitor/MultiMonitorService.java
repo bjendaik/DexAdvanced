@@ -39,12 +39,11 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private final Handler worker;
     private final DisplayManager displayManager;
     private final WifiManager wifiManager;
-    private final WindowDragAssist windowDrag;
     private final Runnable pointerSync = this::syncPointerLayout;
     private final DisplayManager.DisplayListener pointerDisplays = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int id) { schedulePointerReconnect(id); }
-        @Override public void onDisplayChanged(int id) { windowDrag.displaysChanged(); schedulePointerSync(); }
-        @Override public void onDisplayRemoved(int id) { windowDrag.displaysChanged(); schedulePointerSync(); }
+        @Override public void onDisplayChanged(int id) { schedulePointerSync(); }
+        @Override public void onDisplayRemoved(int id) { schedulePointerSync(); }
     };
     private final Runnable poll = this::observeAttempt;
     private final Runnable endScan = this::finishDiscovery;
@@ -105,7 +104,6 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         HandlerThread thread = new HandlerThread("dex-miracast");
         thread.start();
         worker = new Handler(thread.getLooper());
-        windowDrag = new WindowDragAssist(packageName, () -> new MiracastPlatform().screens());
         worker.post(this::startPointerSync);
         worker.postDelayed(restoreSetting, RESTORE_DELAY_MS);
     }
@@ -115,7 +113,6 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             MiracastPlatform controller = platform();
             var screens = controller.screens();
             Bundle result = new Bundle();
-            windowDrag.snapshot(result, screens);
             result.putString("pointerSyncError", pointerSyncError);
             if (!pointerListenerRegistered) schedulePointerSync();
             if (!screens.isEmpty()) {
@@ -267,8 +264,6 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     @Override public synchronized boolean prepareForPackageChange(boolean wirelessPending, boolean removing) {
         return asShell(() -> {
             preparingPackageChange = true;
-            windowDrag.setEnabled(false);
-            if (!windowDrag.quiescent()) return false;
             worker.removeCallbacks(pointerSync);
             recoverPointerLayout();
             if (!scanning && attempt == null && connectTarget == null && enableDeadline == 0
@@ -313,16 +308,6 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         asShell(() -> {
             preparingPackageChange = false;
             schedulePointerSync();
-            return null;
-        });
-    }
-
-    @Override public synchronized void setWindowDragEnabled(boolean enabled) {
-        asShell(() -> {
-            if (enabled && (preparingPackageChange || !WindowDragAssist.dualDisplays(platform().screens()))) {
-                throw new IllegalStateException("Connect two independent external displays before enabling window drag");
-            }
-            windowDrag.setEnabled(enabled);
             return null;
         });
     }
@@ -700,7 +685,6 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         verifyCaller(true);
         long identity = Binder.clearCallingIdentity();
         try {
-            windowDrag.destroy();
             if (pointerListenerRegistered) displayManager.unregisterDisplayListener(pointerDisplays);
             stopOwnScan();
             if (attempt == null) restoreIfIdle();

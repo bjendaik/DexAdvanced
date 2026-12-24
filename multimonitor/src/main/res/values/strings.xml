@@ -56,16 +56,4 @@
     <string name="tip_mm_saved">Choose a previously connected display to find and reconnect to it quickly.</string>
     <string name="tip_mm_remove">Remove this display from the quick-connect list.</string>
     <string name="tip_mm_restore">Retry restoring the Wireless Display setting to its state before the search.</string>
-    <string name="zz_mm_drag_title">Drag windows between DeX displays (DEV)</string>
-    <string name="zz_mm_drag_description">Experimental: use Shizuku to assist native window dragging between two external displays.</string>
-    <string name="zz_mm_drag_wait_shizuku">Connect Shizuku to use window drag.</string>
-    <string name="zz_mm_drag_unsupported">Available only on Samsung Android 17 builds with the tested compat change.</string>
-    <string name="zz_mm_drag_busy">Applying or restoring the window drag settings…</string>
-    <string name="zz_mm_drag_active">Window drag assist active.</string>
-    <string name="zz_mm_drag_recovery">Window drag settings are pending recovery.</string>
-    <string name="zz_mm_drag_wait_displays">Connect two independent external displays.</string>
-    <string name="zz_mm_drag_off">Window drag assist is off.</string>
-    <string name="zz_mm_drag_counts">Enabled by DexAdvanced: %1$d · Already enabled: %2$d · Not enabled: %3$d · Drag resets: %4$d</string>
-    <string name="zz_mm_drag_reopen">Close and reopen app windows for new compat settings to take effect. Existing overrides are preserved.</string>
-    <string name="zz_mm_drag_retry">Retry window drag cleanup</string>
 </resources>

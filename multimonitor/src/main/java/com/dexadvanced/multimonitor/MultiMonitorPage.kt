@@ -31,7 +31,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -90,9 +89,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
         if (service != null) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 try {
-                    snapshot = withContext(Dispatchers.IO) {
-                        MultiMonitorClient.snapshotWithDragState(service)
-                    }
+                    snapshot = withContext(Dispatchers.IO) { service.snapshot() }
                     refreshError = ""
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
@@ -170,52 +167,6 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
             }
             snapshot.getString("pointerSyncError")?.takeIf { it.isNotEmpty() }?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-
-    val dragCard: @Composable () -> Unit = {
-        MonitorCard {
-            val enabled = snapshot.getBoolean("dragEnabled")
-            val activeDrag = snapshot.getBoolean("dragActive")
-            val busyDrag = snapshot.getBoolean("dragBusy")
-            val pendingDrag = snapshot.getBoolean("dragPending")
-            val available = snapshot.getBoolean("dragAvailable")
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.zz_mm_drag_title), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.zz_mm_drag_description), style = MaterialTheme.typography.bodySmall)
-                }
-                Switch(
-                    checked = enabled,
-                    enabled = remote != null && !working && (enabled || (available && !pendingDrag && !busyDrag)),
-                    onCheckedChange = { next -> action(resource = null) { MultiMonitorClient.setDragEnabled(it, next) } },
-                )
-            }
-            val status = when {
-                remote == null -> R.string.zz_mm_drag_wait_shizuku
-                !snapshot.getBoolean("dragSupported") -> R.string.zz_mm_drag_unsupported
-                busyDrag -> R.string.zz_mm_drag_busy
-                activeDrag -> R.string.zz_mm_drag_active
-                pendingDrag && !enabled -> R.string.zz_mm_drag_recovery
-                enabled -> R.string.zz_mm_drag_busy
-                !available -> R.string.zz_mm_drag_wait_displays
-                else -> R.string.zz_mm_drag_off
-            }
-            Text(stringResource(status), style = MaterialTheme.typography.bodySmall)
-            if (enabled || activeDrag) {
-                Text(stringResource(R.string.zz_mm_drag_counts, snapshot.getInt("dragApplied"),
-                    snapshot.getInt("dragExisting"), snapshot.getInt("dragFailed"), snapshot.getLong("dragResets")),
-                    style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zz_mm_drag_reopen), style = MaterialTheme.typography.bodySmall)
-            }
-            snapshot.getString("dragError")?.takeIf { it.isNotEmpty() }?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-            if (pendingDrag && !enabled && !busyDrag) {
-                OutlinedButton(onClick = { action(resource = null) { MultiMonitorClient.setDragEnabled(it, false) } },
-                    enabled = remote != null && !working) { Text(stringResource(R.string.zz_mm_drag_retry)) }
             }
         }
     }
@@ -316,10 +267,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
         ResponsiveTwoColumn(
             breakpoint = 740.dp,
             spacing = 14.dp,
-            first = { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                arrangementCard()
-                dragCard()
-            } },
+            first = { arrangementCard() },
             second = {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     receiverCard()
