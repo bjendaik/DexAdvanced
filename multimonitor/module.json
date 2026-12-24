@@ -1,7 +1,7 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "releaseState": "stable",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
@@ -31,27 +31,27 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.1.0",
+    "version": "1.1.1",
     "releaseDate": "2026-12-24",
     "translations": {
       "en": {
-        "features": [
-          "Native window drag between two independent external Samsung DeX displays using Shizuku."
+        "features": [],
+        "fixes": [
+          "Removed experimental cross-display window drag from the Stable channel; it remains available only in the separate Multi Monitor DEV branch."
         ],
-        "fixes": [],
         "improvements": [
-          "Preserves existing Fluid Resizing overrides and journals changes for recovery.",
-          "Multi Monitor 1.1.0 is now published on the Stable channel."
+          "Preserves existing Wireless Display discovery, pointer layout arrangement, and recovery behavior.",
+          "Replaces Multi Monitor 1.1.0 Stable with a monotonic module version so installed users can upgrade without a module downgrade."
         ]
       },
       "vi": {
-        "features": [
-          "Hỗ trợ kéo cửa sổ gốc giữa hai màn hình Samsung DeX ngoài độc lập bằng Shizuku."
+        "features": [],
+        "fixes": [
+          "Loại bỏ tính năng kéo cửa sổ xuyên màn hình thử nghiệm khỏi kênh Stable; tính năng này chỉ còn trong nhánh Multi Monitor DEV riêng."
         ],
-        "fixes": [],
         "improvements": [
-          "Giữ nguyên thiết lập Fluid Resizing đã có và ghi lại thay đổi để khôi phục.",
-          "Multi Monitor 1.1.0 đã được phát hành trên kênh Stable."
+          "Giữ nguyên hành vi dò Wireless Display, sắp xếp bố cục con trỏ và khôi phục hiện có.",
+          "Thay Multi Monitor 1.1.0 Stable bằng phiên bản module tăng đơn điệu để người dùng đã cài có thể nâng cấp mà không bị hạ cấp module."
         ]
       }
     }
