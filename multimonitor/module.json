@@ -1,8 +1,8 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.1.1",
-  "releaseState": "stable",
+  "version": "1.2.0-dev.1",
+  "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
   "minSdk": 31,
@@ -31,27 +31,29 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.1.1",
+    "version": "1.2.0-dev.1",
     "releaseDate": "2026-12-24",
     "translations": {
       "en": {
-        "features": [],
-        "fixes": [
-          "Removed experimental cross-display window drag from the Stable channel; it remains available only in the separate Multi Monitor DEV branch."
+        "features": [
+          "Experimental native window drag between two independent external Samsung DeX displays using Shizuku."
         ],
+        "fixes": [],
         "improvements": [
-          "Preserves existing Wireless Display discovery, pointer layout arrangement, and recovery behavior.",
-          "Replaces Multi Monitor 1.1.0 Stable with a monotonic module version so installed users can upgrade without a module downgrade."
+          "Preserves existing Fluid Resizing overrides and journals changes for recovery.",
+          "Built on Multi Monitor 1.1.1 Stable and Base 0.4.36 (120); visible only when Experimental Mode is enabled.",
+          "For on-device DEV testing only; not promoted to Stable without real-device acceptance."
         ]
       },
       "vi": {
-        "features": [],
-        "fixes": [
-          "Loại bỏ tính năng kéo cửa sổ xuyên màn hình thử nghiệm khỏi kênh Stable; tính năng này chỉ còn trong nhánh Multi Monitor DEV riêng."
+        "features": [
+          "Thử nghiệm kéo cửa sổ gốc giữa hai màn hình Samsung DeX ngoài độc lập bằng Shizuku."
         ],
+        "fixes": [],
         "improvements": [
-          "Giữ nguyên hành vi dò Wireless Display, sắp xếp bố cục con trỏ và khôi phục hiện có.",
-          "Thay Multi Monitor 1.1.0 Stable bằng phiên bản module tăng đơn điệu để người dùng đã cài có thể nâng cấp mà không bị hạ cấp module."
+          "Giữ nguyên thiết lập Fluid Resizing đã có và ghi lại thay đổi để khôi phục.",
+          "Dựa trên Multi Monitor 1.1.1 Stable và Base 0.4.36 (120); chỉ hiển thị khi bật Experimental Mode.",
+          "Chỉ dùng để thử nghiệm DEV trên máy thật; không chuyển sang Stable nếu chưa được nghiệm thu."
         ]
       }
     }
