@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dwp_service_label">DeX Live Wallpaper</string>
+    <string name="dwp_service_description">Separate video and slideshow live wallpaper for Samsung DeX powered by Samsung native wallpaper slot (which=9).</string>
+
+    <string name="dwp_title">DeX Live Wallpaper</string>
+    <string name="dwp_overview_status">Status</string>
+    <string name="dwp_overview_dex">DeX display</string>
+    <string name="dwp_overview_open">Open DeX Live Wallpaper</string>
+    <string name="dwp_status_active">Active on DeX</string>
+    <string name="dwp_status_waiting_dex">Enabled · waiting for DeX</string>
+    <string name="dwp_status_no_video">No media selected</string>
+    <string name="dwp_status_video_ready">Ready (off)</string>
+    <string name="dwp_status_dex_connected">Connected (#%1$d)</string>
+    <string name="dwp_status_dex_disconnected">Not connected</string>
+
+    <string name="dwp_enable_label">Enable DeX live wallpaper</string>
+    <string name="dwp_enable_desc">Plays muted behind DeX icons and taskbar. Turn off to restore default DeX wallpaper.</string>
+    <string name="dwp_applying">Applying to DeX…</string>
+    <string name="dwp_rendering_scale">Preparing video for DeX… %1$d%%</string>
+    <string name="dwp_rendering_slideshow">Building smooth slideshow… %1$d%%</string>
+    <string name="dwp_restoring">Restoring default DeX wallpaper…</string>
+    <string name="dwp_msg_apply_failed">Could not apply wallpaper</string>
+    <string name="dwp_msg_restore_failed">Could not restore wallpaper</string>
+
+    <string name="dwp_mode_video">Video</string>
+    <string name="dwp_mode_images">Images</string>
+    <string name="dwp_pick_video">Choose video</string>
+    <string name="dwp_pick_images">Choose images</string>
+    <string name="dwp_add_images">Add images</string>
+    <string name="dwp_clear_video">Clear</string>
+    <string name="dwp_preview_empty">Choose a local MP4/WebM/MKV video to preview and apply to Samsung DeX.</string>
+    <string name="dwp_images_empty">Choose multiple images to cycle smoothly with crossfade transitions on Samsung DeX.</string>
+    <string name="dwp_slide_interval">Change every</string>
+    <string name="dwp_seconds_format">%1$ds</string>
+
+    <string name="dwp_scale_mode">Scale mode</string>
+    <string name="dwp_scale_fit">Fit</string>
+    <string name="dwp_scale_fill">Fill</string>
+    <string name="dwp_scale_stretch">Stretch</string>
+
+    <string name="tip_dwp_enable">Enable or disable the live wallpaper on the DeX slot (which=9) without affecting phone or lock screen wallpapers. Auto-applies when DeX connects and restarts automatically when Samsung\'s One UI 9.0 player stops after ~5 minutes (~0.5s, one brief flash). Diagnostics are under Settings → Activity log / Report a bug.</string>
+    <string name="tip_dwp_mode_video">Use a muted, seamlessly looping MP4/WebM/MKV video as the DeX wallpaper.</string>
+    <string name="tip_dwp_mode_images">Select multiple images to cycle smoothly with crossfade transitions on DeX.</string>
+    <string name="tip_dwp_pick_video">Pick a video file from device storage. If enabled, the new video applies to DeX immediately.</string>
+    <string name="tip_dwp_pick_images">Pick multiple images to build a smooth slideshow wallpaper on DeX.</string>
+    <string name="tip_dwp_add_images">Append more images to the current slideshow list.</string>
+    <string name="tip_dwp_clear">Clear the selected media and restore the default DeX wallpaper.</string>
+    <string name="tip_dwp_slide_interval">How long each image is displayed before crossfading to the next.</string>
+    <string name="tip_dwp_scale_fit">Show the entire frame preserving aspect ratio (may show letterbox bars).</string>
+    <string name="tip_dwp_scale_fill">Fill the DeX display preserving aspect ratio, cropping edges if needed.</string>
+    <string name="tip_dwp_scale_stretch">Stretch the media to match the full DeX display resolution.</string>
+
+    <string name="dwp_shizuku_needed">Connect Shizuku (UID 2000) to enable or change the DeX wallpaper.</string>
+    <string name="dwp_manage_shizuku">Manage Shizuku</string>
+
+    <string name="dwp_section_diagnostics">Diagnostics</string>
+    <string name="dwp_show">Show</string>
+    <string name="dwp_hide">Hide</string>
+    <string name="dwp_save_baseline">Save baseline</string>
+    <string name="dwp_baseline_active">Baseline saved: %1$s</string>
+    <string name="dwp_baseline_saved_toast">Baseline snapshot saved. Re-run diagnostics when the freeze occurs.</string>
+    <string name="dwp_resume_playback">Resume (reuse MP4)</string>
+    <string name="dwp_resuming">Resuming DeX wallpaper without re-encoding…</string>
+    <string name="dwp_resume_ok">Resume command sent using existing MP4.</string>
+    <string name="dwp_run_probe">Run diagnostics</string>
+    <string name="dwp_copy_report">Copy report</string>
+    <string name="dwp_copied">Diagnostics report copied to clipboard.</string>
+    <string name="dwp_probe_empty">Tap “Save baseline” before waiting, then “Run diagnostics” if playback freezes.</string>
+</resources>

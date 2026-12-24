@@ -56,4 +56,16 @@
     <string name="tip_mm_saved">Chọn lại màn hình từng kết nối để dò và kết nối nhanh.</string>
     <string name="tip_mm_remove">Xóa màn hình này khỏi danh sách kết nối nhanh.</string>
     <string name="tip_mm_restore">Thử lại thao tác khôi phục cài đặt Wireless Display về trạng thái trước khi dò.</string>
+    <string name="zz_mm_drag_title">Kéo cửa sổ giữa các màn hình DeX (DEV)</string>
+    <string name="zz_mm_drag_description">Thử nghiệm: hỗ trợ kéo cửa sổ gốc bằng Shizuku giữa hai màn hình ngoài.</string>
+    <string name="zz_mm_drag_wait_shizuku">Kết nối Shizuku để sử dụng tính năng kéo cửa sổ.</string>
+    <string name="zz_mm_drag_unsupported">Chỉ hỗ trợ thiết bị Samsung Android 17 có mã compat đã thử nghiệm.</string>
+    <string name="zz_mm_drag_busy">Đang áp dụng hoặc khôi phục cài đặt kéo cửa sổ…</string>
+    <string name="zz_mm_drag_active">Đang hỗ trợ kéo cửa sổ.</string>
+    <string name="zz_mm_drag_recovery">Đang chờ khôi phục cài đặt kéo cửa sổ.</string>
+    <string name="zz_mm_drag_wait_displays">Kết nối hai màn hình ngoài độc lập.</string>
+    <string name="zz_mm_drag_off">Đã tắt hỗ trợ kéo cửa sổ.</string>
+    <string name="zz_mm_drag_counts">DexAdvanced bật: %1$d · Đã bật sẵn: %2$d · Chưa bật: %3$d · Lượt xử lý con trỏ: %4$d</string>
+    <string name="zz_mm_drag_reopen">Đóng và mở lại cửa sổ ứng dụng để áp dụng compat mới. Giữ nguyên các override đã có.</string>
+    <string name="zz_mm_drag_retry">Thử lại khôi phục kéo cửa sổ</string>
 </resources>

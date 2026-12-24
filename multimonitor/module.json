@@ -1,13 +1,20 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "releaseState": "stable",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
   "minSdk": 31,
   "minCoreApiVersion": 1,
-  "requiredCapabilities": {"shizuku": 1, "display.wired": 1, "resources": 2, "recovery": 1, "tutorial": 1, "diagnostics": 1},
+  "requiredCapabilities": {
+    "shizuku": 1,
+    "display.wired": 1,
+    "resources": 2,
+    "recovery": 1,
+    "tutorial": 1,
+    "diagnostics": 1
+  },
   "resources": [
     "display.wireless.miracast",
     "display.pointer.layout"
@@ -22,5 +29,31 @@
     "wireless_dex_multi_display",
     "pointer_layout_arrangement",
     "wired_display_recovery"
-  ]
+  ],
+  "releaseNotes": {
+    "version": "1.1.0",
+    "releaseDate": "2026-12-24",
+    "translations": {
+      "en": {
+        "features": [
+          "Native window drag between two independent external Samsung DeX displays using Shizuku."
+        ],
+        "fixes": [],
+        "improvements": [
+          "Preserves existing Fluid Resizing overrides and journals changes for recovery.",
+          "Multi Monitor 1.1.0 is now published on the Stable channel."
+        ]
+      },
+      "vi": {
+        "features": [
+          "Hỗ trợ kéo cửa sổ gốc giữa hai màn hình Samsung DeX ngoài độc lập bằng Shizuku."
+        ],
+        "fixes": [],
+        "improvements": [
+          "Giữ nguyên thiết lập Fluid Resizing đã có và ghi lại thay đổi để khôi phục.",
+          "Multi Monitor 1.1.0 đã được phát hành trên kênh Stable."
+        ]
+      }
+    }
+  }
 }

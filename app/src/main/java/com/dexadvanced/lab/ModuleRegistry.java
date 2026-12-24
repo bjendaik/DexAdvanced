@@ -106,7 +106,15 @@ public final class ModuleRegistry {
             if (iconRes != 0) return iconRes;
             if (iconName != null && !iconName.isBlank()) {
                 if (context != null) {
-                    int id = context.getResources().getIdentifier(iconName, "drawable", context.getPackageName());
+                    var res = context.getResources();
+                    String basePkg = context.getPackageName();
+                    int id = res.getIdentifier(iconName, "drawable", basePkg + "." + this.id);
+                    if (id == 0) id = res.getIdentifier(iconName, "drawable", "com.dexadvanced." + this.id);
+                    if (id == 0 && entryClass != null && !entryClass.isBlank()) {
+                        int dot = entryClass.lastIndexOf('.');
+                        if (dot > 0) id = res.getIdentifier(iconName, "drawable", entryClass.substring(0, dot));
+                    }
+                    if (id == 0) id = res.getIdentifier(iconName, "drawable", basePkg);
                     if (id != 0) return id;
                 }
                 return switch (iconName) {
@@ -117,6 +125,7 @@ public final class ModuleRegistry {
                     case "ic_dex_web", "dex_web", "web" -> R.drawable.ic_dex_web;
                     case "ic_pen", "pen", "spen" -> R.drawable.ic_pen;
                     case "ic_camera", "camera" -> R.drawable.ic_camera;
+                    case "ic_dex_live_wallpaper", "dex_live_wallpaper", "live_wallpaper" -> R.drawable.ic_dex_live_wallpaper;
                     default -> R.drawable.ic_menu;
                 };
             }
@@ -237,8 +246,8 @@ public final class ModuleRegistry {
                             ResourceCatalog.INPUT_INJECTION_PHONE,
                             ResourceCatalog.OVERLAY_WINDOW
                     ),
-                    Set.of("Shizuku (UID 2000)", "SYSTEM_ALERT_WINDOW"),
-                    Set.of("mirror.virtual", "mirror.screencap", "mirror.pip_overlay", "mirror.dex_screen_off"),
+                    Set.of("SHIZUKU", "SYSTEM_ALERT_WINDOW", "FOREGROUND_SERVICE_SPECIAL_USE"),
+                    Set.of("virtual_display_mirror", "frame_capture_fallback", "input_injection", "pip_overlay", "dex_screen_off_biometric_wake"),
                     Kind.MODULAR_FEATURE
             ),
             new Spec(
@@ -249,8 +258,8 @@ public final class ModuleRegistry {
                             ResourceCatalog.DISPLAY_WIRELESS_MIRACAST,
                             ResourceCatalog.DISPLAY_POINTER_LAYOUT
                     ),
-                    Set.of("Shizuku (UID 2000)", "ACCESS_WIFI_STATE"),
-                    Set.of("multimonitor.miracast", "multimonitor.pointer_layout", "multimonitor.wired_recovery"),
+                    Set.of("SHIZUKU", "ACCESS_WIFI_STATE"),
+                    Set.of("miracast_discovery", "wireless_dex_multi_display", "pointer_layout_arrangement", "wired_display_recovery"),
                     Kind.MODULAR_FEATURE
             ),
             new Spec(
@@ -258,7 +267,7 @@ public final class ModuleRegistry {
                     "com.dexadvanced.lab.dexweb.DexWebFeatureEntry",
                     null,
                     Set.of(ResourceCatalog.DISPLAY_VIRTUAL_DEXWEB, ResourceCatalog.DISPLAY_WIRELESS_MIRACAST),
-                    Set.of("Shizuku (UID 2000)", "INTERNET", "POST_NOTIFICATIONS"),
+                    Set.of("SHIZUKU", "INTERNET", "POST_NOTIFICATIONS", "FOREGROUND_SERVICE_SPECIAL_USE"),
                     Set.of("dexweb.lan_stream", "dexweb.virtual_display", "dexweb.file_transfer"),
                     Kind.MODULAR_FEATURE
             ),
@@ -267,7 +276,7 @@ public final class ModuleRegistry {
                     "vn.spenairmouse.dex.SpenFeatureEntry", null,
                     Set.of(ResourceCatalog.BLUETOOTH_SPEN, ResourceCatalog.INPUT_VIRTUAL_MOUSE),
                     Set.of("BLUETOOTH_CONNECT", "Shizuku (UID 2000)", "POST_NOTIFICATIONS"),
-                    Set.of("spen.air_mouse"),
+                    Set.of(),
                     Kind.MODULAR_FEATURE
             ),
             new Spec(

@@ -10,5 +10,6 @@
   "requiredCapabilities": {"bluetooth": 1, "shizuku": 1, "resources": 2, "notifications": 1, "tutorial": 1, "diagnostics": 1},
   "entryClass": "vn.spenairmouse.dex.SpenFeatureEntry",
   "permissions": ["BLUETOOTH_CONNECT", "Shizuku (UID 2000)", "POST_NOTIFICATIONS"],
-  "resources": ["bluetooth.spen", "input.virtual.mouse"]
+  "resources": ["bluetooth.spen", "input.virtual.mouse"],
+  "capabilities": []
 }
