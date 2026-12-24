@@ -23,8 +23,8 @@ import static org.junit.Assert.assertTrue;
 public class OtaUpgrade0430RegressionTest {
     private static final String TEST_BUILD_ID = "a".repeat(40) + "-106-1";
     private static final String TEST_SIGNER = "b".repeat(64);
-    private static final Set<String> FIVE_STABLE = Set.of(
-            "bypass", "phonemirror", "multimonitor", "dexweb", "spen");
+    private static final Set<String> FOUR_STABLE = Set.of(
+            "bypass", "phonemirror", "dexweb", "spen");
     private static final Set<String> SIX_STABLE_0431 = Set.of(
             "bypass", "displaycontrol", "phonemirror", "multimonitor", "dexweb", "spen");
     private static final Map<String, String> VERSIONS_0431 = Map.of(
@@ -37,13 +37,19 @@ public class OtaUpgrade0430RegressionTest {
         assertEquals("1.4.1", CoreContract.CURRENT.version());
         assertEquals(2, CoreContract.CURRENT.apiVersion());
 
-        for (var id : FIVE_STABLE) {
+        for (var id : FOUR_STABLE) {
             var spec = ModuleRegistry.find(id);
             assertNotNull(spec);
             assertTrue(ModuleRegistry.isPrincipal(id));
             assertEquals(ModuleReleaseState.STABLE, spec.releaseState());
             assertTrue(ModuleRegistry.isVisibleInCatalog(spec, ModuleReleaseState.STABLE, false, false));
         }
+        // Multi Monitor 1.1.0-dev.1 is DEV on this branch while remaining a principal module.
+        var multiMonitor = ModuleRegistry.find("multimonitor");
+        assertNotNull(multiMonitor);
+        assertTrue(ModuleRegistry.isPrincipal("multimonitor"));
+        assertEquals(ModuleReleaseState.DEV, multiMonitor.releaseState());
+        assertTrue(ModuleRegistry.isVisibleInCatalog(multiMonitor, ModuleReleaseState.DEV, false, true));
         // Display Control 1.1.0 is promoted to Stable and visible without Developer Mode.
         var display = ModuleRegistry.find("displaycontrol");
         assertNotNull(display);
