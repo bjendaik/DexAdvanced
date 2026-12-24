@@ -132,7 +132,7 @@
       "id": "dexwallpaper",
       "title": "DeX Live Wallpaper",
       "description": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "releaseState": "stable",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -165,40 +165,28 @@
         "vi": "Hình nền video riêng cho Samsung DeX qua khe hình nền gốc của Samsung (which=9), giữ nguyên hình nền điện thoại."
       },
       "filename": "DexAdvanced-dexwallpaper.apk",
-      "size": 430374,
-      "sha256": "fa7b0e64691d146de3bd0d64feb3f468524dcd413c1be31ac8409ab24bd7106f",
+      "size": 426278,
+      "sha256": "2b604b4bf34eb496bab2ba5e002a754830ca5b2a2e4c341f740ba4589e3bd7a6",
       "releaseNotes": {
-        "version": "0.2.0",
-        "releaseDate": "2026-12-23",
+        "version": "0.2.1",
+        "releaseDate": "2026-12-24",
         "translations": {
           "en": {
-            "features": [
-              "Separate muted looping video live wallpaper for Samsung DeX via Samsung's native wallpaper slot (which=9), keeping phone home and lock screen wallpapers untouched.",
-              "Multi-image slideshow mode with smooth 30fps crossfade transitions and 5s/10s/15s/30s intervals.",
-              "GPU-rendered Fit, Fill, and Stretch scaling applied directly to DeX, with live preview, auto-apply on DeX connect, restore on disable/uninstall, and data preservation on update."
-            ],
+            "features": [],
             "fixes": [
-              "Automatically detects and recovers playback via the cached MP4 (~0.5s) when Samsung One UI 9.0's native ImageWallpaper_9[VideoController] releases video after ~5 minutes, without WakeLocks, blind timers, or re-encoding.",
-              "Localized scale modes in Vietnamese (Vừa khung, Lấp đầy, Kéo giãn)."
+              "Always keeps auto-apply enabled (including migrating previously disabled preferences/backups) so the wallpaper guard always restarts playback when Samsung One UI 9.0 stops video after ~5 minutes."
             ],
             "improvements": [
-              "Streamlined UI with hover tooltips (VI/EN) matching other DexAdvanced modules and diagnostics consolidated under Settings → Activity log / Report a bug.",
-              "DeX Live Wallpaper is now available on the Stable channel."
+              "Removed the Auto-apply when DeX connects toggle from the UI since it is now always on; updated the main switch tooltip with DeX auto-apply, One UI 9.0 ~5-minute recovery, and Settings diagnostics details."
             ]
           },
           "vi": {
-            "features": [
-              "Hình nền động video không tiếng lặp vô hạn riêng cho Samsung DeX qua khe hình nền gốc của Samsung (which=9), không ảnh hưởng hình nền điện thoại hay màn hình khóa.",
-              "Chế độ trình chiếu nhiều ảnh chuyển mượt bằng hiệu ứng mờ dần 30fps với mốc thời gian 5s/10s/15s/30s.",
-              "Chế độ tỉ lệ Vừa khung, Lấp đầy và Kéo giãn xử lý bằng GPU áp dụng trực tiếp lên màn hình DeX, kèm xem trước, tự áp dụng khi kết nối DeX, khôi phục khi tắt/gỡ và bảo toàn dữ liệu khi cập nhật."
-            ],
+            "features": [],
             "fixes": [
-              "Tự phát hiện đứng hình và khôi phục phát lại bằng file MP4 sẵn có (~0,5 giây) khi trình phát gốc ImageWallpaper_9[VideoController] trên One UI 9.0 tự giải phóng video sau khoảng 5 phút, không giữ WakeLock, không dùng timer mù và không mã hóa lại.",
-              "Việt hóa nhãn chế độ tỉ lệ (Vừa khung, Lấp đầy, Kéo giãn)."
+              "Luôn bật tự động áp dụng khi kết nối DeX (tự chuyển cả máy đã từng tắt trước đó hoặc khôi phục từ bản sao lưu) để trình giám sát luôn chạy và tránh bị đứng hình lại sau 5 phút trên One UI 9.0."
             ],
             "improvements": [
-              "Giao diện gọn gàng với chú thích khi di chuột (VI/EN) đồng nhất với các module khác và thông tin chẩn đoán gom về Cài đặt → Nhật ký hoạt động / Báo cáo lỗi.",
-              "Hình nền động DeX đã được phát hành chính thức trên kênh Stable."
+              "Ẩn công tắc Tự áp dụng khi kết nối DeX khỏi giao diện vì đã mặc định luôn bật; gộp ghi chú tự áp dụng, mốc ~5 phút của One UI 9.0 và vị trí chẩn đoán vào chú thích khi di chuột của công tắc chính."
             ]
           }
         }
