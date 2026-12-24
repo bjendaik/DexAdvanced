@@ -1,7 +1,7 @@
 {
   "buildId": "89f9332a7bcffe367d8b5f0d72940ec87c971abe-51619976120-1",
   "hostVersionCode": 119,
-  "hostVersionName": "0.4.38",
+  "hostVersionName": "0.4.35",
   "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
   "signingMode": "persistent",
   "core": {
@@ -124,7 +124,7 @@
     "sha256": "1a856a64226050c33a9c080612a1711625bdf84329f0949185912d12d9b80a9a"
   },
   "releaseNotes": {
-    "version": "0.4.38",
+    "version": "0.4.35",
     "releaseDate": "2026-12-24",
     "translations": {
       "en": {
