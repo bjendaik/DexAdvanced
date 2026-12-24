@@ -1,0 +1,195 @@
+{
+  "schemaVersion": 3,
+  "hostId": "com.dexadvanced.app",
+  "sdkApiVersion": 1,
+  "buildId": "26281c392bdf4c5135ce19ee2b8543e69b1c433e-51626198799-2",
+  "hostVersionCode": 120,
+  "hostVersionName": "0.4.36",
+  "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
+  "signingMode": "persistent",
+  "core": {
+    "coreVersion": "1.4.1",
+    "coreApiVersion": 2,
+    "capabilities": {
+      "shizuku": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "shizuku"
+      },
+      "display.management": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": ""
+      },
+      "display.dex_session": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "display.wired": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.virtual": {
+        "version": 1,
+        "minSdk": 34,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.power": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.injection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.virtual_mouse": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "bluetooth": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "bluetooth",
+        "access": "bluetooth.connect"
+      },
+      "battery.telemetry": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "battery",
+        "access": ""
+      },
+      "battery.protection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "overlay": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "overlay"
+      },
+      "permissions": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "notifications": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "notifications"
+      },
+      "resources": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "diagnostics": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "tutorial": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "recovery": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      }
+    }
+  },
+  "base": {
+    "filename": "DexAdvanced-base.apk",
+    "size": 19581834,
+    "sha256": "9f4c6a3ddfffdc4f6cbc7b98ea6109572d0f7c2560c3b699a68cb72f3484ead3"
+  },
+  "moduleUpdateProtocol": 1,
+  "modules": [
+    {
+      "id": "multimonitor",
+      "title": "Multi Monitor",
+      "description": "Manage external displays and pointer layout.",
+      "version": "1.2.0-dev.1",
+      "releaseState": "dev",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.wired": 1,
+        "resources": 2,
+        "recovery": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.wireless.miracast",
+        "display.pointer.layout"
+      ],
+      "permissions": [
+        "SHIZUKU",
+        "ACCESS_WIFI_STATE"
+      ],
+      "capabilities": [
+        "miracast_discovery",
+        "wireless_dex_multi_display",
+        "pointer_layout_arrangement",
+        "wired_display_recovery"
+      ],
+      "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
+      "filename": "DexAdvanced-multimonitor.apk",
+      "size": 332070,
+      "sha256": "fe8bb039e6dfffb7c2a9b4424ac737ab51a8e2e28df160842098631d1181c546",
+      "releaseNotes": {
+        "version": "1.2.0-dev.1",
+        "releaseDate": "2026-12-24",
+        "translations": {
+          "en": {
+            "features": [
+              "Experimental native window drag between two independent external Samsung DeX displays using Shizuku."
+            ],
+            "fixes": [],
+            "improvements": [
+              "Preserves existing Fluid Resizing overrides and journals changes for recovery.",
+              "Built on Multi Monitor 1.1.1 Stable and Base 0.4.36 (120); visible only when Experimental Mode is enabled.",
+              "For on-device DEV testing only; not promoted to Stable without real-device acceptance."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Thử nghiệm kéo cửa sổ gốc giữa hai màn hình Samsung DeX ngoài độc lập bằng Shizuku."
+            ],
+            "fixes": [],
+            "improvements": [
+              "Giữ nguyên thiết lập Fluid Resizing đã có và ghi lại thay đổi để khôi phục.",
+              "Dựa trên Multi Monitor 1.1.1 Stable và Base 0.4.36 (120); chỉ hiển thị khi bật Experimental Mode.",
+              "Chỉ dùng để thử nghiệm DEV trên máy thật; không chuyển sang Stable nếu chưa được nghiệm thu."
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
