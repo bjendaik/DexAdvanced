@@ -40,6 +40,7 @@ final class WindowDragAssist {
     static final int TARGET_PHONE = 0;
     static final int TARGET_UNASSOCIATED = 1;
     static final int TARGET_EXTERNAL = 2;
+    static final int TARGET_AUTO = 3;
     static final long RESET_DEBOUNCE_MS = 100L;
     private static final int MAX_RECENT_EVENTS = 14;
     private static final int MAX_EVENT_DETAIL = 140;
@@ -88,7 +89,8 @@ final class WindowDragAssist {
     enum ResetTarget {
         PHONE(TARGET_PHONE, "display0"),
         UNASSOCIATED(TARGET_UNASSOCIATED, "unassociated"),
-        EXTERNAL(TARGET_EXTERNAL, "external");
+        EXTERNAL(TARGET_EXTERNAL, "external"),
+        AUTO(TARGET_AUTO, "auto");
 
         final int code;
         final String label;
@@ -107,14 +109,17 @@ final class WindowDragAssist {
     }
 
     static ResetTarget effectiveResetTarget(Boolean phoneInTopology, ResetTarget configured) {
-        // Keep the verified display 0 association when phone pointer flow is OFF.
-        if (Boolean.FALSE.equals(phoneInTopology)) return ResetTarget.PHONE;
-        return configured == null ? ResetTarget.UNASSOCIATED : configured;
+        if (configured == null || configured == ResetTarget.AUTO) {
+            // AUTO preserves Display 0 when phone pointer flow is OFF and avoids Display 0 when ON.
+            return Boolean.FALSE.equals(phoneInTopology) ? ResetTarget.PHONE : ResetTarget.UNASSOCIATED;
+        }
+        // Explicit user choice is always honored for accurate on-device isolation.
+        return configured;
     }
 
     static String resolveTargetUniqueId(List<MiracastPlatform.Screen> current, ResetTarget target) {
         if (target == ResetTarget.UNASSOCIATED) return "";
-        if (target == ResetTarget.PHONE) {
+        if (target == ResetTarget.PHONE || target == ResetTarget.AUTO) {
             return current.stream()
                     .filter(s -> s.id() == Display.DEFAULT_DISPLAY)
                     .map(MiracastPlatform.Screen::uniqueId)
@@ -151,13 +156,34 @@ final class WindowDragAssist {
         return colon > 0 ? uniqueId.substring(0, colon + 1) + Integer.toHexString(uniqueId.hashCode()) : "bound";
     }
 
+    static String routeTargetLabel(List<MiracastPlatform.Screen> current, String uniqueId) {
+        String base = routeTargetLabel(uniqueId);
+        if ("none".equals(base) || current == null) return base;
+        for (var s : current) {
+            if (uniqueId.equals(s.uniqueId())) {
+                String kind = s.id() == Display.DEFAULT_DISPLAY ? "phone"
+                        : s.type() == MiracastPlatform.TYPE_WIRED ? "wired"
+                        : s.type() == MiracastPlatform.TYPE_WIFI ? "wifi" : "other";
+                return "d" + s.id() + ":" + kind + ":" + base;
+            }
+        }
+        return base;
+    }
+
     static boolean validResetDelayMs(int delayMs) {
         return delayMs == 0 || delayMs == 30 || delayMs == 60 || delayMs == 100;
     }
 
     static int effectiveResetDelayMs(Boolean phoneInTopology, int configuredDelayMs) {
-        // Keep the verified 0ms behavior unchanged when display 0 is outside the pointer topology.
-        if (Boolean.FALSE.equals(phoneInTopology)) return 0;
+        return effectiveResetDelayMs(phoneInTopology, ResetTarget.AUTO, configuredDelayMs);
+    }
+
+    static int effectiveResetDelayMs(Boolean phoneInTopology, ResetTarget configuredTarget, int configuredDelayMs) {
+        // AUTO keeps the verified 0ms behavior unchanged when display 0 is outside the pointer topology.
+        if ((configuredTarget == null || configuredTarget == ResetTarget.AUTO)
+                && Boolean.FALSE.equals(phoneInTopology)) {
+            return 0;
+        }
         return validResetDelayMs(configuredDelayMs) ? configuredDelayMs : 0;
     }
 
@@ -185,7 +211,7 @@ final class WindowDragAssist {
     private boolean routeOwned;
     private volatile String routeTarget = "";
     private volatile Mode mode = Mode.FULL;
-    private volatile ResetTarget resetTarget = ResetTarget.UNASSOCIATED;
+    private volatile ResetTarget resetTarget = ResetTarget.AUTO;
     private volatile int resetDelayMs;
     private volatile Boolean phoneInTopology;
     private volatile String inputMonitorProbe = "not_checked";
@@ -327,8 +353,8 @@ final class WindowDragAssist {
         ResetTarget configuredTarget = resetTarget;
         ResetTarget effectiveTarget = effectiveResetTarget(phoneState, configuredTarget);
         int configuredDelay = resetDelayMs;
-        int effectiveDelay = currentMode.injectsReset ? effectiveResetDelayMs(phoneState, configuredDelay) : 0;
-        String targetLabel = routeTargetLabel(routeTarget);
+        int effectiveDelay = currentMode.injectsReset ? effectiveResetDelayMs(phoneState, configuredTarget, configuredDelay) : 0;
+        String targetLabel = routeTargetLabel(current, routeTarget);
         DragDiagnostics diag = tracker.snapshot();
         result.putBoolean("dragSupported", supported());
         result.putBoolean("dragAvailable", supported() && dualDisplays(current));
@@ -375,7 +401,7 @@ final class WindowDragAssist {
             }
             tracker.appendNote("PHONE_TOPOLOGY -> " + next
                     + " (effectiveTarget=" + effectiveResetTarget(next, resetTarget).label
-                    + ", effectiveDelay=" + effectiveResetDelayMs(next, resetDelayMs) + "ms)");
+                    + ", effectiveDelay=" + effectiveResetDelayMs(next, resetTarget, resetDelayMs) + "ms)");
             Log.i(TAG, "Phone pointer topology changed: " + next);
         }
     }
@@ -416,7 +442,7 @@ final class WindowDragAssist {
                         routeTarget = "";
                         save();
                     }
-                    tracker.appendNote("REBIND_ROUTE -> " + desiredTarget.label + " (" + routeTargetLabel(desiredUniqueId) + ")");
+                    tracker.appendNote("REBIND_ROUTE -> " + desiredTarget.label + " (" + routeTargetLabel(current, desiredUniqueId) + ")");
                 }
                 if (session != null && !session.alive()) {
                     long now = SystemClock.elapsedRealtime();
@@ -809,7 +835,7 @@ final class WindowDragAssist {
                     }
                     DragDecision decision = tracker.evaluate(event, now, injects, resetPending.get());
                     if (decision == DragDecision.INJECT_RESET) {
-                        int delayMs = effectiveResetDelayMs(phoneInTopology, resetDelayMs);
+                        int delayMs = effectiveResetDelayMs(phoneInTopology, resetTarget, resetDelayMs);
                         if (delayMs <= 0) {
                             writeReset(event, now, 0);
                         } else {

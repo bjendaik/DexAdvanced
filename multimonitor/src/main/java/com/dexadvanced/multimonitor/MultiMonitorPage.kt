@@ -187,7 +187,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
             val pendingDrag = snapshot.getBoolean("dragPending")
             val available = snapshot.getBoolean("dragAvailable")
             val dragMode = snapshot.getInt("dragMode", WindowDragAssist.MODE_FULL)
-            val resetTarget = snapshot.getInt("dragResetTarget", WindowDragAssist.TARGET_UNASSOCIATED)
+            val resetTarget = snapshot.getInt("dragResetTarget", WindowDragAssist.TARGET_AUTO)
             val resetDelayMs = snapshot.getInt("dragResetDelayMs", 0)
             val phoneTopoState = snapshot.getInt("dragPhoneInTopology", -1)
             val startEvents = snapshot.getLong("dragStartEvents")
@@ -602,6 +602,7 @@ private fun DragTargetSelector(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         val options = listOf(
+            WindowDragAssist.TARGET_AUTO to R.string.zzz_mm_drag_zzz_target_auto,
             WindowDragAssist.TARGET_UNASSOCIATED to R.string.zzz_mm_drag_zz_target_unassoc,
             WindowDragAssist.TARGET_EXTERNAL to R.string.zzz_mm_drag_zz_target_external,
             WindowDragAssist.TARGET_PHONE to R.string.zzz_mm_drag_zz_target_phone,

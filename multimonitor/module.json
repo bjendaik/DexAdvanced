@@ -1,7 +1,7 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.2.0-dev.7",
+  "version": "1.2.0-dev.8",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
@@ -31,33 +31,33 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.2.0-dev.7",
+    "version": "1.2.0-dev.8",
     "releaseDate": "2026-12-25",
     "translations": {
       "en": {
         "features": [
-          "Adds selectable virtual mouse reset targets (Unassociated, External display, Display 0) when phone pointer flow is ON, defaulting to Unassociated instead of Display 0."
+          "Adds explicit Auto reset target mode (default) alongside Unassociated, External display, and Display 0."
         ],
         "fixes": [
-          "Addresses DEV 6 finding that injecting REL_X +1 into Display 0 while Display 0 is in the unified pointer topology triggers split-screen at 0/30/60/100 ms, while Route only causes no drag issue.",
-          "Rebinds or removes the private port association live with write-ahead journaling when toggling phone pointer flow or switching targets, preventing orphaned display associations."
+          "Fixes DEV 7 bug where explicit Unassociated or External display selections were silently overridden back to Display 0 whenever phoneInTopology was false.",
+          "Honors explicit reset target and reset delay choices immediately across both phoneInTopology states."
         ],
         "improvements": [
-          "Preserves Display 0 + 0 ms automatically when phone pointer flow is OFF.",
-          "Adds route, target, and effectiveTarget to drag diagnostics; keeps all DEV 2-6 HDCP and Pointer Layout fixes intact; bumps Shizuku UserService version to 33."
+          "Includes display ID and type in route diagnostics (for example d2:wired:local:… vs d0:phone:local:… vs none).",
+          "Keeps all DEV 2-7 HDCP, Pointer Layout, and recovery journal fixes intact; bumps Shizuku UserService version to 34."
         ]
       },
       "vi": {
         "features": [
-          "Bổ sung chọn đích reset chuột ảo (Không gắn display, Màn hình ngoài, Display 0) khi bật chuột sang điện thoại, mặc định là Không gắn display thay vì Display 0."
+          "Bổ sung chip Tự động (mặc định) bên cạnh Không gắn display, Màn hình ngoài và Display 0."
         ],
         "fixes": [
-          "Xử lý phát hiện thực tế từ DEV 6: gửi REL_X +1 vào Display 0 khi Display 0 nằm trong topology chung khiến cửa sổ tự nhảy sang chia đôi ở cả 0/30/60/100 ms, trong khi Chỉ định tuyến không gặp lỗi.",
-          "Tự gắn lại hoặc gỡ association cổng riêng trực tiếp (kèm write-ahead journal) khi bật/tắt chuột sang điện thoại hoặc đổi đích, không để lại association mồ côi."
+          "Sửa lỗi DEV 7 khi chọn rõ Không gắn display hoặc Màn hình ngoài nhưng vẫn bị ép về Display 0 lúc phoneInTopology=false.",
+          "Áp dụng đúng đích reset và độ trễ ngay khi người dùng chọn tường minh ở cả hai trạng thái chuột sang điện thoại."
         ],
         "improvements": [
-          "Tự động giữ nguyên Display 0 + 0 ms khi tắt chuột sang điện thoại.",
-          "Bổ sung route, target và effectiveTarget vào log kéo; giữ nguyên toàn bộ bản sửa HDCP và Pointer Layout từ DEV 2–6; tăng Shizuku UserService lên 33."
+          "Hiển thị rõ display ID và loại màn hình trong dòng route (ví dụ d2:wired:local:…, d0:phone:local:… hoặc none).",
+          "Giữ nguyên toàn bộ bản sửa HDCP, Pointer Layout và recovery journal từ DEV 2–7; tăng Shizuku UserService lên 34."
         ]
       }
     }

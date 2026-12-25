@@ -147,23 +147,32 @@ public class WindowDragAssistTest {
                 1920, 1080, 160, 60f, DISPLAY_STATE_ON, 3, 0);
         var screens = List.of(phone, wired, wifi);
 
-        // Phone pointer OFF always preserves Display 0 association.
+        // AUTO preserves Display 0 when phone pointer is OFF and avoids Display 0 when ON.
         assertEquals(WindowDragAssist.ResetTarget.PHONE,
-                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.UNASSOCIATED));
-        assertEquals(WindowDragAssist.ResetTarget.PHONE,
-                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.EXTERNAL));
-        // Phone pointer ON uses configured target (default UNASSOCIATED).
+                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.AUTO));
+        assertEquals(WindowDragAssist.ResetTarget.UNASSOCIATED,
+                WindowDragAssist.effectiveResetTarget(Boolean.TRUE, WindowDragAssist.ResetTarget.AUTO));
         assertEquals(WindowDragAssist.ResetTarget.UNASSOCIATED,
                 WindowDragAssist.effectiveResetTarget(Boolean.TRUE, null));
+        // Explicit user selections are always honored (even when phone pointer is OFF).
+        assertEquals(WindowDragAssist.ResetTarget.UNASSOCIATED,
+                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.UNASSOCIATED));
         assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
-                WindowDragAssist.effectiveResetTarget(Boolean.TRUE, WindowDragAssist.ResetTarget.EXTERNAL));
+                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.EXTERNAL));
+        assertEquals(WindowDragAssist.ResetTarget.PHONE,
+                WindowDragAssist.effectiveResetTarget(Boolean.TRUE, WindowDragAssist.ResetTarget.PHONE));
+
+        // Explicit delay is honored for explicit targets; AUTO keeps 0ms when phone pointer is OFF.
+        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, WindowDragAssist.ResetTarget.AUTO, 60));
+        assertEquals(60, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, WindowDragAssist.ResetTarget.EXTERNAL, 60));
 
         assertEquals("", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.UNASSOCIATED));
         assertEquals("local:phone-0", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.PHONE));
         assertEquals("local:wired-2", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.EXTERNAL));
         assertEquals("wifi:miracast-3", WindowDragAssist.resolveTargetUniqueId(List.of(phone, wifi), WindowDragAssist.ResetTarget.EXTERNAL));
         assertEquals("none", WindowDragAssist.routeTargetLabel(""));
-        assertTrue(WindowDragAssist.routeTargetLabel("local:wired-2").startsWith("local:"));
+        assertTrue(WindowDragAssist.routeTargetLabel(screens, "local:wired-2").startsWith("d2:wired:local:"));
+        assertTrue(WindowDragAssist.routeTargetLabel(screens, "local:phone-0").startsWith("d0:phone:local:"));
     }
 
     @Test public void classifiesStartEndCancelAndDoesNotDropRealStartsWithUnrelatedFalseFields() {
