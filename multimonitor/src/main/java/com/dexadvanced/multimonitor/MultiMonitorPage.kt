@@ -232,7 +232,8 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                     enabled = remote != null && !working && !busyDrag && (!pendingDrag || enabled),
                     onSelect = { next -> action(resource = null) { MultiMonitorClient.setDragMode(it, next) } },
                 )
-                if (dragMode == WindowDragAssist.MODE_FULL || dragMode == WindowDragAssist.MODE_RESET_ONLY) {
+                if (dragMode == WindowDragAssist.MODE_FULL || dragMode == WindowDragAssist.MODE_RESET_ONLY
+                    || dragMode == WindowDragAssist.MODE_EDGE_TRIGGERED) {
                     Text(stringResource(R.string.zzz_mm_drag_zz_target_label), style = MaterialTheme.typography.labelMedium)
                     DragTargetSelector(
                         selectedTarget = resetTarget,
@@ -240,17 +241,20 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                         onSelect = { next -> action(resource = null) { MultiMonitorClient.setDragResetTarget(it, next) } },
                     )
                     Text(stringResource(R.string.zzz_mm_drag_zz_target_hint), style = MaterialTheme.typography.bodySmall)
-                    Text(stringResource(R.string.zzz_mm_drag_z_delay_label), style = MaterialTheme.typography.labelMedium)
-                    DragDelaySelector(
-                        selectedDelayMs = resetDelayMs,
-                        enabled = remote != null && !working && !busyDrag,
-                        onSelect = { next -> action(resource = null) { MultiMonitorClient.setDragResetDelay(it, next) } },
-                    )
+                    if (dragMode != WindowDragAssist.MODE_EDGE_TRIGGERED) {
+                        Text(stringResource(R.string.zzz_mm_drag_z_delay_label), style = MaterialTheme.typography.labelMedium)
+                        DragDelaySelector(
+                            selectedDelayMs = resetDelayMs,
+                            enabled = remote != null && !working && !busyDrag,
+                            onSelect = { next -> action(resource = null) { MultiMonitorClient.setDragResetDelay(it, next) } },
+                        )
+                    }
                 }
                 Text(stringResource(R.string.zzz_mm_drag_z_observer_hint), style = MaterialTheme.typography.bodySmall)
             }
             if (enabled || activeDrag) {
-                if (dragMode == WindowDragAssist.MODE_FULL || dragMode == WindowDragAssist.MODE_COMPAT_ONLY) {
+                if (dragMode == WindowDragAssist.MODE_FULL || dragMode == WindowDragAssist.MODE_COMPAT_ONLY
+                    || dragMode == WindowDragAssist.MODE_EDGE_TRIGGERED) {
                     Text(stringResource(R.string.zz_mm_drag_counts, snapshot.getInt("dragApplied"),
                         snapshot.getInt("dragExisting"), snapshot.getInt("dragFailed"), resetEvents),
                         style = MaterialTheme.typography.bodySmall)
@@ -552,6 +556,7 @@ private fun DragModeSelector(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         val options = listOf(
+            WindowDragAssist.MODE_EDGE_TRIGGERED to R.string.zzz_mm_drag_zzzzz_mode_edge,
             WindowDragAssist.MODE_FULL to R.string.zzz_mm_drag_mode_full,
             WindowDragAssist.MODE_COMPAT_ONLY to R.string.zzz_mm_drag_mode_compat,
             WindowDragAssist.MODE_RESET_ONLY to R.string.zzz_mm_drag_mode_reset,

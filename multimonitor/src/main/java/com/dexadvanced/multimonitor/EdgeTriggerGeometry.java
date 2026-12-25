@@ -1,0 +1,223 @@
+package com.dexadvanced.multimonitor;
+
+import android.view.Display;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Pure-Java shared-edge geometry and state tracker for edge-triggered cross-display drag resets. */
+final class EdgeTriggerGeometry {
+    static final float EDGE_THRESHOLD_DP = 12f; // midpoint of 8-16 dp trigger zone
+    static final float REARM_HYSTERESIS_DP = 24f;
+    static final float EDGE_TOUCH_TOLERANCE_DP = 4f;
+    static final float MIN_APPROACH_DP = 0.5f;
+    static final float MIN_MOVE_DP = 0.1f;
+
+    enum Side { LEFT, RIGHT, TOP, BOTTOM }
+
+    record DexTile(int id, float x, float y, float width, float height,
+                   int logicalWidth, int logicalHeight, int type) {
+        float right() { return x + width; }
+        float bottom() { return y + height; }
+
+        boolean eligibleDex() {
+            return id > Display.DEFAULT_DISPLAY
+                    && width > 0f && height > 0f
+                    && (type == MiracastPlatform.TYPE_WIRED || type == MiracastPlatform.TYPE_WIFI);
+        }
+
+        float toDpX(float rawX, float coordWidth) {
+            float denom = coordWidth > 0f ? coordWidth : (logicalWidth > 0 ? logicalWidth : width);
+            return x + (rawX / denom) * width;
+        }
+
+        float toDpY(float rawY, float coordHeight) {
+            float denom = coordHeight > 0f ? coordHeight : (logicalHeight > 0 ? logicalHeight : height);
+            return y + (rawY / denom) * height;
+        }
+    }
+
+    record SharedEdge(int fromId, int toId, Side side, float edgePos, float overlapStart, float overlapEnd) {
+        String key() { return fromId + "->" + toId + ":" + side.name(); }
+    }
+
+    private EdgeTriggerGeometry() {}
+
+    /** Computes adjoining edges strictly between independent DeX external displays (excludes display 0). */
+    static List<SharedEdge> sharedDexEdges(List<DexTile> tiles) {
+        return sharedDexEdges(tiles, EDGE_TOUCH_TOLERANCE_DP);
+    }
+
+    static List<SharedEdge> sharedDexEdges(List<DexTile> tiles, float touchToleranceDp) {
+        var edges = new ArrayList<SharedEdge>();
+        if (tiles == null || tiles.size() < 2) return edges;
+        for (DexTile a : tiles) {
+            if (!a.eligibleDex()) continue;
+            for (DexTile b : tiles) {
+                if (!b.eligibleDex() || a.id() == b.id()) continue;
+                float overlapYStart = Math.max(a.y(), b.y());
+                float overlapYEnd = Math.min(a.bottom(), b.bottom());
+                if (overlapYEnd > overlapYStart) {
+                    if (Math.abs(a.right() - b.x()) <= touchToleranceDp) {
+                        edges.add(new SharedEdge(a.id(), b.id(), Side.RIGHT, a.right(), overlapYStart, overlapYEnd));
+                    }
+                    if (Math.abs(a.x() - b.right()) <= touchToleranceDp) {
+                        edges.add(new SharedEdge(a.id(), b.id(), Side.LEFT, a.x(), overlapYStart, overlapYEnd));
+                    }
+                }
+                float overlapXStart = Math.max(a.x(), b.x());
+                float overlapXEnd = Math.min(a.right(), b.right());
+                if (overlapXEnd > overlapXStart) {
+                    if (Math.abs(a.bottom() - b.y()) <= touchToleranceDp) {
+                        edges.add(new SharedEdge(a.id(), b.id(), Side.BOTTOM, a.bottom(), overlapXStart, overlapXEnd));
+                    }
+                    if (Math.abs(a.y() - b.bottom()) <= touchToleranceDp) {
+                        edges.add(new SharedEdge(a.id(), b.id(), Side.TOP, a.y(), overlapXStart, overlapXEnd));
+                    }
+                }
+            }
+        }
+        return edges;
+    }
+
+    static final class Tracker {
+        private final float thresholdDp;
+        private final float rearmDp;
+        private final Map<Integer, float[]> lastPos = new HashMap<>();
+        private final Set<String> firedEdges = new HashSet<>();
+        private boolean dragActive;
+        private long edgeTriggers;
+        private long suppressedHold;
+        private long samplesProcessed;
+        private int lastDisplayId = -1;
+        private float lastDpX;
+        private float lastDpY;
+        private String lastDecision = "idle";
+
+        Tracker() {
+            this(EDGE_THRESHOLD_DP, REARM_HYSTERESIS_DP);
+        }
+
+        Tracker(float thresholdDp, float rearmDp) {
+            this.thresholdDp = thresholdDp;
+            this.rearmDp = Math.max(rearmDp, thresholdDp + 4f);
+        }
+
+        synchronized void resetCounters() {
+            dragActive = false;
+            lastPos.clear();
+            firedEdges.clear();
+            edgeTriggers = 0L;
+            suppressedHold = 0L;
+            samplesProcessed = 0L;
+            lastDisplayId = -1;
+            lastDpX = 0f;
+            lastDpY = 0f;
+            lastDecision = "idle";
+        }
+
+        synchronized void onDragStarted() {
+            dragActive = true;
+            lastPos.clear();
+            firedEdges.clear();
+            lastDecision = "tracking_started";
+        }
+
+        synchronized void onDragEnded() {
+            dragActive = false;
+            lastPos.clear();
+            firedEdges.clear();
+            lastDecision = "tracking_stopped";
+        }
+
+        synchronized boolean isDragActive() {
+            return dragActive;
+        }
+
+        synchronized SharedEdge evaluateSample(int displayId, float dpX, float dpY, List<SharedEdge> edges) {
+            if (!dragActive || displayId <= Display.DEFAULT_DISPLAY || !Float.isFinite(dpX) || !Float.isFinite(dpY)) {
+                return null;
+            }
+            samplesProcessed++;
+            float[] prev = lastPos.put(displayId, new float[]{dpX, dpY});
+            lastDisplayId = displayId;
+            lastDpX = dpX;
+            lastDpY = dpY;
+            if (prev == null) {
+                lastDecision = "baseline_d" + displayId;
+                return null;
+            }
+            float dx = dpX - prev[0];
+            float dy = dpY - prev[1];
+            if (Math.hypot(dx, dy) < MIN_MOVE_DP) {
+                return null;
+            }
+            if (edges == null || edges.isEmpty()) {
+                lastDecision = "no_shared_dex_edges";
+                return null;
+            }
+            for (SharedEdge edge : edges) {
+                if (edge.fromId() != displayId) continue;
+                float dist;
+                float toward;
+                boolean inside;
+                switch (edge.side()) {
+                    case RIGHT -> {
+                        dist = Math.abs(edge.edgePos() - dpX);
+                        toward = dx;
+                        inside = dpY >= edge.overlapStart() && dpY <= edge.overlapEnd();
+                    }
+                    case LEFT -> {
+                        dist = Math.abs(dpX - edge.edgePos());
+                        toward = -dx;
+                        inside = dpY >= edge.overlapStart() && dpY <= edge.overlapEnd();
+                    }
+                    case BOTTOM -> {
+                        dist = Math.abs(edge.edgePos() - dpY);
+                        toward = dy;
+                        inside = dpX >= edge.overlapStart() && dpX <= edge.overlapEnd();
+                    }
+                    case TOP -> {
+                        dist = Math.abs(dpY - edge.edgePos());
+                        toward = -dy;
+                        inside = dpX >= edge.overlapStart() && dpX <= edge.overlapEnd();
+                    }
+                    default -> {
+                        continue;
+                    }
+                }
+                String key = edge.key();
+                if (firedEdges.contains(key)) {
+                    if (!inside || dist >= rearmDp) {
+                        firedEdges.remove(key);
+                        lastDecision = "rearmed_" + key;
+                    } else if (inside && dist <= thresholdDp) {
+                        suppressedHold++;
+                        lastDecision = "suppressed_hold_" + key;
+                    }
+                    continue;
+                }
+                if (inside && dist <= thresholdDp && toward >= MIN_APPROACH_DP) {
+                    firedEdges.add(key);
+                    edgeTriggers++;
+                    lastDecision = "trigger_" + key + "_d" + Math.round(dist) + "dp";
+                    return edge;
+                }
+            }
+            return null;
+        }
+
+        synchronized String summary() {
+            return "dragTrack=" + dragActive
+                    + " edgeTriggers=" + edgeTriggers
+                    + " edgeSuppressed=" + suppressedHold
+                    + " samples=" + samplesProcessed
+                    + " lastCursor=" + (lastDisplayId > 0 ? "d" + lastDisplayId + "(" + Math.round(lastDpX) + "," + Math.round(lastDpY) + ")" : "none")
+                    + " decision=" + lastDecision;
+        }
+    }
+}

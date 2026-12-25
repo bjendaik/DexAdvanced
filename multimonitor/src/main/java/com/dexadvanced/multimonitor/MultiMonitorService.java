@@ -130,6 +130,23 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                     } catch (Exception | LinkageError ex) {
                         return null;
                     }
+                },
+                screens -> {
+                    try {
+                        var snap = PointerLayout.readTopologySnapshot(PointerLayout.Backend.of(new MiracastPlatform()), screens);
+                        var byId = screens.stream().collect(Collectors.toMap(MiracastPlatform.Screen::id, s -> s, (a, b) -> a));
+                        var out = new java.util.ArrayList<EdgeTriggerGeometry.DexTile>();
+                        for (var tile : snap.tiles()) {
+                            var screen = byId.get(tile.id());
+                            if (screen == null || screen.virtual()) continue;
+                            out.add(new EdgeTriggerGeometry.DexTile(
+                                    tile.id(), tile.x(), tile.y(), tile.width(), tile.height(),
+                                    screen.width(), screen.height(), screen.type()));
+                        }
+                        return out;
+                    } catch (Exception | LinkageError ex) {
+                        return java.util.List.of();
+                    }
                 });
         worker.post(this::startPointerSync);
         worker.postDelayed(restoreSetting, RESTORE_DELAY_MS);

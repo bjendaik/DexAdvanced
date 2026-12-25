@@ -415,6 +415,18 @@ final class PointerLayout {
         }
     }
 
+    record TopologySnapshot(int primaryDisplayId, List<Tile> tiles) {}
+
+    static TopologySnapshot readTopologySnapshot(Backend platform, List<MiracastPlatform.Screen> screens) {
+        try {
+            Layout layout = inspect(platform, screens);
+            if (layout.saved().isEmpty()) return new TopologySnapshot(-1, List.of());
+            return new TopologySnapshot(layout.primary(), new ArrayList<>(layout.live().values()));
+        } catch (Exception | LinkageError ex) {
+            return new TopologySnapshot(-1, List.of());
+        }
+    }
+
     static boolean apply(MiracastPlatform platform, String revision, int movedId, float x, float y,
                           Integer connectedDisplayId, PointerLayoutStore store) throws Exception {
         return apply(Backend.of(platform), revision, movedId, x, y, connectedDisplayId, store);

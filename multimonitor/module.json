@@ -1,7 +1,7 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.2.0-dev.9",
+  "version": "1.2.0-dev.10",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
@@ -31,37 +31,35 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.2.0-dev.9",
+    "version": "1.2.0-dev.10",
     "releaseDate": "2026-12-25",
     "translations": {
       "en": {
         "features": [
-          "Adds Isolated Virtual Display (64x64 private, non-mirroring, own-content-only) as a new Window Drag Assist reset target using ShellVirtualDisplays under Shizuku UID 2000.",
-          "Verifies VirtualDisplay privacy, DisplayTopology exclusion, InputReader viewport, and actual reset mouse binding via dumpsys input before enabling reset injection."
+          "Adds Edge-triggered Window Drag Assist mode (MODE_EDGE_TRIGGERED): never resets on notifyWindowDragStarted, tracks cursor only during an active drag, and triggers a single reset (0 ms dwell) when approaching an adjoining DeX display edge within 12 dp.",
+          "Adds CursorPositionReader probing getCursorPositionInLogicalDisplay, getCursorPositionInPhysicalDisplay, getMouseCursorPosition, and getCursorPosition under Shizuku UID 2000 with read-only method discovery."
         ],
         "fixes": [
-          "Fails closed and releases all owned resources cleanly if VirtualDisplay isolation cannot be verified, without falling back to DEV 8 reset targets.",
-          "Excludes the isolated VirtualDisplay from MiracastPlatform screens, Pointer Layout, Wireless Display, DisplayListener callbacks, and DeX display counts.",
-          "Matches \"Window drag finished\" and ACTION_CANCEL in PointerChoreographer diagnostics separately from real mouse button release."
+          "Excludes phone display 0 and non-adjoining outer edges from shared DeX edge triggers, prevents repeated resets while holding at the edge (24 dp re-arm hysteresis), and never creates a new VirtualDisplay in Edge-triggered mode.",
+          "Stops cursor polling on Window drag finished/CANCEL or after 10 s idle, and distinguishes CHOREOGRAPHER_FINISHED from actual mouse button release."
         ],
         "improvements": [
-          "Adds full DEV 9 isolation diagnostics (virtualDisplayId, virtualUniqueId, inputViewport, virtualInTopology, mouseAssociation, mouseActualTarget, isolation, cleanupStatus, nativeLockReleased, actionCancel, choreographerFinished).",
-          "Keeps all DEV 8 modes/targets, DEV 4 Pointer Layout, and WFD hdcp off fixes intact; bumps Shizuku UserService version to 35."
+          "Adds cursorApi, cursorMethods, sharedDexEdges, edgeThresholdDp, and edgeTracker summary to in-app drag diagnostics.",
+          "Keeps Base, Stable, DEV 4 Pointer Layout/HDCP fixes, and DEV 9 comparison modes intact; bumps Shizuku UserService version to 36."
         ]
       },
       "vi": {
         "features": [
-          "Bổ sung đích reset Màn ảo cách ly (64x64 private, không mirror, own-content-only) qua ShellVirtualDisplays bằng Shizuku UID 2000.",
-          "Kiểm chứng thực tế qua dumpsys input và DisplayTopology (quyền riêng tư, ngoài topology, input viewport và định tuyến chuột reset) trước khi cho phép phát REL_X +1."
+          "Bổ sung chế độ Kích hoạt theo mép (MODE_EDGE_TRIGGERED): không reset khi nhận notifyWindowDragStarted, chỉ theo dõi vị trí con trỏ trong phiên kéo và reset đúng 1 lần (0 ms dwell) khi tiến sát mép tiếp giáp giữa hai màn hình DeX trong vùng 12 dp.",
+          "Thêm CursorPositionReader dò getCursorPositionInLogicalDisplay, getCursorPositionInPhysicalDisplay, getMouseCursorPosition và getCursorPosition dưới Shizuku UID 2000 kèm liệt kê method khả dụng."
         ],
         "fixes": [
-          "Dừng fail-closed và dọn dẹp sạch khi không xác minh được cách ly; không tự quay về reset gây lỗi của DEV 8.",
-          "Loại trừ hoàn toàn VirtualDisplay khỏi MiracastPlatform, Pointer Layout, Wireless Display, DisplayListener và bộ đếm màn hình DeX.",
-          "Tách riêng sự kiện \"Window drag finished\" và ACTION_CANCEL của PointerChoreographer khỏi thời điểm nhả nút chuột thật."
+          "Loại trừ màn điện thoại (display 0) và các mép không tiếp giáp, chống reset liên tục khi đứng tại mép (hysteresis 24 dp) và không tạo VirtualDisplay mới ở chế độ Edge-triggered.",
+          "Dừng theo dõi khi có Window drag finished/CANCEL hoặc nghỉ 10 s; phân biệt rõ CHOREOGRAPHER_FINISHED với thao tác nhả chuột thật."
         ],
         "improvements": [
-          "Bổ sung đầy đủ log chẩn đoán cách ly (virtualDisplayId, virtualUniqueId, inputViewport, virtualInTopology, mouseAssociation, mouseActualTarget, isolation, cleanupStatus, nativeLockReleased, actionCancel, choreographerFinished).",
-          "Giữ nguyên các chế độ đối chứng DEV 8, bản sửa Pointer Layout và WFD hdcp off; tăng Shizuku UserService lên 35."
+          "Bổ sung cursorApi, cursorMethods, sharedDexEdges, edgeThresholdDp và tóm tắt edgeTracker vào log kéo trong app.",
+          "Giữ nguyên Base, Stable, các bản sửa DEV 4 (Pointer Layout/HDCP) và chế độ đối chứng DEV 9; tăng Shizuku UserService lên 36."
         ]
       }
     }

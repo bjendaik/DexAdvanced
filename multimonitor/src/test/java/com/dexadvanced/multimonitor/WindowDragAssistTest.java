@@ -130,8 +130,12 @@ public class WindowDragAssistTest {
                 Boolean.TRUE, WindowDragAssist.ResetTarget.ISOLATED_VIRTUAL, WindowDragAssist.ResetTarget.ISOLATED_VIRTUAL,
                 0, 0, 17, "virtual:com.android.shell,2000,DexAdvanced Drag Reset Display,0", true,
                 "true:DisplayViewport{...}", "false", "dexadvanced-window-drag-reset -> virtual:...",
-                "Viewport displayId=17", "VERIFIED", "clean", "unavailable:SecurityException");
+                "Viewport displayId=17", "VERIFIED", "clean", "unavailable:SecurityException",
+                "ok:IInputManager.getCursorPositionInLogicalDisplay(int)", "getCursorPositionInLogicalDisplay(1)",
+                2, "dragTrack=true edgeTriggers=1 edgeSuppressed=0 samples=5 lastCursor=d2(1910,500) decision=trigger_2->3:RIGHT_d10dp");
         assertTrue(formatted.contains("mode=route_only"));
+        assertTrue(formatted.contains("cursorApi=ok:IInputManager.getCursorPositionInLogicalDisplay(int)"));
+        assertTrue(formatted.contains("sharedDexEdges=2"));
         assertTrue(formatted.contains("route=d17:virtual:virtual:1234"));
         assertTrue(formatted.contains("virtualDisplayId=17 virtualPrivate=true virtualInTopology=false"));
         assertTrue(formatted.contains("isolation=VERIFIED cleanupStatus=clean"));

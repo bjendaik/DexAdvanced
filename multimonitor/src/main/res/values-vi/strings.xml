@@ -93,4 +93,5 @@
     <string name="zzz_mm_drag_zz_target_hint">Khi tắt chuột sang điện thoại, luôn dùng Display 0 (0 ms). Khi bật, Display 0 gây nhảy chia đôi; thử Không gắn display hoặc Màn hình ngoài.</string>
     <string name="zzz_mm_drag_zzz_target_auto">Tự động</string>
     <string name="zzz_mm_drag_zzzz_target_virtual">Màn ảo cách ly (64×64)</string>
+    <string name="zzz_mm_drag_zzzzz_mode_edge">Kích hoạt theo mép (12 dp)</string>
 </resources>

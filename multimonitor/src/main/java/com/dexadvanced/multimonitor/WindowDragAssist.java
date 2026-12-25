@@ -40,6 +40,7 @@ final class WindowDragAssist {
     static final int MODE_COMPAT_ONLY = 1;
     static final int MODE_RESET_ONLY = 2;
     static final int MODE_ROUTE_ONLY = 3;
+    static final int MODE_EDGE_TRIGGERED = 4;
     static final int TARGET_PHONE = 0;
     static final int TARGET_UNASSOCIATED = 1;
     static final int TARGET_EXTERNAL = 2;
@@ -47,6 +48,8 @@ final class WindowDragAssist {
     static final int TARGET_ISOLATED_VIRTUAL = 4;
     static final String VIRTUAL_DISPLAY_NAME = "DexAdvanced Drag Reset Display";
     static final long RESET_DEBOUNCE_MS = 100L;
+    private static final long EDGE_POLL_MS = 20L;
+    private static final long EDGE_IDLE_STOP_MS = 10_000L;
     private static final int MAX_RECENT_EVENTS = 14;
     private static final int MAX_EVENT_DETAIL = 140;
 
@@ -68,22 +71,25 @@ final class WindowDragAssist {
             "{\"id\":1,\"command\":\"inject\",\"events\":[2,0,1,0,0,0]}\n";
 
     enum Mode {
-        FULL(MODE_FULL, true, true, true, "full"),
-        COMPAT_ONLY(MODE_COMPAT_ONLY, true, false, false, "compat_only"),
-        RESET_ONLY(MODE_RESET_ONLY, false, true, true, "reset_only"),
-        ROUTE_ONLY(MODE_ROUTE_ONLY, false, true, false, "route_only");
+        FULL(MODE_FULL, true, true, true, false, "full"),
+        COMPAT_ONLY(MODE_COMPAT_ONLY, true, false, false, false, "compat_only"),
+        RESET_ONLY(MODE_RESET_ONLY, false, true, true, false, "reset_only"),
+        ROUTE_ONLY(MODE_ROUTE_ONLY, false, true, false, false, "route_only"),
+        EDGE_TRIGGERED(MODE_EDGE_TRIGGERED, true, true, true, true, "edge_triggered");
 
         final int code;
         final boolean usesCompat;
         final boolean usesReset;
         final boolean injectsReset;
+        final boolean edgeTriggered;
         final String label;
 
-        Mode(int code, boolean usesCompat, boolean usesReset, boolean injectsReset, String label) {
+        Mode(int code, boolean usesCompat, boolean usesReset, boolean injectsReset, boolean edgeTriggered, String label) {
             this.code = code;
             this.usesCompat = usesCompat;
             this.usesReset = usesReset;
             this.injectsReset = injectsReset;
+            this.edgeTriggered = edgeTriggered;
             this.label = label;
         }
 
@@ -223,17 +229,26 @@ final class WindowDragAssist {
     interface Screens { List<MiracastPlatform.Screen> get() throws Exception; }
     interface PhoneTopology { Boolean inTopology(List<MiracastPlatform.Screen> screens); }
     interface TopologyProbe { Boolean inTopology(List<MiracastPlatform.Screen> screens, int displayId); }
+    interface TopologyTilesProbe { List<EdgeTriggerGeometry.DexTile> tiles(List<MiracastPlatform.Screen> screens); }
 
     private final Context context;
     private final String packageName;
     private final Screens screens;
     private final TopologyProbe topologyProbe;
+    private final TopologyTilesProbe topologyTilesProbe;
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "dex-window-drag"); t.setDaemon(true); return t;
     });
     private final Set<String> owned = new LinkedHashSet<>();
     private final Set<String> attempted = new LinkedHashSet<>();
     private final DragEventTracker tracker = new DragEventTracker();
+    private final EdgeTriggerGeometry.Tracker edgeTracker = new EdgeTriggerGeometry.Tracker();
+    private volatile List<EdgeTriggerGeometry.DexTile> cachedDexTiles = List.of();
+    private volatile List<EdgeTriggerGeometry.SharedEdge> cachedSharedEdges = List.of();
+    private volatile CursorPositionReader cursorReader;
+    private volatile String cursorApiStatus = "not_checked";
+    private volatile String cursorMethods = "";
+    private volatile long lastEdgeActivityMs;
     private AtomicFile journal;
     private boolean loaded;
     private boolean routeOwned;
@@ -263,18 +278,26 @@ final class WindowDragAssist {
     private String lastLoggedError = "";
 
     WindowDragAssist(String packageName, Screens screens) {
-        this(null, packageName, screens, (s, id) -> null);
+        this(null, packageName, screens, (s, id) -> null, s -> List.of());
     }
 
     WindowDragAssist(String packageName, Screens screens, PhoneTopology phoneTopology) {
-        this(null, packageName, screens, (s, id) -> id == Display.DEFAULT_DISPLAY ? phoneTopology.inTopology(s) : null);
+        this(null, packageName, screens,
+                (s, id) -> id == Display.DEFAULT_DISPLAY ? phoneTopology.inTopology(s) : null,
+                s -> List.of());
     }
 
     WindowDragAssist(Context context, String packageName, Screens screens, TopologyProbe topologyProbe) {
+        this(context, packageName, screens, topologyProbe, s -> List.of());
+    }
+
+    WindowDragAssist(Context context, String packageName, Screens screens,
+                     TopologyProbe topologyProbe, TopologyTilesProbe topologyTilesProbe) {
         this.context = context;
         this.packageName = packageName;
         this.screens = screens;
         this.topologyProbe = topologyProbe;
+        this.topologyTilesProbe = topologyTilesProbe;
         worker.scheduleWithFixedDelay(this::tick, 0, 1, TimeUnit.SECONDS);
     }
 
@@ -312,8 +335,10 @@ final class WindowDragAssist {
             lastSessionRestart = 0;
             lastScan = 0;
             tracker.resetForNewRun();
+            edgeTracker.resetCounters();
         }
         if (!enabled) {
+            edgeTracker.onDragEnded();
             stopInput();
             cleanupBackoffUntil = 0;
             lastSessionRestart = 0;
@@ -335,6 +360,7 @@ final class WindowDragAssist {
         if (prev == next) return;
         error = "";
         lastLoggedError = "";
+        edgeTracker.onDragEnded();
         if (requested) {
             var currentSession = session;
             if (!next.usesReset) {
@@ -427,6 +453,9 @@ final class WindowDragAssist {
         result.putString("dragIsolationStatus", isolationStatus);
         result.putString("dragCleanupStatus", cleanupStatus);
         result.putString("dragInputMonitorProbe", inputMonitorProbe);
+        result.putString("dragCursorApi", cursorApiStatus);
+        result.putString("dragCursorMethods", cursorMethods);
+        result.putString("dragEdgeSummary", edgeTracker.summary());
         result.putInt("dragApplied", applied);
         result.putInt("dragExisting", existing);
         result.putInt("dragFailed", failed);
@@ -447,7 +476,8 @@ final class WindowDragAssist {
                 phoneState, configuredTarget, effectiveTarget, configuredDelay, effectiveDelay,
                 isolatedDisplayId, virtualDisplayUniqueId, isolatedDisplayPrivate,
                 inputViewportStatus, virtualInTopologyStatus, PORT + " -> " + (routeTarget.isEmpty() ? "none" : routeTarget),
-                mouseActualTarget, isolationStatus, cleanupStatus, inputMonitorProbe));
+                mouseActualTarget, isolationStatus, cleanupStatus, inputMonitorProbe,
+                cursorApiStatus, cursorMethods, cachedSharedEdges.size(), edgeTracker.summary()));
         result.putString("dragError", error);
     }
 
@@ -465,6 +495,22 @@ final class WindowDragAssist {
                     + " (effectiveTarget=" + effectiveResetTarget(next, resetTarget).label
                     + ", effectiveDelay=" + effectiveResetDelayMs(next, resetTarget, resetDelayMs) + "ms)");
             Log.i(TAG, "Phone pointer topology changed: " + next);
+        }
+    }
+
+    private void refreshEdgeGeometry(List<MiracastPlatform.Screen> current) {
+        var tiles = topologyTilesProbe.tiles(current);
+        cachedDexTiles = tiles;
+        cachedSharedEdges = EdgeTriggerGeometry.sharedDexEdges(tiles);
+        if (cursorReader == null) {
+            int testId = tiles.stream().filter(EdgeTriggerGeometry.DexTile::eligibleDex)
+                    .map(EdgeTriggerGeometry.DexTile::id).findFirst().orElse(Display.DEFAULT_DISPLAY);
+            var reader = CursorPositionReader.probe(testId);
+            cursorReader = reader;
+            cursorApiStatus = reader.status();
+            cursorMethods = reader.discoveredMethods();
+            tracker.appendNote("CURSOR_API -> " + cursorApiStatus
+                    + (cursorMethods.isEmpty() ? "" : " methods=[" + cursorMethods + "]"));
         }
     }
 
@@ -490,8 +536,15 @@ final class WindowDragAssist {
             }
             updatePhoneTopology(current);
             Mode activeMode = mode;
+            if (activeMode.edgeTriggered) {
+                refreshEdgeGeometry(current);
+            }
             if (activeMode.usesReset) {
                 ResetTarget desiredTarget = effectiveResetTarget(phoneInTopology, resetTarget);
+                if (activeMode.edgeTriggered && desiredTarget == ResetTarget.ISOLATED_VIRTUAL) {
+                    // Edge-triggered mode must never create a new VirtualDisplay.
+                    desiredTarget = effectiveResetTarget(phoneInTopology, ResetTarget.AUTO);
+                }
                 if (desiredTarget == ResetTarget.ISOLATED_VIRTUAL) {
                     boolean needNewSession = session == null || !routeTarget.equals(virtualDisplayUniqueId) || isolatedDisplay == null;
                     if (!needNewSession && session != null && !session.alive()) {
@@ -695,7 +748,7 @@ final class WindowDragAssist {
             virtualDisplayUniqueId = saved.optString("virtualUniqueId", "");
             if (saved.has("mode") && !saved.isNull("mode")) {
                 int savedMode = saved.getInt("mode");
-                if (savedMode >= MODE_FULL && savedMode <= MODE_ROUTE_ONLY) {
+                if (savedMode >= MODE_FULL && savedMode <= MODE_EDGE_TRIGGERED) {
                     mode = Mode.fromCode(savedMode);
                 }
             }
@@ -1176,7 +1229,12 @@ final class WindowDragAssist {
         private final ScheduledExecutorService resetScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "dex-drag-reset"); t.setDaemon(true); return t;
         });
+        private final ScheduledExecutorService edgePollScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "dex-drag-edge"); t.setDaemon(true); return t;
+        });
         private ScheduledFuture<?> pendingFuture;
+        private ScheduledFuture<?> edgePollFuture;
+        private volatile DragEvent activeEdgeEvent;
         private volatile java.lang.Process mouse, logcat;
         private volatile OutputStreamWriter commands;
         private volatile boolean stopped;
@@ -1227,6 +1285,20 @@ final class WindowDragAssist {
                     boolean injects = currentMode.injectsReset;
                     if (event.type() == DragEventType.END || event.type() == DragEventType.CANCEL) {
                         cancelPendingReset("drag_" + event.type().name().toLowerCase(Locale.ROOT));
+                        stopEdgePolling();
+                        tracker.evaluate(event, now, false, false);
+                        Log.i(TAG, "Drag event " + event.type() + " -> IDLE | " + event.detail());
+                        continue;
+                    }
+                    if (currentMode.edgeTriggered) {
+                        if (event.type() == DragEventType.START) {
+                            // Never reset on notifyWindowDragStarted in edge-triggered mode; track cursor only.
+                            tracker.appendNote("EDGE_SESSION_START (no reset) | " + event.detail());
+                            startEdgePolling(event, now);
+                        } else {
+                            tracker.evaluate(event, now, false, false);
+                        }
+                        continue;
                     }
                     DragDecision decision = tracker.evaluate(event, now, injects, resetPending.get());
                     if (decision == DragDecision.INJECT_RESET) {
@@ -1236,12 +1308,70 @@ final class WindowDragAssist {
                         } else {
                             scheduleReset(event, now, delayMs);
                         }
-                    } else if (decision != DragDecision.NO_ACTION || event.type() == DragEventType.END || event.type() == DragEventType.CANCEL) {
+                    } else if (decision != DragDecision.NO_ACTION) {
                         Log.i(TAG, "Drag event " + event.type() + " -> " + decision + " | " + event.detail());
                     }
                 }
             } catch (Exception ex) { if (!stopped && requested && mode.usesReset) Log.w(TAG, "Drag event reader stopped", ex); }
             finally { close(); }
+        }
+        private void startEdgePolling(DragEvent event, long nowMs) {
+            activeEdgeEvent = event;
+            lastEdgeActivityMs = nowMs;
+            edgeTracker.onDragStarted();
+            synchronized (pendingLock) {
+                if (stopped || !requested || !mode.edgeTriggered) return;
+                if (edgePollFuture != null && !edgePollFuture.isDone()) return;
+                try {
+                    edgePollFuture = edgePollScheduler.scheduleWithFixedDelay(
+                            this::pollEdgeOnce, 0L, EDGE_POLL_MS, TimeUnit.MILLISECONDS);
+                } catch (RuntimeException ex) {
+                    tracker.appendNote("EDGE_POLL_REJECTED -> " + ex.getClass().getSimpleName());
+                }
+            }
+        }
+        private void stopEdgePolling() {
+            activeEdgeEvent = null;
+            edgeTracker.onDragEnded();
+            ScheduledFuture<?> old;
+            synchronized (pendingLock) {
+                old = edgePollFuture;
+                edgePollFuture = null;
+            }
+            if (old != null) old.cancel(false);
+        }
+        private void pollEdgeOnce() {
+            if (stopped || !requested || !mode.edgeTriggered || !edgeTracker.isDragActive()) {
+                stopEdgePolling();
+                return;
+            }
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastEdgeActivityMs > EDGE_IDLE_STOP_MS) {
+                tracker.appendNote("EDGE_TRACK_STOP -> idle_timeout");
+                stopEdgePolling();
+                return;
+            }
+            CursorPositionReader reader = cursorReader;
+            if (reader == null || !reader.available()) return;
+            var tiles = cachedDexTiles;
+            var edges = cachedSharedEdges;
+            if (tiles.isEmpty() || edges.isEmpty()) return;
+            for (var tile : tiles) {
+                if (!tile.eligibleDex()) continue;
+                var pos = reader.read(tile.id());
+                if (pos == null) continue;
+                float dpX = tile.toDpX(pos.x(), tile.logicalWidth());
+                float dpY = tile.toDpY(pos.y(), tile.logicalHeight());
+                var triggered = edgeTracker.evaluateSample(tile.id(), dpX, dpY, edges);
+                if (triggered != null) {
+                    lastEdgeActivityMs = now;
+                    var ev = activeEdgeEvent;
+                    String detail = "edge=" + triggered.key() + (reader.physical() ? " (physical)" : " (logical)");
+                    tracker.appendNote("EDGE_TRIGGER -> " + detail);
+                    writeReset(ev != null ? ev : new DragEvent(DragEventType.START, System.currentTimeMillis(), detail, false), now, 0);
+                    return;
+                }
+            }
         }
         private void scheduleReset(DragEvent event, long scheduledAtMs, int delayMs) {
             synchronized (pendingLock) {
@@ -1311,7 +1441,9 @@ final class WindowDragAssist {
         @Override public void close() {
             stopped = true;
             cancelPendingReset("session_closed");
+            stopEdgePolling();
             resetScheduler.shutdownNow();
+            edgePollScheduler.shutdownNow();
             tracker.onSessionStopped();
             // Stop log reader and child device before closing stdin; never inject any button events.
             destroyProcess(logcat);
@@ -1425,7 +1557,11 @@ final class WindowDragAssist {
                 String mouseActualTarget,
                 String isolationStatus,
                 String cleanupStatus,
-                String inputMonitorProbe
+                String inputMonitorProbe,
+                String cursorApi,
+                String cursorMethods,
+                int sharedEdgeCount,
+                String edgeSummary
         ) {
             String phoneLabel = phoneInTopology == null ? "unknown" : Boolean.toString(phoneInTopology);
             String lockStatus = choreographerFinished > 0 ? "choreographer_finished_observed" : "unverified_uid2000";
@@ -1445,6 +1581,15 @@ final class WindowDragAssist {
                     .append(" delayMs=").append(configuredDelayMs)
                     .append(" effectiveDelayMs=").append(effectiveDelayMs)
                     .append(" debounceMs=").append(RESET_DEBOUNCE_MS)
+                    .append(" edgeThresholdDp=").append(Math.round(EdgeTriggerGeometry.EDGE_THRESHOLD_DP))
+                    .append(" sharedDexEdges=").append(sharedEdgeCount)
+                    .append('\n')
+                    .append("cursorApi=").append(cursorApi)
+                    .append('\n');
+            if (!cursorMethods.isEmpty()) {
+                out.append("cursorMethods=").append(cursorMethods).append('\n');
+            }
+            out.append(edgeSummary)
                     .append('\n')
                     .append("virtualDisplayId=").append(virtualDisplayId)
                     .append(" virtualPrivate=").append(virtualPrivate)
