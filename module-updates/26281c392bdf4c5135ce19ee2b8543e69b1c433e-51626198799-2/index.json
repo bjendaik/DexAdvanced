@@ -132,7 +132,7 @@
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
-      "version": "1.2.0-dev.8",
+      "version": "1.2.0-dev.9",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -160,36 +160,40 @@
       ],
       "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
       "filename": "DexAdvanced-multimonitor.apk",
-      "size": 422182,
-      "sha256": "31c5ec79488ce5000a17a6ab250074c942e0097b61a5adb4397862eb3cb1ae96",
+      "size": 442662,
+      "sha256": "9d65fd6ba1ef1d411954c7599387f6652bca4d731fe31524d33632a3717963a8",
       "releaseNotes": {
-        "version": "1.2.0-dev.8",
+        "version": "1.2.0-dev.9",
         "releaseDate": "2026-12-25",
         "translations": {
           "en": {
             "features": [
-              "Adds explicit Auto reset target mode (default) alongside Unassociated, External display, and Display 0."
+              "Adds Isolated Virtual Display (64x64 private, non-mirroring, own-content-only) as a new Window Drag Assist reset target using ShellVirtualDisplays under Shizuku UID 2000.",
+              "Verifies VirtualDisplay privacy, DisplayTopology exclusion, InputReader viewport, and actual reset mouse binding via dumpsys input before enabling reset injection."
             ],
             "fixes": [
-              "Fixes DEV 7 bug where explicit Unassociated or External display selections were silently overridden back to Display 0 whenever phoneInTopology was false.",
-              "Honors explicit reset target and reset delay choices immediately across both phoneInTopology states."
+              "Fails closed and releases all owned resources cleanly if VirtualDisplay isolation cannot be verified, without falling back to DEV 8 reset targets.",
+              "Excludes the isolated VirtualDisplay from MiracastPlatform screens, Pointer Layout, Wireless Display, DisplayListener callbacks, and DeX display counts.",
+              "Matches \"Window drag finished\" and ACTION_CANCEL in PointerChoreographer diagnostics separately from real mouse button release."
             ],
             "improvements": [
-              "Includes display ID and type in route diagnostics (for example d2:wired:local:… vs d0:phone:local:… vs none).",
-              "Keeps all DEV 2-7 HDCP, Pointer Layout, and recovery journal fixes intact; bumps Shizuku UserService version to 34."
+              "Adds full DEV 9 isolation diagnostics (virtualDisplayId, virtualUniqueId, inputViewport, virtualInTopology, mouseAssociation, mouseActualTarget, isolation, cleanupStatus, nativeLockReleased, actionCancel, choreographerFinished).",
+              "Keeps all DEV 8 modes/targets, DEV 4 Pointer Layout, and WFD hdcp off fixes intact; bumps Shizuku UserService version to 35."
             ]
           },
           "vi": {
             "features": [
-              "Bổ sung chip Tự động (mặc định) bên cạnh Không gắn display, Màn hình ngoài và Display 0."
+              "Bổ sung đích reset Màn ảo cách ly (64x64 private, không mirror, own-content-only) qua ShellVirtualDisplays bằng Shizuku UID 2000.",
+              "Kiểm chứng thực tế qua dumpsys input và DisplayTopology (quyền riêng tư, ngoài topology, input viewport và định tuyến chuột reset) trước khi cho phép phát REL_X +1."
             ],
             "fixes": [
-              "Sửa lỗi DEV 7 khi chọn rõ Không gắn display hoặc Màn hình ngoài nhưng vẫn bị ép về Display 0 lúc phoneInTopology=false.",
-              "Áp dụng đúng đích reset và độ trễ ngay khi người dùng chọn tường minh ở cả hai trạng thái chuột sang điện thoại."
+              "Dừng fail-closed và dọn dẹp sạch khi không xác minh được cách ly; không tự quay về reset gây lỗi của DEV 8.",
+              "Loại trừ hoàn toàn VirtualDisplay khỏi MiracastPlatform, Pointer Layout, Wireless Display, DisplayListener và bộ đếm màn hình DeX.",
+              "Tách riêng sự kiện \"Window drag finished\" và ACTION_CANCEL của PointerChoreographer khỏi thời điểm nhả nút chuột thật."
             ],
             "improvements": [
-              "Hiển thị rõ display ID và loại màn hình trong dòng route (ví dụ d2:wired:local:…, d0:phone:local:… hoặc none).",
-              "Giữ nguyên toàn bộ bản sửa HDCP, Pointer Layout và recovery journal từ DEV 2–7; tăng Shizuku UserService lên 34."
+              "Bổ sung đầy đủ log chẩn đoán cách ly (virtualDisplayId, virtualUniqueId, inputViewport, virtualInTopology, mouseAssociation, mouseActualTarget, isolation, cleanupStatus, nativeLockReleased, actionCancel, choreographerFinished).",
+              "Giữ nguyên các chế độ đối chứng DEV 8, bản sửa Pointer Layout và WFD hdcp off; tăng Shizuku UserService lên 35."
             ]
           }
         }
