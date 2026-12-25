@@ -16,7 +16,7 @@ final class EdgeTriggerGeometry {
     static final int[] ALLOWED_THRESHOLDS_DP = {2};
     static final float REARM_HYSTERESIS_DP = 24f;
     static final float EDGE_TOUCH_TOLERANCE_DP = 4f;
-    static final float MIN_APPROACH_DP = 0.5f;
+    static final float MIN_APPROACH_DP = 0.1f;
     static final float MIN_MOVE_DP = 0.1f;
 
     static boolean isValidThresholdDp(int dp) {
