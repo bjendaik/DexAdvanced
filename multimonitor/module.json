@@ -1,7 +1,7 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.2.0-dev.13",
+  "version": "1.2.0-dev.14",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
@@ -31,25 +31,29 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.2.0-dev.13",
+    "version": "1.2.0-dev.14",
     "releaseDate": "2026-12-25",
     "translations": {
       "en": {
         "features": [
-          "Adds a single Edge Trigger threshold selector with 5 levels (0, 12, 16, 24, 32 dp) shown only while cross-display window drag is enabled. Defaults to 12 dp (matching DEV 12), while 0 dp triggers only on edge contact (dist <= 0.5 dp)."
+          "Replaces the Edge Trigger threshold options with 5 wider test levels: 2, 50, 100, 150, and 200 dp (default 2 dp) to evaluate resetting before Samsung DeX's ~100 dp Snap Window zone."
         ],
-        "fixes": [],
+        "fixes": [
+          "Enforces strictly at most one reset per drag session while preserving approach-direction checks, adjoining-edge gating, and per-display dp scaling."
+        ],
         "improvements": [
-          "Applies the selected threshold in dp per display density immediately with no restart, saves the choice alongside the drag preference, and keeps DEV 12 External Reset Target, phone-edge dragging, Base, Stable, and the DEV 12 rollback artifact unchanged; bumps Shizuku UserService version to 39."
+          "Keeps DEV 12 External Reset Target, phone-edge dragging, zero added delay, Base, Stable, and DEV 12/DEV 13 rollback artifacts unchanged; bumps Shizuku UserService version to 40."
         ]
       },
       "vi": {
         "features": [
-          "Bổ sung duy nhất mục chọn Ngưỡng kích hoạt mép màn hình (Edge Trigger) với 5 mức (0, 12, 16, 24, 32 dp), chỉ hiển thị khi tính năng kéo cửa sổ giữa các màn hình đang bật. Mặc định 12 dp (giống code DEV 12); mức 0 dp chỉ kích hoạt khi chạm sát mép (dist ≤ 0.5 dp)."
+          "Thay danh sách ngưỡng Edge Trigger bằng 5 mức mới để kiểm thử vùng Snap Window (~100 dp) của Samsung DeX: 2, 50, 100, 150 và 200 dp (mặc định 2 dp)."
         ],
-        "fixes": [],
+        "fixes": [
+          "Đảm bảo chỉ reset tối đa một lần trong mỗi phiên kéo, vẫn giữ kiểm tra hướng di chuyển về phía rìa có màn hình liền kề và quy đổi dp theo mật độ từng màn hình."
+        ],
         "improvements": [
-          "Áp dụng ngưỡng theo đơn vị dp đúng mật độ từng màn hình có hiệu lực ngay không cần khởi động lại, tự lưu lựa chọn, và giữ nguyên External Reset Target của DEV 12, kéo qua mép điện thoại, Base, Stable và bản DEV 12 để rollback; tăng Shizuku UserService lên 39."
+          "Giữ nguyên External Reset Target và cơ chế ổn định của DEV 12, không thêm delay, giữ nguyên Base, Stable và các bản DEV 12/DEV 13 để rollback; tăng Shizuku UserService lên 40."
         ]
       }
     }

@@ -294,17 +294,18 @@ public class WindowDragAssistTest {
         assertTrue(WindowDragAssist.parsePreference(WindowDragAssist.formatPreference(true)));
         assertFalse(WindowDragAssist.parsePreference(WindowDragAssist.formatPreference(false)));
 
-        // Legacy DEV 12 preference file without edgeThresholdDp defaults to 12dp.
-        assertEquals(12, WindowDragAssist.parseEdgeThresholdDp(null));
-        assertEquals(12, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":1,\"enabled\":true}"));
-        assertEquals(12, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":1,\"enabled\":false,\"edgeThresholdDp\":99}"));
-        assertEquals(12, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":2,\"edgeThresholdDp\":32}"));
-        for (int dp : new int[]{0, 12, 16, 24, 32}) {
+        // Missing or legacy DEV 12/DEV 13 preference values fall back cleanly to 2dp default.
+        assertEquals(2, WindowDragAssist.parseEdgeThresholdDp(null));
+        assertEquals(2, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":1,\"enabled\":true}"));
+        assertEquals(2, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":1,\"enabled\":false,\"edgeThresholdDp\":12}"));
+        assertEquals(2, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":1,\"enabled\":false,\"edgeThresholdDp\":99}"));
+        assertEquals(2, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":2,\"edgeThresholdDp\":100}"));
+        for (int dp : new int[]{2, 50, 100, 150, 200}) {
             String saved = WindowDragAssist.formatPreference(false, dp);
             assertFalse(WindowDragAssist.parsePreference(saved));
             assertEquals(dp, WindowDragAssist.parseEdgeThresholdDp(saved));
         }
-        assertEquals(24, WindowDragAssist.parseEdgeThresholdDp("{ \"schema\" : 1 , \"edgeThresholdDp\" : 24 , \"enabled\" : true }"));
+        assertEquals(150, WindowDragAssist.parseEdgeThresholdDp("{ \"schema\" : 1 , \"edgeThresholdDp\" : 150 , \"enabled\" : true }"));
     }
 
     @Test public void classifiesStartEndCancelAndDoesNotDropRealStartsWithUnrelatedFalseFields() {

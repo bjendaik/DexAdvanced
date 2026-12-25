@@ -918,7 +918,7 @@ final class WindowDragAssist {
             preferredEnabled = true;
             edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
         } catch (Exception ex) {
-            Log.w(TAG, "Unable to read window drag preference; defaulting ON / 12dp", ex);
+            Log.w(TAG, "Unable to read window drag preference; defaulting ON / 2dp", ex);
             preferredEnabled = true;
             edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
         }

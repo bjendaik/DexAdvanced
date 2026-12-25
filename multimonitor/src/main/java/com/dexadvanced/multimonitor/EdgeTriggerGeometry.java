@@ -11,10 +11,9 @@ import java.util.Set;
 
 /** Pure-Java shared-edge geometry and state tracker for edge-triggered cross-display drag resets. */
 final class EdgeTriggerGeometry {
-    static final int DEFAULT_THRESHOLD_DP = 12;
-    static final float EDGE_THRESHOLD_DP = DEFAULT_THRESHOLD_DP; // DEV 10-12 baseline (midpoint of 8-16 dp zone)
-    static final float EDGE_CONTACT_EPSILON_DP = 0.5f; // 0 dp option triggers when touching edge within 0.5 dp
-    static final int[] ALLOWED_THRESHOLDS_DP = {0, 12, 16, 24, 32};
+    static final int DEFAULT_THRESHOLD_DP = 2;
+    static final float EDGE_THRESHOLD_DP = DEFAULT_THRESHOLD_DP;
+    static final int[] ALLOWED_THRESHOLDS_DP = {2, 50, 100, 150, 200};
     static final float REARM_HYSTERESIS_DP = 24f;
     static final float EDGE_TOUCH_TOLERANCE_DP = 4f;
     static final float MIN_APPROACH_DP = 0.5f;
@@ -28,7 +27,7 @@ final class EdgeTriggerGeometry {
     }
 
     static float effectiveThresholdDp(int configuredDp) {
-        return configuredDp == 0 ? EDGE_CONTACT_EPSILON_DP : configuredDp;
+        return configuredDp;
     }
 
     enum Side { LEFT, RIGHT, TOP, BOTTOM }
@@ -116,6 +115,7 @@ final class EdgeTriggerGeometry {
         private final Map<Integer, float[]> lastPos = new HashMap<>();
         private final Set<String> firedEdges = new HashSet<>();
         private boolean dragActive;
+        private boolean resetFiredThisDrag;
         private long edgeTriggers;
         private long suppressedHold;
         private long samplesProcessed;
@@ -150,6 +150,7 @@ final class EdgeTriggerGeometry {
 
         synchronized void resetCounters() {
             dragActive = false;
+            resetFiredThisDrag = false;
             lastPos.clear();
             firedEdges.clear();
             edgeTriggers = 0L;
@@ -163,6 +164,7 @@ final class EdgeTriggerGeometry {
 
         synchronized void onDragStarted() {
             dragActive = true;
+            resetFiredThisDrag = false;
             lastPos.clear();
             firedEdges.clear();
             lastDecision = "tracking_started";
@@ -170,6 +172,7 @@ final class EdgeTriggerGeometry {
 
         synchronized void onDragEnded() {
             dragActive = false;
+            resetFiredThisDrag = false;
             lastPos.clear();
             firedEdges.clear();
             lastDecision = "tracking_stopped";
@@ -190,6 +193,11 @@ final class EdgeTriggerGeometry {
             lastDpY = dpY;
             if (prev == null) {
                 lastDecision = "baseline_d" + displayId;
+                return null;
+            }
+            if (resetFiredThisDrag) {
+                suppressedHold++;
+                lastDecision = "already_reset_this_drag";
                 return null;
             }
             float dx = dpX - prev[0];
@@ -233,17 +241,11 @@ final class EdgeTriggerGeometry {
                 }
                 String key = edge.key();
                 if (firedEdges.contains(key)) {
-                    if (!inside || dist >= rearmDp) {
-                        firedEdges.remove(key);
-                        lastDecision = "rearmed_" + key;
-                    } else if (inside && dist <= thresholdDp) {
-                        suppressedHold++;
-                        lastDecision = "suppressed_hold_" + key;
-                    }
                     continue;
                 }
                 if (inside && dist <= thresholdDp && toward >= MIN_APPROACH_DP) {
                     firedEdges.add(key);
+                    resetFiredThisDrag = true;
                     edgeTriggers++;
                     lastDecision = "trigger_" + key + "_d" + Math.round(dist) + "dp";
                     return edge;
