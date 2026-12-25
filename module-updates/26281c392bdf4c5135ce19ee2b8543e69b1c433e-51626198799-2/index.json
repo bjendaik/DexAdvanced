@@ -200,7 +200,7 @@
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
-      "version": "1.2.1-dev.1",
+      "version": "1.2.1-dev.2",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -228,25 +228,33 @@
       ],
       "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
       "filename": "DexAdvanced-multimonitor.apk",
-      "size": 487718,
-      "sha256": "d5fc1ed125880707777868ebce62fa90fac9b6a5c9723755241b698daf4b4033",
+      "size": 508198,
+      "sha256": "314a07e4aef7ee458d1536cfa7a0d1b02d4add5be0ef867f428ce65badff5781",
       "releaseNotes": {
-        "version": "1.2.1-dev.1",
+        "version": "1.2.1-dev.2",
         "releaseDate": "2026-12-25",
         "translations": {
           "en": {
-            "features": [],
-            "fixes": [
-              "Lowered edge approach threshold (MIN_APPROACH_DP) from 0.5 dp to 0.1 dp to better detect slow window drags toward shared display edges (Issue #23)."
+            "features": [
+              "Adds edge drag trigger delay options (0 ms default, 200 ms, 500 ms, 1000 ms) to test conflicts with Samsung Window Snap during slow drags across shared DeX display edges."
             ],
-            "improvements": []
+            "fixes": [
+              "Restores MIN_APPROACH_DP to 0.5 dp matching Stable 1.2.0."
+            ],
+            "improvements": [
+              "Adds edge trigger delay diagnostics (selected delay, enter timestamp, actual elapsed time, cancel timestamp/reason, source/target displays, and drag start/end trace) to Bug Report."
+            ]
           },
           "vi": {
-            "features": [],
-            "fixes": [
-              "Giảm ngưỡng nhận diện hướng tiếp cận mép (MIN_APPROACH_DP) từ 0.5 dp xuống 0.1 dp để tăng khả năng phát hiện thao tác kéo cửa sổ chậm đến mép tiếp giáp (Issue #23)."
+            "features": [
+              "Thêm tùy chọn Thời gian kích hoạt khi kéo đến mép màn hình (0 ms mặc định, 200 ms, 500 ms, 1000 ms) để kiểm tra xung đột với Samsung Window Snap khi kéo chậm qua mép tiếp giáp."
             ],
-            "improvements": []
+            "fixes": [
+              "Khôi phục MIN_APPROACH_DP về 0.5 dp như bản ổn định 1.2.0."
+            ],
+            "improvements": [
+              "Bổ sung log thời gian kích hoạt, thời điểm vào vùng 2 dp, thời gian thực tế trước khi reset, thời điểm và nguyên nhân hủy, display nguồn/đích và sự kiện bắt đầu/kết thúc kéo vào Báo cáo lỗi."
+            ]
           }
         }
       }
