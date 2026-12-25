@@ -15,7 +15,7 @@ import rikka.shizuku.Shizuku
 /** Short-lived Shizuku UserService client; always unbinds after each POC probe operation. */
 object DexWallpaperProbeClient {
     private const val PROCESS_SUFFIX = "dwp_probe"
-    private const val SERVICE_VERSION = 3
+    private const val SERVICE_VERSION = 4
     private const val BIND_TIMEOUT_MS = 8_000L
 
     @Volatile
@@ -60,6 +60,18 @@ object DexWallpaperProbeClient {
         dexDisplayId: Int,
         preferNoClear: Boolean = true,
     ): String = withService(context) { it.recoverActiveVideo(dexDisplayId, preferNoClear) }
+
+    suspend fun readGlobalSetting(context: Context, key: String): String =
+        withService(context) { it.readGlobalSetting(key) }
+
+    suspend fun writeGlobalSetting(context: Context, key: String, value: String): String =
+        withService(context) { it.writeGlobalSetting(key, value) }
+
+    suspend fun deleteGlobalSetting(context: Context, key: String): String =
+        withService(context) { it.deleteGlobalSetting(key) }
+
+    suspend fun stopLegacyWatchdog(context: Context, hostPackage: String): String =
+        withService(context) { it.stopLegacyWatchdog(hostPackage) }
 
     fun release() {
         val args = activeArgs

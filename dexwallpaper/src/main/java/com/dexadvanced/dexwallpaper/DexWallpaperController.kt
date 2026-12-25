@@ -32,6 +32,7 @@ object DexWallpaperController {
     private const val VERIFY_COOLDOWN_MS = 5_000L
 
     private val mutex = Mutex()
+    private val legacyWatchdogChecked = AtomicBoolean(false)
 
     @Volatile
     private var lastVerifiedDisplayId: Int = -1
@@ -45,6 +46,288 @@ object DexWallpaperController {
     fun resetSessionCache() {
         lastVerifiedDisplayId = -1
         lastVerifyAttemptMs = 0L
+    }
+
+    fun resetLegacyWatchdogCheck() {
+        legacyWatchdogChecked.set(false)
+    }
+
+    suspend fun stopLegacyWatchdogOnce(context: Context) {
+        if (ShizukuAccess.status() != ShizukuStatus.READY) return
+        if (!legacyWatchdogChecked.compareAndSet(false, true)) return
+        val resp = runCatching { DexWallpaperGuardClient.stop(context) }
+            .getOrElse { "ERROR:${it.javaClass.simpleName}:${it.message}" }
+        if (resp.startsWith("ERROR:") || resp.startsWith("BIND_") || resp.startsWith("IPC_") || resp.startsWith("SHIZUKU_")) {
+            legacyWatchdogChecked.set(false)
+        } else if (resp.startsWith("OK:STOPPED")) {
+            DiagnosticLog.detail(context, "dexwallpaper", "watchdog.stop-legacy", "LegacyWatchdog", resp)
+        }
+    }
+
+    private suspend fun ensureStayAwakeEnabledForApply(context: Context): Pair<Boolean, String> {
+        val existing = StayAwakeJournalStore.load(context)
+        val rawRead = DexWallpaperProbeClient.readGlobalSetting(context, StayAwakeDemoPolicy.SETTING_KEY)
+        val currentGlobal = StayAwakeDemoPolicy.parseReadResult(rawRead)
+        if (currentGlobal == null) {
+            StayAwakeJournalStore.save(
+                context,
+                existing.copy(
+                    lastWriteResult = "error:read_failed($rawRead)",
+                    recoveryStatus = if (existing.isPendingRestore) "pending_restore" else existing.recoveryStatus,
+                ),
+            )
+            DiagnosticLog.detail(context, "dexwallpaper", "stay_awake.read-error", "StayAwakeDemo", rawRead)
+            return false to "error:read_failed($rawRead)"
+        }
+
+        val plan = StayAwakeDemoPolicy.planEnable(existing, currentGlobal)
+        if (!plan.shouldWrite) {
+            StayAwakeJournalStore.save(context, plan.updatedJournal)
+            return false to plan.updatedJournal.lastWriteResult
+        }
+
+        // Persist original value synchronously BEFORE writing Settings.Global so crash/reboot recovery is guaranteed.
+        val savedBackup = StayAwakeJournalStore.save(context, plan.updatedJournal)
+        if (!savedBackup) {
+            return false to "error:journal_save_failed"
+        }
+
+        val writeResp = DexWallpaperProbeClient.writeGlobalSetting(
+            context,
+            StayAwakeDemoPolicy.SETTING_KEY,
+            StayAwakeDemoPolicy.TARGET_VALUE,
+        )
+        return if (writeResp.startsWith("OK:VERIFIED=${StayAwakeDemoPolicy.TARGET_VALUE}")) {
+            StayAwakeJournalStore.save(
+                context,
+                plan.updatedJournal.copy(
+                    lastKnownValue = StayAwakeDemoPolicy.TARGET_VALUE,
+                    lastWriteResult = "ok:verified=1",
+                    recoveryStatus = "active_owned",
+                ),
+            )
+            DiagnosticLog.detail(
+                context,
+                "dexwallpaper",
+                "stay_awake.enable",
+                "StayAwakeDemo",
+                "orig=${plan.updatedJournal.originalValue} | $writeResp | owned=true",
+            )
+            plan.newlyClaimedOwnership to writeResp
+        } else {
+            val actualAfter = Regex("actual=([^|\\s]+)").find(writeResp)?.groupValues?.getOrNull(1)
+                ?: StayAwakeDemoPolicy.parseReadResult(
+                    DexWallpaperProbeClient.readGlobalSetting(context, StayAwakeDemoPolicy.SETTING_KEY),
+                )
+            val confirmedUnchanged = plan.newlyClaimedOwnership &&
+                actualAfter != null &&
+                actualAfter != StayAwakeDemoPolicy.TARGET_VALUE
+            val failedJournal = if (confirmedUnchanged) {
+                StayAwakeJournal(
+                    hasBackup = false,
+                    originalValue = "",
+                    owned = false,
+                    lastKnownValue = actualAfter.orEmpty(),
+                    lastWriteResult = "error:$writeResp",
+                    recoveryStatus = "write_failed",
+                )
+            } else {
+                plan.updatedJournal.copy(
+                    lastKnownValue = actualAfter ?: plan.updatedJournal.lastKnownValue,
+                    lastWriteResult = "error:$writeResp",
+                    recoveryStatus = "pending_restore",
+                )
+            }
+            StayAwakeJournalStore.save(context, failedJournal)
+            DiagnosticLog.detail(
+                context,
+                "dexwallpaper",
+                "stay_awake.enable-error",
+                "StayAwakeDemo",
+                "orig=${plan.updatedJournal.originalValue} | $writeResp | actual=$actualAfter",
+            )
+            (plan.newlyClaimedOwnership && !confirmedUnchanged) to "error:$writeResp"
+        }
+    }
+
+    private suspend fun restoreStayAwakeIfOwnedLocked(context: Context, reason: String): String {
+        val existing = StayAwakeJournalStore.load(context)
+        if (!existing.isPendingRestore) {
+            if (existing.hasBackup && !existing.owned) {
+                StayAwakeJournalStore.save(
+                    context,
+                    StayAwakeJournal(
+                        hasBackup = false,
+                        originalValue = existing.originalValue,
+                        owned = false,
+                        lastKnownValue = existing.lastKnownValue,
+                        lastWriteResult = "noop:not_owned",
+                        recoveryStatus = "idle",
+                    ),
+                )
+            }
+            return "OK:NOT_OWNED"
+        }
+        if (ShizukuAccess.status() != ShizukuStatus.READY) {
+            StayAwakeJournalStore.save(
+                context,
+                existing.copy(
+                    lastWriteResult = "pending:no_shizuku($reason)",
+                    recoveryStatus = "pending_restore",
+                ),
+            )
+            return "ERROR:NO_SHIZUKU"
+        }
+
+        val rawRead = DexWallpaperProbeClient.readGlobalSetting(context, StayAwakeDemoPolicy.SETTING_KEY)
+        val currentGlobal = StayAwakeDemoPolicy.parseReadResult(rawRead)
+        if (currentGlobal == null) {
+            StayAwakeJournalStore.save(
+                context,
+                existing.copy(
+                    lastWriteResult = "error:restore_read_failed($reason)",
+                    recoveryStatus = "pending_restore",
+                ),
+            )
+            DiagnosticLog.detail(context, "dexwallpaper", "stay_awake.restore-read-error", "StayAwakeDemo", "$reason | $rawRead")
+            return "ERROR:READ_FAILED:$rawRead"
+        }
+
+        val plan = StayAwakeDemoPolicy.planRestore(existing, currentGlobal)
+        return when (val action = plan.action) {
+            StayAwakeRestoreAction.ClearJournalOnly -> {
+                StayAwakeJournalStore.save(context, plan.updatedJournal)
+                if (plan.reason == "external_change") {
+                    DiagnosticLog.detail(
+                        context,
+                        "dexwallpaper",
+                        "stay_awake.restore-skipped",
+                        "StayAwakeDemo",
+                        "reason=$reason | orig=${existing.originalValue} | current=$currentGlobal | external_change",
+                    )
+                }
+                "OK:${plan.reason}"
+            }
+            StayAwakeRestoreAction.DeleteGlobal -> {
+                val resp = DexWallpaperProbeClient.deleteGlobalSetting(context, StayAwakeDemoPolicy.SETTING_KEY)
+                if (resp.startsWith("OK:DELETED")) {
+                    StayAwakeJournalStore.save(
+                        context,
+                        StayAwakeJournal(
+                            hasBackup = false,
+                            originalValue = existing.originalValue,
+                            owned = false,
+                            lastKnownValue = StayAwakeDemoPolicy.NULL_SENTINEL,
+                            lastWriteResult = "restored:deleted($reason)",
+                            recoveryStatus = "restored",
+                        ),
+                    )
+                    DiagnosticLog.detail(
+                        context,
+                        "dexwallpaper",
+                        "stay_awake.restore",
+                        "StayAwakeDemo",
+                        "reason=$reason | orig=null | $resp",
+                    )
+                } else {
+                    StayAwakeJournalStore.save(
+                        context,
+                        existing.copy(
+                            lastWriteResult = "error:$resp($reason)",
+                            recoveryStatus = "restore_failed",
+                        ),
+                    )
+                    DiagnosticLog.detail(
+                        context,
+                        "dexwallpaper",
+                        "stay_awake.restore-error",
+                        "StayAwakeDemo",
+                        "reason=$reason | orig=null | $resp",
+                    )
+                }
+                resp
+            }
+            is StayAwakeRestoreAction.PutGlobal -> {
+                val resp = DexWallpaperProbeClient.writeGlobalSetting(context, StayAwakeDemoPolicy.SETTING_KEY, action.value)
+                if (resp.startsWith("OK:VERIFIED=${action.value}")) {
+                    StayAwakeJournalStore.save(
+                        context,
+                        StayAwakeJournal(
+                            hasBackup = false,
+                            originalValue = existing.originalValue,
+                            owned = false,
+                            lastKnownValue = action.value,
+                            lastWriteResult = "restored:put=${action.value}($reason)",
+                            recoveryStatus = "restored",
+                        ),
+                    )
+                    DiagnosticLog.detail(
+                        context,
+                        "dexwallpaper",
+                        "stay_awake.restore",
+                        "StayAwakeDemo",
+                        "reason=$reason | orig=${action.value} | $resp",
+                    )
+                } else {
+                    StayAwakeJournalStore.save(
+                        context,
+                        existing.copy(
+                            lastWriteResult = "error:$resp($reason)",
+                            recoveryStatus = "restore_failed",
+                        ),
+                    )
+                    DiagnosticLog.detail(
+                        context,
+                        "dexwallpaper",
+                        "stay_awake.restore-error",
+                        "StayAwakeDemo",
+                        "reason=$reason | orig=${action.value} | $resp",
+                    )
+                }
+                resp
+            }
+        }
+    }
+
+    suspend fun restoreStayAwakeIfOwned(context: Context, reason: String): String = mutex.withLock {
+        restoreStayAwakeIfOwnedLocked(context, reason)
+    }
+
+    suspend fun onDexDisconnected(context: Context) = mutex.withLock {
+        lastVerifiedDisplayId = -1
+        if (ShizukuAccess.status() == ShizukuStatus.READY) {
+            runCatching { DexWallpaperGuardClient.stop(context) }
+        }
+        restoreStayAwakeIfOwnedLocked(context, reason = "dex_disconnect")
+    }
+
+    suspend fun reconcileRecoveryIfNeeded(context: Context, dexDisplayId: Int, enabled: Boolean) = mutex.withLock {
+        if (ShizukuAccess.status() != ShizukuStatus.READY) {
+            val j = StayAwakeJournalStore.load(context)
+            if (j.isPendingRestore && (!enabled || dexDisplayId <= 0)) {
+                StayAwakeJournalStore.save(context, j.copy(recoveryStatus = "pending_restore"))
+            }
+            return@withLock
+        }
+        if (!enabled || dexDisplayId <= 0) {
+            if (StayAwakeJournalStore.load(context).isPendingRestore) {
+                val reason = if (dexDisplayId <= 0) "dex_idle_or_reboot" else "disabled_recovery"
+                restoreStayAwakeIfOwnedLocked(context, reason)
+            }
+        }
+    }
+
+    fun markPendingRestoreIfOwned(context: Context, reason: String) {
+        val existing = StayAwakeJournalStore.load(context)
+        if (existing.isPendingRestore) {
+            StayAwakeJournalStore.save(
+                context,
+                existing.copy(
+                    lastWriteResult = "pending:$reason",
+                    recoveryStatus = "pending_restore",
+                ),
+            )
+        }
     }
 
     fun cacheStagingFile(context: Context): File =
@@ -116,6 +399,8 @@ object DexWallpaperController {
         }
 
         val remoteState = readState(context)
+        val hadActiveManaged = remoteState?.isManagedActive == true
+        val existingJournal = StayAwakeJournalStore.load(context)
         val matchesPrev = settings.appliedSignature == signature ||
             (settings.mediaMode == WallpaperMediaMode.VIDEO &&
                 settings.appliedSignature == null &&
@@ -126,15 +411,19 @@ object DexWallpaperController {
             remoteState.stagedSize > 0L &&
             matchesPrev
 
-        if (canReuseRemote && remoteState.isManagedActive && !forceReapply) {
+        // Only take the alreadyActive shortcut when this session already recorded stay_awake_demo_enabled backup.
+        // On DeX reconnect or upgrade from 0.2.2, we must set stay_awake_demo_enabled=1 before play() runs again.
+        if (canReuseRemote && hadActiveManaged && !forceReapply && existingJournal.hasBackup) {
             lastVerifiedDisplayId = dexDisplayId
-            return@withLock WallpaperApplyResult.Applied(remoteState.stagedSize, alreadyActive = true)
+            return@withLock WallpaperApplyResult.Applied(copiedSize, alreadyActive = true)
         }
 
+        val effectiveForceReapply = forceReapply || (canReuseRemote && hadActiveManaged && !existingJournal.hasBackup)
         val stagingFile = cacheStagingFile(context)
         var stagedPath = ""
         var wroteLocalStaging = false
         var copiedSize = remoteState?.stagedSize ?: 0L
+        var newlyClaimedStayAwake = false
         try {
             if (!canReuseRemote) {
                 wroteLocalStaging = true
@@ -184,19 +473,26 @@ object DexWallpaperController {
                 stagedPath = stagingFile.absolutePath
             }
 
+            // Stop any lingering legacy 0.2.2 watchdog before applying, without spawning DexWallpaperGuardService.
+            stopLegacyWatchdogOnce(context)
+
+            // Set stay_awake_demo_enabled=1 and verify BEFORE initializing Samsung native video wallpaper.
+            val (claimed, _) = ensureStayAwakeEnabledForApply(context)
+            newlyClaimedStayAwake = claimed
+
             onProgress?.invoke(null)
             val response = DexWallpaperProbeClient.applyActiveVideo(
                 context = context,
                 dexDisplayId = dexDisplayId,
                 stagingPath = stagedPath,
-                forceReapply = forceReapply,
+                forceReapply = effectiveForceReapply,
             )
             DiagnosticLog.detail(
                 context,
                 "dexwallpaper",
                 "media.apply",
                 "ApplyActiveMedia",
-                "$response | media=${settings.mediaMode.key} mode=${mode.key} aspect=$aspectKey",
+                "$response | media=${settings.mediaMode.key} mode=${mode.key} aspect=$aspectKey | watchdog=${WallpaperLogic.WATCHDOG_ENABLED}",
             )
 
             if (response.startsWith("OK:ALREADY_ACTIVE") || response.startsWith("OK:APPLIED")) {
@@ -214,13 +510,21 @@ object DexWallpaperController {
                         appliedSignature = signature,
                     ),
                 )
-                runCatching { DexWallpaperGuardClient.start(context, dexDisplayId) }
+                if (WallpaperLogic.WATCHDOG_ENABLED) {
+                    runCatching { DexWallpaperGuardClient.start(context, dexDisplayId) }
+                }
                 WallpaperApplyResult.Applied(sizeFromResp, alreadyActive = response.startsWith("OK:ALREADY_ACTIVE"))
             } else {
+                if (newlyClaimedStayAwake || !hadActiveManaged) {
+                    restoreStayAwakeIfOwnedLocked(context, reason = "apply_failed")
+                }
                 lastErrorDetail = "APPLY_FAILED: $response | media=${settings.mediaMode.key} count=${settings.imageUris.size} mode=${mode.key} aspect=$aspectKey"
                 WallpaperApplyResult.Error("APPLY_FAILED", response)
             }
         } catch (t: Throwable) {
+            if (newlyClaimedStayAwake || !hadActiveManaged) {
+                runCatching { restoreStayAwakeIfOwnedLocked(context, reason = "apply_exception") }
+            }
             val msg = "${t.javaClass.simpleName}: ${t.message} | media=${settings.mediaMode.key} count=${settings.imageUris.size} mode=${mode.key} aspect=$aspectKey"
             lastErrorDetail = "RENDER_FAILED: $msg"
             DiagnosticLog.detail(context, "dexwallpaper", "media.render-error", "RenderError", msg)
@@ -239,11 +543,13 @@ object DexWallpaperController {
     ): WallpaperApplyResult = mutex.withLock {
         lastVerifiedDisplayId = -1
         if (ShizukuAccess.status() != ShizukuStatus.READY) {
+            markPendingRestoreIfOwned(context, "disable_no_shizuku")
             return@withLock WallpaperApplyResult.Error("NO_SHIZUKU", "Shizuku is not ready")
         }
         runCatching { DexWallpaperGuardClient.stop(context) }
         val response = DexWallpaperProbeClient.clearActiveVideo(context, onlyIfOwned)
         DiagnosticLog.detail(context, "dexwallpaper", "media.clear", "ClearActiveMedia", response)
+        restoreStayAwakeIfOwnedLocked(context, reason = "disable")
         deleteLocalCacheFiles(context)
         if (response.startsWith("OK:")) {
             WallpaperApplyResult.Restored
@@ -257,6 +563,9 @@ object DexWallpaperController {
         dexDisplayId: Int,
         preferNoClear: Boolean = true,
     ): String = mutex.withLock {
+        if (!WallpaperLogic.WATCHDOG_ENABLED) {
+            return@withLock "SKIPPED:WATCHDOG_DISABLED"
+        }
         if (dexDisplayId <= 0) return@withLock "ERROR:NO_DEX_DISPLAY"
         if (ShizukuAccess.status() != ShizukuStatus.READY) return@withLock "ERROR:NO_SHIZUKU"
         val response = DexWallpaperProbeClient.recoverActiveVideo(
@@ -311,7 +620,10 @@ object DexWallpaperController {
             lastVerifyAttemptMs = now
             val remote = readState(context) ?: return WallpaperApplyResult.Skipped
             if (remote.isManagedActive) {
-                runCatching { DexWallpaperGuardClient.start(context, dexDisplayId) }
+                if (WallpaperLogic.WATCHDOG_ENABLED) {
+                    runCatching { DexWallpaperGuardClient.start(context, dexDisplayId) }
+                }
+                // Never auto-restart/reapply when video is already managed (preserves frozen state for inspection).
                 return WallpaperApplyResult.Skipped
             }
         }
@@ -328,8 +640,14 @@ object DexWallpaperController {
                     val response = DexWallpaperProbeClient.clearActiveVideo(context, onlyIfOwned = true)
                     DiagnosticLog.detail(context, "dexwallpaper", "media.uninstall-cleanup", "UninstallCleanup", response)
                 }
+                runCatching { restoreStayAwakeIfOwnedLocked(context, reason = "uninstall") }
+            } else {
+                markPendingRestoreIfOwned(context, "uninstall_no_shizuku")
             }
             deleteLocalCacheFiles(context)
+            if (!StayAwakeJournalStore.load(context).isPendingRestore) {
+                StayAwakeJournalStore.clearAll(context)
+            }
             WallpaperPrefs.clearAll(context)
         }
     }

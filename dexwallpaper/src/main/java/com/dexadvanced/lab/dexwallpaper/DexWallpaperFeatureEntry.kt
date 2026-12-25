@@ -18,21 +18,29 @@ import com.dexadvanced.dexwallpaper.DexWallpaperGuardClient
 import com.dexadvanced.dexwallpaper.DexWallpaperPanel
 import com.dexadvanced.dexwallpaper.DexWallpaperProbeClient
 import com.dexadvanced.dexwallpaper.R
+import com.dexadvanced.dexwallpaper.StayAwakeDemoPolicy
+import com.dexadvanced.dexwallpaper.StayAwakeJournalStore
 import com.dexadvanced.dexwallpaper.WallpaperApplyResult
+import com.dexadvanced.dexwallpaper.WallpaperLogic
 import com.dexadvanced.dexwallpaper.WallpaperPrefs
 import com.dexadvanced.dexwallpaper.WallpaperSettings
 import com.dexadvanced.sdk.CoreServices
+import com.dexadvanced.sdk.RecoveryRegistry
+import com.dexadvanced.shizuku.ShizukuAccess
 import com.dexadvanced.shizuku.ShizukuStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-class DexWallpaperFeatureEntry : ModularFeature {
+class DexWallpaperFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
     override val id: String = MODULE_ID
+
+    override fun moduleId(): String = MODULE_ID
 
     private var settings by mutableStateOf(WallpaperSettings())
     private var dexDisplayId by mutableIntStateOf(-1)
@@ -45,13 +53,20 @@ class DexWallpaperFeatureEntry : ModularFeature {
     }
 
     private fun triggerAutoApplyIfNeeded(context: Context, displayId: Int, forceVerify: Boolean = false) {
+        val app = context.applicationContext ?: context
         if (displayId <= 0) {
             DexWallpaperController.resetSessionCache()
             DexWallpaperProbeClient.release()
+            scope().launch {
+                DexWallpaperController.stopLegacyWatchdogOnce(app)
+                DexWallpaperController.reconcileRecoveryIfNeeded(app, displayId, WallpaperPrefs.load(app).enabled)
+            }
             return
         }
-        val app = context.applicationContext ?: context
         scope().launch {
+            DexWallpaperController.stopLegacyWatchdogOnce(app)
+            val currentSettings = WallpaperPrefs.load(app)
+            DexWallpaperController.reconcileRecoveryIfNeeded(app, displayId, currentSettings.enabled)
             val result = DexWallpaperController.ensureAppliedIfNeeded(app, displayId, forceVerify = forceVerify)
             if (result is WallpaperApplyResult.Applied) {
                 val refreshed = WallpaperPrefs.load(app)
@@ -61,6 +76,7 @@ class DexWallpaperFeatureEntry : ModularFeature {
     }
 
     override fun onHostCreate(host: HostContext, savedInstanceState: Bundle?) {
+        CoreServices.recovery().register(this)
         val ctx = host.activity
         settings = WallpaperPrefs.load(ctx)
         dexDisplayId = DexWallpaperAppProbe.activeDexDisplay(ctx)?.displayId ?: -1
@@ -75,6 +91,22 @@ class DexWallpaperFeatureEntry : ModularFeature {
         triggerAutoApplyIfNeeded(ctx, newDexId, forceVerify = true)
     }
 
+    override fun onShizukuChanged(context: Context, status: ShizukuStatus) {
+        val app = context.applicationContext ?: context
+        if (status != ShizukuStatus.READY) {
+            val currentSettings = WallpaperPrefs.load(app)
+            val currentDex = DexWallpaperAppProbe.activeDexDisplay(app)?.displayId ?: -1
+            if (!currentSettings.enabled || currentDex <= 0) {
+                DexWallpaperController.markPendingRestoreIfOwned(app, "shizuku_lost")
+            }
+            DexWallpaperProbeClient.release()
+            return
+        }
+        val currentDex = DexWallpaperAppProbe.activeDexDisplay(app)?.displayId ?: -1
+        dexDisplayId = currentDex
+        triggerAutoApplyIfNeeded(app, currentDex, forceVerify = false)
+    }
+
     override fun onDisplaysChanged(context: Context) {
         val previous = dexDisplayId
         val current = DexWallpaperAppProbe.activeDexDisplay(context)?.displayId ?: -1
@@ -83,7 +115,7 @@ class DexWallpaperFeatureEntry : ModularFeature {
             DexWallpaperController.resetSessionCache()
             DexWallpaperProbeClient.release()
             val app = context.applicationContext ?: context
-            scope().launch { runCatching { DexWallpaperGuardClient.stop(app) } }
+            scope().launch { DexWallpaperController.onDexDisconnected(app) }
         } else if (current > 0 && current != previous) {
             triggerAutoApplyIfNeeded(context, current)
         }
@@ -96,14 +128,28 @@ class DexWallpaperFeatureEntry : ModularFeature {
     }
 
     override suspend fun prepareForPackageChange(context: Context) {
-        // Preserve active DeX wallpaper, staged video, and preferences across module updates.
-        // Stop the old daemon so the updated split starts a fresh guard cleanly.
-        runCatching { DexWallpaperGuardClient.stop(context) }
+        // Stop any old watchdog daemon and restore owned stay_awake_demo_enabled before APK swap.
+        // Preserve active DeX wallpaper, staged video, and user preferences across module updates.
+        if (ShizukuAccess.status() == ShizukuStatus.READY) {
+            runCatching { DexWallpaperGuardClient.stop(context) }
+            runCatching { DexWallpaperController.restoreStayAwakeIfOwned(context, reason = "package_change") }
+        } else {
+            DexWallpaperController.markPendingRestoreIfOwned(context, "package_change_no_shizuku")
+        }
         autoApplyScope?.cancel()
         autoApplyScope = null
         DexWallpaperController.resetSessionCache()
+        DexWallpaperController.resetLegacyWatchdogCheck()
         DexWallpaperProbeClient.release()
         CoreServices.resources().release(MODULE_ID)
+    }
+
+    override fun onPackageChangeFinished(host: HostContext) {
+        val ctx = host.activity
+        settings = WallpaperPrefs.load(ctx)
+        dexDisplayId = DexWallpaperAppProbe.activeDexDisplay(ctx)?.displayId ?: -1
+        DexWallpaperController.resetLegacyWatchdogCheck()
+        triggerAutoApplyIfNeeded(ctx, dexDisplayId, forceVerify = false)
     }
 
     override suspend fun prepareForRemoval(context: Context) {
@@ -115,6 +161,36 @@ class DexWallpaperFeatureEntry : ModularFeature {
         CoreServices.resources().release(MODULE_ID)
     }
 
+    override fun canRecoverOnPackageChange(): Boolean = true
+
+    override fun inspect(context: Any?): List<RecoveryRegistry.Item> {
+        val ctx = context as? Context ?: return emptyList()
+        val journal = StayAwakeJournalStore.load(ctx)
+        if (!journal.isPendingRestore) return emptyList()
+        val orig = StayAwakeDemoPolicy.normalizeSettingValue(journal.originalValue)
+        return listOf(
+            RecoveryRegistry.Item(
+                "dexwallpaper.stay_awake_demo",
+                MODULE_ID,
+                "DeX Live Wallpaper (${StayAwakeDemoPolicy.SETTING_KEY})",
+                "original=$orig, lastKnown=${journal.lastKnownValue.ifBlank { "unknown" }}, status=${journal.recoveryStatus}, lastWrite=${journal.lastWriteResult}",
+                true,
+                ShizukuAccess.status() == ShizukuStatus.READY,
+                false,
+                StayAwakeDemoPolicy.manualRestoreHint(orig),
+            ),
+        )
+    }
+
+    override fun recover(context: Any?): String {
+        val ctx = context as? Context ?: error("Context unavailable for DeX Live Wallpaper recovery")
+        val res = runBlocking { DexWallpaperController.restoreStayAwakeIfOwned(ctx, reason = "recovery_registry") }
+        if (res.startsWith("ERROR:")) {
+            error(res)
+        }
+        return res
+    }
+
     override fun exportBackup(context: Context): JSONObject = WallpaperPrefs.exportJson(context)
 
     override fun prepareRestore(context: Context, data: JSONObject): Runnable = Runnable {
@@ -124,21 +200,23 @@ class DexWallpaperFeatureEntry : ModularFeature {
 
     override fun collectDiagnostics(context: Context): List<String> {
         val s = WallpaperPrefs.load(context)
+        val j = StayAwakeJournalStore.load(context)
         val dex = DexWallpaperAppProbe.activeDexDisplay(context)?.displayId ?: -1
         val lastErr = DexWallpaperController.lastErrorDetail.orEmpty()
+        val origVal = if (j.originalValue.isBlank()) "none" else j.originalValue
+        val currVal = if (j.lastKnownValue.isBlank()) "unknown" else j.lastKnownValue
         return buildList {
+            // BugReport retains at most 12 observation lines per module.
             add("dexwallpaper.mode=native-video-which9")
-            add("dexwallpaper.autoRecover=dwp_guard(no-clear,which=9)")
-            add("dexwallpaper.knownLimit=oneui9_300s_video_release")
+            add("dexwallpaper.watchdog=${if (WallpaperLogic.WATCHDOG_ENABLED) "enabled" else "disabled"}")
+            add("dexwallpaper.stayAwake.original=$origVal")
+            add("dexwallpaper.stayAwake.current=$currVal")
+            add("dexwallpaper.stayAwake.backup=hasBackup=${j.hasBackup},owned=${j.owned},status=${j.recoveryStatus}")
+            add("dexwallpaper.stayAwake.writeResult=${j.lastWriteResult}")
             add("dexwallpaper.mediaMode=${s.mediaMode.key}")
             add("dexwallpaper.enabled=${s.enabled}")
-            add("dexwallpaper.autoApply=${s.autoApply}")
             add("dexwallpaper.dexDisplayId=$dex")
-            add("dexwallpaper.hasVideo=${!s.videoUri.isNullOrBlank()}")
-            add("dexwallpaper.imageCount=${s.imageUris.size}")
-            add("dexwallpaper.intervalSec=${s.slideIntervalSec}")
-            add("dexwallpaper.appliedSize=${s.appliedVideoSize}")
-            add("dexwallpaper.scale=${s.scaleMode.key}")
+            add("dexwallpaper.media=video:${!s.videoUri.isNullOrBlank()},images:${s.imageUris.size},scale:${s.scaleMode.key},size:${s.appliedVideoSize}")
             if (lastErr.isNotBlank()) {
                 add("dexwallpaper.lastError=${lastErr.lineSequence().firstOrNull().orEmpty()}")
             }

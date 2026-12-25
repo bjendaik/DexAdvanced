@@ -26,12 +26,16 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         val elapsedMs = android.os.SystemClock.elapsedRealtime()
         val uptimeMs = android.os.SystemClock.uptimeMillis()
 
-        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.1) ===")
+        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.3-dev.1) ===")
         sb.appendLine("timestamp=$nowWall elapsedRealtimeMs=$elapsedMs uptimeMs=$uptimeMs")
         sb.appendLine("uid=${Process.myUid()} pid=${Process.myPid()} sdk=${Build.VERSION.SDK_INT}")
         sb.appendLine("desktopmode=${SamsungDexSession.state()}")
         sb.appendLine("oneui=${readProp("ro.build.version.oneui")}")
         sb.appendLine("displayId.requested=$dexDisplayId")
+        sb.appendLine("watchdog.enabled=${WallpaperLogic.WATCHDOG_ENABLED}")
+
+        val liveStayAwake = readGlobalSettingRaw(StayAwakeDemoPolicy.SETTING_KEY)
+        sb.appendLine("stay_awake_demo_enabled.live=$liveStayAwake")
 
         val wm = resolveIWallpaperManager()
         val stagedFile = java.io.File(WallpaperLogic.ACTIVE_VIDEO_PATH)
@@ -249,7 +253,7 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         }
 
         sb.appendLine("\n--- settings (system/secure/global wallpaper/dex/video) ---")
-        val sKeys = listOf("wallpaper", "dex_mode", "desktop", "video_wall", "timeout")
+        val sKeys = listOf("wallpaper", "dex_mode", "desktop", "video_wall", "timeout", "stay_awake_demo")
         for (ns in listOf("system", "secure", "global")) {
             val out = runShell(arrayOf("settings", "list", ns), maxLines = 600, maxChars = 40000)
             val hits = filterInterestingLines(out, sKeys, maxLines = 25)
@@ -832,6 +836,115 @@ class DexWallpaperProbeService @JvmOverloads constructor(
             "ERROR:RECOVER_NOT_APPLIED|afterType=$afterType|path=$afterPath"
         }
     }
+
+    override fun readGlobalSetting(key: String?): String {
+        if (key != StayAwakeDemoPolicy.SETTING_KEY) {
+            return "ERROR:KEY_NOT_ALLOWED"
+        }
+        val (exitCode, out) = runShellChecked(arrayOf("settings", "get", "global", key))
+        if (exitCode != 0) {
+            return "ERROR:READ_FAILED(exit=$exitCode):$out"
+        }
+        return "VALUE:${StayAwakeDemoPolicy.normalizeSettingValue(out)}"
+    }
+
+    override fun writeGlobalSetting(key: String?, value: String?): String {
+        if (key != StayAwakeDemoPolicy.SETTING_KEY) {
+            return "ERROR:KEY_NOT_ALLOWED"
+        }
+        val clean = value?.trim().orEmpty()
+        if (!StayAwakeDemoPolicy.isSafeGlobalValue(clean)) {
+            return "ERROR:INVALID_VALUE"
+        }
+        val (exitCode, out) = runShellChecked(arrayOf("settings", "put", "global", key, clean))
+        if (exitCode != 0) {
+            return "ERROR:WRITE_FAILED(exit=$exitCode):$out"
+        }
+        val (readExit, readOut) = runShellChecked(arrayOf("settings", "get", "global", key))
+        if (readExit != 0) {
+            return "ERROR:VERIFY_READ_FAILED(exit=$readExit):$readOut"
+        }
+        val actual = StayAwakeDemoPolicy.normalizeSettingValue(readOut)
+        return if (actual == clean) {
+            "OK:VERIFIED=$actual"
+        } else {
+            "ERROR:VERIFY_MISMATCH|expected=$clean|actual=$actual"
+        }
+    }
+
+    override fun deleteGlobalSetting(key: String?): String {
+        if (key != StayAwakeDemoPolicy.SETTING_KEY) {
+            return "ERROR:KEY_NOT_ALLOWED"
+        }
+        val (exitCode, out) = runShellChecked(arrayOf("settings", "delete", "global", key))
+        if (exitCode != 0) {
+            return "ERROR:DELETE_FAILED(exit=$exitCode):$out"
+        }
+        val (readExit, readOut) = runShellChecked(arrayOf("settings", "get", "global", key))
+        if (readExit != 0) {
+            return "ERROR:VERIFY_READ_FAILED(exit=$readExit):$readOut"
+        }
+        val actual = StayAwakeDemoPolicy.normalizeSettingValue(readOut)
+        return if (actual == StayAwakeDemoPolicy.NULL_SENTINEL) {
+            "OK:DELETED|actual=$actual"
+        } else {
+            "ERROR:DELETE_MISMATCH|actual=$actual"
+        }
+    }
+
+    override fun stopLegacyWatchdog(hostPackage: String?): String {
+        val pkg = hostPackage?.trim().orEmpty()
+        if (!pkg.matches(Regex("^[A-Za-z0-9._]+$"))) {
+            return "ERROR:INVALID_PACKAGE"
+        }
+        val (psExit, psOut) = runShellChecked(arrayOf("ps", "-A", "-o", "PID,NAME"), maxLines = 2000, maxChars = 160000)
+        if (psExit != 0 && psOut.isBlank()) {
+            return "ERROR:PS_FAILED(exit=$psExit)"
+        }
+        val pids = StayAwakeDemoPolicy.parseWatchdogPids(psOut, pkg, selfPid = Process.myPid())
+        if (pids.isEmpty()) {
+            return "OK:NOT_RUNNING"
+        }
+        val stopped = mutableListOf<Int>()
+        val failed = mutableListOf<String>()
+        for (pid in pids) {
+            val (killExit, killOut) = runShellChecked(arrayOf("kill", "-15", pid.toString()), maxLines = 10, maxChars = 400)
+            if (killExit == 0) {
+                stopped += pid
+            } else {
+                failed += "$pid:$killExit(${killOut.take(60)})"
+            }
+        }
+        return if (failed.isEmpty()) {
+            "OK:STOPPED(pids=${stopped.joinToString(",")})"
+        } else {
+            "ERROR:STOP_PARTIAL(stopped=${stopped.joinToString(",")},failed=${failed.joinToString(",")})"
+        }
+    }
+
+    private fun readGlobalSettingRaw(key: String): String {
+        val (exitCode, out) = runShellChecked(arrayOf("settings", "get", "global", key), maxLines = 5, maxChars = 200)
+        return if (exitCode == 0) StayAwakeDemoPolicy.normalizeSettingValue(out) else "ERR(exit=$exitCode)"
+    }
+
+    private fun runShellChecked(
+        cmd: Array<String>,
+        maxLines: Int = 50,
+        maxChars: Int = 4000,
+    ): Pair<Int, String> = runCatching {
+        val proc = ProcessBuilder(*cmd).redirectErrorStream(true).start()
+        val out = StringBuilder()
+        var lines = 0
+        BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
+            while (lines < maxLines && out.length < maxChars) {
+                val line = reader.readLine() ?: break
+                out.appendLine(line)
+                lines++
+            }
+        }
+        val exitCode = proc.waitFor()
+        exitCode to out.toString().trim()
+    }.getOrElse { -1 to "EXEC_ERROR: ${it.javaClass.simpleName}: ${it.message}" }
 
     private fun callWpInt(wm: Any, name: String, arg0: Int, arg1: Int): Int = runCatching {
         wm.javaClass.getMethod(name, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)

@@ -201,6 +201,7 @@ object WallpaperLogic {
         }
     }
 
+    const val WATCHDOG_ENABLED = false
     const val ACTIVE_VIDEO_PATH = "/data/local/tmp/dexwallpaper_active.mp4"
     const val ACTIVE_VIDEO_TMP_PATH = "/data/local/tmp/dexwallpaper_active.mp4.tmp"
     const val LEGACY_POC_VIDEO_PATH = "/data/local/tmp/dexwp_poc.mp4"

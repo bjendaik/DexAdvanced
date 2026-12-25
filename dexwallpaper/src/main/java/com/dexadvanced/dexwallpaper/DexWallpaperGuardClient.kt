@@ -22,14 +22,27 @@ object DexWallpaperGuardClient {
     private const val SERVICE_VERSION = 3
     private const val BIND_TIMEOUT_MS = 8_000L
 
-    suspend fun start(context: Context, dexDisplayId: Int): String =
-        withGuard(context, removeOnUnbind = false) { it.startGuard(dexDisplayId) }
+    suspend fun start(context: Context, dexDisplayId: Int): String {
+        if (!WallpaperLogic.WATCHDOG_ENABLED) {
+            return "SKIPPED:WATCHDOG_DISABLED"
+        }
+        return withGuard(context, removeOnUnbind = false) { it.startGuard(dexDisplayId) }
+    }
 
-    suspend fun readStatus(context: Context): String =
-        withGuard(context, removeOnUnbind = false) { it.readStatus() }
+    suspend fun readStatus(context: Context): String {
+        if (!WallpaperLogic.WATCHDOG_ENABLED) {
+            return "running=false|disabled=true|note=watchdog_disabled"
+        }
+        return withGuard(context, removeOnUnbind = false) { it.readStatus() }
+    }
 
-    suspend fun stop(context: Context): String =
-        withGuard(context, removeOnUnbind = true) { it.stopGuard() }
+    suspend fun stop(context: Context): String {
+        if (!WallpaperLogic.WATCHDOG_ENABLED) {
+            val hostPkg = (context.applicationContext ?: context).packageName
+            return DexWallpaperProbeClient.stopLegacyWatchdog(context, hostPkg)
+        }
+        return withGuard(context, removeOnUnbind = true) { it.stopGuard() }
+    }
 
     private suspend fun withGuard(
         context: Context,

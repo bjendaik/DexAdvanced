@@ -39,6 +39,10 @@ class DexWallpaperGuardService @JvmOverloads constructor(
     private var worker: Thread? = null
 
     override fun startGuard(dexDisplayId: Int): String {
+        if (!WallpaperLogic.WATCHDOG_ENABLED) {
+            lastStateNote = "disabled"
+            return "SKIPPED:WATCHDOG_DISABLED"
+        }
         if (dexDisplayId <= 0) return "ERROR:NO_DEX_DISPLAY"
         targetDisplayId.set(dexDisplayId)
         if (running.compareAndSet(false, true)) {

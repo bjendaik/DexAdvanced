@@ -5,32 +5,38 @@
     "en": "DeX Live Wallpaper",
     "vi": "Hình nền động DeX"
   },
-  "version": "0.2.2",
+  "version": "0.2.3-dev.1",
   "releaseNotes": {
-    "version": "0.2.2",
-    "releaseDate": "2026-12-24",
+    "version": "0.2.3-dev.1",
+    "releaseDate": "2026-12-25",
     "translations": {
       "en": {
         "features": [
-          "Added a dedicated LIVE frame icon bundled inside the dexwallpaper module to distinguish DeX Live Wallpaper from Display Control."
+          "Automatically sets Samsung Global setting stay_awake_demo_enabled=1 via Shizuku before initializing DeX native video wallpaper (which=9) so One UI enters demo mode and skips the 300s auto-release timer.",
+          "Adds a persistent recovery journal that backs up the exact original value (null, 0, or 1), never overwrites the backup on subsequent applies, skips ownership when already 1, and restores safely on disable, DeX disconnect, apply failure, update, or removal (without overwriting external changes)."
         ],
-        "fixes": [],
+        "fixes": [
+          "Disables the video watchdog daemon (DexWallpaperGuardService) and auto-recovery for DEV1 verification, and stops any lingering legacy dwp_guard process without spawning it."
+        ],
         "improvements": [
-          "Declares its own iconName (ic_dex_live_wallpaper) for independent module icon resolution."
+          "Adds stay_awake_demo_enabled original/current values, backup/recovery status, write result, and watchdog=disabled state to BugReport and read-only probe diagnostics while keeping the UI unchanged."
         ]
       },
       "vi": {
         "features": [
-          "Bổ sung biểu tượng khung chữ LIVE riêng ngay trong module dexwallpaper để phân biệt rõ với màn hình Display Control."
+          "Tự động đặt Settings.Global stay_awake_demo_enabled=1 qua Shizuku trước khi khởi tạo hình nền video gốc trên DeX (which=9) để One UI đi vào nhánh demo mode và bỏ qua timer tự giải phóng 300 giây.",
+          "Bổ sung recovery journal lưu chính xác giá trị ban đầu (null, 0 hoặc 1), không ghi đè backup ở các lần apply sau, không nhận quyền sở hữu nếu ban đầu đã là 1, và tự khôi phục an toàn khi tắt, ngắt DeX, lỗi khởi tạo, cập nhật hoặc gỡ module (không ghi đè thay đổi từ bên ngoài)."
         ],
-        "fixes": [],
+        "fixes": [
+          "Vô hiệu hóa hoàn toàn watchdog phục hồi video (DexWallpaperGuardService) để kiểm chứng DEV1, đồng thời dừng tiến trình dwp_guard cũ nếu còn chạy mà không khởi tạo lại daemon."
+        ],
         "improvements": [
-          "Tự quy định iconName (ic_dex_live_wallpaper) để module chủ động quản lý biểu tượng riêng."
+          "Bổ sung thông tin chẩn đoán stay_awake_demo_enabled (giá trị ban đầu, hiện tại, trạng thái backup/recovery, kết quả ghi) và trạng thái watchdog=disabled vào báo cáo lỗi/chẩn đoán mà giữ nguyên giao diện 0.2.2."
         ]
       }
     }
   },
-  "releaseState": "stable",
+  "releaseState": "dev",
   "distributionApproved": true,
   "category": "display",
   "iconName": "ic_dex_live_wallpaper",
