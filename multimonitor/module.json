@@ -1,7 +1,7 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.2.0-dev.6",
+  "version": "1.2.0-dev.7",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
@@ -31,39 +31,33 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.2.0-dev.6",
+    "version": "1.2.0-dev.7",
     "releaseDate": "2026-12-25",
     "translations": {
       "en": {
         "features": [
-          "Adds Route only mode (registers and routes the virtual mouse to display 0 without injecting REL_X +1) to separate routing conflicts from reset injection conflicts when phone pointer flow is enabled.",
-          "Adds live display 0 topology detection so Full mode preserves its verified 0 ms behavior when phone pointer flow is off and adapts automatically without reconnecting displays.",
-          "Adds configurable reset delay probing (0 / 30 / 60 / 100 ms) when display 0 is in the pointer topology, with a single-pending scheduler and safe cancellation.",
-          "Adds a safe observe-only InputMonitor capability probe (never calls pilferPointers) reported directly inside in-app drag diagnostics."
+          "Adds selectable virtual mouse reset targets (Unassociated, External display, Display 0) when phone pointer flow is ON, defaulting to Unassociated instead of Display 0."
         ],
         "fixes": [
-          "Cancels any pending delayed reset on session stop, mode switch, delay change, end/cancel events, or live phone topology toggle.",
-          "Prevents duplicate reset scheduling while a delayed reset is already pending (SUPPRESSED_PENDING)."
+          "Addresses DEV 6 finding that injecting REL_X +1 into Display 0 while Display 0 is in the unified pointer topology triggers split-screen at 0/30/60/100 ms, while Route only causes no drag issue.",
+          "Rebinds or removes the private port association live with write-ahead journaling when toggling phone pointer flow or switching targets, preventing orphaned display associations."
         ],
         "improvements": [
-          "Includes compat counts (a/e/f), phoneInTopology, delayMs, effectiveDelayMs, pendingCancelled, and inputMonitorProbe in the copyable drag log.",
-          "Keeps all DEV 2-5 Miracast HDCP, Pointer Layout, and recovery journal fixes intact; bumps Shizuku UserService version to 32."
+          "Preserves Display 0 + 0 ms automatically when phone pointer flow is OFF.",
+          "Adds route, target, and effectiveTarget to drag diagnostics; keeps all DEV 2-6 HDCP and Pointer Layout fixes intact; bumps Shizuku UserService version to 33."
         ]
       },
       "vi": {
         "features": [
-          "Bổ sung chế độ Chỉ định tuyến (đăng ký và gắn chuột ảo vào display 0 nhưng không gửi REL_X +1) để tách riêng xung đột do định tuyến và xung đột do lệnh reset khi bật di chuyển chuột sang điện thoại.",
-          "Tự động phát hiện display 0 trong topology con trỏ theo thời gian thực: giữ nguyên 0 ms khi tắt chuột sang điện thoại và tự thích ứng không cần kết nối lại màn hình.",
-          "Thêm tùy chọn thử độ trễ reset (0 / 30 / 60 / 100 ms) khi display 0 tham gia topology, đảm bảo chỉ lên lịch một reset chờ và hủy an toàn.",
-          "Thêm probe kiểm tra quyền InputMonitor chỉ quan sát (không bao giờ gọi pilferPointers) và hiển thị kết quả ngay trong log kéo trong ứng dụng."
+          "Bổ sung chọn đích reset chuột ảo (Không gắn display, Màn hình ngoài, Display 0) khi bật chuột sang điện thoại, mặc định là Không gắn display thay vì Display 0."
         ],
         "fixes": [
-          "Hủy ngay reset đang chờ khi dừng phiên, đổi chế độ, đổi độ trễ, có tín hiệu kết thúc/hủy hoặc khi bật/tắt chuột sang điện thoại.",
-          "Chặn lên lịch trùng khi đã có một reset đang chờ (SUPPRESSED_PENDING)."
+          "Xử lý phát hiện thực tế từ DEV 6: gửi REL_X +1 vào Display 0 khi Display 0 nằm trong topology chung khiến cửa sổ tự nhảy sang chia đôi ở cả 0/30/60/100 ms, trong khi Chỉ định tuyến không gặp lỗi.",
+          "Tự gắn lại hoặc gỡ association cổng riêng trực tiếp (kèm write-ahead journal) khi bật/tắt chuột sang điện thoại hoặc đổi đích, không để lại association mồ côi."
         ],
         "improvements": [
-          "Bổ sung bộ đếm compat (a/e/f), phoneInTopology, delayMs, effectiveDelayMs, pendingCancelled và inputMonitorProbe vào log sao chép.",
-          "Giữ nguyên toàn bộ bản sửa Miracast HDCP, Pointer Layout và recovery journal từ DEV 2–5; tăng phiên bản Shizuku UserService lên 32."
+          "Tự động giữ nguyên Display 0 + 0 ms khi tắt chuột sang điện thoại.",
+          "Bổ sung route, target và effectiveTarget vào log kéo; giữ nguyên toàn bộ bản sửa HDCP và Pointer Layout từ DEV 2–6; tăng Shizuku UserService lên 33."
         ]
       }
     }

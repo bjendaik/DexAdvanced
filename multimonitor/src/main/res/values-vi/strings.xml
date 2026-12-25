@@ -86,4 +86,9 @@
     <string name="zzz_mm_drag_z_phone_off">Chuột sang điện thoại: TẮT (dùng reset 0 ms)</string>
     <string name="zzz_mm_drag_z_phone_unknown">Chuột sang điện thoại: chưa xác định</string>
     <string name="zzz_mm_drag_z_observer_hint">Chỉ định tuyến sẽ đăng ký và gắn chuột ảo nhưng không gửi REL_X +1. Probe InputMonitor chỉ quan sát, không chặn input.</string>
+    <string name="zzz_mm_drag_zz_target_label">Đích reset chuột ảo (khi bật chuột sang điện thoại)</string>
+    <string name="zzz_mm_drag_zz_target_unassoc">Không gắn display</string>
+    <string name="zzz_mm_drag_zz_target_external">Màn hình ngoài</string>
+    <string name="zzz_mm_drag_zz_target_phone">Display 0 (điện thoại)</string>
+    <string name="zzz_mm_drag_zz_target_hint">Khi tắt chuột sang điện thoại, luôn dùng Display 0 (0 ms). Khi bật, Display 0 gây nhảy chia đôi; thử Không gắn display hoặc Màn hình ngoài.</string>
 </resources>

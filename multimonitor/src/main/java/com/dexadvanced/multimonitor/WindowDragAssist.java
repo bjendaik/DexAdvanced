@@ -37,6 +37,9 @@ final class WindowDragAssist {
     static final int MODE_COMPAT_ONLY = 1;
     static final int MODE_RESET_ONLY = 2;
     static final int MODE_ROUTE_ONLY = 3;
+    static final int TARGET_PHONE = 0;
+    static final int TARGET_UNASSOCIATED = 1;
+    static final int TARGET_EXTERNAL = 2;
     static final long RESET_DEBOUNCE_MS = 100L;
     private static final int MAX_RECENT_EVENTS = 14;
     private static final int MAX_EVENT_DETAIL = 140;
@@ -82,6 +85,72 @@ final class WindowDragAssist {
         }
     }
 
+    enum ResetTarget {
+        PHONE(TARGET_PHONE, "display0"),
+        UNASSOCIATED(TARGET_UNASSOCIATED, "unassociated"),
+        EXTERNAL(TARGET_EXTERNAL, "external");
+
+        final int code;
+        final String label;
+
+        ResetTarget(int code, String label) {
+            this.code = code;
+            this.label = label;
+        }
+
+        static ResetTarget fromCode(int code) {
+            for (ResetTarget value : values()) {
+                if (value.code == code) return value;
+            }
+            throw new IllegalArgumentException("Invalid reset target: " + code);
+        }
+    }
+
+    static ResetTarget effectiveResetTarget(Boolean phoneInTopology, ResetTarget configured) {
+        // Keep the verified display 0 association when phone pointer flow is OFF.
+        if (Boolean.FALSE.equals(phoneInTopology)) return ResetTarget.PHONE;
+        return configured == null ? ResetTarget.UNASSOCIATED : configured;
+    }
+
+    static String resolveTargetUniqueId(List<MiracastPlatform.Screen> current, ResetTarget target) {
+        if (target == ResetTarget.UNASSOCIATED) return "";
+        if (target == ResetTarget.PHONE) {
+            return current.stream()
+                    .filter(s -> s.id() == Display.DEFAULT_DISPLAY)
+                    .map(MiracastPlatform.Screen::uniqueId)
+                    .filter(s -> s != null && s.startsWith("local:"))
+                    .findFirst()
+                    .orElse("");
+        }
+        // Prefer a wired independent external display; otherwise any eligible external display.
+        var wired = current.stream()
+                .filter(s -> s.id() > Display.DEFAULT_DISPLAY
+                        && s.state() == Display.STATE_ON
+                        && (s.flags() & Display.FLAG_PRIVATE) == 0
+                        && s.layerStack() >= 0
+                        && s.type() == MiracastPlatform.TYPE_WIRED
+                        && s.uniqueId() != null && !s.uniqueId().isEmpty())
+                .map(MiracastPlatform.Screen::uniqueId)
+                .findFirst();
+        if (wired.isPresent()) return wired.get();
+        return current.stream()
+                .filter(s -> s.id() > Display.DEFAULT_DISPLAY
+                        && s.state() == Display.STATE_ON
+                        && (s.flags() & Display.FLAG_PRIVATE) == 0
+                        && s.layerStack() >= 0
+                        && (s.type() == MiracastPlatform.TYPE_WIRED || s.type() == MiracastPlatform.TYPE_WIFI)
+                        && s.uniqueId() != null && !s.uniqueId().isEmpty())
+                .map(MiracastPlatform.Screen::uniqueId)
+                .findFirst()
+                .orElse("");
+    }
+
+    static String routeTargetLabel(String uniqueId) {
+        if (uniqueId == null || uniqueId.isEmpty()) return "none";
+        int colon = uniqueId.indexOf(':');
+        return colon > 0 ? uniqueId.substring(0, colon + 1) + Integer.toHexString(uniqueId.hashCode()) : "bound";
+    }
+
     static boolean validResetDelayMs(int delayMs) {
         return delayMs == 0 || delayMs == 30 || delayMs == 60 || delayMs == 100;
     }
@@ -114,7 +183,9 @@ final class WindowDragAssist {
     private AtomicFile journal;
     private boolean loaded;
     private boolean routeOwned;
+    private volatile String routeTarget = "";
     private volatile Mode mode = Mode.FULL;
+    private volatile ResetTarget resetTarget = ResetTarget.UNASSOCIATED;
     private volatile int resetDelayMs;
     private volatile Boolean phoneInTopology;
     private volatile String inputMonitorProbe = "not_checked";
@@ -224,6 +295,24 @@ final class WindowDragAssist {
         }
     }
 
+    void setResetTarget(int targetCode) {
+        if (closed) throw new IllegalStateException("Window drag service is closed");
+        ResetTarget next = ResetTarget.fromCode(targetCode);
+        ResetTarget prev = resetTarget;
+        resetTarget = next;
+        if (prev != next) {
+            var currentSession = session;
+            if (currentSession != null) {
+                currentSession.cancelPendingReset("target_" + next.label);
+            }
+            tracker.appendNote("TARGET -> " + next.label);
+            if (requested) {
+                busy = true;
+                worker.execute(this::tick);
+            }
+        }
+    }
+
     void displaysChanged() {
         if (!requested || closed) return;
         displayRecheck = true;
@@ -235,8 +324,11 @@ final class WindowDragAssist {
     void snapshot(Bundle result, List<MiracastPlatform.Screen> current) {
         Mode currentMode = mode;
         Boolean phoneState = phoneInTopology;
+        ResetTarget configuredTarget = resetTarget;
+        ResetTarget effectiveTarget = effectiveResetTarget(phoneState, configuredTarget);
         int configuredDelay = resetDelayMs;
         int effectiveDelay = currentMode.injectsReset ? effectiveResetDelayMs(phoneState, configuredDelay) : 0;
+        String targetLabel = routeTargetLabel(routeTarget);
         DragDiagnostics diag = tracker.snapshot();
         result.putBoolean("dragSupported", supported());
         result.putBoolean("dragAvailable", supported() && dualDisplays(current));
@@ -245,6 +337,9 @@ final class WindowDragAssist {
         result.putBoolean("dragBusy", busy);
         result.putBoolean("dragPending", pending);
         result.putInt("dragMode", currentMode.code);
+        result.putInt("dragResetTarget", configuredTarget.code);
+        result.putInt("dragEffectiveTarget", effectiveTarget.code);
+        result.putString("dragRouteTarget", targetLabel);
         result.putInt("dragResetDelayMs", configuredDelay);
         result.putInt("dragEffectiveDelayMs", effectiveDelay);
         result.putInt("dragPhoneInTopology", phoneState == null ? -1 : (phoneState ? 1 : 0));
@@ -263,8 +358,8 @@ final class WindowDragAssist {
         result.putBoolean("dragEndSignalSeen", diag.endSignalSeen());
         result.putLong("dragLastGapMs", diag.lastGapMs());
         result.putString("dragDiagnostics", diag.format(
-                currentMode, routeOwned, owned.size(), applied, existing, failed,
-                phoneState, configuredDelay, effectiveDelay, inputMonitorProbe));
+                currentMode, routeOwned, targetLabel, owned.size(), applied, existing, failed,
+                phoneState, configuredTarget, effectiveTarget, configuredDelay, effectiveDelay, inputMonitorProbe));
         result.putString("dragError", error);
     }
 
@@ -278,8 +373,9 @@ final class WindowDragAssist {
             if (currentSession != null) {
                 currentSession.cancelPendingReset("phone_topology_" + next);
             }
-            tracker.appendNote("PHONE_TOPOLOGY -> " + next + " (effectiveDelay="
-                    + effectiveResetDelayMs(next, resetDelayMs) + "ms)");
+            tracker.appendNote("PHONE_TOPOLOGY -> " + next
+                    + " (effectiveTarget=" + effectiveResetTarget(next, resetTarget).label
+                    + ", effectiveDelay=" + effectiveResetDelayMs(next, resetDelayMs) + "ms)");
             Log.i(TAG, "Phone pointer topology changed: " + next);
         }
     }
@@ -307,6 +403,21 @@ final class WindowDragAssist {
             updatePhoneTopology(current);
             Mode activeMode = mode;
             if (activeMode.usesReset) {
+                ResetTarget desiredTarget = effectiveResetTarget(phoneInTopology, resetTarget);
+                String desiredUniqueId = resolveTargetUniqueId(current, desiredTarget);
+                if (desiredTarget != ResetTarget.UNASSOCIATED && desiredUniqueId.isEmpty()) {
+                    throw new IOException("Target display identity is unavailable for " + desiredTarget.label);
+                }
+                if (session != null && !desiredUniqueId.equals(routeTarget)) {
+                    stopInput();
+                    if (routeOwned) {
+                        inputAssociation(null);
+                        routeOwned = false;
+                        routeTarget = "";
+                        save();
+                    }
+                    tracker.appendNote("REBIND_ROUTE -> " + desiredTarget.label + " (" + routeTargetLabel(desiredUniqueId) + ")");
+                }
                 if (session != null && !session.alive()) {
                     long now = SystemClock.elapsedRealtime();
                     boolean canRestart = session.aliveMouse()
@@ -324,7 +435,7 @@ final class WindowDragAssist {
                     }
                     if (!requested) { cleanup(); return; }
                     if (mode.usesReset) {
-                        startInput(current);
+                        startInput(desiredTarget, desiredUniqueId);
                     }
                 }
             } else {
@@ -334,6 +445,7 @@ final class WindowDragAssist {
                 if (routeOwned) {
                     inputAssociation(null);
                     routeOwned = false;
+                    routeTarget = "";
                     save();
                 }
             }
@@ -528,6 +640,7 @@ final class WindowDragAssist {
             if (routeOwned) {
                 inputAssociation(null);
                 routeOwned = false;
+                routeTarget = "";
                 save();
             }
             if (!owned.isEmpty()) {
@@ -552,15 +665,26 @@ final class WindowDragAssist {
         }
     }
 
-    private void startInput(List<MiracastPlatform.Screen> current) throws Exception {
-        String phone = current.stream().filter(s -> s.id() == Display.DEFAULT_DISPLAY)
-                .map(MiracastPlatform.Screen::uniqueId).filter(s -> s != null && s.startsWith("local:"))
-                .findFirst().orElseThrow(() -> new IOException("Internal display identity is unavailable"));
+    private void startInput(ResetTarget target, String targetUniqueId) throws Exception {
         if (!requested || closed) throw new DragCancelledException("Drag helper cancelled");
-        // Named, private port derived from the actual phone display; no hard-coded Binder transaction/display ID.
-        routeOwned = true;
-        save();
-        inputAssociation(phone);
+        if (target == ResetTarget.UNASSOCIATED) {
+            if (routeOwned) {
+                inputAssociation(null);
+                routeOwned = false;
+                routeTarget = "";
+                save();
+            }
+        } else {
+            if (targetUniqueId == null || targetUniqueId.isEmpty()) {
+                throw new IOException("Target display identity is unavailable for " + target.label);
+            }
+            // Write-ahead journal before binding the private port to the selected display.
+            routeOwned = true;
+            routeTarget = targetUniqueId;
+            save();
+            inputAssociation(targetUniqueId);
+        }
+        tracker.appendNote("START_INPUT -> target=" + target.label + " (" + routeTargetLabel(targetUniqueId) + ")");
         var started = new Session();
         session = started;
         try {
@@ -854,11 +978,14 @@ final class WindowDragAssist {
         String format(
                 Mode mode,
                 boolean routeOwned,
+                String routeTargetLabel,
                 int ownedCompatCount,
                 int applied,
                 int existing,
                 int failed,
                 Boolean phoneInTopology,
+                ResetTarget configuredTarget,
+                ResetTarget effectiveTarget,
                 int configuredDelayMs,
                 int effectiveDelayMs,
                 String inputMonitorProbe
@@ -868,12 +995,15 @@ final class WindowDragAssist {
             out.append("mode=").append(mode.label)
                     .append(" state=").append(state)
                     .append(" routeOwned=").append(routeOwned)
+                    .append(" route=").append(routeTargetLabel)
                     .append(" ownedCompat=").append(ownedCompatCount)
                     .append(" (a=").append(applied)
                     .append(",e=").append(existing)
                     .append(",f=").append(failed).append(')')
                     .append('\n')
                     .append("phoneInTopology=").append(phoneLabel)
+                    .append(" target=").append(configuredTarget.label)
+                    .append(" effectiveTarget=").append(effectiveTarget.label)
                     .append(" delayMs=").append(configuredDelayMs)
                     .append(" effectiveDelayMs=").append(effectiveDelayMs)
                     .append(" debounceMs=").append(RESET_DEBOUNCE_MS)

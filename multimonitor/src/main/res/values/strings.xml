@@ -86,4 +86,9 @@
     <string name="zzz_mm_drag_z_phone_off">Phone pointer: OFF (uses 0 ms reset)</string>
     <string name="zzz_mm_drag_z_phone_unknown">Phone pointer: unknown</string>
     <string name="zzz_mm_drag_z_observer_hint">Route only registers and routes the virtual mouse without sending REL_X +1. InputMonitor probe is observe-only.</string>
+    <string name="zzz_mm_drag_zz_target_label">Reset target (when phone pointer is ON)</string>
+    <string name="zzz_mm_drag_zz_target_unassoc">Unassociated</string>
+    <string name="zzz_mm_drag_zz_target_external">External display</string>
+    <string name="zzz_mm_drag_zz_target_phone">Display 0 (phone)</string>
+    <string name="zzz_mm_drag_zz_target_hint">When phone pointer is OFF, DexAdvanced always uses Display 0 (0 ms). When ON, Display 0 triggers split-screen; test Unassociated or External display.</string>
 </resources>

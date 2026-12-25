@@ -126,13 +126,44 @@ public class WindowDragAssistTest {
         assertEquals(1L, tracker.snapshot().pendingCancelled());
 
         String formatted = tracker.snapshot().format(
-                WindowDragAssist.Mode.ROUTE_ONLY, true, 0, 2, 10, 1,
-                Boolean.TRUE, 60, 0, "ok:InputManagerGlobal");
+                WindowDragAssist.Mode.ROUTE_ONLY, true, "local:1234", 0, 2, 10, 1,
+                Boolean.TRUE, WindowDragAssist.ResetTarget.UNASSOCIATED, WindowDragAssist.ResetTarget.UNASSOCIATED,
+                60, 0, "ok:InputManagerGlobal");
         assertTrue(formatted.contains("mode=route_only"));
+        assertTrue(formatted.contains("route=local:1234"));
+        assertTrue(formatted.contains("target=unassociated effectiveTarget=unassociated"));
         assertTrue(formatted.contains("ownedCompat=0 (a=2,e=10,f=1)"));
-        assertTrue(formatted.contains("phoneInTopology=true delayMs=60 effectiveDelayMs=0"));
+        assertTrue(formatted.contains("phoneInTopology=true target=unassociated effectiveTarget=unassociated delayMs=60 effectiveDelayMs=0"));
         assertTrue(formatted.contains("inputMonitorProbe=ok:InputManagerGlobal"));
         assertTrue(formatted.contains("pendingCancelled=1"));
+    }
+
+    @Test public void resetTargetResolutionAndPhoneOffPreservesDisplayZero() {
+        var phone = new MiracastPlatform.Screen(0, "local:phone-0", "Phone", 1, 0,
+                1440, 3120, 480, 120f, DISPLAY_STATE_ON, 0, 0);
+        var wired = new MiracastPlatform.Screen(2, "local:wired-2", "HDMI", MiracastPlatform.TYPE_WIRED, 2,
+                1920, 1080, 160, 60f, DISPLAY_STATE_ON, 2, 0);
+        var wifi = new MiracastPlatform.Screen(3, "wifi:miracast-3", "Screen X", MiracastPlatform.TYPE_WIFI, 3,
+                1920, 1080, 160, 60f, DISPLAY_STATE_ON, 3, 0);
+        var screens = List.of(phone, wired, wifi);
+
+        // Phone pointer OFF always preserves Display 0 association.
+        assertEquals(WindowDragAssist.ResetTarget.PHONE,
+                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.UNASSOCIATED));
+        assertEquals(WindowDragAssist.ResetTarget.PHONE,
+                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.EXTERNAL));
+        // Phone pointer ON uses configured target (default UNASSOCIATED).
+        assertEquals(WindowDragAssist.ResetTarget.UNASSOCIATED,
+                WindowDragAssist.effectiveResetTarget(Boolean.TRUE, null));
+        assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
+                WindowDragAssist.effectiveResetTarget(Boolean.TRUE, WindowDragAssist.ResetTarget.EXTERNAL));
+
+        assertEquals("", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.UNASSOCIATED));
+        assertEquals("local:phone-0", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.PHONE));
+        assertEquals("local:wired-2", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.EXTERNAL));
+        assertEquals("wifi:miracast-3", WindowDragAssist.resolveTargetUniqueId(List.of(phone, wifi), WindowDragAssist.ResetTarget.EXTERNAL));
+        assertEquals("none", WindowDragAssist.routeTargetLabel(""));
+        assertTrue(WindowDragAssist.routeTargetLabel("local:wired-2").startsWith("local:"));
     }
 
     @Test public void classifiesStartEndCancelAndDoesNotDropRealStartsWithUnrelatedFalseFields() {

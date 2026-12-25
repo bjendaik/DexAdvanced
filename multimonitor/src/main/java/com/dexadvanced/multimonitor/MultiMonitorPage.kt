@@ -187,6 +187,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
             val pendingDrag = snapshot.getBoolean("dragPending")
             val available = snapshot.getBoolean("dragAvailable")
             val dragMode = snapshot.getInt("dragMode", WindowDragAssist.MODE_FULL)
+            val resetTarget = snapshot.getInt("dragResetTarget", WindowDragAssist.TARGET_UNASSOCIATED)
             val resetDelayMs = snapshot.getInt("dragResetDelayMs", 0)
             val phoneTopoState = snapshot.getInt("dragPhoneInTopology", -1)
             val startEvents = snapshot.getLong("dragStartEvents")
@@ -232,6 +233,13 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                     onSelect = { next -> action(resource = null) { MultiMonitorClient.setDragMode(it, next) } },
                 )
                 if (dragMode == WindowDragAssist.MODE_FULL || dragMode == WindowDragAssist.MODE_RESET_ONLY) {
+                    Text(stringResource(R.string.zzz_mm_drag_zz_target_label), style = MaterialTheme.typography.labelMedium)
+                    DragTargetSelector(
+                        selectedTarget = resetTarget,
+                        enabled = remote != null && !working && !busyDrag,
+                        onSelect = { next -> action(resource = null) { MultiMonitorClient.setDragResetTarget(it, next) } },
+                    )
+                    Text(stringResource(R.string.zzz_mm_drag_zz_target_hint), style = MaterialTheme.typography.bodySmall)
                     Text(stringResource(R.string.zzz_mm_drag_z_delay_label), style = MaterialTheme.typography.labelMedium)
                     DragDelaySelector(
                         selectedDelayMs = resetDelayMs,
@@ -577,6 +585,33 @@ private fun DragDelaySelector(
                 enabled = enabled,
                 onClick = { if (selectedDelayMs != delayMs) onSelect(delayMs) },
                 label = { Text(stringResource(R.string.zzz_mm_drag_z_delay_ms, delayMs)) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DragTargetSelector(
+    selectedTarget: Int,
+    enabled: Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        val options = listOf(
+            WindowDragAssist.TARGET_UNASSOCIATED to R.string.zzz_mm_drag_zz_target_unassoc,
+            WindowDragAssist.TARGET_EXTERNAL to R.string.zzz_mm_drag_zz_target_external,
+            WindowDragAssist.TARGET_PHONE to R.string.zzz_mm_drag_zz_target_phone,
+        )
+        options.forEach { (code, labelRes) ->
+            FilterChip(
+                selected = selectedTarget == code,
+                enabled = enabled,
+                onClick = { if (selectedTarget != code) onSelect(code) },
+                label = { Text(stringResource(labelRes)) },
             )
         }
     }
