@@ -1,7 +1,7 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.2.0-dev.10",
+  "version": "1.2.0-dev.11",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
@@ -31,35 +31,31 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.2.0-dev.10",
+    "version": "1.2.0-dev.11",
     "releaseDate": "2026-12-25",
     "translations": {
       "en": {
         "features": [
-          "Adds Edge-triggered Window Drag Assist mode (MODE_EDGE_TRIGGERED): never resets on notifyWindowDragStarted, tracks cursor only during an active drag, and triggers a single reset (0 ms dwell) when approaching an adjoining DeX display edge within 12 dp.",
-          "Adds CursorPositionReader probing getCursorPositionInLogicalDisplay, getCursorPositionInPhysicalDisplay, getMouseCursorPosition, and getCursorPosition under Shizuku UID 2000 with read-only method discovery."
+          "Extends DEV 10 Edge-triggered Window Drag Assist to include boundaries between DeX displays and the phone screen (display 0) when Phone Pointer is enabled, allowing direct window dragging to and from the phone."
         ],
         "fixes": [
-          "Excludes phone display 0 and non-adjoining outer edges from shared DeX edge triggers, prevents repeated resets while holding at the edge (24 dp re-arm hysteresis), and never creates a new VirtualDisplay in Edge-triggered mode.",
-          "Stops cursor polling on Window drag finished/CANCEL or after 10 s idle, and distinguishes CHOREOGRAPHER_FINISHED from actual mouse button release."
+          "Simplifies Window Drag Assist to always use the proven DEV 10 Edge-triggered mechanism with automatic reset target and no VirtualDisplay creation."
         ],
         "improvements": [
-          "Adds cursorApi, cursorMethods, sharedDexEdges, edgeThresholdDp, and edgeTracker summary to in-app drag diagnostics.",
-          "Keeps Base, Stable, DEV 4 Pointer Layout/HDCP fixes, and DEV 9 comparison modes intact; bumps Shizuku UserService version to 36."
+          "Simplifies the UI to a single switch: Cross-display window drag (on = Edge-triggered, off = default system behavior), keeping recovery and diagnostics available.",
+          "Keeps Base, Stable, DEV 10 rollback artifact, Pointer Topology, and DEV 4 HDCP/Pointer Layout fixes unchanged; bumps Shizuku UserService version to 37."
         ]
       },
       "vi": {
         "features": [
-          "Bổ sung chế độ Kích hoạt theo mép (MODE_EDGE_TRIGGERED): không reset khi nhận notifyWindowDragStarted, chỉ theo dõi vị trí con trỏ trong phiên kéo và reset đúng 1 lần (0 ms dwell) khi tiến sát mép tiếp giáp giữa hai màn hình DeX trong vùng 12 dp.",
-          "Thêm CursorPositionReader dò getCursorPositionInLogicalDisplay, getCursorPositionInPhysicalDisplay, getMouseCursorPosition và getCursorPosition dưới Shizuku UID 2000 kèm liệt kê method khả dụng."
+          "Mở rộng cơ chế Edge Trigger ổn định của DEV 10 cho cả ranh giới giữa các màn hình DeX và màn hình điện thoại (display 0) khi bật Phone Pointer, cho phép kéo cửa sổ trực tiếp qua lại với điện thoại."
         ],
         "fixes": [
-          "Loại trừ màn điện thoại (display 0) và các mép không tiếp giáp, chống reset liên tục khi đứng tại mép (hysteresis 24 dp) và không tạo VirtualDisplay mới ở chế độ Edge-triggered.",
-          "Dừng theo dõi khi có Window drag finished/CANCEL hoặc nghỉ 10 s; phân biệt rõ CHOREOGRAPHER_FINISHED với thao tác nhả chuột thật."
+          "Đơn giản hóa Window Drag Assist luôn dùng cơ chế Edge Trigger của DEV 10 với đích reset tự động ổn định và không tạo thêm màn hình ảo."
         ],
         "improvements": [
-          "Bổ sung cursorApi, cursorMethods, sharedDexEdges, edgeThresholdDp và tóm tắt edgeTracker vào log kéo trong app.",
-          "Giữ nguyên Base, Stable, các bản sửa DEV 4 (Pointer Layout/HDCP) và chế độ đối chứng DEV 9; tăng Shizuku UserService lên 36."
+          "Thu gọn giao diện còn duy nhất một công tắc: Kéo cửa sổ giữa các màn hình (bật = Edge Trigger, tắt = mặc định hệ thống), vẫn giữ khôi phục và log chẩn đoán.",
+          "Giữ nguyên Base, Stable, bản DEV 10 để rollback, Pointer Topology và các fix DEV 4; tăng Shizuku UserService lên 37."
         ]
       }
     }

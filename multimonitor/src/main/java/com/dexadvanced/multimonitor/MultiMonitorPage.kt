@@ -29,7 +29,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -55,7 +54,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -186,9 +184,6 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
             val busyDrag = snapshot.getBoolean("dragBusy")
             val pendingDrag = snapshot.getBoolean("dragPending")
             val available = snapshot.getBoolean("dragAvailable")
-            val dragMode = snapshot.getInt("dragMode", WindowDragAssist.MODE_FULL)
-            val resetTarget = snapshot.getInt("dragResetTarget", WindowDragAssist.TARGET_AUTO)
-            val resetDelayMs = snapshot.getInt("dragResetDelayMs", 0)
             val phoneTopoState = snapshot.getInt("dragPhoneInTopology", -1)
             val startEvents = snapshot.getLong("dragStartEvents")
             val resetEvents = snapshot.getLong("dragResets")
@@ -226,47 +221,18 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                     else -> R.string.zzz_mm_drag_z_phone_unknown
                 }
                 Text(stringResource(phoneRes), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zzz_mm_drag_mode_label), style = MaterialTheme.typography.labelMedium)
-                DragModeSelector(
-                    selectedMode = dragMode,
-                    enabled = remote != null && !working && !busyDrag && (!pendingDrag || enabled),
-                    onSelect = { next -> action(resource = null) { MultiMonitorClient.setDragMode(it, next) } },
-                )
-                if (dragMode == WindowDragAssist.MODE_FULL || dragMode == WindowDragAssist.MODE_RESET_ONLY
-                    || dragMode == WindowDragAssist.MODE_EDGE_TRIGGERED) {
-                    Text(stringResource(R.string.zzz_mm_drag_zz_target_label), style = MaterialTheme.typography.labelMedium)
-                    DragTargetSelector(
-                        selectedTarget = resetTarget,
-                        enabled = remote != null && !working && !busyDrag,
-                        onSelect = { next -> action(resource = null) { MultiMonitorClient.setDragResetTarget(it, next) } },
-                    )
-                    Text(stringResource(R.string.zzz_mm_drag_zz_target_hint), style = MaterialTheme.typography.bodySmall)
-                    if (dragMode != WindowDragAssist.MODE_EDGE_TRIGGERED) {
-                        Text(stringResource(R.string.zzz_mm_drag_z_delay_label), style = MaterialTheme.typography.labelMedium)
-                        DragDelaySelector(
-                            selectedDelayMs = resetDelayMs,
-                            enabled = remote != null && !working && !busyDrag,
-                            onSelect = { next -> action(resource = null) { MultiMonitorClient.setDragResetDelay(it, next) } },
-                        )
-                    }
-                }
-                Text(stringResource(R.string.zzz_mm_drag_z_observer_hint), style = MaterialTheme.typography.bodySmall)
             }
             if (enabled || activeDrag) {
-                if (dragMode == WindowDragAssist.MODE_FULL || dragMode == WindowDragAssist.MODE_COMPAT_ONLY
-                    || dragMode == WindowDragAssist.MODE_EDGE_TRIGGERED) {
-                    Text(stringResource(R.string.zz_mm_drag_counts, snapshot.getInt("dragApplied"),
-                        snapshot.getInt("dragExisting"), snapshot.getInt("dragFailed"), resetEvents),
-                        style = MaterialTheme.typography.bodySmall)
-                    Text(stringResource(R.string.zz_mm_drag_reopen), style = MaterialTheme.typography.bodySmall)
-                }
+                Text(stringResource(R.string.zz_mm_drag_counts, snapshot.getInt("dragApplied"),
+                    snapshot.getInt("dragExisting"), snapshot.getInt("dragFailed"), resetEvents),
+                    style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.zz_mm_drag_reopen), style = MaterialTheme.typography.bodySmall)
             }
             if (enabled || activeDrag || startEvents > 0L || resetEvents > 0L || suppressedEvents > 0L || endEvents > 0L || cancelEvents > 0L) {
                 Text(stringResource(R.string.zzz_mm_drag_events, startEvents, resetEvents,
                     suppressedEvents, endEvents, cancelEvents), style = MaterialTheme.typography.bodySmall)
             }
             if (dragDiagnostics.isNotEmpty() && (enabled || activeDrag || startEvents > 0L || resetEvents > 0L || suppressedEvents > 0L)) {
-                Text(dragDiagnostics, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                 TextButton(onClick = {
                     context.getSystemService(ClipboardManager::class.java)
                         ?.setPrimaryClip(ClipData.newPlainText("DexAdvanced drag log", dragDiagnostics))
@@ -540,86 +506,6 @@ private fun ReceiverRow(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) { actions() }
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun DragModeSelector(
-    selectedMode: Int,
-    enabled: Boolean,
-    onSelect: (Int) -> Unit,
-) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        val options = listOf(
-            WindowDragAssist.MODE_EDGE_TRIGGERED to R.string.zzz_mm_drag_zzzzz_mode_edge,
-            WindowDragAssist.MODE_FULL to R.string.zzz_mm_drag_mode_full,
-            WindowDragAssist.MODE_COMPAT_ONLY to R.string.zzz_mm_drag_mode_compat,
-            WindowDragAssist.MODE_RESET_ONLY to R.string.zzz_mm_drag_mode_reset,
-            WindowDragAssist.MODE_ROUTE_ONLY to R.string.zzz_mm_drag_z_mode_route,
-        )
-        options.forEach { (code, labelRes) ->
-            FilterChip(
-                selected = selectedMode == code,
-                enabled = enabled,
-                onClick = { if (selectedMode != code) onSelect(code) },
-                label = { Text(stringResource(labelRes)) },
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun DragDelaySelector(
-    selectedDelayMs: Int,
-    enabled: Boolean,
-    onSelect: (Int) -> Unit,
-) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        listOf(0, 30, 60, 100).forEach { delayMs ->
-            FilterChip(
-                selected = selectedDelayMs == delayMs,
-                enabled = enabled,
-                onClick = { if (selectedDelayMs != delayMs) onSelect(delayMs) },
-                label = { Text(stringResource(R.string.zzz_mm_drag_z_delay_ms, delayMs)) },
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun DragTargetSelector(
-    selectedTarget: Int,
-    enabled: Boolean,
-    onSelect: (Int) -> Unit,
-) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        val options = listOf(
-            WindowDragAssist.TARGET_ISOLATED_VIRTUAL to R.string.zzz_mm_drag_zzzz_target_virtual,
-            WindowDragAssist.TARGET_AUTO to R.string.zzz_mm_drag_zzz_target_auto,
-            WindowDragAssist.TARGET_UNASSOCIATED to R.string.zzz_mm_drag_zz_target_unassoc,
-            WindowDragAssist.TARGET_EXTERNAL to R.string.zzz_mm_drag_zz_target_external,
-            WindowDragAssist.TARGET_PHONE to R.string.zzz_mm_drag_zz_target_phone,
-        )
-        options.forEach { (code, labelRes) ->
-            FilterChip(
-                selected = selectedTarget == code,
-                enabled = enabled,
-                onClick = { if (selectedTarget != code) onSelect(code) },
-                label = { Text(stringResource(labelRes)) },
-            )
         }
     }
 }

@@ -263,7 +263,7 @@ final class WindowDragAssist {
     private volatile String isolationStatus = "not_checked";
     private volatile String cleanupStatus = "idle";
     private volatile String routeTarget = "";
-    private volatile Mode mode = Mode.FULL;
+    private volatile Mode mode = Mode.EDGE_TRIGGERED;
     private volatile ResetTarget resetTarget = ResetTarget.AUTO;
     private volatile int resetDelayMs;
     private volatile Boolean phoneInTopology;
@@ -327,6 +327,9 @@ final class WindowDragAssist {
         boolean changed = requested != enabled;
         requested = enabled;
         if (enabled && changed) {
+            mode = Mode.EDGE_TRIGGERED;
+            resetTarget = ResetTarget.AUTO;
+            resetDelayMs = 0;
             error = "";
             lastLoggedError = "";
             busy = true;
@@ -481,29 +484,38 @@ final class WindowDragAssist {
         result.putString("dragError", error);
     }
 
-    private void updatePhoneTopology(List<MiracastPlatform.Screen> current) {
+    private boolean updatePhoneTopology(List<MiracastPlatform.Screen> current) {
         Boolean next = topologyProbe.inTopology(current, Display.DEFAULT_DISPLAY);
         Boolean prev = phoneInTopology;
-        if (next == null) return;
+        if (next == null) return false;
         phoneInTopology = next;
         if (!next.equals(prev)) {
             var currentSession = session;
             if (currentSession != null) {
                 currentSession.cancelPendingReset("phone_topology_" + next);
             }
+            boolean refreshed = false;
+            if (mode.edgeTriggered) {
+                refreshEdgeGeometry(current);
+                refreshed = true;
+            }
             tracker.appendNote("PHONE_TOPOLOGY -> " + next
                     + " (effectiveTarget=" + effectiveResetTarget(next, resetTarget).label
                     + ", effectiveDelay=" + effectiveResetDelayMs(next, resetTarget, resetDelayMs) + "ms)");
             Log.i(TAG, "Phone pointer topology changed: " + next);
+            return refreshed;
         }
+        return false;
     }
 
     private void refreshEdgeGeometry(List<MiracastPlatform.Screen> current) {
         var tiles = topologyTilesProbe.tiles(current);
+        boolean includePhone = Boolean.TRUE.equals(phoneInTopology);
         cachedDexTiles = tiles;
-        cachedSharedEdges = EdgeTriggerGeometry.sharedDexEdges(tiles);
+        cachedSharedEdges = EdgeTriggerGeometry.sharedDexEdges(
+                tiles, EdgeTriggerGeometry.EDGE_TOUCH_TOLERANCE_DP, includePhone);
         if (cursorReader == null) {
-            int testId = tiles.stream().filter(EdgeTriggerGeometry.DexTile::eligibleDex)
+            int testId = tiles.stream().filter(t -> t.eligibleForEdge(includePhone))
                     .map(EdgeTriggerGeometry.DexTile::id).findFirst().orElse(Display.DEFAULT_DISPLAY);
             var reader = CursorPositionReader.probe(testId);
             cursorReader = reader;
@@ -534,9 +546,9 @@ final class WindowDragAssist {
                 cleanup();
                 return;
             }
-            updatePhoneTopology(current);
+            boolean edgesRefreshed = updatePhoneTopology(current);
             Mode activeMode = mode;
-            if (activeMode.edgeTriggered) {
+            if (activeMode.edgeTriggered && !edgesRefreshed) {
                 refreshEdgeGeometry(current);
             }
             if (activeMode.usesReset) {
@@ -1356,8 +1368,9 @@ final class WindowDragAssist {
             var tiles = cachedDexTiles;
             var edges = cachedSharedEdges;
             if (tiles.isEmpty() || edges.isEmpty()) return;
+            boolean includePhone = Boolean.TRUE.equals(phoneInTopology);
             for (var tile : tiles) {
-                if (!tile.eligibleDex()) continue;
+                if (!tile.eligibleForEdge(includePhone)) continue;
                 var pos = reader.read(tile.id());
                 if (pos == null) continue;
                 float dpX = tile.toDpX(pos.x(), tile.logicalWidth());

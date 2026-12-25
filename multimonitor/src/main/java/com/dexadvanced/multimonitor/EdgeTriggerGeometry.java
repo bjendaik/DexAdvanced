@@ -30,6 +30,12 @@ final class EdgeTriggerGeometry {
                     && (type == MiracastPlatform.TYPE_WIRED || type == MiracastPlatform.TYPE_WIFI);
         }
 
+        boolean eligibleForEdge(boolean includePhone) {
+            if (width <= 0f || height <= 0f) return false;
+            if (eligibleDex()) return true;
+            return includePhone && id == Display.DEFAULT_DISPLAY;
+        }
+
         float toDpX(float rawX, float coordWidth) {
             float denom = coordWidth > 0f ? coordWidth : (logicalWidth > 0 ? logicalWidth : width);
             return x + (rawX / denom) * width;
@@ -49,16 +55,21 @@ final class EdgeTriggerGeometry {
 
     /** Computes adjoining edges strictly between independent DeX external displays (excludes display 0). */
     static List<SharedEdge> sharedDexEdges(List<DexTile> tiles) {
-        return sharedDexEdges(tiles, EDGE_TOUCH_TOLERANCE_DP);
+        return sharedDexEdges(tiles, EDGE_TOUCH_TOLERANCE_DP, false);
     }
 
     static List<SharedEdge> sharedDexEdges(List<DexTile> tiles, float touchToleranceDp) {
+        return sharedDexEdges(tiles, touchToleranceDp, false);
+    }
+
+    /** Computes adjoining edges between eligible displays; includes display 0 when includePhone is true. */
+    static List<SharedEdge> sharedDexEdges(List<DexTile> tiles, float touchToleranceDp, boolean includePhone) {
         var edges = new ArrayList<SharedEdge>();
         if (tiles == null || tiles.size() < 2) return edges;
         for (DexTile a : tiles) {
-            if (!a.eligibleDex()) continue;
+            if (!a.eligibleForEdge(includePhone)) continue;
             for (DexTile b : tiles) {
-                if (!b.eligibleDex() || a.id() == b.id()) continue;
+                if (!b.eligibleForEdge(includePhone) || a.id() == b.id()) continue;
                 float overlapYStart = Math.max(a.y(), b.y());
                 float overlapYEnd = Math.min(a.bottom(), b.bottom());
                 if (overlapYEnd > overlapYStart) {
@@ -139,7 +150,7 @@ final class EdgeTriggerGeometry {
         }
 
         synchronized SharedEdge evaluateSample(int displayId, float dpX, float dpY, List<SharedEdge> edges) {
-            if (!dragActive || displayId <= Display.DEFAULT_DISPLAY || !Float.isFinite(dpX) || !Float.isFinite(dpY)) {
+            if (!dragActive || displayId < Display.DEFAULT_DISPLAY || !Float.isFinite(dpX) || !Float.isFinite(dpY)) {
                 return null;
             }
             samplesProcessed++;
@@ -157,7 +168,7 @@ final class EdgeTriggerGeometry {
                 return null;
             }
             if (edges == null || edges.isEmpty()) {
-                lastDecision = "no_shared_dex_edges";
+                lastDecision = "no_shared_edges";
                 return null;
             }
             for (SharedEdge edge : edges) {
@@ -216,7 +227,7 @@ final class EdgeTriggerGeometry {
                     + " edgeTriggers=" + edgeTriggers
                     + " edgeSuppressed=" + suppressedHold
                     + " samples=" + samplesProcessed
-                    + " lastCursor=" + (lastDisplayId > 0 ? "d" + lastDisplayId + "(" + Math.round(lastDpX) + "," + Math.round(lastDpY) + ")" : "none")
+                    + " lastCursor=" + (lastDisplayId >= 0 ? "d" + lastDisplayId + "(" + Math.round(lastDpX) + "," + Math.round(lastDpY) + ")" : "none")
                     + " decision=" + lastDecision;
         }
     }

@@ -102,4 +102,44 @@ public class EdgeTriggerGeometryTest {
         assertFalse(tracker.isDragActive());
         assertNull(tracker.evaluateSample(2, 960f, 1072f, edges));
     }
+
+    @Test public void includesPhoneBoundariesAndTriggersBidirectionallyWhenPhonePointerOn() {
+        var tiles = List.of(
+                phone(-480f, 0f),
+                dex(2, MiracastPlatform.TYPE_WIRED, 0f, 0f, 1920f, 1080f),
+                dex(3, MiracastPlatform.TYPE_WIFI, 1920f, 0f, 1920f, 1080f));
+        var edges = EdgeTriggerGeometry.sharedDexEdges(tiles, EdgeTriggerGeometry.EDGE_TOUCH_TOLERANCE_DP, true);
+        assertEquals(4, edges.size());
+        assertTrue(edges.stream().anyMatch(e -> e.fromId() == 2 && e.toId() == 0 && e.side() == EdgeTriggerGeometry.Side.LEFT));
+        assertTrue(edges.stream().anyMatch(e -> e.fromId() == 0 && e.toId() == 2 && e.side() == EdgeTriggerGeometry.Side.RIGHT));
+        assertTrue(edges.stream().anyMatch(e -> e.fromId() == 2 && e.toId() == 3 && e.side() == EdgeTriggerGeometry.Side.RIGHT));
+        assertTrue(edges.stream().anyMatch(e -> e.fromId() == 3 && e.toId() == 2 && e.side() == EdgeTriggerGeometry.Side.LEFT));
+
+        var tracker = new EdgeTriggerGeometry.Tracker();
+        tracker.onDragStarted();
+        // Dragging directly from DeX (2) left edge toward Phone (0) triggers once immediately.
+        assertNull(tracker.evaluateSample(2, 30f, 500f, edges));
+        var toPhone = tracker.evaluateSample(2, 8f, 500f, edges);
+        assertNotNull(toPhone);
+        assertEquals(2, toPhone.fromId());
+        assertEquals(0, toPhone.toId());
+        assertEquals(EdgeTriggerGeometry.Side.LEFT, toPhone.side());
+        // Hovering at the phone edge must NOT re-trigger.
+        assertNull(tracker.evaluateSample(2, 4f, 502f, edges));
+
+        // Dragging directly from Phone (0) right edge toward DeX (2) triggers once immediately.
+        tracker.onDragStarted();
+        assertNull(tracker.evaluateSample(0, -30f, 500f, edges));
+        var fromPhone = tracker.evaluateSample(0, -8f, 500f, edges);
+        assertNotNull(fromPhone);
+        assertEquals(0, fromPhone.fromId());
+        assertEquals(2, fromPhone.toId());
+        assertEquals(EdgeTriggerGeometry.Side.RIGHT, fromPhone.side());
+        assertTrue(tracker.summary().contains("lastCursor=d0("));
+        // Hovering at the DeX edge on the phone must NOT re-trigger.
+        assertNull(tracker.evaluateSample(0, -4f, 502f, edges));
+        // Moving toward the outer left edge of Phone (0) must NEVER trigger.
+        assertNull(tracker.evaluateSample(0, -450f, 500f, edges));
+        assertNull(tracker.evaluateSample(0, -475f, 500f, edges));
+    }
 }
