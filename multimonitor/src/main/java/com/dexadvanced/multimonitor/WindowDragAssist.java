@@ -848,22 +848,17 @@ final class WindowDragAssist {
         pending = true;
     }
 
+    private static final Pattern PREF_SCHEMA_1 = Pattern.compile("\"schema\"\\s*:\\s*1(?=\\s*[,}])");
+    private static final Pattern PREF_ENABLED_FALSE = Pattern.compile("\"enabled\"\\s*:\\s*false(?=\\s*[,}])");
+
     static boolean parsePreference(String raw) {
         if (raw == null || raw.trim().isEmpty()) return true;
-        try {
-            var json = new JSONObject(raw);
-            if (json.optInt("schema", 1) != 1) return true;
-            return json.optBoolean("enabled", true);
-        } catch (Exception ex) {
-            return true;
-        }
+        if (!PREF_SCHEMA_1.matcher(raw).find()) return true;
+        return !PREF_ENABLED_FALSE.matcher(raw).find();
     }
 
-    static String formatPreference(boolean enabled) throws Exception {
-        var root = new JSONObject();
-        root.put("schema", 1);
-        root.put("enabled", enabled);
-        return root.toString();
+    static String formatPreference(boolean enabled) {
+        return "{\"schema\":1,\"enabled\":" + enabled + "}";
     }
 
     private void loadPreference() {

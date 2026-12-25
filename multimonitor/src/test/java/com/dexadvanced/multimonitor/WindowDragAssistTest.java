@@ -284,10 +284,13 @@ public class WindowDragAssistTest {
         assertEquals(2, WindowDragAssist.participatingDisplayCount(List.of(phone, wired, virtual), Boolean.TRUE));
     }
 
-    @Test public void dragPreferenceDefaultsOnAndRespectsSavedChoice() throws Exception {
+    @Test public void dragPreferenceDefaultsOnAndRespectsSavedChoice() {
         assertTrue(WindowDragAssist.parsePreference(null));
         assertTrue(WindowDragAssist.parsePreference(""));
         assertTrue(WindowDragAssist.parsePreference("invalid-json"));
+        assertTrue(WindowDragAssist.parsePreference("{\"schema\":2,\"enabled\":false}"));
+        assertTrue(WindowDragAssist.parsePreference("{\"schema\":10,\"enabled\":false}"));
+        assertFalse(WindowDragAssist.parsePreference("{ \"schema\" : 1 , \"enabled\" : false }"));
         assertTrue(WindowDragAssist.parsePreference(WindowDragAssist.formatPreference(true)));
         assertFalse(WindowDragAssist.parsePreference(WindowDragAssist.formatPreference(false)));
     }
