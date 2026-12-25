@@ -132,7 +132,7 @@
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
-      "version": "1.2.0-dev.4",
+      "version": "1.2.0-dev.5",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -160,38 +160,38 @@
       ],
       "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
       "filename": "DexAdvanced-multimonitor.apk",
-      "size": 368934,
-      "sha256": "2fbac95cda515b1a6ff6495e7bdd44636649f1ca90fe44dc697c7356f525b981",
+      "size": 393510,
+      "sha256": "231d075e9b3ec5e30bcba19522c0dbbbd85085b9d666e76acd56167074a85474",
       "releaseNotes": {
-        "version": "1.2.0-dev.4",
+        "version": "1.2.0-dev.5",
         "releaseDate": "2026-12-25",
         "translations": {
           "en": {
             "features": [
-              "Generalizes Pointer Layout recovery journal transitions for any display membership change (Miracast receiver switches, Screen X, wired swaps, and phone toggle), keyed strictly by stableIdentity."
+              "Adds Window Drag Assist test modes (Both, Compat only, Reset only) to isolate ENABLE_FLUID_RESIZING compat overrides from the uinput virtual mouse reset on real devices.",
+              "Adds in-app PointerChoreographer drag diagnostics (event counts, gaps, state, and copyable log) without requiring PC ADB."
             ],
             "fixes": [
-              "Fixes \"Restore the pointer layout for the original displays first\" when rearranging a 3-display topology after switching Miracast receivers, reconnecting with new display IDs, or upgrading with an older DEV 2/DEV 3 journal.",
-              "Syncs external edits made in Samsung DeX Settings into the saved profile for that exact display combination so older profiles never overwrite newer layouts.",
-              "Includes full diagnostic reasons (reason, recoveryState, old, new, surviving) when a journal transition cannot proceed safely."
+              "Adds a drag start/end/cancel lifecycle tracker with word-boundary matching and narrow rejection rules so duplicate notifyWindowDragStarted events do not trigger repeated resets inside the same drag when end/cancel signals are emitted.",
+              "Skips dumpsys platform_compat in Reset only mode and tears down uinput/inputAssociation cleanly when switching to Compat only mode."
             ],
             "improvements": [
-              "Preserves per-display ownership baselines for surviving displays, allows detached old journals to transition safely, and keeps interrupted writes and unverifiable surviving journals protected.",
-              "Keeps Window Drag Assist and automatic WFD hdcp off recovery intact; bumps Shizuku UserService version to 30."
+              "Preserves the verified REL_X +1 reset payload and 100ms debounce without injecting any mouse button events or unverified timing changes.",
+              "Keeps all DEV 4 Pointer Layout and automatic WFD hdcp off fixes intact; bumps Shizuku UserService version to 31."
             ]
           },
           "vi": {
             "features": [
-              "Mở rộng chuyển đổi recovery journal của Pointer Layout cho thay đổi membership của mọi màn hình (đổi thiết bị Miracast, Screen X, màn hình có dây và bật/tắt điện thoại), nhận diện hoàn toàn bằng stableIdentity."
+              "Bổ sung chế độ thử nghiệm Window Drag Assist (Cả hai, Chỉ compat, Chỉ reset ảo) để cô lập riêng compat ENABLE_FLUID_RESIZING và reset chuột ảo uinput trên máy thật.",
+              "Thêm chẩn đoán PointerChoreographer ngay trong ứng dụng (số sự kiện, khoảng cách ms, trạng thái drag và nút sao chép log) mà không cần ADB trên PC."
             ],
             "fixes": [
-              "Khắc phục lỗi \"Restore the pointer layout for the original displays first\" khi sắp xếp 3 màn hình sau khi đổi Miracast, reconnect với display ID mới hoặc nâng cấp từ journal cũ của DEV 2/DEV 3.",
-              "Đồng bộ bố cục chỉnh từ Samsung DeX Settings vào profile riêng của đúng tổ hợp màn hình để profile cũ không ghi đè bố cục mới.",
-              "Ghi rõ lý do chẩn đoán (reason, recoveryState, old, new, surviving) khi journal không thể chuyển đổi an toàn."
+              "Bổ sung bộ theo dõi vòng đời drag start/end/cancel và lọc regex chặt chẽ để tránh reset lặp trong cùng một drag khi có tín hiệu kết thúc/hủy, đồng thời không loại nhầm log bắt đầu hợp lệ.",
+              "Bỏ qua dumpsys platform_compat ở chế độ Chỉ reset ảo và gỡ sạch uinput/inputAssociation khi chuyển sang Chỉ compat."
             ],
             "improvements": [
-              "Bảo toàn baseline theo từng màn hình còn tồn tại, cho phép chuyển tiếp an toàn khi journal cũ đã detached, đồng thời vẫn fail-closed với ghi dở dang hoặc journal không xác minh được.",
-              "Giữ nguyên Window Drag Assist và bản sửa tự động WFD hdcp off; tăng phiên bản Shizuku UserService lên 30."
+              "Giữ nguyên payload REL_X +1 và debounce 100ms đã kiểm chứng; không inject nhấn/nhả chuột trái và không tự đổi timing khi chưa có bằng chứng thực nghiệm.",
+              "Giữ nguyên toàn bộ bản sửa Pointer Layout và WFD hdcp off của DEV 4; tăng phiên bản Shizuku UserService lên 31."
             ]
           }
         }
