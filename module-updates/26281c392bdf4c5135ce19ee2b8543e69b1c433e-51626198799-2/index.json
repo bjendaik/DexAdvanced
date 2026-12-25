@@ -200,8 +200,8 @@
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
-      "version": "1.2.0",
-      "releaseState": "stable",
+      "version": "1.2.1-dev.1",
+      "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
       "requiredCapabilities": {
@@ -228,41 +228,25 @@
       ],
       "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
       "filename": "DexAdvanced-multimonitor.apk",
-      "size": 491814,
-      "sha256": "171e80d5087031d3aa3a2db86c8ff8b1336e61e2217c9fa4ec4452365130d07d",
+      "size": 487718,
+      "sha256": "d5fc1ed125880707777868ebce62fa90fac9b6a5c9723755241b698daf4b4033",
       "releaseNotes": {
-        "version": "1.2.0",
+        "version": "1.2.1-dev.1",
         "releaseDate": "2026-12-25",
         "translations": {
           "en": {
-            "features": [
-              "Supports dragging and dropping app windows between multiple DeX displays.",
-              "Adds a direct switch to flow the pointer to the device's main screen right inside DexAdvanced.",
-              "Syncs two-way with Samsung DeX Settings via ContentObserver."
-            ],
+            "features": [],
             "fixes": [
-              "Fixes the device screen waking unexpectedly caused by mouse reset routing.",
-              "Fixes the tested Miracast simultaneous connection failure with a wired display."
+              "Lowered edge approach threshold (MIN_APPROACH_DP) from 0.5 dp to 0.1 dp to better detect slow window drags toward shared display edges (Issue #23)."
             ],
-            "improvements": [
-              "Improves window drag stability across display edges (fixed 2 dp Edge Trigger, External Reset Target, default ON, no root, no virtual reset display).",
-              "Streamlines the UI and adds standard hover tooltips for both switches."
-            ]
+            "improvements": []
           },
           "vi": {
-            "features": [
-              "Hỗ trợ kéo và thả cửa sổ ứng dụng giữa nhiều màn hình DeX.",
-              "Hỗ trợ bật/tắt di chuyển chuột sang màn hình chính ngay trong DexAdvanced.",
-              "Đồng bộ hai chiều với Samsung DeX Settings."
-            ],
+            "features": [],
             "fixes": [
-              "Khắc phục hiện tượng màn hình điện thoại tự sáng do cơ chế reset chuột.",
-              "Khắc phục lỗi kết nối Miracast đồng thời với màn hình có dây đã được kiểm thử."
+              "Giảm ngưỡng nhận diện hướng tiếp cận mép (MIN_APPROACH_DP) từ 0.5 dp xuống 0.1 dp để tăng khả năng phát hiện thao tác kéo cửa sổ chậm đến mép tiếp giáp (Issue #23)."
             ],
-            "improvements": [
-              "Cải thiện độ ổn định khi kéo cửa sổ qua rìa màn hình (Edge Trigger cố định 2 dp, Reset Target External Display, mặc định ON, không cần root, không tạo màn hình ảo reset).",
-              "Tối ưu giao diện và bổ sung chú thích tính năng."
-            ]
+            "improvements": []
           }
         }
       }
