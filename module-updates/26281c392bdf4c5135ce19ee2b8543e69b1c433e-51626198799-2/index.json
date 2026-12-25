@@ -132,7 +132,7 @@
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
-      "version": "1.2.0-dev.5",
+      "version": "1.2.0-dev.6",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -160,38 +160,42 @@
       ],
       "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
       "filename": "DexAdvanced-multimonitor.apk",
-      "size": 393510,
-      "sha256": "231d075e9b3ec5e30bcba19522c0dbbbd85085b9d666e76acd56167074a85474",
+      "size": 409894,
+      "sha256": "58ce6b0f11a1a8797a04317f8cc3dcd99ed3a7c3e9c3984734ca97143f0fdd4a",
       "releaseNotes": {
-        "version": "1.2.0-dev.5",
+        "version": "1.2.0-dev.6",
         "releaseDate": "2026-12-25",
         "translations": {
           "en": {
             "features": [
-              "Adds Window Drag Assist test modes (Both, Compat only, Reset only) to isolate ENABLE_FLUID_RESIZING compat overrides from the uinput virtual mouse reset on real devices.",
-              "Adds in-app PointerChoreographer drag diagnostics (event counts, gaps, state, and copyable log) without requiring PC ADB."
+              "Adds Route only mode (registers and routes the virtual mouse to display 0 without injecting REL_X +1) to separate routing conflicts from reset injection conflicts when phone pointer flow is enabled.",
+              "Adds live display 0 topology detection so Full mode preserves its verified 0 ms behavior when phone pointer flow is off and adapts automatically without reconnecting displays.",
+              "Adds configurable reset delay probing (0 / 30 / 60 / 100 ms) when display 0 is in the pointer topology, with a single-pending scheduler and safe cancellation.",
+              "Adds a safe observe-only InputMonitor capability probe (never calls pilferPointers) reported directly inside in-app drag diagnostics."
             ],
             "fixes": [
-              "Adds a drag start/end/cancel lifecycle tracker with word-boundary matching and narrow rejection rules so duplicate notifyWindowDragStarted events do not trigger repeated resets inside the same drag when end/cancel signals are emitted.",
-              "Skips dumpsys platform_compat in Reset only mode and tears down uinput/inputAssociation cleanly when switching to Compat only mode."
+              "Cancels any pending delayed reset on session stop, mode switch, delay change, end/cancel events, or live phone topology toggle.",
+              "Prevents duplicate reset scheduling while a delayed reset is already pending (SUPPRESSED_PENDING)."
             ],
             "improvements": [
-              "Preserves the verified REL_X +1 reset payload and 100ms debounce without injecting any mouse button events or unverified timing changes.",
-              "Keeps all DEV 4 Pointer Layout and automatic WFD hdcp off fixes intact; bumps Shizuku UserService version to 31."
+              "Includes compat counts (a/e/f), phoneInTopology, delayMs, effectiveDelayMs, pendingCancelled, and inputMonitorProbe in the copyable drag log.",
+              "Keeps all DEV 2-5 Miracast HDCP, Pointer Layout, and recovery journal fixes intact; bumps Shizuku UserService version to 32."
             ]
           },
           "vi": {
             "features": [
-              "Bổ sung chế độ thử nghiệm Window Drag Assist (Cả hai, Chỉ compat, Chỉ reset ảo) để cô lập riêng compat ENABLE_FLUID_RESIZING và reset chuột ảo uinput trên máy thật.",
-              "Thêm chẩn đoán PointerChoreographer ngay trong ứng dụng (số sự kiện, khoảng cách ms, trạng thái drag và nút sao chép log) mà không cần ADB trên PC."
+              "Bổ sung chế độ Chỉ định tuyến (đăng ký và gắn chuột ảo vào display 0 nhưng không gửi REL_X +1) để tách riêng xung đột do định tuyến và xung đột do lệnh reset khi bật di chuyển chuột sang điện thoại.",
+              "Tự động phát hiện display 0 trong topology con trỏ theo thời gian thực: giữ nguyên 0 ms khi tắt chuột sang điện thoại và tự thích ứng không cần kết nối lại màn hình.",
+              "Thêm tùy chọn thử độ trễ reset (0 / 30 / 60 / 100 ms) khi display 0 tham gia topology, đảm bảo chỉ lên lịch một reset chờ và hủy an toàn.",
+              "Thêm probe kiểm tra quyền InputMonitor chỉ quan sát (không bao giờ gọi pilferPointers) và hiển thị kết quả ngay trong log kéo trong ứng dụng."
             ],
             "fixes": [
-              "Bổ sung bộ theo dõi vòng đời drag start/end/cancel và lọc regex chặt chẽ để tránh reset lặp trong cùng một drag khi có tín hiệu kết thúc/hủy, đồng thời không loại nhầm log bắt đầu hợp lệ.",
-              "Bỏ qua dumpsys platform_compat ở chế độ Chỉ reset ảo và gỡ sạch uinput/inputAssociation khi chuyển sang Chỉ compat."
+              "Hủy ngay reset đang chờ khi dừng phiên, đổi chế độ, đổi độ trễ, có tín hiệu kết thúc/hủy hoặc khi bật/tắt chuột sang điện thoại.",
+              "Chặn lên lịch trùng khi đã có một reset đang chờ (SUPPRESSED_PENDING)."
             ],
             "improvements": [
-              "Giữ nguyên payload REL_X +1 và debounce 100ms đã kiểm chứng; không inject nhấn/nhả chuột trái và không tự đổi timing khi chưa có bằng chứng thực nghiệm.",
-              "Giữ nguyên toàn bộ bản sửa Pointer Layout và WFD hdcp off của DEV 4; tăng phiên bản Shizuku UserService lên 31."
+              "Bổ sung bộ đếm compat (a/e/f), phoneInTopology, delayMs, effectiveDelayMs, pendingCancelled và inputMonitorProbe vào log sao chép.",
+              "Giữ nguyên toàn bộ bản sửa Miracast HDCP, Pointer Layout và recovery journal từ DEV 2–5; tăng phiên bản Shizuku UserService lên 32."
             ]
           }
         }
