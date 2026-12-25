@@ -85,6 +85,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private String restoredPointerMembership = "";
     private String lastObservedTopologySig = "";
     private String syncedTopologySig = "";
+    private String lastObservedTopologyRev = "";
     private long topologyChangedAt;
     private final Set<Integer> connectedPointerDisplays = new java.util.HashSet<>();
 
@@ -134,11 +135,17 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             if (!pointerListenerRegistered) schedulePointerSync();
             if (!screens.isEmpty()) {
                 try {
-                    result.putBundle("pointerLayout", PointerLayout.read(controller, screens));
+                    Bundle layoutBundle = PointerLayout.read(controller, screens);
+                    result.putBundle("pointerLayout", layoutBundle);
                     String currentSig = PointerLayout.topologySignature(controller, screens);
+                    String currentRev = layoutBundle.getString("revision", "");
                     if (!currentSig.isEmpty() && (!currentSig.equals(lastObservedTopologySig)
                             || !currentSig.equals(syncedTopologySig))) {
                         observeTopologySignature(currentSig, SystemClock.elapsedRealtime());
+                    } else if (!currentRev.isEmpty() && !currentRev.equals(lastObservedTopologyRev)
+                            && !currentSig.isEmpty() && currentSig.equals(syncedTopologySig)) {
+                        lastObservedTopologyRev = currentRev;
+                        schedulePointerSync();
                     }
                 } catch (Exception | LinkageError error) {
                     result.putString("pointerLayoutError", error.toString());
@@ -396,6 +403,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             restoredPointerMembership = "";
             lastObservedTopologySig = "";
             syncedTopologySig = "";
+            lastObservedTopologyRev = "";
             topologyChangedAt = 0;
             connectedPointerDisplays.clear();
         } catch (Exception | LinkageError error) {
@@ -735,12 +743,14 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             connectedPointerDisplays.clear();
             savePointerLayout();
             try {
-                String sig = PointerLayout.topologySignature(controller, controller.screens());
+                var afterScreens = controller.screens();
+                String sig = PointerLayout.topologySignature(controller, afterScreens);
                 if (!sig.isEmpty()) {
                     lastObservedTopologySig = sig;
                     syncedTopologySig = sig;
                     topologyChangedAt = 0;
                 }
+                lastObservedTopologyRev = PointerLayout.read(controller, afterScreens).getString("revision", "");
             } catch (Exception | LinkageError ignored) {
                 // Next sync will refresh signature if topology read failed right after commit.
             }
@@ -800,6 +810,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             var status = controller.status();
             var screens = controller.screens();
             long now = SystemClock.elapsedRealtime();
+            boolean stableSameTopology = false;
             if (!screens.isEmpty()) {
                 try {
                     String currentSig = PointerLayout.topologySignature(controller, screens);
@@ -814,6 +825,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                             worker.postDelayed(pointerSync, waitMs);
                             return;
                         }
+                        stableSameTopology = !syncedTopologySig.isEmpty() && syncedTopologySig.equals(currentSig);
                         if (!syncedTopologySig.isEmpty() && !syncedTopologySig.equals(currentSig)) {
                             log("Pointer topology settled: " + syncedTopologySig + " -> " + currentSig);
                         }
@@ -844,7 +856,11 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 waitingForWireless = true;
                 var layouts = pointerLayouts();
                 var ownership = layouts.ownership();
-                if (PointerLayout.canRestoreProfile(ownership, layouts.isRestorePaused())) {
+                if (stableSameTopology && connectedPointerDisplays.isEmpty() && !layouts.isRestorePaused()) {
+                    if (PointerLayout.syncExternalEdit(controller, layouts, ownership)) {
+                        log("Synced external pointer layout edit from Samsung Settings");
+                    }
+                } else if (PointerLayout.canRestoreProfile(ownership, layouts.isRestorePaused())) {
                     var restored = PointerLayout.restoreSaved(controller, layouts, restoredPointerMembership, ownership,
                             connectedPointerDisplays);
                     restoredPointerMembership = restored.membership();
@@ -855,10 +871,12 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                     connectedPointerDisplays.clear();
                 }
                 try {
-                    String afterSig = PointerLayout.topologySignature(controller, controller.screens());
+                    var afterScreens = controller.screens();
+                    String afterSig = PointerLayout.topologySignature(controller, afterScreens);
                     if (!afterSig.isEmpty()) {
                         lastObservedTopologySig = afterSig;
                         syncedTopologySig = afterSig;
+                        lastObservedTopologyRev = PointerLayout.read(controller, afterScreens).getString("revision", "");
                     }
                 } catch (UnsupportedOperationException unavailable) {
                     // Older firmware without DisplayTopology.

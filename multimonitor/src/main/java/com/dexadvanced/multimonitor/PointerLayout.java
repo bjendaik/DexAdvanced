@@ -467,11 +467,11 @@ final class PointerLayout {
                 throw new IllegalStateException("Could not verify the ownership of every display in the pointer layout");
             }
             String phoneId = phoneIdentity(layout);
-            var resolved = transitionOriginal(previous, layout.revision(), layout.observed().values(), positions, primary, phoneId);
-            if (resolved == null) {
-                throw new IllegalStateException("Restore the pointer layout for the original displays first");
+            var outcome = evaluateTransition(previous, layout.revision(), layout.observed().values(), positions, primary, phoneId);
+            if (outcome.original() == null) {
+                throw new IllegalStateException("Restore the pointer layout for the original displays first: " + outcome.reason());
             }
-            original.putAll(resolved);
+            original.putAll(outcome.original());
             var candidateRevision = new Layout(topology, primary, candidate, layout.live(), layout.screens(), layout.observed());
             store.saveOwnership(new Ownership(candidateRevision.revision(), original, layout.revision()));
         }
@@ -492,6 +492,12 @@ final class PointerLayout {
         }
         return true;
     }
+
+    record TransitionOutcome(
+            Map<String, PointerLayoutStore.Position> original,
+            String reason,
+            RecoveryState recoveryState
+    ) {}
 
     static String phoneIdentity(Layout layout) {
         var screen = layout.observed().get(Display.DEFAULT_DISPLAY);
@@ -525,12 +531,6 @@ final class PointerLayout {
         return diff.size() == 1 && diff.contains(phoneId);
     }
 
-    /**
-     * Computes the baseline {@code original} map for the next journal write.
-     * Supports safe transitions when Samsung DeX adds or removes the phone display (#0),
-     * preserving surviving DeX relative offsets without deleting the journal.
-     * Returns {@code null} when an unrelated display changed.
-     */
     static Map<String, PointerLayoutStore.Position> transitionOriginal(
             Ownership previous,
             String currentRevision,
@@ -539,68 +539,148 @@ final class PointerLayout {
             int primary,
             String phoneId
     ) {
+        return evaluateTransition(previous, currentRevision, observed, livePositions, primary, phoneId).original();
+    }
+
+    /**
+     * Evaluates whether a previous recovery journal can safely transition to the current display
+     * membership (identified strictly by {@code stableIdentity}, never by transient display ID).
+     *
+     * <p>Preserves original baselines for surviving displays still at our applied offset, adopts
+     * external Samsung Settings edits instead of overwriting them, allows detached old journals to
+     * transition, and fails closed on interrupted writes ({@code priorRevision != null}) or
+     * unverifiable surviving entries while reporting detailed diagnostics.
+     */
+    static TransitionOutcome evaluateTransition(
+            Ownership previous,
+            String currentRevision,
+            java.util.Collection<MiracastPlatform.Screen> observed,
+            Map<String, Tile> livePositions,
+            int primary,
+            String phoneId
+    ) {
         if (previous == null) {
-            return toRelativePositions(livePositions, primary);
+            return new TransitionOutcome(toRelativePositions(livePositions, primary),
+                    "fresh_journal", RecoveryState.RESTORED);
         }
-        if (previous.priorRevision() != null) {
-            throw new IllegalStateException("Restore the interrupted pointer layout before applying another change");
-        }
-        if (previous.original().keySet().equals(livePositions.keySet())) {
-            if (previous.revision().equals(currentRevision)) {
-                return new LinkedHashMap<>(previous.original());
-            }
-            return toRelativePositions(livePositions, primary);
-        }
-        String resolvedPhoneId = phoneId != null && !phoneId.isEmpty()
-                ? phoneId : journalPhoneIdentity(previous.revision());
-        if (!isPhoneOnlyDifference(previous.original().keySet(), livePositions.keySet(), resolvedPhoneId)) {
-            return null;
-        }
+        var oldSet = previous.original().keySet();
+        var newSet = livePositions.keySet();
         var surviving = new LinkedHashMap<String, Tile>();
         for (var entry : livePositions.entrySet()) {
-            if (previous.original().containsKey(entry.getKey())) {
+            if (oldSet.contains(entry.getKey())) {
                 surviving.put(entry.getKey(), entry.getValue());
             }
         }
-        if (surviving.size() < 2) return null;
+        if (previous.priorRevision() != null) {
+            String diag = transitionDiagnostic("interrupted_write", oldSet, newSet, surviving.keySet(), RecoveryState.PENDING);
+            throw new IllegalStateException("Restore the interrupted pointer layout before applying another change: " + diag);
+        }
+        if (oldSet.equals(newSet)) {
+            if (previous.revision().equals(currentRevision)) {
+                return new TransitionOutcome(new LinkedHashMap<>(previous.original()),
+                        "same_membership_owned_revision", RecoveryState.RESTORED);
+            }
+            return new TransitionOutcome(toRelativePositions(livePositions, primary),
+                    "same_membership_external_revision", RecoveryState.SUPERSEDED);
+        }
+        if (surviving.size() < 2) {
+            String diag = transitionDiagnostic("old_journal_detached", oldSet, newSet, surviving.keySet(), RecoveryState.DETACHED);
+            return new TransitionOutcome(toRelativePositions(livePositions, primary), diag, RecoveryState.DETACHED);
+        }
 
-        var applied = journalPositions(previous.revision(), observed, previous.original().keySet());
-        if (!applied.keySet().containsAll(surviving.keySet())) return null;
+        var applied = journalPositions(previous.revision(), observed, oldSet);
+        if (!applied.keySet().containsAll(surviving.keySet())) {
+            String diag = transitionDiagnostic("unverifiable_surviving_applied", oldSet, newSet, surviving.keySet(), RecoveryState.PENDING)
+                    + ", appliedKeys=" + identityTokens(applied.keySet());
+            return new TransitionOutcome(null, diag, RecoveryState.PENDING);
+        }
 
+        String resolvedPhoneId = phoneId != null && !phoneId.isEmpty()
+                ? phoneId : journalPhoneIdentity(previous.revision());
+        boolean phoneOnly = isPhoneOnlyDifference(oldSet, newSet, resolvedPhoneId);
         String survivingAnchor = surviving.entrySet().stream()
                 .filter(entry -> entry.getValue().id() == primary)
                 .map(Map.Entry::getKey).findFirst().orElse(surviving.keySet().iterator().next());
-        var projectedSurviving = projectOffsets(applied, previous.original(), surviving, survivingAnchor);
+        Tile anchorLive = surviving.get(survivingAnchor);
+        var originalOffsets = projectOffsets(applied, previous.original(), surviving, survivingAnchor);
+        var appliedOffsets = projectOffsets(applied, Map.of(), surviving, survivingAnchor);
 
         var candidateTiles = new LinkedHashMap<Integer, Tile>();
+        boolean anyOwnedStillMoved = false;
+        boolean anyExternalMove = false;
         for (var entry : surviving.entrySet()) {
+            String identity = entry.getKey();
             Tile tile = entry.getValue();
-            var offset = projectedSurviving.get(entry.getKey());
-            candidateTiles.put(tile.id(), tile.at(offset.x(), offset.y()));
-        }
-        if (livePositions.size() > previous.original().size()) {
-            Tile anchorLive = surviving.get(survivingAnchor);
-            Tile phoneLive = livePositions.get(resolvedPhoneId);
-            if (phoneLive != null && anchorLive != null) {
-                Tile phonePlaced = phoneLive.at(phoneLive.x() - anchorLive.x(), phoneLive.y() - anchorLive.y());
-                candidateTiles.put(phoneLive.id(), phonePlaced);
+            var actual = new PointerLayoutStore.Position(tile.x() - anchorLive.x(), tile.y() - anchorLive.y());
+            var originalOffset = originalOffsets.get(identity);
+            var appliedOffset = appliedOffsets.get(identity);
+            if (sameOffset(actual, originalOffset)) {
+                candidateTiles.put(tile.id(), tile.at(originalOffset.x(), originalOffset.y()));
+            } else if (sameOffset(actual, appliedOffset)) {
+                anyOwnedStillMoved = true;
+                candidateTiles.put(tile.id(), tile.at(originalOffset.x(), originalOffset.y()));
+            } else {
+                anyExternalMove = true;
+                candidateTiles.put(tile.id(), tile.at(actual.x(), actual.y()));
             }
         }
+        // Attach newly added displays (phone #0 or replacement Miracast/wired) at their live offset relative to anchor.
+        for (var entry : livePositions.entrySet()) {
+            if (surviving.containsKey(entry.getKey())) continue;
+            Tile added = entry.getValue();
+            candidateTiles.put(added.id(), added.at(added.x() - anchorLive.x(), added.y() - anchorLive.y()));
+        }
+
+        RecoveryState state;
+        String reasonTag;
+        if (!anyOwnedStillMoved && anyExternalMove) {
+            state = RecoveryState.SUPERSEDED;
+            reasonTag = phoneOnly ? "phone_transition_superseded" : "membership_transition_superseded";
+            return new TransitionOutcome(toRelativePositions(livePositions, primary),
+                    transitionDiagnostic(reasonTag, oldSet, newSet, surviving.keySet(), state), state);
+        }
         if (!isConnectedNonOverlapping(candidateTiles)) {
-            // If Samsung's new 3-display layout conflicts with the prior 2-display baseline,
-            // record the actual pre-edit layout rather than storing an overlapping recovery target.
-            return toRelativePositions(livePositions, primary);
+            state = RecoveryState.SUPERSEDED;
+            reasonTag = phoneOnly ? "phone_transition_overlap_fallback" : "membership_transition_overlap_fallback";
+            return new TransitionOutcome(toRelativePositions(livePositions, primary),
+                    transitionDiagnostic(reasonTag, oldSet, newSet, surviving.keySet(), state), state);
         }
         Tile primaryTile = candidateTiles.get(primary);
-        if (primaryTile == null) return toRelativePositions(livePositions, primary);
+        if (primaryTile == null) {
+            state = RecoveryState.SUPERSEDED;
+            reasonTag = "membership_transition_primary_fallback";
+            return new TransitionOutcome(toRelativePositions(livePositions, primary),
+                    transitionDiagnostic(reasonTag, oldSet, newSet, surviving.keySet(), state), state);
+        }
         var result = new LinkedHashMap<String, PointerLayoutStore.Position>();
         for (var entry : livePositions.entrySet()) {
             Tile placed = candidateTiles.get(entry.getValue().id());
-            if (placed == null) return toRelativePositions(livePositions, primary);
+            if (placed == null) {
+                return new TransitionOutcome(toRelativePositions(livePositions, primary),
+                        transitionDiagnostic("membership_transition_incomplete_fallback", oldSet, newSet, surviving.keySet(), RecoveryState.SUPERSEDED),
+                        RecoveryState.SUPERSEDED);
+            }
             result.put(entry.getKey(), new PointerLayoutStore.Position(
                     placed.x() - primaryTile.x(), placed.y() - primaryTile.y()));
         }
-        return result;
+        state = anyOwnedStillMoved ? RecoveryState.RESTORED : RecoveryState.SUPERSEDED;
+        reasonTag = phoneOnly ? "phone_transition_preserved" : "membership_transition_preserved";
+        return new TransitionOutcome(result,
+                transitionDiagnostic(reasonTag, oldSet, newSet, surviving.keySet(), state), state);
+    }
+
+    private static String transitionDiagnostic(
+            String reason,
+            Set<String> oldSet,
+            Set<String> newSet,
+            Set<String> surviving,
+            RecoveryState state
+    ) {
+        return "reason=" + reason
+                + ", recoveryState=" + state
+                + ", old=" + identityTokens(oldSet)
+                + ", new=" + identityTokens(newSet)
+                + ", surviving=" + identityTokens(surviving);
     }
 
     private static Map<String, PointerLayoutStore.Position> toRelativePositions(Map<String, Tile> positions, int primary) {
@@ -656,6 +736,54 @@ final class PointerLayout {
         store.remember(positions);
     }
 
+    /**
+     * Captures layout edits performed externally (e.g. Samsung DeX Settings) on an already-settled
+     * topology so future reconnects or toggles preserve the user's newest arrangement instead of
+     * overwriting it with an older saved profile.
+     */
+    static boolean syncExternalEdit(MiracastPlatform platform, PointerLayoutStore store, Ownership ownership)
+            throws Exception {
+        return syncExternalEdit(Backend.of(platform), store, ownership);
+    }
+
+    static boolean syncExternalEdit(Backend platform, PointerLayoutStore store, Ownership ownership)
+            throws Exception {
+        Layout layout = inspect(platform, platform.screens());
+        Map<String, Tile> displays = byIdentity(layout);
+        if (displays.size() < 2) return false;
+        if (displays.values().stream().anyMatch(tile -> layout.observed().get(tile.id()).state() != Display.STATE_ON)) {
+            return false;
+        }
+        String anchor = displays.entrySet().stream()
+                .filter(entry -> entry.getValue().id() == layout.primary())
+                .map(Map.Entry::getKey).findFirst().orElse(null);
+        if (anchor == null) return false;
+        Tile currentAnchor = displays.get(anchor);
+
+        var saved = store.find(displays.keySet());
+        if (!saved.isEmpty()) {
+            var savedOffsets = projectOffsets(displays, saved, displays, anchor);
+            var savedTiles = new LinkedHashMap<Integer, Tile>();
+            displays.forEach((identity, tile) -> {
+                var offset = savedOffsets.get(identity);
+                savedTiles.put(tile.id(), tile.at(currentAnchor.x() + offset.x(), currentAnchor.y() + offset.y()));
+            });
+            if (sameArrangement(savedTiles, layout.live(), layout.primary())) {
+                return false;
+            }
+            remember(layout, displays, store);
+            return true;
+        }
+
+        if (ownership != null && ownership.priorRevision() == null
+                && ownership.original().keySet().equals(displays.keySet())
+                && !ownership.revision().equals(layout.revision())) {
+            remember(layout, displays, store);
+            return true;
+        }
+        return false;
+    }
+
     record Restore(String membership, boolean changed) {}
 
     static Restore restoreSaved(MiracastPlatform platform, PointerLayoutStore store, String previous,
@@ -678,13 +806,17 @@ final class PointerLayout {
         boolean sameMembership = displays.keySet().equals(ownership.original().keySet());
         boolean phoneTransition = !sameMembership
                 && isPhoneOnlyDifference(ownership.original().keySet(), displays.keySet(), phoneId);
-        if (!sameMembership && !phoneTransition) {
-            return new Restore("", false);
-        }
         boolean connected = displays.values().stream().anyMatch(tile -> connectedDisplays.contains(tile.id()));
         String membership = new TreeMap<>(displays).entrySet().stream()
                 .map(entry -> entry.getKey() + "=" + entry.getValue().id())
                 .collect(java.util.stream.Collectors.joining("|"));
+        if (!sameMembership && !phoneTransition) {
+            // Non-phone membership change (e.g. switching Miracast receiver A -> B):
+            // only apply an exact profile saved for this specific display combination on connect.
+            if (!connected) return new Restore(membership, false);
+            var exactSaved = store.find(displays.keySet());
+            if (exactSaved.isEmpty()) return new Restore(membership, false);
+        }
         if (membership.equals(previous) && !connected) {
             return new Restore(membership, false);
         }
@@ -714,7 +846,7 @@ final class PointerLayout {
                     var offset = savedOffsets.get(identity);
                     restored.put(tile.id(), tile.at(currentAnchor.x() + offset.x(), currentAnchor.y() + offset.y()));
                 });
-            } else if (displays.size() < ownership.original().size()) {
+            } else if (phoneTransition && displays.size() < ownership.original().size()) {
                 // 3 -> 2 (phone removed): preserve DeX pair relative offsets if they were touching in a saved profile.
                 var superset = store.findContaining(displays.keySet());
                 if (superset.isEmpty()) return new Restore(membership, false);
@@ -723,7 +855,7 @@ final class PointerLayout {
                     var offset = savedOffsets.get(identity);
                     restored.put(tile.id(), tile.at(currentAnchor.x() + offset.x(), currentAnchor.y() + offset.y()));
                 });
-            } else {
+            } else if (phoneTransition) {
                 // 2 -> 3 (phone added): keep saved DeX pair relative offsets and attach phone without overlap.
                 var dexDisplays = new LinkedHashMap<>(displays);
                 dexDisplays.remove(phoneId);
@@ -755,6 +887,8 @@ final class PointerLayout {
                 } else {
                     restored.put(phoneLive.id(), snap(phoneLive, List.copyOf(dexPlaced.values())));
                 }
+            } else {
+                return new Restore(membership, false);
             }
         }
 

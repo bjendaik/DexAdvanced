@@ -497,21 +497,87 @@ public final class PointerLayoutTest {
         assertEquals(1920f, transitionedDown.get("wifi:02:aa:bb:cc:dd:01").x(), 0.1f);
         assertEquals(0f, transitionedDown.get("wifi:02:aa:bb:cc:dd:01").y(), 0.1f);
 
-        // Unrelated external monitor swap is still rejected (returns null).
+        // Switching Miracast receiver A -> B in 2-display mode (detached old journal, surviving size < 2) transitions safely.
         var swappedLive = Map.of(
                 "local:other", new PointerLayout.Tile(12, 0f, 0f, 1920f, 1080f),
                 "wifi:02:aa:bb:cc:dd:01", new PointerLayout.Tile(9, 1920f, 0f, 1920f, 1080f));
-        assertEquals(null, PointerLayout.transitionOriginal(twoOwnership, "swap-rev", observed, swappedLive, 12, "local:phone"));
+        var detachedOutcome = PointerLayout.evaluateTransition(twoOwnership, "swap-rev", observed, swappedLive, 12, "local:phone");
+        assertEquals(PointerLayout.RecoveryState.DETACHED, detachedOutcome.recoveryState());
+        assertEquals(0f, detachedOutcome.original().get("local:other").x(), 0.1f);
+        assertEquals(1920f, detachedOutcome.original().get("wifi:02:aa:bb:cc:dd:01").x(), 0.1f);
+        assertTrue(detachedOutcome.reason().contains("old_journal_detached"));
 
-        // Interrupted write still fails closed.
+        // Interrupted write still fails closed with diagnostic details.
         var interrupted = new PointerLayout.Ownership(revThree, threeOwnership.original(), "prior-rev");
         try {
             PointerLayout.transitionOriginal(interrupted, "two-rev", observed, liveTwo, 7, "local:phone");
             fail("Expected IllegalStateException for interrupted write");
         } catch (IllegalStateException expected) {
-            assertTrue(expected.getMessage().contains("interrupted"));
+            assertTrue(expected.getMessage().contains("interrupted_write"));
+            assertTrue(expected.getMessage().contains("old="));
+            assertTrue(expected.getMessage().contains("new="));
+            assertTrue(expected.getMessage().contains("surviving="));
         }
         assertEquals("local:phone", PointerLayout.journalPhoneIdentity(revThree));
+    }
+
+    @Test public void evaluateTransitionHandlesMiracastSwitchScreenXReconnectAndDiagnostics() {
+        var phone = phone();
+        var wiredReconnected = new MiracastPlatform.Screen(15, "local:hdmi", "Monitor", 2, 15, 1920, 1080, 160, 60, 2, 2, 0);
+        var wifiA = new MiracastPlatform.Screen(9, "wifi:02:aa:bb:cc:dd:01", "TV-A", 3, 9, 1920, 1080, 160, 60, 2, 2, 0);
+        var screenX = new MiracastPlatform.Screen(22, "wifi:desktop:02:bb:cc:dd:ee:02", "Screen X", 3, 22, 1920, 1080, 160, 60, 2, 2, 0);
+        var observed = List.of(phone, wiredReconnected, wifiA, screenX);
+
+        // Old 3-display journal with phone + wired (#7) + Miracast A (#9); DexAdvanced moved wired from (540,0) to (540,120).
+        String revOld = "0{0=Tile[id=0, x=0.0, y=0.0, width=540.0, height=1200.0], "
+                + "7=Tile[id=7, x=540.0, y=120.0, width=1920.0, height=1080.0], "
+                + "9=Tile[id=9, x=2460.0, y=120.0, width=1920.0, height=1080.0]}"
+                + "|0:local:phone:1:0:1080x2400@320/0/0/|7:local:hdmi:2:7:1920x1080@160/2/0/|9:wifi:02:aa:bb:cc:dd:01:3:9:1920x1080@160/2/0/";
+        var oldOwnership = new PointerLayout.Ownership(revOld, Map.of(
+                "local:phone", new PointerLayoutStore.Position(0f, 0f),
+                "local:hdmi", new PointerLayoutStore.Position(540f, 0f),
+                "wifi:02:aa:bb:cc:dd:01", new PointerLayoutStore.Position(2460f, 0f)), null);
+
+        // Switch Miracast A -> Screen X with NEW display IDs (7->15, 9->22); surviving={phone, hdmi} still at applied offset.
+        var liveScreenXOwned = Map.of(
+                "local:phone", new PointerLayout.Tile(0, 0f, 0f, 540f, 1200f),
+                "local:hdmi", new PointerLayout.Tile(15, 540f, 120f, 1920f, 1080f),
+                "wifi:02:bb:cc:dd:ee:02", new PointerLayout.Tile(22, 2460f, 120f, 1920f, 1080f));
+        var ownedOutcome = PointerLayout.evaluateTransition(oldOwnership, "screenx-rev", observed, liveScreenXOwned, 0, "local:phone");
+        assertEquals(PointerLayout.RecoveryState.RESTORED, ownedOutcome.recoveryState());
+        assertEquals(0f, ownedOutcome.original().get("local:hdmi").y(), 0.1f); // Preserved true original baseline (0, not 120)
+        assertEquals(2460f, ownedOutcome.original().get("wifi:02:bb:cc:dd:ee:02").x(), 0.1f);
+
+        // Same switch, except user already rearranged surviving wired display in Samsung Settings -> SUPERSEDED, never overwrites!
+        var liveScreenXSamsung = Map.of(
+                "local:phone", new PointerLayout.Tile(0, 0f, 0f, 540f, 1200f),
+                "local:hdmi", new PointerLayout.Tile(15, 540f, -300f, 1920f, 1080f),
+                "wifi:02:bb:cc:dd:ee:02", new PointerLayout.Tile(22, 2460f, -300f, 1920f, 1080f));
+        var supersededOutcome = PointerLayout.evaluateTransition(oldOwnership, "screenx-samsung", observed, liveScreenXSamsung, 0, "local:phone");
+        assertEquals(PointerLayout.RecoveryState.SUPERSEDED, supersededOutcome.recoveryState());
+        assertEquals(-300f, supersededOutcome.original().get("local:hdmi").y(), 0.1f);
+        assertTrue(supersededOutcome.reason().contains("membership_transition_superseded"));
+
+        // DEV 2/3 upgrade journal: old {wired, wifiA}, now {phone, wired, screenX} -> surviving={wired} (DETACHED).
+        String revDev2 = "7{7=Tile[id=7, x=0.0, y=0.0, width=1920.0, height=1080.0], "
+                + "9=Tile[id=9, x=1920.0, y=0.0, width=1920.0, height=1080.0]}"
+                + "|7:local:hdmi:2:7:1920x1080@160/2/0/|9:wifi:02:aa:bb:cc:dd:01:3:9:1920x1080@160/2/0/";
+        var dev2Ownership = new PointerLayout.Ownership(revDev2, Map.of(
+                "local:hdmi", new PointerLayoutStore.Position(0f, 0f),
+                "wifi:02:aa:bb:cc:dd:01", new PointerLayoutStore.Position(1920f, 0f)), null);
+        var upgradeOutcome = PointerLayout.evaluateTransition(dev2Ownership, "dev4-rev", observed, liveScreenXSamsung, 0, "local:phone");
+        assertEquals(PointerLayout.RecoveryState.DETACHED, upgradeOutcome.recoveryState());
+        assertEquals(-300f, upgradeOutcome.original().get("local:hdmi").y(), 0.1f);
+
+        // Corrupt/unparseable revision while 2+ displays survive -> MUST fail closed (null) with diagnostics!
+        var corruptOwnership = new PointerLayout.Ownership("corrupt-rev", oldOwnership.original(), null);
+        var failedOutcome = PointerLayout.evaluateTransition(corruptOwnership, "screenx-rev", observed, liveScreenXOwned, 0, "local:phone");
+        assertEquals(null, failedOutcome.original());
+        assertEquals(PointerLayout.RecoveryState.PENDING, failedOutcome.recoveryState());
+        assertTrue(failedOutcome.reason().contains("unverifiable_surviving_applied"));
+        assertTrue(failedOutcome.reason().contains("old="));
+        assertTrue(failedOutcome.reason().contains("new="));
+        assertTrue(failedOutcome.reason().contains("surviving="));
     }
 
     @Test public void connectedNonOverlappingChecksGraphAndOverlap() {
