@@ -602,6 +602,7 @@ private fun DragTargetSelector(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         val options = listOf(
+            WindowDragAssist.TARGET_ISOLATED_VIRTUAL to R.string.zzz_mm_drag_zzzz_target_virtual,
             WindowDragAssist.TARGET_AUTO to R.string.zzz_mm_drag_zzz_target_auto,
             WindowDragAssist.TARGET_UNASSOCIATED to R.string.zzz_mm_drag_zz_target_unassoc,
             WindowDragAssist.TARGET_EXTERNAL to R.string.zzz_mm_drag_zz_target_external,

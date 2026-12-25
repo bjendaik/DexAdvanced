@@ -92,4 +92,5 @@
     <string name="zzz_mm_drag_zz_target_phone">Display 0 (phone)</string>
     <string name="zzz_mm_drag_zz_target_hint">When phone pointer is OFF, DexAdvanced always uses Display 0 (0 ms). When ON, Display 0 triggers split-screen; test Unassociated or External display.</string>
     <string name="zzz_mm_drag_zzz_target_auto">Auto</string>
+    <string name="zzz_mm_drag_zzzz_target_virtual">Isolated virtual (64×64)</string>
 </resources>

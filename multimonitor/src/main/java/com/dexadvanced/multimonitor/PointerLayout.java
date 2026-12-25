@@ -402,10 +402,14 @@ final class PointerLayout {
     }
 
     static Boolean phoneInTopology(Backend platform, List<MiracastPlatform.Screen> screens) {
+        return displayInTopology(platform, screens, Display.DEFAULT_DISPLAY);
+    }
+
+    static Boolean displayInTopology(Backend platform, List<MiracastPlatform.Screen> screens, int displayId) {
         try {
             Layout layout = inspect(platform, screens);
             if (layout.saved().isEmpty()) return null;
-            return layout.saved().containsKey(Display.DEFAULT_DISPLAY);
+            return layout.saved().containsKey(displayId);
         } catch (Exception | LinkageError ex) {
             return null;
         }

@@ -45,9 +45,9 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private final WindowDragAssist windowDrag;
     private final Runnable pointerSync = this::syncPointerLayout;
     private final DisplayManager.DisplayListener pointerDisplays = new DisplayManager.DisplayListener() {
-        @Override public void onDisplayAdded(int id) { schedulePointerReconnect(id); }
-        @Override public void onDisplayChanged(int id) { windowDrag.displaysChanged(); schedulePointerSync(); }
-        @Override public void onDisplayRemoved(int id) { windowDrag.displaysChanged(); schedulePointerSync(); }
+        @Override public void onDisplayAdded(int id) { if (id != windowDrag.isolatedDisplayId()) schedulePointerReconnect(id); }
+        @Override public void onDisplayChanged(int id) { if (id != windowDrag.isolatedDisplayId()) { windowDrag.displaysChanged(); schedulePointerSync(); } }
+        @Override public void onDisplayRemoved(int id) { if (id != windowDrag.isolatedDisplayId()) { windowDrag.displaysChanged(); schedulePointerSync(); } }
     };
     private final Runnable poll = this::observeAttempt;
     private final Runnable endScan = this::finishDiscovery;
@@ -121,11 +121,12 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         thread.start();
         worker = new Handler(thread.getLooper());
         windowDrag = new WindowDragAssist(
+                appContext,
                 packageName,
                 () -> new MiracastPlatform().screens(),
-                screens -> {
+                (screens, displayId) -> {
                     try {
-                        return PointerLayout.phoneInTopology(PointerLayout.Backend.of(new MiracastPlatform()), screens);
+                        return PointerLayout.displayInTopology(PointerLayout.Backend.of(new MiracastPlatform()), screens, displayId);
                     } catch (Exception | LinkageError ex) {
                         return null;
                     }

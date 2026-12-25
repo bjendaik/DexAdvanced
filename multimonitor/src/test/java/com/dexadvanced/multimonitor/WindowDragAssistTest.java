@@ -126,16 +126,80 @@ public class WindowDragAssistTest {
         assertEquals(1L, tracker.snapshot().pendingCancelled());
 
         String formatted = tracker.snapshot().format(
-                WindowDragAssist.Mode.ROUTE_ONLY, true, "local:1234", 0, 2, 10, 1,
-                Boolean.TRUE, WindowDragAssist.ResetTarget.UNASSOCIATED, WindowDragAssist.ResetTarget.UNASSOCIATED,
-                60, 0, "ok:InputManagerGlobal");
+                WindowDragAssist.Mode.ROUTE_ONLY, true, "d17:virtual:virtual:1234", 0, 2, 10, 1,
+                Boolean.TRUE, WindowDragAssist.ResetTarget.ISOLATED_VIRTUAL, WindowDragAssist.ResetTarget.ISOLATED_VIRTUAL,
+                0, 0, 17, "virtual:com.android.shell,2000,DexAdvanced Drag Reset Display,0", true,
+                "true:DisplayViewport{...}", "false", "dexadvanced-window-drag-reset -> virtual:...",
+                "Viewport displayId=17", "VERIFIED", "clean", "unavailable:SecurityException");
         assertTrue(formatted.contains("mode=route_only"));
-        assertTrue(formatted.contains("route=local:1234"));
-        assertTrue(formatted.contains("target=unassociated effectiveTarget=unassociated"));
-        assertTrue(formatted.contains("ownedCompat=0 (a=2,e=10,f=1)"));
-        assertTrue(formatted.contains("phoneInTopology=true target=unassociated effectiveTarget=unassociated delayMs=60 effectiveDelayMs=0"));
-        assertTrue(formatted.contains("inputMonitorProbe=ok:InputManagerGlobal"));
+        assertTrue(formatted.contains("route=d17:virtual:virtual:1234"));
+        assertTrue(formatted.contains("virtualDisplayId=17 virtualPrivate=true virtualInTopology=false"));
+        assertTrue(formatted.contains("isolation=VERIFIED cleanupStatus=clean"));
+        assertTrue(formatted.contains("buttonReleaseObserved=unavailable(no MONITOR_INPUT)"));
         assertTrue(formatted.contains("pendingCancelled=1"));
+    }
+
+    @Test public void isolatedVirtualDisplayVerificationAndFailClosedChecks() {
+        assertTrue(WindowDragAssist.isIsolatedResetDisplay(WindowDragAssist.VIRTUAL_DISPLAY_NAME, MiracastPlatform.TYPE_VIRTUAL));
+        assertFalse(WindowDragAssist.isIsolatedResetDisplay(WindowDragAssist.VIRTUAL_DISPLAY_NAME, MiracastPlatform.TYPE_WIRED));
+        assertFalse(WindowDragAssist.isIsolatedResetDisplay("Other Virtual", MiracastPlatform.TYPE_VIRTUAL));
+
+        String uniqueId = "virtual:com.android.shell,2000,DexAdvanced Drag Reset Display,0";
+        String dumpOk = """
+                Input Reader State:
+                  Device 12: DexAdvanced Drag Reset
+                    Location: dexadvanced-window-drag-reset
+                    AssociatedDisplayPort: dexadvanced-window-drag-reset
+                    AssociatedDisplayUniqueId: virtual:com.android.shell,2000,DexAdvanced Drag Reset Display,0
+                    Viewport VIRTUAL: displayId=17, uniqueId=virtual:com.android.shell,2000,DexAdvanced Drag Reset Display,0
+                  Device 13: Physical Mouse
+                    Location: usb-1
+                Event Hub State:
+                Viewports:
+                  DisplayViewport{type=INTERNAL, valid=true, isActive=true, displayId=0, uniqueId=local:phone-0}
+                  DisplayViewport{type=VIRTUAL, valid=true, isActive=true, displayId=17, uniqueId=virtual:com.android.shell,2000,DexAdvanced Drag Reset Display,0}
+                Input Dispatcher State:
+                """;
+        var viewport = WindowDragAssist.parseInputViewport(dumpOk, 17, uniqueId);
+        assertTrue(viewport.found());
+        assertTrue(viewport.active());
+
+        var binding = WindowDragAssist.parseResetMouseBinding(dumpOk, "DexAdvanced Drag Reset", "dexadvanced-window-drag-reset");
+        assertTrue(binding.found());
+        assertTrue(binding.matchesDisplay(17, uniqueId));
+
+        assertTrue(WindowDragAssist.evaluateIsolation(17, uniqueId, true, true, Boolean.FALSE, viewport, binding).verified());
+        // Must fail closed if in topology, unknown topology, not private, inactive viewport, or bound to wrong display.
+        assertFalse(WindowDragAssist.evaluateIsolation(17, uniqueId, true, true, Boolean.TRUE, viewport, binding).verified());
+        assertFalse(WindowDragAssist.evaluateIsolation(17, uniqueId, true, true, null, viewport, binding).verified());
+        assertFalse(WindowDragAssist.evaluateIsolation(17, uniqueId, false, true, Boolean.FALSE, viewport, binding).verified());
+        assertFalse(WindowDragAssist.evaluateIsolation(17, uniqueId, true, true, Boolean.FALSE,
+                new WindowDragAssist.ViewportCheck(true, false, "inactive"), binding).verified());
+        var wrongBinding = new WindowDragAssist.MouseBindingCheck(true, "p", "local:phone-0", 0, "local:phone-0", "displayId=0");
+        assertFalse(WindowDragAssist.evaluateIsolation(17, uniqueId, true, true, Boolean.FALSE, viewport, wrongBinding).verified());
+        // displayId=1 must not falsely match displayId=17.
+        assertFalse(WindowDragAssist.parseInputViewport(dumpOk, 1, "virtual:other").found());
+    }
+
+    @Test public void distinguishesWindowDragFinishedAndActionCancelFromRealButtonRelease() {
+        long now = System.currentTimeMillis();
+        double stamp = now / 1000.0;
+        var tracker = new WindowDragAssist.DragEventTracker();
+
+        var finished = WindowDragAssist.classifyDragEvent(
+                stamp + "  1000  2000 I PointerChoreographer: Window drag finished", now - 500, now);
+        assertEquals(WindowDragAssist.DragEventType.END, finished.type());
+        assertEquals(WindowDragAssist.DragDecision.NO_ACTION, tracker.evaluate(finished, 1_000L));
+        assertEquals(1L, tracker.snapshot().choreographerFinished());
+        assertTrue(tracker.snapshot().recentEvents().contains("CHOREOGRAPHER_FINISHED (not button release)"));
+
+        var actionCancel = WindowDragAssist.classifyDragEvent(
+                stamp + "  1000  2000 I PointerChoreographer: ACTION_CANCEL during drag", now - 500, now);
+        assertEquals(WindowDragAssist.DragEventType.CANCEL, actionCancel.type());
+        assertTrue(actionCancel.actionCancel());
+        assertEquals(WindowDragAssist.DragDecision.NO_ACTION, tracker.evaluate(actionCancel, 1_100L));
+        assertEquals(1L, tracker.snapshot().actionCancelEvents());
+        assertTrue(tracker.snapshot().recentEvents().contains("ACTION_CANCEL -> IDLE"));
     }
 
     @Test public void resetTargetResolutionAndPhoneOffPreservesDisplayZero() {
@@ -155,6 +219,8 @@ public class WindowDragAssistTest {
         assertEquals(WindowDragAssist.ResetTarget.UNASSOCIATED,
                 WindowDragAssist.effectiveResetTarget(Boolean.TRUE, null));
         // Explicit user selections are always honored (even when phone pointer is OFF).
+        assertEquals(WindowDragAssist.ResetTarget.ISOLATED_VIRTUAL,
+                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.ISOLATED_VIRTUAL));
         assertEquals(WindowDragAssist.ResetTarget.UNASSOCIATED,
                 WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.UNASSOCIATED));
         assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
