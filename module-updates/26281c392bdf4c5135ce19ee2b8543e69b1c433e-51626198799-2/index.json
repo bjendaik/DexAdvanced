@@ -132,7 +132,7 @@
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
-      "version": "1.2.0-dev.12",
+      "version": "1.2.0-dev.13",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -160,34 +160,28 @@
       ],
       "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
       "filename": "DexAdvanced-multimonitor.apk",
-      "size": 450854,
-      "sha256": "9b9febea66504eeb5b96ff78acf17a1b3574fb9e2f17a31c06ab105ff0e89f8f",
+      "size": 459046,
+      "sha256": "4d5fcff4bf994ce127cc344098418b5aa7a77f195bb7f4f139bd445abff75417",
       "releaseNotes": {
-        "version": "1.2.0-dev.12",
+        "version": "1.2.0-dev.13",
         "releaseDate": "2026-12-25",
         "translations": {
           "en": {
             "features": [
-              "Shows the cross-display window drag switch only when at least 2 real displays participate in the topology (counting the phone only when Phone Pointer is ON and excluding internal virtual displays). Automatically hides the switch and stops Window Drag Assist when only 1 display remains.",
-              "Defaults Window Drag Assist to ON when no saved preference exists while persisting and respecting the user's explicit ON/OFF choice across disconnects, Phone Pointer toggles, and OTA updates."
+              "Adds a single Edge Trigger threshold selector with 5 levels (0, 12, 16, 24, 32 dp) shown only while cross-display window drag is enabled. Defaults to 12 dp (matching DEV 12), while 0 dp triggers only on edge contact (dist <= 0.5 dp)."
             ],
-            "fixes": [
-              "Fixes Reset Target permanently to an eligible external display (wired preferred, then wireless) for both Phone Pointer ON and OFF. Never falls back to the phone/display 0, skips reset when no external display is valid, and automatically switches to another external display if the current target disconnects—preventing the phone screen from waking when Phone Pointer is OFF."
-            ],
+            "fixes": [],
             "improvements": [
-              "Keeps Edge Trigger, phone-edge dragging with Phone Pointer ON, Pointer Topology, Base, Stable, and the DEV 11 rollback artifact unchanged; bumps Shizuku UserService version to 38."
+              "Applies the selected threshold in dp per display density immediately with no restart, saves the choice alongside the drag preference, and keeps DEV 12 External Reset Target, phone-edge dragging, Base, Stable, and the DEV 12 rollback artifact unchanged; bumps Shizuku UserService version to 39."
             ]
           },
           "vi": {
             "features": [
-              "Chỉ hiển thị công tắc Kéo cửa sổ giữa các màn hình khi có từ 2 màn hình thực tế tham gia topology trở lên (chỉ tính điện thoại khi Phone Pointer ON, loại trừ display ảo nội bộ). Tự động ẩn công tắc và ngừng Window Drag Assist khi chỉ còn 1 màn hình.",
-              "Mặc định bật Window Drag Assist nếu chưa có lựa chọn đã lưu và ghi nhớ, tôn trọng trạng thái bật/tắt của người dùng qua các lần ngắt/kết nối lại, đổi Phone Pointer và cập nhật OTA."
+              "Bổ sung duy nhất mục chọn Ngưỡng kích hoạt mép màn hình (Edge Trigger) với 5 mức (0, 12, 16, 24, 32 dp), chỉ hiển thị khi tính năng kéo cửa sổ giữa các màn hình đang bật. Mặc định 12 dp (giống code DEV 12); mức 0 dp chỉ kích hoạt khi chạm sát mép (dist ≤ 0.5 dp)."
             ],
-            "fixes": [
-              "Cố định Reset Target là màn hình ngoài hợp lệ (ưu tiên có dây, sau đó Miracast) cho cả Phone Pointer ON và OFF. Tuyệt đối không fallback về điện thoại/display 0, bỏ qua reset nếu không có màn hình ngoài hợp lệ, và tự chuyển sang màn hình ngoài khác khi màn đang dùng bị ngắt — khắc phục hiện tượng điện thoại tự sáng khi Phone Pointer OFF."
-            ],
+            "fixes": [],
             "improvements": [
-              "Giữ nguyên Edge Trigger, kéo qua mép màn hình điện thoại khi Phone Pointer ON, Pointer Topology, Base, Stable và bản DEV 11 để rollback; tăng Shizuku UserService lên 38."
+              "Áp dụng ngưỡng theo đơn vị dp đúng mật độ từng màn hình có hiệu lực ngay không cần khởi động lại, tự lưu lựa chọn, và giữ nguyên External Reset Target của DEV 12, kéo qua mép điện thoại, Base, Stable và bản DEV 12 để rollback; tăng Shizuku UserService lên 39."
             ]
           }
         }
