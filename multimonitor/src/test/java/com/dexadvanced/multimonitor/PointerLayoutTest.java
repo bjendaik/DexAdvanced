@@ -489,13 +489,22 @@ public final class PointerLayoutTest {
                 "local:phone", new PointerLayoutStore.Position(0f, 0f),
                 "local:hdmi", new PointerLayoutStore.Position(540f, 0f),
                 "wifi:02:aa:bb:cc:dd:01", new PointerLayoutStore.Position(2460f, 0f)), null);
+        var liveTwoOwned = Map.of(
+                "local:hdmi", new PointerLayout.Tile(7, 0f, 0f, 1920f, 1080f),
+                "wifi:02:aa:bb:cc:dd:01", new PointerLayout.Tile(9, 1920f, 100f, 1920f, 1080f));
+        var transitionedDown = PointerLayout.evaluateTransition(threeOwnership, "two-rev", observed, liveTwoOwned, 7, "local:phone");
+        assertEquals(PointerLayout.RecoveryState.RESTORED, transitionedDown.recoveryState());
+        assertEquals(0f, transitionedDown.original().get("local:hdmi").x(), 0.1f);
+        assertEquals(1920f, transitionedDown.original().get("wifi:02:aa:bb:cc:dd:01").x(), 0.1f);
+        assertEquals(0f, transitionedDown.original().get("wifi:02:aa:bb:cc:dd:01").y(), 0.1f);
+
+        // 3 -> 2 when user externally moved wifi to left in Samsung Settings -> SUPERSEDED, preserves (-1920, 0).
         var liveTwo = Map.of(
                 "local:hdmi", new PointerLayout.Tile(7, 0f, 0f, 1920f, 1080f),
                 "wifi:02:aa:bb:cc:dd:01", new PointerLayout.Tile(9, -1920f, 0f, 1920f, 1080f));
-        var transitionedDown = PointerLayout.transitionOriginal(threeOwnership, "two-rev", observed, liveTwo, 7, "local:phone");
-        assertEquals(0f, transitionedDown.get("local:hdmi").x(), 0.1f);
-        assertEquals(1920f, transitionedDown.get("wifi:02:aa:bb:cc:dd:01").x(), 0.1f);
-        assertEquals(0f, transitionedDown.get("wifi:02:aa:bb:cc:dd:01").y(), 0.1f);
+        var transitionedDownExternal = PointerLayout.evaluateTransition(threeOwnership, "two-ext-rev", observed, liveTwo, 7, "local:phone");
+        assertEquals(PointerLayout.RecoveryState.SUPERSEDED, transitionedDownExternal.recoveryState());
+        assertEquals(-1920f, transitionedDownExternal.original().get("wifi:02:aa:bb:cc:dd:01").x(), 0.1f);
 
         // Switching Miracast receiver A -> B in 2-display mode (detached old journal, surviving size < 2) transitions safely.
         var swappedLive = Map.of(
