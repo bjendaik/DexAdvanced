@@ -206,43 +206,90 @@ public class WindowDragAssistTest {
         assertTrue(tracker.snapshot().recentEvents().contains("ACTION_CANCEL -> IDLE"));
     }
 
-    @Test public void resetTargetResolutionAndPhoneOffPreservesDisplayZero() {
+    @Test public void resetTargetAlwaysExternalAndNeverFallsBackToPhone() {
         var phone = new MiracastPlatform.Screen(0, "local:phone-0", "Phone", 1, 0,
                 1440, 3120, 480, 120f, DISPLAY_STATE_ON, 0, 0);
         var wired = new MiracastPlatform.Screen(2, "local:wired-2", "HDMI", MiracastPlatform.TYPE_WIRED, 2,
                 1920, 1080, 160, 60f, DISPLAY_STATE_ON, 2, 0);
         var wifi = new MiracastPlatform.Screen(3, "wifi:miracast-3", "Screen X", MiracastPlatform.TYPE_WIFI, 3,
                 1920, 1080, 160, 60f, DISPLAY_STATE_ON, 3, 0);
-        var screens = List.of(phone, wired, wifi);
+        var virtual = new MiracastPlatform.Screen(4, "virtual:reset-4", WindowDragAssist.VIRTUAL_DISPLAY_NAME,
+                MiracastPlatform.TYPE_VIRTUAL, 4, 64, 64, 160, 60f, DISPLAY_STATE_ON, 4, DISPLAY_FLAG_PRIVATE);
+        var screens = List.of(phone, wired, wifi, virtual);
 
-        // AUTO preserves Display 0 when phone pointer is OFF and avoids Display 0 when ON.
-        assertEquals(WindowDragAssist.ResetTarget.PHONE,
-                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.AUTO));
-        assertEquals(WindowDragAssist.ResetTarget.UNASSOCIATED,
-                WindowDragAssist.effectiveResetTarget(Boolean.TRUE, WindowDragAssist.ResetTarget.AUTO));
-        assertEquals(WindowDragAssist.ResetTarget.UNASSOCIATED,
-                WindowDragAssist.effectiveResetTarget(Boolean.TRUE, null));
-        // Explicit user selections are always honored (even when phone pointer is OFF).
-        assertEquals(WindowDragAssist.ResetTarget.ISOLATED_VIRTUAL,
-                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.ISOLATED_VIRTUAL));
-        assertEquals(WindowDragAssist.ResetTarget.UNASSOCIATED,
-                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.UNASSOCIATED));
+        // Always EXTERNAL regardless of phoneInTopology or legacy target value.
         assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
-                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.EXTERNAL));
-        assertEquals(WindowDragAssist.ResetTarget.PHONE,
-                WindowDragAssist.effectiveResetTarget(Boolean.TRUE, WindowDragAssist.ResetTarget.PHONE));
+                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.AUTO));
+        assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
+                WindowDragAssist.effectiveResetTarget(Boolean.TRUE, WindowDragAssist.ResetTarget.AUTO));
+        assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
+                WindowDragAssist.effectiveResetTarget(null, null));
+        assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
+                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.PHONE));
+        assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
+                WindowDragAssist.effectiveResetTarget(Boolean.TRUE, WindowDragAssist.ResetTarget.UNASSOCIATED));
+        assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
+                WindowDragAssist.effectiveResetTarget(Boolean.TRUE, WindowDragAssist.ResetTarget.ISOLATED_VIRTUAL));
 
-        // Explicit delay is honored for explicit targets; AUTO keeps 0ms when phone pointer is OFF.
-        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, WindowDragAssist.ResetTarget.AUTO, 60));
+        // Explicit delay still applies for explicit EXTERNAL target.
         assertEquals(60, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, WindowDragAssist.ResetTarget.EXTERNAL, 60));
 
-        assertEquals("", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.UNASSOCIATED));
-        assertEquals("local:phone-0", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.PHONE));
+        // Prefers wired external, falls back to Miracast external when wired disconnects, NEVER returns phone or virtual.
         assertEquals("local:wired-2", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.EXTERNAL));
-        assertEquals("wifi:miracast-3", WindowDragAssist.resolveTargetUniqueId(List.of(phone, wifi), WindowDragAssist.ResetTarget.EXTERNAL));
+        assertEquals("wifi:miracast-3", WindowDragAssist.resolveTargetUniqueId(List.of(phone, wifi, virtual), WindowDragAssist.ResetTarget.EXTERNAL));
+        assertEquals("", WindowDragAssist.resolveTargetUniqueId(List.of(phone), WindowDragAssist.ResetTarget.EXTERNAL));
+        assertEquals("", WindowDragAssist.resolveTargetUniqueId(List.of(phone, virtual), WindowDragAssist.ResetTarget.EXTERNAL));
+        assertEquals("", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.PHONE));
+        assertEquals("", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.UNASSOCIATED));
+        assertTrue(WindowDragAssist.isDefaultDisplayUniqueId(screens, "local:phone-0"));
+        assertFalse(WindowDragAssist.isDefaultDisplayUniqueId(screens, "local:wired-2"));
         assertEquals("none", WindowDragAssist.routeTargetLabel(""));
         assertTrue(WindowDragAssist.routeTargetLabel(screens, "local:wired-2").startsWith("d2:wired:local:"));
         assertTrue(WindowDragAssist.routeTargetLabel(screens, "local:phone-0").startsWith("d0:phone:local:"));
+    }
+
+    @Test public void countsParticipatingRealDisplaysRespectingPhonePointerAndExcludingVirtual() {
+        var phone = screen(0, 1, 0, DISPLAY_STATE_ON, 0);
+        var phoneOff = screen(0, 1, 0, DISPLAY_STATE_OFF, 0);
+        var wired = screen(2, MiracastPlatform.TYPE_WIRED, 2, DISPLAY_STATE_ON, 0);
+        var wifi = screen(3, MiracastPlatform.TYPE_WIFI, 3, DISPLAY_STATE_ON, 0);
+        var wifiMirrored = screen(3, MiracastPlatform.TYPE_WIFI, 2, DISPLAY_STATE_ON, 0);
+        var virtual = new MiracastPlatform.Screen(4, "virtual:reset-4", WindowDragAssist.VIRTUAL_DISPLAY_NAME,
+                MiracastPlatform.TYPE_VIRTUAL, 4, 64, 64, 160, 60f, DISPLAY_STATE_ON, 4, 0);
+
+        // Phone only -> always 1, switch hidden.
+        assertEquals(1, WindowDragAssist.participatingDisplayCount(List.of(phone), Boolean.TRUE));
+        assertFalse(WindowDragAssist.hasMultipleParticipatingDisplays(List.of(phone), Boolean.TRUE));
+        assertEquals(0, WindowDragAssist.participatingDisplayCount(List.of(phone), Boolean.FALSE));
+
+        // 1 wired + phone: 2 when Phone Pointer ON, 1 when OFF or unknown.
+        assertEquals(2, WindowDragAssist.participatingDisplayCount(List.of(phone, wired), Boolean.TRUE));
+        assertTrue(WindowDragAssist.hasMultipleParticipatingDisplays(List.of(phone, wired), Boolean.TRUE));
+        assertEquals(1, WindowDragAssist.participatingDisplayCount(List.of(phone, wired), Boolean.FALSE));
+        assertFalse(WindowDragAssist.hasMultipleParticipatingDisplays(List.of(phone, wired), Boolean.FALSE));
+        assertEquals(1, WindowDragAssist.participatingDisplayCount(List.of(phone, wired), null));
+
+        // 1 Miracast + phone: 2 when Phone Pointer ON, 1 when OFF.
+        assertTrue(WindowDragAssist.hasMultipleParticipatingDisplays(List.of(phone, wifi), Boolean.TRUE));
+        assertFalse(WindowDragAssist.hasMultipleParticipatingDisplays(List.of(phone, wifi), Boolean.FALSE));
+
+        // Wired + Miracast: 2 when Phone Pointer OFF (and even if phone screen is OFF), 3 when ON.
+        assertEquals(2, WindowDragAssist.participatingDisplayCount(List.of(phone, wired, wifi), Boolean.FALSE));
+        assertEquals(2, WindowDragAssist.participatingDisplayCount(List.of(phoneOff, wired, wifi), Boolean.TRUE));
+        assertEquals(3, WindowDragAssist.participatingDisplayCount(List.of(phone, wired, wifi), Boolean.TRUE));
+
+        // Virtual and mirrored displays do not inflate count.
+        assertEquals(1, WindowDragAssist.participatingDisplayCount(List.of(wired, virtual), Boolean.FALSE));
+        assertEquals(1, WindowDragAssist.participatingDisplayCount(List.of(wired, wifiMirrored), Boolean.FALSE));
+        assertEquals(2, WindowDragAssist.participatingDisplayCount(List.of(phone, wired, virtual), Boolean.TRUE));
+    }
+
+    @Test public void dragPreferenceDefaultsOnAndRespectsSavedChoice() throws Exception {
+        assertTrue(WindowDragAssist.parsePreference(null));
+        assertTrue(WindowDragAssist.parsePreference(""));
+        assertTrue(WindowDragAssist.parsePreference("invalid-json"));
+        assertTrue(WindowDragAssist.parsePreference(WindowDragAssist.formatPreference(true)));
+        assertFalse(WindowDragAssist.parsePreference(WindowDragAssist.formatPreference(false)));
     }
 
     @Test public void classifiesStartEndCancelAndDoesNotDropRealStartsWithUnrelatedFalseFields() {

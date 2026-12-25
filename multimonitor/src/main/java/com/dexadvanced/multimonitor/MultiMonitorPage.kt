@@ -177,6 +177,9 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
         }
     }
 
+    val showDragSwitch = snapshot.getBoolean("dragSupported") && snapshot.getBoolean("dragAvailable")
+    val showDragRecovery = snapshot.getBoolean("dragPending") && !snapshot.getBoolean("dragEnabled") && !snapshot.getBoolean("dragBusy")
+    val dragErrorText = snapshot.getString("dragError").orEmpty()
     val dragCard: @Composable () -> Unit = {
         MonitorCard {
             val enabled = snapshot.getBoolean("dragEnabled")
@@ -191,17 +194,19 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
             val endEvents = snapshot.getLong("dragEndEvents")
             val cancelEvents = snapshot.getLong("dragCancelEvents")
             val dragDiagnostics = snapshot.getString("dragDiagnostics").orEmpty()
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.zz_mm_drag_title), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.zz_mm_drag_description), style = MaterialTheme.typography.bodySmall)
+            if (available && snapshot.getBoolean("dragSupported")) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.zz_mm_drag_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.zz_mm_drag_description), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = enabled,
+                        enabled = remote != null && !working && (enabled || (!pendingDrag && !busyDrag)),
+                        onCheckedChange = { next -> action(resource = null) { MultiMonitorClient.setDragEnabled(it, next) } },
+                    )
                 }
-                Switch(
-                    checked = enabled,
-                    enabled = remote != null && !working && (enabled || (available && !pendingDrag && !busyDrag)),
-                    onCheckedChange = { next -> action(resource = null) { MultiMonitorClient.setDragEnabled(it, next) } },
-                )
             }
             val status = when {
                 remote == null -> R.string.zz_mm_drag_wait_shizuku
@@ -214,7 +219,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                 else -> R.string.zz_mm_drag_off
             }
             Text(stringResource(status), style = MaterialTheme.typography.bodySmall)
-            if (snapshot.getBoolean("dragSupported")) {
+            if (available && snapshot.getBoolean("dragSupported")) {
                 val phoneRes = when (phoneTopoState) {
                     1 -> R.string.zzz_mm_drag_z_phone_on
                     0 -> R.string.zzz_mm_drag_z_phone_off
@@ -222,7 +227,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                 }
                 Text(stringResource(phoneRes), style = MaterialTheme.typography.bodySmall)
             }
-            if (enabled || activeDrag) {
+            if (available && (enabled || activeDrag)) {
                 Text(stringResource(R.string.zz_mm_drag_counts, snapshot.getInt("dragApplied"),
                     snapshot.getInt("dragExisting"), snapshot.getInt("dragFailed"), resetEvents),
                     style = MaterialTheme.typography.bodySmall)
@@ -240,7 +245,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                     Text(stringResource(R.string.zzz_mm_drag_copy_diag))
                 }
             }
-            snapshot.getString("dragError")?.takeIf { it.isNotEmpty() }?.let {
+            dragErrorText.takeIf { it.isNotEmpty() }?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
             if (pendingDrag && !enabled && !busyDrag) {
@@ -357,7 +362,9 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
             spacing = 14.dp,
             first = { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 arrangementCard()
-                dragCard()
+                if (showDragSwitch || showDragRecovery || dragErrorText.isNotEmpty()) {
+                    dragCard()
+                }
             } },
             second = {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {

@@ -45,7 +45,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private final WindowDragAssist windowDrag;
     private final Runnable pointerSync = this::syncPointerLayout;
     private final DisplayManager.DisplayListener pointerDisplays = new DisplayManager.DisplayListener() {
-        @Override public void onDisplayAdded(int id) { if (id != windowDrag.isolatedDisplayId()) schedulePointerReconnect(id); }
+        @Override public void onDisplayAdded(int id) { if (id != windowDrag.isolatedDisplayId()) { windowDrag.displaysChanged(); schedulePointerReconnect(id); } }
         @Override public void onDisplayChanged(int id) { if (id != windowDrag.isolatedDisplayId()) { windowDrag.displaysChanged(); schedulePointerSync(); } }
         @Override public void onDisplayRemoved(int id) { if (id != windowDrag.isolatedDisplayId()) { windowDrag.displaysChanged(); schedulePointerSync(); } }
     };
@@ -340,7 +340,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     @Override public synchronized boolean prepareForPackageChange(boolean wirelessPending, boolean removing) {
         return asShell(() -> {
             preparingPackageChange = true;
-            windowDrag.setEnabled(false);
+            windowDrag.stopForPackageChange();
             if (!windowDrag.quiescent()) return false;
             worker.removeCallbacks(pointerSync);
             recoverPointerLayout();
@@ -391,6 +391,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     @Override public synchronized void resumeAfterPackageChange() {
         asShell(() -> {
             preparingPackageChange = false;
+            windowDrag.resumeAfterPackageChange();
             schedulePointerSync();
             return null;
         });
@@ -398,8 +399,8 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     @Override public synchronized void setWindowDragEnabled(boolean enabled) {
         asShell(() -> {
-            if (enabled && (preparingPackageChange || !WindowDragAssist.dualDisplays(platform().screens()))) {
-                throw new IllegalStateException("Connect two independent external displays before enabling window drag");
+            if (enabled && (preparingPackageChange || !windowDrag.canEnable(platform().screens()))) {
+                throw new IllegalStateException("Connect at least two participating displays before enabling window drag");
             }
             windowDrag.setEnabled(enabled);
             return null;
