@@ -1,7 +1,7 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.2.0-dev.14",
+  "version": "1.2.0-dev.15",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
@@ -31,29 +31,27 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.2.0-dev.14",
+    "version": "1.2.0-dev.15",
     "releaseDate": "2026-12-25",
     "translations": {
       "en": {
         "features": [
-          "Replaces the Edge Trigger threshold options with 5 wider test levels: 2, 50, 100, 150, and 200 dp (default 2 dp) to evaluate resetting before Samsung DeX's ~100 dp Snap Window zone."
+          "Adds a direct switch 'Flow pointer to device screen' that reads and writes Settings.Secure include_default_display_in_topology (1/0) via Shizuku with live two-way ContentObserver sync with Samsung DeX Settings and automatic layout refresh (no duplicate local state)."
         ],
-        "fixes": [
-          "Enforces strictly at most one reset per drag session while preserving approach-direction checks, adjoining-edge gating, and per-display dp scaling."
-        ],
+        "fixes": [],
         "improvements": [
-          "Keeps DEV 12 External Reset Target, phone-edge dragging, zero added delay, Base, Stable, and DEV 12/DEV 13 rollback artifacts unchanged; bumps Shizuku UserService version to 40."
+          "Finalizes cross-display window drag with fixed 2 dp Edge Trigger (tested stable on DEV 13), fixed External Reset Target (never display 0), default ON with persisted user toggle, and visibility gated to >= 2 real displays participating in topology.",
+          "Simplifies the UI to only the two switches (Flow pointer to device screen and Cross-display window drag), removing all dp/target/debug selectors. Keeps Base, Stable, DEV 13, and DEV 14 rollback artifacts unchanged; bumps Shizuku UserService version to 41."
         ]
       },
       "vi": {
         "features": [
-          "Thay danh sách ngưỡng Edge Trigger bằng 5 mức mới để kiểm thử vùng Snap Window (~100 dp) của Samsung DeX: 2, 50, 100, 150 và 200 dp (mặc định 2 dp)."
+          "Thêm công tắc trực tiếp 'Di chuyển chuột sang màn hình chính' đọc/ghi Settings.Secure include_default_display_in_topology (1/0) qua Shizuku, đồng bộ hai chiều với Samsung DeX Settings bằng ContentObserver và tự cập nhật bố cục (không lưu trạng thái riêng)."
         ],
-        "fixes": [
-          "Đảm bảo chỉ reset tối đa một lần trong mỗi phiên kéo, vẫn giữ kiểm tra hướng di chuyển về phía rìa có màn hình liền kề và quy đổi dp theo mật độ từng màn hình."
-        ],
+        "fixes": [],
         "improvements": [
-          "Giữ nguyên External Reset Target và cơ chế ổn định của DEV 12, không thêm delay, giữ nguyên Base, Stable và các bản DEV 12/DEV 13 để rollback; tăng Shizuku UserService lên 40."
+          "Hoàn thiện kéo cửa sổ giữa các màn hình với Edge Trigger cố định 2 dp (đã kiểm thử ổn định ở DEV 13), Reset Target cố định màn hình ngoài (không fallback display 0), mặc định ON có lưu lựa chọn và chỉ hiển thị khi có >= 2 màn hình thực tế tham gia topology.",
+          "Thu gọn giao diện chỉ còn hai công tắc (Di chuyển chuột sang màn hình chính và Kéo cửa sổ giữa các màn hình), bỏ toàn bộ tùy chọn dp/target/debug. Giữ nguyên Base, Stable, DEV 13 và DEV 14 để rollback; tăng Shizuku UserService lên 41."
         ]
       }
     }

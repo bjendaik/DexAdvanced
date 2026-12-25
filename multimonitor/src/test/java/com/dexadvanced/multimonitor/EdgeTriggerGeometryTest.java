@@ -145,13 +145,12 @@ public class EdgeTriggerGeometryTest {
         assertNull(tracker.evaluateSample(0, -475f, 500f, edges));
     }
 
-    @Test public void supportsFiveSelectableThresholdsWithLiveSwitchingAndPerDisplayDpi() {
+    @Test public void locksEdgeTriggerTo2DpWithPerDisplayDpiAndOncePerDrag() {
         assertEquals(2, EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP);
-        for (int dp : new int[]{2, 50, 100, 150, 200}) {
-            assertTrue(EdgeTriggerGeometry.isValidThresholdDp(dp));
-            assertEquals(dp, EdgeTriggerGeometry.effectiveThresholdDp(dp), 0.001f);
-        }
-        for (int invalid : new int[]{0, 12, 16, 24, 32, -1, 250}) {
+        assertArrayEquals(new int[]{2}, EdgeTriggerGeometry.ALLOWED_THRESHOLDS_DP);
+        assertTrue(EdgeTriggerGeometry.isValidThresholdDp(2));
+        assertEquals(2f, EdgeTriggerGeometry.effectiveThresholdDp(2), 0.001f);
+        for (int invalid : new int[]{0, 12, 16, 24, 32, 50, 100, 150, 200, -1}) {
             assertFalse(EdgeTriggerGeometry.isValidThresholdDp(invalid));
         }
 
@@ -163,7 +162,7 @@ public class EdgeTriggerGeometryTest {
         var tracker = new EdgeTriggerGeometry.Tracker();
         assertEquals(2, tracker.thresholdDp());
 
-        // Default 2dp on 480 dpi phone: 3dp away does NOT trigger, 1.67dp away triggers.
+        // 2dp on 480 dpi phone: 3dp away does NOT trigger, 1.67dp away triggers once.
         tracker.onDragStarted();
         assertNull(tracker.evaluateSample(0, p.toDpX(1425f, 1440f), 500f, edges)); // 5dp from edge
         assertNull(tracker.evaluateSample(0, p.toDpX(1431f, 1440f), 500f, edges)); // 3dp from edge
@@ -171,36 +170,23 @@ public class EdgeTriggerGeometryTest {
         assertNotNull(phoneHit);
         assertEquals(0, phoneHit.fromId());
         assertEquals(2, phoneHit.toId());
-
-        // Switch live to 100dp -> moving away from edge inside 100dp zone does NOT trigger; approaching triggers once.
-        tracker.setThresholdDp(100);
-        assertEquals(100, tracker.thresholdDp());
-        tracker.onDragStarted();
-        assertNull(tracker.evaluateSample(2, 60f, 500f, edges));
-        assertNull(tracker.evaluateSample(2, 90f, 500f, edges)); // moving RIGHT (away from left edge)
-        assertNotNull(tracker.evaluateSample(2, 85f, 500f, edges)); // moving LEFT (toward left edge) inside 100dp
-        assertTrue(tracker.summary().contains("thresholdDp=100"));
         // Second approach in the same drag MUST be suppressed.
-        assertNull(tracker.evaluateSample(2, 300f, 500f, edges));
-        assertNull(tracker.evaluateSample(2, 80f, 500f, edges));
+        assertNull(tracker.evaluateSample(0, p.toDpX(1000f, 1440f), 500f, edges));
+        assertNull(tracker.evaluateSample(0, p.toDpX(1436f, 1440f), 500f, edges));
 
-        // Switch live to 200dp -> 210dp does NOT trigger, 195dp approaching triggers immediately.
-        tracker.setThresholdDp(200);
+        // 2dp on 160 dpi FHD display: 3dp away does NOT trigger, 1dp away triggers once.
         tracker.onDragStarted();
-        assertNull(tracker.evaluateSample(2, 230f, 500f, edges));
-        assertNull(tracker.evaluateSample(2, 210f, 500f, edges));
-        assertNotNull(tracker.evaluateSample(2, 195f, 500f, edges));
-
-        // Switch live to 50dp -> 55dp does NOT trigger, 48dp triggers.
-        tracker.setThresholdDp(50);
-        tracker.onDragStarted();
-        assertNull(tracker.evaluateSample(2, 70f, 500f, edges));
-        assertNull(tracker.evaluateSample(2, 55f, 500f, edges));
-        assertNotNull(tracker.evaluateSample(2, 48f, 500f, edges));
+        assertNull(tracker.evaluateSample(2, 10f, 500f, edges));
+        assertNull(tracker.evaluateSample(2, 3f, 500f, edges));
+        var dexHit = tracker.evaluateSample(2, 1f, 500f, edges);
+        assertNotNull(dexHit);
+        assertEquals(2, dexHit.fromId());
+        assertEquals(0, dexHit.toId());
+        assertTrue(tracker.summary().contains("thresholdDp=2"));
 
         try {
             tracker.setThresholdDp(12);
-            fail("Expected IllegalArgumentException for old DEV 13 threshold");
+            fail("Expected IllegalArgumentException for non-2dp threshold");
         } catch (IllegalArgumentException expected) {
             // ok
         }

@@ -3,6 +3,7 @@ package com.dexadvanced.multimonitor;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.database.ContentObserver;
 import android.hardware.display.DisplayManager;
 import android.net.wifi.WifiManager;
 import android.os.Binder;
@@ -11,6 +12,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 
 import com.dexadvanced.shizuku.WiredDisplayRecovery;
@@ -76,6 +78,9 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private long enableDeadline;
     private Set<String> wiredBeforeEnable = Set.of();
     private boolean pointerListenerRegistered;
+    private ContentObserver flowPointerObserver;
+    private boolean flowPointerObserverRegistered;
+    private String flowPointerError = "";
     private String pointerSyncError = "";
     private String pointerRecoveryDetail = "";
     private MiracastPlatform.Screen refreshedWirelessDisplay;
@@ -120,6 +125,11 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         HandlerThread thread = new HandlerThread("dex-miracast");
         thread.start();
         worker = new Handler(thread.getLooper());
+        flowPointerObserver = new ContentObserver(worker) {
+            @Override public void onChange(boolean selfChange) {
+                onFlowPointerSettingChanged();
+            }
+        };
         windowDrag = new WindowDragAssist(
                 appContext,
                 packageName,
@@ -158,6 +168,16 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             var screens = controller.screens();
             Bundle result = new Bundle();
             windowDrag.snapshot(result, screens);
+            if (!flowPointerObserverRegistered) registerFlowPointerObserver();
+            int flowPointerState = -1;
+            try {
+                flowPointerState = FlowPointerSetting.read(appContext);
+                flowPointerError = "";
+            } catch (Exception | LinkageError error) {
+                flowPointerError = error.toString();
+            }
+            result.putInt("flowPointerState", flowPointerState);
+            result.putString("flowPointerError", flowPointerError);
             result.putString("pointerSyncError", pointerSyncError);
             if (!pointerListenerRegistered) schedulePointerSync();
             if (!screens.isEmpty()) {
@@ -431,6 +451,15 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     @Override public synchronized void setWindowDragEdgeThresholdDp(int thresholdDp) {
         asShell(() -> {
             windowDrag.setEdgeThresholdDp(thresholdDp);
+            return null;
+        });
+    }
+
+    @Override public synchronized void setFlowPointerToDeviceScreen(boolean enabled) {
+        asShell(() -> {
+            FlowPointerSetting.write(appContext, enabled);
+            flowPointerError = "";
+            onFlowPointerSettingChanged();
             return null;
         });
     }
@@ -843,6 +872,27 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 log("Display listener unavailable: " + error);
             }
         }
+        registerFlowPointerObserver();
+        schedulePointerSync();
+    }
+
+    private synchronized void registerFlowPointerObserver() {
+        if (flowPointerObserverRegistered || appContext == null || flowPointerObserver == null) return;
+        try {
+            appContext.getContentResolver().registerContentObserver(
+                    Settings.Secure.getUriFor(FlowPointerSetting.KEY), false, flowPointerObserver);
+            flowPointerObserverRegistered = true;
+        } catch (RuntimeException error) {
+            log("Flow pointer observer unavailable: " + error);
+        }
+    }
+
+    private synchronized void onFlowPointerSettingChanged() {
+        if (preparingPackageChange) return;
+        windowDrag.displaysChanged();
+        worker.postDelayed(() -> {
+            if (!preparingPackageChange) windowDrag.displaysChanged();
+        }, 500L);
         schedulePointerSync();
     }
 
@@ -977,6 +1027,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         try {
             windowDrag.destroy();
             if (pointerListenerRegistered) displayManager.unregisterDisplayListener(pointerDisplays);
+            if (flowPointerObserverRegistered && appContext != null && flowPointerObserver != null) {
+                appContext.getContentResolver().unregisterContentObserver(flowPointerObserver);
+                flowPointerObserverRegistered = false;
+            }
             stopOwnScan();
             restoreHdcpNow("service_destroy");
             if (attempt == null) restoreIfIdle();

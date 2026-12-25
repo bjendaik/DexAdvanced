@@ -96,4 +96,5 @@
     <string name="zzz_mm_drag_zzzzz_mode_edge">Edge-triggered (12 dp)</string>
     <string name="zzz_mm_drag_zzzzzz_edge_dp">%1$d dp</string>
     <string name="zzz_mm_drag_zzzzzz_edge_label">Edge Trigger threshold</string>
+    <string name="zzz_mm_drag_zzzzzz_flow_pointer_title">Flow pointer to device screen</string>
 </resources>

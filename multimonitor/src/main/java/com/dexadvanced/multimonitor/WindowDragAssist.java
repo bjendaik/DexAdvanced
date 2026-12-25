@@ -485,17 +485,9 @@ final class WindowDragAssist {
 
     void setEdgeThresholdDp(int thresholdDp) {
         if (closed) throw new IllegalStateException("Window drag service is closed");
-        if (!EdgeTriggerGeometry.isValidThresholdDp(thresholdDp)) {
-            throw new IllegalArgumentException("Invalid edge trigger threshold (dp): " + thresholdDp);
-        }
-        int prev = edgeThresholdDp;
-        edgeThresholdDp = thresholdDp;
-        edgeTracker.setThresholdDp(thresholdDp);
-        savePreferenceSafe(preferredEnabled, thresholdDp);
-        if (prev != thresholdDp) {
-            tracker.appendNote("EDGE_THRESHOLD -> " + thresholdDp + "dp");
-            Log.i(TAG, "Edge trigger threshold changed: " + thresholdDp + "dp");
-        }
+        // Fixed to 2dp (DEV 13 tested baseline).
+        edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
+        edgeTracker.setThresholdDp(EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP);
     }
 
     void displaysChanged() {
@@ -877,26 +869,16 @@ final class WindowDragAssist {
     }
 
     static int parseEdgeThresholdDp(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
-        if (!PREF_SCHEMA_1.matcher(raw).find()) return EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
-        Matcher m = PREF_EDGE_THRESHOLD.matcher(raw);
-        if (!m.find()) return EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
-        try {
-            int value = Integer.parseInt(m.group(1));
-            return EdgeTriggerGeometry.isValidThresholdDp(value) ? value : EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
-        } catch (NumberFormatException ex) {
-            return EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
-        }
+        // Fixed to 2dp (DEV 13 tested baseline).
+        return EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
     }
 
     static String formatPreference(boolean enabled) {
-        return formatPreference(enabled, EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP);
+        return "{\"schema\":1,\"enabled\":" + enabled + "}";
     }
 
     static String formatPreference(boolean enabled, int thresholdDp) {
-        int normalized = EdgeTriggerGeometry.isValidThresholdDp(thresholdDp)
-                ? thresholdDp : EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
-        return "{\"schema\":1,\"enabled\":" + enabled + ",\"edgeThresholdDp\":" + normalized + "}";
+        return formatPreference(enabled);
     }
 
     private void loadPreference() {
@@ -908,20 +890,17 @@ final class WindowDragAssist {
             boolean exists = PointerLayoutStore.atomicFilePresent(prefFile.getBaseFile());
             if (!exists) {
                 preferredEnabled = true;
-                edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
             } else {
                 String raw = new String(prefFile.readFully(), StandardCharsets.UTF_8);
                 preferredEnabled = parsePreference(raw);
-                edgeThresholdDp = parseEdgeThresholdDp(raw);
             }
         } catch (java.io.FileNotFoundException missing) {
             preferredEnabled = true;
-            edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
         } catch (Exception ex) {
-            Log.w(TAG, "Unable to read window drag preference; defaulting ON / 2dp", ex);
+            Log.w(TAG, "Unable to read window drag preference; defaulting ON", ex);
             preferredEnabled = true;
-            edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
         }
+        edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
         edgeTracker.setThresholdDp(edgeThresholdDp);
         preferenceLoaded = true;
     }

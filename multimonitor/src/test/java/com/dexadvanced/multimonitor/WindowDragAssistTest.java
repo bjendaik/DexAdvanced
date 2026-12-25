@@ -294,18 +294,15 @@ public class WindowDragAssistTest {
         assertTrue(WindowDragAssist.parsePreference(WindowDragAssist.formatPreference(true)));
         assertFalse(WindowDragAssist.parsePreference(WindowDragAssist.formatPreference(false)));
 
-        // Missing or legacy DEV 12/DEV 13 preference values fall back cleanly to 2dp default.
+        // Fixed 2dp regardless of legacy preference content.
         assertEquals(2, WindowDragAssist.parseEdgeThresholdDp(null));
         assertEquals(2, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":1,\"enabled\":true}"));
-        assertEquals(2, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":1,\"enabled\":false,\"edgeThresholdDp\":12}"));
-        assertEquals(2, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":1,\"enabled\":false,\"edgeThresholdDp\":99}"));
-        assertEquals(2, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":2,\"edgeThresholdDp\":100}"));
-        for (int dp : new int[]{2, 50, 100, 150, 200}) {
-            String saved = WindowDragAssist.formatPreference(false, dp);
-            assertFalse(WindowDragAssist.parsePreference(saved));
-            assertEquals(dp, WindowDragAssist.parseEdgeThresholdDp(saved));
-        }
-        assertEquals(150, WindowDragAssist.parseEdgeThresholdDp("{ \"schema\" : 1 , \"edgeThresholdDp\" : 150 , \"enabled\" : true }"));
+        assertEquals(2, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":1,\"enabled\":false,\"edgeThresholdDp\":100}"));
+        assertEquals(2, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":2,\"edgeThresholdDp\":200}"));
+        assertEquals("{\"schema\":1,\"enabled\":true}", WindowDragAssist.formatPreference(true));
+        assertEquals("{\"schema\":1,\"enabled\":false}", WindowDragAssist.formatPreference(false));
+        assertTrue(WindowDragAssist.parsePreference(WindowDragAssist.formatPreference(true, 100)));
+        assertFalse(WindowDragAssist.parsePreference(WindowDragAssist.formatPreference(false, 200)));
     }
 
     @Test public void classifiesStartEndCancelAndDoesNotDropRealStartsWithUnrelatedFalseFields() {

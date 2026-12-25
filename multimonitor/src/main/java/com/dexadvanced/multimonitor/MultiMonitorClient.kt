@@ -102,7 +102,7 @@ internal fun connectionProblemMessage(phase: String): Int? = when (phase) {
 }
 
 internal object MultiMonitorClient {
-    private const val USER_SERVICE_VERSION = 40
+    private const val USER_SERVICE_VERSION = 41
     val service = MutableStateFlow<IMultiMonitor?>(null)
     val bindingError = MutableStateFlow("")
     private var binding = false
@@ -220,6 +220,10 @@ internal object MultiMonitorClient {
 
     internal fun setDragEdgeThresholdDp(remote: IMultiMonitor, thresholdDp: Int) {
         remote.setWindowDragEdgeThresholdDp(thresholdDp)
+    }
+
+    internal fun setFlowPointerToDeviceScreen(remote: IMultiMonitor, enabled: Boolean) {
+        remote.setFlowPointerToDeviceScreen(enabled)
     }
 
     suspend fun prepareForPackageChange(context: Context, removing: Boolean = false) = operations.withLock {

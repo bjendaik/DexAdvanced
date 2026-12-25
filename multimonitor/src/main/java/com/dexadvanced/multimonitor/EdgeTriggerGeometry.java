@@ -13,7 +13,7 @@ import java.util.Set;
 final class EdgeTriggerGeometry {
     static final int DEFAULT_THRESHOLD_DP = 2;
     static final float EDGE_THRESHOLD_DP = DEFAULT_THRESHOLD_DP;
-    static final int[] ALLOWED_THRESHOLDS_DP = {2, 50, 100, 150, 200};
+    static final int[] ALLOWED_THRESHOLDS_DP = {2};
     static final float REARM_HYSTERESIS_DP = 24f;
     static final float EDGE_TOUCH_TOLERANCE_DP = 4f;
     static final float MIN_APPROACH_DP = 0.5f;

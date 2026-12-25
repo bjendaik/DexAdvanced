@@ -18,5 +18,6 @@ interface IMultiMonitor {
     void setWindowDragResetDelay(int delayMs) = 19;
     void setWindowDragResetTarget(int target) = 20;
     void setWindowDragEdgeThresholdDp(int thresholdDp) = 21;
+    void setFlowPointerToDeviceScreen(boolean enabled) = 22;
     void destroy() = 16777114;
 }

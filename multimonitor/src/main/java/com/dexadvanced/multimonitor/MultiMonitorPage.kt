@@ -2,8 +2,6 @@ package com.dexadvanced.multimonitor
 
 import com.dexadvanced.bridge.tutorialAnchor
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
@@ -29,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -178,81 +175,53 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
         }
     }
 
+    val flowPointerState = snapshot.getInt("flowPointerState", -1)
+    val flowPointerError = snapshot.getString("flowPointerError").orEmpty()
+    val showFlowPointerSwitch = remote != null
     val showDragSwitch = snapshot.getBoolean("dragSupported") && snapshot.getBoolean("dragAvailable")
     val showDragRecovery = snapshot.getBoolean("dragPending") && !snapshot.getBoolean("dragEnabled") && !snapshot.getBoolean("dragBusy")
     val dragErrorText = snapshot.getString("dragError").orEmpty()
     val dragCard: @Composable () -> Unit = {
         MonitorCard {
             val enabled = snapshot.getBoolean("dragEnabled")
-            val activeDrag = snapshot.getBoolean("dragActive")
             val busyDrag = snapshot.getBoolean("dragBusy")
             val pendingDrag = snapshot.getBoolean("dragPending")
-            val available = snapshot.getBoolean("dragAvailable")
-            val phoneTopoState = snapshot.getInt("dragPhoneInTopology", -1)
-            val startEvents = snapshot.getLong("dragStartEvents")
-            val resetEvents = snapshot.getLong("dragResets")
-            val suppressedEvents = snapshot.getLong("dragSuppressed")
-            val endEvents = snapshot.getLong("dragEndEvents")
-            val cancelEvents = snapshot.getLong("dragCancelEvents")
-            val dragDiagnostics = snapshot.getString("dragDiagnostics").orEmpty()
-            if (available && snapshot.getBoolean("dragSupported")) {
+            if (showFlowPointerSwitch) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.zz_mm_drag_title), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.zz_mm_drag_description), style = MaterialTheme.typography.bodySmall)
-                    }
+                    Text(
+                        stringResource(R.string.zzz_mm_drag_zzzzzz_flow_pointer_title),
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Switch(
+                        checked = flowPointerState == 1,
+                        enabled = !working && flowPointerState in 0..1,
+                        onCheckedChange = { next ->
+                            action(resource = null) { MultiMonitorClient.setFlowPointerToDeviceScreen(it, next) }
+                        },
+                    )
+                }
+                if (flowPointerError.isNotEmpty()) {
+                    Text(flowPointerError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (showFlowPointerSwitch && (showDragSwitch || showDragRecovery || dragErrorText.isNotEmpty())) {
+                HorizontalDivider()
+            }
+            if (showDragSwitch) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        stringResource(R.string.zz_mm_drag_title),
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                     Switch(
                         checked = enabled,
                         enabled = remote != null && !working && (enabled || (!pendingDrag && !busyDrag)),
                         onCheckedChange = { next -> action(resource = null) { MultiMonitorClient.setDragEnabled(it, next) } },
                     )
-                }
-                if (enabled) {
-                    val thresholdDp = snapshot.getInt("dragEdgeThresholdDp", EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP)
-                    Text(stringResource(R.string.zzz_mm_drag_zzzzzz_edge_label), style = MaterialTheme.typography.labelMedium)
-                    EdgeThresholdSelector(
-                        selectedDp = thresholdDp,
-                        enabled = remote != null && !working && !busyDrag,
-                        onSelect = { next -> action(resource = null) { MultiMonitorClient.setDragEdgeThresholdDp(it, next) } },
-                    )
-                }
-            }
-            val status = when {
-                remote == null -> R.string.zz_mm_drag_wait_shizuku
-                !snapshot.getBoolean("dragSupported") -> R.string.zz_mm_drag_unsupported
-                busyDrag -> R.string.zz_mm_drag_busy
-                activeDrag -> R.string.zz_mm_drag_active
-                pendingDrag && !enabled -> R.string.zz_mm_drag_recovery
-                enabled -> R.string.zz_mm_drag_busy
-                !available -> R.string.zz_mm_drag_wait_displays
-                else -> R.string.zz_mm_drag_off
-            }
-            Text(stringResource(status), style = MaterialTheme.typography.bodySmall)
-            if (available && snapshot.getBoolean("dragSupported")) {
-                val phoneRes = when (phoneTopoState) {
-                    1 -> R.string.zzz_mm_drag_z_phone_on
-                    0 -> R.string.zzz_mm_drag_z_phone_off
-                    else -> R.string.zzz_mm_drag_z_phone_unknown
-                }
-                Text(stringResource(phoneRes), style = MaterialTheme.typography.bodySmall)
-            }
-            if (available && (enabled || activeDrag)) {
-                Text(stringResource(R.string.zz_mm_drag_counts, snapshot.getInt("dragApplied"),
-                    snapshot.getInt("dragExisting"), snapshot.getInt("dragFailed"), resetEvents),
-                    style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zz_mm_drag_reopen), style = MaterialTheme.typography.bodySmall)
-            }
-            if (enabled || activeDrag || startEvents > 0L || resetEvents > 0L || suppressedEvents > 0L || endEvents > 0L || cancelEvents > 0L) {
-                Text(stringResource(R.string.zzz_mm_drag_events, startEvents, resetEvents,
-                    suppressedEvents, endEvents, cancelEvents), style = MaterialTheme.typography.bodySmall)
-            }
-            if (dragDiagnostics.isNotEmpty() && (enabled || activeDrag || startEvents > 0L || resetEvents > 0L || suppressedEvents > 0L)) {
-                TextButton(onClick = {
-                    context.getSystemService(ClipboardManager::class.java)
-                        ?.setPrimaryClip(ClipData.newPlainText("DexAdvanced drag log", dragDiagnostics))
-                }) {
-                    Text(stringResource(R.string.zzz_mm_drag_copy_diag))
                 }
             }
             dragErrorText.takeIf { it.isNotEmpty() }?.let {
@@ -372,7 +341,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
             spacing = 14.dp,
             first = { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 arrangementCard()
-                if (showDragSwitch || showDragRecovery || dragErrorText.isNotEmpty()) {
+                if (showFlowPointerSwitch || showDragSwitch || showDragRecovery || dragErrorText.isNotEmpty()) {
                     dragCard()
                 }
             } },
@@ -523,28 +492,6 @@ private fun ReceiverRow(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) { actions() }
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun EdgeThresholdSelector(
-    selectedDp: Int,
-    enabled: Boolean,
-    onSelect: (Int) -> Unit,
-) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        EdgeTriggerGeometry.ALLOWED_THRESHOLDS_DP.forEach { dp ->
-            FilterChip(
-                selected = selectedDp == dp,
-                enabled = enabled,
-                onClick = { if (selectedDp != dp) onSelect(dp) },
-                label = { Text(stringResource(R.string.zzz_mm_drag_zzzzzz_edge_dp, dp)) },
-            )
         }
     }
 }
