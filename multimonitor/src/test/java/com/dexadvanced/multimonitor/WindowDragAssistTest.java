@@ -70,6 +70,15 @@ public class WindowDragAssistTest {
         var resetOnly = WindowDragAssist.Mode.fromCode(WindowDragAssist.MODE_RESET_ONLY);
         assertFalse(resetOnly.usesCompat);
         assertTrue(resetOnly.usesReset);
+        assertTrue(resetOnly.injectsReset);
+
+        var routeOnly = WindowDragAssist.Mode.fromCode(WindowDragAssist.MODE_ROUTE_ONLY);
+        assertFalse(routeOnly.usesCompat);
+        assertTrue(routeOnly.usesReset);
+        assertFalse(routeOnly.injectsReset);
+
+        assertTrue(full.injectsReset);
+        assertFalse(compatOnly.injectsReset);
 
         try {
             WindowDragAssist.Mode.fromCode(99);
@@ -77,6 +86,53 @@ public class WindowDragAssistTest {
         } catch (IllegalArgumentException expected) {
             // ok
         }
+    }
+
+    @Test public void resetDelayValidationAndPhoneOffPreservesZeroMs() {
+        assertTrue(WindowDragAssist.validResetDelayMs(0));
+        assertTrue(WindowDragAssist.validResetDelayMs(30));
+        assertTrue(WindowDragAssist.validResetDelayMs(60));
+        assertTrue(WindowDragAssist.validResetDelayMs(100));
+        assertFalse(WindowDragAssist.validResetDelayMs(15));
+        assertFalse(WindowDragAssist.validResetDelayMs(-1));
+        assertFalse(WindowDragAssist.validResetDelayMs(250));
+
+        // When display 0 is NOT in pointer topology, effective delay stays 0ms.
+        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, 60));
+        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, 100));
+        // When display 0 IS in pointer topology (or unknown), configured delay applies.
+        assertEquals(60, WindowDragAssist.effectiveResetDelayMs(Boolean.TRUE, 60));
+        assertEquals(30, WindowDragAssist.effectiveResetDelayMs(null, 30));
+        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.TRUE, 15));
+    }
+
+    @Test public void trackerRouteOnlyAndPendingResetSuppressionAndFormatting() {
+        var tracker = new WindowDragAssist.DragEventTracker();
+        long now = System.currentTimeMillis();
+        var start = new WindowDragAssist.DragEvent(WindowDragAssist.DragEventType.START, now, "notifyWindowDragStarted", false);
+
+        // Route-only never injects reset.
+        assertEquals(WindowDragAssist.DragDecision.NO_ACTION, tracker.evaluate(start, 1_000L, false, false));
+        assertEquals(1L, tracker.snapshot().startEvents());
+        assertEquals(0L, tracker.snapshot().resets());
+        assertTrue(tracker.snapshot().recentEvents().contains("ROUTE_ONLY_NO_RESET"));
+
+        // Duplicate while delayed reset is pending is suppressed.
+        assertEquals(WindowDragAssist.DragDecision.SUPPRESSED_PENDING, tracker.evaluate(start, 1_200L, true, true));
+        assertEquals(1L, tracker.snapshot().suppressed());
+
+        // Cancelling pending reset records reason cleanly.
+        tracker.onPendingCancelled("phone_topology_false");
+        assertEquals(1L, tracker.snapshot().pendingCancelled());
+
+        String formatted = tracker.snapshot().format(
+                WindowDragAssist.Mode.ROUTE_ONLY, true, 0, 2, 10, 1,
+                Boolean.TRUE, 60, 0, "ok:InputManagerGlobal");
+        assertTrue(formatted.contains("mode=route_only"));
+        assertTrue(formatted.contains("ownedCompat=0 (a=2,e=10,f=1)"));
+        assertTrue(formatted.contains("phoneInTopology=true delayMs=60 effectiveDelayMs=0"));
+        assertTrue(formatted.contains("inputMonitorProbe=ok:InputManagerGlobal"));
+        assertTrue(formatted.contains("pendingCancelled=1"));
     }
 
     @Test public void classifiesStartEndCancelAndDoesNotDropRealStartsWithUnrelatedFalseFields() {

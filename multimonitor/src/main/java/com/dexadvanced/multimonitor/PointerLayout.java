@@ -401,6 +401,16 @@ final class PointerLayout {
         return layout.primary() + "|" + String.join(",", entries.values());
     }
 
+    static Boolean phoneInTopology(Backend platform, List<MiracastPlatform.Screen> screens) {
+        try {
+            Layout layout = inspect(platform, screens);
+            if (layout.saved().isEmpty()) return null;
+            return layout.saved().containsKey(Display.DEFAULT_DISPLAY);
+        } catch (Exception | LinkageError ex) {
+            return null;
+        }
+    }
+
     static boolean apply(MiracastPlatform platform, String revision, int movedId, float x, float y,
                           Integer connectedDisplayId, PointerLayoutStore store) throws Exception {
         return apply(Backend.of(platform), revision, movedId, x, y, connectedDisplayId, store);

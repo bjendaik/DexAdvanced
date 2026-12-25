@@ -79,4 +79,11 @@
     <string name="zzz_mm_drag_mode_hint">Switch between Compat only and Reset only to verify which component causes dragging issues.</string>
     <string name="zzz_mm_drag_events">Starts: %1$d · Resets: %2$d · Suppressed: %3$d · End/Cancel: %4$d/%5$d</string>
     <string name="zzz_mm_drag_copy_diag">Copy drag log</string>
+    <string name="zzz_mm_drag_z_mode_route">Route only</string>
+    <string name="zzz_mm_drag_z_delay_label">Reset delay (when phone pointer is ON)</string>
+    <string name="zzz_mm_drag_z_delay_ms">%1$d ms</string>
+    <string name="zzz_mm_drag_z_phone_on">Phone pointer: ON (display 0 in topology)</string>
+    <string name="zzz_mm_drag_z_phone_off">Phone pointer: OFF (uses 0 ms reset)</string>
+    <string name="zzz_mm_drag_z_phone_unknown">Phone pointer: unknown</string>
+    <string name="zzz_mm_drag_z_observer_hint">Route only registers and routes the virtual mouse without sending REL_X +1. InputMonitor probe is observe-only.</string>
 </resources>

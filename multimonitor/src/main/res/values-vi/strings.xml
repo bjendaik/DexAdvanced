@@ -79,4 +79,11 @@
     <string name="zzz_mm_drag_mode_hint">Chuyển qua lại giữa Chỉ compat và Chỉ reset ảo để xác định thành phần gây lỗi kéo cửa sổ.</string>
     <string name="zzz_mm_drag_events">Bắt đầu: %1$d · Reset: %2$d · Chặn trùng: %3$d · Kết thúc/Hủy: %4$d/%5$d</string>
     <string name="zzz_mm_drag_copy_diag">Sao chép log kéo</string>
+    <string name="zzz_mm_drag_z_mode_route">Chỉ định tuyến</string>
+    <string name="zzz_mm_drag_z_delay_label">Độ trễ reset (khi bật chuột sang điện thoại)</string>
+    <string name="zzz_mm_drag_z_delay_ms">%1$d ms</string>
+    <string name="zzz_mm_drag_z_phone_on">Chuột sang điện thoại: BẬT (display 0 trong topology)</string>
+    <string name="zzz_mm_drag_z_phone_off">Chuột sang điện thoại: TẮT (dùng reset 0 ms)</string>
+    <string name="zzz_mm_drag_z_phone_unknown">Chuột sang điện thoại: chưa xác định</string>
+    <string name="zzz_mm_drag_z_observer_hint">Chỉ định tuyến sẽ đăng ký và gắn chuột ảo nhưng không gửi REL_X +1. Probe InputMonitor chỉ quan sát, không chặn input.</string>
 </resources>

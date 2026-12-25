@@ -187,6 +187,8 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
             val pendingDrag = snapshot.getBoolean("dragPending")
             val available = snapshot.getBoolean("dragAvailable")
             val dragMode = snapshot.getInt("dragMode", WindowDragAssist.MODE_FULL)
+            val resetDelayMs = snapshot.getInt("dragResetDelayMs", 0)
+            val phoneTopoState = snapshot.getInt("dragPhoneInTopology", -1)
             val startEvents = snapshot.getLong("dragStartEvents")
             val resetEvents = snapshot.getLong("dragResets")
             val suppressedEvents = snapshot.getLong("dragSuppressed")
@@ -217,16 +219,30 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
             }
             Text(stringResource(status), style = MaterialTheme.typography.bodySmall)
             if (snapshot.getBoolean("dragSupported")) {
+                val phoneRes = when (phoneTopoState) {
+                    1 -> R.string.zzz_mm_drag_z_phone_on
+                    0 -> R.string.zzz_mm_drag_z_phone_off
+                    else -> R.string.zzz_mm_drag_z_phone_unknown
+                }
+                Text(stringResource(phoneRes), style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.zzz_mm_drag_mode_label), style = MaterialTheme.typography.labelMedium)
                 DragModeSelector(
                     selectedMode = dragMode,
                     enabled = remote != null && !working && !busyDrag && (!pendingDrag || enabled),
                     onSelect = { next -> action(resource = null) { MultiMonitorClient.setDragMode(it, next) } },
                 )
-                Text(stringResource(R.string.zzz_mm_drag_mode_hint), style = MaterialTheme.typography.bodySmall)
+                if (dragMode == WindowDragAssist.MODE_FULL || dragMode == WindowDragAssist.MODE_RESET_ONLY) {
+                    Text(stringResource(R.string.zzz_mm_drag_z_delay_label), style = MaterialTheme.typography.labelMedium)
+                    DragDelaySelector(
+                        selectedDelayMs = resetDelayMs,
+                        enabled = remote != null && !working && !busyDrag,
+                        onSelect = { next -> action(resource = null) { MultiMonitorClient.setDragResetDelay(it, next) } },
+                    )
+                }
+                Text(stringResource(R.string.zzz_mm_drag_z_observer_hint), style = MaterialTheme.typography.bodySmall)
             }
             if (enabled || activeDrag) {
-                if (dragMode != WindowDragAssist.MODE_RESET_ONLY) {
+                if (dragMode == WindowDragAssist.MODE_FULL || dragMode == WindowDragAssist.MODE_COMPAT_ONLY) {
                     Text(stringResource(R.string.zz_mm_drag_counts, snapshot.getInt("dragApplied"),
                         snapshot.getInt("dragExisting"), snapshot.getInt("dragFailed"), resetEvents),
                         style = MaterialTheme.typography.bodySmall)
@@ -531,6 +547,7 @@ private fun DragModeSelector(
             WindowDragAssist.MODE_FULL to R.string.zzz_mm_drag_mode_full,
             WindowDragAssist.MODE_COMPAT_ONLY to R.string.zzz_mm_drag_mode_compat,
             WindowDragAssist.MODE_RESET_ONLY to R.string.zzz_mm_drag_mode_reset,
+            WindowDragAssist.MODE_ROUTE_ONLY to R.string.zzz_mm_drag_z_mode_route,
         )
         options.forEach { (code, labelRes) ->
             FilterChip(
@@ -538,6 +555,28 @@ private fun DragModeSelector(
                 enabled = enabled,
                 onClick = { if (selectedMode != code) onSelect(code) },
                 label = { Text(stringResource(labelRes)) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DragDelaySelector(
+    selectedDelayMs: Int,
+    enabled: Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        listOf(0, 30, 60, 100).forEach { delayMs ->
+            FilterChip(
+                selected = selectedDelayMs == delayMs,
+                enabled = enabled,
+                onClick = { if (selectedDelayMs != delayMs) onSelect(delayMs) },
+                label = { Text(stringResource(R.string.zzz_mm_drag_z_delay_ms, delayMs)) },
             )
         }
     }

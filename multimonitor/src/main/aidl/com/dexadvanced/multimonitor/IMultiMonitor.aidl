@@ -15,5 +15,6 @@ interface IMultiMonitor {
     void restorePointerLayout() = 16;
     void setWindowDragEnabled(boolean enabled) = 17;
     void setWindowDragMode(int mode) = 18;
+    void setWindowDragResetDelay(int delayMs) = 19;
     void destroy() = 16777114;
 }

@@ -120,7 +120,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         HandlerThread thread = new HandlerThread("dex-miracast");
         thread.start();
         worker = new Handler(thread.getLooper());
-        windowDrag = new WindowDragAssist(packageName, () -> new MiracastPlatform().screens());
+        windowDrag = new WindowDragAssist(
+                packageName,
+                () -> new MiracastPlatform().screens(),
+                screens -> PointerLayout.phoneInTopology(PointerLayout.Backend.of(new MiracastPlatform()), screens));
         worker.post(this::startPointerSync);
         worker.postDelayed(restoreSetting, RESTORE_DELAY_MS);
     }
@@ -382,6 +385,13 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     @Override public synchronized void setWindowDragMode(int mode) {
         asShell(() -> {
             windowDrag.setMode(mode);
+            return null;
+        });
+    }
+
+    @Override public synchronized void setWindowDragResetDelay(int delayMs) {
+        asShell(() -> {
+            windowDrag.setResetDelay(delayMs);
             return null;
         });
     }

@@ -27,15 +27,18 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** DEV-only Samsung cross-display drag workaround; all system changes are owned and journaled. */
 final class WindowDragAssist {
     static final int MODE_FULL = 0;
     static final int MODE_COMPAT_ONLY = 1;
     static final int MODE_RESET_ONLY = 2;
+    static final int MODE_ROUTE_ONLY = 3;
     static final long RESET_DEBOUNCE_MS = 100L;
-    private static final int MAX_RECENT_EVENTS = 8;
+    private static final int MAX_RECENT_EVENTS = 14;
     private static final int MAX_EVENT_DETAIL = 140;
 
     private static final String TAG = "DeXWindowDrag";
@@ -52,19 +55,22 @@ final class WindowDragAssist {
             "{\"id\":1,\"command\":\"inject\",\"events\":[2,0,1,0,0,0]}\n";
 
     enum Mode {
-        FULL(MODE_FULL, true, true, "full"),
-        COMPAT_ONLY(MODE_COMPAT_ONLY, true, false, "compat_only"),
-        RESET_ONLY(MODE_RESET_ONLY, false, true, "reset_only");
+        FULL(MODE_FULL, true, true, true, "full"),
+        COMPAT_ONLY(MODE_COMPAT_ONLY, true, false, false, "compat_only"),
+        RESET_ONLY(MODE_RESET_ONLY, false, true, true, "reset_only"),
+        ROUTE_ONLY(MODE_ROUTE_ONLY, false, true, false, "route_only");
 
         final int code;
         final boolean usesCompat;
         final boolean usesReset;
+        final boolean injectsReset;
         final String label;
 
-        Mode(int code, boolean usesCompat, boolean usesReset, String label) {
+        Mode(int code, boolean usesCompat, boolean usesReset, boolean injectsReset, String label) {
             this.code = code;
             this.usesCompat = usesCompat;
             this.usesReset = usesReset;
+            this.injectsReset = injectsReset;
             this.label = label;
         }
 
@@ -76,16 +82,29 @@ final class WindowDragAssist {
         }
     }
 
+    static boolean validResetDelayMs(int delayMs) {
+        return delayMs == 0 || delayMs == 30 || delayMs == 60 || delayMs == 100;
+    }
+
+    static int effectiveResetDelayMs(Boolean phoneInTopology, int configuredDelayMs) {
+        // Keep the verified 0ms behavior unchanged when display 0 is outside the pointer topology.
+        if (Boolean.FALSE.equals(phoneInTopology)) return 0;
+        return validResetDelayMs(configuredDelayMs) ? configuredDelayMs : 0;
+    }
+
     enum DragEventType { NONE, START, END, CANCEL }
-    enum DragDecision { NO_ACTION, INJECT_RESET, SUPPRESSED_DEBOUNCE, SUPPRESSED_ACTIVE, IGNORED }
+    enum DragDecision { NO_ACTION, INJECT_RESET, SUPPRESSED_DEBOUNCE, SUPPRESSED_ACTIVE, SUPPRESSED_PENDING, IGNORED }
 
     record DragEvent(DragEventType type, long timestampMs, String detail, boolean ignoredStart) {
         static final DragEvent NONE = new DragEvent(DragEventType.NONE, 0L, "", false);
     }
 
     interface Screens { List<MiracastPlatform.Screen> get() throws Exception; }
+    interface PhoneTopology { Boolean inTopology(List<MiracastPlatform.Screen> screens); }
+
     private final String packageName;
     private final Screens screens;
+    private final PhoneTopology phoneTopology;
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "dex-window-drag"); t.setDaemon(true); return t;
     });
@@ -96,6 +115,9 @@ final class WindowDragAssist {
     private boolean loaded;
     private boolean routeOwned;
     private volatile Mode mode = Mode.FULL;
+    private volatile int resetDelayMs;
+    private volatile Boolean phoneInTopology;
+    private volatile String inputMonitorProbe = "not_checked";
     private volatile boolean requested, busy, pending = true, active, closed, displayRecheck;
     private volatile int applied, existing, failed;
     private volatile String error = "";
@@ -106,8 +128,13 @@ final class WindowDragAssist {
     private String lastLoggedError = "";
 
     WindowDragAssist(String packageName, Screens screens) {
+        this(packageName, screens, s -> null);
+    }
+
+    WindowDragAssist(String packageName, Screens screens, PhoneTopology phoneTopology) {
         this.packageName = packageName;
         this.screens = screens;
+        this.phoneTopology = phoneTopology;
         worker.scheduleWithFixedDelay(this::tick, 0, 1, TimeUnit.SECONDS);
     }
 
@@ -165,8 +192,11 @@ final class WindowDragAssist {
         error = "";
         lastLoggedError = "";
         if (requested) {
+            var currentSession = session;
             if (!next.usesReset) {
                 stopInput();
+            } else if (!next.injectsReset && currentSession != null) {
+                currentSession.cancelPendingReset("mode_" + next.label);
             }
             if (!next.usesCompat) {
                 lastScan = 0;
@@ -175,6 +205,22 @@ final class WindowDragAssist {
             lastSessionRestart = 0;
             tracker.onModeChanged(next);
             worker.execute(this::tick);
+        }
+    }
+
+    void setResetDelay(int delayMs) {
+        if (closed) throw new IllegalStateException("Window drag service is closed");
+        if (!validResetDelayMs(delayMs)) {
+            throw new IllegalArgumentException("Invalid reset delay (allowed: 0, 30, 60, 100): " + delayMs);
+        }
+        int prev = resetDelayMs;
+        resetDelayMs = delayMs;
+        if (prev != delayMs) {
+            var currentSession = session;
+            if (currentSession != null) {
+                currentSession.cancelPendingReset("delay_changed");
+            }
+            tracker.appendNote("DELAY -> " + delayMs + "ms");
         }
     }
 
@@ -188,6 +234,9 @@ final class WindowDragAssist {
 
     void snapshot(Bundle result, List<MiracastPlatform.Screen> current) {
         Mode currentMode = mode;
+        Boolean phoneState = phoneInTopology;
+        int configuredDelay = resetDelayMs;
+        int effectiveDelay = currentMode.injectsReset ? effectiveResetDelayMs(phoneState, configuredDelay) : 0;
         DragDiagnostics diag = tracker.snapshot();
         result.putBoolean("dragSupported", supported());
         result.putBoolean("dragAvailable", supported() && dualDisplays(current));
@@ -196,6 +245,10 @@ final class WindowDragAssist {
         result.putBoolean("dragBusy", busy);
         result.putBoolean("dragPending", pending);
         result.putInt("dragMode", currentMode.code);
+        result.putInt("dragResetDelayMs", configuredDelay);
+        result.putInt("dragEffectiveDelayMs", effectiveDelay);
+        result.putInt("dragPhoneInTopology", phoneState == null ? -1 : (phoneState ? 1 : 0));
+        result.putString("dragInputMonitorProbe", inputMonitorProbe);
         result.putInt("dragApplied", applied);
         result.putInt("dragExisting", existing);
         result.putInt("dragFailed", failed);
@@ -206,10 +259,29 @@ final class WindowDragAssist {
         result.putLong("dragCancelEvents", diag.cancelEvents());
         result.putLong("dragSuppressed", diag.suppressed());
         result.putLong("dragIgnored", diag.ignored());
+        result.putLong("dragPendingCancelled", diag.pendingCancelled());
         result.putBoolean("dragEndSignalSeen", diag.endSignalSeen());
         result.putLong("dragLastGapMs", diag.lastGapMs());
-        result.putString("dragDiagnostics", diag.format(currentMode, routeOwned, owned.size()));
+        result.putString("dragDiagnostics", diag.format(
+                currentMode, routeOwned, owned.size(), applied, existing, failed,
+                phoneState, configuredDelay, effectiveDelay, inputMonitorProbe));
         result.putString("dragError", error);
+    }
+
+    private void updatePhoneTopology(List<MiracastPlatform.Screen> current) {
+        Boolean next = phoneTopology.inTopology(current);
+        Boolean prev = phoneInTopology;
+        if (next == null) return;
+        phoneInTopology = next;
+        if (!next.equals(prev)) {
+            var currentSession = session;
+            if (currentSession != null) {
+                currentSession.cancelPendingReset("phone_topology_" + next);
+            }
+            tracker.appendNote("PHONE_TOPOLOGY -> " + next + " (effectiveDelay="
+                    + effectiveResetDelayMs(next, resetDelayMs) + "ms)");
+            Log.i(TAG, "Phone pointer topology changed: " + next);
+        }
     }
 
     private void tick() {
@@ -232,6 +304,7 @@ final class WindowDragAssist {
                 cleanup();
                 return;
             }
+            updatePhoneTopology(current);
             Mode activeMode = mode;
             if (activeMode.usesReset) {
                 if (session != null && !session.alive()) {
@@ -355,7 +428,7 @@ final class WindowDragAssist {
             routeOwned = saved.getBoolean("route");
             if (saved.has("mode") && !saved.isNull("mode")) {
                 int savedMode = saved.getInt("mode");
-                if (savedMode >= MODE_FULL && savedMode <= MODE_RESET_ONLY) {
+                if (savedMode >= MODE_FULL && savedMode <= MODE_ROUTE_ONLY) {
                     mode = Mode.fromCode(savedMode);
                 }
             }
@@ -515,8 +588,50 @@ final class WindowDragAssist {
         else api.getMethod("addUniqueIdAssociationByPort", String.class, String.class).invoke(input, PORT, display);
     }
 
+    private static String probeInputMonitor() {
+        Object monitor = null;
+        String source = "";
+        try {
+            try {
+                Class<?> global = Class.forName("android.hardware.input.InputManagerGlobal");
+                Object instance = global.getMethod("getInstance").invoke(null);
+                monitor = global.getMethod("monitorGestureInput", String.class, int.class)
+                        .invoke(instance, "dexadvanced-drag-probe", Display.DEFAULT_DISPLAY);
+                source = "InputManagerGlobal";
+            } catch (ClassNotFoundException | NoSuchMethodException fallback) {
+                Class<?> im = Class.forName("android.hardware.input.InputManager");
+                Object instance = im.getMethod("getInstance").invoke(null);
+                monitor = im.getMethod("monitorGestureInput", String.class, int.class)
+                        .invoke(instance, "dexadvanced-drag-probe", Display.DEFAULT_DISPLAY);
+                source = "InputManager";
+            }
+            if (monitor == null) return "unavailable:null_monitor(" + source + ")";
+            Object channel = monitor.getClass().getMethod("getInputChannel").invoke(monitor);
+            return (channel != null ? "ok:" : "no_channel:") + source;
+        } catch (Throwable ex) {
+            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+            String msg = cause.getClass().getSimpleName();
+            if (cause.getMessage() != null && !cause.getMessage().isEmpty()) {
+                msg += ":" + compactDetail(cause.getMessage());
+            }
+            return "unavailable:" + msg;
+        } finally {
+            if (monitor != null) {
+                try {
+                    monitor.getClass().getMethod("dispose").invoke(monitor);
+                } catch (Throwable ignored) {}
+            }
+        }
+    }
+
     private final class Session implements AutoCloseable {
         private final Object ioLock = new Object();
+        private final Object pendingLock = new Object();
+        private final AtomicBoolean resetPending = new AtomicBoolean(false);
+        private final ScheduledExecutorService resetScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "dex-drag-reset"); t.setDaemon(true); return t;
+        });
+        private ScheduledFuture<?> pendingFuture;
         private volatile java.lang.Process mouse, logcat;
         private volatile OutputStreamWriter commands;
         private volatile boolean stopped;
@@ -537,6 +652,8 @@ final class WindowDragAssist {
             }
             if (stopped || !requested || !mode.usesReset) throw new DragCancelledException("Drag helper cancelled");
             if (!registered() || !aliveMouse()) throw new IOException("Virtual drag-reset mouse was not registered");
+            inputMonitorProbe = probeInputMonitor();
+            tracker.appendNote("INPUT_MONITOR_PROBE -> " + inputMonitorProbe);
             long startedAt = System.currentTimeMillis();
             logcat = new ProcessBuilder("/system/bin/logcat", "-T", "1", "-v", "epoch", "-s", "PointerChoreographer:I")
                     .redirectErrorStream(true).start();
@@ -561,20 +678,18 @@ final class WindowDragAssist {
                     DragEvent event = classifyDragEvent(line, startedAt, System.currentTimeMillis());
                     if (event.type() == DragEventType.NONE && !event.ignoredStart()) continue;
                     long now = SystemClock.elapsedRealtime();
-                    DragDecision decision = tracker.evaluate(event, now);
+                    Mode currentMode = mode;
+                    boolean injects = currentMode.injectsReset;
+                    if (event.type() == DragEventType.END || event.type() == DragEventType.CANCEL) {
+                        cancelPendingReset("drag_" + event.type().name().toLowerCase(Locale.ROOT));
+                    }
+                    DragDecision decision = tracker.evaluate(event, now, injects, resetPending.get());
                     if (decision == DragDecision.INJECT_RESET) {
-                        if (stopped || !requested || !mode.usesReset) break;
-                        boolean written = false;
-                        synchronized (ioLock) {
-                            var stream = commands;
-                            if (stream == null || stopped || !requested || !mode.usesReset) break;
-                            stream.write(RESET);
-                            stream.flush();
-                            written = true;
-                        }
-                        if (written) {
-                            tracker.commitReset(now, event);
-                            Log.i(TAG, "Drag event " + event.type() + " -> RESET | " + event.detail());
+                        int delayMs = effectiveResetDelayMs(phoneInTopology, resetDelayMs);
+                        if (delayMs <= 0) {
+                            writeReset(event, now, 0);
+                        } else {
+                            scheduleReset(event, now, delayMs);
                         }
                     } else if (decision != DragDecision.NO_ACTION || event.type() == DragEventType.END || event.type() == DragEventType.CANCEL) {
                         Log.i(TAG, "Drag event " + event.type() + " -> " + decision + " | " + event.detail());
@@ -583,10 +698,75 @@ final class WindowDragAssist {
             } catch (Exception ex) { if (!stopped && requested && mode.usesReset) Log.w(TAG, "Drag event reader stopped", ex); }
             finally { close(); }
         }
+        private void scheduleReset(DragEvent event, long scheduledAtMs, int delayMs) {
+            synchronized (pendingLock) {
+                if (stopped || !requested || !mode.injectsReset) return;
+                if (!resetPending.compareAndSet(false, true)) return;
+                tracker.onPendingScheduled(delayMs, event);
+                try {
+                    pendingFuture = resetScheduler.schedule(() -> {
+                        try {
+                            if (stopped || !requested || !mode.injectsReset) {
+                                tracker.onPendingCancelled("stopped_or_mode");
+                                return;
+                            }
+                            writeReset(event, SystemClock.elapsedRealtime(), delayMs);
+                        } finally {
+                            synchronized (pendingLock) {
+                                pendingFuture = null;
+                                resetPending.set(false);
+                            }
+                        }
+                    }, delayMs, TimeUnit.MILLISECONDS);
+                } catch (RuntimeException ex) {
+                    pendingFuture = null;
+                    resetPending.set(false);
+                    tracker.onPendingCancelled("scheduler_rejected");
+                }
+            }
+        }
+        private void writeReset(DragEvent event, long elapsedMs, int delayMs) {
+            if (stopped || !requested || !mode.injectsReset) return;
+            try {
+                boolean written = false;
+                synchronized (ioLock) {
+                    var stream = commands;
+                    if (stream == null || stopped || !requested || !mode.injectsReset) return;
+                    stream.write(RESET);
+                    stream.flush();
+                    written = true;
+                }
+                if (written) {
+                    tracker.commitReset(elapsedMs, event, delayMs);
+                    Log.i(TAG, "Drag event " + event.type() + " -> RESET (delay=" + delayMs + "ms) | " + event.detail());
+                }
+            } catch (Exception ex) {
+                if (!stopped && requested && mode.injectsReset) {
+                    Log.w(TAG, "Virtual drag reset write failed", ex);
+                }
+                close();
+            }
+        }
+        void cancelPendingReset(String reason) {
+            ScheduledFuture<?> old;
+            boolean hadPending;
+            synchronized (pendingLock) {
+                old = pendingFuture;
+                pendingFuture = null;
+                hadPending = resetPending.getAndSet(false);
+            }
+            if (old != null) old.cancel(false);
+            if (hadPending) {
+                tracker.onPendingCancelled(reason);
+                Log.i(TAG, "Cancelled pending drag reset: " + reason);
+            }
+        }
         boolean aliveMouse() { return mouse != null && mouse.isAlive() && !stopped; }
         boolean alive() { return aliveMouse() && logcat != null && logcat.isAlive(); }
         @Override public void close() {
             stopped = true;
+            cancelPendingReset("session_closed");
+            resetScheduler.shutdownNow();
             tracker.onSessionStopped();
             // Stop log reader and child device before closing stdin; never inject any button events.
             destroyProcess(logcat);
@@ -666,22 +846,45 @@ final class WindowDragAssist {
             long resets,
             long suppressed,
             long ignored,
+            long pendingCancelled,
             boolean endSignalSeen,
             long lastGapMs,
             String recentEvents
     ) {
-        String format(Mode mode, boolean routeOwned, int ownedCompatCount) {
+        String format(
+                Mode mode,
+                boolean routeOwned,
+                int ownedCompatCount,
+                int applied,
+                int existing,
+                int failed,
+                Boolean phoneInTopology,
+                int configuredDelayMs,
+                int effectiveDelayMs,
+                String inputMonitorProbe
+        ) {
+            String phoneLabel = phoneInTopology == null ? "unknown" : Boolean.toString(phoneInTopology);
             var out = new StringBuilder();
             out.append("mode=").append(mode.label)
                     .append(" state=").append(state)
                     .append(" routeOwned=").append(routeOwned)
                     .append(" ownedCompat=").append(ownedCompatCount)
+                    .append(" (a=").append(applied)
+                    .append(",e=").append(existing)
+                    .append(",f=").append(failed).append(')')
+                    .append('\n')
+                    .append("phoneInTopology=").append(phoneLabel)
+                    .append(" delayMs=").append(configuredDelayMs)
+                    .append(" effectiveDelayMs=").append(effectiveDelayMs)
                     .append(" debounceMs=").append(RESET_DEBOUNCE_MS)
+                    .append('\n')
+                    .append("inputMonitorProbe=").append(inputMonitorProbe)
                     .append('\n')
                     .append("starts=").append(startEvents)
                     .append(" resets=").append(resets)
                     .append(" suppressed=").append(suppressed)
                     .append(" ignored=").append(ignored)
+                    .append(" pendingCancelled=").append(pendingCancelled)
                     .append(" ends=").append(endEvents)
                     .append(" cancels=").append(cancelEvents)
                     .append(" endSignalSeen=").append(endSignalSeen);
@@ -708,6 +911,7 @@ final class WindowDragAssist {
         private long resets;
         private long suppressed;
         private long ignored;
+        private long pendingCancelled;
         private final Deque<String> recent = new ArrayDeque<>();
 
         synchronized void resetForNewRun() {
@@ -723,6 +927,7 @@ final class WindowDragAssist {
             resets = 0L;
             suppressed = 0L;
             ignored = 0L;
+            pendingCancelled = 0L;
             recent.clear();
         }
 
@@ -736,7 +941,24 @@ final class WindowDragAssist {
             state = State.IDLE;
         }
 
+        synchronized void appendNote(String note) {
+            appendLine(note);
+        }
+
+        synchronized void onPendingScheduled(int delayMs, DragEvent event) {
+            appendLine("START -> SCHEDULED (delay=" + delayMs + "ms) | " + event.detail());
+        }
+
+        synchronized void onPendingCancelled(String reason) {
+            pendingCancelled++;
+            appendLine("PENDING_CANCELLED -> " + reason);
+        }
+
         synchronized DragDecision evaluate(DragEvent event, long elapsedMs) {
+            return evaluate(event, elapsedMs, true, false);
+        }
+
+        synchronized DragDecision evaluate(DragEvent event, long elapsedMs, boolean injectsReset, boolean pendingReset) {
             if (event == null) return DragDecision.NO_ACTION;
             if (event.type() == DragEventType.NONE) {
                 if (event.ignoredStart()) {
@@ -765,6 +987,15 @@ final class WindowDragAssist {
             lastGapMs = gap;
             lastStartMs = elapsedMs;
             String gapTag = gap >= 0 ? " (+" + gap + "ms)" : "";
+            if (!injectsReset) {
+                appendLine("START" + gapTag + " -> ROUTE_ONLY_NO_RESET | " + event.detail());
+                return DragDecision.NO_ACTION;
+            }
+            if (pendingReset) {
+                suppressed++;
+                appendLine("START" + gapTag + " -> SUPPRESSED_PENDING | " + event.detail());
+                return DragDecision.SUPPRESSED_PENDING;
+            }
             if (hasReset && elapsedMs - lastResetMs < RESET_DEBOUNCE_MS) {
                 suppressed++;
                 appendLine("START" + gapTag + " -> SUPPRESSED_DEBOUNCE | " + event.detail());
@@ -779,14 +1010,19 @@ final class WindowDragAssist {
         }
 
         synchronized void commitReset(long elapsedMs, DragEvent event) {
+            commitReset(elapsedMs, event, 0);
+        }
+
+        synchronized void commitReset(long elapsedMs, DragEvent event, int delayMs) {
             long gap = lastGapMs;
             String gapTag = gap >= 0 ? " (+" + gap + "ms)" : "";
+            String delayTag = delayMs > 0 ? " delay=" + delayMs + "ms" : "";
             String modeNote = observedEndOrCancel ? "RESET" : "RESET_NO_END_SIGNAL";
             hasReset = true;
             lastResetMs = elapsedMs;
             resets++;
             state = State.ACTIVE;
-            appendLine("START" + gapTag + " -> " + modeNote + " | " + event.detail());
+            appendLine("START" + gapTag + " -> " + modeNote + delayTag + " | " + event.detail());
         }
 
         synchronized DragDiagnostics snapshot() {
@@ -798,6 +1034,7 @@ final class WindowDragAssist {
                     resets,
                     suppressed,
                     ignored,
+                    pendingCancelled,
                     observedEndOrCancel,
                     lastGapMs,
                     String.join("\n", recent));
