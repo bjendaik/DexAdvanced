@@ -36,6 +36,7 @@ Phạm vi: **Module-only OTA** (`multimonitor`) — giữ nguyên Base `0.4.36` 
 - **Window Drag Assist:** mặc định `ON` nếu chưa có lựa chọn đã lưu; chỉ hiển thị khi có `>= 2` màn hình thực tế tham gia topology; tôn trọng trạng thái bật/tắt của người dùng.
 - **Quyền / hiển thị ảo:** không yêu cầu root, không tạo thêm màn hình ảo phục vụ reset.
 - **Công tắc chuột sang màn hình chính:** đọc/ghi trực tiếp `Settings.Secure` (`include_default_display_in_topology`, `1`/`0`) với đồng bộ hai chiều `ContentObserver`.
+- **Báo cáo lỗi (DiagnosticLog):** tích hợp sẵn vào hệ thống Báo cáo lỗi trong Cài đặt (`DiagnosticLog` + `BugReport`), ghi nhận lỗi thực tế (Window Drag Assist, Edge Trigger, External Reset Target, `include_default_display_in_topology`, Shizuku binding), giữ lại lỗi đã tự phục hồi, kèm trạng thái màn hình, ngưỡng `2 dp`, số lần reset thành công/thất bại; phân biệt rõ `[DIAGNOSTIC]` và `[ERROR]`, không báo lỗi khi tính năng chỉ đang bật và không thu thập dữ liệu nhạy cảm.
 
 ## Tham chiếu Base đích & Rollback
 

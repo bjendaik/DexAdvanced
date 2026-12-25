@@ -306,6 +306,11 @@ final class WindowDragAssist {
     private volatile boolean requested, busy, pending = true, active, closed, displayRecheck;
     private volatile int applied, existing, failed;
     private volatile String error = "";
+    private volatile String lastDragError = "";
+    private volatile long lastDragErrorAtMs;
+    private volatile String lastResetFailure = "";
+    private volatile long lastResetFailureAtMs;
+    private volatile String lastResetSkipReason = "";
     private volatile Session session;
     private long lastScan;
     private long cleanupBackoffUntil;
@@ -543,6 +548,13 @@ final class WindowDragAssist {
         result.putInt("dragExisting", existing);
         result.putInt("dragFailed", failed);
         result.putLong("dragResets", diag.resets());
+        result.putLong("dragResetFailures", diag.resetFailures());
+        result.putString("dragLastResetSkipReason", lastResetSkipReason);
+        result.putString("dragLastError", lastDragError);
+        result.putLong("dragLastErrorAtMs", lastDragErrorAtMs);
+        result.putString("dragLastResetFailure", lastResetFailure);
+        result.putLong("dragLastResetFailureAtMs", lastResetFailureAtMs);
+        result.putString("dragDisplaySummary", displaySummary(current, phoneState));
         result.putString("dragState", diag.state());
         result.putLong("dragStartEvents", diag.startEvents());
         result.putLong("dragEndEvents", diag.endEvents());
@@ -671,6 +683,7 @@ final class WindowDragAssist {
                         routeOwned = false;
                         routeTarget = "";
                         save();
+                        lastResetSkipReason = "no_valid_external_display";
                         tracker.appendNote("SKIP_RESET -> no_valid_external_display");
                     }
                 } else {
@@ -788,9 +801,26 @@ final class WindowDragAssist {
         }
     }
 
+    private static String displaySummary(List<MiracastPlatform.Screen> screens, Boolean phoneInTopology) {
+        int wired = 0;
+        int wifi = 0;
+        if (screens != null) {
+            for (MiracastPlatform.Screen s : screens) {
+                if (!isRealExternalDisplay(s)) continue;
+                if (s.type() == MiracastPlatform.TYPE_WIRED) wired++;
+                else if (s.type() == MiracastPlatform.TYPE_WIFI) wifi++;
+            }
+        }
+        int participating = participatingDisplayCount(screens, phoneInTopology);
+        String phoneLabel = phoneInTopology == null ? "unknown" : Boolean.toString(phoneInTopology);
+        return "participating=" + participating + ", wired=" + wired + ", wifi=" + wifi + ", phoneInTopo=" + phoneLabel;
+    }
+
     private void recordError(Throwable ex) {
         String message = ex.toString();
         error = message;
+        lastDragError = message;
+        lastDragErrorAtMs = System.currentTimeMillis();
         if (!message.equals(lastLoggedError)) {
             lastLoggedError = message;
             Log.w(TAG, "Window drag assist: " + message);
@@ -1295,6 +1325,7 @@ final class WindowDragAssist {
                 routeTarget = "";
                 save();
             }
+            lastResetSkipReason = "invalid_or_phone_target";
             tracker.appendNote("SKIP_RESET -> invalid_or_phone_target");
             return;
         }
@@ -1513,6 +1544,7 @@ final class WindowDragAssist {
                     lastEdgeActivityMs = now;
                     var ev = activeEdgeEvent;
                     if (!routeOwned || routeTarget == null || routeTarget.isEmpty()) {
+                        lastResetSkipReason = "no_external_target";
                         tracker.appendNote("EDGE_SKIP -> no_external_target (" + triggered.key() + ")");
                         return;
                     }
@@ -1553,6 +1585,7 @@ final class WindowDragAssist {
         private void writeReset(DragEvent event, long elapsedMs, int delayMs) {
             if (stopped || !requested || !mode.injectsReset) return;
             if (!routeOwned || routeTarget == null || routeTarget.isEmpty()) {
+                lastResetSkipReason = "no_external_route";
                 tracker.appendNote("SKIP_RESET -> no_external_route");
                 return;
             }
@@ -1572,6 +1605,9 @@ final class WindowDragAssist {
                 }
             } catch (Exception ex) {
                 if (!stopped && requested && mode.injectsReset) {
+                    lastResetFailure = ex.toString();
+                    lastResetFailureAtMs = System.currentTimeMillis();
+                    tracker.recordResetFailure(ex);
                     Log.w(TAG, "Virtual drag reset write failed", ex);
                 }
                 close();
@@ -1683,6 +1719,7 @@ final class WindowDragAssist {
             long actionCancelEvents,
             long choreographerFinished,
             long resets,
+            long resetFailures,
             long suppressed,
             long ignored,
             long pendingCancelled,
@@ -1804,6 +1841,7 @@ final class WindowDragAssist {
                     .append('\n')
                     .append("starts=").append(startEvents)
                     .append(" resets=").append(resets)
+                    .append(" resetFailures=").append(resetFailures)
                     .append(" suppressed=").append(suppressed)
                     .append(" ignored=").append(ignored)
                     .append(" pendingCancelled=").append(pendingCancelled)
@@ -1835,6 +1873,7 @@ final class WindowDragAssist {
         private long actionCancelEvents;
         private long choreographerFinished;
         private long resets;
+        private long resetFailures;
         private long suppressed;
         private long ignored;
         private long pendingCancelled;
@@ -1853,6 +1892,7 @@ final class WindowDragAssist {
             actionCancelEvents = 0L;
             choreographerFinished = 0L;
             resets = 0L;
+            resetFailures = 0L;
             suppressed = 0L;
             ignored = 0L;
             pendingCancelled = 0L;
@@ -1959,6 +1999,11 @@ final class WindowDragAssist {
             appendLine("START" + gapTag + " -> " + modeNote + delayTag + " | " + event.detail());
         }
 
+        synchronized void recordResetFailure(Throwable ex) {
+            resetFailures++;
+            appendLine("RESET_FAILED -> " + compactDetail(ex == null ? "unknown" : ex.toString()));
+        }
+
         synchronized DragDiagnostics snapshot() {
             return new DragDiagnostics(
                     state.name(),
@@ -1968,6 +2013,7 @@ final class WindowDragAssist {
                     actionCancelEvents,
                     choreographerFinished,
                     resets,
+                    resetFailures,
                     suppressed,
                     ignored,
                     pendingCancelled,

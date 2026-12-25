@@ -81,6 +81,9 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private ContentObserver flowPointerObserver;
     private boolean flowPointerObserverRegistered;
     private String flowPointerError = "";
+    private String lastFlowPointerError = "";
+    private long lastFlowPointerErrorAtMs;
+    private String lastFlowPointerOperation = "";
     private String pointerSyncError = "";
     private String pointerRecoveryDetail = "";
     private MiracastPlatform.Screen refreshedWirelessDisplay;
@@ -175,9 +178,16 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 flowPointerError = "";
             } catch (Exception | LinkageError error) {
                 flowPointerError = error.toString();
+                lastFlowPointerError = flowPointerError;
+                lastFlowPointerErrorAtMs = System.currentTimeMillis();
+                lastFlowPointerOperation = "read";
             }
+            result.putString("flowPointerKey", FlowPointerSetting.KEY);
             result.putInt("flowPointerState", flowPointerState);
             result.putString("flowPointerError", flowPointerError);
+            result.putString("lastFlowPointerError", lastFlowPointerError);
+            result.putLong("lastFlowPointerErrorAtMs", lastFlowPointerErrorAtMs);
+            result.putString("lastFlowPointerOperation", lastFlowPointerOperation);
             result.putString("pointerSyncError", pointerSyncError);
             if (!pointerListenerRegistered) schedulePointerSync();
             if (!screens.isEmpty()) {
@@ -457,10 +467,18 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     @Override public synchronized void setFlowPointerToDeviceScreen(boolean enabled) {
         asShell(() -> {
-            FlowPointerSetting.write(appContext, enabled);
-            flowPointerError = "";
-            onFlowPointerSettingChanged();
-            return null;
+            try {
+                FlowPointerSetting.write(appContext, enabled);
+                flowPointerError = "";
+                onFlowPointerSettingChanged();
+                return null;
+            } catch (Exception | LinkageError error) {
+                flowPointerError = error.toString();
+                lastFlowPointerError = flowPointerError;
+                lastFlowPointerErrorAtMs = System.currentTimeMillis();
+                lastFlowPointerOperation = "write";
+                throw error;
+            }
         });
     }
 
@@ -883,6 +901,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                     Settings.Secure.getUriFor(FlowPointerSetting.KEY), false, flowPointerObserver);
             flowPointerObserverRegistered = true;
         } catch (RuntimeException error) {
+            flowPointerError = error.toString();
+            lastFlowPointerError = flowPointerError;
+            lastFlowPointerErrorAtMs = System.currentTimeMillis();
+            lastFlowPointerOperation = "observer";
             log("Flow pointer observer unavailable: " + error);
         }
     }

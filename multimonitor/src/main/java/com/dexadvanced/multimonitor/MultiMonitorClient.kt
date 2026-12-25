@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.annotation.StringRes
+import com.dexadvanced.shizuku.DiagnosticLog
 import com.dexadvanced.shizuku.ShizukuAccess
 import com.dexadvanced.shizuku.ShizukuStatus
 import com.dexadvanced.sdk.CoreServices
@@ -35,11 +36,20 @@ data class MultiMonitorProblem(@StringRes val message: Int, val samsungReason: I
 /** Reads the current service status for the user-requested report. Call on a worker thread. */
 fun readMultiMonitorProblems(): List<MultiMonitorProblem> {
     val service = MultiMonitorClient.service.value
+    val bindingError = MultiMonitorClient.bindingError.value
     val snapshot = try {
         service?.snapshot()
-    } catch (_: Exception) {
-        null
-    } ?: return listOf(MultiMonitorProblem(R.string.mm_report_status_unavailable))
+    } catch (error: Exception) {
+        return buildList {
+            if (bindingError.isNotEmpty()) {
+                add(MultiMonitorProblem(R.string.mm_report_status_unavailable, detail = "shizuku.binding: $bindingError"))
+            }
+            add(MultiMonitorProblem(R.string.mm_report_status_unavailable, detail = "snapshot: ${error.javaClass.simpleName}"))
+        }
+    } ?: return buildList {
+        val detail = bindingError.takeIf { it.isNotEmpty() }?.let { "shizuku.binding: $it" }
+        add(MultiMonitorProblem(R.string.mm_report_status_unavailable, detail = detail))
+    }
 
     return buildList {
         val phase = snapshot.getString("phase").orEmpty()
@@ -73,17 +83,133 @@ fun readMultiMonitorProblems(): List<MultiMonitorProblem> {
         } else if (!pointerRecovery.isNullOrEmpty()) {
             add(MultiMonitorProblem(R.string.mm_pointer_layout, detail = pointerRecovery))
         }
-        if (snapshot.getBoolean("dragEnabled") || snapshot.getBoolean("dragPending") ||
-            !snapshot.getString("dragError").isNullOrEmpty() || snapshot.getInt("dragFailed") > 0) {
-            val detail = "active=${snapshot.getBoolean("dragActive")}, applied=${snapshot.getInt("dragApplied")}, " +
-                "existing=${snapshot.getInt("dragExisting")}, failed=${snapshot.getInt("dragFailed")}, " +
-                "resets=${snapshot.getLong("dragResets")}, error=${snapshot.getString("dragError").orEmpty()}"
+        val diag = snapshot.toDiagSnapshot(bindingError = bindingError, serviceAvailable = true)
+        if (MultiMonitorDiagnostics.hasActiveFlowPointerError(diag)) {
+            add(
+                MultiMonitorProblem(
+                    R.string.zzz_mm_drag_zzzzzz_flow_pointer_title,
+                    detail = "key=${diag.flowPointerKey}, op=${diag.lastFlowPointerOperation.ifEmpty { "access" }}, error=${diag.flowPointerError}",
+                ),
+            )
+        }
+        if (MultiMonitorDiagnostics.hasActiveDragError(diag) || MultiMonitorDiagnostics.hasActiveEdgeTriggerError(diag)) {
+            val detail = "edgeDp=${diag.dragEdgeThresholdDp}, target=${diag.dragEffectiveTarget}, " +
+                "route=${diag.dragRouteTarget}, resetsOk=${diag.dragResets}, resetsFail=${diag.dragResetFailures}, " +
+                "compatFailed=${diag.dragFailed}, cursorApi=${diag.dragCursorApi}, " +
+                "error=${diag.dragError.ifEmpty { diag.dragLastResetFailure }}"
             add(MultiMonitorProblem(R.string.zz_mm_drag_title, detail = detail))
         }
         if (snapshot.getBoolean("historyUnavailable") || snapshot.getBoolean("historyWriteFailed")) {
             add(MultiMonitorProblem(R.string.mm_saved_receivers_error))
         }
     }
+}
+
+/** Collects non-sensitive status observations and records real/recovered errors into DiagnosticLog. */
+fun collectMultiMonitorObservations(context: Context): List<String> {
+    val service = MultiMonitorClient.service.value
+    val bindingError = MultiMonitorClient.bindingError.value
+    val shizukuStatus = ShizukuAccess.status().name
+    val snapshot = try {
+        service?.snapshot()
+    } catch (error: Exception) {
+        DiagnosticLog.record(context, "multimonitor", "binder.snapshot", error)
+        null
+    }
+    if (snapshot == null) {
+        val snap = MultiMonitorDiagSnapshot(
+            shizukuStatus = shizukuStatus,
+            bindingError = bindingError,
+            serviceAvailable = false,
+        )
+        MultiMonitorDiagnostics.errorEntries(snap).forEach { entry ->
+            DiagnosticLog.detail(context, "multimonitor", entry.feature, entry.type, entry.detail, identity = entry.identity)
+        }
+        return buildList {
+            if (bindingError.isNotEmpty()) {
+                add("Multi Monitor — Shizuku binding error: ${DiagnosticLog.redact(bindingError)}")
+            } else {
+                add(context.getString(R.string.mm_report_status_unavailable))
+            }
+            add(MultiMonitorDiagnostics.formatStatusObservation(snap))
+        }
+    }
+    val diag = snapshot.toDiagSnapshot(
+        shizukuStatus = shizukuStatus,
+        bindingError = bindingError,
+        serviceAvailable = true,
+    )
+    MultiMonitorDiagnostics.errorEntries(diag).forEach { entry ->
+        DiagnosticLog.detail(context, "multimonitor", entry.feature, entry.type, entry.detail, identity = entry.identity)
+    }
+    val recovered = MultiMonitorDiagnostics.recoveredErrorEntries(diag)
+    recovered.forEach { entry ->
+        DiagnosticLog.detail(context, "multimonitor", entry.feature, entry.type, entry.detail, identity = entry.identity)
+    }
+    val problems = readMultiMonitorProblems().map { problem ->
+        val msg = context.getString(problem.message)
+        val suffix = problem.samsungReason?.let { " (Samsung reason $it)" }.orEmpty()
+        val detail = problem.detail?.let { " — $it" }.orEmpty()
+        "[ERROR] $msg$suffix$detail"
+    }
+    return buildList {
+        addAll(problems.take(7))
+        recovered.take(3).forEach { add(MultiMonitorDiagnostics.formatRecoveredObservation(it)) }
+        add(MultiMonitorDiagnostics.formatStatusObservation(diag))
+    }
+}
+
+private fun Bundle.toDiagSnapshot(
+    shizukuStatus: String = ShizukuAccess.status().name,
+    bindingError: String = "",
+    serviceAvailable: Boolean = false,
+): MultiMonitorDiagSnapshot {
+    val targetCode = getInt("dragEffectiveTarget", WindowDragAssist.TARGET_EXTERNAL)
+    val effectiveTarget = runCatching { WindowDragAssist.ResetTarget.fromCode(targetCode).label }.getOrDefault("external")
+    return MultiMonitorDiagSnapshot(
+        shizukuStatus = shizukuStatus,
+        bindingError = bindingError,
+        serviceAvailable = serviceAvailable,
+        phase = getString("phase").orEmpty(),
+        statusError = getString("statusError").orEmpty(),
+        pointerLayoutError = containsKey("pointerLayoutError"),
+        pointerSyncError = getString("pointerSyncError").orEmpty(),
+        hasHdcpRecovery = getBoolean("hasHdcpRecovery"),
+        hdcpState = getString("hdcpState").orEmpty(),
+        hdcpRecoveryError = getString("hdcpRecoveryError").orEmpty(),
+        hdcpRestoreFailed = getBoolean("hdcpRestoreFailed"),
+        hasPointerRecovery = hasPendingPointerRecovery(),
+        pointerRecoveryError = getString("pointerRecoveryError").orEmpty(),
+        pointerRecoveryDetail = getString("pointerRecoveryDetail").orEmpty(),
+        flowPointerKey = getString("flowPointerKey").orEmpty().ifEmpty { FlowPointerSetting.KEY },
+        flowPointerState = getInt("flowPointerState", -1),
+        flowPointerError = getString("flowPointerError").orEmpty(),
+        lastFlowPointerError = getString("lastFlowPointerError").orEmpty(),
+        lastFlowPointerErrorAtMs = getLong("lastFlowPointerErrorAtMs", 0L),
+        lastFlowPointerOperation = getString("lastFlowPointerOperation").orEmpty(),
+        dragSupported = getBoolean("dragSupported"),
+        dragAvailable = getBoolean("dragAvailable"),
+        dragEnabled = getBoolean("dragEnabled"),
+        dragActive = getBoolean("dragActive"),
+        dragBusy = getBoolean("dragBusy"),
+        dragPending = getBoolean("dragPending"),
+        dragEdgeThresholdDp = getInt("dragEdgeThresholdDp", EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP),
+        dragEffectiveTarget = effectiveTarget,
+        dragRouteTarget = getString("dragRouteTarget").orEmpty().ifEmpty { "none" },
+        dragDisplaySummary = getString("dragDisplaySummary").orEmpty(),
+        dragCursorApi = getString("dragCursorApi").orEmpty().ifEmpty { "not_checked" },
+        dragApplied = getInt("dragApplied"),
+        dragExisting = getInt("dragExisting"),
+        dragFailed = getInt("dragFailed"),
+        dragResets = getLong("dragResets"),
+        dragResetFailures = getLong("dragResetFailures"),
+        dragLastResetSkipReason = getString("dragLastResetSkipReason").orEmpty(),
+        dragError = getString("dragError").orEmpty(),
+        dragLastError = getString("dragLastError").orEmpty(),
+        dragLastErrorAtMs = getLong("dragLastErrorAtMs", 0L),
+        dragLastResetFailure = getString("dragLastResetFailure").orEmpty(),
+        dragLastResetFailureAtMs = getLong("dragLastResetFailureAtMs", 0L),
+    )
 }
 
 private fun Bundle.hasPendingPointerRecovery(): Boolean =
@@ -102,7 +228,7 @@ internal fun connectionProblemMessage(phase: String): Int? = when (phase) {
 }
 
 internal object MultiMonitorClient {
-    private const val USER_SERVICE_VERSION = 41
+    private const val USER_SERVICE_VERSION = 42
     val service = MutableStateFlow<IMultiMonitor?>(null)
     val bindingError = MutableStateFlow("")
     private var binding = false
@@ -338,13 +464,21 @@ internal object MultiMonitorClient {
         override fun onBindingDied(name: ComponentName) {
             binding = false
             service.value = null
-            bindingError.value = "Shizuku MultiMonitor service binding died"
+            val message = "Shizuku MultiMonitor service binding died"
+            bindingError.value = message
+            appContext?.let {
+                DiagnosticLog.detail(it, "multimonitor", "shizuku.binding", "ShizukuBindingDied", message, identity = "shizuku.binding|died")
+            }
         }
 
         override fun onNullBinding(name: ComponentName) {
             binding = false
             service.value = null
-            bindingError.value = "Shizuku MultiMonitor service returned null binder"
+            val message = "Shizuku MultiMonitor service returned null binder"
+            bindingError.value = message
+            appContext?.let {
+                DiagnosticLog.detail(it, "multimonitor", "shizuku.binding", "ShizukuNullBinding", message, identity = "shizuku.binding|null")
+            }
         }
     }
 
@@ -375,6 +509,7 @@ internal object MultiMonitorClient {
             .onFailure {
                 binding = false
                 bindingError.value = it.toString()
+                DiagnosticLog.report(context, "multimonitor", "shizuku.binding", it, "MultiMonitorClient.ensureBound")
             }
     }
 

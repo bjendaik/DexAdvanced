@@ -16,8 +16,8 @@ import com.dexadvanced.lab.R as AppR
 import com.dexadvanced.multimonitor.MultiMonitorClient
 import com.dexadvanced.multimonitor.MultiMonitorPage
 import com.dexadvanced.multimonitor.R
+import com.dexadvanced.multimonitor.collectMultiMonitorObservations
 import com.dexadvanced.multimonitor.multiMonitorOverviewStatus
-import com.dexadvanced.multimonitor.readMultiMonitorProblems
 import com.dexadvanced.multimonitor.syncMultiMonitor
 import com.dexadvanced.sdk.CoreServices
 import com.dexadvanced.sdk.RecoveryRegistry
@@ -193,16 +193,8 @@ class MultiMonitorFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         MultiMonitorPage(shizuku = shizuku, tooltip = tooltip, heading = heading)
     }
 
-    override fun collectDiagnostics(context: Context): List<String> {
-        val problems = readMultiMonitorProblems()
-        if (problems.isEmpty()) return emptyList()
-        return problems.map { problem ->
-            val msg = context.getString(problem.message)
-            val suffix = problem.samsungReason?.let {
-                " (" + context.getString(AppR.string.bug_samsung_reason, it) + ")"
-            }.orEmpty()
-            val detail = problem.detail?.let { " — $it" }.orEmpty()
-            "${context.getString(AppR.string.nav_multi_monitor)} — $msg$suffix$detail"
-        }
-    }
+import com.dexadvanced.multimonitor.collectMultiMonitorObservations
+
+    override fun collectDiagnostics(context: Context): List<String> =
+        collectMultiMonitorObservations(context)
 }
