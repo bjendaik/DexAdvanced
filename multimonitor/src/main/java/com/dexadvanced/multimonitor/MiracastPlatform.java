@@ -17,7 +17,7 @@ import java.util.function.IntConsumer;
 final class MiracastPlatform {
     static final int TYPE_WIRED = 2;
     static final int TYPE_WIFI = 3;
-    private static final int TYPE_VIRTUAL = 5;
+    static final int TYPE_VIRTUAL = 5;
     static final int WFD_DISABLED = 1;
     static final int WFD_OFF = 2;
     static final int WFD_ON = 3;
@@ -79,9 +79,12 @@ final class MiracastPlatform {
         for (int id : (int[]) call(global, "getDisplayIds", new Class<?>[]{boolean.class}, false)) {
             Object info = call(global, "getDisplayInfo", new Class<?>[]{int.class}, id);
             if (info == null) continue;
+            String name = (String) field(info, "name");
+            int type = (int) field(info, "type");
+            if (WindowDragAssist.isIsolatedResetDisplay(name, type)) continue;
             Display.Mode mode = (Display.Mode) call(info, "getMode");
-            screens.add(new Screen(id, (String) field(info, "uniqueId"), (String) field(info, "name"),
-                    (int) field(info, "type"), (int) field(info, "layerStack"),
+            screens.add(new Screen(id, (String) field(info, "uniqueId"), name,
+                    type, (int) field(info, "layerStack"),
                     (int) field(info, "logicalWidth"), (int) field(info, "logicalHeight"),
                     (int) field(info, "logicalDensityDpi"), mode.getRefreshRate(), (int) field(info, "state"), displayGroup(info), (int) field(info, "flags")));
         }

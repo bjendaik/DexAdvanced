@@ -3,6 +3,7 @@ package com.dexadvanced.multimonitor;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.database.ContentObserver;
 import android.hardware.display.DisplayManager;
 import android.net.wifi.WifiManager;
 import android.os.Binder;
@@ -11,6 +12,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 
 import com.dexadvanced.shizuku.WiredDisplayRecovery;
@@ -33,23 +35,28 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private static final long ENABLE_MS = 8_000;
     private static final long RESTORE_DELAY_MS = 3000;
     private static final long RESTORE_MS = 90_000;
+    private static final long HDCP_STABLE_MS = 3_000;
+    private static final long HDCP_MAX_MS = ATTEMPT_MS + HDCP_STABLE_MS + 2_000;
+    private static final long TOPOLOGY_STABLE_MS = 600;
     private final Context appContext;
     private volatile int ownerUid;
     private final String packageName;
     private final Handler worker;
     private final DisplayManager displayManager;
     private final WifiManager wifiManager;
+    private final WindowDragAssist windowDrag;
     private final Runnable pointerSync = this::syncPointerLayout;
     private final DisplayManager.DisplayListener pointerDisplays = new DisplayManager.DisplayListener() {
-        @Override public void onDisplayAdded(int id) { schedulePointerReconnect(id); }
-        @Override public void onDisplayChanged(int id) { schedulePointerSync(); }
-        @Override public void onDisplayRemoved(int id) { schedulePointerSync(); }
+        @Override public void onDisplayAdded(int id) { if (id != windowDrag.isolatedDisplayId()) { windowDrag.displaysChanged(); schedulePointerReconnect(id); } }
+        @Override public void onDisplayChanged(int id) { if (id != windowDrag.isolatedDisplayId()) { windowDrag.displaysChanged(); schedulePointerSync(); } }
+        @Override public void onDisplayRemoved(int id) { if (id != windowDrag.isolatedDisplayId()) { windowDrag.displaysChanged(); schedulePointerSync(); } }
     };
     private final Runnable poll = this::observeAttempt;
     private final Runnable endScan = this::finishDiscovery;
     private final Runnable scanProgress = this::observeDiscovery;
     private final Runnable waitForEnabled = this::observeEnable;
     private final Runnable restoreSetting = this::tryRestore;
+    private final Runnable restoreHdcp = this::tryRestoreHdcp;
     private final ReceiverDiscovery discovery = new ReceiverDiscovery();
     private MiracastPlatform platform;
     private String phase = "idle";
@@ -63,10 +70,17 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private long scanStartedAt;
     private long scanEndsAt;
     private WirelessDisplaySetting wirelessSetting;
+    private WfdHdcpConfig wfdHdcpConfig;
     private boolean restoreFailed;
+    private boolean hdcpRestoreFailed;
+    private String hdcpRecoveryError = "";
+    private String hdcpState = "idle";
     private long enableDeadline;
     private Set<String> wiredBeforeEnable = Set.of();
     private boolean pointerListenerRegistered;
+    private ContentObserver flowPointerObserver;
+    private boolean flowPointerObserverRegistered;
+    private String flowPointerError = "";
     private String pointerSyncError = "";
     private String pointerRecoveryDetail = "";
     private MiracastPlatform.Screen refreshedWirelessDisplay;
@@ -74,6 +88,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private boolean preparingPackageChange;
     private int pointerRetries;
     private String restoredPointerMembership = "";
+    private String lastObservedTopologySig = "";
+    private String syncedTopologySig = "";
+    private String lastObservedTopologyRev = "";
+    private long topologyChangedAt;
     private final Set<Integer> connectedPointerDisplays = new java.util.HashSet<>();
 
     private static final class Attempt {
@@ -84,6 +102,9 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         final WiredDisplayPresence wiredPresence = new WiredDisplayPresence();
         boolean acknowledged;
         boolean hadWired;
+        boolean hdcpModified;
+        long hdcpRestoreAt;
+        long hdcpRestoreDeadline;
         MiracastPlatform.Screen verified;
         WiredDisplayRecovery.Target wiredForRecovery;
 
@@ -104,6 +125,39 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         HandlerThread thread = new HandlerThread("dex-miracast");
         thread.start();
         worker = new Handler(thread.getLooper());
+        flowPointerObserver = new ContentObserver(worker) {
+            @Override public void onChange(boolean selfChange) {
+                onFlowPointerSettingChanged();
+            }
+        };
+        windowDrag = new WindowDragAssist(
+                appContext,
+                packageName,
+                () -> new MiracastPlatform().screens(),
+                (screens, displayId) -> {
+                    try {
+                        return PointerLayout.displayInTopology(PointerLayout.Backend.of(new MiracastPlatform()), screens, displayId);
+                    } catch (Exception | LinkageError ex) {
+                        return null;
+                    }
+                },
+                screens -> {
+                    try {
+                        var snap = PointerLayout.readTopologySnapshot(PointerLayout.Backend.of(new MiracastPlatform()), screens);
+                        var byId = screens.stream().collect(Collectors.toMap(MiracastPlatform.Screen::id, s -> s, (a, b) -> a));
+                        var out = new java.util.ArrayList<EdgeTriggerGeometry.DexTile>();
+                        for (var tile : snap.tiles()) {
+                            var screen = byId.get(tile.id());
+                            if (screen == null || screen.virtual()) continue;
+                            out.add(new EdgeTriggerGeometry.DexTile(
+                                    tile.id(), tile.x(), tile.y(), tile.width(), tile.height(),
+                                    screen.width(), screen.height(), screen.type()));
+                        }
+                        return out;
+                    } catch (Exception | LinkageError ex) {
+                        return java.util.List.of();
+                    }
+                });
         worker.post(this::startPointerSync);
         worker.postDelayed(restoreSetting, RESTORE_DELAY_MS);
     }
@@ -113,11 +167,33 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             MiracastPlatform controller = platform();
             var screens = controller.screens();
             Bundle result = new Bundle();
+            windowDrag.snapshot(result, screens);
+            if (!flowPointerObserverRegistered) registerFlowPointerObserver();
+            int flowPointerState = -1;
+            try {
+                flowPointerState = FlowPointerSetting.read(appContext);
+                flowPointerError = "";
+            } catch (Exception | LinkageError error) {
+                flowPointerError = error.toString();
+            }
+            result.putInt("flowPointerState", flowPointerState);
+            result.putString("flowPointerError", flowPointerError);
             result.putString("pointerSyncError", pointerSyncError);
             if (!pointerListenerRegistered) schedulePointerSync();
             if (!screens.isEmpty()) {
                 try {
-                    result.putBundle("pointerLayout", PointerLayout.read(controller, screens));
+                    Bundle layoutBundle = PointerLayout.read(controller, screens);
+                    result.putBundle("pointerLayout", layoutBundle);
+                    String currentSig = PointerLayout.topologySignature(controller, screens);
+                    String currentRev = layoutBundle.getString("revision", "");
+                    if (!currentSig.isEmpty() && (!currentSig.equals(lastObservedTopologySig)
+                            || !currentSig.equals(syncedTopologySig))) {
+                        observeTopologySignature(currentSig, SystemClock.elapsedRealtime());
+                    } else if (!currentRev.isEmpty() && !currentRev.equals(lastObservedTopologyRev)
+                            && !currentSig.isEmpty() && currentSig.equals(syncedTopologySig)) {
+                        lastObservedTopologyRev = currentRev;
+                        schedulePointerSync();
+                    }
                 } catch (Exception | LinkageError error) {
                     result.putString("pointerLayoutError", error.toString());
                 }
@@ -134,6 +210,17 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             } catch (Exception error) {
                 result.putString("recoveryError", error.toString());
             }
+            boolean hasHdcpRecovery = false;
+            try {
+                hasHdcpRecovery = hdcpConfig().hasBackup();
+            } catch (Exception error) {
+                hdcpRecoveryError = error.toString();
+                hdcpState = "pending_recovery";
+            }
+            result.putBoolean("hasHdcpRecovery", hasHdcpRecovery);
+            result.putString("hdcpRecoveryError", hdcpRecoveryError);
+            result.putString("hdcpState", hdcpState);
+            result.putBoolean("hdcpRestoreFailed", hdcpRestoreFailed);
             boolean hasPointerRecovery = false;
             try {
                 var ownership = pointerLayouts().ownership();
@@ -145,7 +232,8 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             result.putString("pointerRecoveryDetail", pointerRecoveryDetail);
             result.putBoolean("pending", connectTarget != null || attempt != null && attempt.verified == null);
             result.putBoolean("ownsWirelessWork", scanning || attempt != null || connectTarget != null
-                    || enableDeadline != 0 || hasRecovery || result.containsKey("recoveryError"));
+                    || enableDeadline != 0 || hasRecovery || hasHdcpRecovery
+                    || result.containsKey("recoveryError") || !hdcpRecoveryError.isEmpty());
             result.putBoolean("historyWriteFailed", historyWriteFailed);
             try {
                 var status = controller.status();
@@ -156,8 +244,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 result.putInt("activeState", status.activeState());
                 result.putBoolean("wirelessDisplayBusy", !idle(status));
                 result.putString("activeName", status.active() == null ? "" : status.active().name());
-                result.putBoolean("canRetryRestore", restoreFailed && hasRecovery && idle(status)
-                        && status.scan() == 0 && screens.stream().noneMatch(screen -> screen.type() == MiracastPlatform.TYPE_WIFI));
+                boolean canRetryWifi = restoreFailed && hasRecovery && idle(status)
+                        && status.scan() == 0 && screens.stream().noneMatch(screen -> screen.type() == MiracastPlatform.TYPE_WIFI);
+                boolean canRetryHdcp = hasHdcpRecovery && attempt == null && connectTarget == null;
+                result.putBoolean("canRetryRestore", canRetryWifi || canRetryHdcp);
                 boolean owned = attempt != null && sameIdentity(ownedScreen(attempt, status, screens), attempt.verified);
                 result.putParcelableArrayList("receivers", receiverRows(discovery.results(), status, owned));
                 try {
@@ -256,6 +346,12 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         asShell(() -> {
             if (attempt != null || connectTarget != null || enableDeadline != 0) throw new IllegalStateException("Wireless Display is busy");
             stopOwnScan();
+            if (hdcpConfig().hasBackup()) {
+                restoreHdcpNow("manual_retry");
+                if (hdcpConfig().hasBackup()) {
+                    throw new IllegalStateException("Could not restore WFD HDCP config: " + hdcpRecoveryError);
+                }
+            }
             if (!restoreIfIdle()) throw new IllegalStateException("Wireless Display is still in use");
             return null;
         });
@@ -264,10 +360,13 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     @Override public synchronized boolean prepareForPackageChange(boolean wirelessPending, boolean removing) {
         return asShell(() -> {
             preparingPackageChange = true;
+            windowDrag.stopForPackageChange();
+            if (!windowDrag.quiescent()) return false;
             worker.removeCallbacks(pointerSync);
             recoverPointerLayout();
+            boolean hasHdcp = hdcpConfig().hasBackup();
             if (!scanning && attempt == null && connectTarget == null && enableDeadline == 0
-                    && packageDisconnecting == null && !setting().hasBackup()) {
+                    && packageDisconnecting == null && !setting().hasBackup() && !hasHdcp) {
                 return true;
             }
             var controller = platform();
@@ -280,6 +379,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 } else if (attempt.verified == null && status.active() != null
                         && attempt.address.equalsIgnoreCase(status.active().address())) {
                     controller.disconnect();
+                    restoreHdcpNow("package_change");
                     return false;
                 } else {
                     finish("ended", "Owned wireless session ended");
@@ -289,6 +389,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             connectTarget = null;
             worker.removeCallbacks(waitForEnabled);
             stopOwnScan();
+            restoreHdcpNow("package_change");
+            if (hdcpConfig().hasBackup()) {
+                throw new IllegalStateException("Restore the temporary WFD HDCP config before updating: " + hdcpRecoveryError);
+            }
             if (packageDisconnecting != null) {
                 if (controller.screens().stream().anyMatch(screen -> sameIdentity(screen, packageDisconnecting))) {
                     return false;
@@ -307,7 +411,55 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     @Override public synchronized void resumeAfterPackageChange() {
         asShell(() -> {
             preparingPackageChange = false;
+            windowDrag.resumeAfterPackageChange();
             schedulePointerSync();
+            return null;
+        });
+    }
+
+    @Override public synchronized void setWindowDragEnabled(boolean enabled) {
+        asShell(() -> {
+            if (enabled && (preparingPackageChange || !windowDrag.canEnable(platform().screens()))) {
+                throw new IllegalStateException("Connect at least two participating displays before enabling window drag");
+            }
+            windowDrag.setEnabled(enabled);
+            return null;
+        });
+    }
+
+    @Override public synchronized void setWindowDragMode(int mode) {
+        asShell(() -> {
+            windowDrag.setMode(mode);
+            return null;
+        });
+    }
+
+    @Override public synchronized void setWindowDragResetDelay(int delayMs) {
+        asShell(() -> {
+            windowDrag.setResetDelay(delayMs);
+            return null;
+        });
+    }
+
+    @Override public synchronized void setWindowDragResetTarget(int target) {
+        asShell(() -> {
+            windowDrag.setResetTarget(target);
+            return null;
+        });
+    }
+
+    @Override public synchronized void setWindowDragEdgeThresholdDp(int thresholdDp) {
+        asShell(() -> {
+            windowDrag.setEdgeThresholdDp(thresholdDp);
+            return null;
+        });
+    }
+
+    @Override public synchronized void setFlowPointerToDeviceScreen(boolean enabled) {
+        asShell(() -> {
+            FlowPointerSetting.write(appContext, enabled);
+            flowPointerError = "";
+            onFlowPointerSettingChanged();
             return null;
         });
     }
@@ -334,6 +486,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             if (!result.complete()) throw new IllegalStateException(pointerRecoveryDetail);
             layouts.saveOwnership(null);
             restoredPointerMembership = "";
+            lastObservedTopologySig = "";
+            syncedTopologySig = "";
+            lastObservedTopologyRev = "";
+            topologyChangedAt = 0;
             connectedPointerDisplays.clear();
         } catch (Exception | LinkageError error) {
             pointerRecoveryDetail = error.getMessage() == null ? error.toString() : error.getMessage();
@@ -435,12 +591,99 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     }
 
     private synchronized void tryRestore() {
+        if (attempt == null && connectTarget == null) {
+            restoreHdcpNow("auto_recovery");
+        } else if (attempt != null && attempt.hdcpRestoreDeadline > 0
+                && SystemClock.elapsedRealtime() >= attempt.hdcpRestoreDeadline) {
+            restoreHdcpNow("deadline_recovery");
+        }
+        if (hdcpRestoreFailed) {
+            worker.removeCallbacks(restoreSetting);
+            worker.postDelayed(restoreSetting, 5_000);
+        }
         if (attempt != null || connectTarget != null || enableDeadline != 0) return;
         try {
             if (scanning || !restoreIfIdle()) worker.postDelayed(restoreSetting, RESTORE_MS);
         } catch (Exception | LinkageError error) {
             restoreFailed = true;
             log("Wireless Display restore: " + error);
+        }
+    }
+
+    private synchronized void tryRestoreHdcp() {
+        if (attempt != null && attempt.verified == null
+                && (attempt.hdcpRestoreDeadline == 0 || SystemClock.elapsedRealtime() < attempt.hdcpRestoreDeadline)) {
+            return;
+        }
+        if (attempt != null) attempt.hdcpRestoreAt = 0;
+        restoreHdcpNow("session_stable");
+    }
+
+    private boolean hasHdcpBackupSafe() {
+        try {
+            return hdcpConfig().hasBackup();
+        } catch (Exception | LinkageError error) {
+            return true;
+        }
+    }
+
+    private void prepareHdcpForConnect(Attempt request) throws Exception {
+        var config = hdcpConfig();
+        if (config.hasBackup()) {
+            restoreHdcpNow("before_connect");
+            if (config.hasBackup()) {
+                throw new IllegalStateException("Previous WFD HDCP config recovery is pending: " + hdcpRecoveryError);
+            }
+        }
+        try {
+            var outcome = config.applyTemporaryHdcpOff();
+            if (outcome == WfdHdcpConfig.ApplyResult.APPLIED) {
+                request.hdcpModified = true;
+                request.hdcpRestoreDeadline = SystemClock.elapsedRealtime() + HDCP_MAX_MS;
+                hdcpState = "applied";
+                log("WFD HDCP config: temporarily set hdcp off");
+            } else {
+                request.hdcpModified = false;
+                hdcpState = "already_off";
+                log("WFD HDCP config: hdcp off already configured externally");
+            }
+            hdcpRestoreFailed = false;
+            hdcpRecoveryError = "";
+        } catch (Exception | LinkageError error) {
+            hdcpState = hasHdcpBackupSafe() ? "pending_recovery" : "error";
+            hdcpRestoreFailed = hasHdcpBackupSafe();
+            hdcpRecoveryError = error.toString();
+            restoreHdcpNow("apply_failed");
+            event("failed", "WFD HDCP config: " + error);
+            throw error;
+        }
+    }
+
+    private void restoreHdcpNow(String reason) {
+        worker.removeCallbacks(restoreHdcp);
+        try {
+            var config = hdcpConfig();
+            if (!config.hasBackup()) {
+                hdcpRestoreFailed = false;
+                return;
+            }
+            var outcome = config.restore();
+            hdcpRestoreFailed = false;
+            hdcpRecoveryError = "";
+            hdcpState = switch (outcome) {
+                case RESTORED -> "restored";
+                case ALREADY_ORIGINAL -> "already_original";
+                case EXTERNAL_MODIFIED_PRESERVED -> "preserved_external";
+                case NO_JOURNAL -> "idle";
+            };
+            log("WFD HDCP config (" + reason + "): " + hdcpState);
+        } catch (Exception | LinkageError error) {
+            hdcpRestoreFailed = true;
+            hdcpRecoveryError = error.toString();
+            hdcpState = "pending_recovery";
+            log("WFD HDCP restore failed (" + reason + "): " + hdcpRecoveryError);
+            worker.removeCallbacks(restoreSetting);
+            worker.postDelayed(restoreSetting, 5_000);
         }
     }
 
@@ -487,6 +730,11 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         return wirelessSetting;
     }
 
+    private WfdHdcpConfig hdcpConfig() throws Exception {
+        if (wfdHdcpConfig == null) wfdHdcpConfig = new WfdHdcpConfig(packageName);
+        return wfdHdcpConfig;
+    }
+
     @Override public synchronized void connect(String address) {
         asShell(() -> {
             String target = MiracastPlatform.receiverKey(address);
@@ -518,6 +766,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         if (request.wired.contains(null) || request.wired.contains("")) {
             throw new IllegalStateException("Wired display identity unavailable");
         }
+        prepareHdcpForConnect(request);
         discovery.remember(receiver);
         // Samsung suspends discovery when P2P negotiation starts.
         worker.removeCallbacks(endScan);
@@ -578,11 +827,40 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             preparingPackageChange = false;
             connectedPointerDisplays.clear();
             savePointerLayout();
+            try {
+                var afterScreens = controller.screens();
+                String sig = PointerLayout.topologySignature(controller, afterScreens);
+                if (!sig.isEmpty()) {
+                    lastObservedTopologySig = sig;
+                    syncedTopologySig = sig;
+                    topologyChangedAt = 0;
+                }
+                lastObservedTopologyRev = PointerLayout.read(controller, afterScreens).getString("revision", "");
+            } catch (Exception | LinkageError ignored) {
+                // Next sync will refresh signature if topology read failed right after commit.
+            }
             pointerSyncError = "";
             pointerRecoveryDetail = "";
             log("Verified pointer topology after moving display #" + movedDisplayId);
             return null;
         });
+    }
+
+    private synchronized void observeTopologySignature(String currentSig, long now) {
+        if (preparingPackageChange || currentSig.isEmpty()) return;
+        if (!currentSig.equals(lastObservedTopologySig)) {
+            lastObservedTopologySig = currentSig;
+            topologyChangedAt = now;
+            restoredPointerMembership = "";
+            worker.removeCallbacks(pointerSync);
+            pointerRetries = 8;
+            worker.postDelayed(pointerSync, TOPOLOGY_STABLE_MS);
+        } else if (!currentSig.equals(syncedTopologySig) && !worker.hasCallbacks(pointerSync)) {
+            long remaining = topologyChangedAt > 0
+                    ? Math.max(0L, TOPOLOGY_STABLE_MS - (now - topologyChangedAt))
+                    : 0L;
+            worker.postDelayed(pointerSync, remaining);
+        }
     }
 
     private synchronized void startPointerSync() {
@@ -594,6 +872,27 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 log("Display listener unavailable: " + error);
             }
         }
+        registerFlowPointerObserver();
+        schedulePointerSync();
+    }
+
+    private synchronized void registerFlowPointerObserver() {
+        if (flowPointerObserverRegistered || appContext == null || flowPointerObserver == null) return;
+        try {
+            appContext.getContentResolver().registerContentObserver(
+                    Settings.Secure.getUriFor(FlowPointerSetting.KEY), false, flowPointerObserver);
+            flowPointerObserverRegistered = true;
+        } catch (RuntimeException error) {
+            log("Flow pointer observer unavailable: " + error);
+        }
+    }
+
+    private synchronized void onFlowPointerSettingChanged() {
+        if (preparingPackageChange) return;
+        windowDrag.displaysChanged();
+        worker.postDelayed(() -> {
+            if (!preparingPackageChange) windowDrag.displaysChanged();
+        }, 500L);
         schedulePointerSync();
     }
 
@@ -616,6 +915,32 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             var controller = platform();
             var status = controller.status();
             var screens = controller.screens();
+            long now = SystemClock.elapsedRealtime();
+            boolean stableSameTopology = false;
+            if (!screens.isEmpty()) {
+                try {
+                    String currentSig = PointerLayout.topologySignature(controller, screens);
+                    if (!currentSig.isEmpty()) {
+                        if (!currentSig.equals(lastObservedTopologySig)) {
+                            observeTopologySignature(currentSig, now);
+                            return;
+                        }
+                        if (topologyChangedAt > 0 && now - topologyChangedAt < TOPOLOGY_STABLE_MS) {
+                            long waitMs = Math.max(100L, TOPOLOGY_STABLE_MS - (now - topologyChangedAt));
+                            worker.removeCallbacks(pointerSync);
+                            worker.postDelayed(pointerSync, waitMs);
+                            return;
+                        }
+                        stableSameTopology = !syncedTopologySig.isEmpty() && syncedTopologySig.equals(currentSig);
+                        if (!syncedTopologySig.isEmpty() && !syncedTopologySig.equals(currentSig)) {
+                            log("Pointer topology settled: " + syncedTopologySig + " -> " + currentSig);
+                        }
+                        topologyChangedAt = 0;
+                    }
+                } catch (UnsupportedOperationException unavailable) {
+                    // Older firmware without DisplayTopology.
+                }
+            }
             var active = WirelessOwnership.findActive(status, screens.stream()
                     .filter(screen -> screen.state() == android.view.Display.STATE_ON)
                     .collect(Collectors.toList()), Set.of(), true);
@@ -637,7 +962,11 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 waitingForWireless = true;
                 var layouts = pointerLayouts();
                 var ownership = layouts.ownership();
-                if (PointerLayout.canRestoreProfile(ownership, layouts.isRestorePaused())) {
+                if (stableSameTopology && connectedPointerDisplays.isEmpty() && !layouts.isRestorePaused()) {
+                    if (PointerLayout.syncExternalEdit(controller, layouts, ownership)) {
+                        log("Synced external pointer layout edit from Samsung Settings");
+                    }
+                } else if (PointerLayout.canRestoreProfile(ownership, layouts.isRestorePaused())) {
                     var restored = PointerLayout.restoreSaved(controller, layouts, restoredPointerMembership, ownership,
                             connectedPointerDisplays);
                     restoredPointerMembership = restored.membership();
@@ -646,6 +975,17 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                     if (restored.changed()) log("Restored saved display positions");
                 } else {
                     connectedPointerDisplays.clear();
+                }
+                try {
+                    var afterScreens = controller.screens();
+                    String afterSig = PointerLayout.topologySignature(controller, afterScreens);
+                    if (!afterSig.isEmpty()) {
+                        lastObservedTopologySig = afterSig;
+                        syncedTopologySig = afterSig;
+                        lastObservedTopologyRev = PointerLayout.read(controller, afterScreens).getString("revision", "");
+                    }
+                } catch (UnsupportedOperationException unavailable) {
+                    // Older firmware without DisplayTopology.
                 }
                 waitingForWireless = false;
             }
@@ -685,8 +1025,14 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         verifyCaller(true);
         long identity = Binder.clearCallingIdentity();
         try {
+            windowDrag.destroy();
             if (pointerListenerRegistered) displayManager.unregisterDisplayListener(pointerDisplays);
+            if (flowPointerObserverRegistered && appContext != null && flowPointerObserver != null) {
+                appContext.getContentResolver().unregisterContentObserver(flowPointerObserver);
+                flowPointerObserverRegistered = false;
+            }
             stopOwnScan();
+            restoreHdcpNow("service_destroy");
             if (attempt == null) restoreIfIdle();
         } catch (Exception | LinkageError error) {
             log(error.toString());
@@ -732,6 +1078,15 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                         historyWriteFailed = true;
                         log("Save Miracast receiver: " + error);
                     }
+                    if (request.hdcpModified || hasHdcpBackupSafe()) {
+                        long remainingCap = request.hdcpRestoreDeadline > 0
+                                ? Math.max(0L, request.hdcpRestoreDeadline - now)
+                                : HDCP_STABLE_MS;
+                        long delay = Math.min(HDCP_STABLE_MS, remainingCap);
+                        request.hdcpRestoreAt = now + delay;
+                        worker.removeCallbacks(restoreHdcp);
+                        worker.postDelayed(restoreHdcp, delay);
+                    }
                     event("connected", current.toString());
                     schedulePointerSync();
                 } else if (now >= request.deadline) {
@@ -741,6 +1096,15 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             } else if (!sameIdentity(current, request.verified)) {
                 finish("ended", "Wireless Display changed or disconnected");
                 if (idle(status)) recoverWiredDisplay(request.wiredForRecovery);
+            } else if (request.hdcpRestoreAt > 0 && now >= request.hdcpRestoreAt && hasHdcpBackupSafe()) {
+                request.hdcpRestoreAt = 0;
+                restoreHdcpNow("session_stable");
+            }
+
+            if (attempt == request && request.hdcpRestoreDeadline > 0
+                    && now >= request.hdcpRestoreDeadline && hasHdcpBackupSafe()) {
+                request.hdcpRestoreAt = 0;
+                restoreHdcpNow("deadline");
             }
 
             // Start watching for cable removal only after the Wi-Fi display is verified.
@@ -759,8 +1123,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             finish("failed", error.toString());
         }
         if (attempt != null) {
-            worker.postDelayed(poll, attempt.verified == null || attempt.wiredPresence.awaitingDetachConfirmation()
-                    ? 750 : 2000);
+            boolean waitingFast = attempt.verified == null
+                    || attempt.hdcpRestoreAt > 0
+                    || attempt.wiredPresence.awaitingDetachConfirmation();
+            worker.postDelayed(poll, waitingFast ? 750 : 2000);
         }
     }
 
@@ -804,13 +1170,16 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     private void finish(String state, String message) {
         worker.removeCallbacks(poll);
+        worker.removeCallbacks(restoreHdcp);
         if (attempt != null && attempt.verified != null) restoredPointerMembership = "";
         attempt = null;
         connectTarget = null;
         finishScan();
+        restoreHdcpNow("session_" + state);
         event(state, message);
         schedulePointerSync();
         scheduleRestore();
+        windowDrag.displaysChanged();
     }
 
     private void event(String state, String message) {

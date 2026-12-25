@@ -91,6 +91,41 @@ class MultiMonitorFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
                     ?: "Start Shizuku and retry. Reconnect displays only if the existing topology cannot be verified.",
             )
         }
+        val hdcpPending = snap?.getBoolean("hasHdcpRecovery", false)
+            ?: (androidContext?.let(MultiMonitorClient::hdcpRecoveryPending) == true)
+        val hdcpError = snap?.getString("hdcpRecoveryError").orEmpty()
+        if (hdcpPending || hdcpError.isNotEmpty()) {
+            items += RecoveryRegistry.Item(
+                "multimonitor.wfd_hdcp",
+                id,
+                androidContext?.getString(R.string.zz_mm_hdcp_title) ?: "Miracast HDCP config",
+                hdcpError.ifEmpty {
+                    androidContext?.getString(R.string.zz_mm_hdcp_recovery_pending)
+                        ?: "Temporary WFD HDCP config is pending recovery."
+                },
+                true,
+                ShizukuAccess.status() == ShizukuStatus.READY && snap != null,
+                false,
+                androidContext?.getString(R.string.zz_mm_hdcp_recovery_hint)
+                    ?: "Reconnect Shizuku and retry to restore /sdcard/Documents/wfd/wfdconfig.txt.",
+            )
+        }
+        val dragPending = snap?.getBoolean("dragPending", false)
+            ?: (androidContext?.let(MultiMonitorClient::dragRecoveryPending) == true)
+        if (dragPending) {
+            items += RecoveryRegistry.Item(
+                "multimonitor.window_drag",
+                id,
+                androidContext?.getString(R.string.zz_mm_drag_title) ?: "Cross-display window drag",
+                snap?.getString("dragError").orEmpty().ifEmpty {
+                    androidContext?.getString(R.string.zz_mm_drag_recovery) ?: "Window drag recovery is pending."
+                },
+                true,
+                ShizukuAccess.status() == ShizukuStatus.READY && snap != null,
+                false,
+                androidContext?.getString(R.string.zz_mm_drag_retry) ?: "Disable window drag and retry recovery.",
+            )
+        }
         return items
     }
 
@@ -99,15 +134,27 @@ class MultiMonitorFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
             ?: throw IllegalStateException("MultiMonitor Shizuku service is not bound.")
         val snap = runCatching { service.snapshot() }.getOrNull()
         val results = mutableListOf<String>()
-        if (snap == null || snap.getBoolean("canRetryRestore", false) || !snap.getString("recoveryError").isNullOrEmpty()) {
+        val needWifiOrHdcp = snap == null
+            || snap.getBoolean("canRetryRestore", false)
+            || !snap.getString("recoveryError").isNullOrEmpty()
+            || snap.getBoolean("hasHdcpRecovery", false)
+            || !snap.getString("hdcpRecoveryError").isNullOrEmpty()
+        if (needWifiOrHdcp) {
             service.restoreWirelessDisplay()
-            results += "Wireless Display"
+            results += if (snap?.getBoolean("hasHdcpRecovery", false) == true) "WFD HDCP & Wireless Display" else "Wireless Display"
         }
         if (snap == null || snap.getBoolean("hasPointerRecovery", false) || !snap.getString("pointerRecoveryError").isNullOrEmpty()) {
             service.restorePointerLayout()
             results += "Pointer layout"
         }
-        runCatching { service.snapshot() }.getOrNull()?.let { MultiMonitorClient.reconcilePendingFlags(it) }
+        val dragPending = snap == null || snap.getBoolean("dragPending", false)
+        if (dragPending) service.setWindowDragEnabled(false)
+        val finalState = runCatching { service.snapshot() }.getOrNull()
+        finalState?.let { MultiMonitorClient.reconcilePendingFlags(it) }
+        if (dragPending && finalState?.getBoolean("dragPending") != false) {
+            return "Window drag cleanup requested; wait for recovery to finish."
+        }
+        if (dragPending) results += "Window drag"
         return if (results.isEmpty()) "No pending MultiMonitor recovery." else "Restored ${results.joinToString(" & ")}."
     }
 

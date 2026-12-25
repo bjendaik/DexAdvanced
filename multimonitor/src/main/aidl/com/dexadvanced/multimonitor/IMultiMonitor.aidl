@@ -13,5 +13,11 @@ interface IMultiMonitor {
     boolean prepareForPackageChange(boolean wirelessPending, boolean removing) = 14;
     void resumeAfterPackageChange() = 15;
     void restorePointerLayout() = 16;
+    void setWindowDragEnabled(boolean enabled) = 17;
+    void setWindowDragMode(int mode) = 18;
+    void setWindowDragResetDelay(int delayMs) = 19;
+    void setWindowDragResetTarget(int target) = 20;
+    void setWindowDragEdgeThresholdDp(int thresholdDp) = 21;
+    void setFlowPointerToDeviceScreen(boolean enabled) = 22;
     void destroy() = 16777114;
 }

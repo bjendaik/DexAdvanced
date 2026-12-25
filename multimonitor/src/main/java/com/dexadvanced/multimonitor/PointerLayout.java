@@ -132,8 +132,8 @@ final class PointerLayout {
                 .filter(entry -> entry.getValue().id() == current.primary())
                 .map(Map.Entry::getKey).findFirst().orElse(surviving.keySet().iterator().next());
         var original = ownership.original();
-        var applied = journalPositions(ownership.revision(), current, original.keySet());
-        var prior = journalPositions(ownership.priorRevision(), current, original.keySet());
+        var applied = journalPositions(ownership.revision(), current.observed().values(), original.keySet());
+        var prior = journalPositions(ownership.priorRevision(), current.observed().values(), original.keySet());
         if (!applied.keySet().containsAll(surviving.keySet())
                 || ownership.priorRevision() != null && !prior.keySet().containsAll(surviving.keySet())) {
             return new Recovery(RecoveryState.PENDING, "Journal cannot identify the surviving applied arrangement; " + detail);
@@ -278,7 +278,8 @@ final class PointerLayout {
         return false;
     }
 
-    private static Map<String, Tile> journalPositions(String revision, Layout current, Set<String> identities) {
+    private static Map<String, Tile> journalPositions(String revision,
+            java.util.Collection<MiracastPlatform.Screen> observed, Set<String> identities) {
         if (revision == null) return Map.of();
         String[] sections = revision.split("\\|", -1);
         var tiles = new LinkedHashMap<Integer, Tile>();
@@ -305,7 +306,7 @@ final class PointerLayout {
                 String identity = pointerIdentity(rawId, type == MiracastPlatform.TYPE_WIFI, "");
                 // The legacy revision lacks the DeX Web display name. Only match that identity
                 // when the same raw display is still visible and the live name verifies it.
-                for (var screen : current.observed().values()) {
+                for (var screen : observed) {
                     if (type == MiracastPlatform.TYPE_WIFI && screen.uniqueId() != null
                             && "dexweb:internal".equals(stableIdentity(screen))
                             && sameWirelessReceiver(rawId, screen.uniqueId())) {
@@ -375,6 +376,7 @@ final class PointerLayout {
 
         var result = new Bundle();
         result.putString("revision", layout.revision());
+        result.putInt("primaryDisplayId", layout.primary());
         result.putBoolean("sizeChanged", layout.resized());
         result.putParcelableArrayList("tiles", rows);
         result.putIntegerArrayList("excluded", new ArrayList<>(screens.stream().filter(screen ->
@@ -383,9 +385,55 @@ final class PointerLayout {
         return result;
     }
 
+    static String topologySignature(MiracastPlatform platform, List<MiracastPlatform.Screen> screens) throws Exception {
+        return topologySignature(Backend.of(platform), screens);
+    }
+
+    static String topologySignature(Backend platform, List<MiracastPlatform.Screen> screens) throws Exception {
+        Layout layout = inspect(platform, screens);
+        if (layout.saved().isEmpty() || !layout.saved().containsKey(layout.primary())) return "";
+        var entries = new TreeMap<Integer, String>();
+        for (int id : layout.saved().keySet()) {
+            var screen = layout.observed().get(id);
+            String identity = screen == null ? "" : stableIdentity(screen);
+            entries.put(id, id + ":" + identity);
+        }
+        return layout.primary() + "|" + String.join(",", entries.values());
+    }
+
+    static Boolean phoneInTopology(Backend platform, List<MiracastPlatform.Screen> screens) {
+        return displayInTopology(platform, screens, Display.DEFAULT_DISPLAY);
+    }
+
+    static Boolean displayInTopology(Backend platform, List<MiracastPlatform.Screen> screens, int displayId) {
+        try {
+            Layout layout = inspect(platform, screens);
+            if (layout.saved().isEmpty()) return null;
+            return layout.saved().containsKey(displayId);
+        } catch (Exception | LinkageError ex) {
+            return null;
+        }
+    }
+
+    record TopologySnapshot(int primaryDisplayId, List<Tile> tiles) {}
+
+    static TopologySnapshot readTopologySnapshot(Backend platform, List<MiracastPlatform.Screen> screens) {
+        try {
+            Layout layout = inspect(platform, screens);
+            if (layout.saved().isEmpty()) return new TopologySnapshot(-1, List.of());
+            return new TopologySnapshot(layout.primary(), new ArrayList<>(layout.live().values()));
+        } catch (Exception | LinkageError ex) {
+            return new TopologySnapshot(-1, List.of());
+        }
+    }
+
     static boolean apply(MiracastPlatform platform, String revision, int movedId, float x, float y,
                           Integer connectedDisplayId, PointerLayoutStore store) throws Exception {
-        Backend backend = Backend.of(platform);
+        return apply(Backend.of(platform), revision, movedId, x, y, connectedDisplayId, store);
+    }
+
+    static boolean apply(Backend backend, String revision, int movedId, float x, float y,
+                          Integer connectedDisplayId, PointerLayoutStore store) throws Exception {
         Layout layout = inspect(backend, backend.screens());
         boolean refresh = movedId == REFRESH;
         boolean refreshCurrent = refresh && (revision == null || revision.isEmpty());
@@ -394,7 +442,7 @@ final class PointerLayout {
         if (!refresh && layout.screens().size() < 2) throw stale();
 
         Object topology = layout.topology();
-        var expected = refresh && !platform.systemManagesPointerGeometry()
+        var expected = refresh && !backend.systemManagesPointerGeometry()
                 ? membership(layout.live(), layout.observed())
                 : new LinkedHashMap<>(layout.live());
         if (expected.isEmpty() || connectedDisplayId != null && !expected.containsKey(connectedDisplayId)) return false;
@@ -407,10 +455,10 @@ final class PointerLayout {
         }
 
         if (geometryChanged || !refresh) {
-            var positions = new LinkedHashMap<Integer, PointF>();
+            var positions = new LinkedHashMap<Integer, Tile>();
             for (Tile tile : tiles(topology).values()) {
                 Tile previous = layout.live().getOrDefault(tile.id(), tile);
-                positions.put(tile.id(), new PointF(previous.x(), previous.y()));
+                positions.put(tile.id(), tile.at(previous.x(), previous.y()));
             }
             if (!refresh) {
                 if (!layout.editable(movedId)) throw new IllegalStateException("This display cannot be moved");
@@ -418,13 +466,13 @@ final class PointerLayout {
                     throw new IllegalArgumentException("Invalid display coordinates");
                 }
                 Tile moved = snap(expected.get(movedId).at(x, y), List.copyOf(expected.values()));
-                positions.put(movedId, new PointF(moved.x(), moved.y()));
+                positions.put(movedId, moved);
             }
-            platform.rearrangeTopology(topology, positions);
+            backend.rearrangeTopology(topology, positions);
         }
 
         if (!writeVerified(backend, layout, topology, expected, primary, geometryChanged, refresh ? null : store)) {
-            return apply(platform, revision, movedId, x, y, connectedDisplayId, store);
+            return apply(backend, revision, movedId, x, y, connectedDisplayId, store);
         }
         return true;
     }
@@ -444,14 +492,12 @@ final class PointerLayout {
             if (positions.isEmpty() || positions.size() != candidate.size()) {
                 throw new IllegalStateException("Could not verify the ownership of every display in the pointer layout");
             }
-            if (previous != null && !previous.original().keySet().equals(positions.keySet())) {
-                throw new IllegalStateException("Restore the pointer layout for the original displays first");
+            String phoneId = phoneIdentity(layout);
+            var outcome = evaluateTransition(previous, layout.revision(), layout.observed().values(), positions, primary, phoneId);
+            if (outcome.original() == null) {
+                throw new IllegalStateException("Restore the pointer layout for the original displays first: " + outcome.reason());
             }
-            if (previous != null && previous.priorRevision() != null) {
-                throw new IllegalStateException("Restore the interrupted pointer layout before applying another change");
-            }
-            if (previous != null && previous.revision().equals(layout.revision())) original.putAll(previous.original());
-            else positions.forEach((id, tile) -> original.put(id, new PointerLayoutStore.Position(tile.x(), tile.y())));
+            original.putAll(outcome.original());
             var candidateRevision = new Layout(topology, primary, candidate, layout.live(), layout.screens(), layout.observed());
             store.saveOwnership(new Ownership(candidateRevision.revision(), original, layout.revision()));
         }
@@ -473,6 +519,233 @@ final class PointerLayout {
         return true;
     }
 
+    record TransitionOutcome(
+            Map<String, PointerLayoutStore.Position> original,
+            String reason,
+            RecoveryState recoveryState
+    ) {}
+
+    static String phoneIdentity(Layout layout) {
+        var screen = layout.observed().get(Display.DEFAULT_DISPLAY);
+        if (screen != null) {
+            String identity = stableIdentity(screen);
+            if (!identity.isEmpty()) return identity;
+        }
+        return "";
+    }
+
+    static String journalPhoneIdentity(String revision) {
+        if (revision == null) return "";
+        String[] sections = revision.split("\\|", -1);
+        for (int i = 1; i < sections.length; i++) {
+            var display = JOURNAL_DISPLAY.matcher(sections[i]);
+            if (display.matches() && Integer.parseInt(display.group(1)) == Display.DEFAULT_DISPLAY) {
+                return pointerIdentity(display.group(2), false, "");
+            }
+        }
+        return "";
+    }
+
+    static boolean isPhoneOnlyDifference(Set<String> first, Set<String> second, String phoneId) {
+        if (first.isEmpty() || second.isEmpty() || first.equals(second) || phoneId == null || phoneId.isEmpty()) {
+            return false;
+        }
+        var diff = new java.util.HashSet<>(first);
+        for (String id : second) {
+            if (!diff.add(id)) diff.remove(id);
+        }
+        return diff.size() == 1 && diff.contains(phoneId);
+    }
+
+    static Map<String, PointerLayoutStore.Position> transitionOriginal(
+            Ownership previous,
+            String currentRevision,
+            java.util.Collection<MiracastPlatform.Screen> observed,
+            Map<String, Tile> livePositions,
+            int primary,
+            String phoneId
+    ) {
+        return evaluateTransition(previous, currentRevision, observed, livePositions, primary, phoneId).original();
+    }
+
+    /**
+     * Evaluates whether a previous recovery journal can safely transition to the current display
+     * membership (identified strictly by {@code stableIdentity}, never by transient display ID).
+     *
+     * <p>Preserves original baselines for surviving displays still at our applied offset, adopts
+     * external Samsung Settings edits instead of overwriting them, allows detached old journals to
+     * transition, and fails closed on interrupted writes ({@code priorRevision != null}) or
+     * unverifiable surviving entries while reporting detailed diagnostics.
+     */
+    static TransitionOutcome evaluateTransition(
+            Ownership previous,
+            String currentRevision,
+            java.util.Collection<MiracastPlatform.Screen> observed,
+            Map<String, Tile> livePositions,
+            int primary,
+            String phoneId
+    ) {
+        if (previous == null) {
+            return new TransitionOutcome(toRelativePositions(livePositions, primary),
+                    "fresh_journal", RecoveryState.RESTORED);
+        }
+        var oldSet = previous.original().keySet();
+        var newSet = livePositions.keySet();
+        var surviving = new LinkedHashMap<String, Tile>();
+        for (var entry : livePositions.entrySet()) {
+            if (oldSet.contains(entry.getKey())) {
+                surviving.put(entry.getKey(), entry.getValue());
+            }
+        }
+        if (previous.priorRevision() != null) {
+            String diag = transitionDiagnostic("interrupted_write", oldSet, newSet, surviving.keySet(), RecoveryState.PENDING);
+            throw new IllegalStateException("Restore the interrupted pointer layout before applying another change: " + diag);
+        }
+        if (oldSet.equals(newSet)) {
+            if (previous.revision().equals(currentRevision)) {
+                return new TransitionOutcome(new LinkedHashMap<>(previous.original()),
+                        "same_membership_owned_revision", RecoveryState.RESTORED);
+            }
+            return new TransitionOutcome(toRelativePositions(livePositions, primary),
+                    "same_membership_external_revision", RecoveryState.SUPERSEDED);
+        }
+        if (surviving.size() < 2) {
+            String diag = transitionDiagnostic("old_journal_detached", oldSet, newSet, surviving.keySet(), RecoveryState.DETACHED);
+            return new TransitionOutcome(toRelativePositions(livePositions, primary), diag, RecoveryState.DETACHED);
+        }
+
+        var applied = journalPositions(previous.revision(), observed, oldSet);
+        if (!applied.keySet().containsAll(surviving.keySet())) {
+            String diag = transitionDiagnostic("unverifiable_surviving_applied", oldSet, newSet, surviving.keySet(), RecoveryState.PENDING)
+                    + ", appliedKeys=" + identityTokens(applied.keySet());
+            return new TransitionOutcome(null, diag, RecoveryState.PENDING);
+        }
+
+        String resolvedPhoneId = phoneId != null && !phoneId.isEmpty()
+                ? phoneId : journalPhoneIdentity(previous.revision());
+        boolean phoneOnly = isPhoneOnlyDifference(oldSet, newSet, resolvedPhoneId);
+        String survivingAnchor = surviving.entrySet().stream()
+                .filter(entry -> entry.getValue().id() == primary)
+                .map(Map.Entry::getKey).findFirst().orElse(surviving.keySet().iterator().next());
+        Tile anchorLive = surviving.get(survivingAnchor);
+        var originalOffsets = projectOffsets(applied, previous.original(), surviving, survivingAnchor);
+        var appliedOffsets = projectOffsets(applied, Map.of(), surviving, survivingAnchor);
+
+        var candidateTiles = new LinkedHashMap<Integer, Tile>();
+        boolean anyOwnedStillMoved = false;
+        boolean anyExternalMove = false;
+        for (var entry : surviving.entrySet()) {
+            String identity = entry.getKey();
+            Tile tile = entry.getValue();
+            var actual = new PointerLayoutStore.Position(tile.x() - anchorLive.x(), tile.y() - anchorLive.y());
+            var originalOffset = originalOffsets.get(identity);
+            var appliedOffset = appliedOffsets.get(identity);
+            if (sameOffset(actual, originalOffset)) {
+                candidateTiles.put(tile.id(), tile.at(originalOffset.x(), originalOffset.y()));
+            } else if (sameOffset(actual, appliedOffset)) {
+                anyOwnedStillMoved = true;
+                candidateTiles.put(tile.id(), tile.at(originalOffset.x(), originalOffset.y()));
+            } else {
+                anyExternalMove = true;
+                candidateTiles.put(tile.id(), tile.at(actual.x(), actual.y()));
+            }
+        }
+        // Attach newly added displays (phone #0 or replacement Miracast/wired) at their live offset relative to anchor.
+        for (var entry : livePositions.entrySet()) {
+            if (surviving.containsKey(entry.getKey())) continue;
+            Tile added = entry.getValue();
+            candidateTiles.put(added.id(), added.at(added.x() - anchorLive.x(), added.y() - anchorLive.y()));
+        }
+
+        RecoveryState state;
+        String reasonTag;
+        if (!anyOwnedStillMoved && anyExternalMove) {
+            state = RecoveryState.SUPERSEDED;
+            reasonTag = phoneOnly ? "phone_transition_superseded" : "membership_transition_superseded";
+            return new TransitionOutcome(toRelativePositions(livePositions, primary),
+                    transitionDiagnostic(reasonTag, oldSet, newSet, surviving.keySet(), state), state);
+        }
+        if (!isConnectedNonOverlapping(candidateTiles)) {
+            state = RecoveryState.SUPERSEDED;
+            reasonTag = phoneOnly ? "phone_transition_overlap_fallback" : "membership_transition_overlap_fallback";
+            return new TransitionOutcome(toRelativePositions(livePositions, primary),
+                    transitionDiagnostic(reasonTag, oldSet, newSet, surviving.keySet(), state), state);
+        }
+        Tile primaryTile = candidateTiles.get(primary);
+        if (primaryTile == null) {
+            state = RecoveryState.SUPERSEDED;
+            reasonTag = "membership_transition_primary_fallback";
+            return new TransitionOutcome(toRelativePositions(livePositions, primary),
+                    transitionDiagnostic(reasonTag, oldSet, newSet, surviving.keySet(), state), state);
+        }
+        var result = new LinkedHashMap<String, PointerLayoutStore.Position>();
+        for (var entry : livePositions.entrySet()) {
+            Tile placed = candidateTiles.get(entry.getValue().id());
+            if (placed == null) {
+                return new TransitionOutcome(toRelativePositions(livePositions, primary),
+                        transitionDiagnostic("membership_transition_incomplete_fallback", oldSet, newSet, surviving.keySet(), RecoveryState.SUPERSEDED),
+                        RecoveryState.SUPERSEDED);
+            }
+            result.put(entry.getKey(), new PointerLayoutStore.Position(
+                    placed.x() - primaryTile.x(), placed.y() - primaryTile.y()));
+        }
+        state = anyOwnedStillMoved ? RecoveryState.RESTORED : RecoveryState.SUPERSEDED;
+        reasonTag = phoneOnly ? "phone_transition_preserved" : "membership_transition_preserved";
+        return new TransitionOutcome(result,
+                transitionDiagnostic(reasonTag, oldSet, newSet, surviving.keySet(), state), state);
+    }
+
+    private static String transitionDiagnostic(
+            String reason,
+            Set<String> oldSet,
+            Set<String> newSet,
+            Set<String> surviving,
+            RecoveryState state
+    ) {
+        return "reason=" + reason
+                + ", recoveryState=" + state
+                + ", old=" + identityTokens(oldSet)
+                + ", new=" + identityTokens(newSet)
+                + ", surviving=" + identityTokens(surviving);
+    }
+
+    private static Map<String, PointerLayoutStore.Position> toRelativePositions(Map<String, Tile> positions, int primary) {
+        Tile anchor = positions.values().stream()
+                .filter(tile -> tile.id() == primary)
+                .findFirst().orElse(positions.values().iterator().next());
+        var result = new LinkedHashMap<String, PointerLayoutStore.Position>();
+        positions.forEach((id, tile) -> result.put(id,
+                new PointerLayoutStore.Position(tile.x() - anchor.x(), tile.y() - anchor.y())));
+        return result;
+    }
+
+    static boolean isConnectedNonOverlapping(Map<Integer, Tile> tiles) {
+        if (tiles.isEmpty()) return false;
+        var list = List.copyOf(tiles.values());
+        for (int i = 0; i < list.size(); i++) {
+            for (int j = i + 1; j < list.size(); j++) {
+                if (overlaps(list.get(i), list.get(j))) return false;
+            }
+        }
+        var visited = new java.util.HashSet<Integer>();
+        var queue = new ArrayList<Tile>();
+        queue.add(list.get(0));
+        visited.add(list.get(0).id());
+        for (int i = 0; i < queue.size(); i++) {
+            Tile current = queue.get(i);
+            for (Tile other : list) {
+                if (visited.contains(other.id())) continue;
+                float dx = other.x() - current.x();
+                float dy = other.y() - current.y();
+                if (touchingEdge(dx, dy, other, current) != null) {
+                    visited.add(other.id());
+                    queue.add(other);
+                }
+            }
+        }
+        return visited.size() == list.size();
+    }
+
     static void remember(MiracastPlatform platform, PointerLayoutStore store) throws Exception {
         Layout layout = inspect(platform, platform.screens());
         Map<String, Tile> displays = byIdentity(layout);
@@ -489,48 +762,183 @@ final class PointerLayout {
         store.remember(positions);
     }
 
+    /**
+     * Captures layout edits performed externally (e.g. Samsung DeX Settings) on an already-settled
+     * topology so future reconnects or toggles preserve the user's newest arrangement instead of
+     * overwriting it with an older saved profile.
+     */
+    static boolean syncExternalEdit(MiracastPlatform platform, PointerLayoutStore store, Ownership ownership)
+            throws Exception {
+        return syncExternalEdit(Backend.of(platform), store, ownership);
+    }
+
+    static boolean syncExternalEdit(Backend platform, PointerLayoutStore store, Ownership ownership)
+            throws Exception {
+        Layout layout = inspect(platform, platform.screens());
+        Map<String, Tile> displays = byIdentity(layout);
+        if (displays.size() < 2) return false;
+        if (displays.values().stream().anyMatch(tile -> layout.observed().get(tile.id()).state() != Display.STATE_ON)) {
+            return false;
+        }
+        String anchor = displays.entrySet().stream()
+                .filter(entry -> entry.getValue().id() == layout.primary())
+                .map(Map.Entry::getKey).findFirst().orElse(null);
+        if (anchor == null) return false;
+        Tile currentAnchor = displays.get(anchor);
+
+        var saved = store.find(displays.keySet());
+        if (!saved.isEmpty()) {
+            var savedOffsets = projectOffsets(displays, saved, displays, anchor);
+            var savedTiles = new LinkedHashMap<Integer, Tile>();
+            displays.forEach((identity, tile) -> {
+                var offset = savedOffsets.get(identity);
+                savedTiles.put(tile.id(), tile.at(currentAnchor.x() + offset.x(), currentAnchor.y() + offset.y()));
+            });
+            if (sameArrangement(savedTiles, layout.live(), layout.primary())) {
+                return false;
+            }
+            remember(layout, displays, store);
+            return true;
+        }
+
+        if (ownership != null && ownership.priorRevision() == null
+                && ownership.original().keySet().equals(displays.keySet())
+                && !ownership.revision().equals(layout.revision())) {
+            remember(layout, displays, store);
+            return true;
+        }
+        return false;
+    }
+
     record Restore(String membership, boolean changed) {}
 
     static Restore restoreSaved(MiracastPlatform platform, PointerLayoutStore store, String previous,
                                 Ownership ownership, Set<Integer> connectedDisplays) throws Exception {
+        return restoreSaved(Backend.of(platform), store, previous, ownership, connectedDisplays);
+    }
+
+    static Restore restoreSaved(Backend platform, PointerLayoutStore store, String previous,
+                                Ownership ownership, Set<Integer> connectedDisplays) throws Exception {
         Layout layout = inspect(platform, platform.screens());
         Map<String, Tile> displays = byIdentity(layout);
-        if (!canRestoreProfile(ownership, store.isRestorePaused()) || !displays.keySet().equals(ownership.original().keySet())) {
+        if (!canRestoreProfile(ownership, store.isRestorePaused()) || displays.size() < 2) {
             return new Restore("", false);
         }
         if (displays.values().stream().anyMatch(tile -> layout.observed().get(tile.id()).state() != Display.STATE_ON)) {
             return new Restore("", false);
         }
+        String phoneId = phoneIdentity(layout);
+        if (phoneId.isEmpty()) phoneId = journalPhoneIdentity(ownership.revision());
+        boolean sameMembership = displays.keySet().equals(ownership.original().keySet());
+        boolean phoneTransition = !sameMembership
+                && isPhoneOnlyDifference(ownership.original().keySet(), displays.keySet(), phoneId);
         boolean connected = displays.values().stream().anyMatch(tile -> connectedDisplays.contains(tile.id()));
         String membership = new TreeMap<>(displays).entrySet().stream()
                 .map(entry -> entry.getKey() + "=" + entry.getValue().id())
                 .collect(java.util.stream.Collectors.joining("|"));
+        if (!sameMembership && !phoneTransition) {
+            // Non-phone membership change (e.g. switching Miracast receiver A -> B):
+            // only apply an exact profile saved for this specific display combination on connect.
+            if (!connected) return new Restore(membership, false);
+            var exactSaved = store.find(displays.keySet());
+            if (exactSaved.isEmpty()) return new Restore(membership, false);
+        }
         if (membership.equals(previous) && !connected) {
             return new Restore(membership, false);
         }
-        var saved = store.find(displays.keySet());
-        if (saved.isEmpty()) return new Restore(membership, false);
-        var applied = journalPositions(ownership.revision(), layout, ownership.original().keySet());
-        if (!reconnectedAtOriginalOffsets(displays, applied, ownership.original(), connectedDisplays)) {
-            return new Restore(membership, false);
-        }
+
         String anchor = displays.entrySet().stream().filter(entry -> entry.getValue().id() == layout.primary())
                 .map(Map.Entry::getKey).findFirst().orElseThrow();
         Tile currentAnchor = displays.get(anchor);
-        var savedOffsets = projectOffsets(applied, saved, displays, anchor);
         var restored = new LinkedHashMap<Integer, Tile>();
-        displays.forEach((identity, tile) -> {
-            var offset = savedOffsets.get(identity);
-            restored.put(tile.id(), tile.at(currentAnchor.x() + offset.x(), currentAnchor.y() + offset.y()));
-        });
-        if (sameArrangement(restored, layout.live(), layout.primary())) return new Restore(membership, false);
 
-        var positions = new LinkedHashMap<Integer, PointF>();
-        restored.forEach((id, tile) -> positions.put(id, new PointF(tile.x(), tile.y())));
-        platform.rearrangeTopology(layout.topology(), positions);
-        if (!sameArrangement(restored, tiles(layout.topology()), layout.primary())) return new Restore(membership, false);
-        boolean changed = writeVerified(Backend.of(platform), layout, layout.topology(), layout.live(), layout.primary(), false, store);
+        if (sameMembership) {
+            var saved = store.find(displays.keySet());
+            if (saved.isEmpty()) return new Restore(membership, false);
+            var applied = journalPositions(ownership.revision(), layout.observed().values(), ownership.original().keySet());
+            if (!reconnectedAtOriginalOffsets(displays, applied, ownership.original(), connectedDisplays)) {
+                return new Restore(membership, false);
+            }
+            var savedOffsets = projectOffsets(applied, saved, displays, anchor);
+            displays.forEach((identity, tile) -> {
+                var offset = savedOffsets.get(identity);
+                restored.put(tile.id(), tile.at(currentAnchor.x() + offset.x(), currentAnchor.y() + offset.y()));
+            });
+        } else {
+            var exactSaved = store.find(displays.keySet());
+            if (!exactSaved.isEmpty()) {
+                var savedOffsets = projectOffsets(displays, exactSaved, displays, anchor);
+                displays.forEach((identity, tile) -> {
+                    var offset = savedOffsets.get(identity);
+                    restored.put(tile.id(), tile.at(currentAnchor.x() + offset.x(), currentAnchor.y() + offset.y()));
+                });
+            } else if (phoneTransition && displays.size() < ownership.original().size()) {
+                // 3 -> 2 (phone removed): preserve DeX pair relative offsets if they were touching in a saved profile.
+                var superset = store.findContaining(displays.keySet());
+                if (superset.isEmpty()) return new Restore(membership, false);
+                var savedOffsets = projectOffsets(displays, superset, displays, anchor);
+                displays.forEach((identity, tile) -> {
+                    var offset = savedOffsets.get(identity);
+                    restored.put(tile.id(), tile.at(currentAnchor.x() + offset.x(), currentAnchor.y() + offset.y()));
+                });
+            } else if (phoneTransition) {
+                // 2 -> 3 (phone added): keep saved DeX pair relative offsets and attach phone without overlap.
+                var dexDisplays = new LinkedHashMap<>(displays);
+                dexDisplays.remove(phoneId);
+                if (dexDisplays.size() < 2 || !displays.containsKey(phoneId)) {
+                    return new Restore(membership, false);
+                }
+                var dexSaved = store.find(dexDisplays.keySet());
+                if (dexSaved.isEmpty()) return new Restore(membership, false);
+                String dexAnchor = dexDisplays.entrySet().stream()
+                        .filter(entry -> entry.getValue().id() == layout.primary())
+                        .map(Map.Entry::getKey).findFirst()
+                        .orElse(dexDisplays.keySet().iterator().next());
+                Tile liveDexAnchor = dexDisplays.get(dexAnchor);
+                var dexOffsets = projectOffsets(dexDisplays, dexSaved, dexDisplays, dexAnchor);
+                var dexPlaced = new LinkedHashMap<Integer, Tile>();
+                dexDisplays.forEach((identity, tile) -> {
+                    var offset = dexOffsets.get(identity);
+                    dexPlaced.put(tile.id(), tile.at(liveDexAnchor.x() + offset.x(), liveDexAnchor.y() + offset.y()));
+                });
+                if (sameArrangement(dexPlaced, liveSubset(layout.live(), dexPlaced.keySet()), liveDexAnchor.id())) {
+                    return new Restore(membership, false);
+                }
+                Tile phoneLive = displays.get(phoneId);
+                restored.putAll(dexPlaced);
+                var withLivePhone = new LinkedHashMap<>(restored);
+                withLivePhone.put(phoneLive.id(), phoneLive);
+                if (isConnectedNonOverlapping(withLivePhone)) {
+                    restored.put(phoneLive.id(), phoneLive);
+                } else {
+                    restored.put(phoneLive.id(), snap(phoneLive, List.copyOf(dexPlaced.values())));
+                }
+            } else {
+                return new Restore(membership, false);
+            }
+        }
+
+        if (!isConnectedNonOverlapping(restored)) {
+            return new Restore(membership, false);
+        }
+        if (sameArrangement(restored, layout.live(), layout.primary())) {
+            return new Restore(membership, false);
+        }
+        platform.rearrangeTopology(layout.topology(), restored);
+        if (!sameArrangement(restored, tiles(layout.topology()), layout.primary())) {
+            return new Restore(membership, false);
+        }
+        boolean changed = writeVerified(platform, layout, layout.topology(), layout.live(), layout.primary(), false, store);
         return new Restore(membership, changed);
+    }
+
+    private static Map<Integer, Tile> liveSubset(Map<Integer, Tile> live, Set<Integer> ids) {
+        var result = new LinkedHashMap<Integer, Tile>();
+        for (int id : ids) {
+            Tile tile = live.get(id);
+            if (tile != null) result.put(id, tile);
+        }
+        return result;
     }
 
     static boolean canRestoreProfile(Ownership ownership, boolean paused) {

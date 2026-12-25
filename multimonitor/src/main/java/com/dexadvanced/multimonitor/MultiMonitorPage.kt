@@ -31,6 +31,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -89,7 +90,9 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
         if (service != null) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 try {
-                    snapshot = withContext(Dispatchers.IO) { service.snapshot() }
+                    snapshot = withContext(Dispatchers.IO) {
+                        MultiMonitorClient.snapshotWithDragState(service)
+                    }
                     refreshError = ""
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
@@ -98,7 +101,8 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                     )
                     refreshError = context.getString(R.string.mm_tour_operation_failed)
                 }
-                delay(if (snapshot.getLong("scanEndsAt") > 0 || snapshot.getBoolean("preparing")) 300 else 1000)
+                delay(if (snapshot.getLong("scanEndsAt") > 0 || snapshot.getBoolean("preparing")
+                    || snapshot.getBoolean("dragBusy") || snapshot.getBoolean("hasHdcpRecovery")) 300 else 1000)
             }
         }
     }
@@ -171,6 +175,69 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
         }
     }
 
+    val flowPointerState = snapshot.getInt("flowPointerState", -1)
+    val flowPointerError = snapshot.getString("flowPointerError").orEmpty()
+    val showFlowPointerSwitch = remote != null
+    val showDragSwitch = snapshot.getBoolean("dragSupported") && snapshot.getBoolean("dragAvailable")
+    val showDragRecovery = snapshot.getBoolean("dragPending") && !snapshot.getBoolean("dragEnabled") && !snapshot.getBoolean("dragBusy")
+    val dragErrorText = snapshot.getString("dragError").orEmpty()
+    val dragCard: @Composable () -> Unit = {
+        MonitorCard {
+            val enabled = snapshot.getBoolean("dragEnabled")
+            val busyDrag = snapshot.getBoolean("dragBusy")
+            val pendingDrag = snapshot.getBoolean("dragPending")
+            if (showFlowPointerSwitch) {
+                tooltip(stringResource(R.string.zzz_mm_drag_zzzzzzz_flow_pointer_tip)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            stringResource(R.string.zzz_mm_drag_zzzzzz_flow_pointer_title),
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Switch(
+                            checked = flowPointerState == 1,
+                            enabled = !working && flowPointerState in 0..1,
+                            onCheckedChange = { next ->
+                                action(resource = null) { MultiMonitorClient.setFlowPointerToDeviceScreen(it, next) }
+                            },
+                        )
+                    }
+                }
+                if (flowPointerError.isNotEmpty()) {
+                    Text(flowPointerError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (showFlowPointerSwitch && (showDragSwitch || showDragRecovery || dragErrorText.isNotEmpty())) {
+                HorizontalDivider()
+            }
+            if (showDragSwitch) {
+                tooltip(stringResource(R.string.zzz_mm_drag_zzzzzzz_window_drag_tip)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            stringResource(R.string.zz_mm_drag_title),
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Switch(
+                            checked = enabled,
+                            enabled = remote != null && !working && (enabled || (!pendingDrag && !busyDrag)),
+                            onCheckedChange = { next -> action(resource = null) { MultiMonitorClient.setDragEnabled(it, next) } },
+                        )
+                    }
+                }
+            }
+            dragErrorText.takeIf { it.isNotEmpty() }?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (pendingDrag && !enabled && !busyDrag) {
+                OutlinedButton(onClick = { action(resource = null) { MultiMonitorClient.setDragEnabled(it, false) } },
+                    enabled = remote != null && !working) { Text(stringResource(R.string.zz_mm_drag_retry)) }
+            }
+        }
+    }
+
     val receiverCard: @Composable () -> Unit = {
         MonitorCard {
             Row(
@@ -228,11 +295,20 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                 }
             }
             listOf(bindingError, refreshError, snapshot.getString("statusError").orEmpty(),
-                snapshot.getString("recoveryError").orEmpty()).filter { it.isNotEmpty() }.forEach {
+                snapshot.getString("recoveryError").orEmpty(),
+                snapshot.getString("hdcpRecoveryError").orEmpty()).filter { it.isNotEmpty() }.forEach {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
+            if (snapshot.getString("hdcpState") == "preserved_external") {
+                Text(stringResource(R.string.zz_mm_hdcp_preserved_external), style = MaterialTheme.typography.bodySmall)
+            }
             if (snapshot.getBoolean("canRetryRestore") && canRequest && !searching) {
-                Text(stringResource(R.string.mm_restore_failed), style = MaterialTheme.typography.bodySmall)
+                val labelRes = if (snapshot.getBoolean("hasHdcpRecovery")) {
+                    R.string.zz_mm_hdcp_recovery_pending
+                } else {
+                    R.string.mm_restore_failed
+                }
+                Text(stringResource(labelRes), style = MaterialTheme.typography.bodySmall)
                 tooltip(stringResource(R.string.tip_mm_restore)) {
                     OutlinedButton(onClick = { action { it.restoreWirelessDisplay() } }) {
                         Text(stringResource(R.string.mm_restore))
@@ -267,7 +343,12 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
         ResponsiveTwoColumn(
             breakpoint = 740.dp,
             spacing = 14.dp,
-            first = { arrangementCard() },
+            first = { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                arrangementCard()
+                if (showFlowPointerSwitch || showDragSwitch || showDragRecovery || dragErrorText.isNotEmpty()) {
+                    dragCard()
+                }
+            } },
             second = {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     receiverCard()

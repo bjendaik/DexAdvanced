@@ -60,12 +60,25 @@ fun readMultiMonitorProblems(): List<MultiMonitorProblem> {
         if (snapshot.getBoolean("canRetryRestore") || !snapshot.getString("recoveryError").isNullOrEmpty()) {
             add(MultiMonitorProblem(R.string.mm_restore_failed))
         }
+        val hdcpError = snapshot.getString("hdcpRecoveryError").orEmpty()
+        if (snapshot.getBoolean("hasHdcpRecovery") || hdcpError.isNotEmpty() || snapshot.getBoolean("hdcpRestoreFailed")) {
+            val state = snapshot.getString("hdcpState").orEmpty()
+            val detail = "state=$state" + if (hdcpError.isNotEmpty()) ", error=$hdcpError" else ""
+            add(MultiMonitorProblem(R.string.zz_mm_hdcp_recovery_pending, detail = detail))
+        }
         val pointerRecovery = snapshot.getString("pointerRecoveryError")
             ?.takeIf { it.isNotEmpty() } ?: snapshot.getString("pointerRecoveryDetail")
         if (snapshot.hasPendingPointerRecovery()) {
             add(MultiMonitorProblem(R.string.mm_pointer_recovery_pending, detail = pointerRecovery))
         } else if (!pointerRecovery.isNullOrEmpty()) {
             add(MultiMonitorProblem(R.string.mm_pointer_layout, detail = pointerRecovery))
+        }
+        if (snapshot.getBoolean("dragEnabled") || snapshot.getBoolean("dragPending") ||
+            !snapshot.getString("dragError").isNullOrEmpty() || snapshot.getInt("dragFailed") > 0) {
+            val detail = "active=${snapshot.getBoolean("dragActive")}, applied=${snapshot.getInt("dragApplied")}, " +
+                "existing=${snapshot.getInt("dragExisting")}, failed=${snapshot.getInt("dragFailed")}, " +
+                "resets=${snapshot.getLong("dragResets")}, error=${snapshot.getString("dragError").orEmpty()}"
+            add(MultiMonitorProblem(R.string.zz_mm_drag_title, detail = detail))
         }
         if (snapshot.getBoolean("historyUnavailable") || snapshot.getBoolean("historyWriteFailed")) {
             add(MultiMonitorProblem(R.string.mm_saved_receivers_error))
@@ -89,7 +102,7 @@ internal fun connectionProblemMessage(phase: String): Int? = when (phase) {
 }
 
 internal object MultiMonitorClient {
-    private const val USER_SERVICE_VERSION = 26
+    private const val USER_SERVICE_VERSION = 41
     val service = MutableStateFlow<IMultiMonitor?>(null)
     val bindingError = MutableStateFlow("")
     private var binding = false
@@ -120,6 +133,7 @@ internal object MultiMonitorClient {
             block(remote)
         } finally {
             val snapshot = runCatching { remote.snapshot() }.getOrNull()
+            if (snapshot?.containsKey("dragPending") == true) setPending("drag_pending", snapshot.getBoolean("dragPending"))
             if (claim == wireless) {
                 if (snapshot != null && snapshot.containsKey("ownsWirelessWork")
                     && !snapshot.getBoolean("ownsWirelessWork")
@@ -162,11 +176,55 @@ internal object MultiMonitorClient {
         if (snapshot.containsKey("hasPointerRecovery")) {
             setPending("pointer_pending", snapshot.hasPendingPointerRecovery())
         }
+        if (snapshot.containsKey("hasHdcpRecovery")) {
+            setPending("hdcp_pending", snapshot.getBoolean("hasHdcpRecovery"))
+        }
+        if (snapshot.containsKey("dragPending")) setPending("drag_pending", snapshot.getBoolean("dragPending"))
     }
+
+    internal fun hdcpRecoveryPending(context: Context): Boolean =
+        context.getSharedPreferences("lab_multimonitor_recovery", Context.MODE_PRIVATE)
+            .getBoolean("hdcp_pending", false)
 
     internal fun pointerRecoveryPending(context: Context): Boolean =
         context.getSharedPreferences("lab_multimonitor_recovery", Context.MODE_PRIVATE)
             .getBoolean("pointer_pending", false)
+
+    suspend fun snapshotWithDragState(remote: IMultiMonitor): Bundle = operations.withLock {
+        remote.snapshot().also {
+            if (it.containsKey("dragPending")) setPending("drag_pending", it.getBoolean("dragPending"))
+            if (it.containsKey("hasHdcpRecovery")) setPending("hdcp_pending", it.getBoolean("hasHdcpRecovery"))
+        }
+    }
+
+    internal fun dragRecoveryPending(context: Context): Boolean =
+        context.getSharedPreferences("lab_multimonitor_recovery", Context.MODE_PRIVATE)
+            .getBoolean("drag_pending", false)
+
+    internal fun setDragEnabled(remote: IMultiMonitor, enabled: Boolean) {
+        if (enabled) setPending("drag_pending", true)
+        remote.setWindowDragEnabled(enabled)
+    }
+
+    internal fun setDragMode(remote: IMultiMonitor, mode: Int) {
+        remote.setWindowDragMode(mode)
+    }
+
+    internal fun setDragResetDelay(remote: IMultiMonitor, delayMs: Int) {
+        remote.setWindowDragResetDelay(delayMs)
+    }
+
+    internal fun setDragResetTarget(remote: IMultiMonitor, target: Int) {
+        remote.setWindowDragResetTarget(target)
+    }
+
+    internal fun setDragEdgeThresholdDp(remote: IMultiMonitor, thresholdDp: Int) {
+        remote.setWindowDragEdgeThresholdDp(thresholdDp)
+    }
+
+    internal fun setFlowPointerToDeviceScreen(remote: IMultiMonitor, enabled: Boolean) {
+        remote.setFlowPointerToDeviceScreen(enabled)
+    }
 
     suspend fun prepareForPackageChange(context: Context, removing: Boolean = false) = operations.withLock {
         val app = context.applicationContext
@@ -174,7 +232,9 @@ internal object MultiMonitorClient {
         val recovery = app.getSharedPreferences("lab_multimonitor_recovery", Context.MODE_PRIVATE)
         val wirelessPending = recovery.getBoolean("wireless_pending", false)
         val pointerPending = pointerRecoveryPending(app)
-        val pending = wirelessPending || pointerPending
+        val hdcpPending = hdcpRecoveryPending(app)
+        val dragPending = dragRecoveryPending(app)
+        val pending = wirelessPending || pointerPending || hdcpPending || dragPending
         val holdsWireless = resources.ownerOf(ResourceCatalog.DISPLAY_WIRELESS_MIRACAST) == "multimonitor"
         if (service.value == null && ShizukuAccess.status() == ShizukuStatus.READY) {
             withContext(Dispatchers.Main) {
@@ -191,16 +251,24 @@ internal object MultiMonitorClient {
                 "Multi Monitor could not verify whether pointer recovery is pending."
             }
             check(!pending && !holdsWireless) {
-                "Reconnect Shizuku to restore this module's wireless display or pointer layout."
+                "Reconnect Shizuku to restore wireless display, pointer layout or window drag settings."
             }
             resources.release("multimonitor")
             return@withLock
         }
         try {
-            withTimeout(12_000) {
+            withTimeout(if (dragPending) 180_000L else 12_000L) {
                 while (!remote.prepareForPackageChange(wirelessPending, removing)) delay(300)
             }
             remote.snapshot().also { result ->
+                if (!result.containsKey("dragPending") || result.getBoolean("dragPending")) {
+                    setPending("drag_pending", true)
+                    error("Multi Monitor could not confirm window drag cleanup.")
+                }
+                if (result.getBoolean("hasHdcpRecovery", false)) {
+                    setPending("hdcp_pending", true)
+                    error("Multi Monitor could not confirm WFD HDCP config restoration.")
+                }
                 if (!result.containsKey("hasPointerRecovery") || result.hasPendingPointerRecovery()) {
                     setPending("pointer_pending", true)
                     error("Multi Monitor could not confirm that pointer cleanup completed.")
@@ -218,6 +286,8 @@ internal object MultiMonitorClient {
         leaseWatcher = null
         setPending("wireless_pending", false)
         setPending("pointer_pending", false)
+        setPending("hdcp_pending", false)
+        setPending("drag_pending", false)
         resources.release("multimonitor")
         withContext(Dispatchers.Main) {
             serviceArgs?.let { unbind(it) }
@@ -227,8 +297,9 @@ internal object MultiMonitorClient {
 
     private fun setPending(key: String, pending: Boolean) {
         val context = appContext ?: return
-        check(context.getSharedPreferences("lab_multimonitor_recovery", Context.MODE_PRIVATE)
-            .edit().putBoolean(key, pending).commit()) {
+        val prefs = context.getSharedPreferences("lab_multimonitor_recovery", Context.MODE_PRIVATE)
+        if (prefs.getBoolean(key, false) == pending) return
+        check(prefs.edit().putBoolean(key, pending).commit()) {
             "Could not update Multi Monitor recovery state"
         }
     }
@@ -308,6 +379,8 @@ internal object MultiMonitorClient {
     }
 
     fun unavailable() {
+        val prior = service.value
+        if (prior != null) scope.launch { runCatching { prior.setWindowDragEnabled(false) } }
         binding = false
         service.value = null
         bindingError.value = ""

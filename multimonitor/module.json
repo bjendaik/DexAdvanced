@@ -1,7 +1,7 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "releaseState": "stable",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
@@ -31,27 +31,37 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.1.1",
-    "releaseDate": "2026-12-24",
+    "version": "1.2.0",
+    "releaseDate": "2026-12-25",
     "translations": {
       "en": {
-        "features": [],
+        "features": [
+          "Supports dragging and dropping app windows between multiple DeX displays.",
+          "Adds a direct switch to flow the pointer to the device's main screen right inside DexAdvanced.",
+          "Syncs two-way with Samsung DeX Settings via ContentObserver."
+        ],
         "fixes": [
-          "Removed experimental cross-display window drag from the Stable channel; it remains available only in the separate Multi Monitor DEV branch."
+          "Fixes the device screen waking unexpectedly caused by mouse reset routing.",
+          "Fixes the tested Miracast simultaneous connection failure with a wired display."
         ],
         "improvements": [
-          "Preserves existing Wireless Display discovery, pointer layout arrangement, and recovery behavior.",
-          "Replaces Multi Monitor 1.1.0 Stable with a monotonic module version so installed users can upgrade without a module downgrade."
+          "Improves window drag stability across display edges (fixed 2 dp Edge Trigger, External Reset Target, default ON, no root, no virtual reset display).",
+          "Streamlines the UI and adds standard hover tooltips for both switches."
         ]
       },
       "vi": {
-        "features": [],
+        "features": [
+          "Hỗ trợ kéo và thả cửa sổ ứng dụng giữa nhiều màn hình DeX.",
+          "Hỗ trợ bật/tắt di chuyển chuột sang màn hình chính ngay trong DexAdvanced.",
+          "Đồng bộ hai chiều với Samsung DeX Settings."
+        ],
         "fixes": [
-          "Loại bỏ tính năng kéo cửa sổ xuyên màn hình thử nghiệm khỏi kênh Stable; tính năng này chỉ còn trong nhánh Multi Monitor DEV riêng."
+          "Khắc phục hiện tượng màn hình điện thoại tự sáng do cơ chế reset chuột.",
+          "Khắc phục lỗi kết nối Miracast đồng thời với màn hình có dây đã được kiểm thử."
         ],
         "improvements": [
-          "Giữ nguyên hành vi dò Wireless Display, sắp xếp bố cục con trỏ và khôi phục hiện có.",
-          "Thay Multi Monitor 1.1.0 Stable bằng phiên bản module tăng đơn điệu để người dùng đã cài có thể nâng cấp mà không bị hạ cấp module."
+          "Cải thiện độ ổn định khi kéo cửa sổ qua rìa màn hình (Edge Trigger cố định 2 dp, Reset Target External Display, mặc định ON, không cần root, không tạo màn hình ảo reset).",
+          "Tối ưu giao diện và bổ sung chú thích tính năng."
         ]
       }
     }

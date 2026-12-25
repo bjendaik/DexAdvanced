@@ -43,6 +43,7 @@ internal fun PointerLayoutPanel(
     onApply: (String, Int, Float, Float) -> Unit,
 ) {
     val revision = layout.getString("revision").orEmpty()
+    val primaryDisplayId = layout.getInt("primaryDisplayId", -1)
     val sizeChanged = layout.getBoolean("sizeChanged")
     val excluded = layout.getIntegerArrayList("excluded").orEmpty()
     val tiles = remember(revision) {
@@ -83,60 +84,69 @@ internal fun PointerLayoutPanel(
         ) {
             val boardWidth = width + 2 * xPadding
             val boardHeight = height + 2 * yPadding
-            val maxBoardHeight = if (tiles.size == 1) 180f else 300f
-            val scale = minOf(maxWidth.value / boardWidth, maxBoardHeight / boardHeight)
+            val maxBoardHeight = if (tiles.size == 1) 180f else if (tiles.size >= 3) 320f else 300f
+            val scale = if (maxWidth.value > 0f && boardWidth > 0f && boardHeight > 0f) {
+                minOf(maxWidth.value / boardWidth, maxBoardHeight / boardHeight)
+            } else 0f
             val pxPerUnit = with(LocalDensity.current) { scale.dp.toPx() }
             val originX = left - xPadding
             val originY = top - yPadding
 
-            Box(Modifier.size((boardWidth * scale).dp, (boardHeight * scale).dp).clipToBounds()) {
-                for (tile in tiles) {
-                    val box = tile.geometry
-                    val moving = drag?.takeIf { it.id == box.id() }
-                    val dx = moving?.offset?.x ?: 0f
-                    val dy = moving?.offset?.y ?: 0f
-                    val background = when {
-                        moving != null -> colors.primary
-                        !tile.editable -> colors.surface
-                        else -> colors.primaryContainer
+            if (scale > 0f && scale.isFinite()) {
+                Box(Modifier.size((boardWidth * scale).dp, (boardHeight * scale).dp).clipToBounds()) {
+                    for (tile in tiles) {
+                        val box = tile.geometry
+                        val moving = drag?.takeIf { it.id == box.id() }
+                        val dx = moving?.offset?.x ?: 0f
+                        val dy = moving?.offset?.y ?: 0f
+                        val background = when {
+                            moving != null -> colors.primary
+                            !tile.editable -> colors.surface
+                            else -> colors.primaryContainer
+                        }
+                        val foreground = when {
+                            moving != null -> colors.onPrimary
+                            !tile.editable -> colors.onSurfaceVariant
+                            else -> colors.onPrimaryContainer
+                        }
+                        DisplayTile(
+                            tile,
+                            isPrimary = box.id() == primaryDisplayId,
+                            Modifier.offset(((box.x() - originX + dx) * scale).dp, ((box.y() - originY + dy) * scale).dp)
+                                .size((box.width() * scale).dp, (box.height() * scale).dp)
+                                .zIndex(if (moving == null) 0f else 1f),
+                            background,
+                            foreground,
+                        )
                     }
-                    val foreground = when {
-                        moving != null -> colors.onPrimary
-                        !tile.editable -> colors.onSurfaceVariant
-                        else -> colors.onPrimaryContainer
+                    if (enabled && tiles.size >= 2 && pxPerUnit > 0f) for (tile in tiles.filter { it.editable }) {
+                        val box = tile.geometry
+                        // Keep the hit area fixed while its preview moves so drag deltas stay in one coordinate space.
+                        Box(Modifier.offset(((box.x() - originX) * scale).dp, ((box.y() - originY) * scale).dp)
+                            .size((box.width() * scale).dp, (box.height() * scale).dp).zIndex(2f)
+                            .pointerInput(revision, box.id(), pxPerUnit) {
+                                detectDragGestures(
+                                    onDragStart = { drag = DraggedTile(box.id(), Offset.Zero) },
+                                    onDragCancel = { if (drag?.id == box.id()) drag = null },
+                                    onDragEnd = {
+                                        drag?.takeIf { it.id == box.id() }?.let { position ->
+                                            if (position.offset.getDistance() < 1f) {
+                                                drag = null
+                                            } else {
+                                                drag = position.copy(released = true)
+                                                apply(revision, box.id(), box.x() + position.offset.x, box.y() + position.offset.y)
+                                            }
+                                        }
+                                    },
+                                    onDrag = { change, delta ->
+                                        change.consume()
+                                        drag?.takeIf { it.id == box.id() }?.let { position ->
+                                            drag = position.copy(offset = position.offset + delta / pxPerUnit)
+                                        }
+                                    }
+                                )
+                            })
                     }
-                    DisplayTile(
-                        tile,
-                        Modifier.offset(((box.x() - originX + dx) * scale).dp, ((box.y() - originY + dy) * scale).dp)
-                            .size((box.width() * scale).dp, (box.height() * scale).dp)
-                            .zIndex(if (moving == null) 0f else 1f),
-                        background,
-                        foreground,
-                    )
-                }
-                if (enabled && tiles.size >= 2 && pxPerUnit > 0f) for (tile in tiles.filter { it.editable }) {
-                    val box = tile.geometry
-                    // Keep the hit area fixed while its preview moves so drag deltas stay in one coordinate space.
-                    Box(Modifier.offset(((box.x() - originX) * scale).dp, ((box.y() - originY) * scale).dp)
-                        .size((box.width() * scale).dp, (box.height() * scale).dp).zIndex(2f)
-                        .pointerInput(revision, box.id(), pxPerUnit) {
-                            detectDragGestures(
-                                onDragStart = { drag = DraggedTile(box.id(), Offset.Zero) },
-                                onDragCancel = { if (drag?.id == box.id()) drag = null },
-                                onDragEnd = {
-                                    drag?.takeIf { it.id == box.id() }?.let { position ->
-                                        drag = position.copy(released = true)
-                                        apply(revision, box.id(), box.x() + position.offset.x, box.y() + position.offset.y)
-                                    }
-                                },
-                                onDrag = { change, delta ->
-                                    change.consume()
-                                    drag?.takeIf { it.id == box.id() }?.let { position ->
-                                        drag = position.copy(offset = position.offset + delta / pxPerUnit)
-                                    }
-                                }
-                            )
-                        })
                 }
             }
         }
@@ -145,7 +155,13 @@ internal fun PointerLayoutPanel(
 }
 
 @Composable
-private fun DisplayTile(tile: ScreenTile, modifier: Modifier, background: Color, foreground: Color) {
+private fun DisplayTile(
+    tile: ScreenTile,
+    isPrimary: Boolean,
+    modifier: Modifier,
+    background: Color,
+    foreground: Color,
+) {
     val shape = RoundedCornerShape(6.dp)
     val label = when (tile.type) {
         1 -> R.string.mm_phone
@@ -154,7 +170,9 @@ private fun DisplayTile(tile: ScreenTile, modifier: Modifier, background: Color,
         else -> R.string.mm_arrange_other
     }
     Box(
-        modifier.background(background, shape).border(1.dp, foreground.copy(alpha = .45f), shape).padding(3.dp),
+        modifier.background(background, shape)
+            .border(if (isPrimary) 2.dp else 1.dp, foreground.copy(alpha = if (isPrimary) .85f else .45f), shape)
+            .padding(3.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
