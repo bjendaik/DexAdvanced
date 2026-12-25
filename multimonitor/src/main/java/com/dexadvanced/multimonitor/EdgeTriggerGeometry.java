@@ -11,11 +11,25 @@ import java.util.Set;
 
 /** Pure-Java shared-edge geometry and state tracker for edge-triggered cross-display drag resets. */
 final class EdgeTriggerGeometry {
-    static final float EDGE_THRESHOLD_DP = 12f; // midpoint of 8-16 dp trigger zone
+    static final int DEFAULT_THRESHOLD_DP = 12;
+    static final float EDGE_THRESHOLD_DP = DEFAULT_THRESHOLD_DP; // DEV 10-12 baseline (midpoint of 8-16 dp zone)
+    static final float EDGE_CONTACT_EPSILON_DP = 0.5f; // 0 dp option triggers when touching edge within 0.5 dp
+    static final int[] ALLOWED_THRESHOLDS_DP = {0, 12, 16, 24, 32};
     static final float REARM_HYSTERESIS_DP = 24f;
     static final float EDGE_TOUCH_TOLERANCE_DP = 4f;
     static final float MIN_APPROACH_DP = 0.5f;
     static final float MIN_MOVE_DP = 0.1f;
+
+    static boolean isValidThresholdDp(int dp) {
+        for (int allowed : ALLOWED_THRESHOLDS_DP) {
+            if (allowed == dp) return true;
+        }
+        return false;
+    }
+
+    static float effectiveThresholdDp(int configuredDp) {
+        return configuredDp == 0 ? EDGE_CONTACT_EPSILON_DP : configuredDp;
+    }
 
     enum Side { LEFT, RIGHT, TOP, BOTTOM }
 
@@ -96,8 +110,9 @@ final class EdgeTriggerGeometry {
     }
 
     static final class Tracker {
-        private final float thresholdDp;
-        private final float rearmDp;
+        private int configuredThresholdDp;
+        private float thresholdDp;
+        private float rearmDp;
         private final Map<Integer, float[]> lastPos = new HashMap<>();
         private final Set<String> firedEdges = new HashSet<>();
         private boolean dragActive;
@@ -110,12 +125,27 @@ final class EdgeTriggerGeometry {
         private String lastDecision = "idle";
 
         Tracker() {
-            this(EDGE_THRESHOLD_DP, REARM_HYSTERESIS_DP);
+            this(DEFAULT_THRESHOLD_DP, REARM_HYSTERESIS_DP);
         }
 
         Tracker(float thresholdDp, float rearmDp) {
+            this.configuredThresholdDp = Math.round(thresholdDp);
             this.thresholdDp = thresholdDp;
             this.rearmDp = Math.max(rearmDp, thresholdDp + 4f);
+        }
+
+        synchronized void setThresholdDp(int dp) {
+            if (!isValidThresholdDp(dp)) {
+                throw new IllegalArgumentException("Invalid edge trigger threshold (dp): " + dp);
+            }
+            this.configuredThresholdDp = dp;
+            this.thresholdDp = effectiveThresholdDp(dp);
+            this.rearmDp = Math.max(REARM_HYSTERESIS_DP, this.thresholdDp + 4f);
+            this.lastDecision = "threshold_" + dp + "dp";
+        }
+
+        synchronized int thresholdDp() {
+            return configuredThresholdDp;
         }
 
         synchronized void resetCounters() {
@@ -224,6 +254,7 @@ final class EdgeTriggerGeometry {
 
         synchronized String summary() {
             return "dragTrack=" + dragActive
+                    + " thresholdDp=" + configuredThresholdDp
                     + " edgeTriggers=" + edgeTriggers
                     + " edgeSuppressed=" + suppressedHold
                     + " samples=" + samplesProcessed

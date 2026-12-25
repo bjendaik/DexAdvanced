@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -205,6 +206,15 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                         checked = enabled,
                         enabled = remote != null && !working && (enabled || (!pendingDrag && !busyDrag)),
                         onCheckedChange = { next -> action(resource = null) { MultiMonitorClient.setDragEnabled(it, next) } },
+                    )
+                }
+                if (enabled) {
+                    val thresholdDp = snapshot.getInt("dragEdgeThresholdDp", EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP)
+                    Text(stringResource(R.string.zzz_mm_drag_zzzzzz_edge_label), style = MaterialTheme.typography.labelMedium)
+                    EdgeThresholdSelector(
+                        selectedDp = thresholdDp,
+                        enabled = remote != null && !working && !busyDrag,
+                        onSelect = { next -> action(resource = null) { MultiMonitorClient.setDragEdgeThresholdDp(it, next) } },
                     )
                 }
             }
@@ -513,6 +523,28 @@ private fun ReceiverRow(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) { actions() }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EdgeThresholdSelector(
+    selectedDp: Int,
+    enabled: Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        EdgeTriggerGeometry.ALLOWED_THRESHOLDS_DP.forEach { dp ->
+            FilterChip(
+                selected = selectedDp == dp,
+                enabled = enabled,
+                onClick = { if (selectedDp != dp) onSelect(dp) },
+                label = { Text(stringResource(R.string.zzz_mm_drag_zzzzzz_edge_dp, dp)) },
+            )
         }
     }
 }

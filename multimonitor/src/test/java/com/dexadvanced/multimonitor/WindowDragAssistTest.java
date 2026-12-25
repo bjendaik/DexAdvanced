@@ -293,6 +293,18 @@ public class WindowDragAssistTest {
         assertFalse(WindowDragAssist.parsePreference("{ \"schema\" : 1 , \"enabled\" : false }"));
         assertTrue(WindowDragAssist.parsePreference(WindowDragAssist.formatPreference(true)));
         assertFalse(WindowDragAssist.parsePreference(WindowDragAssist.formatPreference(false)));
+
+        // Legacy DEV 12 preference file without edgeThresholdDp defaults to 12dp.
+        assertEquals(12, WindowDragAssist.parseEdgeThresholdDp(null));
+        assertEquals(12, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":1,\"enabled\":true}"));
+        assertEquals(12, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":1,\"enabled\":false,\"edgeThresholdDp\":99}"));
+        assertEquals(12, WindowDragAssist.parseEdgeThresholdDp("{\"schema\":2,\"edgeThresholdDp\":32}"));
+        for (int dp : new int[]{0, 12, 16, 24, 32}) {
+            String saved = WindowDragAssist.formatPreference(false, dp);
+            assertFalse(WindowDragAssist.parsePreference(saved));
+            assertEquals(dp, WindowDragAssist.parseEdgeThresholdDp(saved));
+        }
+        assertEquals(24, WindowDragAssist.parseEdgeThresholdDp("{ \"schema\" : 1 , \"edgeThresholdDp\" : 24 , \"enabled\" : true }"));
     }
 
     @Test public void classifiesStartEndCancelAndDoesNotDropRealStartsWithUnrelatedFalseFields() {

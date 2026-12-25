@@ -428,6 +428,13 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         });
     }
 
+    @Override public synchronized void setWindowDragEdgeThresholdDp(int thresholdDp) {
+        asShell(() -> {
+            windowDrag.setEdgeThresholdDp(thresholdDp);
+            return null;
+        });
+    }
+
     @Override public synchronized void restorePointerLayout() {
         asShell(() -> {
             recoverPointerLayout();

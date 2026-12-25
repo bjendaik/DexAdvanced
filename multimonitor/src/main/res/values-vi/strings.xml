@@ -94,4 +94,6 @@
     <string name="zzz_mm_drag_zzz_target_auto">Tự động</string>
     <string name="zzz_mm_drag_zzzz_target_virtual">Màn ảo cách ly (64×64)</string>
     <string name="zzz_mm_drag_zzzzz_mode_edge">Kích hoạt theo mép (12 dp)</string>
+    <string name="zzz_mm_drag_zzzzzz_edge_dp">%1$d dp</string>
+    <string name="zzz_mm_drag_zzzzzz_edge_label">Ngưỡng kích hoạt mép màn hình (Edge Trigger)</string>
 </resources>

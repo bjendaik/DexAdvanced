@@ -142,4 +142,56 @@ public class EdgeTriggerGeometryTest {
         assertNull(tracker.evaluateSample(0, -450f, 500f, edges));
         assertNull(tracker.evaluateSample(0, -475f, 500f, edges));
     }
+
+    @Test public void supportsFiveSelectableThresholdsWithLiveSwitchingAndPerDisplayDpi() {
+        assertEquals(12, EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP);
+        for (int dp : new int[]{0, 12, 16, 24, 32}) {
+            assertTrue(EdgeTriggerGeometry.isValidThresholdDp(dp));
+        }
+        assertFalse(EdgeTriggerGeometry.isValidThresholdDp(8));
+        assertFalse(EdgeTriggerGeometry.isValidThresholdDp(-1));
+        assertFalse(EdgeTriggerGeometry.isValidThresholdDp(40));
+        assertEquals(0.5f, EdgeTriggerGeometry.effectiveThresholdDp(0), 0.001f);
+        assertEquals(24f, EdgeTriggerGeometry.effectiveThresholdDp(24), 0.001f);
+
+        // Phone (480 dpi -> 480 dp wide for 1440 px) left of FHD wired (160 dpi -> 1920 dp wide for 1920 px).
+        var p = phone(-480f, 0f);
+        var wired = dex(2, MiracastPlatform.TYPE_WIRED, 0f, 0f, 1920f, 1080f);
+        var edges = EdgeTriggerGeometry.sharedDexEdges(List.of(p, wired), EdgeTriggerGeometry.EDGE_TOUCH_TOLERANCE_DP, true);
+
+        var tracker = new EdgeTriggerGeometry.Tracker();
+        assertEquals(12, tracker.thresholdDp());
+
+        // Switch live to 32dp -> triggers at 30dp away from edge on FHD display.
+        tracker.setThresholdDp(32);
+        assertEquals(32, tracker.thresholdDp());
+        tracker.onDragStarted();
+        assertNull(tracker.evaluateSample(2, 50f, 500f, edges));
+        assertNotNull(tracker.evaluateSample(2, 30f, 500f, edges));
+        assertTrue(tracker.summary().contains("thresholdDp=32"));
+
+        // Switch live to 16dp -> 20dp away does NOT trigger, 15dp away triggers.
+        tracker.setThresholdDp(16);
+        tracker.onDragStarted();
+        assertNull(tracker.evaluateSample(2, 40f, 500f, edges));
+        assertNull(tracker.evaluateSample(2, 20f, 500f, edges));
+        assertNotNull(tracker.evaluateSample(2, 15f, 500f, edges));
+
+        // Switch live to 0dp -> 1.0dp away does NOT trigger; <= 0.5dp contact triggers (on 480 dpi phone, 1px = 0.33dp).
+        tracker.setThresholdDp(0);
+        tracker.onDragStarted();
+        assertNull(tracker.evaluateSample(0, p.toDpX(1430f, 1440f), 500f, edges));
+        assertNull(tracker.evaluateSample(0, p.toDpX(1437f, 1440f), 500f, edges)); // 1.0dp from edge
+        var hit = tracker.evaluateSample(0, p.toDpX(1439f, 1440f), 500f, edges); // 0.33dp from edge
+        assertNotNull(hit);
+        assertEquals(0, hit.fromId());
+        assertEquals(2, hit.toId());
+
+        try {
+            tracker.setThresholdDp(10);
+            fail("Expected IllegalArgumentException for invalid threshold");
+        } catch (IllegalArgumentException expected) {
+            // ok
+        }
+    }
 }

@@ -300,6 +300,7 @@ final class WindowDragAssist {
     private volatile Mode mode = Mode.EDGE_TRIGGERED;
     private volatile ResetTarget resetTarget = ResetTarget.EXTERNAL;
     private volatile int resetDelayMs;
+    private volatile int edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
     private volatile Boolean phoneInTopology;
     private volatile String inputMonitorProbe = "not_checked";
     private volatile boolean requested, busy, pending = true, active, closed, displayRecheck;
@@ -383,7 +384,7 @@ final class WindowDragAssist {
         boolean changed = requested != enabled;
         if (changed) {
             preferredEnabled = enabled;
-            savePreferenceSafe(enabled);
+            savePreferenceSafe(enabled, edgeThresholdDp);
         }
         if (enabled) {
             autoStartSuppressed = false;
@@ -482,6 +483,21 @@ final class WindowDragAssist {
         }
     }
 
+    void setEdgeThresholdDp(int thresholdDp) {
+        if (closed) throw new IllegalStateException("Window drag service is closed");
+        if (!EdgeTriggerGeometry.isValidThresholdDp(thresholdDp)) {
+            throw new IllegalArgumentException("Invalid edge trigger threshold (dp): " + thresholdDp);
+        }
+        int prev = edgeThresholdDp;
+        edgeThresholdDp = thresholdDp;
+        edgeTracker.setThresholdDp(thresholdDp);
+        savePreferenceSafe(preferredEnabled, thresholdDp);
+        if (prev != thresholdDp) {
+            tracker.appendNote("EDGE_THRESHOLD -> " + thresholdDp + "dp");
+            Log.i(TAG, "Edge trigger threshold changed: " + thresholdDp + "dp");
+        }
+    }
+
     void displaysChanged() {
         if (closed) return;
         displayRecheck = true;
@@ -499,6 +515,7 @@ final class WindowDragAssist {
         ResetTarget effectiveTarget = effectiveResetTarget(phoneState, configuredTarget);
         int configuredDelay = resetDelayMs;
         int effectiveDelay = currentMode.injectsReset ? effectiveResetDelayMs(phoneState, configuredTarget, configuredDelay) : 0;
+        int thresholdDp = edgeThresholdDp;
         String targetLabel = (isolatedDisplayId > 0 && !virtualDisplayUniqueId.isEmpty() && virtualDisplayUniqueId.equals(routeTarget))
                 ? "d" + isolatedDisplayId + ":virtual:" + routeTargetLabel(routeTarget)
                 : routeTargetLabel(current, routeTarget);
@@ -516,6 +533,7 @@ final class WindowDragAssist {
         result.putString("dragRouteTarget", targetLabel);
         result.putInt("dragResetDelayMs", configuredDelay);
         result.putInt("dragEffectiveDelayMs", effectiveDelay);
+        result.putInt("dragEdgeThresholdDp", thresholdDp);
         result.putInt("dragPhoneInTopology", phoneState == null ? -1 : (phoneState ? 1 : 0));
         result.putInt("dragVirtualDisplayId", isolatedDisplayId);
         result.putString("dragVirtualUniqueId", virtualDisplayUniqueId);
@@ -550,7 +568,7 @@ final class WindowDragAssist {
                 isolatedDisplayId, virtualDisplayUniqueId, isolatedDisplayPrivate,
                 inputViewportStatus, virtualInTopologyStatus, PORT + " -> " + (routeTarget.isEmpty() ? "none" : routeTarget),
                 mouseActualTarget, isolationStatus, cleanupStatus, inputMonitorProbe,
-                cursorApiStatus, cursorMethods, cachedSharedEdges.size(), edgeTracker.summary()));
+                cursorApiStatus, cursorMethods, cachedSharedEdges.size(), edgeTracker.summary(), thresholdDp));
         result.putString("dragError", error);
     }
 
@@ -850,6 +868,7 @@ final class WindowDragAssist {
 
     private static final Pattern PREF_SCHEMA_1 = Pattern.compile("\"schema\"\\s*:\\s*1(?=\\s*[,}])");
     private static final Pattern PREF_ENABLED_FALSE = Pattern.compile("\"enabled\"\\s*:\\s*false(?=\\s*[,}])");
+    private static final Pattern PREF_EDGE_THRESHOLD = Pattern.compile("\"edgeThresholdDp\"\\s*:\\s*(\\d+)(?=\\s*[,}])");
 
     static boolean parsePreference(String raw) {
         if (raw == null || raw.trim().isEmpty()) return true;
@@ -857,8 +876,27 @@ final class WindowDragAssist {
         return !PREF_ENABLED_FALSE.matcher(raw).find();
     }
 
+    static int parseEdgeThresholdDp(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
+        if (!PREF_SCHEMA_1.matcher(raw).find()) return EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
+        Matcher m = PREF_EDGE_THRESHOLD.matcher(raw);
+        if (!m.find()) return EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
+        try {
+            int value = Integer.parseInt(m.group(1));
+            return EdgeTriggerGeometry.isValidThresholdDp(value) ? value : EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
+        } catch (NumberFormatException ex) {
+            return EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
+        }
+    }
+
     static String formatPreference(boolean enabled) {
-        return "{\"schema\":1,\"enabled\":" + enabled + "}";
+        return formatPreference(enabled, EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP);
+    }
+
+    static String formatPreference(boolean enabled, int thresholdDp) {
+        int normalized = EdgeTriggerGeometry.isValidThresholdDp(thresholdDp)
+                ? thresholdDp : EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
+        return "{\"schema\":1,\"enabled\":" + enabled + ",\"edgeThresholdDp\":" + normalized + "}";
     }
 
     private void loadPreference() {
@@ -870,25 +908,30 @@ final class WindowDragAssist {
             boolean exists = PointerLayoutStore.atomicFilePresent(prefFile.getBaseFile());
             if (!exists) {
                 preferredEnabled = true;
+                edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
             } else {
                 String raw = new String(prefFile.readFully(), StandardCharsets.UTF_8);
                 preferredEnabled = parsePreference(raw);
+                edgeThresholdDp = parseEdgeThresholdDp(raw);
             }
         } catch (java.io.FileNotFoundException missing) {
             preferredEnabled = true;
+            edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
         } catch (Exception ex) {
-            Log.w(TAG, "Unable to read window drag preference; defaulting ON", ex);
+            Log.w(TAG, "Unable to read window drag preference; defaulting ON / 12dp", ex);
             preferredEnabled = true;
+            edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
         }
+        edgeTracker.setThresholdDp(edgeThresholdDp);
         preferenceLoaded = true;
     }
 
-    private void savePreferenceSafe(boolean enabled) {
+    private void savePreferenceSafe(boolean enabled, int thresholdDp) {
         try {
             if (prefFile == null) {
                 prefFile = new AtomicFile(new File(WirelessDisplaySetting.storageDirectory(packageName), "window-drag-pref.json"));
             }
-            byte[] data = formatPreference(enabled).getBytes(StandardCharsets.UTF_8);
+            byte[] data = formatPreference(enabled, thresholdDp).getBytes(StandardCharsets.UTF_8);
             var stream = prefFile.startWrite();
             try {
                 stream.write(data);
@@ -1696,6 +1739,42 @@ final class WindowDragAssist {
                 int sharedEdgeCount,
                 String edgeSummary
         ) {
+            return format(mode, routeOwned, routeTargetLabel, ownedCompatCount, applied, existing, failed,
+                    phoneInTopology, configuredTarget, effectiveTarget, configuredDelayMs, effectiveDelayMs,
+                    virtualDisplayId, virtualUniqueId, virtualPrivate, inputViewport, virtualInTopology,
+                    mouseAssociation, mouseActualTarget, isolationStatus, cleanupStatus, inputMonitorProbe,
+                    cursorApi, cursorMethods, sharedEdgeCount, edgeSummary, EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP);
+        }
+
+        String format(
+                Mode mode,
+                boolean routeOwned,
+                String routeTargetLabel,
+                int ownedCompatCount,
+                int applied,
+                int existing,
+                int failed,
+                Boolean phoneInTopology,
+                ResetTarget configuredTarget,
+                ResetTarget effectiveTarget,
+                int configuredDelayMs,
+                int effectiveDelayMs,
+                int virtualDisplayId,
+                String virtualUniqueId,
+                boolean virtualPrivate,
+                String inputViewport,
+                String virtualInTopology,
+                String mouseAssociation,
+                String mouseActualTarget,
+                String isolationStatus,
+                String cleanupStatus,
+                String inputMonitorProbe,
+                String cursorApi,
+                String cursorMethods,
+                int sharedEdgeCount,
+                String edgeSummary,
+                int edgeThresholdDp
+        ) {
             String phoneLabel = phoneInTopology == null ? "unknown" : Boolean.toString(phoneInTopology);
             String lockStatus = choreographerFinished > 0 ? "choreographer_finished_observed" : "unverified_uid2000";
             var out = new StringBuilder();
@@ -1714,7 +1793,7 @@ final class WindowDragAssist {
                     .append(" delayMs=").append(configuredDelayMs)
                     .append(" effectiveDelayMs=").append(effectiveDelayMs)
                     .append(" debounceMs=").append(RESET_DEBOUNCE_MS)
-                    .append(" edgeThresholdDp=").append(Math.round(EdgeTriggerGeometry.EDGE_THRESHOLD_DP))
+                    .append(" edgeThresholdDp=").append(edgeThresholdDp)
                     .append(" sharedDexEdges=").append(sharedEdgeCount)
                     .append('\n')
                     .append("cursorApi=").append(cursorApi)
