@@ -410,6 +410,123 @@ public final class PointerLayoutTest {
         }
     }
 
+    @Test public void phoneOnlyDifferenceAcceptsToggleOnOffAndRejectsExternalSwap() {
+        var two = java.util.Set.of("local:hdmi", "wifi:02:aa:bb:cc:dd:01");
+        var three = java.util.Set.of("local:phone", "local:hdmi", "wifi:02:aa:bb:cc:dd:01");
+        var swapped = java.util.Set.of("local:other", "wifi:02:aa:bb:cc:dd:01");
+        assertTrue(PointerLayout.isPhoneOnlyDifference(two, three, "local:phone"));
+        assertTrue(PointerLayout.isPhoneOnlyDifference(three, two, "local:phone"));
+        assertFalse(PointerLayout.isPhoneOnlyDifference(two, two, "local:phone"));
+        assertFalse(PointerLayout.isPhoneOnlyDifference(two, swapped, "local:phone"));
+        assertFalse(PointerLayout.isPhoneOnlyDifference(two, three, ""));
+    }
+
+    @Test public void topologySignatureTracksPrimaryAndMembershipWithoutCoordinates() throws Exception {
+        var phone = phone();
+        var wired = wired("local:hdmi", 160);
+        var wifi = new MiracastPlatform.Screen(9, "wifi:02:aa:bb:cc:dd:01", "TV", 3, 9, 1920, 1080, 160, 60, 2, 2, 0);
+        var twoRight = new TopologyTree(7, new TopologyNode(7, 1920f, 1080f, 0f, 0,
+                List.of(new TopologyNode(9, 1920f, 1080f, 0f, 2, List.of()))));
+        var twoShifted = new TopologyTree(7, new TopologyNode(7, 1920f, 1080f, 0f, 0,
+                List.of(new TopologyNode(9, 1920f, 1080f, 240f, 2, List.of()))));
+        var threePhonePrimary = new TopologyTree(0, new TopologyNode(0, 540f, 1200f, 0f, 0,
+                List.of(new TopologyNode(7, 1920f, 1080f, 0f, 2,
+                        List.of(new TopologyNode(9, 1920f, 1080f, 0f, 2, List.of()))))));
+        String sigTwo = PointerLayout.topologySignature(new FakeBackend(List.of(phone, wired, wifi), twoRight),
+                List.of(phone, wired, wifi));
+        String sigTwoShifted = PointerLayout.topologySignature(new FakeBackend(List.of(phone, wired, wifi), twoShifted),
+                List.of(phone, wired, wifi));
+        String sigThree = PointerLayout.topologySignature(new FakeBackend(List.of(phone, wired, wifi), threePhonePrimary),
+                List.of(phone, wired, wifi));
+        assertEquals(sigTwo, sigTwoShifted);
+        assertFalse(sigTwo.equals(sigThree));
+        assertTrue(sigTwo.startsWith("7|"));
+        assertTrue(sigThree.startsWith("0|"));
+    }
+
+    @Test public void transitionOriginalHandlesTwoToThreeAndThreeToTwoSafely() {
+        var phone = phone();
+        var wired = wired("local:hdmi", 160);
+        var wifi = new MiracastPlatform.Screen(9, "wifi:02:aa:bb:cc:dd:01", "TV", 3, 9, 1920, 1080, 160, 60, 2, 2, 0);
+        var observed = List.of(phone, wired, wifi);
+
+        // 2 -> 3 (no overlap): preserves original wired<->wifi relative offset and records phone relative to primary 0.
+        String revTwo = "7{7=Tile[id=7, x=0.0, y=0.0, width=1920.0, height=1080.0], "
+                + "9=Tile[id=9, x=-1920.0, y=0.0, width=1920.0, height=1080.0]}"
+                + "|7:local:hdmi:2:7:1920x1080@160/2/0/|9:wifi:02:aa:bb:cc:dd:01:3:9:1920x1080@160/2/0/";
+        var twoOwnership = new PointerLayout.Ownership(revTwo, Map.of(
+                "local:hdmi", new PointerLayoutStore.Position(0f, 0f),
+                "wifi:02:aa:bb:cc:dd:01", new PointerLayoutStore.Position(1920f, 0f)), null);
+        var liveThree = Map.of(
+                "local:phone", new PointerLayout.Tile(0, 0f, 0f, 540f, 1200f),
+                "local:hdmi", new PointerLayout.Tile(7, 540f, 0f, 1920f, 1080f),
+                "wifi:02:aa:bb:cc:dd:01", new PointerLayout.Tile(9, 2460f, 0f, 1920f, 1080f));
+        var transitionedUp = PointerLayout.transitionOriginal(twoOwnership, "three-rev", observed, liveThree, 0, "local:phone");
+        assertEquals(0f, transitionedUp.get("local:phone").x(), 0.1f);
+        assertEquals(540f, transitionedUp.get("local:hdmi").x(), 0.1f);
+        assertEquals(2460f, transitionedUp.get("wifi:02:aa:bb:cc:dd:01").x(), 0.1f);
+
+        // 2 -> 3 (overlap with prior baseline): falls back to non-overlapping live 3-display layout.
+        var liveThreeConflict = Map.of(
+                "local:phone", new PointerLayout.Tile(0, 0f, 0f, 540f, 1200f),
+                "local:hdmi", new PointerLayout.Tile(7, -1920f, 0f, 1920f, 1080f),
+                "wifi:02:aa:bb:cc:dd:01", new PointerLayout.Tile(9, 540f, 0f, 1920f, 1080f));
+        var twoOppositeOwnership = new PointerLayout.Ownership(revTwo, Map.of(
+                "local:hdmi", new PointerLayoutStore.Position(0f, 0f),
+                "wifi:02:aa:bb:cc:dd:01", new PointerLayoutStore.Position(1920f, 0f)), null);
+        var transitionedConflict = PointerLayout.transitionOriginal(twoOppositeOwnership, "three-rev", observed,
+                liveThreeConflict, 0, "local:phone");
+        assertEquals(0f, transitionedConflict.get("local:phone").x(), 0.1f);
+        assertEquals(-1920f, transitionedConflict.get("local:hdmi").x(), 0.1f);
+        assertEquals(540f, transitionedConflict.get("wifi:02:aa:bb:cc:dd:01").x(), 0.1f);
+
+        // 3 -> 2 (phone removed, primary changes 0 -> 7): preserves exact original DeX pair offset re-anchored at 7.
+        String revThree = "0{0=Tile[id=0, x=0.0, y=0.0, width=540.0, height=1200.0], "
+                + "7=Tile[id=7, x=540.0, y=0.0, width=1920.0, height=1080.0], "
+                + "9=Tile[id=9, x=2460.0, y=100.0, width=1920.0, height=1080.0]}"
+                + "|0:local:phone:1:0:1080x2400@320/0/0/|7:local:hdmi:2:7:1920x1080@160/2/0/|9:wifi:02:aa:bb:cc:dd:01:3:9:1920x1080@160/2/0/";
+        var threeOwnership = new PointerLayout.Ownership(revThree, Map.of(
+                "local:phone", new PointerLayoutStore.Position(0f, 0f),
+                "local:hdmi", new PointerLayoutStore.Position(540f, 0f),
+                "wifi:02:aa:bb:cc:dd:01", new PointerLayoutStore.Position(2460f, 0f)), null);
+        var liveTwo = Map.of(
+                "local:hdmi", new PointerLayout.Tile(7, 0f, 0f, 1920f, 1080f),
+                "wifi:02:aa:bb:cc:dd:01", new PointerLayout.Tile(9, -1920f, 0f, 1920f, 1080f));
+        var transitionedDown = PointerLayout.transitionOriginal(threeOwnership, "two-rev", observed, liveTwo, 7, "local:phone");
+        assertEquals(0f, transitionedDown.get("local:hdmi").x(), 0.1f);
+        assertEquals(1920f, transitionedDown.get("wifi:02:aa:bb:cc:dd:01").x(), 0.1f);
+        assertEquals(0f, transitionedDown.get("wifi:02:aa:bb:cc:dd:01").y(), 0.1f);
+
+        // Unrelated external monitor swap is still rejected (returns null).
+        var swappedLive = Map.of(
+                "local:other", new PointerLayout.Tile(12, 0f, 0f, 1920f, 1080f),
+                "wifi:02:aa:bb:cc:dd:01", new PointerLayout.Tile(9, 1920f, 0f, 1920f, 1080f));
+        assertEquals(null, PointerLayout.transitionOriginal(twoOwnership, "swap-rev", observed, swappedLive, 12, "local:phone"));
+
+        // Interrupted write still fails closed.
+        var interrupted = new PointerLayout.Ownership(revThree, threeOwnership.original(), "prior-rev");
+        try {
+            PointerLayout.transitionOriginal(interrupted, "two-rev", observed, liveTwo, 7, "local:phone");
+            fail("Expected IllegalStateException for interrupted write");
+        } catch (IllegalStateException expected) {
+            assertTrue(expected.getMessage().contains("interrupted"));
+        }
+        assertEquals("local:phone", PointerLayout.journalPhoneIdentity(revThree));
+    }
+
+    @Test public void connectedNonOverlappingChecksGraphAndOverlap() {
+        assertTrue(PointerLayout.isConnectedNonOverlapping(Map.of(
+                0, new PointerLayout.Tile(0, 0, 0, 100, 100),
+                7, new PointerLayout.Tile(7, 100, 0, 100, 100),
+                9, new PointerLayout.Tile(9, 100, 100, 100, 100))));
+        assertFalse(PointerLayout.isConnectedNonOverlapping(Map.of(
+                0, new PointerLayout.Tile(0, 0, 0, 100, 100),
+                7, new PointerLayout.Tile(7, 50, 0, 100, 100))));
+        assertFalse(PointerLayout.isConnectedNonOverlapping(Map.of(
+                7, new PointerLayout.Tile(7, 0, 0, 100, 100),
+                9, new PointerLayout.Tile(9, 250, 0, 100, 100))));
+    }
+
     private static String currentRevisionOf(FakeBackend backend) throws Exception {
         // Build expected revision matching PointerLayout.Layout.revision() for two screens.
         var screens = backend.screens();

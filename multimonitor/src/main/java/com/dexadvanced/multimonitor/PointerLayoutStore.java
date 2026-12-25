@@ -55,7 +55,7 @@ final class PointerLayoutStore {
         }
         if (original.size() < 2) throw new IOException("Pointer recovery journal has fewer than two displays");
         return new PointerLayout.Ownership(data.getString("revision"), original,
-                data.has("priorRevision") ? data.getString("priorRevision") : null);
+                !data.isNull("priorRevision") ? data.getString("priorRevision") : null);
     }
 
     void saveOwnership(PointerLayout.Ownership ownership) throws Exception {
@@ -88,6 +88,15 @@ final class PointerLayoutStore {
     Map<String, Position> find(Set<String> displays) throws Exception {
         for (var layout : read()) {
             if (layout.keySet().equals(displays)) return layout;
+        }
+        return Map.of();
+    }
+
+    Map<String, Position> findContaining(Set<String> displays) throws Exception {
+        var exact = find(displays);
+        if (!exact.isEmpty()) return exact;
+        for (var layout : read()) {
+            if (layout.keySet().containsAll(displays)) return layout;
         }
         return Map.of();
     }
@@ -136,7 +145,11 @@ final class PointerLayoutStore {
                 for (var keys = layout.keys(); keys.hasNext();) {
                     String key = keys.next();
                     JSONArray value = layout.getJSONArray(key);
-                    positions.put(key, new Position((float) value.getDouble(0), (float) value.getDouble(1)));
+                    float x = (float) value.getDouble(0);
+                    float y = (float) value.getDouble(1);
+                    if (!key.isEmpty() && Float.isFinite(x) && Float.isFinite(y)) {
+                        positions.put(key, new Position(x, y));
+                    }
                 }
                 if (positions.size() >= 2) result.add(positions);
             }
