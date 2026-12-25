@@ -123,7 +123,13 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         windowDrag = new WindowDragAssist(
                 packageName,
                 () -> new MiracastPlatform().screens(),
-                screens -> PointerLayout.phoneInTopology(PointerLayout.Backend.of(new MiracastPlatform()), screens));
+                screens -> {
+                    try {
+                        return PointerLayout.phoneInTopology(PointerLayout.Backend.of(new MiracastPlatform()), screens);
+                    } catch (Exception | LinkageError ex) {
+                        return null;
+                    }
+                });
         worker.post(this::startPointerSync);
         worker.postDelayed(restoreSetting, RESTORE_DELAY_MS);
     }
