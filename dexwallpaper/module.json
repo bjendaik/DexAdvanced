@@ -5,36 +5,36 @@
     "en": "DeX Live Wallpaper",
     "vi": "Hình nền động DeX"
   },
-  "version": "0.2.3-dev.2",
+  "version": "0.2.3",
   "releaseNotes": {
-    "version": "0.2.3-dev.2",
+    "version": "0.2.3",
     "releaseDate": "2026-12-25",
     "translations": {
       "en": {
         "features": [],
         "fixes": [
-          "Fixes APPLY_FAILED / BIND_TIMEOUT after updating from 0.2.2 by serializing all Shizuku UserService operations with a Mutex and reusing a single IDexWallpaperProbe session across legacy watchdog stop, stay_awake_demo_enabled read/write/verify, and apply/restore calls instead of binding and killing (remove=true) the process repeatedly.",
-          "Removes destructive synchronous release() calls from lifecycle callbacks (onHostResume, onShizukuChanged, onDisplaysChanged, triggerAutoApplyIfNeeded) that could kill an in-flight UserService bind.",
-          "Binds on Dispatchers.Main, handles onBindingDied and onNullBinding, cleans up failed bind records before one bounded retry on transient v3→v4 teardown, and keeps BIND_TIMEOUT at 8000ms."
+          "Fixed DeX live wallpaper stopping after five minutes.",
+          "Removed automatic video restarts for smoother continuous playback without black flashes caused by recovery."
         ],
         "improvements": [
-          "Adds structured Shizuku bind diagnostics (version, attempt, elapsed ms, status, callback event) to error messages and BugReport observations while keeping stay_awake_demo_enabled=1, recovery journal, and watchdog=disabled intact."
+          "Improved Shizuku UserService connection reliability.",
+          "Automatically restores the original system setting when live wallpaper is disabled."
         ]
       },
       "vi": {
         "features": [],
         "fixes": [
-          "Khắc phục lỗi APPLY_FAILED / BIND_TIMEOUT sau khi cập nhật từ 0.2.2 bằng cách tuần tự hóa toàn bộ thao tác Shizuku UserService qua Mutex và tái sử dụng một phiên IDexWallpaperProbe duy nhất cho dừng watchdog cũ, đọc/ghi/xác nhận stay_awake_demo_enabled và apply/restore thay vì bind rồi hủy (remove=true) liên tục.",
-          "Loại bỏ các lệnh release() đồng bộ gây hủy UserService đang kết nối từ onHostResume, onShizukuChanged, onDisplaysChanged và triggerAutoApplyIfNeeded.",
-          "Bind trên Dispatchers.Main, xử lý đầy đủ onBindingDied/onNullBinding, dọn bản ghi bind lỗi trước 1 lần retry có giới hạn khi chuyển đổi v3→v4, giữ nguyên BIND_TIMEOUT 8000ms."
+          "Khắc phục hiện tượng hình nền động DeX bị dừng sau 5 phút.",
+          "Loại bỏ cơ chế tự khởi động lại video định kỳ, giúp hình nền phát liên tục và hạn chế chớp đen."
         ],
         "improvements": [
-          "Bổ sung chẩn đoán bind Shizuku có cấu trúc (version, attempt, ms, trạng thái, event) vào thông báo lỗi và BugReport, đồng thời giữ nguyên cơ chế stay_awake_demo_enabled=1, recovery journal và watchdog=disabled."
+          "Cải thiện độ ổn định kết nối Shizuku.",
+          "Tự động khôi phục cài đặt hệ thống ban đầu khi tắt hình nền động."
         ]
       }
     }
   },
-  "releaseState": "dev",
+  "releaseState": "stable",
   "distributionApproved": true,
   "category": "display",
   "iconName": "ic_dex_live_wallpaper",

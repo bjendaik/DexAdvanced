@@ -39,7 +39,7 @@
     <string name="dwp_scale_fill">Lấp đầy</string>
     <string name="dwp_scale_stretch">Kéo giãn</string>
 
-    <string name="tip_dwp_enable">Bật hoặc tắt hình nền động riêng cho khe DeX (which=9), không đổi hình nền điện thoại hay màn hình khóa. Tự áp dụng khi kết nối DeX và tự chạy lại khi trình phát gốc One UI 9.0 dừng sau ~5 phút (~0,5 giây, chớp nhẹ 1 lần). Chẩn đoán nằm ở Cài đặt → Nhật ký hoạt động / Báo cáo lỗi.</string>
+    <string name="tip_dwp_enable">Bật hoặc tắt hình nền động riêng cho khe DeX (which=9), không đổi hình nền điện thoại hay màn hình khóa. Tự áp dụng khi kết nối DeX và phát liên tục không cần tự khởi động lại. Chẩn đoán nằm ở Cài đặt → Nhật ký hoạt động / Báo cáo lỗi.</string>
     <string name="tip_dwp_mode_video">Dùng video MP4/WebM/MKV lặp vô hạn không tiếng làm hình nền DeX.</string>
     <string name="tip_dwp_mode_images">Chọn nhiều ảnh để tự động chuyển ảnh mượt mà bằng hiệu ứng mờ dần trên DeX.</string>
     <string name="tip_dwp_pick_video">Chọn tệp video từ bộ nhớ máy. Nếu đang bật, video mới sẽ được áp dụng ngay lên DeX.</string>
