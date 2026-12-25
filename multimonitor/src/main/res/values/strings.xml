@@ -68,4 +68,8 @@
     <string name="zz_mm_drag_counts">Enabled by DexAdvanced: %1$d · Already enabled: %2$d · Not enabled: %3$d · Drag resets: %4$d</string>
     <string name="zz_mm_drag_reopen">Close and reopen app windows for new compat settings to take effect. Existing overrides are preserved.</string>
     <string name="zz_mm_drag_retry">Retry window drag cleanup</string>
+    <string name="zz_mm_hdcp_title">Miracast HDCP config</string>
+    <string name="zz_mm_hdcp_recovery_pending">Temporary Miracast HDCP config is pending restoration.</string>
+    <string name="zz_mm_hdcp_recovery_hint">Reconnect Shizuku and retry to restore /sdcard/Documents/wfd/wfdconfig.txt.</string>
+    <string name="zz_mm_hdcp_preserved_external">External changes to wfdconfig.txt were detected and preserved.</string>
 </resources>

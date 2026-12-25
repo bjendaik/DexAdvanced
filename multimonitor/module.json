@@ -1,7 +1,7 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.2.0-dev.1",
+  "version": "1.2.0-dev.2",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
@@ -31,29 +31,35 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.2.0-dev.1",
-    "releaseDate": "2026-12-24",
+    "version": "1.2.0-dev.2",
+    "releaseDate": "2026-12-25",
     "translations": {
       "en": {
         "features": [
-          "Experimental native window drag between two independent external Samsung DeX displays using Shizuku."
+          "Automatically applies temporary hdcp off in /sdcard/Documents/wfd/wfdconfig.txt for app-initiated Miracast connections and restores the exact original state right after connection stabilization, failure, timeout, cancellation, or reboot recovery."
         ],
-        "fixes": [],
+        "fixes": [
+          "Fixes Miracast secure encoder STREAMON failures (error -38) when connecting wireless DeX alongside a wired display by avoiding c2.qti.avc.encoder.secure during initialization without changing system partitions, DRM, or Samsung Smart View defaults.",
+          "Prevents Window Drag display listeners from blocking pointer sync and stops compat mutations immediately when an external display disconnects.",
+          "Fixes spurious cancellation errors and adds retry backoff, synchronized uinput reset writes, force-destroy cleanup, and single logcat watcher recovery for Window Drag Assist."
+        ],
         "improvements": [
-          "Preserves existing Fluid Resizing overrides and journals changes for recovery.",
-          "Built on Multi Monitor 1.1.1 Stable and Base 0.4.36 (120); visible only when Experimental Mode is enabled.",
-          "For on-device DEV testing only; not promoted to Stable without real-device acceptance."
+          "Uses write-ahead SHA-256 recovery journaling for wfdconfig.txt, preserves unrelated config keys and external changes, and surfaces pending HDCP recovery in Diagnostics and Recovery Center.",
+          "Bumps Multi Monitor Shizuku UserService version to 28 so updates reload cleanly on Base 0.4.36 (120)."
         ]
       },
       "vi": {
         "features": [
-          "Thử nghiệm kéo cửa sổ gốc giữa hai màn hình Samsung DeX ngoài độc lập bằng Shizuku."
+          "Tự động tạm đặt hdcp off trong /sdcard/Documents/wfd/wfdconfig.txt cho mỗi phiên Miracast do Multi Monitor khởi tạo và khôi phục chính xác trạng thái ban đầu ngay sau khi kết nối ổn định, thất bại, timeout, hủy hoặc sau khi khởi động lại."
         ],
-        "fixes": [],
+        "fixes": [
+          "Khắc phục lỗi secure encoder STREAMON (error -38) khi kết nối Wireless DeX song song màn hình có dây bằng cách tránh c2.qti.avc.encoder.secure lúc khởi tạo mà không sửa phân vùng system, DRM hay Smart View mặc định của Samsung.",
+          "Ngăn listener của Window Drag chặn đồng bộ Pointer Layout và dừng áp dụng compat ngay khi ngắt một trong hai màn hình.",
+          "Sửa lỗi báo hủy nhầm, bổ sung backoff khi thử lại cleanup, đồng bộ ghi reset uinput, force-destroy tiến trình con và tự khởi động lại logcat watcher một lần cho Window Drag Assist."
+        ],
         "improvements": [
-          "Giữ nguyên thiết lập Fluid Resizing đã có và ghi lại thay đổi để khôi phục.",
-          "Dựa trên Multi Monitor 1.1.1 Stable và Base 0.4.36 (120); chỉ hiển thị khi bật Experimental Mode.",
-          "Chỉ dùng để thử nghiệm DEV trên máy thật; không chuyển sang Stable nếu chưa được nghiệm thu."
+          "Ghi recovery journal write-ahead kèm SHA-256 cho wfdconfig.txt, bảo toàn khóa cấu hình khác và thay đổi bên ngoài, đồng thời hiển thị trạng thái khôi phục HDCP trong Báo cáo lỗi và Trung tâm khôi phục.",
+          "Tăng phiên bản Shizuku UserService của Multi Monitor lên 28 để nạp lại mã mới trên Base 0.4.36 (120)."
         ]
       }
     }

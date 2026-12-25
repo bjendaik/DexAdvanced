@@ -101,7 +101,8 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                     )
                     refreshError = context.getString(R.string.mm_tour_operation_failed)
                 }
-                delay(if (snapshot.getLong("scanEndsAt") > 0 || snapshot.getBoolean("preparing")) 300 else 1000)
+                delay(if (snapshot.getLong("scanEndsAt") > 0 || snapshot.getBoolean("preparing")
+                    || snapshot.getBoolean("dragBusy") || snapshot.getBoolean("hasHdcpRecovery")) 300 else 1000)
             }
         }
     }
@@ -277,11 +278,20 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                 }
             }
             listOf(bindingError, refreshError, snapshot.getString("statusError").orEmpty(),
-                snapshot.getString("recoveryError").orEmpty()).filter { it.isNotEmpty() }.forEach {
+                snapshot.getString("recoveryError").orEmpty(),
+                snapshot.getString("hdcpRecoveryError").orEmpty()).filter { it.isNotEmpty() }.forEach {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
+            if (snapshot.getString("hdcpState") == "preserved_external") {
+                Text(stringResource(R.string.zz_mm_hdcp_preserved_external), style = MaterialTheme.typography.bodySmall)
+            }
             if (snapshot.getBoolean("canRetryRestore") && canRequest && !searching) {
-                Text(stringResource(R.string.mm_restore_failed), style = MaterialTheme.typography.bodySmall)
+                val labelRes = if (snapshot.getBoolean("hasHdcpRecovery")) {
+                    R.string.zz_mm_hdcp_recovery_pending
+                } else {
+                    R.string.mm_restore_failed
+                }
+                Text(stringResource(labelRes), style = MaterialTheme.typography.bodySmall)
                 tooltip(stringResource(R.string.tip_mm_restore)) {
                     OutlinedButton(onClick = { action { it.restoreWirelessDisplay() } }) {
                         Text(stringResource(R.string.mm_restore))

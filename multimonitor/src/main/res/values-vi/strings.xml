@@ -68,4 +68,8 @@
     <string name="zz_mm_drag_counts">DexAdvanced bật: %1$d · Đã bật sẵn: %2$d · Chưa bật: %3$d · Lượt xử lý con trỏ: %4$d</string>
     <string name="zz_mm_drag_reopen">Đóng và mở lại cửa sổ ứng dụng để áp dụng compat mới. Giữ nguyên các override đã có.</string>
     <string name="zz_mm_drag_retry">Thử lại khôi phục kéo cửa sổ</string>
+    <string name="zz_mm_hdcp_title">Cấu hình HDCP Miracast</string>
+    <string name="zz_mm_hdcp_recovery_pending">Đang chờ khôi phục cấu hình HDCP tạm thời của Miracast.</string>
+    <string name="zz_mm_hdcp_recovery_hint">Kết nối lại Shizuku và thử lại để khôi phục /sdcard/Documents/wfd/wfdconfig.txt.</string>
+    <string name="zz_mm_hdcp_preserved_external">Phát hiện thay đổi bên ngoài trong wfdconfig.txt; đã giữ nguyên thay đổi đó.</string>
 </resources>

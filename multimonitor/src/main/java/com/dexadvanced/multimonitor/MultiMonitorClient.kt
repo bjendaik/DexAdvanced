@@ -60,6 +60,12 @@ fun readMultiMonitorProblems(): List<MultiMonitorProblem> {
         if (snapshot.getBoolean("canRetryRestore") || !snapshot.getString("recoveryError").isNullOrEmpty()) {
             add(MultiMonitorProblem(R.string.mm_restore_failed))
         }
+        val hdcpError = snapshot.getString("hdcpRecoveryError").orEmpty()
+        if (snapshot.getBoolean("hasHdcpRecovery") || hdcpError.isNotEmpty() || snapshot.getBoolean("hdcpRestoreFailed")) {
+            val state = snapshot.getString("hdcpState").orEmpty()
+            val detail = "state=$state" + if (hdcpError.isNotEmpty()) ", error=$hdcpError" else ""
+            add(MultiMonitorProblem(R.string.zz_mm_hdcp_recovery_pending, detail = detail))
+        }
         val pointerRecovery = snapshot.getString("pointerRecoveryError")
             ?.takeIf { it.isNotEmpty() } ?: snapshot.getString("pointerRecoveryDetail")
         if (snapshot.hasPendingPointerRecovery()) {
@@ -96,7 +102,7 @@ internal fun connectionProblemMessage(phase: String): Int? = when (phase) {
 }
 
 internal object MultiMonitorClient {
-    private const val USER_SERVICE_VERSION = 27
+    private const val USER_SERVICE_VERSION = 28
     val service = MutableStateFlow<IMultiMonitor?>(null)
     val bindingError = MutableStateFlow("")
     private var binding = false
@@ -170,8 +176,15 @@ internal object MultiMonitorClient {
         if (snapshot.containsKey("hasPointerRecovery")) {
             setPending("pointer_pending", snapshot.hasPendingPointerRecovery())
         }
+        if (snapshot.containsKey("hasHdcpRecovery")) {
+            setPending("hdcp_pending", snapshot.getBoolean("hasHdcpRecovery"))
+        }
         if (snapshot.containsKey("dragPending")) setPending("drag_pending", snapshot.getBoolean("dragPending"))
     }
+
+    internal fun hdcpRecoveryPending(context: Context): Boolean =
+        context.getSharedPreferences("lab_multimonitor_recovery", Context.MODE_PRIVATE)
+            .getBoolean("hdcp_pending", false)
 
     internal fun pointerRecoveryPending(context: Context): Boolean =
         context.getSharedPreferences("lab_multimonitor_recovery", Context.MODE_PRIVATE)
@@ -180,6 +193,7 @@ internal object MultiMonitorClient {
     suspend fun snapshotWithDragState(remote: IMultiMonitor): Bundle = operations.withLock {
         remote.snapshot().also {
             if (it.containsKey("dragPending")) setPending("drag_pending", it.getBoolean("dragPending"))
+            if (it.containsKey("hasHdcpRecovery")) setPending("hdcp_pending", it.getBoolean("hasHdcpRecovery"))
         }
     }
 
@@ -198,8 +212,9 @@ internal object MultiMonitorClient {
         val recovery = app.getSharedPreferences("lab_multimonitor_recovery", Context.MODE_PRIVATE)
         val wirelessPending = recovery.getBoolean("wireless_pending", false)
         val pointerPending = pointerRecoveryPending(app)
+        val hdcpPending = hdcpRecoveryPending(app)
         val dragPending = dragRecoveryPending(app)
-        val pending = wirelessPending || pointerPending || dragPending
+        val pending = wirelessPending || pointerPending || hdcpPending || dragPending
         val holdsWireless = resources.ownerOf(ResourceCatalog.DISPLAY_WIRELESS_MIRACAST) == "multimonitor"
         if (service.value == null && ShizukuAccess.status() == ShizukuStatus.READY) {
             withContext(Dispatchers.Main) {
@@ -230,6 +245,10 @@ internal object MultiMonitorClient {
                     setPending("drag_pending", true)
                     error("Multi Monitor could not confirm window drag cleanup.")
                 }
+                if (result.getBoolean("hasHdcpRecovery", false)) {
+                    setPending("hdcp_pending", true)
+                    error("Multi Monitor could not confirm WFD HDCP config restoration.")
+                }
                 if (!result.containsKey("hasPointerRecovery") || result.hasPendingPointerRecovery()) {
                     setPending("pointer_pending", true)
                     error("Multi Monitor could not confirm that pointer cleanup completed.")
@@ -247,6 +266,7 @@ internal object MultiMonitorClient {
         leaseWatcher = null
         setPending("wireless_pending", false)
         setPending("pointer_pending", false)
+        setPending("hdcp_pending", false)
         setPending("drag_pending", false)
         resources.release("multimonitor")
         withContext(Dispatchers.Main) {
