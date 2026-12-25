@@ -193,8 +193,6 @@ class MultiMonitorFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         MultiMonitorPage(shizuku = shizuku, tooltip = tooltip, heading = heading)
     }
 
-import com.dexadvanced.multimonitor.collectMultiMonitorObservations
-
     override fun collectDiagnostics(context: Context): List<String> =
         collectMultiMonitorObservations(context)
 }
