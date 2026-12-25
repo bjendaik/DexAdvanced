@@ -129,6 +129,76 @@
   "moduleUpdateProtocol": 1,
   "modules": [
     {
+      "id": "dexwallpaper",
+      "title": "DeX Live Wallpaper",
+      "description": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
+      "version": "0.2.3-dev.1",
+      "releaseState": "dev",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.management": 1,
+        "display.dex_session": 1,
+        "resources": 2,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.dex.wallpaper"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)"
+      ],
+      "capabilities": [
+        "dexwallpaper.poc_probe",
+        "dexwallpaper.video_preview"
+      ],
+      "category": "display",
+      "entryClass": "com.dexadvanced.lab.dexwallpaper.DexWallpaperFeatureEntry",
+      "iconName": "ic_dex_live_wallpaper",
+      "titleTranslations": {
+        "en": "DeX Live Wallpaper",
+        "vi": "Hình nền động DeX"
+      },
+      "descriptionTranslations": {
+        "en": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
+        "vi": "Hình nền video riêng cho Samsung DeX qua khe hình nền gốc của Samsung (which=9), giữ nguyên hình nền điện thoại."
+      },
+      "filename": "DexAdvanced-dexwallpaper.apk",
+      "size": 467322,
+      "sha256": "d1b920ae3afdef92e2f6f368023a5bd04fe08a4b9e4c0eacbfaffcfe4bd42414",
+      "releaseNotes": {
+        "version": "0.2.3-dev.1",
+        "releaseDate": "2026-12-25",
+        "translations": {
+          "en": {
+            "features": [
+              "Automatically sets Samsung Global setting stay_awake_demo_enabled=1 via Shizuku before initializing DeX native video wallpaper (which=9) so One UI enters demo mode and skips the 300s auto-release timer.",
+              "Adds a persistent recovery journal that backs up the exact original value (null, 0, or 1), never overwrites the backup on subsequent applies, skips ownership when already 1, and restores safely on disable, DeX disconnect, apply failure, update, or removal (without overwriting external changes)."
+            ],
+            "fixes": [
+              "Disables the video watchdog daemon (DexWallpaperGuardService) and auto-recovery for DEV1 verification, and stops any lingering legacy dwp_guard process without spawning it."
+            ],
+            "improvements": [
+              "Adds stay_awake_demo_enabled original/current values, backup/recovery status, write result, and watchdog=disabled state to BugReport and read-only probe diagnostics while keeping the UI unchanged."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Tự động đặt Settings.Global stay_awake_demo_enabled=1 qua Shizuku trước khi khởi tạo hình nền video gốc trên DeX (which=9) để One UI đi vào nhánh demo mode và bỏ qua timer tự giải phóng 300 giây.",
+              "Bổ sung recovery journal lưu chính xác giá trị ban đầu (null, 0 hoặc 1), không ghi đè backup ở các lần apply sau, không nhận quyền sở hữu nếu ban đầu đã là 1, và tự khôi phục an toàn khi tắt, ngắt DeX, lỗi khởi tạo, cập nhật hoặc gỡ module (không ghi đè thay đổi từ bên ngoài)."
+            ],
+            "fixes": [
+              "Vô hiệu hóa hoàn toàn watchdog phục hồi video (DexWallpaperGuardService) để kiểm chứng DEV1, đồng thời dừng tiến trình dwp_guard cũ nếu còn chạy mà không khởi tạo lại daemon."
+            ],
+            "improvements": [
+              "Bổ sung thông tin chẩn đoán stay_awake_demo_enabled (giá trị ban đầu, hiện tại, trạng thái backup/recovery, kết quả ghi) và trạng thái watchdog=disabled vào báo cáo lỗi/chẩn đoán mà giữ nguyên giao diện 0.2.2."
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
