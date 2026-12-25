@@ -415,7 +415,7 @@ object DexWallpaperController {
         // On DeX reconnect or upgrade from 0.2.2, we must set stay_awake_demo_enabled=1 before play() runs again.
         if (canReuseRemote && hadActiveManaged && !forceReapply && existingJournal.hasBackup) {
             lastVerifiedDisplayId = dexDisplayId
-            return@withLock WallpaperApplyResult.Applied(copiedSize, alreadyActive = true)
+            return@withLock WallpaperApplyResult.Applied(remoteState?.stagedSize ?: 0L, alreadyActive = true)
         }
 
         val effectiveForceReapply = forceReapply || (canReuseRemote && hadActiveManaged && !existingJournal.hasBackup)
