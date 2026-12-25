@@ -99,4 +99,5 @@
     <string name="zzz_mm_drag_zzzzzz_flow_pointer_title">Di chuyển chuột sang màn hình chính</string>
     <string name="zzz_mm_drag_zzzzzzz_flow_pointer_tip">Cho phép di chuyển con trỏ chuột giữa màn hình DeX và màn hình chính của thiết bị.</string>
     <string name="zzz_mm_drag_zzzzzzz_window_drag_tip">Cho phép kéo và thả cửa sổ ứng dụng giữa các màn hình được kết nối.</string>
+    <string name="zzz_mm_drag_zzzzzzzz_edge_delay_label">Thời gian kích hoạt khi kéo đến mép màn hình</string>
 </resources>

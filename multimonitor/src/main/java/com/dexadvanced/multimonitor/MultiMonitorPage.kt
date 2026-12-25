@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -227,6 +228,13 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                         )
                     }
                 }
+                EdgeDragDelaySelector(
+                    selectedMs = snapshot.getInt("dragResetDelayMs", 0),
+                    enabled = remote != null && !working,
+                    onSelect = { delayMs ->
+                        action(resource = null) { MultiMonitorClient.setDragResetDelay(it, delayMs) }
+                    },
+                )
             }
             dragErrorText.takeIf { it.isNotEmpty() }?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -511,6 +519,35 @@ private fun MonitorCard(content: @Composable () -> Unit) {
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             content()
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EdgeDragDelaySelector(
+    selectedMs: Int,
+    enabled: Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            stringResource(R.string.zzz_mm_drag_zzzzzzzz_edge_delay_label),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            WindowDragAssist.ALLOWED_RESET_DELAYS_MS.forEach { delayMs ->
+                FilterChip(
+                    selected = selectedMs == delayMs,
+                    enabled = enabled,
+                    onClick = { if (selectedMs != delayMs) onSelect(delayMs) },
+                    label = { Text(stringResource(R.string.zzz_mm_drag_z_delay_ms, delayMs)) },
+                )
+            }
         }
     }
 }

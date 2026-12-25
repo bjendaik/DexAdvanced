@@ -156,6 +156,7 @@ fun collectMultiMonitorObservations(context: Context): List<String> {
         addAll(problems.take(7))
         recovered.take(3).forEach { add(MultiMonitorDiagnostics.formatRecoveredObservation(it)) }
         add(MultiMonitorDiagnostics.formatStatusObservation(diag))
+        MultiMonitorDiagnostics.formatDragTraceObservation(diag)?.let { add(it) }
     }
 }
 
@@ -194,6 +195,7 @@ private fun Bundle.toDiagSnapshot(
         dragBusy = getBoolean("dragBusy"),
         dragPending = getBoolean("dragPending"),
         dragEdgeThresholdDp = getInt("dragEdgeThresholdDp", EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP),
+        dragResetDelayMs = getInt("dragResetDelayMs", 0),
         dragEffectiveTarget = effectiveTarget,
         dragRouteTarget = getString("dragRouteTarget").orEmpty().ifEmpty { "none" },
         dragDisplaySummary = getString("dragDisplaySummary").orEmpty(),
@@ -209,6 +211,13 @@ private fun Bundle.toDiagSnapshot(
         dragLastErrorAtMs = getLong("dragLastErrorAtMs", 0L),
         dragLastResetFailure = getString("dragLastResetFailure").orEmpty(),
         dragLastResetFailureAtMs = getLong("dragLastResetFailureAtMs", 0L),
+        dragLastEdgeFromId = getInt("dragLastEdgeFromId", -1),
+        dragLastEdgeToId = getInt("dragLastEdgeToId", -1),
+        dragLastEdgeEnterAtMs = getLong("dragLastEdgeEnterAtMs", 0L),
+        dragLastEdgeElapsedMs = getLong("dragLastEdgeElapsedMs", -1L),
+        dragLastEdgeCancelAtMs = getLong("dragLastEdgeCancelAtMs", 0L),
+        dragLastEdgeCancelReason = getString("dragLastEdgeCancelReason").orEmpty(),
+        dragRecentEvents = getString("dragRecentEvents").orEmpty(),
     )
 }
 

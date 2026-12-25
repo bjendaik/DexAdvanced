@@ -90,20 +90,26 @@ public class WindowDragAssistTest {
 
     @Test public void resetDelayValidationAndPhoneOffPreservesZeroMs() {
         assertTrue(WindowDragAssist.validResetDelayMs(0));
-        assertTrue(WindowDragAssist.validResetDelayMs(30));
-        assertTrue(WindowDragAssist.validResetDelayMs(60));
-        assertTrue(WindowDragAssist.validResetDelayMs(100));
+        assertTrue(WindowDragAssist.validResetDelayMs(200));
+        assertTrue(WindowDragAssist.validResetDelayMs(500));
+        assertTrue(WindowDragAssist.validResetDelayMs(1000));
+        assertFalse(WindowDragAssist.validResetDelayMs(30));
+        assertFalse(WindowDragAssist.validResetDelayMs(60));
+        assertFalse(WindowDragAssist.validResetDelayMs(100));
         assertFalse(WindowDragAssist.validResetDelayMs(15));
         assertFalse(WindowDragAssist.validResetDelayMs(-1));
         assertFalse(WindowDragAssist.validResetDelayMs(250));
 
         // When display 0 is NOT in pointer topology, effective delay stays 0ms.
-        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, 60));
-        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, 100));
+        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, 200));
+        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, 500));
         // When display 0 IS in pointer topology (or unknown), configured delay applies.
-        assertEquals(60, WindowDragAssist.effectiveResetDelayMs(Boolean.TRUE, 60));
-        assertEquals(30, WindowDragAssist.effectiveResetDelayMs(null, 30));
+        assertEquals(500, WindowDragAssist.effectiveResetDelayMs(Boolean.TRUE, 500));
+        assertEquals(200, WindowDragAssist.effectiveResetDelayMs(null, 200));
         assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.TRUE, 15));
+        assertEquals(1000, WindowDragAssist.parseResetDelayMs(WindowDragAssist.formatPreferenceWithDelay(true, 1000)));
+        assertEquals(0, WindowDragAssist.parseResetDelayMs("{\"schema\":1,\"enabled\":true}"));
+        assertEquals(0, WindowDragAssist.parseResetDelayMs("{\"schema\":1,\"enabled\":true,\"resetDelayMs\":30}"));
     }
 
     @Test public void trackerRouteOnlyAndPendingResetSuppressionAndFormatting() {
@@ -232,7 +238,7 @@ public class WindowDragAssistTest {
                 WindowDragAssist.effectiveResetTarget(Boolean.TRUE, WindowDragAssist.ResetTarget.ISOLATED_VIRTUAL));
 
         // Explicit delay still applies for explicit EXTERNAL target.
-        assertEquals(60, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, WindowDragAssist.ResetTarget.EXTERNAL, 60));
+        assertEquals(200, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, WindowDragAssist.ResetTarget.EXTERNAL, 200));
 
         // Prefers wired external, falls back to Miracast external when wired disconnects, NEVER returns phone or virtual.
         assertEquals("local:wired-2", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.EXTERNAL));

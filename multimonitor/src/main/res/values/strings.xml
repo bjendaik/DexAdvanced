@@ -99,4 +99,5 @@
     <string name="zzz_mm_drag_zzzzzz_flow_pointer_title">Flow pointer to device screen</string>
     <string name="zzz_mm_drag_zzzzzzz_flow_pointer_tip">Allow moving the mouse pointer between DeX displays and the device\'s main screen.</string>
     <string name="zzz_mm_drag_zzzzzzz_window_drag_tip">Allow dragging and dropping app windows between connected displays.</string>
+    <string name="zzz_mm_drag_zzzzzzzz_edge_delay_label">Edge drag trigger delay</string>
 </resources>
