@@ -56,7 +56,7 @@
     <string name="tip_mm_saved">Choose a previously connected display to find and reconnect to it quickly.</string>
     <string name="tip_mm_remove">Remove this display from the quick-connect list.</string>
     <string name="tip_mm_restore">Retry restoring the Wireless Display setting to its state before the search.</string>
-    <string name="zz_mm_drag_title">Drag windows between DeX displays (DEV)</string>
+    <string name="zz_mm_drag_title">Drag windows between DeX displays</string>
     <string name="zz_mm_drag_description">Experimental: use Shizuku to assist native window dragging between two external displays.</string>
     <string name="zz_mm_drag_wait_shizuku">Connect Shizuku to use window drag.</string>
     <string name="zz_mm_drag_unsupported">Available only on Samsung Android 17 builds with the tested compat change.</string>
@@ -97,4 +97,6 @@
     <string name="zzz_mm_drag_zzzzzz_edge_dp">%1$d dp</string>
     <string name="zzz_mm_drag_zzzzzz_edge_label">Edge Trigger threshold</string>
     <string name="zzz_mm_drag_zzzzzz_flow_pointer_title">Flow pointer to device screen</string>
+    <string name="zzz_mm_drag_zzzzzzz_flow_pointer_tip">Allow moving the mouse pointer between DeX displays and the device\'s main screen.</string>
+    <string name="zzz_mm_drag_zzzzzzz_window_drag_tip">Allow dragging and dropping app windows between connected displays.</string>
 </resources>

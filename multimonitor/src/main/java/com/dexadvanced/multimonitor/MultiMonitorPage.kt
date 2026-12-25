@@ -187,20 +187,22 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
             val busyDrag = snapshot.getBoolean("dragBusy")
             val pendingDrag = snapshot.getBoolean("dragPending")
             if (showFlowPointerSwitch) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        stringResource(R.string.zzz_mm_drag_zzzzzz_flow_pointer_title),
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Switch(
-                        checked = flowPointerState == 1,
-                        enabled = !working && flowPointerState in 0..1,
-                        onCheckedChange = { next ->
-                            action(resource = null) { MultiMonitorClient.setFlowPointerToDeviceScreen(it, next) }
-                        },
-                    )
+                tooltip(stringResource(R.string.zzz_mm_drag_zzzzzzz_flow_pointer_tip)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            stringResource(R.string.zzz_mm_drag_zzzzzz_flow_pointer_title),
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Switch(
+                            checked = flowPointerState == 1,
+                            enabled = !working && flowPointerState in 0..1,
+                            onCheckedChange = { next ->
+                                action(resource = null) { MultiMonitorClient.setFlowPointerToDeviceScreen(it, next) }
+                            },
+                        )
+                    }
                 }
                 if (flowPointerError.isNotEmpty()) {
                     Text(flowPointerError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -210,18 +212,20 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                 HorizontalDivider()
             }
             if (showDragSwitch) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        stringResource(R.string.zz_mm_drag_title),
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Switch(
-                        checked = enabled,
-                        enabled = remote != null && !working && (enabled || (!pendingDrag && !busyDrag)),
-                        onCheckedChange = { next -> action(resource = null) { MultiMonitorClient.setDragEnabled(it, next) } },
-                    )
+                tooltip(stringResource(R.string.zzz_mm_drag_zzzzzzz_window_drag_tip)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            stringResource(R.string.zz_mm_drag_title),
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Switch(
+                            checked = enabled,
+                            enabled = remote != null && !working && (enabled || (!pendingDrag && !busyDrag)),
+                            onCheckedChange = { next -> action(resource = null) { MultiMonitorClient.setDragEnabled(it, next) } },
+                        )
+                    }
                 }
             }
             dragErrorText.takeIf { it.isNotEmpty() }?.let {

@@ -56,7 +56,7 @@
     <string name="tip_mm_saved">Chọn lại màn hình từng kết nối để dò và kết nối nhanh.</string>
     <string name="tip_mm_remove">Xóa màn hình này khỏi danh sách kết nối nhanh.</string>
     <string name="tip_mm_restore">Thử lại thao tác khôi phục cài đặt Wireless Display về trạng thái trước khi dò.</string>
-    <string name="zz_mm_drag_title">Kéo cửa sổ giữa các màn hình DeX (DEV)</string>
+    <string name="zz_mm_drag_title">Kéo cửa sổ giữa các màn hình DeX</string>
     <string name="zz_mm_drag_description">Thử nghiệm: hỗ trợ kéo cửa sổ gốc bằng Shizuku giữa hai màn hình ngoài.</string>
     <string name="zz_mm_drag_wait_shizuku">Kết nối Shizuku để sử dụng tính năng kéo cửa sổ.</string>
     <string name="zz_mm_drag_unsupported">Chỉ hỗ trợ thiết bị Samsung Android 17 có mã compat đã thử nghiệm.</string>
@@ -97,4 +97,6 @@
     <string name="zzz_mm_drag_zzzzzz_edge_dp">%1$d dp</string>
     <string name="zzz_mm_drag_zzzzzz_edge_label">Ngưỡng kích hoạt mép màn hình (Edge Trigger)</string>
     <string name="zzz_mm_drag_zzzzzz_flow_pointer_title">Di chuyển chuột sang màn hình chính</string>
+    <string name="zzz_mm_drag_zzzzzzz_flow_pointer_tip">Cho phép di chuyển con trỏ chuột giữa màn hình DeX và màn hình chính của thiết bị.</string>
+    <string name="zzz_mm_drag_zzzzzzz_window_drag_tip">Cho phép kéo và thả cửa sổ ứng dụng giữa các màn hình được kết nối.</string>
 </resources>

@@ -1,7 +1,7 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.2.0-dev.15",
+  "version": "1.2.0-dev.16",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
@@ -31,27 +31,27 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.2.0-dev.15",
+    "version": "1.2.0-dev.16",
     "releaseDate": "2026-12-25",
     "translations": {
       "en": {
         "features": [
-          "Adds a direct switch 'Flow pointer to device screen' that reads and writes Settings.Secure include_default_display_in_topology (1/0) via Shizuku with live two-way ContentObserver sync with Samsung DeX Settings and automatic layout refresh (no duplicate local state)."
+          "Adds standard DexAdvanced hover tooltips for both switches: 'Flow pointer to device screen' and 'Drag windows between DeX displays' (English and Vietnamese)."
         ],
         "fixes": [],
         "improvements": [
-          "Finalizes cross-display window drag with fixed 2 dp Edge Trigger (tested stable on DEV 13), fixed External Reset Target (never display 0), default ON with persisted user toggle, and visibility gated to >= 2 real displays participating in topology.",
-          "Simplifies the UI to only the two switches (Flow pointer to device screen and Cross-display window drag), removing all dp/target/debug selectors. Keeps Base, Stable, DEV 13, and DEV 14 rollback artifacts unchanged; bumps Shizuku UserService version to 41."
+          "Removes the (DEV) label from 'Drag windows between DeX displays' as the final pre-Stable acceptance candidate.",
+          "Keeps fixed 2 dp Edge Trigger, fixed External Reset Target, two-way Samsung DeX Settings sync, default-ON display-count gating, Base, Stable, and DEV 15 rollback artifact unchanged."
         ]
       },
       "vi": {
         "features": [
-          "Thêm công tắc trực tiếp 'Di chuyển chuột sang màn hình chính' đọc/ghi Settings.Secure include_default_display_in_topology (1/0) qua Shizuku, đồng bộ hai chiều với Samsung DeX Settings bằng ContentObserver và tự cập nhật bố cục (không lưu trạng thái riêng)."
+          "Bổ sung chú thích khi rê chuột (Tooltip) theo kiểu chuẩn DexAdvanced cho hai công tắc 'Di chuyển chuột sang màn hình chính' và 'Kéo cửa sổ giữa các màn hình DeX' (tiếng Việt và tiếng Anh)."
         ],
         "fixes": [],
         "improvements": [
-          "Hoàn thiện kéo cửa sổ giữa các màn hình với Edge Trigger cố định 2 dp (đã kiểm thử ổn định ở DEV 13), Reset Target cố định màn hình ngoài (không fallback display 0), mặc định ON có lưu lựa chọn và chỉ hiển thị khi có >= 2 màn hình thực tế tham gia topology.",
-          "Thu gọn giao diện chỉ còn hai công tắc (Di chuyển chuột sang màn hình chính và Kéo cửa sổ giữa các màn hình), bỏ toàn bộ tùy chọn dp/target/debug. Giữ nguyên Base, Stable, DEV 13 và DEV 14 để rollback; tăng Shizuku UserService lên 41."
+          "Bỏ chữ (DEV) trên tên công tắc 'Kéo cửa sổ giữa các màn hình DeX' cho bản nghiệm thu cuối trước khi lên Stable.",
+          "Giữ nguyên Edge Trigger cố định 2 dp, Reset Target cố định màn hình ngoài, đồng bộ hai chiều với Samsung DeX Settings, mặc định bật và điều kiện hiển thị >= 2 màn hình, Base, Stable và bản trước để rollback."
         ]
       }
     }
