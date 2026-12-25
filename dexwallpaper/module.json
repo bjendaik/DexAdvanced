@@ -5,33 +5,31 @@
     "en": "DeX Live Wallpaper",
     "vi": "Hình nền động DeX"
   },
-  "version": "0.2.3-dev.1",
+  "version": "0.2.3-dev.2",
   "releaseNotes": {
-    "version": "0.2.3-dev.1",
+    "version": "0.2.3-dev.2",
     "releaseDate": "2026-12-25",
     "translations": {
       "en": {
-        "features": [
-          "Automatically sets Samsung Global setting stay_awake_demo_enabled=1 via Shizuku before initializing DeX native video wallpaper (which=9) so One UI enters demo mode and skips the 300s auto-release timer.",
-          "Adds a persistent recovery journal that backs up the exact original value (null, 0, or 1), never overwrites the backup on subsequent applies, skips ownership when already 1, and restores safely on disable, DeX disconnect, apply failure, update, or removal (without overwriting external changes)."
-        ],
+        "features": [],
         "fixes": [
-          "Disables the video watchdog daemon (DexWallpaperGuardService) and auto-recovery for DEV1 verification, and stops any lingering legacy dwp_guard process without spawning it."
+          "Fixes APPLY_FAILED / BIND_TIMEOUT after updating from 0.2.2 by serializing all Shizuku UserService operations with a Mutex and reusing a single IDexWallpaperProbe session across legacy watchdog stop, stay_awake_demo_enabled read/write/verify, and apply/restore calls instead of binding and killing (remove=true) the process repeatedly.",
+          "Removes destructive synchronous release() calls from lifecycle callbacks (onHostResume, onShizukuChanged, onDisplaysChanged, triggerAutoApplyIfNeeded) that could kill an in-flight UserService bind.",
+          "Binds on Dispatchers.Main, handles onBindingDied and onNullBinding, cleans up failed bind records before one bounded retry on transient v3→v4 teardown, and keeps BIND_TIMEOUT at 8000ms."
         ],
         "improvements": [
-          "Adds stay_awake_demo_enabled original/current values, backup/recovery status, write result, and watchdog=disabled state to BugReport and read-only probe diagnostics while keeping the UI unchanged."
+          "Adds structured Shizuku bind diagnostics (version, attempt, elapsed ms, status, callback event) to error messages and BugReport observations while keeping stay_awake_demo_enabled=1, recovery journal, and watchdog=disabled intact."
         ]
       },
       "vi": {
-        "features": [
-          "Tự động đặt Settings.Global stay_awake_demo_enabled=1 qua Shizuku trước khi khởi tạo hình nền video gốc trên DeX (which=9) để One UI đi vào nhánh demo mode và bỏ qua timer tự giải phóng 300 giây.",
-          "Bổ sung recovery journal lưu chính xác giá trị ban đầu (null, 0 hoặc 1), không ghi đè backup ở các lần apply sau, không nhận quyền sở hữu nếu ban đầu đã là 1, và tự khôi phục an toàn khi tắt, ngắt DeX, lỗi khởi tạo, cập nhật hoặc gỡ module (không ghi đè thay đổi từ bên ngoài)."
-        ],
+        "features": [],
         "fixes": [
-          "Vô hiệu hóa hoàn toàn watchdog phục hồi video (DexWallpaperGuardService) để kiểm chứng DEV1, đồng thời dừng tiến trình dwp_guard cũ nếu còn chạy mà không khởi tạo lại daemon."
+          "Khắc phục lỗi APPLY_FAILED / BIND_TIMEOUT sau khi cập nhật từ 0.2.2 bằng cách tuần tự hóa toàn bộ thao tác Shizuku UserService qua Mutex và tái sử dụng một phiên IDexWallpaperProbe duy nhất cho dừng watchdog cũ, đọc/ghi/xác nhận stay_awake_demo_enabled và apply/restore thay vì bind rồi hủy (remove=true) liên tục.",
+          "Loại bỏ các lệnh release() đồng bộ gây hủy UserService đang kết nối từ onHostResume, onShizukuChanged, onDisplaysChanged và triggerAutoApplyIfNeeded.",
+          "Bind trên Dispatchers.Main, xử lý đầy đủ onBindingDied/onNullBinding, dọn bản ghi bind lỗi trước 1 lần retry có giới hạn khi chuyển đổi v3→v4, giữ nguyên BIND_TIMEOUT 8000ms."
         ],
         "improvements": [
-          "Bổ sung thông tin chẩn đoán stay_awake_demo_enabled (giá trị ban đầu, hiện tại, trạng thái backup/recovery, kết quả ghi) và trạng thái watchdog=disabled vào báo cáo lỗi/chẩn đoán mà giữ nguyên giao diện 0.2.2."
+          "Bổ sung chẩn đoán bind Shizuku có cấu trúc (version, attempt, ms, trạng thái, event) vào thông báo lỗi và BugReport, đồng thời giữ nguyên cơ chế stay_awake_demo_enabled=1, recovery journal và watchdog=disabled."
         ]
       }
     }

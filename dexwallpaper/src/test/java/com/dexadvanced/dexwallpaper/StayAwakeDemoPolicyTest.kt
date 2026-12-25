@@ -105,4 +105,27 @@ class StayAwakeDemoPolicyTest {
             StayAwakeDemoPolicy.parseWatchdogPids(psOut, "com.dexadvanced.app", selfPid = 5678),
         )
     }
+
+    @Test
+    fun probeBindPolicyRetriesOnlyTransientFailuresAndFormatsDiagnostics() {
+        assertTrue(ProbeBindPolicy.shouldRetry("BIND_TIMEOUT", attempt = 1))
+        assertTrue(ProbeBindPolicy.shouldRetry("BIND_DEAD", attempt = 1))
+        assertTrue(ProbeBindPolicy.shouldRetry("BIND_DISCONNECTED", attempt = 1))
+        assertFalse(ProbeBindPolicy.shouldRetry("BIND_TIMEOUT", attempt = 2))
+        assertFalse(ProbeBindPolicy.shouldRetry("BIND_NULL", attempt = 1))
+        assertFalse(ProbeBindPolicy.shouldRetry("SHIZUKU_NOT_READY", attempt = 1))
+
+        val formatted = ProbeBindPolicy.formatBindError(
+            reason = "BIND_TIMEOUT",
+            version = 4,
+            attempt = 2,
+            elapsedMs = 8001L,
+            shizukuStatus = "READY",
+            lastEvent = "binding",
+        )
+        assertEquals(
+            "BIND_TIMEOUT(v=4,attempt=2,ms=8001,shizuku=READY,event=binding)",
+            formatted,
+        )
+    }
 }
