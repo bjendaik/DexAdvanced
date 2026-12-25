@@ -102,7 +102,7 @@ internal fun connectionProblemMessage(phase: String): Int? = when (phase) {
 }
 
 internal object MultiMonitorClient {
-    private const val USER_SERVICE_VERSION = 30
+    private const val USER_SERVICE_VERSION = 31
     val service = MutableStateFlow<IMultiMonitor?>(null)
     val bindingError = MutableStateFlow("")
     private var binding = false
@@ -204,6 +204,10 @@ internal object MultiMonitorClient {
     internal fun setDragEnabled(remote: IMultiMonitor, enabled: Boolean) {
         if (enabled) setPending("drag_pending", true)
         remote.setWindowDragEnabled(enabled)
+    }
+
+    internal fun setDragMode(remote: IMultiMonitor, mode: Int) {
+        remote.setWindowDragMode(mode)
     }
 
     suspend fun prepareForPackageChange(context: Context, removing: Boolean = false) = operations.withLock {

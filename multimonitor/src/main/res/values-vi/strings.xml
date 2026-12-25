@@ -72,4 +72,11 @@
     <string name="zz_mm_hdcp_recovery_pending">Đang chờ khôi phục cấu hình HDCP tạm thời của Miracast.</string>
     <string name="zz_mm_hdcp_recovery_hint">Kết nối lại Shizuku và thử lại để khôi phục /sdcard/Documents/wfd/wfdconfig.txt.</string>
     <string name="zz_mm_hdcp_preserved_external">Phát hiện thay đổi bên ngoài trong wfdconfig.txt; đã giữ nguyên thay đổi đó.</string>
+    <string name="zzz_mm_drag_mode_label">Chế độ thử nghiệm (cô lập nguyên nhân)</string>
+    <string name="zzz_mm_drag_mode_full">Cả hai</string>
+    <string name="zzz_mm_drag_mode_compat">Chỉ compat</string>
+    <string name="zzz_mm_drag_mode_reset">Chỉ reset ảo</string>
+    <string name="zzz_mm_drag_mode_hint">Chuyển qua lại giữa Chỉ compat và Chỉ reset ảo để xác định thành phần gây lỗi kéo cửa sổ.</string>
+    <string name="zzz_mm_drag_events">Bắt đầu: %1$d · Reset: %2$d · Chặn trùng: %3$d · Kết thúc/Hủy: %4$d/%5$d</string>
+    <string name="zzz_mm_drag_copy_diag">Sao chép log kéo</string>
 </resources>

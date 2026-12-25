@@ -72,4 +72,11 @@
     <string name="zz_mm_hdcp_recovery_pending">Temporary Miracast HDCP config is pending restoration.</string>
     <string name="zz_mm_hdcp_recovery_hint">Reconnect Shizuku and retry to restore /sdcard/Documents/wfd/wfdconfig.txt.</string>
     <string name="zz_mm_hdcp_preserved_external">External changes to wfdconfig.txt were detected and preserved.</string>
+    <string name="zzz_mm_drag_mode_label">Test mode (isolate cause)</string>
+    <string name="zzz_mm_drag_mode_full">Both</string>
+    <string name="zzz_mm_drag_mode_compat">Compat only</string>
+    <string name="zzz_mm_drag_mode_reset">Reset only</string>
+    <string name="zzz_mm_drag_mode_hint">Switch between Compat only and Reset only to verify which component causes dragging issues.</string>
+    <string name="zzz_mm_drag_events">Starts: %1$d · Resets: %2$d · Suppressed: %3$d · End/Cancel: %4$d/%5$d</string>
+    <string name="zzz_mm_drag_copy_diag">Copy drag log</string>
 </resources>

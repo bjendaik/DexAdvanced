@@ -2,6 +2,8 @@ package com.dexadvanced.multimonitor
 
 import com.dexadvanced.bridge.tutorialAnchor
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
@@ -27,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -52,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -182,6 +186,13 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
             val busyDrag = snapshot.getBoolean("dragBusy")
             val pendingDrag = snapshot.getBoolean("dragPending")
             val available = snapshot.getBoolean("dragAvailable")
+            val dragMode = snapshot.getInt("dragMode", WindowDragAssist.MODE_FULL)
+            val startEvents = snapshot.getLong("dragStartEvents")
+            val resetEvents = snapshot.getLong("dragResets")
+            val suppressedEvents = snapshot.getLong("dragSuppressed")
+            val endEvents = snapshot.getLong("dragEndEvents")
+            val cancelEvents = snapshot.getLong("dragCancelEvents")
+            val dragDiagnostics = snapshot.getString("dragDiagnostics").orEmpty()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
@@ -205,11 +216,35 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                 else -> R.string.zz_mm_drag_off
             }
             Text(stringResource(status), style = MaterialTheme.typography.bodySmall)
+            if (snapshot.getBoolean("dragSupported")) {
+                Text(stringResource(R.string.zzz_mm_drag_mode_label), style = MaterialTheme.typography.labelMedium)
+                DragModeSelector(
+                    selectedMode = dragMode,
+                    enabled = remote != null && !working && !busyDrag && (!pendingDrag || enabled),
+                    onSelect = { next -> action(resource = null) { MultiMonitorClient.setDragMode(it, next) } },
+                )
+                Text(stringResource(R.string.zzz_mm_drag_mode_hint), style = MaterialTheme.typography.bodySmall)
+            }
             if (enabled || activeDrag) {
-                Text(stringResource(R.string.zz_mm_drag_counts, snapshot.getInt("dragApplied"),
-                    snapshot.getInt("dragExisting"), snapshot.getInt("dragFailed"), snapshot.getLong("dragResets")),
-                    style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zz_mm_drag_reopen), style = MaterialTheme.typography.bodySmall)
+                if (dragMode != WindowDragAssist.MODE_RESET_ONLY) {
+                    Text(stringResource(R.string.zz_mm_drag_counts, snapshot.getInt("dragApplied"),
+                        snapshot.getInt("dragExisting"), snapshot.getInt("dragFailed"), resetEvents),
+                        style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.zz_mm_drag_reopen), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (enabled || activeDrag || startEvents > 0L || resetEvents > 0L || suppressedEvents > 0L || endEvents > 0L || cancelEvents > 0L) {
+                Text(stringResource(R.string.zzz_mm_drag_events, startEvents, resetEvents,
+                    suppressedEvents, endEvents, cancelEvents), style = MaterialTheme.typography.bodySmall)
+            }
+            if (dragDiagnostics.isNotEmpty() && (enabled || activeDrag || startEvents > 0L || resetEvents > 0L || suppressedEvents > 0L)) {
+                Text(dragDiagnostics, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                TextButton(onClick = {
+                    context.getSystemService(ClipboardManager::class.java)
+                        ?.setPrimaryClip(ClipData.newPlainText("DexAdvanced drag log", dragDiagnostics))
+                }) {
+                    Text(stringResource(R.string.zzz_mm_drag_copy_diag))
+                }
             }
             snapshot.getString("dragError")?.takeIf { it.isNotEmpty() }?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -477,6 +512,33 @@ private fun ReceiverRow(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) { actions() }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DragModeSelector(
+    selectedMode: Int,
+    enabled: Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        val options = listOf(
+            WindowDragAssist.MODE_FULL to R.string.zzz_mm_drag_mode_full,
+            WindowDragAssist.MODE_COMPAT_ONLY to R.string.zzz_mm_drag_mode_compat,
+            WindowDragAssist.MODE_RESET_ONLY to R.string.zzz_mm_drag_mode_reset,
+        )
+        options.forEach { (code, labelRes) ->
+            FilterChip(
+                selected = selectedMode == code,
+                enabled = enabled,
+                onClick = { if (selectedMode != code) onSelect(code) },
+                label = { Text(stringResource(labelRes)) },
+            )
         }
     }
 }

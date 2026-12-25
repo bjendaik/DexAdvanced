@@ -57,4 +57,127 @@ public class WindowDragAssistTest {
         String old = ((now - 10_000) / 1000.0) + "  1000  2000 I PointerChoreographer: notifyWindowDragStarted";
         assertFalse(WindowDragAssist.isDragStart(old, now - 20_000));
     }
+
+    @Test public void modeIsolationFlagsAndValidation() {
+        var full = WindowDragAssist.Mode.fromCode(WindowDragAssist.MODE_FULL);
+        assertTrue(full.usesCompat);
+        assertTrue(full.usesReset);
+
+        var compatOnly = WindowDragAssist.Mode.fromCode(WindowDragAssist.MODE_COMPAT_ONLY);
+        assertTrue(compatOnly.usesCompat);
+        assertFalse(compatOnly.usesReset);
+
+        var resetOnly = WindowDragAssist.Mode.fromCode(WindowDragAssist.MODE_RESET_ONLY);
+        assertFalse(resetOnly.usesCompat);
+        assertTrue(resetOnly.usesReset);
+
+        try {
+            WindowDragAssist.Mode.fromCode(99);
+            fail("Expected IllegalArgumentException for invalid mode");
+        } catch (IllegalArgumentException expected) {
+            // ok
+        }
+    }
+
+    @Test public void classifiesStartEndCancelAndDoesNotDropRealStartsWithUnrelatedFalseFields() {
+        long now = System.currentTimeMillis();
+        double stamp = now / 1000.0;
+
+        // Real start with unrelated false field must remain START.
+        String startWithFalse = stamp + "  1000  2000 I PointerChoreographer: notifyWindowDragStarted displayId=2 isSynthetic=false";
+        assertEquals(WindowDragAssist.DragEventType.START,
+                WindowDragAssist.classifyDragEvent(startWithFalse, now - 500, now).type());
+
+        // Real start containing package/word with "end" substring (e.g. pending/calendar/send) must remain START.
+        String startWithSubstring = stamp + "  1000  2000 I PointerChoreographer: notifyWindowDragStarted pending=true";
+        assertEquals(WindowDragAssist.DragEventType.START,
+                WindowDragAssist.classifyDragEvent(startWithSubstring, now - 500, now).type());
+
+        // Explicit rejected start must be NONE + ignoredStart=true.
+        String ignored = stamp + "  1000  2000 I PointerChoreographer: notifyWindowDragStarted ignored";
+        var ignoredEv = WindowDragAssist.classifyDragEvent(ignored, now - 500, now);
+        assertEquals(WindowDragAssist.DragEventType.NONE, ignoredEv.type());
+        assertTrue(ignoredEv.ignoredStart());
+
+        String startFalse = stamp + "  1000  2000 I PointerChoreographer: notifyWindowDragStarted isStarting=false";
+        var startFalseEv = WindowDragAssist.classifyDragEvent(startFalse, now - 500, now);
+        assertEquals(WindowDragAssist.DragEventType.NONE, startFalseEv.type());
+        assertTrue(startFalseEv.ignoredStart());
+
+        // End and cancel signals.
+        String ended = stamp + "  1000  2000 I PointerChoreographer: notifyWindowDragEnded displayId=2";
+        assertEquals(WindowDragAssist.DragEventType.END,
+                WindowDragAssist.classifyDragEvent(ended, now - 500, now).type());
+
+        String cancelled = stamp + "  1000  2000 I PointerChoreographer: notifyWindowDragCancelled displayId=2";
+        assertEquals(WindowDragAssist.DragEventType.CANCEL,
+                WindowDragAssist.classifyDragEvent(cancelled, now - 500, now).type());
+
+        String aborted = stamp + "  1000  2000 I PointerChoreographer: windowDrag aborted";
+        assertEquals(WindowDragAssist.DragEventType.CANCEL,
+                WindowDragAssist.classifyDragEvent(aborted, now - 500, now).type());
+    }
+
+    @Test public void trackerSuppressesDuplicatesWithinDebounceAndWithinActiveDragWhenEndSeen() {
+        var tracker = new WindowDragAssist.DragEventTracker();
+        long now = System.currentTimeMillis();
+        var start = new WindowDragAssist.DragEvent(WindowDragAssist.DragEventType.START, now, "notifyWindowDragStarted displayId=2", false);
+        var end = new WindowDragAssist.DragEvent(WindowDragAssist.DragEventType.END, now, "notifyWindowDragEnded displayId=2", false);
+        var cancel = new WindowDragAssist.DragEvent(WindowDragAssist.DragEventType.CANCEL, now, "notifyWindowDragCancelled displayId=2", false);
+
+        // First drag starts and resets once.
+        assertEquals(WindowDragAssist.DragDecision.INJECT_RESET, tracker.evaluate(start, 1_000L));
+        tracker.commitReset(1_000L, start);
+
+        // Duplicate within 100ms debounce is suppressed.
+        assertEquals(WindowDragAssist.DragDecision.SUPPRESSED_DEBOUNCE, tracker.evaluate(start, 1_050L));
+
+        // End signal teaches tracker this firmware emits end/cancel and resets state to IDLE.
+        assertEquals(WindowDragAssist.DragDecision.NO_ACTION, tracker.evaluate(end, 1_400L));
+        assertTrue(tracker.snapshot().endSignalSeen());
+        assertEquals("IDLE", tracker.snapshot().state());
+
+        // Second drag resets once, then a duplicate >100ms later in the SAME drag is suppressed.
+        assertEquals(WindowDragAssist.DragDecision.INJECT_RESET, tracker.evaluate(start, 2_000L));
+        tracker.commitReset(2_000L, start);
+        assertEquals(WindowDragAssist.DragDecision.SUPPRESSED_ACTIVE, tracker.evaluate(start, 2_500L));
+        assertEquals(2L, tracker.snapshot().resets());
+        assertEquals(2L, tracker.snapshot().suppressed());
+
+        // Cancel returns to IDLE so a third drag resets once.
+        assertEquals(WindowDragAssist.DragDecision.NO_ACTION, tracker.evaluate(cancel, 2_700L));
+        assertEquals(WindowDragAssist.DragDecision.INJECT_RESET, tracker.evaluate(start, 3_000L));
+        tracker.commitReset(3_000L, start);
+        assertEquals(3L, tracker.snapshot().resets());
+    }
+
+    @Test public void trackerWithoutEndSignalKeepsDebounceAndFailedWriteDoesNotCommit() {
+        var tracker = new WindowDragAssist.DragEventTracker();
+        long now = System.currentTimeMillis();
+        var start = new WindowDragAssist.DragEvent(WindowDragAssist.DragEventType.START, now, "notifyWindowDragStarted", false);
+
+        // Failed write (evaluate returns INJECT_RESET, commitReset NOT called).
+        assertEquals(WindowDragAssist.DragDecision.INJECT_RESET, tracker.evaluate(start, 1_000L));
+        assertEquals(0L, tracker.snapshot().resets());
+        assertEquals("IDLE", tracker.snapshot().state());
+
+        // Committed write marks ACTIVE and applies 100ms debounce.
+        assertEquals(WindowDragAssist.DragDecision.INJECT_RESET, tracker.evaluate(start, 1_020L));
+        tracker.commitReset(1_020L, start);
+        assertEquals(WindowDragAssist.DragDecision.SUPPRESSED_DEBOUNCE, tracker.evaluate(start, 1_100L));
+
+        // Without any observed END/CANCEL, a later drag after 100ms still proceeds and records gap/no-end-signal.
+        assertEquals(WindowDragAssist.DragDecision.INJECT_RESET, tracker.evaluate(start, 2_000L));
+        tracker.commitReset(2_000L, start);
+        var snap = tracker.snapshot();
+        assertFalse(snap.endSignalSeen());
+        assertEquals(2L, snap.resets());
+        assertEquals(900L, snap.lastGapMs());
+        assertTrue(snap.recentEvents().contains("RESET_NO_END_SIGNAL"));
+
+        // Stopping session clears ACTIVE state while preserving diagnostics for inspection.
+        tracker.onSessionStopped();
+        assertEquals("IDLE", tracker.snapshot().state());
+        assertEquals(2L, tracker.snapshot().resets());
+    }
 }

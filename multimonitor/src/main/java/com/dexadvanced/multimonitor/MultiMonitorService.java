@@ -379,6 +379,13 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         });
     }
 
+    @Override public synchronized void setWindowDragMode(int mode) {
+        asShell(() -> {
+            windowDrag.setMode(mode);
+            return null;
+        });
+    }
+
     @Override public synchronized void restorePointerLayout() {
         asShell(() -> {
             recoverPointerLayout();
