@@ -132,7 +132,7 @@
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
-      "version": "1.2.0-dev.3",
+      "version": "1.2.0-dev.4",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -160,42 +160,38 @@
       ],
       "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
       "filename": "DexAdvanced-multimonitor.apk",
-      "size": 364838,
-      "sha256": "a13f1abb0b5f0a91f898b891074ddeaf15fbd4ac8b8a9f800541c51ef8e4345a",
+      "size": 368934,
+      "sha256": "2fbac95cda515b1a6ff6495e7bdd44636649f1ca90fe44dc697c7356f525b981",
       "releaseNotes": {
-        "version": "1.2.0-dev.3",
+        "version": "1.2.0-dev.4",
         "releaseDate": "2026-12-25",
         "translations": {
           "en": {
             "features": [
-              "Supports dynamic 2- and 3-display Pointer Layout transitions when toggling Samsung DeX \"Flow pointer to phone screen\" on and off."
+              "Generalizes Pointer Layout recovery journal transitions for any display membership change (Miracast receiver switches, Screen X, wired swaps, and phone toggle), keyed strictly by stableIdentity."
             ],
             "fixes": [
-              "Allows arranging 2 or 3 displays smoothly after display #0 (phone) is added/removed or primary display changes, instead of blocking edits with the prior membership mismatch error.",
-              "Transitions the pointer recovery journal safely on phone-only membership changes without deleting it arbitrarily, while keeping interrupted writes and unrelated display swaps protected.",
-              "Fixes JSONObject null handling for priorRevision and validates finite coordinates in PointerLayoutStore.",
-              "Hardens PointerLayoutPanel against zero/invalid layout bounds, skips zero-distance taps, and highlights the primary display tile."
+              "Fixes \"Restore the pointer layout for the original displays first\" when rearranging a 3-display topology after switching Miracast receivers, reconnecting with new display IDs, or upgrading with an older DEV 2/DEV 3 journal.",
+              "Syncs external edits made in Samsung DeX Settings into the saved profile for that exact display combination so older profiles never overwrite newer layouts.",
+              "Includes full diagnostic reasons (reason, recoveryState, old, new, surviving) when a journal transition cannot proceed safely."
             ],
             "improvements": [
-              "Detects DisplayTopology signature changes even without DisplayListener callbacks and waits 600ms for topology stability before syncing or restoring saved layouts.",
-              "Preserves the relative position of the two DeX displays across 2↔3 display transitions when valid and non-overlapping.",
-              "Keeps Window Drag Assist and automatic WFD hdcp off recovery intact; bumps Shizuku UserService version to 29."
+              "Preserves per-display ownership baselines for surviving displays, allows detached old journals to transition safely, and keeps interrupted writes and unverifiable surviving journals protected.",
+              "Keeps Window Drag Assist and automatic WFD hdcp off recovery intact; bumps Shizuku UserService version to 30."
             ]
           },
           "vi": {
             "features": [
-              "Hỗ trợ chuyển đổi động Pointer Layout giữa 2 và 3 màn hình khi bật/tắt tính năng di chuyển chuột sang điện thoại của Samsung DeX."
+              "Mở rộng chuyển đổi recovery journal của Pointer Layout cho thay đổi membership của mọi màn hình (đổi thiết bị Miracast, Screen X, màn hình có dây và bật/tắt điện thoại), nhận diện hoàn toàn bằng stableIdentity."
             ],
             "fixes": [
-              "Cho phép sắp xếp mượt mà cả 2 hoặc 3 màn hình khi display #0 (điện thoại) được thêm/xóa hoặc thay đổi màn hình primary, không còn bị khóa bởi lỗi lệch membership của journal cũ.",
-              "Chuyển đổi recovery journal an toàn khi chỉ thay đổi màn hình điện thoại (không xóa journal tùy tiện), đồng thời vẫn chặn ghi đè khi có ghi dở dang hoặc thay đổi màn hình khác.",
-              "Sửa lỗi đọc null cho priorRevision từ JSONObject và kiểm tra tọa độ hữu hạn trong PointerLayoutStore.",
-              "Bảo vệ PointerLayoutPanel khỏi kích thước/scale không hợp lệ, bỏ qua thao tác chạm không kéo và làm nổi bật viền màn hình primary."
+              "Khắc phục lỗi \"Restore the pointer layout for the original displays first\" khi sắp xếp 3 màn hình sau khi đổi Miracast, reconnect với display ID mới hoặc nâng cấp từ journal cũ của DEV 2/DEV 3.",
+              "Đồng bộ bố cục chỉnh từ Samsung DeX Settings vào profile riêng của đúng tổ hợp màn hình để profile cũ không ghi đè bố cục mới.",
+              "Ghi rõ lý do chẩn đoán (reason, recoveryState, old, new, surviving) khi journal không thể chuyển đổi an toàn."
             ],
             "improvements": [
-              "Phát hiện thay đổi chữ ký DisplayTopology ngay cả khi DisplayListener không bắn sự kiện và chờ ổn định 600ms trước khi đồng bộ hoặc khôi phục layout đã lưu.",
-              "Bảo toàn vị trí tương đối giữa hai màn hình DeX khi chuyển đổi 2↔3 màn hình nếu bố cục hợp lệ và không chồng lấn.",
-              "Giữ nguyên Window Drag Assist và bản sửa tự động WFD hdcp off; tăng phiên bản Shizuku UserService lên 29."
+              "Bảo toàn baseline theo từng màn hình còn tồn tại, cho phép chuyển tiếp an toàn khi journal cũ đã detached, đồng thời vẫn fail-closed với ghi dở dang hoặc journal không xác minh được.",
+              "Giữ nguyên Window Drag Assist và bản sửa tự động WFD hdcp off; tăng phiên bản Shizuku UserService lên 30."
             ]
           }
         }
