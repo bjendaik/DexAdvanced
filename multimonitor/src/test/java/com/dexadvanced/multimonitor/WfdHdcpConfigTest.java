@@ -63,7 +63,7 @@ public class WfdHdcpConfigTest {
         @Override public void cleanupTemp() {}
     }
 
-    private static final class FakeJournal implements WfdHdcpConfig.JournalStore {
+    private static class FakeJournal implements WfdHdcpConfig.JournalStore {
         String data;
         int writeCount;
 
@@ -366,7 +366,7 @@ public class WfdHdcpConfigTest {
         var cfg = new WfdHdcpConfig(target.toString(), new WfdHdcpConfig.LocalStorage(target), journal, () -> 123L);
 
         assertEquals(WfdHdcpConfig.ApplyResult.APPLIED, cfg.applyTemporaryHdcpOff());
-        assertEquals("hdcp off\n", Files.readString(target, StandardCharsets.UTF_8));
+        assertEquals("hdcp off\n", new String(Files.readAllBytes(target), StandardCharsets.UTF_8));
         assertEquals(WfdHdcpConfig.RestoreResult.RESTORED, cfg.restore());
         assertFalse(Files.exists(target));
         assertFalse(Files.exists(target.getParent()));
@@ -374,7 +374,7 @@ public class WfdHdcpConfigTest {
         // Symlink refusal
         Files.createDirectories(target.getParent());
         Path real = root.resolve("outside.txt");
-        Files.writeString(real, "hdcp on\n", StandardCharsets.UTF_8);
+        Files.write(real, "hdcp on\n".getBytes(StandardCharsets.UTF_8));
         Files.createSymbolicLink(target, real);
         assertThrows(IOException.class, cfg::applyTemporaryHdcpOff);
     }
