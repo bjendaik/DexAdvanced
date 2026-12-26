@@ -5,39 +5,41 @@
     "en": "Cursor Effects",
     "vi": "Hiệu ứng con trỏ"
   },
-  "version": "0.1.0-dev.2",
+  "version": "0.1.0-dev.3",
   "releaseNotes": {
-    "version": "0.1.0-dev.2",
+    "version": "0.1.0-dev.3",
     "releaseDate": "2026-12-26",
     "translations": {
       "en": {
         "features": [
-          "Redesigned responsive Material 3 UI for phone and Samsung DeX with 4 tabs (Cursor, Effects, Schemes, Advanced) and live previews.",
-          "Added 6 built-in original cursor styles and full real-cursor customization: PNG/WebP import, size (auto-scaled hotspot), aspect ratio lock/unlock, fill/tint color, opacity, border, drop shadow, rotation, and direct drag hotspot positioning.",
-          "Added Windows cursor pack importer (.cur embedded PNG/DIB+AND mask, .ani animated cursor with static fallback, .zip, passive .inf and .theme parser) with ZIP security checks and manual role-mapping review before import.",
-          "Added Windows + Android/Samsung Cursor Scheme editor and persistent profile manager (create, rename, duplicate, delete, default profile, ZIP import/export) preserved across OTA updates.",
-          "Added transparent non-touchable DeX motion effect overlay (Trail, Sparkles, Neon Glow, Rainbow, Bubbles, Highlight Ring) driven by fast Binder cursor polling (30-60 Hz with idle sleep).",
-          "Added extended Samsung API research probe for PointerIcon.createDefaultIcon, IInputManager.getPointerIconType, and pointer icon changed listeners."
+          "Added Low Latency Contextual Cursor Engine: FLAG_HARDWARE_ACCELERATED overlay window, RenderNode separation for effects vs cursor head, optional off-UI-thread Hardware SurfaceView backend, and a dedicated urgent-display input sampling thread with latest-sample-wins and adaptive Binder RTT backoff.",
+          "Added MultiControl Cursor Visibility Controller via reflection-verified IMultiControlManager.forceHideCursor(boolean) (zero hardcoded transactions) with Full Cursor Overlay Mode (Experimental, off by default) alongside DEV.2 Native Mode.",
+          "Added Contextual Cursor Role Engine supporting Android PointerIcon types 1000-1022, special types (-1, 0, 1, 10119), and Samsung OEM types 10100-10127 via dynamic IPointerIconChangedListener registration plus throttled getPointerIconType fallback and manual OEM overrides.",
+          "Added pre-decoded CursorRenderCache for all 23 roles (including built-in vector role cursors and cached ANI loops) with zero per-frame decoding, plus Windows Cursor Scheme folder import via SAF and multi-role batch assignment.",
+          "Added Shizuku-side 4-second lease watchdog, IBinder.linkToDeath and DeX disconnect auto-recovery, 5-second native hide/show test, interactive Arrow/Text/Hand/Move/Resize hover test pad, live p50/p95 telemetry, and Emergency Restore."
         ],
-        "fixes": [],
+        "fixes": [
+          "Eliminated DEV.2 full-screen 2560x1440 software Canvas rendering lag by enabling hardware acceleration and decoupling cursor head rendering from particle/trail updates.",
+          "Replaced 120ms idle polling lag with two-stage low-lag idle sampling (30 Hz warm / 15 Hz deep) and LockSupport.parkNanos pacing."
+        ],
         "improvements": [
-          "Extended Shizuku UID 2000 service (v2) with persistent apply alongside 15-second safe preview, dynamic DeX Display ID detection, auto-apply on DeX connect, and auto-restore on disconnect, Shizuku loss, or removal.",
-          "Kept Base 0.4.36 (120) and Core 1.4.1 (API 2) unchanged for seamless module-only OTA update in Module Center."
+          "Reorganized responsive Material 3 UI into 5 sections (Cursor Theme, Cursor Roles, Rendering Mode, Cursor Effects, Diagnostics) while keeping Base 0.4.36 (120) and Core 1.4.1 (API 2) untouched."
         ]
       },
       "vi": {
         "features": [
-          "Thiết kế giao diện Material 3 responsive cho điện thoại và Samsung DeX gồm 4 mục (Con trỏ, Hiệu ứng, Bộ giao diện, Cài đặt nâng cao) kèm xem trước trực tiếp.",
-          "Thêm 6 kiểu con trỏ có sẵn do dự án tự thiết kế và tùy chỉnh con trỏ thật đầy đủ: nhập PNG/WebP, kích thước (tự chỉnh hotspot tương ứng), khóa/mở tỷ lệ, màu sắc/phủ màu, độ trong suốt, viền, bóng đổ, góc xoay và kéo trực tiếp điểm hotspot trên ảnh xem trước.",
-          "Hỗ trợ nhập bộ con trỏ Windows (.cur hỗ trợ PNG nhúng & DIB/AND mask, .ani động kèm chế độ khung tĩnh dự phòng, .zip, đọc thụ động .inf và .theme) có bảo vệ ZIP và màn hình xem trước/sửa ánh xạ trước khi nhập.",
-          "Thêm hệ thống Cursor Scheme chuẩn Windows + Android/Samsung và quản lý bộ giao diện (tạo, đổi tên, nhân bản, xóa, đặt mặc định, nhập/xuất ZIP) bảo toàn dữ liệu khi cập nhật OTA.",
-          "Thêm lớp Overlay trong suốt không chặn chuột chỉ vẽ hiệu ứng chuyển động (Đuôi con trỏ, Hạt sao lấp lánh, Phát sáng neon, Cầu vồng, Bong bóng sáng, Vòng highlight) đọc tọa độ qua Binder 30-60 Hz và tự ngủ khi chuột đứng yên.",
-          "Thêm công cụ kiểm tra mở rộng cho PointerIcon.createDefaultIcon, IInputManager.getPointerIconType và listener thay đổi con trỏ Samsung."
+          "Xây dựng Low Latency Contextual Cursor Engine: bật FLAG_HARDWARE_ACCELERATED cho cửa sổ overlay, tách RenderNode hiệu ứng khỏi đầu con trỏ, thêm tùy chọn Hardware SurfaceView ngoài UI thread và luồng lấy mẫu tọa độ ưu tiên cao (latest-sample-wins, tự thích ứng theo Binder RTT).",
+          "Thêm MultiControl Cursor Visibility Controller gọi IMultiControlManager.forceHideCursor(boolean) qua reflection có xác minh (không hardcode transaction) cho Chế độ Full Cursor Overlay (Thử nghiệm, tắt mặc định) song song Native Mode của DEV.2.",
+          "Thêm Contextual Cursor Role Engine hỗ trợ đầy đủ Pointer Type Android 1000-1022, các mã đặc biệt (-1, 0, 1, 10119) và Samsung OEM 10100-10127 qua IPointerIconChangedListener kết hợp fallback getPointerIconType và gán thủ công mã OEM.",
+          "Thêm bộ đệm giải mã sẵn CursorRenderCache cho cả 23 vai trò (gồm con trỏ vector tích hợp theo vai trò và khung ANI giải mã sẵn), nhập thư mục Windows Cursor Scheme qua SAF và gán nhanh ảnh cho nhiều vai trò.",
+          "Thêm Shizuku lease watchdog 4 giây tự khôi phục khi app chết/ngắt DeX, thử ẩn/hiện native 5 giây, khu vực test hover Arrow/Text/Hand/Move/Resize, bảng đo hiệu năng p50/p95 thời gian thực và nút Khôi phục khẩn cấp."
         ],
-        "fixes": [],
+        "fixes": [
+          "Khắc phục độ trễ dựng hình mềm 2560x1440 của DEV.2 bằng tăng tốc phần cứng và tách vòng vẽ hiệu ứng khỏi đầu con trỏ chính.",
+          "Thay chu kỳ ngủ 120ms của DEV.2 bằng cơ chế tiết kiệm năng lượng hai mức (30 Hz / 15 Hz) và định nhịp LockSupport.parkNanos để giảm trễ khi di chuột lại."
+        ],
         "improvements": [
-          "Mở rộng Shizuku UserService (v2) hỗ trợ áp dụng liên tục song song thử nhanh 15 giây, phát hiện Display ID DeX động, tự động áp dụng khi kết nối DeX và tự khôi phục khi ngắt DeX, mất Shizuku hoặc gỡ module.",
-          "Giữ nguyên Base 0.4.36 (120) và Core 1.4.1 (API 2) để cập nhật trực tiếp qua Trung tâm module."
+          "Tổ chức lại giao diện Material 3 responsive thành 5 mục (Giao diện con trỏ, Vai trò con trỏ, Chế độ hiển thị, Hiệu ứng, Chẩn đoán), giữ nguyên Base 0.4.36 (120) và Core 1.4.1 (API 2)."
         ]
       }
     }
@@ -46,10 +48,10 @@
   "distributionApproved": true,
   "category": "display",
   "iconName": "ic_cursor_fx",
-  "description": "Customize real Samsung DeX mouse pointers, import Windows CUR/ANI/ZIP cursor schemes, and add transparent motion effects via Shizuku UID 2000.",
+  "description": "Low-latency contextual cursor engine for Samsung DeX with Windows CUR/ANI/ZIP/folder schemes, MultiControl native hide (experimental), and motion effects via Shizuku UID 2000.",
   "descriptionTranslations": {
-    "en": "Customize real Samsung DeX mouse pointers, import Windows CUR/ANI/ZIP cursor schemes, and add transparent motion effects via Shizuku UID 2000.",
-    "vi": "Tùy chỉnh con trỏ chuột thật trên Samsung DeX, nhập bộ con trỏ Windows CUR/ANI/ZIP và thêm hiệu ứng chuyển động qua Shizuku UID 2000."
+    "en": "Low-latency contextual cursor engine for Samsung DeX with Windows CUR/ANI/ZIP/folder schemes, MultiControl native hide (experimental), and motion effects via Shizuku UID 2000.",
+    "vi": "Hệ thống con trỏ theo ngữ cảnh độ trễ thấp cho Samsung DeX, hỗ trợ bộ con trỏ Windows CUR/ANI/ZIP/thư mục, ẩn native MultiControl (thử nghiệm) và hiệu ứng qua Shizuku UID 2000."
   },
   "minSdk": 31,
   "minCoreApiVersion": 2,

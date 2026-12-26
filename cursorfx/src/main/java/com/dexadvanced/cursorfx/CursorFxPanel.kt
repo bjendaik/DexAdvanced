@@ -1,7 +1,5 @@
 package com.dexadvanced.cursorfx
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -17,17 +15,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -45,7 +40,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,7 +51,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dexadvanced.bridge.HostContext
@@ -67,10 +60,11 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private enum class CursorFxTab {
-    CURSOR,
+    THEME,
+    ROLES,
+    RENDERING,
     EFFECTS,
-    SCHEMES,
-    ADVANCED,
+    DIAGNOSTICS,
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -84,7 +78,12 @@ fun CursorFxPanel(
 ) {
     val context = host.activity
     val scope = rememberCoroutineScope()
-    LaunchedEffect(context) { CursorFxController.ensureInitialized(context) }
+    LaunchedEffect(context) {
+        CursorFxController.ensureInitialized(context)
+        if (shizuku == ShizukuStatus.READY && CursorFxController.uiState.value.multiControlAvailable == null) {
+            CursorFxController.probeCapabilities(context, dexDisplayId)
+        }
+    }
 
     val state by CursorFxController.uiState.collectAsStateWithLifecycle()
     val profile = state.activeProfile
@@ -95,85 +94,75 @@ fun CursorFxPanel(
     val overlayAllowed = Settings.canDrawOverlays(context)
     val isVi = Locale.getDefault().language.equals("vi", ignoreCase = true)
 
-    var activeTab by remember { mutableStateOf(CursorFxTab.CURSOR) }
+    var activeTab by remember { mutableStateOf(CursorFxTab.THEME) }
     var pendingSingleImportRole by remember { mutableStateOf(CursorRole.NORMAL) }
     var pendingExportProfileId by remember { mutableStateOf<String?>(null) }
     var showCreateProfileDialog by remember { mutableStateOf(false) }
     var renameTargetProfile by remember { mutableStateOf<CursorProfile?>(null) }
     var editHotspotSlot by remember { mutableStateOf<SchemeSlotEntry?>(null) }
+    var multiRoleSourceSlot by remember { mutableStateOf<SchemeSlotEntry?>(null) }
+    var oemOverrideTarget by remember { mutableStateOf<CursorRoleRegistry.OemTypeDescriptor?>(null) }
 
-    // SAF: Import single cursor file (PNG, WebP, CUR, ANI)
-    val singleCursorLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
+    val singleCursorLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val role = pendingSingleImportRole
         scope.launch {
             val res = CursorFxController.importSingleCursor(context, uri, role, dexDisplayId)
-            if (res.startsWith("OK:")) {
-                host.showMessage(context.getString(R.string.cfx_msg_imported, res.removePrefix("OK:")))
-            } else {
-                host.showMessage(res.removePrefix("ERROR:"))
-            }
+            host.showMessage(if (res.startsWith("OK:")) context.getString(R.string.cfx_msg_imported, res.removePrefix("OK:")) else res.removePrefix("ERROR:"))
         }
     }
 
-    // SAF: Import Windows cursor pack (ZIP, or multi-selected INF/THEME + CUR/ANI/PNG files)
-    val packImportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments(),
-    ) { uris ->
+    val packImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             val res = CursorFxController.stagePackImport(context, uris)
-            if (res.startsWith("ERROR:")) {
-                host.showMessage(res.removePrefix("ERROR:"))
-            }
+            if (res.startsWith("ERROR:")) host.showMessage(res.removePrefix("ERROR:"))
         }
     }
 
-    // SAF: Export profile ZIP
-    val exportProfileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/zip"),
-    ) { uri ->
+    val folderImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        if (treeUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = CursorFxController.stageFolderImport(context, treeUri)
+            if (res.startsWith("ERROR:")) host.showMessage(res.removePrefix("ERROR:"))
+        }
+    }
+
+    val exportProfileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val targetId = pendingExportProfileId
         pendingExportProfileId = null
         if (uri == null || targetId == null) return@rememberLauncherForActivityResult
         scope.launch {
             val res = CursorFxController.exportProfileZip(context, targetId, uri)
-            if (res.startsWith("OK:")) {
-                host.showMessage(context.getString(R.string.cfx_msg_exported, res.removePrefix("OK:")))
-            } else {
-                host.showMessage(res.removePrefix("ERROR:"))
-            }
+            host.showMessage(if (res.startsWith("OK:")) context.getString(R.string.cfx_msg_exported, res.removePrefix("OK:")) else res.removePrefix("ERROR:"))
         }
     }
 
     val statusText = when {
         state.busy -> stringResource(R.string.cfx_status_working)
-        state.phase == CursorFxPhase.ACTIVE && state.isTimedPreview ->
-            stringResource(R.string.cfx_status_active, state.remainingSeconds)
-        state.phase == CursorFxPhase.ACTIVE ->
-            stringResource(R.string.cfx_status_active_persistent)
+        state.phase == CursorFxPhase.FULL_OVERLAY_ACTIVE -> stringResource(R.string.cfx_status_full_overlay_active)
+        state.phase == CursorFxPhase.ACTIVE && state.isTimedPreview -> stringResource(R.string.cfx_status_active, state.remainingSeconds)
+        state.phase == CursorFxPhase.ACTIVE -> stringResource(R.string.cfx_status_active_persistent)
         state.phase == CursorFxPhase.RESTORED -> stringResource(R.string.cfx_status_restored)
         state.phase == CursorFxPhase.BLOCKED -> stringResource(R.string.cfx_status_blocked)
         state.phase == CursorFxPhase.ERROR -> stringResource(R.string.cfx_status_error)
         else -> stringResource(R.string.cfx_status_idle)
     }
 
-    val dexText = if (dexDisplayId > 0) {
-        stringResource(R.string.cfx_dex_connected, dexDisplayId)
+    val dexText = if (dexDisplayId > 0) stringResource(R.string.cfx_dex_connected, dexDisplayId)
+    else stringResource(R.string.cfx_dex_disconnected)
+
+    val modeLabel = if (settings.renderingMode == RenderingMode.FULL_OVERLAY_EXPERIMENTAL) {
+        stringResource(R.string.cfx_mode_full_overlay_short)
     } else {
-        stringResource(R.string.cfx_dex_disconnected)
+        stringResource(R.string.cfx_mode_native_short)
     }
 
     @Composable
     fun ActionSummaryPane(modifier: Modifier = Modifier) {
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     InteractiveCursorPreviewCard(
                         context = context,
                         appearance = appearance,
@@ -192,6 +181,7 @@ fun CursorFxPanel(
                     )
                     HorizontalDivider()
                     StatusRow(stringResource(R.string.cfx_label_profile), profile.name)
+                    StatusRow(stringResource(R.string.cfx_label_render_mode), modeLabel)
                     StatusRow(stringResource(R.string.cfx_label_cursor_state), statusText)
                     StatusRow(stringResource(R.string.cfx_label_dex), dexText)
 
@@ -201,71 +191,56 @@ fun CursorFxPanel(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
-                        OutlinedButton(onClick = { host.manageShizuku() }) {
-                            Text(stringResource(R.string.cfx_btn_manage_shizuku))
-                        }
+                        OutlinedButton(onClick = { host.manageShizuku() }) { Text(stringResource(R.string.cfx_btn_manage_shizuku)) }
                     }
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         tooltip(stringResource(R.string.tip_cfx_apply)) {
                             Button(
-                                onClick = {
-                                    scope.launch {
-                                        CursorFxController.applyProfile(context, dexDisplayId, timed15s = false)
-                                    }
-                                },
+                                onClick = { scope.launch { CursorFxController.applyProfile(context, dexDisplayId, timed15s = false) } },
                                 enabled = shizukuReady && !state.busy,
-                            ) {
-                                Text(stringResource(R.string.cfx_btn_apply))
-                            }
+                            ) { Text(stringResource(R.string.cfx_btn_apply)) }
                         }
                         tooltip(stringResource(R.string.tip_cfx_test)) {
                             OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        CursorFxController.applyProfile(context, dexDisplayId, timed15s = true)
-                                    }
-                                },
+                                onClick = { scope.launch { CursorFxController.applyProfile(context, dexDisplayId, timed15s = true) } },
                                 enabled = shizukuReady && !state.busy,
-                            ) {
-                                Text(stringResource(R.string.cfx_btn_test_15s))
-                            }
+                            ) { Text(stringResource(R.string.cfx_btn_test_15s)) }
                         }
                         tooltip(stringResource(R.string.tip_cfx_restore)) {
                             OutlinedButton(
                                 onClick = {
                                     scope.launch {
-                                        CursorFxController.restoreSamsungCursor(
-                                            context = context,
-                                            reason = "manual_button",
-                                            forceRestore = true,
-                                        )
+                                        CursorFxController.restoreSamsungCursor(context, reason = "manual_button", forceRestore = true)
                                     }
                                 },
                                 enabled = shizukuReady && !state.busy,
-                            ) {
-                                Text(stringResource(R.string.cfx_btn_restore))
-                            }
+                            ) { Text(stringResource(R.string.cfx_btn_restore)) }
                         }
                     }
 
-                    if (state.phase == CursorFxPhase.ACTIVE && state.isTimedPreview && state.remainingSeconds > 0) {
+                    if ((state.phase == CursorFxPhase.ACTIVE || state.phase == CursorFxPhase.FULL_OVERLAY_ACTIVE) && state.isTimedPreview && state.remainingSeconds > 0) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = stringResource(R.string.cfx_auto_restore_countdown, state.remainingSeconds),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
-                            LinearProgressIndicator(
-                                progress = { state.remainingFraction },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            LinearProgressIndicator(progress = { state.remainingFraction }, modifier = Modifier.fillMaxWidth())
                         }
                     } else if (state.busy) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    if (state.lastDetail.isNotBlank()) {
+                        Text(
+                            text = if (state.lastCode.isNotBlank()) "[${state.lastCode}] ${state.lastDetail}" else state.lastDetail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.phase == CursorFxPhase.ERROR || state.phase == CursorFxPhase.BLOCKED) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
                     }
                 }
             }
@@ -274,54 +249,80 @@ fun CursorFxPanel(
 
     @Composable
     fun TabSelectorBar() {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = activeTab == CursorFxTab.CURSOR,
-                onClick = { activeTab = CursorFxTab.CURSOR },
-                label = { Text(stringResource(R.string.cfx_tab_cursor)) },
-            )
-            FilterChip(
-                selected = activeTab == CursorFxTab.EFFECTS,
-                onClick = { activeTab = CursorFxTab.EFFECTS },
-                label = { Text(stringResource(R.string.cfx_tab_effects)) },
-            )
-            FilterChip(
-                selected = activeTab == CursorFxTab.SCHEMES,
-                onClick = { activeTab = CursorFxTab.SCHEMES },
-                label = { Text(stringResource(R.string.cfx_tab_schemes)) },
-            )
-            FilterChip(
-                selected = activeTab == CursorFxTab.ADVANCED,
-                onClick = { activeTab = CursorFxTab.ADVANCED },
-                label = { Text(stringResource(R.string.cfx_tab_advanced)) },
-            )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = activeTab == CursorFxTab.THEME, onClick = { activeTab = CursorFxTab.THEME }, label = { Text(stringResource(R.string.cfx_tab_theme)) })
+            FilterChip(selected = activeTab == CursorFxTab.ROLES, onClick = { activeTab = CursorFxTab.ROLES }, label = { Text(stringResource(R.string.cfx_tab_roles)) })
+            FilterChip(selected = activeTab == CursorFxTab.RENDERING, onClick = { activeTab = CursorFxTab.RENDERING }, label = { Text(stringResource(R.string.cfx_tab_rendering)) })
+            FilterChip(selected = activeTab == CursorFxTab.EFFECTS, onClick = { activeTab = CursorFxTab.EFFECTS }, label = { Text(stringResource(R.string.cfx_tab_effects)) })
+            FilterChip(selected = activeTab == CursorFxTab.DIAGNOSTICS, onClick = { activeTab = CursorFxTab.DIAGNOSTICS }, label = { Text(stringResource(R.string.cfx_tab_diagnostics)) })
         }
     }
 
     @Composable
     fun ActiveTabBody() {
         when (activeTab) {
-            CursorFxTab.CURSOR -> CursorTabContent(
+            CursorFxTab.THEME -> ThemeTabContent(
                 context = context,
+                store = state.store,
                 appearance = appearance,
-                onUpdate = { transform ->
-                    CursorFxController.updateActiveProfile(context, dexDisplayId) { p ->
-                        p.copy(appearance = transform(p.appearance).clamped())
-                    }
+                shizukuReady = shizukuReady,
+                busy = state.busy,
+                onSelectProfile = { id -> CursorFxController.selectProfile(context, id, dexDisplayId) },
+                onApplyProfile = { id -> scope.launch { CursorFxController.applyProfile(context, dexDisplayId, timed15s = false, profileId = id) } },
+                onSetDefault = { id -> CursorFxController.setDefaultProfile(context, id, dexDisplayId) },
+                onCreateProfile = { showCreateProfileDialog = true },
+                onRenameProfile = { p -> renameTargetProfile = p },
+                onDuplicateProfile = { id -> CursorFxController.duplicateProfile(context, id) },
+                onDeleteProfile = { id -> CursorFxController.deleteProfile(context, id, dexDisplayId) },
+                onExportProfile = { p ->
+                    pendingExportProfileId = p.id
+                    val safeName = p.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "cursor_theme" }
+                    exportProfileLauncher.launch("$safeName.zip")
                 },
                 onImportSingle = {
                     pendingSingleImportRole = CursorRole.NORMAL
                     singleCursorLauncher.launch(arrayOf("*/*"))
                 },
-                onImportPack = {
-                    packImportLauncher.launch(arrayOf("*/*"))
+                onImportZip = { packImportLauncher.launch(arrayOf("*/*")) },
+                onImportFolder = { folderImportLauncher.launch(null) },
+                onUpdateAppearance = { transform ->
+                    CursorFxController.updateActiveProfile(context, dexDisplayId) { p ->
+                        p.copy(appearance = transform(p.appearance).clamped())
+                    }
                 },
             )
-            CursorFxTab.EFFECTS -> EffectsTabContent(
+            CursorFxTab.ROLES -> RolesTabContent(
                 context = context,
+                profile = profile,
+                isVi = isVi,
+                onPickSlotFile = { role ->
+                    pendingSingleImportRole = role
+                    singleCursorLauncher.launch(arrayOf("*/*"))
+                },
+                onEditSlotHotspot = { slot -> editHotspotSlot = slot },
+                onMultiRoleApply = { slot -> multiRoleSourceSlot = slot },
+                onRestoreRoleDefault = { role ->
+                    CursorFxController.updateActiveProfile(context, dexDisplayId) { p ->
+                        val nextApp = if (role == CursorRole.NORMAL) p.appearance.copy(sourceKind = CursorSourceKind.BUILTIN, assetFile = null) else p.appearance
+                        p.copy(appearance = nextApp, schemeSlots = p.schemeSlots - role)
+                    }
+                },
+                onPickOemOverride = { oem -> oemOverrideTarget = oem },
+            )
+            CursorFxTab.RENDERING -> RenderingModeTabContent(
+                settings = settings,
+                overlayAllowed = overlayAllowed,
+                multiControlAvailable = state.multiControlAvailable,
+                capabilitySummary = state.capabilitySummary,
+                onUpdateSettings = { transform -> CursorFxController.updateSettings(context, dexDisplayId, transform) },
+                onOpenOverlaySettings = {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+                    }
+                },
+                onProbeCapabilities = { scope.launch { CursorFxController.probeCapabilities(context, dexDisplayId) } },
+            )
+            CursorFxTab.EFFECTS -> EffectsTabContent(
                 effect = effect,
                 overlayAllowed = overlayAllowed,
                 overlayRunning = state.overlayRunning,
@@ -332,62 +333,24 @@ fun CursorFxPanel(
                 },
                 onOpenOverlaySettings = {
                     runCatching {
-                        val intent = Intent(
-                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:${context.packageName}"),
-                        )
-                        context.startActivity(intent)
+                        context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
                     }
                 },
             )
-            CursorFxTab.SCHEMES -> SchemesTabContent(
-                context = context,
-                store = state.store,
-                isVi = isVi,
-                shizukuReady = shizukuReady,
-                busy = state.busy,
-                onSelectProfile = { id -> CursorFxController.selectProfile(context, id, dexDisplayId) },
-                onApplyProfile = { id ->
-                    scope.launch { CursorFxController.applyProfile(context, dexDisplayId, timed15s = false, profileId = id) }
-                },
-                onSetDefault = { id -> CursorFxController.setDefaultProfile(context, id, dexDisplayId) },
-                onCreateProfile = { showCreateProfileDialog = true },
-                onRenameProfile = { p -> renameTargetProfile = p },
-                onDuplicateProfile = { id -> CursorFxController.duplicateProfile(context, id) },
-                onDeleteProfile = { id -> CursorFxController.deleteProfile(context, id, dexDisplayId) },
-                onExportProfile = { p ->
-                    pendingExportProfileId = p.id
-                    val safeName = p.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "cursor_profile" }
-                    exportProfileLauncher.launch("$safeName.zip")
-                },
-                onImportPack = { packImportLauncher.launch(arrayOf("*/*")) },
-                onPickSlotFile = { role ->
-                    pendingSingleImportRole = role
-                    singleCursorLauncher.launch(arrayOf("*/*"))
-                },
-                onEditSlotHotspot = { slot -> editHotspotSlot = slot },
-                onClearSlot = { role ->
-                    CursorFxController.updateActiveProfile(context, dexDisplayId) { p ->
-                        p.copy(schemeSlots = p.schemeSlots - role)
-                    }
-                },
-            )
-            CursorFxTab.ADVANCED -> AdvancedTabContent(
+            CursorFxTab.DIAGNOSTICS -> CursorFxDiagnosticsSection(
                 context = context,
                 host = host,
                 shizuku = shizuku,
-                dexText = dexText,
-                statusText = statusText,
+                dexDisplayId = dexDisplayId,
                 state = state,
-                settings = settings,
-                onUpdateSettings = { transform ->
-                    CursorFxController.updateSettings(context, dexDisplayId, transform)
-                },
-                onProbeStatus = {
-                    scope.launch { CursorFxController.probeCurrentState(context, dexDisplayId) }
-                },
-                onProbeExtended = {
-                    scope.launch { CursorFxController.probeExtendedApis(context, dexDisplayId) }
+                onProbeCapabilities = { scope.launch { CursorFxController.probeCapabilities(context, dexDisplayId) } },
+                onProbeStatus = { scope.launch { CursorFxController.probeCurrentState(context, dexDisplayId) } },
+                onProbeExtended = { scope.launch { CursorFxController.probeExtendedApis(context, dexDisplayId) } },
+                onTimedHideTest = { scope.launch { CursorFxController.runTimedNativeHideTest(context, durationSec = 5) } },
+                onEmergencyRestore = {
+                    scope.launch {
+                        CursorFxController.restoreSamsungCursor(context, reason = "emergency_button", forceRestore = true)
+                    }
                 },
             )
         }
@@ -403,10 +366,7 @@ fun CursorFxPanel(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 heading()
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
+                Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(
                         modifier = Modifier
                             .width(320.dp)
@@ -438,7 +398,7 @@ fun CursorFxPanel(
             ) {
                 heading()
                 TabSelectorBar()
-                if (activeTab == CursorFxTab.CURSOR) {
+                if (activeTab == CursorFxTab.THEME || activeTab == CursorFxTab.RENDERING) {
                     ActionSummaryPane()
                 }
                 ActiveTabBody()
@@ -454,11 +414,7 @@ fun CursorFxPanel(
             onConfirm = { name, overrides ->
                 scope.launch {
                     val res = CursorFxController.commitPendingImport(context, name, overrides, dexDisplayId)
-                    if (res.startsWith("OK:")) {
-                        host.showMessage(context.getString(R.string.cfx_msg_imported, res.removePrefix("OK:")))
-                    } else {
-                        host.showMessage(res.removePrefix("ERROR:"))
-                    }
+                    host.showMessage(if (res.startsWith("OK:")) context.getString(R.string.cfx_msg_imported, res.removePrefix("OK:")) else res.removePrefix("ERROR:"))
                 }
             },
         )
@@ -470,10 +426,7 @@ fun CursorFxPanel(
             initialValue = "",
             confirmLabel = stringResource(R.string.cfx_btn_create),
             onDismiss = { showCreateProfileDialog = false },
-            onConfirm = { name ->
-                showCreateProfileDialog = false
-                CursorFxController.createProfile(context, name, dexDisplayId)
-            },
+            onConfirm = { name -> showCreateProfileDialog = false; CursorFxController.createProfile(context, name, dexDisplayId) },
         )
     }
 
@@ -483,10 +436,7 @@ fun CursorFxPanel(
             initialValue = target.name,
             confirmLabel = stringResource(R.string.cfx_btn_save),
             onDismiss = { renameTargetProfile = null },
-            onConfirm = { name ->
-                renameTargetProfile = null
-                CursorFxController.renameProfile(context, target.id, name)
-            },
+            onConfirm = { name -> renameTargetProfile = null; CursorFxController.renameProfile(context, target.id, name) },
         )
     }
 
@@ -495,18 +445,41 @@ fun CursorFxPanel(
             context = context,
             slot = slot,
             onDismiss = { editHotspotSlot = null },
-            onSave = { hx, hy ->
+            onSave = { hx, hy, scale, animate ->
                 editHotspotSlot = null
                 CursorFxController.updateActiveProfile(context, dexDisplayId) { p ->
-                    val updatedSlot = slot.copy(hotspotNormX = hx, hotspotNormY = hy)
-                    val nextSlots = p.schemeSlots + (slot.role to updatedSlot)
-                    val nextAppearance = if (slot.role == CursorRole.NORMAL && p.appearance.assetFile == slot.assetFile) {
+                    val updated = slot.copy(hotspotNormX = hx, hotspotNormY = hy, sizeScale = scale, animateInOverlay = animate)
+                    val nextSlots = p.schemeSlots + (slot.role to updated)
+                    val nextApp = if (slot.role == CursorRole.NORMAL && p.appearance.assetFile == slot.assetFile) {
                         p.appearance.copy(hotspotNormX = hx, hotspotNormY = hy)
                     } else {
                         p.appearance
                     }
-                    p.copy(appearance = nextAppearance, schemeSlots = nextSlots)
+                    p.copy(appearance = nextApp, schemeSlots = nextSlots)
                 }
+            },
+        )
+    }
+
+    multiRoleSourceSlot?.let { slot ->
+        ApplyToMultipleRolesDialog(
+            sourceSlot = slot,
+            onDismiss = { multiRoleSourceSlot = null },
+            onApply = { targets ->
+                multiRoleSourceSlot = null
+                CursorFxController.applySlotToMultipleRoles(context, slot, targets, dexDisplayId)
+            },
+        )
+    }
+
+    oemOverrideTarget?.let { oem ->
+        OemRoleOverrideDialog(
+            oem = oem,
+            currentOverride = profile.oemRoleOverrides[oem.typeId],
+            onDismiss = { oemOverrideTarget = null },
+            onSave = { chosen ->
+                oemOverrideTarget = null
+                CursorFxController.setOemRoleOverride(context, oem.typeId, chosen, dexDisplayId)
             },
         )
     }
@@ -514,14 +487,75 @@ fun CursorFxPanel(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CursorTabContent(
+private fun ThemeTabContent(
     context: android.content.Context,
+    store: CursorFxProfileStore.StoreSnapshot,
     appearance: CursorAppearanceConfig,
-    onUpdate: ((CursorAppearanceConfig) -> CursorAppearanceConfig) -> Unit,
+    shizukuReady: Boolean,
+    busy: Boolean,
+    onSelectProfile: (String) -> Unit,
+    onApplyProfile: (String) -> Unit,
+    onSetDefault: (String) -> Unit,
+    onCreateProfile: () -> Unit,
+    onRenameProfile: (CursorProfile) -> Unit,
+    onDuplicateProfile: (String) -> Unit,
+    onDeleteProfile: (String) -> Unit,
+    onExportProfile: (CursorProfile) -> Unit,
     onImportSingle: () -> Unit,
-    onImportPack: () -> Unit,
+    onImportZip: () -> Unit,
+    onImportFolder: () -> Unit,
+    onUpdateAppearance: ((CursorAppearanceConfig) -> CursorAppearanceConfig) -> Unit,
 ) {
-    // 1. Built-in presets & import
+    val active = store.activeProfile()
+
+    // 1. Theme Library & Import/Export Card
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.cfx_section_profiles), style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onCreateProfile) { Text(stringResource(R.string.cfx_btn_new_profile)) }
+                OutlinedButton(onClick = onImportZip) { Text(stringResource(R.string.cfx_btn_import_windows_pack)) }
+                OutlinedButton(onClick = onImportFolder) { Text(stringResource(R.string.cfx_btn_import_folder)) }
+                OutlinedButton(onClick = onImportSingle) { Text(stringResource(R.string.cfx_btn_import_file)) }
+            }
+
+            for (prof in store.profiles) {
+                val isSelected = prof.id == active.id
+                val isDefault = prof.id == store.settings.defaultProfileId
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    tonalElevation = if (isSelected) 4.dp else 1.dp,
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(prof.name + if (isDefault) " ★" else "", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = stringResource(R.string.cfx_profile_slots_count, prof.schemeSlots.size),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (!isSelected) OutlinedButton(onClick = { onSelectProfile(prof.id) }) { Text(stringResource(R.string.cfx_btn_edit)) }
+                            Button(onClick = { onApplyProfile(prof.id) }, enabled = shizukuReady && !busy) { Text(stringResource(R.string.cfx_btn_apply)) }
+                            if (!isDefault) TextButton(onClick = { onSetDefault(prof.id) }) { Text(stringResource(R.string.cfx_btn_set_default)) }
+                            TextButton(onClick = { onRenameProfile(prof) }) { Text(stringResource(R.string.cfx_btn_rename)) }
+                            TextButton(onClick = { onDuplicateProfile(prof.id) }) { Text(stringResource(R.string.cfx_btn_duplicate)) }
+                            TextButton(onClick = { onExportProfile(prof) }) { Text(stringResource(R.string.cfx_btn_export_zip)) }
+                            if (store.profiles.size > 1) {
+                                TextButton(onClick = { onDeleteProfile(prof.id) }) {
+                                    Text(stringResource(R.string.cfx_btn_delete), color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Built-in Cursor Styles
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.cfx_section_source), style = MaterialTheme.typography.titleMedium)
@@ -531,7 +565,7 @@ private fun CursorTabContent(
                     FilterChip(
                         selected = selected,
                         onClick = {
-                            onUpdate {
+                            onUpdateAppearance {
                                 it.copy(
                                     sourceKind = CursorSourceKind.BUILTIN,
                                     builtInStyle = style,
@@ -547,104 +581,71 @@ private fun CursorTabContent(
                     )
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onImportSingle) {
-                    Text(stringResource(R.string.cfx_btn_import_file))
-                }
-                OutlinedButton(onClick = onImportPack) {
-                    Text(stringResource(R.string.cfx_btn_import_windows_pack))
-                }
-            }
         }
     }
 
-    // 2. ANI Playback options (shown when an .ani asset is active)
+    // 3. ANI Playback Controls (when active cursor is .ani)
     if (appearance.sourceKind == CursorSourceKind.IMPORTED_ANI) {
-        val aniInfo = remember(appearance.assetFile) {
-            CursorFxProfileStore.decodeAssetAni(context, appearance.assetFile, 64)
-        }
+        val aniInfo = remember(appearance.assetFile) { CursorFxProfileStore.decodeAssetAni(context, appearance.assetFile, 64) }
         DisposableEffect(aniInfo) { onDispose { aniInfo?.recycle() } }
         val frameCount = aniInfo?.frames?.size ?: 1
-
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.cfx_section_ani), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = stringResource(R.string.cfx_ani_notice),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(stringResource(R.string.cfx_ani_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = appearance.aniPlaybackMode == AniPlaybackMode.ANIMATED_SYSTEM,
-                        onClick = { onUpdate { it.copy(aniPlaybackMode = AniPlaybackMode.ANIMATED_SYSTEM) } },
+                        onClick = { onUpdateAppearance { it.copy(aniPlaybackMode = AniPlaybackMode.ANIMATED_SYSTEM) } },
                         label = { Text(stringResource(R.string.cfx_ani_mode_animated)) },
                     )
                     FilterChip(
                         selected = appearance.aniPlaybackMode == AniPlaybackMode.STATIC_FRAME,
-                        onClick = { onUpdate { it.copy(aniPlaybackMode = AniPlaybackMode.STATIC_FRAME) } },
+                        onClick = { onUpdateAppearance { it.copy(aniPlaybackMode = AniPlaybackMode.STATIC_FRAME) } },
                         label = { Text(stringResource(R.string.cfx_ani_mode_static)) },
                     )
                 }
                 if (appearance.aniPlaybackMode == AniPlaybackMode.ANIMATED_SYSTEM) {
-                    LabeledSlider(
-                        label = stringResource(R.string.cfx_ani_max_fps, appearance.aniMaxFps),
-                        value = appearance.aniMaxFps.toFloat(),
-                        valueRange = 4f..20f,
-                        onValueChange = { v -> onUpdate { it.copy(aniMaxFps = v.roundToInt()) } },
-                    )
+                    LabeledSlider(stringResource(R.string.cfx_ani_max_fps, appearance.aniMaxFps), appearance.aniMaxFps.toFloat(), 4f..20f) { v ->
+                        onUpdateAppearance { it.copy(aniMaxFps = v.roundToInt()) }
+                    }
                 } else if (frameCount > 1) {
                     LabeledSlider(
-                        label = stringResource(R.string.cfx_ani_static_frame, appearance.aniStaticFrameIndex + 1, frameCount),
-                        value = appearance.aniStaticFrameIndex.coerceIn(0, frameCount - 1).toFloat(),
-                        valueRange = 0f..(frameCount - 1).toFloat(),
-                        onValueChange = { v -> onUpdate { it.copy(aniStaticFrameIndex = v.roundToInt()) } },
-                    )
+                        stringResource(R.string.cfx_ani_static_frame, appearance.aniStaticFrameIndex + 1, frameCount),
+                        appearance.aniStaticFrameIndex.coerceIn(0, frameCount - 1).toFloat(),
+                        0f..(frameCount - 1).toFloat(),
+                    ) { v -> onUpdateAppearance { it.copy(aniStaticFrameIndex = v.roundToInt()) } }
                 }
             }
         }
     }
 
-    // 3. Size, Aspect Ratio, Rotation
+    // 4. Geometry & Style Customization (DEV.2 preserved)
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.cfx_section_geometry), style = MaterialTheme.typography.titleMedium)
-            LabeledSlider(
-                label = stringResource(R.string.cfx_label_size_px, appearance.sizePx),
-                value = appearance.sizePx.toFloat(),
-                valueRange = 24f..128f,
-                onValueChange = { v -> onUpdate { it.copy(sizePx = v.roundToInt()) } },
-            )
-            SwitchRow(
-                label = stringResource(R.string.cfx_label_keep_aspect),
-                checked = appearance.keepAspectRatio,
-                onCheckedChange = { keep -> onUpdate { it.copy(keepAspectRatio = keep) } },
-            )
-            if (!appearance.keepAspectRatio) {
-                LabeledSlider(
-                    label = stringResource(R.string.cfx_label_width_scale, (appearance.widthScale * 100f).roundToInt()),
-                    value = appearance.widthScale,
-                    valueRange = 0.5f..1.5f,
-                    onValueChange = { v -> onUpdate { it.copy(widthScale = v) } },
-                )
-                LabeledSlider(
-                    label = stringResource(R.string.cfx_label_height_scale, (appearance.heightScale * 100f).roundToInt()),
-                    value = appearance.heightScale,
-                    valueRange = 0.5f..1.5f,
-                    onValueChange = { v -> onUpdate { it.copy(heightScale = v) } },
-                )
+            LabeledSlider(stringResource(R.string.cfx_label_size_px, appearance.sizePx), appearance.sizePx.toFloat(), 24f..128f) { v ->
+                onUpdateAppearance { it.copy(sizePx = v.roundToInt()) }
             }
-            LabeledSlider(
-                label = stringResource(R.string.cfx_label_rotation, appearance.rotationDegrees.roundToInt()),
-                value = appearance.rotationDegrees,
-                valueRange = -180f..180f,
-                onValueChange = { v -> onUpdate { it.copy(rotationDegrees = v) } },
-            )
+            SwitchRow(stringResource(R.string.cfx_label_keep_aspect), appearance.keepAspectRatio) { keep ->
+                onUpdateAppearance { it.copy(keepAspectRatio = keep) }
+            }
+            if (!appearance.keepAspectRatio) {
+                LabeledSlider(stringResource(R.string.cfx_label_width_scale, (appearance.widthScale * 100f).roundToInt()), appearance.widthScale, 0.5f..1.5f) { v ->
+                    onUpdateAppearance { it.copy(widthScale = v) }
+                }
+                LabeledSlider(stringResource(R.string.cfx_label_height_scale, (appearance.heightScale * 100f).roundToInt()), appearance.heightScale, 0.5f..1.5f) { v ->
+                    onUpdateAppearance { it.copy(heightScale = v) }
+                }
+            }
+            LabeledSlider(stringResource(R.string.cfx_label_rotation, appearance.rotationDegrees.roundToInt()), appearance.rotationDegrees, -180f..180f) { v ->
+                onUpdateAppearance { it.copy(rotationDegrees = v) }
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (deg in listOf(0f, 45f, 90f, -45f)) {
                     FilterChip(
                         selected = appearance.rotationDegrees.roundToInt() == deg.roundToInt(),
-                        onClick = { onUpdate { it.copy(rotationDegrees = deg) } },
+                        onClick = { onUpdateAppearance { it.copy(rotationDegrees = deg) } },
                         label = { Text("${deg.roundToInt()}°") },
                     )
                 }
@@ -652,63 +653,37 @@ private fun CursorTabContent(
         }
     }
 
-    // 4. Color, Opacity, Border, Shadow
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.cfx_section_style), style = MaterialTheme.typography.titleMedium)
-
             if (appearance.sourceKind != CursorSourceKind.BUILTIN) {
-                SwitchRow(
-                    label = stringResource(R.string.cfx_label_tint_imported),
-                    checked = appearance.tintImported,
-                    onCheckedChange = { tint -> onUpdate { it.copy(tintImported = tint) } },
-                )
+                SwitchRow(stringResource(R.string.cfx_label_tint_imported), appearance.tintImported) { tint ->
+                    onUpdateAppearance { it.copy(tintImported = tint) }
+                }
             }
             if (appearance.sourceKind == CursorSourceKind.BUILTIN || appearance.tintImported) {
                 Text(stringResource(R.string.cfx_label_fill_color), style = MaterialTheme.typography.labelMedium)
-                ColorSwatchRow(
-                    selectedArgb = appearance.fillColorArgb,
-                    onSelect = { color -> onUpdate { it.copy(fillColorArgb = color) } },
-                )
+                ColorSwatchRow(appearance.fillColorArgb) { c -> onUpdateAppearance { it.copy(fillColorArgb = c) } }
             }
-
-            LabeledSlider(
-                label = stringResource(R.string.cfx_label_opacity, (appearance.opacity * 100f).roundToInt()),
-                value = appearance.opacity,
-                valueRange = 0.2f..1.0f,
-                onValueChange = { v -> onUpdate { it.copy(opacity = v) } },
-            )
-
-            SwitchRow(
-                label = stringResource(R.string.cfx_label_border),
-                checked = appearance.borderEnabled,
-                onCheckedChange = { enabled -> onUpdate { it.copy(borderEnabled = enabled) } },
-            )
+            LabeledSlider(stringResource(R.string.cfx_label_opacity, (appearance.opacity * 100f).roundToInt()), appearance.opacity, 0.2f..1.0f) { v ->
+                onUpdateAppearance { it.copy(opacity = v) }
+            }
+            SwitchRow(stringResource(R.string.cfx_label_border), appearance.borderEnabled) { en ->
+                onUpdateAppearance { it.copy(borderEnabled = en) }
+            }
             if (appearance.borderEnabled) {
-                ColorSwatchRow(
-                    selectedArgb = appearance.borderColorArgb,
-                    onSelect = { color -> onUpdate { it.copy(borderColorArgb = color) } },
-                )
-                LabeledSlider(
-                    label = stringResource(R.string.cfx_label_border_width, appearance.borderWidthPx),
-                    value = appearance.borderWidthPx,
-                    valueRange = 0.5f..8f,
-                    onValueChange = { v -> onUpdate { it.copy(borderWidthPx = v) } },
-                )
+                ColorSwatchRow(appearance.borderColorArgb) { c -> onUpdateAppearance { it.copy(borderColorArgb = c) } }
+                LabeledSlider(stringResource(R.string.cfx_label_border_width, appearance.borderWidthPx), appearance.borderWidthPx, 0.5f..8f) { v ->
+                    onUpdateAppearance { it.copy(borderWidthPx = v) }
+                }
             }
-
-            SwitchRow(
-                label = stringResource(R.string.cfx_label_shadow),
-                checked = appearance.shadowEnabled,
-                onCheckedChange = { enabled -> onUpdate { it.copy(shadowEnabled = enabled) } },
-            )
+            SwitchRow(stringResource(R.string.cfx_label_shadow), appearance.shadowEnabled) { en ->
+                onUpdateAppearance { it.copy(shadowEnabled = en) }
+            }
             if (appearance.shadowEnabled) {
-                LabeledSlider(
-                    label = stringResource(R.string.cfx_label_shadow_radius, appearance.shadowRadiusPx),
-                    value = appearance.shadowRadiusPx,
-                    valueRange = 1f..12f,
-                    onValueChange = { v -> onUpdate { it.copy(shadowRadiusPx = v) } },
-                )
+                LabeledSlider(stringResource(R.string.cfx_label_shadow_radius, appearance.shadowRadiusPx), appearance.shadowRadiusPx, 1f..12f) { v ->
+                    onUpdateAppearance { it.copy(shadowRadiusPx = v) }
+                }
             }
         }
     }
@@ -716,8 +691,274 @@ private fun CursorTabContent(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EffectsTabContent(
+private fun RolesTabContent(
     context: android.content.Context,
+    profile: CursorProfile,
+    isVi: Boolean,
+    onPickSlotFile: (CursorRole) -> Unit,
+    onEditSlotHotspot: (SchemeSlotEntry) -> Unit,
+    onMultiRoleApply: (SchemeSlotEntry) -> Unit,
+    onRestoreRoleDefault: (CursorRole) -> Unit,
+    onPickOemOverride: (CursorRoleRegistry.OemTypeDescriptor) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.cfx_section_scheme_slots, profile.name), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.cfx_scheme_support_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            for (role in CursorRole.entries) {
+                val slot = profile.schemeSlots[role]
+                val mappedIds = CursorRoleRegistry.pointerTypeIdsForRole(role, profile.oemRoleOverrides)
+                RolePreviewRow(
+                    context = context,
+                    role = role,
+                    slot = slot,
+                    baseAppearance = profile.appearance,
+                    mappedIds = mappedIds,
+                    isVi = isVi,
+                    onPick = { onPickSlotFile(role) },
+                    onEditHotspot = { slot?.let(onEditSlotHotspot) },
+                    onMultiApply = { slot?.let(onMultiRoleApply) },
+                    onRestoreDefault = { onRestoreRoleDefault(role) },
+                )
+            }
+        }
+    }
+
+    // Samsung OEM Pointer Type Manual Mapping (unverified resize/variant IDs)
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.cfx_oem_section_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.cfx_oem_section_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val configurableOems = remember {
+                CursorRoleRegistry.SAMSUNG_OEM_CATALOG.filter { !it.hideCursor && !it.directionVerified }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (oem in configurableOems) {
+                    val override = profile.oemRoleOverrides[oem.typeId]
+                    val suffix = override?.let { " → ${if (isVi) it.viLabel else it.enLabel}" }.orEmpty()
+                    FilterChip(
+                        selected = override != null,
+                        onClick = { onPickOemOverride(oem) },
+                        label = { Text("${oem.typeId}$suffix") },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RolePreviewRow(
+    context: android.content.Context,
+    role: CursorRole,
+    slot: SchemeSlotEntry?,
+    baseAppearance: CursorAppearanceConfig,
+    mappedIds: List<Int>,
+    isVi: Boolean,
+    onPick: () -> Unit,
+    onEditHotspot: () -> Unit,
+    onMultiApply: () -> Unit,
+    onRestoreDefault: () -> Unit,
+) {
+    val thumb = remember(slot?.assetFile, baseAppearance.builtInStyle, baseAppearance.fillColorArgb, baseAppearance.borderColorArgb) {
+        if (slot != null) {
+            CursorFxProfileStore.decodeAssetStaticBitmap(context, slot.assetFile, 48)
+        } else {
+            CursorBitmapFactory.renderBuiltInRoleCursor(role, baseAppearance.copy(sizePx = 48)).bitmap
+        }
+    }
+    val thumbImage = remember(thumb) { thumb?.asImageBitmap() }
+    DisposableEffect(thumb) {
+        onDispose { thumb?.let { if (!it.isRecycled) it.recycle() } }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF161C26)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (thumbImage != null) {
+                    Image(bitmap = thumbImage, contentDescription = role.enLabel, filterQuality = FilterQuality.None, modifier = Modifier.size(36.dp))
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(if (isVi) role.viLabel else role.enLabel, style = MaterialTheme.typography.bodyMedium)
+                val idText = if (mappedIds.isEmpty()) "Windows scheme" else "IDs: ${mappedIds.joinToString(", ")}"
+                Text(
+                    text = "$idText · " + when {
+                        role.applySupported -> stringResource(R.string.cfx_slot_verified_apply)
+                        role.overlayContextSupported -> stringResource(R.string.cfx_slot_overlay_context)
+                        else -> stringResource(R.string.cfx_slot_preview_only)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (role.applySupported || role.overlayContextSupported) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (slot != null) {
+                    val fSuffix = if (slot.frameCount > 1) " · ${slot.frameCount}f" else ""
+                    Text(
+                        text = "${slot.displayName.ifBlank { slot.assetFile }} (${slot.format.uppercase(Locale.ROOT)}$fSuffix)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = onPick) { Text(stringResource(if (slot == null) R.string.cfx_btn_choose else R.string.cfx_btn_replace)) }
+            if (slot != null) {
+                TextButton(onClick = onEditHotspot) { Text(stringResource(R.string.cfx_btn_hotspot)) }
+                TextButton(onClick = onMultiApply) { Text(stringResource(R.string.cfx_btn_apply_multi)) }
+                TextButton(onClick = onRestoreDefault) { Text(stringResource(R.string.cfx_btn_restore_role)) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RenderingModeTabContent(
+    settings: CursorFxSettings,
+    overlayAllowed: Boolean,
+    multiControlAvailable: Boolean?,
+    capabilitySummary: String,
+    onUpdateSettings: ((CursorFxSettings) -> CursorFxSettings) -> Unit,
+    onOpenOverlaySettings: () -> Unit,
+    onProbeCapabilities: () -> Unit,
+) {
+    // 1. Rendering Mode Selection
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.cfx_section_rendering_mode), style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = settings.renderingMode == RenderingMode.NATIVE,
+                    onClick = { onUpdateSettings { it.copy(renderingMode = RenderingMode.NATIVE) } },
+                    label = { Text(stringResource(R.string.cfx_mode_native)) },
+                )
+                FilterChip(
+                    selected = settings.renderingMode == RenderingMode.FULL_OVERLAY_EXPERIMENTAL,
+                    onClick = { onUpdateSettings { it.copy(renderingMode = RenderingMode.FULL_OVERLAY_EXPERIMENTAL) } },
+                    label = { Text(stringResource(R.string.cfx_mode_full_overlay)) },
+                )
+            }
+            Text(
+                text = if (settings.renderingMode == RenderingMode.FULL_OVERLAY_EXPERIMENTAL) {
+                    stringResource(R.string.cfx_mode_full_overlay_desc)
+                } else {
+                    stringResource(R.string.cfx_mode_native_desc)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (settings.renderingMode == RenderingMode.FULL_OVERLAY_EXPERIMENTAL && !overlayAllowed) {
+                Text(stringResource(R.string.cfx_overlay_perm_needed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                OutlinedButton(onClick = onOpenOverlaySettings) { Text(stringResource(R.string.cfx_btn_grant_overlay)) }
+            }
+        }
+    }
+
+    // 2. Low Latency Pipeline & Coordinate Tuning
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.cfx_section_perf_pipeline), style = MaterialTheme.typography.titleMedium)
+
+            Text(stringResource(R.string.cfx_label_render_backend), style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = settings.renderBackend == RenderBackend.HARDWARE_VIEW,
+                    onClick = { onUpdateSettings { it.copy(renderBackend = RenderBackend.HARDWARE_VIEW) } },
+                    label = { Text(stringResource(R.string.cfx_backend_hw_view)) },
+                )
+                FilterChip(
+                    selected = settings.renderBackend == RenderBackend.HARDWARE_SURFACE_VIEW,
+                    onClick = { onUpdateSettings { it.copy(renderBackend = RenderBackend.HARDWARE_SURFACE_VIEW) } },
+                    label = { Text(stringResource(R.string.cfx_backend_hw_surface)) },
+                )
+            }
+
+            Text(stringResource(R.string.cfx_label_sampling_hz), style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (hz in listOf(0, 60, 90, 120)) {
+                    FilterChip(
+                        selected = settings.samplingTargetHz == hz,
+                        onClick = { onUpdateSettings { it.copy(samplingTargetHz = hz) } },
+                        label = { Text(if (hz == 0) "Auto" else "$hz Hz") },
+                    )
+                }
+            }
+
+            Text(stringResource(R.string.cfx_label_coord_space), style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = settings.coordinateSpace == CursorCoordinateMapper.CoordinateSpace.LOGICAL,
+                    onClick = { onUpdateSettings { it.copy(coordinateSpace = CursorCoordinateMapper.CoordinateSpace.LOGICAL) } },
+                    label = { Text("Logical (Recommended)") },
+                )
+                FilterChip(
+                    selected = settings.coordinateSpace == CursorCoordinateMapper.CoordinateSpace.PHYSICAL,
+                    onClick = { onUpdateSettings { it.copy(coordinateSpace = CursorCoordinateMapper.CoordinateSpace.PHYSICAL) } },
+                    label = { Text("Physical") },
+                )
+            }
+
+            if (settings.renderingMode == RenderingMode.FULL_OVERLAY_EXPERIMENTAL) {
+                Text(stringResource(R.string.cfx_label_safety_timeout), style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((sec, label) in listOf(0 to stringResource(R.string.cfx_timeout_watchdog), 15 to "15s", 60 to "60s")) {
+                        FilterChip(
+                            selected = settings.fullOverlayTimedSafetySec == sec,
+                            onClick = { onUpdateSettings { it.copy(fullOverlayTimedSafetySec = sec) } },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. DeX Lifecycle & Firmware Capability Summary
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.cfx_section_dex_safety), style = MaterialTheme.typography.titleMedium)
+            SwitchRow(stringResource(R.string.cfx_setting_auto_apply_dex), settings.autoApplyOnDexConnect) { v ->
+                onUpdateSettings { it.copy(autoApplyOnDexConnect = v) }
+            }
+            SwitchRow(stringResource(R.string.cfx_setting_restore_disconnect), settings.restoreOnDisconnect) { v ->
+                onUpdateSettings { it.copy(restoreOnDisconnect = v) }
+            }
+            HorizontalDivider()
+            StatusRow(
+                stringResource(R.string.cfx_cap_multicontrol),
+                when (multiControlAvailable) {
+                    true -> "Verified (forceHideCursor)"
+                    false -> "Unavailable (Native fallback)"
+                    null -> "Not probed yet"
+                },
+            )
+            if (capabilitySummary.isNotBlank()) {
+                Text(capabilitySummary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            OutlinedButton(onClick = onProbeCapabilities) { Text(stringResource(R.string.cfx_btn_probe_caps)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EffectsTabContent(
     effect: MotionEffectConfig,
     overlayAllowed: Boolean,
     overlayRunning: Boolean,
@@ -729,410 +970,52 @@ private fun EffectsTabContent(
             Text(stringResource(R.string.cfx_section_effects), style = MaterialTheme.typography.titleMedium)
             InteractiveEffectPreviewBox(config = effect)
 
-            SwitchRow(
-                label = stringResource(R.string.cfx_label_effect_enable),
-                checked = effect.enabled,
-                onCheckedChange = { en -> onUpdate { it.copy(enabled = en) } },
-            )
+            SwitchRow(stringResource(R.string.cfx_label_effect_enable), effect.enabled) { en ->
+                onUpdate { it.copy(enabled = en) }
+            }
             Text(
-                text = stringResource(
-                    if (overlayRunning) R.string.cfx_effect_overlay_running else R.string.cfx_effect_overlay_desc,
-                ),
+                text = stringResource(if (overlayRunning) R.string.cfx_effect_overlay_running else R.string.cfx_effect_overlay_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             if (!overlayAllowed) {
-                Text(
-                    text = stringResource(R.string.cfx_overlay_perm_needed),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                OutlinedButton(onClick = onOpenOverlaySettings) {
-                    Text(stringResource(R.string.cfx_btn_grant_overlay))
-                }
+                Text(stringResource(R.string.cfx_overlay_perm_needed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                OutlinedButton(onClick = onOpenOverlaySettings) { Text(stringResource(R.string.cfx_btn_grant_overlay)) }
             }
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (type in MotionEffectType.entries) {
-                    FilterChip(
-                        selected = effect.type == type,
-                        onClick = { onUpdate { it.copy(type = type) } },
-                        label = { Text(effectTypeLabel(type)) },
-                    )
+                    FilterChip(selected = effect.type == type, onClick = { onUpdate { it.copy(type = type) } }, label = { Text(effectTypeLabel(type)) })
+                }
+            }
+
+            if (effect.type != MotionEffectType.NONE) {
+                Text(stringResource(R.string.cfx_label_effect_quality), style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (q in EffectQualityMode.entries) {
+                        FilterChip(
+                            selected = effect.quality == q,
+                            onClick = { onUpdate { it.copy(quality = q) } },
+                            label = { Text(effectQualityLabel(q)) },
+                        )
+                    }
                 }
             }
 
             if (effect.type != MotionEffectType.NONE && effect.type != MotionEffectType.RAINBOW) {
                 Text(stringResource(R.string.cfx_label_effect_color), style = MaterialTheme.typography.labelMedium)
-                ColorSwatchRow(
-                    selectedArgb = effect.colorArgb,
-                    onSelect = { color -> onUpdate { it.copy(colorArgb = color) } },
-                )
+                ColorSwatchRow(effect.colorArgb) { c -> onUpdate { it.copy(colorArgb = c) } }
             }
 
             if (effect.type != MotionEffectType.NONE) {
-                LabeledSlider(
-                    label = stringResource(R.string.cfx_label_effect_size, effect.sizeDp.roundToInt()),
-                    value = effect.sizeDp,
-                    valueRange = 6f..48f,
-                    onValueChange = { v -> onUpdate { it.copy(sizeDp = v) } },
-                )
-                LabeledSlider(
-                    label = stringResource(R.string.cfx_label_effect_density, (effect.particleDensity * 100f).roundToInt()),
-                    value = effect.particleDensity,
-                    valueRange = 0.2f..2.0f,
-                    onValueChange = { v -> onUpdate { it.copy(particleDensity = v) } },
-                )
-                LabeledSlider(
-                    label = stringResource(R.string.cfx_label_effect_trail, effect.trailLength),
-                    value = effect.trailLength.toFloat(),
-                    valueRange = 6f..40f,
-                    onValueChange = { v -> onUpdate { it.copy(trailLength = v.roundToInt()) } },
-                )
-                LabeledSlider(
-                    label = stringResource(R.string.cfx_label_effect_lifetime, effect.lifetimeMs),
-                    value = effect.lifetimeMs.toFloat(),
-                    valueRange = 200f..1500f,
-                    onValueChange = { v -> onUpdate { it.copy(lifetimeMs = v.roundToInt()) } },
-                )
-                LabeledSlider(
-                    label = stringResource(R.string.cfx_label_opacity, (effect.opacity * 100f).roundToInt()),
-                    value = effect.opacity,
-                    valueRange = 0.15f..1.0f,
-                    onValueChange = { v -> onUpdate { it.copy(opacity = v) } },
-                )
-                LabeledSlider(
-                    label = stringResource(R.string.cfx_label_effect_speed, (effect.animationSpeed * 100f).roundToInt()),
-                    value = effect.animationSpeed,
-                    valueRange = 0.4f..2.0f,
-                    onValueChange = { v -> onUpdate { it.copy(animationSpeed = v) } },
-                )
-                LabeledSlider(
-                    label = stringResource(R.string.cfx_label_effect_fps, effect.targetFps),
-                    value = effect.targetFps.toFloat(),
-                    valueRange = 30f..60f,
-                    onValueChange = { v -> onUpdate { it.copy(targetFps = v.roundToInt()) } },
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SchemesTabContent(
-    context: android.content.Context,
-    store: CursorFxProfileStore.StoreSnapshot,
-    isVi: Boolean,
-    shizukuReady: Boolean,
-    busy: Boolean,
-    onSelectProfile: (String) -> Unit,
-    onApplyProfile: (String) -> Unit,
-    onSetDefault: (String) -> Unit,
-    onCreateProfile: () -> Unit,
-    onRenameProfile: (CursorProfile) -> Unit,
-    onDuplicateProfile: (String) -> Unit,
-    onDeleteProfile: (String) -> Unit,
-    onExportProfile: (CursorProfile) -> Unit,
-    onImportPack: () -> Unit,
-    onPickSlotFile: (CursorRole) -> Unit,
-    onEditSlotHotspot: (SchemeSlotEntry) -> Unit,
-    onClearSlot: (CursorRole) -> Unit,
-) {
-    val active = store.activeProfile()
-
-    // 1. Profile Management Card
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.cfx_section_profiles), style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onCreateProfile) { Text(stringResource(R.string.cfx_btn_new_profile)) }
-                OutlinedButton(onClick = onImportPack) { Text(stringResource(R.string.cfx_btn_import_windows_pack)) }
-            }
-
-            for (prof in store.profiles) {
-                val isSelected = prof.id == active.id
-                val isDefault = prof.id == store.settings.defaultProfileId
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    tonalElevation = if (isSelected) 4.dp else 1.dp,
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = prof.name + if (isDefault) " ★" else "",
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            Text(
-                                text = stringResource(R.string.cfx_profile_slots_count, prof.schemeSlots.size),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (!isSelected) {
-                                OutlinedButton(onClick = { onSelectProfile(prof.id) }) {
-                                    Text(stringResource(R.string.cfx_btn_edit))
-                                }
-                            }
-                            Button(
-                                onClick = { onApplyProfile(prof.id) },
-                                enabled = shizukuReady && !busy,
-                            ) {
-                                Text(stringResource(R.string.cfx_btn_apply))
-                            }
-                            if (!isDefault) {
-                                TextButton(onClick = { onSetDefault(prof.id) }) {
-                                    Text(stringResource(R.string.cfx_btn_set_default))
-                                }
-                            }
-                            TextButton(onClick = { onRenameProfile(prof) }) {
-                                Text(stringResource(R.string.cfx_btn_rename))
-                            }
-                            TextButton(onClick = { onDuplicateProfile(prof.id) }) {
-                                Text(stringResource(R.string.cfx_btn_duplicate))
-                            }
-                            TextButton(onClick = { onExportProfile(prof) }) {
-                                Text(stringResource(R.string.cfx_btn_export_zip))
-                            }
-                            if (store.profiles.size > 1) {
-                                TextButton(onClick = { onDeleteProfile(prof.id) }) {
-                                    Text(stringResource(R.string.cfx_btn_delete), color = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 2. Windows / Android Cursor Scheme Slots Card
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.cfx_section_scheme_slots, active.name), style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = stringResource(R.string.cfx_scheme_support_notice),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            for (role in CursorRole.entries) {
-                val slot = active.schemeSlots[role]
-                SchemeSlotRow(
-                    context = context,
-                    role = role,
-                    slot = slot,
-                    isVi = isVi,
-                    onPick = { onPickSlotFile(role) },
-                    onEditHotspot = { slot?.let(onEditSlotHotspot) },
-                    onClear = { onClearSlot(role) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SchemeSlotRow(
-    context: android.content.Context,
-    role: CursorRole,
-    slot: SchemeSlotEntry?,
-    isVi: Boolean,
-    onPick: () -> Unit,
-    onEditHotspot: () -> Unit,
-    onClear: () -> Unit,
-) {
-    val thumb = remember(slot?.assetFile) {
-        slot?.assetFile?.let { CursorFxProfileStore.decodeAssetStaticBitmap(context, it, 48) }
-    }
-    val thumbImage = remember(thumb) { thumb?.asImageBitmap() }
-    DisposableEffect(thumb) {
-        onDispose { thumb?.let { if (!it.isRecycled) it.recycle() } }
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-            .padding(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF161C26)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (thumbImage != null) {
-                Image(
-                    bitmap = thumbImage,
-                    contentDescription = role.enLabel,
-                    filterQuality = FilterQuality.None,
-                    modifier = Modifier.size(36.dp),
-                )
-            } else {
-                Text(
-                    text = "—",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF94A3B8),
-                )
-            }
-        }
-
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(if (isVi) role.viLabel else role.enLabel, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = if (role.applySupported) {
-                    stringResource(R.string.cfx_slot_verified_apply)
-                } else {
-                    stringResource(R.string.cfx_slot_preview_only)
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = if (role.applySupported) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (slot != null) {
-                val fSuffix = if (slot.frameCount > 1) " · ${slot.frameCount}f" else ""
-                Text(
-                    text = "${slot.displayName.ifBlank { slot.assetFile }} (${slot.format.uppercase(Locale.ROOT)}$fSuffix)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        Column(horizontalAlignment = Alignment.End) {
-            TextButton(onClick = onPick) {
-                Text(stringResource(if (slot == null) R.string.cfx_btn_choose else R.string.cfx_btn_replace))
-            }
-            if (slot != null) {
-                Row {
-                    TextButton(onClick = onEditHotspot) {
-                        Text(stringResource(R.string.cfx_btn_hotspot))
-                    }
-                    TextButton(onClick = onClear) {
-                        Text(stringResource(R.string.cfx_btn_clear))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AdvancedTabContent(
-    context: android.content.Context,
-    host: HostContext,
-    shizuku: ShizukuStatus,
-    dexText: String,
-    statusText: String,
-    state: CursorFxUiState,
-    settings: CursorFxSettings,
-    onUpdateSettings: ((CursorFxSettings) -> CursorFxSettings) -> Unit,
-    onProbeStatus: () -> Unit,
-    onProbeExtended: () -> Unit,
-) {
-    val shizukuReady = shizuku == ShizukuStatus.READY
-
-    // 1. DeX Integration & Safety
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.cfx_section_dex_safety), style = MaterialTheme.typography.titleMedium)
-            SwitchRow(
-                label = stringResource(R.string.cfx_setting_auto_apply_dex),
-                checked = settings.autoApplyOnDexConnect,
-                onCheckedChange = { v -> onUpdateSettings { it.copy(autoApplyOnDexConnect = v) } },
-            )
-            SwitchRow(
-                label = stringResource(R.string.cfx_setting_restore_disconnect),
-                checked = settings.restoreOnDisconnect,
-                onCheckedChange = { v -> onUpdateSettings { it.copy(restoreOnDisconnect = v) } },
-            )
-            Text(
-                text = stringResource(R.string.cfx_safety_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-
-    // 2. Status & Verification
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.cfx_section_status), style = MaterialTheme.typography.titleMedium)
-            StatusRow(stringResource(R.string.cfx_label_shizuku), shizuku.name)
-            StatusRow(stringResource(R.string.cfx_label_dex), dexText)
-            StatusRow(stringResource(R.string.cfx_label_cursor_state), statusText)
-            StatusRow(
-                stringResource(R.string.cfx_label_api_used),
-                state.apiUsed.ifBlank { stringResource(R.string.cfx_value_none) },
-            )
-            StatusRow(
-                stringResource(R.string.cfx_label_binder),
-                state.binderSummary.ifBlank { stringResource(R.string.cfx_value_none) },
-            )
-            if (state.lastDetail.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (state.lastCode.isNotBlank()) "[${state.lastCode}] ${state.lastDetail}" else state.lastDetail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (state.phase == CursorFxPhase.ERROR || state.phase == CursorFxPhase.BLOCKED) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-        }
-    }
-
-    // 3. Firmware Research & Diagnostics
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.cfx_section_diagnostics), style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onProbeStatus, enabled = shizukuReady && !state.busy) {
-                    Text(stringResource(R.string.cfx_btn_probe))
-                }
-                OutlinedButton(onClick = onProbeExtended, enabled = shizukuReady && !state.busy) {
-                    Text(stringResource(R.string.cfx_btn_probe_extended))
-                }
-                OutlinedButton(
-                    onClick = {
-                        val report = state.diagnosticReport
-                        if (report.isNotBlank()) {
-                            val cm = context.getSystemService(ClipboardManager::class.java)
-                            cm?.setPrimaryClip(ClipData.newPlainText("cursorfx_report", report))
-                            host.showMessage(context.getString(R.string.cfx_copied))
-                        }
-                    },
-                    enabled = state.diagnosticReport.isNotBlank(),
-                ) {
-                    Text(stringResource(R.string.cfx_btn_copy))
-                }
-            }
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-            ) {
-                SelectionContainer {
-                    Text(
-                        text = state.diagnosticReport.ifBlank { stringResource(R.string.cfx_diagnostics_empty) },
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        modifier = Modifier.padding(10.dp),
-                    )
-                }
+                LabeledSlider(stringResource(R.string.cfx_label_effect_size, effect.sizeDp.roundToInt()), effect.sizeDp, 6f..48f) { v -> onUpdate { it.copy(sizeDp = v) } }
+                LabeledSlider(stringResource(R.string.cfx_label_effect_density, (effect.particleDensity * 100f).roundToInt()), effect.particleDensity, 0.2f..2.0f) { v -> onUpdate { it.copy(particleDensity = v) } }
+                LabeledSlider(stringResource(R.string.cfx_label_effect_trail, effect.trailLength), effect.trailLength.toFloat(), 6f..40f) { v -> onUpdate { it.copy(trailLength = v.roundToInt()) } }
+                LabeledSlider(stringResource(R.string.cfx_label_effect_lifetime, effect.lifetimeMs), effect.lifetimeMs.toFloat(), 200f..1500f) { v -> onUpdate { it.copy(lifetimeMs = v.roundToInt()) } }
+                LabeledSlider(stringResource(R.string.cfx_label_opacity, (effect.opacity * 100f).roundToInt()), effect.opacity, 0.15f..1.0f) { v -> onUpdate { it.copy(opacity = v) } }
+                LabeledSlider(stringResource(R.string.cfx_label_effect_speed, (effect.animationSpeed * 100f).roundToInt()), effect.animationSpeed, 0.4f..2.0f) { v -> onUpdate { it.copy(animationSpeed = v) } }
+                LabeledSlider(stringResource(R.string.cfx_label_effect_fps, effect.targetFps), effect.targetFps.toFloat(), 30f..60f) { v -> onUpdate { it.copy(targetFps = v.roundToInt()) } }
             }
         }
     }
@@ -1160,6 +1043,13 @@ private fun effectTypeLabel(type: MotionEffectType): String = when (type) {
 }
 
 @Composable
+private fun effectQualityLabel(q: EffectQualityMode): String = when (q) {
+    EffectQualityMode.HIGH -> stringResource(R.string.cfx_quality_high)
+    EffectQualityMode.BALANCED -> stringResource(R.string.cfx_quality_balanced)
+    EffectQualityMode.LOW_OVERHEAD -> stringResource(R.string.cfx_quality_low)
+}
+
+@Composable
 private fun LabeledSlider(
     label: String,
     value: Float,
@@ -1183,38 +1073,16 @@ private fun SwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 12.dp),
-        )
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(text = label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
 @Composable
 private fun StatusRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(end = 12.dp),
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(text = label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 12.dp))
+        Text(text = value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
     }
 }

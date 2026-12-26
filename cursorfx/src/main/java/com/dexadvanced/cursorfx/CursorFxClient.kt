@@ -24,40 +24,55 @@ import rikka.shizuku.Shizuku
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Serialized, reusable Shizuku UID 2000 UserService client for Cursor Effects 0.1.0-dev.2.
- * Uses `SERVICE_VERSION = 2` so OTA updates from DEV.1 cleanly rebind the expanded AIDL contract.
+ * Serialized, reusable Shizuku UID 2000 UserService client for CursorFX 0.1.0-dev.3 (`SERVICE_VERSION = 3`).
+ * Provides a lock-free blocking fast path ([readCursorFrameBlocking]) for the dedicated
+ * high-priority input sampling thread so there is at most one in-flight Binder request and
+ * zero UI-thread Binder traffic.
  */
 object CursorFxClient {
     private const val PROCESS_SUFFIX = "cursorfx"
-    private const val SERVICE_VERSION = 2
+    private const val SERVICE_VERSION = 3
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val MAX_BIND_ATTEMPTS = 2
     private const val RETRY_SETTLE_MS = 300L
+
+    data class CursorFrameSample(
+        val x: Float,
+        val y: Float,
+        val validPos: Boolean,
+        val pointerType: Int,
+        val pointerSource: String,
+        val forceHideActive: Boolean,
+        val sampleTimeNs: Long,
+        val binderRttNs: Long,
+    )
 
     private val sessionMutex = Mutex()
     private val refLock = Any()
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val clientToken: IBinder = Binder()
 
-    @Volatile
-    private var boundArgs: Shizuku.UserServiceArgs? = null
-    @Volatile
-    private var boundConnection: ServiceConnection? = null
-    @Volatile
-    private var boundService: ICursorFxService? = null
-    @Volatile
-    private var boundDeathRecipient: IBinder.DeathRecipient? = null
-    @Volatile
-    private var boundBinder: IBinder? = null
+    @Volatile private var boundArgs: Shizuku.UserServiceArgs? = null
+    @Volatile private var boundConnection: ServiceConnection? = null
+    @Volatile private var boundService: ICursorFxService? = null
+    @Volatile private var boundDeathRecipient: IBinder.DeathRecipient? = null
+    @Volatile private var boundBinder: IBinder? = null
 
-    @Volatile
-    private var lastBindDiag: String = "idle"
+    @Volatile private var lastBindDiag: String = "idle"
 
     fun lastBindDiagnostic(): String = lastBindDiag
+
+    fun isConnected(): Boolean = boundService != null && boundBinder?.isBinderAlive == true
 
     private sealed interface BindOutcome {
         data class Connected(val service: ICursorFxService, val binder: IBinder) : BindOutcome
         data class Failed(val reason: String, val detail: String = "") : BindOutcome
+    }
+
+    suspend fun ensureConnected(context: Context): Boolean = sessionMutex.withLock {
+        if (ShizukuAccess.status() != ShizukuStatus.READY) return@withLock false
+        val app = context.applicationContext ?: context
+        ensureConnectedLocked(app) is BindOutcome.Connected
     }
 
     suspend fun probeStatus(context: Context, dexDisplayId: Int): CursorFxPolicy.ServiceReply =
@@ -65,6 +80,9 @@ object CursorFxClient {
 
     suspend fun probeExtendedApis(context: Context, dexDisplayId: Int): CursorFxPolicy.ServiceReply =
         callService(context) { it.probeExtendedApis(dexDisplayId) }
+
+    suspend fun probeCapabilities(context: Context, dexDisplayId: Int): CursorFxPolicy.ServiceReply =
+        callService(context) { it.probeCapabilities(dexDisplayId) }
 
     suspend fun applyCustomCursor(
         context: Context,
@@ -100,33 +118,73 @@ object CursorFxClient {
     suspend fun readActiveState(context: Context): CursorFxPolicy.ServiceReply =
         callService(context) { it.readActiveState() }
 
-    /**
-     * Lock-free fast path for 30-60Hz overlay position polling using the already-bound UserService.
-     * If not yet bound, binds cleanly once on demand; returns null if Shizuku is unavailable.
-     */
-    suspend fun readCursorPositionFast(context: Context, dexDisplayId: Int): Pair<Float, Float>? {
-        val current = boundService
-        val binder = boundBinder
-        val service = if (current != null && binder != null && binder.isBinderAlive) {
-            current
-        } else {
-            val app = context.applicationContext ?: context
-            val connected = sessionMutex.withLock {
-                if (ShizukuAccess.status() != ShizukuStatus.READY) return@withLock null
-                when (val outcome = ensureConnectedLocked(app)) {
-                    is BindOutcome.Connected -> outcome.service
-                    is BindOutcome.Failed -> null
-                }
-            }
-            connected ?: return null
-        }
+    suspend fun beginFullOverlayLease(
+        context: Context,
+        sessionId: String,
+        leaseMs: Long,
+        hardMaxDurationMs: Long,
+        dexDisplayId: Int,
+    ): CursorFxPolicy.ServiceReply = callService(context) {
+        it.beginFullOverlayLease(sessionId, leaseMs, hardMaxDurationMs, dexDisplayId, clientToken)
+    }
+
+    /** Fast non-blocking-UI renewal on the sampling/lease thread using the active Binder directly. */
+    fun renewFullOverlayLeaseDirect(sessionId: String, leaseMs: Long): Boolean {
+        val svc = boundService ?: return false
+        val binder = boundBinder ?: return false
+        if (!binder.isBinderAlive) return false
         return try {
-            val arr = service.readCursorPositionFast(dexDisplayId)
-            if (arr != null && arr.size >= 3 && arr[2] > 0.5f) {
-                arr[0] to arr[1]
-            } else {
-                null
+            svc.renewFullOverlayLease(sessionId, leaseMs)
+        } catch (_: DeadObjectException) {
+            clearCachedReferences()
+            false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    suspend fun endFullOverlayLease(
+        context: Context,
+        sessionId: String?,
+        reason: String,
+    ): CursorFxPolicy.ServiceReply = callService(context) {
+        it.endFullOverlayLease(sessionId, reason)
+    }
+
+    suspend fun testNativeCursorHideTimed(context: Context, durationSec: Int): CursorFxPolicy.ServiceReply =
+        callService(context) { it.testNativeCursorHideTimed(durationSec) }
+
+    suspend fun emergencyRestoreAll(context: Context, reason: String): CursorFxPolicy.ServiceReply =
+        callService(context) { it.emergencyRestoreAll(reason) }
+
+    /**
+     * Dedicated-thread synchronous Binder read (never call on UI thread!).
+     * At most one request in flight; attaches monotonic nanosecond timestamp & exact Binder RTT.
+     */
+    fun readCursorFrameBlocking(dexDisplayId: Int, usePhysical: Boolean): CursorFrameSample? {
+        val svc = boundService ?: return null
+        val binder = boundBinder ?: return null
+        if (!binder.isBinderAlive) return null
+        val t0 = SystemClock.elapsedRealtimeNanos()
+        return try {
+            val arr = svc.readCursorFrameFast(dexDisplayId, usePhysical)
+            val t1 = SystemClock.elapsedRealtimeNanos()
+            if (arr == null || arr.size < 6) return null
+            val src = when {
+                arr[4] > 1.5f -> "listener"
+                arr[4] > 0.5f -> "poll"
+                else -> "unknown"
             }
+            CursorFrameSample(
+                x = arr[0],
+                y = arr[1],
+                validPos = arr[2] > 0.5f,
+                pointerType = arr[3].toInt(),
+                pointerSource = src,
+                forceHideActive = arr[5] > 0.5f,
+                sampleTimeNs = t1,
+                binderRttNs = (t1 - t0).coerceAtLeast(0L),
+            )
         } catch (_: DeadObjectException) {
             clearCachedReferences()
             null
@@ -264,17 +322,13 @@ object CursorFxClient {
                     if (attemptDone.get()) return
                     if (service == null || !service.isBinderAlive) {
                         lastEvent = "connected_dead"
-                        if (!deferred.isCompleted) {
-                            deferred.complete(BindOutcome.Failed("BIND_DEAD", "binder null or dead on connect"))
-                        }
+                        if (!deferred.isCompleted) deferred.complete(BindOutcome.Failed("BIND_DEAD", "binder null or dead"))
                         return
                     }
                     val iface = runCatching { ICursorFxService.Stub.asInterface(service) }.getOrNull()
                     if (iface == null) {
                         lastEvent = "as_interface_null"
-                        if (!deferred.isCompleted) {
-                            deferred.complete(BindOutcome.Failed("BIND_NULL", "ICursorFxService.asInterface returned null"))
-                        }
+                        if (!deferred.isCompleted) deferred.complete(BindOutcome.Failed("BIND_NULL", "asInterface null"))
                         return
                     }
                     val recipient = IBinder.DeathRecipient {
@@ -296,31 +350,19 @@ object CursorFxClient {
 
                 override fun onServiceDisconnected(name: ComponentName?) {
                     lastEvent = "disconnected"
-                    synchronized(refLock) {
-                        if (connRef != null && boundConnection === connRef) {
-                            clearCachedReferencesLocked()
-                        }
-                    }
+                    synchronized(refLock) { if (connRef != null && boundConnection === connRef) clearCachedReferencesLocked() }
                     if (!deferred.isCompleted) deferred.complete(BindOutcome.Failed("BIND_DISCONNECTED"))
                 }
 
                 override fun onBindingDied(name: ComponentName?) {
                     lastEvent = "binding_died"
-                    synchronized(refLock) {
-                        if (connRef != null && boundConnection === connRef) {
-                            clearCachedReferencesLocked()
-                        }
-                    }
+                    synchronized(refLock) { if (connRef != null && boundConnection === connRef) clearCachedReferencesLocked() }
                     if (!deferred.isCompleted) deferred.complete(BindOutcome.Failed("BIND_DEAD"))
                 }
 
                 override fun onNullBinding(name: ComponentName?) {
                     lastEvent = "null_binding"
-                    synchronized(refLock) {
-                        if (connRef != null && boundConnection === connRef) {
-                            clearCachedReferencesLocked()
-                        }
-                    }
+                    synchronized(refLock) { if (connRef != null && boundConnection === connRef) clearCachedReferencesLocked() }
                     if (!deferred.isCompleted) deferred.complete(BindOutcome.Failed("BIND_NULL"))
                 }
             }
@@ -338,8 +380,7 @@ object CursorFxClient {
                 return BindOutcome.Failed("BIND_ERROR", formatted)
             }
 
-            val outcome = withTimeoutOrNull(BIND_TIMEOUT_MS) { deferred.await() }
-                ?: BindOutcome.Failed("BIND_TIMEOUT")
+            val outcome = withTimeoutOrNull(BIND_TIMEOUT_MS) { deferred.await() } ?: BindOutcome.Failed("BIND_TIMEOUT")
             attemptDone.set(true)
             val elapsed = SystemClock.elapsedRealtime() - startMs
 
@@ -391,16 +432,12 @@ object CursorFxClient {
         lastBindDiag = "stopped"
     }
 
-    private fun clearCachedReferences() = synchronized(refLock) {
-        clearCachedReferencesLocked()
-    }
+    private fun clearCachedReferences() = synchronized(refLock) { clearCachedReferencesLocked() }
 
     private fun clearCachedReferencesLocked() {
         val binder = boundBinder
         val recipient = boundDeathRecipient
-        if (binder != null && recipient != null) {
-            runCatching { binder.unlinkToDeath(recipient, 0) }
-        }
+        if (binder != null && recipient != null) runCatching { binder.unlinkToDeath(recipient, 0) }
         boundBinder = null
         boundDeathRecipient = null
         boundService = null

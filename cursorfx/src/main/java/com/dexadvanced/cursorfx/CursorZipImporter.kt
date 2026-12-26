@@ -3,6 +3,7 @@ package com.dexadvanced.cursorfx
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -229,6 +230,71 @@ object CursorZipImporter {
             )
         }
 
+        val (metaSchemeName, roleMap) = resolveRoleMappings(entries)
+        val staged = stageCursorEntries(entries, roleMap, skipped)
+        return PendingPackImport(
+            suggestedName = metaSchemeName?.ifBlank { null } ?: fallbackName,
+            items = staged,
+            skippedFiles = skipped,
+        )
+    }
+
+    /**
+     * Imports a Windows Cursor Scheme folder selected via Android SAF `OpenDocumentTree`.
+     * Bounded by [MAX_ZIP_ENTRIES] and [MAX_TOTAL_BYTES]; blocks all executables/scripts.
+     */
+    fun stageFromDocumentTree(context: Context, treeUri: Uri): PendingPackImport {
+        val resolver = context.contentResolver
+        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val fallbackName = rootDocId.substringAfterLast('/').substringAfterLast(':').ifBlank { "Windows Folder Scheme" }
+        val entries = mutableListOf<SafeArchiveEntry>()
+        val skipped = mutableListOf<String>()
+        var totalBytes = 0L
+        var visited = 0
+
+        fun walk(dirDocId: String, depth: Int) {
+            if (depth > 3 || visited >= MAX_ZIP_ENTRIES) return
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId)
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+            )
+            resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                while (cursor.moveToNext() && visited < MAX_ZIP_ENTRIES) {
+                    val docId = cursor.getString(0) ?: continue
+                    val name = cursor.getString(1)?.trim().orEmpty()
+                    val mime = cursor.getString(2).orEmpty()
+                    if (name.isEmpty() || name.startsWith(".")) continue
+                    visited++
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        walk(docId, depth + 1)
+                        continue
+                    }
+                    if (WindowsInfThemeParser.isForbiddenExtension(name)) {
+                        skipped.add("$name (blocked executable/script)")
+                        continue
+                    }
+                    val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                    if (ext !in setOf("cur", "ani", "png", "webp", "inf", "theme")) {
+                        continue
+                    }
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    val limit = if (ext in setOf("inf", "theme")) MAX_TEXT_META_BYTES else MAX_ENTRY_BYTES
+                    val bytes = runCatching { readBoundedUri(context, docUri, limit) }.getOrElse { err ->
+                        skipped.add("$name (${err.message})")
+                        continue
+                    }
+                    totalBytes += bytes.size
+                    if (totalBytes > MAX_TOTAL_BYTES) {
+                        throw SecurityException("Selected folder exceeds $MAX_TOTAL_BYTES byte import limit")
+                    }
+                    entries.add(SafeArchiveEntry(name, name, bytes))
+                }
+            }
+        }
+
+        walk(rootDocId, depth = 0)
         val (metaSchemeName, roleMap) = resolveRoleMappings(entries)
         val staged = stageCursorEntries(entries, roleMap, skipped)
         return PendingPackImport(

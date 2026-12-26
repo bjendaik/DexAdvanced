@@ -9,7 +9,9 @@ import kotlin.math.sin
 
 /**
  * Windows + Android/Samsung cursor scheme states.
- * Only roles confirmed on real hardware (`NORMAL`) are marked [applySupported] = true.
+ * - [nativeApplySupported] = true ONLY for roles verified via native `setDefaultPointerIcon` (`NORMAL`).
+ * - [overlayContextSupported] = true for roles mapped to verified Android/Samsung PointerIcon types
+ *   in Full Cursor Overlay Mode.
  */
 enum class CursorRole(
     val key: String,
@@ -17,28 +19,33 @@ enum class CursorRole(
     val themeKey: String,
     val androidPointerType: Int,
     val applySupported: Boolean,
+    val overlayContextSupported: Boolean,
     val enLabel: String,
     val viLabel: String,
 ) {
-    NORMAL("normal", 0, "Arrow", 1000, true, "Normal Select", "Chọn thông thường"),
-    HELP("help", 1, "Help", 1003, false, "Help Select", "Chọn trợ giúp"),
-    WORKING_BG("working_bg", 2, "AppStarting", 1004, false, "Working in Background", "Đang chạy nền"),
-    BUSY("busy", 3, "Wait", 1004, false, "Busy", "Đang bận"),
-    PRECISION("precision", 4, "Crosshair", 1007, false, "Precision Select", "Chọn chính xác"),
-    TEXT("text", 5, "IBeam", 1008, false, "Text Select", "Chọn văn bản"),
-    UNAVAILABLE("unavailable", 7, "No", 1012, false, "Unavailable", "Không khả dụng"),
-    RESIZE_NS("resize_ns", 8, "SizeNS", 1015, false, "Vertical Resize", "Đổi cỡ dọc"),
-    RESIZE_EW("resize_ew", 9, "SizeWE", 1014, false, "Horizontal Resize", "Đổi cỡ ngang"),
-    RESIZE_NWSE("resize_nwse", 10, "SizeNWSE", 1017, false, "Diagonal Resize 1", "Đổi cỡ chéo 1"),
-    RESIZE_NESW("resize_nesw", 11, "SizeNESW", 1016, false, "Diagonal Resize 2", "Đổi cỡ chéo 2"),
-    MOVE("move", 12, "SizeAll", 1013, false, "Move", "Di chuyển"),
-    LINK("link", 14, "Hand", 1002, false, "Link Select", "Chọn liên kết"),
-    GRAB("grab", -1, "Grab", 1020, false, "Grab (Android)", "Nắm kéo (Android)"),
-    GRABBING("grabbing", -1, "Grabbing", 1021, false, "Grabbing (Android)", "Đang kéo (Android)"),
-    CONTEXT_MENU("context_menu", -1, "ContextMenu", 1001, false, "Context Menu (Android)", "Menu ngữ cảnh"),
-    COPY("copy", -1, "Copy", 1011, false, "Copy (Android)", "Sao chép"),
-    ZOOM_IN("zoom_in", -1, "ZoomIn", 1018, false, "Zoom In (Android)", "Phóng to"),
-    ZOOM_OUT("zoom_out", -1, "ZoomOut", 1019, false, "Zoom Out (Android)", "Thu nhỏ");
+    NORMAL("normal", 0, "Arrow", 1000, true, true, "Normal Select", "Chọn thông thường"),
+    HELP("help", 1, "Help", 1003, false, true, "Help Select", "Chọn trợ giúp"),
+    WORKING_BG("working_bg", 2, "AppStarting", 1004, false, false, "Working in Background", "Đang chạy nền"),
+    BUSY("busy", 3, "Wait", 1004, false, true, "Busy", "Đang bận"),
+    PRECISION("precision", 4, "Crosshair", 1007, false, true, "Precision Select", "Chọn chính xác"),
+    TEXT("text", 5, "IBeam", 1008, false, true, "Text Select", "Chọn văn bản"),
+    VERTICAL_TEXT("vertical_text", -1, "VerticalText", 1009, false, true, "Vertical Text", "Văn bản dọc"),
+    CELL("cell", -1, "Cell", 1006, false, true, "Cell Select", "Chọn ô bảng"),
+    UNAVAILABLE("unavailable", 7, "No", 1012, false, true, "Unavailable", "Không khả dụng"),
+    RESIZE_NS("resize_ns", 8, "SizeNS", 1015, false, true, "Vertical Resize", "Đổi cỡ dọc"),
+    RESIZE_EW("resize_ew", 9, "SizeWE", 1014, false, true, "Horizontal Resize", "Đổi cỡ ngang"),
+    RESIZE_NWSE("resize_nwse", 10, "SizeNWSE", 1017, false, true, "Diagonal Resize 1 (NW-SE)", "Đổi cỡ chéo 1 (NW-SE)"),
+    RESIZE_NESW("resize_nesw", 11, "SizeNESW", 1016, false, true, "Diagonal Resize 2 (NE-SW)", "Đổi cỡ chéo 2 (NE-SW)"),
+    MOVE("move", 12, "SizeAll", 1013, false, true, "Move", "Di chuyển"),
+    LINK("link", 14, "Hand", 1002, false, true, "Link Select", "Chọn liên kết"),
+    GRAB("grab", -1, "Grab", 1020, false, true, "Open Hand (Grab)", "Bàn tay mở (Grab)"),
+    GRABBING("grabbing", -1, "Grabbing", 1021, false, true, "Closed Hand (Grabbing)", "Bàn tay nắm (Grabbing)"),
+    CONTEXT_MENU("context_menu", -1, "ContextMenu", 1001, false, true, "Context Menu", "Menu ngữ cảnh"),
+    ALIAS("alias", -1, "Alias", 1010, false, true, "Alias / Shortcut", "Lối tắt (Alias)"),
+    COPY("copy", -1, "Copy", 1011, false, true, "Copy", "Sao chép"),
+    ZOOM_IN("zoom_in", -1, "ZoomIn", 1018, false, true, "Zoom In", "Phóng to"),
+    ZOOM_OUT("zoom_out", -1, "ZoomOut", 1019, false, true, "Zoom Out", "Thu nhỏ"),
+    HANDWRITING("handwriting", -1, "Handwriting", 1022, false, true, "Handwriting", "Viết tay");
 
     companion object {
         fun fromKey(key: String?): CursorRole? = entries.firstOrNull { it.key.equals(key, ignoreCase = true) }
@@ -47,6 +54,37 @@ enum class CursorRole(
 
         fun fromThemeKey(themeKey: String?): CursorRole? =
             entries.firstOrNull { it.themeKey.equals(themeKey?.trim(), ignoreCase = true) }
+    }
+}
+
+enum class RenderingMode(val key: String) {
+    NATIVE("native"),
+    FULL_OVERLAY_EXPERIMENTAL("full_overlay_experimental");
+
+    companion object {
+        fun fromKey(key: String?): RenderingMode =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: NATIVE
+    }
+}
+
+enum class RenderBackend(val key: String) {
+    HARDWARE_VIEW("hardware_view"),
+    HARDWARE_SURFACE_VIEW("hardware_surface_view");
+
+    companion object {
+        fun fromKey(key: String?): RenderBackend =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: HARDWARE_VIEW
+    }
+}
+
+enum class EffectQualityMode(val key: String, val maxParticles: Int, val fpsCap: Int) {
+    HIGH("high", 96, 60),
+    BALANCED("balanced", 56, 45),
+    LOW_OVERHEAD("low_overhead", 28, 30);
+
+    companion object {
+        fun fromKey(key: String?): EffectQualityMode =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: BALANCED
     }
 }
 
@@ -209,6 +247,8 @@ data class SchemeSlotEntry(
     val originalWidth: Int = 64,
     val originalHeight: Int = 64,
     val frameCount: Int = 1,
+    val sizeScale: Float = 1.0f,
+    val animateInOverlay: Boolean = true,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("role", role.key)
@@ -220,6 +260,8 @@ data class SchemeSlotEntry(
         .put("originalWidth", originalWidth)
         .put("originalHeight", originalHeight)
         .put("frameCount", frameCount)
+        .put("sizeScale", sizeScale.toDouble())
+        .put("animateInOverlay", animateInOverlay)
 
     companion object {
         fun fromJson(obj: JSONObject): SchemeSlotEntry? {
@@ -236,6 +278,8 @@ data class SchemeSlotEntry(
                 originalWidth = obj.optInt("originalWidth", 64).coerceAtLeast(1),
                 originalHeight = obj.optInt("originalHeight", 64).coerceAtLeast(1),
                 frameCount = obj.optInt("frameCount", 1).coerceAtLeast(1),
+                sizeScale = obj.optDouble("sizeScale", 1.0).toFloat().coerceIn(0.5f, 2.0f),
+                animateInOverlay = obj.optBoolean("animateInOverlay", true),
             )
         }
     }
@@ -252,6 +296,7 @@ data class MotionEffectConfig(
     val opacity: Float = 0.85f,
     val animationSpeed: Float = 1.0f,
     val targetFps: Int = 60,
+    val quality: EffectQualityMode = EffectQualityMode.BALANCED,
 ) {
     fun clamped(): MotionEffectConfig = copy(
         particleDensity = particleDensity.coerceIn(0.2f, 2.0f),
@@ -274,6 +319,7 @@ data class MotionEffectConfig(
         .put("opacity", opacity.toDouble())
         .put("animationSpeed", animationSpeed.toDouble())
         .put("targetFps", targetFps)
+        .put("quality", quality.key)
 
     companion object {
         fun fromJson(obj: JSONObject?): MotionEffectConfig {
@@ -289,6 +335,7 @@ data class MotionEffectConfig(
                 opacity = obj.optDouble("opacity", 0.85).toFloat(),
                 animationSpeed = obj.optDouble("animationSpeed", 1.0).toFloat(),
                 targetFps = obj.optInt("targetFps", 60),
+                quality = EffectQualityMode.fromKey(obj.optString("quality")),
             ).clamped()
         }
     }
@@ -299,6 +346,7 @@ data class CursorProfile(
     val name: String,
     val appearance: CursorAppearanceConfig = CursorAppearanceConfig(),
     val schemeSlots: Map<CursorRole, SchemeSlotEntry> = emptyMap(),
+    val oemRoleOverrides: Map<Int, CursorRole> = emptyMap(),
     val effect: MotionEffectConfig = MotionEffectConfig(),
     val updatedAtMs: Long = System.currentTimeMillis(),
 ) {
@@ -307,11 +355,16 @@ data class CursorProfile(
         for ((_, entry) in schemeSlots.entries.sortedBy { it.key.ordinal }) {
             slots.put(entry.toJson())
         }
+        val oemObj = JSONObject()
+        for ((typeId, role) in oemRoleOverrides.entries.sortedBy { it.key }) {
+            oemObj.put(typeId.toString(), role.key)
+        }
         return JSONObject()
             .put("id", id)
             .put("name", name)
             .put("appearance", appearance.toJson())
             .put("schemeSlots", slots)
+            .put("oemRoleOverrides", oemObj)
             .put("effect", effect.toJson())
             .put("updatedAtMs", updatedAtMs)
     }
@@ -329,11 +382,23 @@ data class CursorProfile(
                     if (item != null) slotMap[item.role] = item
                 }
             }
+            val oemMap = linkedMapOf<Int, CursorRole>()
+            val oemObj = obj.optJSONObject("oemRoleOverrides")
+            if (oemObj != null) {
+                val keys = oemObj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val idInt = key.toIntOrNull() ?: continue
+                    val role = CursorRole.fromKey(oemObj.optString(key)) ?: continue
+                    oemMap[idInt] = role
+                }
+            }
             return CursorProfile(
                 id = id,
                 name = name,
                 appearance = CursorAppearanceConfig.fromJson(obj.optJSONObject("appearance")),
                 schemeSlots = slotMap,
+                oemRoleOverrides = oemMap,
                 effect = MotionEffectConfig.fromJson(obj.optJSONObject("effect")),
                 updatedAtMs = obj.optLong("updatedAtMs", 0L),
             )
@@ -347,6 +412,11 @@ data class CursorFxSettings(
     val restoreOnDisconnect: Boolean = true,
     val defaultProfileId: String = DEFAULT_PROFILE_ID,
     val activeProfileId: String = DEFAULT_PROFILE_ID,
+    val renderingMode: RenderingMode = RenderingMode.NATIVE,
+    val renderBackend: RenderBackend = RenderBackend.HARDWARE_VIEW,
+    val coordinateSpace: CursorCoordinateMapper.CoordinateSpace = CursorCoordinateMapper.CoordinateSpace.LOGICAL,
+    val samplingTargetHz: Int = 0, // 0 = Auto (matches display refresh rate, 60..120Hz)
+    val fullOverlayTimedSafetySec: Int = 0, // 0 = continuous with 4s Shizuku lease watchdog; >0 = hard session cap
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("enabled", enabled)
@@ -354,6 +424,11 @@ data class CursorFxSettings(
         .put("restoreOnDisconnect", restoreOnDisconnect)
         .put("defaultProfileId", defaultProfileId)
         .put("activeProfileId", activeProfileId)
+        .put("renderingMode", renderingMode.key)
+        .put("renderBackend", renderBackend.key)
+        .put("coordinateSpace", coordinateSpace.key)
+        .put("samplingTargetHz", samplingTargetHz)
+        .put("fullOverlayTimedSafetySec", fullOverlayTimedSafetySec)
 
     companion object {
         const val DEFAULT_PROFILE_ID = "default_neon"
@@ -366,6 +441,11 @@ data class CursorFxSettings(
                 restoreOnDisconnect = obj.optBoolean("restoreOnDisconnect", true),
                 defaultProfileId = obj.optString("defaultProfileId", DEFAULT_PROFILE_ID).ifBlank { DEFAULT_PROFILE_ID },
                 activeProfileId = obj.optString("activeProfileId", DEFAULT_PROFILE_ID).ifBlank { DEFAULT_PROFILE_ID },
+                renderingMode = RenderingMode.fromKey(obj.optString("renderingMode")),
+                renderBackend = RenderBackend.fromKey(obj.optString("renderBackend")),
+                coordinateSpace = CursorCoordinateMapper.CoordinateSpace.fromKey(obj.optString("coordinateSpace")),
+                samplingTargetHz = obj.optInt("samplingTargetHz", 0).let { if (it in setOf(0, 60, 90, 120)) it else 0 },
+                fullOverlayTimedSafetySec = obj.optInt("fullOverlayTimedSafetySec", 0).coerceIn(0, 600),
             )
         }
     }
@@ -382,10 +462,6 @@ object CursorGeometryMath {
         val hotspotY: Float,
     )
 
-    /**
-     * Computes final rendered dimensions and exact click hotspot when scaling, changing aspect ratio,
-     * or rotating a cursor Bitmap. Clamps hotspot safely inside `[0, width - 1] x [0, height - 1]`.
-     */
     fun computeMetrics(
         sourceWidth: Int,
         sourceHeight: Int,
@@ -422,7 +498,6 @@ object CursorGeometryMath {
             )
         }
 
-        // Rotate hotspot around bitmap center so tip remains aligned with the rotated graphics.
         val cx = (baseW - 1) / 2f
         val cy = (baseH - 1) / 2f
         val rad = c.rotationDegrees * (PI / 180.0)

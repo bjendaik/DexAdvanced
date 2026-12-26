@@ -5,6 +5,7 @@ import android.os.IBinder;
 interface ICursorFxService {
     String probeStatus(int dexDisplayId);
     String probeExtendedApis(int dexDisplayId);
+    String probeCapabilities(int dexDisplayId);
     String applyCustomCursor(
         in byte[] pngBytes,
         float hotspotX,
@@ -25,5 +26,17 @@ interface ICursorFxService {
     String restoreOriginalCursor(String reason, boolean forceRestore);
     String readActiveState();
     float[] readCursorPositionFast(int dexDisplayId);
+    float[] readCursorFrameFast(int dexDisplayId, boolean usePhysical);
+    String beginFullOverlayLease(
+        String sessionId,
+        long leaseMs,
+        long hardMaxDurationMs,
+        int dexDisplayId,
+        IBinder clientToken
+    );
+    boolean renewFullOverlayLease(String sessionId, long leaseMs);
+    String endFullOverlayLease(String sessionId, String reason);
+    String testNativeCursorHideTimed(int durationSec);
+    String emergencyRestoreAll(String reason);
     void destroy();
 }
