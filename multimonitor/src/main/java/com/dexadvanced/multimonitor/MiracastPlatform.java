@@ -81,7 +81,6 @@ final class MiracastPlatform {
             if (info == null) continue;
             String name = (String) field(info, "name");
             int type = (int) field(info, "type");
-            if (WindowDragAssist.isIsolatedResetDisplay(name, type)) continue;
             Display.Mode mode = (Display.Mode) call(info, "getMode");
             screens.add(new Screen(id, (String) field(info, "uniqueId"), name,
                     type, (int) field(info, "layerStack"),

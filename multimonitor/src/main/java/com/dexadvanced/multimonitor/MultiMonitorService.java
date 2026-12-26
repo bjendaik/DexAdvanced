@@ -47,9 +47,9 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     private final WindowDragAssist windowDrag;
     private final Runnable pointerSync = this::syncPointerLayout;
     private final DisplayManager.DisplayListener pointerDisplays = new DisplayManager.DisplayListener() {
-        @Override public void onDisplayAdded(int id) { if (id != windowDrag.isolatedDisplayId()) { windowDrag.displaysChanged(); schedulePointerReconnect(id); } }
-        @Override public void onDisplayChanged(int id) { if (id != windowDrag.isolatedDisplayId()) { windowDrag.displaysChanged(); schedulePointerSync(); } }
-        @Override public void onDisplayRemoved(int id) { if (id != windowDrag.isolatedDisplayId()) { windowDrag.displaysChanged(); schedulePointerSync(); } }
+        @Override public void onDisplayAdded(int id) { windowDrag.displaysChanged(); schedulePointerReconnect(id); }
+        @Override public void onDisplayChanged(int id) { windowDrag.displaysChanged(); schedulePointerSync(); }
+        @Override public void onDisplayRemoved(int id) { windowDrag.displaysChanged(); schedulePointerSync(); }
     };
     private final Runnable poll = this::observeAttempt;
     private final Runnable endScan = this::finishDiscovery;
@@ -532,21 +532,15 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     }
 
     @Override public String testNativeTransfer(int taskId, int targetDisplayId, String methodKey) {
-        return asShell(() -> windowDrag.testNativeTaskTransfer(taskId, targetDisplayId, methodKey, platform().screens()));
+        return asShell(() -> "Retired in DEV12");
     }
 
     @Override public void setEdgeSnapRecoveryEnabled(boolean enabled) {
-        asShell(() -> {
-            windowDrag.setRecoveryEnabled(enabled);
-            return null;
-        });
+        asShell(() -> null);
     }
 
     @Override public void setNativeTransferMode(int modeCode) {
-        asShell(() -> {
-            windowDrag.setTransferMode(modeCode);
-            return null;
-        });
+        asShell(() -> null);
     }
 
     @Override public String probeDragHandoff() {
@@ -554,21 +548,15 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     }
 
     @Override public String testExactDeskTransfer(int taskId, int targetDisplayId, int targetDeskId) {
-        return asShell(() -> windowDrag.testExactDeskTransfer(taskId, targetDisplayId, targetDeskId, platform().screens()));
+        return asShell(() -> "Retired in DEV12");
     }
 
     @Override public void setLegacyResetExperiment(boolean enabled, boolean immediateOnDragStart, int targetCode) {
-        asShell(() -> {
-            windowDrag.setLegacyResetExperiment(enabled, immediateOnDragStart, targetCode);
-            return null;
-        });
+        asShell(() -> null);
     }
 
     @Override public void setForceDev2Baseline(boolean enabled) {
-        asShell(() -> {
-            windowDrag.setForceDev2Baseline(enabled);
-            return null;
-        });
+        asShell(() -> null);
     }
 
     @Override public synchronized void restorePointerLayout() {

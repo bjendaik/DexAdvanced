@@ -165,8 +165,8 @@ private fun Bundle.toDiagSnapshot(
     bindingError: String = "",
     serviceAvailable: Boolean = false,
 ): MultiMonitorDiagSnapshot {
-    val targetCode = getInt("dragEffectiveTarget", WindowDragAssist.TARGET_EXTERNAL)
-    val effectiveTarget = runCatching { WindowDragAssist.ResetTarget.fromCode(targetCode).label }.getOrDefault("external")
+    val targetCode = getInt("dragEffectiveTarget", WindowDragAssist.TARGET_PHONE)
+    val effectiveTarget = runCatching { WindowDragAssist.ResetTarget.fromCode(targetCode).label }.getOrDefault("display0")
     return MultiMonitorDiagSnapshot(
         shizukuStatus = shizukuStatus,
         bindingError = bindingError,
@@ -339,22 +339,6 @@ internal object MultiMonitorClient {
     internal fun setDragEnabled(remote: IMultiMonitor, enabled: Boolean) {
         if (enabled) setPending("drag_pending", true)
         remote.setWindowDragEnabled(enabled)
-    }
-
-    internal fun setDragMode(remote: IMultiMonitor, mode: Int) {
-        remote.setWindowDragMode(mode)
-    }
-
-    internal fun setDragResetDelay(remote: IMultiMonitor, delayMs: Int) {
-        remote.setWindowDragResetDelay(delayMs)
-    }
-
-    internal fun setDragResetTarget(remote: IMultiMonitor, target: Int) {
-        remote.setWindowDragResetTarget(target)
-    }
-
-    internal fun setDragEdgeThresholdDp(remote: IMultiMonitor, thresholdDp: Int) {
-        remote.setWindowDragEdgeThresholdDp(thresholdDp)
     }
 
     internal fun setFlowPointerToDeviceScreen(remote: IMultiMonitor, enabled: Boolean) {

@@ -30,8 +30,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** DEV-only Samsung cross-display drag workaround; all system changes are owned and journaled. */
@@ -46,18 +44,11 @@ final class WindowDragAssist {
     static final int TARGET_EXTERNAL = 2;
     static final int TARGET_AUTO = 3;
     static final int TARGET_ISOLATED_VIRTUAL = 4;
-    static final String VIRTUAL_DISPLAY_NAME = IsolatedResetDisplay.NAME;
-    static final String LEGACY_VIRTUAL_DISPLAY_NAME = IsolatedResetDisplay.LEGACY_NAME;
     static final long RESET_DEBOUNCE_MS = 100L;
     static final long EDGE_POLL_MS = 20L;
     private static final long EDGE_IDLE_STOP_MS = 10_000L;
     private static final int MAX_RECENT_EVENTS = 24;
     private static final int MAX_EVENT_DETAIL = 140;
-
-    static boolean isIsolatedResetDisplay(String name, int type) {
-        return type == MiracastPlatform.TYPE_VIRTUAL
-                && (VIRTUAL_DISPLAY_NAME.equals(name) || LEGACY_VIRTUAL_DISPLAY_NAME.equals(name));
-    }
 
     private static final String TAG = "DeXWindowDrag";
     private static final String PORT = "dexadvanced-window-drag-reset";
@@ -138,7 +129,6 @@ final class WindowDragAssist {
                 && (s.flags() & Display.FLAG_PRIVATE) == 0
                 && s.layerStack() >= 0
                 && !s.virtual()
-                && !isIsolatedResetDisplay(s.name(), s.type())
                 && (s.type() == MiracastPlatform.TYPE_WIRED || s.type() == MiracastPlatform.TYPE_WIFI);
     }
 
@@ -229,19 +219,6 @@ final class WindowDragAssist {
         static final DragEvent NONE = new DragEvent(DragEventType.NONE, 0L, "", false, false);
     }
 
-    record ViewportCheck(boolean found, boolean active, String summary) {}
-    record MouseBindingCheck(boolean found, String associatedPort, String associatedUniqueId,
-                             int boundDisplayId, String boundUniqueId, String rawSummary) {
-        boolean matchesDisplay(int displayId, String uniqueId) {
-            if (!found) return false;
-            boolean uniqueMatches = uniqueId != null && !uniqueId.isEmpty()
-                    && (uniqueId.equals(boundUniqueId) || uniqueId.equals(associatedUniqueId));
-            boolean idMatches = displayId > Display.DEFAULT_DISPLAY && boundDisplayId == displayId;
-            return uniqueMatches || idMatches;
-        }
-    }
-    record IsolationVerdict(boolean verified, String reason) {}
-
     interface Screens { List<MiracastPlatform.Screen> get() throws Exception; }
     interface PhoneTopology { Boolean inTopology(List<MiracastPlatform.Screen> screens); }
     interface TopologyProbe { Boolean inTopology(List<MiracastPlatform.Screen> screens, int displayId); }
@@ -267,7 +244,6 @@ final class WindowDragAssist {
     private final ScheduledExecutorService recoveryWorker = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "dex-snap-recovery"); t.setDaemon(true); return t;
     });
-    private volatile boolean recoveryEnabled; // DEV8: Default OFF, independent of DEV2 reset.
     private volatile List<EdgeTriggerGeometry.DexTile> cachedDexTiles = List.of();
     private volatile List<EdgeTriggerGeometry.SharedEdge> cachedSharedEdges = List.of();
     private volatile CursorPositionReader cursorReader;
@@ -376,10 +352,6 @@ final class WindowDragAssist {
             }
         });
         worker.scheduleWithFixedDelay(this::tick, 0, 1, TimeUnit.SECONDS);
-    }
-
-    int isolatedDisplayId() {
-        return -1;
     }
 
     static boolean supported() {
@@ -702,41 +674,8 @@ final class WindowDragAssist {
         }
     }
 
-    /** Retired in DEV12 (no DEV2 runtime mode or fallback). */
-    void setForceDev2Baseline(boolean forced) {
-        if (closed) throw new IllegalStateException("Window drag service is closed");
-        tracker.appendNote("DEV2_OVERRIDE_IGNORED -> display0_only_policy");
-    }
-
-    /** Compatibility shim for AIDL transaction 32 (retired in DEV12). */
-    void setLegacyResetExperiment(boolean enabled, boolean immediateOnDragStart, int targetCode) {
-        if (closed) throw new IllegalStateException("Window drag service is closed");
-        tracker.appendNote("LEGACY_SHIM_IGNORED -> display0_only_policy");
-    }
-
     boolean hasActiveNativeDrag() {
         return edgeSnapDiag.hasActiveNativeDrag(SystemClock.elapsedRealtime());
-    }
-
-    void setRecoveryEnabled(boolean enabled) {
-        setTransferMode(enabled
-                ? EdgeSnapRecoveryStateMachine.Mode.OBSERVE_ONLY.code
-                : EdgeSnapRecoveryStateMachine.Mode.OFF.code);
-    }
-
-    void setTransferMode(int modeCode) {
-        if (closed) throw new IllegalStateException("Window drag service is closed");
-        var next = EdgeSnapRecoveryStateMachine.Mode.fromCode(modeCode);
-        recoveryEnabled = next != EdgeSnapRecoveryStateMachine.Mode.OFF;
-        recoveryFsm.setMode(next);
-        if (recoveryEnabled) {
-            recoveryWorker.execute(() -> {
-                buttonObserver.probe();
-                syncButtonCapability();
-                NativeTaskTransfer.refreshHierarchyCache(topologyRegistry, deskResolver);
-            });
-        }
-        tracker.appendNote("DEV9_MODE -> " + next.label + " (independent of DEV2 reset; passive during drag)");
     }
 
     private void syncButtonCapability() {
@@ -749,13 +688,6 @@ final class WindowDragAssist {
             default -> EdgeSnapRecoveryStateMachine.CapabilityState.UNKNOWN;
         };
         recoveryFsm.setPhysicalButtonCapability(mapped);
-    }
-
-    private void maybeScheduleRecovery(long sessionId) {
-        // DEV9 native-first rule: NEVER invoke moveTaskToDesk during an active physical drag!
-        // Keep recovery strictly passive until a verified non-root first-edge mechanism exists.
-        if (!recoveryEnabled || closed) return;
-        edgeSnapDiag.syncFromRecoverySnapshot(recoveryFsm.snapshot());
     }
 
     private void syncRecoveryDisplaySet(List<MiracastPlatform.Screen> current) {
@@ -903,19 +835,6 @@ final class WindowDragAssist {
     Bundle listTransferableTasks(List<MiracastPlatform.Screen> current) {
         topologyRegistry.updateWithDiff(current, recoveryFsm.sourceDisplayId(), recoveryFsm.intendedTargetDisplayId());
         return NativeTaskTransfer.listActiveTasksAndDesksBundle(topologyRegistry, deskResolver);
-    }
-
-    String testNativeTaskTransfer(int taskId, int targetDisplayId, String methodKey,
-                                  List<MiracastPlatform.Screen> current) {
-        return testExactDeskTransfer(taskId, targetDisplayId, -1, current);
-    }
-
-    String testExactDeskTransfer(int taskId, int targetDisplayId, int targetDeskId,
-                                 List<MiracastPlatform.Screen> current) {
-        topologyRegistry.updateWithDiff(current, recoveryFsm.sourceDisplayId(), recoveryFsm.intendedTargetDisplayId());
-        return NativeTaskTransfer.executeMoveTaskToDesk(
-                taskId, targetDisplayId, targetDeskId,
-                topologyRegistry, deskResolver, edgeSnapDiag, recoveryFsm, true).report();
     }
 
     private boolean updatePhoneTopology(List<MiracastPlatform.Screen> current) {
@@ -2360,7 +2279,6 @@ final class WindowDragAssist {
     void destroy() {
         requested = false;
         closed = true;
-        recoveryEnabled = false;
         recoveryFsm.onShizukuDisconnected();
         stopInput();
         recoveryWorker.shutdownNow();
