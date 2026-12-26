@@ -1,7 +1,7 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.2.1-dev.10",
+  "version": "1.2.1-dev.11",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
@@ -31,37 +31,37 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.2.1-dev.10",
+    "version": "1.2.1-dev.11",
     "releaseDate": "2026-12-26",
     "translations": {
       "en": {
         "features": [
-          "Adds isolated Legacy Reset Experiment (default OFF, stored separately in window-drag-legacy-experiment.json) reproducing historical DEV commits c37d219, 1dbe29f, 49a5e9f, and 33c5483: independent toggles for immediate drag-start reset (zero delay, once per gesture, no concurrent edge polling) and virtual mouse reset target (External display vs Display 0 — Legacy Phone).",
-          "Enforces strict Display 0 eligibility: disabled and overridden to External whenever Phone Pointer is ON; checks topology exclusion independently of display power state (OFF/DOZE/ON) and fails closed without substituting another target when Display 0 cannot be verified.",
-          "Expands diagnostics to === DEV10 NATIVE DRAG CONTINUITY REPORT === with requested vs effective trigger/target, Display 0 power & wake detection, virtual vs physical mouse IDs, ResetCountPerGesture, DragStartToResetMs, ResetToPointerLockReleaseMs, ResetToFirstCrossingMs, ResetToNativeDragEndMs, and deferred mid-drag switch protection."
+          "Stabilizes and locks the physical-device-confirmed DEV10 Immediate + Display 0 legacy reset path (uinput, REL_X=1, 0ms, Phone Pointer OFF) while keeping 100% of the DEV2 baseline unchanged whenever Legacy Reset Experiment is OFF.",
+          "Adds immutable per-session configuration snapshots (SessionConfigurationSnapshot) and configuration-grouped session statistics (excluding unknown-config entries from per-config rates) inside === DEV11 NATIVE DRAG CONTINUITY REPORT ===.",
+          "Adds read-only phone-screen wake correlation telemetry (PhonePowerStateBeforeReset/AfterReset, PhoneWakeTransitionObserved/Timestamp, PhoneWakeCorrelation, PhoneWakeCauseConfidence) and an explanatory UI warning that Display 0 routing may wake the phone screen."
         ],
         "fixes": [
-          "Prevents duplicate session history entries via an archived guard on SessionState.",
-          "Excludes pointer crossings occurring after actual WM Shell drag termination from continuous drag counts (reported in PostDragEndCrossingsIgnored).",
-          "Ensures prematurely cancelled or source-snapped sessions never report NativeDragSurvivedFirstCrossing=TRUE."
+          "Fixes diagnostic session contamination: freezes the first matched WM_DRAG_END (s#20), rejects unrelated resize ctrlType>0 and mismatched task events (s#40), and stops completed sessions from collecting phone touchscreen TOOL_TYPE_FINGER or late unrelated Launcher/QS/Recents/WAKE/OPEN logs (s#39).",
+          "Fixes native transfer classification (s#8/s#12) by separating DisplayAtNativeDragEnd, DisplayAfterTransferCommit, and LaterTaskDisplay so later app launches never overwrite a confirmed native transfer, and classifies zero-crossing same-display drops honestly as NATIVE_SAME_DISPLAY_DROP.",
+          "Fixes occurrence-based duration calculations within compatible clock epochs (s#45), locale-safe decimal coordinate parsing, DisplayDeskMap misattribution (filtering obsolete/unrelated displays and parsing explicit task displayId / correlated desk activations), and topology-scoped ObservedPointerCrossings vs HistoricalPointerCrossings."
         ],
         "improvements": [
-          "Preserves 100% of DEV2 baseline behavior (uinput, REL_X=1, 2dp, 0.5dp, 20ms, 0ms default, external-only routing) whenever Legacy Reset Experiment is OFF, ignoring all stored experimental settings."
+          "Retains all four Legacy Reset Experiment configurations (default OFF, stored in window-drag-legacy-experiment.json) and marks Immediate + Display 0 as the recommended experimental setup when Phone Pointer is OFF. Remaining unknowns: single historical s#33 early cancel (pre-snapshot), cross-device generalization, and non-root UID 2000 physical BTN_LEFT state (UNKNOWN)."
         ]
       },
       "vi": {
         "features": [
-          "Bổ sung mục thử nghiệm cô lập Legacy Reset Experiment (mặc định TẮT, lưu riêng tại window-drag-legacy-experiment.json) tái hiện hành vi các commit cũ c37d219, 1dbe29f, 49a5e9f và 33c5483: hai tùy chọn độc lập gồm Reset ngay khi bắt đầu kéo (0ms, tối đa 1 lần/lượt kéo, không poll mép song song) và đích định tuyến chuột ảo (Màn hình ngoài vs Display 0 — Điện thoại cũ).",
-          "Áp dụng kiểm tra điều kiện Display 0 nghiêm ngặt: tự khóa và dùng Màn hình ngoài khi Phone Pointer BẬT; kiểm tra topology độc lập với trạng thái nguồn màn hình (OFF/DOZE/ON) và fail-closed (không tự ý đổi đích khác) khi Display 0 không hợp lệ.",
-          "Mở rộng báo cáo === DEV10 NATIVE DRAG CONTINUITY REPORT === với đầy đủ trigger/target yêu cầu & hiệu lực, trạng thái nguồn & phát hiện tự sáng Display 0, ID chuột ảo/vật lý, ResetCountPerGesture, các mốc thời gian DragStartToResetMs / ResetToPointerLockReleaseMs / ResetToFirstCrossingMs / ResetToNativeDragEndMs, và hoãn đổi cấu hình giữa phiên kéo."
+          "Ổn định và khóa đường chạy DEV10 đã xác nhận trên máy thật (Reset tức thì + Display 0, uinput, REL_X=1, 0ms, khi Phone Pointer TẮT) đồng thời giữ nguyên 100% hành vi gốc DEV2 khi Thử nghiệm Reset cũ đang TẮT.",
+          "Bổ sung ảnh chụp cấu hình bất biến cho từng phiên kéo (SessionConfigurationSnapshot) và thống kê gom nhóm theo cấu hình hiệu lực (loại trừ phiên không rõ cấu hình khỏi tỷ lệ riêng) trong === DEV11 NATIVE DRAG CONTINUITY REPORT ===.",
+          "Bổ sung theo dõi chỉ-đọc tác dụng phụ sáng màn hình điện thoại (PhonePowerStateBeforeReset/AfterReset, PhoneWakeTransitionObserved/Timestamp, PhoneWakeCorrelation, PhoneWakeCauseConfidence) kèm ghi chú UI cảnh báo định tuyến Display 0 có thể làm sáng màn hình."
         ],
         "fixes": [
-          "Chống ghi trùng mục trong lịch sử phiên kéo bằng cờ archived trên SessionState.",
-          "Không tính các lượt con trỏ qua mép sau khi WM Shell đã kết thúc kéo vào độ liên tục (tách riêng ở PostDragEndCrossingsIgnored).",
-          "Đảm bảo phiên bị hủy sớm hoặc bị snap về màn nguồn không bao giờ báo NativeDragSurvivedFirstCrossing=TRUE."
+          "Khắc phục lỗi nhiễm chéo phiên chẩn đoán: đóng băng sự kiện WM_DRAG_END khớp đầu tiên (s#20), loại trừ thao tác resize ctrlType>0 và task khác (s#40), và chặn phiên đã kết thúc thu thập sự kiện cảm ứng TOOL_TYPE_FINGER hay log Launcher/QS/Recents/WAKE/OPEN muộn (s#39).",
+          "Sửa phân loại chuyển màn hình native (s#8/s#12) bằng cách tách DisplayAtNativeDragEnd, DisplayAfterTransferCommit và LaterTaskDisplay để lần mở app sau không ghi đè chuyển đổi đã xác nhận; tách rõ thao tác thả cùng màn hình không qua mép thành NATIVE_SAME_DISPLAY_DROP.",
+          "Sửa tính thời lượng dựa trên mốc xảy ra (occurrence) cùng epoch đồng hồ (s#45), đọc tọa độ thập phân an toàn theo locale, sửa ánh xạ DisplayDeskMap (đọc displayId trên Task, lọc màn hình cũ/không liên quan, cập nhật từ addDeskActivationChanges) và tách ObservedPointerCrossings hiện tại khỏi HistoricalPointerCrossings."
         ],
         "improvements": [
-          "Giữ nguyên 100% hành vi gốc DEV2 (uinput, REL_X=1, 2dp, 0.5dp, 20ms, mặc định 0ms, chỉ định tuyến màn hình ngoài) khi Legacy Reset Experiment TẮT, bỏ qua toàn bộ tùy chọn thử nghiệm đã lưu."
+          "Giữ nguyên 4 cấu hình Thử nghiệm Reset cũ (mặc định TẮT, lưu riêng tại window-drag-legacy-experiment.json) và ghi chú khuyến nghị Reset tức thì + Display 0 khi Phone Pointer TẮT. Các điểm còn mở: phiên s#33 lịch sử chưa có snapshot từng phiên, khả năng khái quát trên thiết bị khác, và trạng thái nút BTN_LEFT vật lý dưới UID 2000 không root (UNKNOWN)."
         ]
       }
     }

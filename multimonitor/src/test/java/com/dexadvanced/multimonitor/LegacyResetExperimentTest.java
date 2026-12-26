@@ -18,19 +18,27 @@ public class LegacyResetExperimentTest {
     }
 
     @Test public void masterSwitchOffIgnoresAllStoredExperimentalSettings() {
-        var storedButDisabled = new LegacyResetExperiment.Config(
-                false, true, LegacyResetExperiment.ResetTargetChoice.DISPLAY_0);
-        var res = LegacyResetExperiment.resolve(storedButDisabled, Boolean.FALSE, Boolean.FALSE, screens(Display.STATE_OFF));
-        assertFalse(res.experimentEnabled());
-        assertEquals(LegacyResetExperiment.TriggerMode.EDGE_TRIGGERED, res.requestedTrigger());
-        assertEquals(LegacyResetExperiment.TriggerMode.EDGE_TRIGGERED, res.effectiveTrigger());
-        assertEquals(LegacyResetExperiment.ResetTargetChoice.EXTERNAL, res.requestedTarget());
-        assertEquals(LegacyResetExperiment.ResetTargetChoice.EXTERNAL, res.effectiveTarget());
-        assertEquals(131, res.resolvedDisplayId());
-        assertEquals("hdmi:wired-a", res.resolvedUniqueId());
-        assertTrue(res.routeVerified());
-        assertFalse(res.usesImmediateReset());
-        assertFalse(res.usesLegacyPhoneDisplay());
+        var permutations = List.of(
+                new LegacyResetExperiment.Config(false, false, LegacyResetExperiment.ResetTargetChoice.EXTERNAL),
+                new LegacyResetExperiment.Config(false, true, LegacyResetExperiment.ResetTargetChoice.EXTERNAL),
+                new LegacyResetExperiment.Config(false, false, LegacyResetExperiment.ResetTargetChoice.DISPLAY_0),
+                new LegacyResetExperiment.Config(false, true, LegacyResetExperiment.ResetTargetChoice.DISPLAY_0)
+        );
+        for (var storedButDisabled : permutations) {
+            var res = LegacyResetExperiment.resolve(storedButDisabled, Boolean.FALSE, Boolean.FALSE, screens(Display.STATE_OFF));
+            assertFalse(res.experimentEnabled());
+            assertEquals(LegacyResetExperiment.TriggerMode.EDGE_TRIGGERED, res.requestedTrigger());
+            assertEquals(LegacyResetExperiment.TriggerMode.EDGE_TRIGGERED, res.effectiveTrigger());
+            assertEquals(LegacyResetExperiment.ResetTargetChoice.EXTERNAL, res.requestedTarget());
+            assertEquals(LegacyResetExperiment.ResetTargetChoice.EXTERNAL, res.effectiveTarget());
+            assertEquals(131, res.resolvedDisplayId());
+            assertEquals("hdmi:wired-a", res.resolvedUniqueId());
+            assertTrue(res.routeVerified());
+            assertFalse(res.usesImmediateReset());
+            assertFalse(res.usesLegacyPhoneDisplay());
+            assertEquals(WindowDragAssist.Mode.EDGE_TRIGGERED,
+                    LegacyResetExperiment.effectiveWindowDragMode(storedButDisabled, res));
+        }
     }
 
     @Test public void supportsAllFourIndependentConfigurationsWhenPhonePointerOff() {

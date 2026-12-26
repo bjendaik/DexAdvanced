@@ -353,6 +353,11 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                             label = { Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_phone)) },
                         )
                     }
+                    Text(
+                        stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzz_dev11_recommended_note),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     if (phonePtrOn && legacyTarget == LegacyResetExperiment.TARGET_DISPLAY_0) {
                         Text(
                             stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_phone_pointer_block),

@@ -103,4 +103,31 @@ public class DisplayTopologyRegistryTest {
         assertTrue(rem.invalidatesActiveDrag());
         assertEquals(DisplayTopologyRegistry.TopologyChangeType.PARTICIPATING_DISPLAY_REMOVED, rem.changeType());
     }
+
+    @Test public void separatesCurrentAndHistoricalTopologyCrossingsWhenDisplayIdsChange() {
+        var reg = new DisplayTopologyRegistry();
+        reg.update(List.of(
+                screen(0, "local:phone0", 1, 1080, 2340, 450, Display.STATE_ON, 0),
+                screen(137, "hdmi:wired-a", MiracastPlatform.TYPE_WIRED, 1920, 1080, 160, Display.STATE_ON, 0),
+                screen(138, "wifi:wireless-b", MiracastPlatform.TYPE_WIFI, 1920, 1080, 160, Display.STATE_ON, 0)
+        ));
+        reg.recordObservedPointerCrossing(137, 138);
+        reg.recordObservedPointerCrossing(138, 137);
+        assertTrue(reg.formatObservedCrossingsSummary().contains("d137(wired)->d138(wifi)x1"));
+
+        // Active displays reconnect with new runtime IDs d140 / d141.
+        reg.update(List.of(
+                screen(0, "local:phone0", 1, 1080, 2340, 450, Display.STATE_ON, 0),
+                screen(140, "hdmi:wired-a", MiracastPlatform.TYPE_WIRED, 1920, 1080, 160, Display.STATE_ON, 0),
+                screen(141, "wifi:wireless-b", MiracastPlatform.TYPE_WIFI, 1920, 1080, 160, Display.STATE_ON, 0)
+        ));
+        assertEquals("none", reg.formatObservedCrossingsSummary());
+        assertTrue(reg.formatHistoricalCrossingsSummary().contains("g1:d137(wired)->d138(wifi)x1"));
+
+        // Stale crossing for removed displays d137/d138 is ignored; new d140->d141 is recorded under current topology!
+        reg.recordObservedPointerCrossing(137, 138);
+        reg.recordObservedPointerCrossing(140, 141);
+        assertEquals("d140(wired)->d141(wifi)x1", reg.formatObservedCrossingsSummary());
+        assertFalse(reg.formatObservedCrossingsSummary().contains("d137"));
+    }
 }

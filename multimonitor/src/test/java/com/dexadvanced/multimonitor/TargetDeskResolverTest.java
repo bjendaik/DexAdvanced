@@ -47,4 +47,37 @@ public class TargetDeskResolverTest {
         assertEquals(TargetDeskResolver.ResolveStatus.TARGET_DESK_NOT_FOUND,
                 resolver.resolveTargetDesk(199, -1).status());
     }
+
+    @Test public void excludesObsoleteDisplay21AndResolvesExplicitAndCorrelatedDesks() {
+        var topo = new DisplayTopologyRegistry();
+        topo.update(List.of(
+                new MiracastPlatform.Screen(0, "local:phone0", "Phone", 1, 0, 1080, 2340, 450, 120f, android.view.Display.STATE_ON, 0, 0),
+                new MiracastPlatform.Screen(140, "hdmi:wired-a", "Wired", MiracastPlatform.TYPE_WIRED, 140, 1920, 1080, 160, 60f, android.view.Display.STATE_ON, 0, 0),
+                new MiracastPlatform.Screen(141, "wifi:wireless-b", "Wifi", MiracastPlatform.TYPE_WIFI, 141, 1920, 1080, 160, 60f, android.view.Display.STATE_ON, 0, 0)
+        ));
+
+        String dump = ""
+                + "Display #21 (activities from top to bottom):\n"
+                + "  * Task{aaaa111 #54541 name=Desk type=undefined mode=freeform visible=false sz=0}\n"
+                + "  * Task{aaaa222 #54547 name=Desk type=undefined mode=freeform visible=false sz=0}\n"
+                + "DesktopUserRepositories:\n"
+                + "  * Task{bbbb111 #54551 name=Desk type=undefined displayId=140 mode=freeform visible=true sz=1}\n"
+                + "  * Task{bbbb222 #54557 name=Desk type=undefined displayId=141 mode=freeform visible=true sz=1}\n";
+
+        var desks = TargetDeskResolver.parseDesks(dump, topo, topo.generation());
+        assertEquals(2, desks.size());
+
+        var resolver = new TargetDeskResolver();
+        resolver.updateCache(desks, topo.generation());
+        String map = resolver.formatDisplayDeskMap();
+        assertFalse("Obsolete d21 must be excluded from DisplayDeskMap", map.contains("d21"));
+        assertTrue(map.contains("d140=[#54551(vis)]"));
+        assertTrue(map.contains("d141=[#54557(vis)]"));
+
+        // Correlated native addDeskActivationChanges updates active displays and ignores obsolete displays!
+        resolver.recordCorrelatedDeskActivation(21, 99999, topo);
+        resolver.recordCorrelatedDeskActivation(141, 54557, topo);
+        assertFalse(resolver.formatDisplayDeskMap().contains("d21"));
+        assertEquals(54557, resolver.resolveTargetDesk(141, -1).desk().deskId());
+    }
 }

@@ -157,7 +157,7 @@
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_immediate_desc">OFF: edge-triggered timing. ON: historical immediate reset on notifyWindowDragStarted (zero delay, once per drag).</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_immediate_title">Reset immediately on drag start</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_legacy_desc">Default OFF (100% original DEV2). When ON, tests historical immediate reset and/or Display 0 routing while Phone Pointer is OFF.</string>
-    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_legacy_title">Legacy Reset Experiment (DEV10)</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_legacy_title">Legacy Reset Experiment</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_phone_pointer_block">Phone Pointer is ON — Display 0 is disabled and effective target is External.</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_phone_wake">Unexpected phone display wake observed while legacy Display 0 routing is active.</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_status_target">Target: req=%1$s, eff=%2$s (%3$s, reason=%4$s)</string>
@@ -165,4 +165,5 @@
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_external">External display</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_label">Virtual mouse reset target</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_phone">Display 0 — Legacy Phone</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzz_dev11_recommended_note">Recommended experimental config (Phone Pointer OFF): Immediate reset on drag start + Display 0 — Legacy Phone. Note: Display 0 routing may wake the phone screen.</string>
 </resources>
