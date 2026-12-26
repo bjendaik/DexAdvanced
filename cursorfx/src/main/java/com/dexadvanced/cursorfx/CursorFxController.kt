@@ -3,6 +3,7 @@ package com.dexadvanced.cursorfx
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Display
@@ -45,6 +46,8 @@ data class CursorFxUiState(
     val overlayRunning: Boolean = false,
     val multiControlAvailable: Boolean? = null,
     val capabilitySummary: String = "",
+    val capabilityProfile: CursorCompatibilityEngine.DeviceCapabilityProfile? = null,
+    val backendSelection: CursorCompatibilityEngine.BackendSelection? = null,
     val apiUsed: String = "",
     val binderSummary: String = "",
     val lastCode: String = "",
@@ -57,8 +60,8 @@ data class CursorFxUiState(
 }
 
 /**
- * Coordinates CursorFX 0.1.0-dev.3 across both Native Mode (DEV.2) and
- * Full Cursor Overlay Mode (Experimental, MultiControl forceHideCursor + Low Latency Engine).
+ * Coordinates CursorFX 0.1.0-dev.4 across Native Mode, Full Cursor Overlay Mode with Auto System
+ * Region Native Fallback, Coordinate Calibration Debug, and Samsung Compatibility Engine.
  */
 object CursorFxController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -72,7 +75,22 @@ object CursorFxController {
         if (_uiState.value.initialized) return
         val app = context.applicationContext ?: context
         val loaded = CursorFxProfileStore.load(app)
-        _uiState.update { it.copy(initialized = true, store = loaded) }
+        val cachedCap = CursorCompatibilityEngine.loadCachedIfMatchingFingerprint(app, Build.FINGERPRINT)
+        val selection = cachedCap?.let {
+            CursorCompatibilityEngine.selectBackend(it, loaded.settings.manualBackendPreference)
+        }
+        _uiState.update {
+            it.copy(
+                initialized = true,
+                store = loaded,
+                capabilityProfile = cachedCap,
+                backendSelection = selection,
+                multiControlAvailable = cachedCap?.let { p ->
+                    p.forceHideCursor == CursorCompatibilityEngine.CapabilityStatus.SUPPORTED ||
+                        p.forceHideCursor == CursorCompatibilityEngine.CapabilityStatus.PARTIALLY_SUPPORTED
+                },
+            )
+        }
     }
 
     fun detectActiveDexDisplayId(context: Context): Int {
@@ -127,10 +145,12 @@ object CursorFxController {
                     coordSpace = nextStore.settings.coordinateSpace,
                     backend = nextStore.settings.renderBackend,
                     samplingTargetHz = nextStore.settings.samplingTargetHz,
+                    autoSystemRegionFallback = nextStore.settings.autoSystemRegionFallback,
+                    calibrationDebug = nextStore.settings.calibrationDebugEnabled,
                 )
             }
         } else {
-            syncEffectOverlay(app, dexDisplayId, updated.effect, _uiState.value.phase == CursorFxPhase.ACTIVE || nextStore.settings.enabled, nextStore.settings)
+            syncEffectOverlay(app, dexDisplayId, updated.effect, _uiState.value.phase == CursorFxPhase.ACTIVE || nextStore.settings.enabled || nextStore.settings.calibrationDebugEnabled, nextStore.settings)
         }
     }
 
@@ -145,13 +165,16 @@ object CursorFxController {
         val nextSettings = transform(current.settings)
         val nextStore = current.copy(settings = nextSettings)
         CursorFxProfileStore.save(app, nextStore)
-        _uiState.update { it.copy(store = nextStore) }
+        val refreshedSel = _uiState.value.capabilityProfile?.let {
+            CursorCompatibilityEngine.selectBackend(it, nextSettings.manualBackendPreference)
+        }
+        _uiState.update { it.copy(store = nextStore, backendSelection = refreshedSel ?: it.backendSelection) }
         if (!CursorFxEffectOverlay.isFullCursorOverlayActive()) {
             syncEffectOverlay(
                 app,
                 dexDisplayId,
                 nextStore.activeProfile().effect,
-                _uiState.value.phase == CursorFxPhase.ACTIVE || nextSettings.enabled,
+                _uiState.value.phase == CursorFxPhase.ACTIVE || nextSettings.enabled || nextSettings.calibrationDebugEnabled,
                 nextSettings,
             )
         } else {
@@ -163,6 +186,8 @@ object CursorFxController {
                 coordSpace = nextSettings.coordinateSpace,
                 backend = nextSettings.renderBackend,
                 samplingTargetHz = nextSettings.samplingTargetHz,
+                autoSystemRegionFallback = nextSettings.autoSystemRegionFallback,
+                calibrationDebug = nextSettings.calibrationDebugEnabled,
             )
         }
     }
@@ -397,18 +422,48 @@ object CursorFxController {
         val app = context.applicationContext ?: context
         ensureInitialized(app)
         _uiState.update { it.copy(busy = true) }
-        val reply = CursorFxClient.probeCapabilities(app, dexDisplayId)
-        val mcOk = reply.code == "CAPABILITIES_FULL"
+        val shizukuReady = ShizukuAccess.status() == ShizukuStatus.READY
+        val overlayPerm = Settings.canDrawOverlays(app)
+        val reply = if (shizukuReady) {
+            CursorFxClient.probeCapabilities(app, dexDisplayId)
+        } else {
+            CursorFxPolicy.ServiceReply(ok = false, code = "SHIZUKU_NOT_READY", detail = "Shizuku not ready")
+        }
+        val profile = CursorCompatibilityEngine.buildProfileFromProbe(
+            probeReply = reply,
+            shizukuAvailable = shizukuReady,
+            dexDisplayAvailable = dexDisplayId > 0,
+            overlayPermissionGranted = overlayPerm,
+            fallbackManufacturer = Build.MANUFACTURER,
+            fallbackModel = Build.MODEL,
+            fallbackAndroid = Build.VERSION.RELEASE,
+            fallbackSdk = Build.VERSION.SDK_INT,
+            fallbackFingerprint = Build.FINGERPRINT,
+        )
+        CursorCompatibilityEngine.saveCached(app, profile)
+        val selection = CursorCompatibilityEngine.selectBackend(profile, _uiState.value.settings.manualBackendPreference)
+        val mcOk = profile.forceHideCursor == CursorCompatibilityEngine.CapabilityStatus.SUPPORTED ||
+            profile.forceHideCursor == CursorCompatibilityEngine.CapabilityStatus.PARTIALLY_SUPPORTED
+        val compatText = CursorCompatibilityEngine.formatDiagnosticsReport(profile, selection)
+        val combinedDiag = buildString {
+            appendLine(compatText)
+            if (reply.diagnostics.isNotBlank()) {
+                appendLine()
+                append(reply.diagnostics)
+            }
+        }.trimEnd()
         _uiState.update { current ->
             current.copy(
                 busy = false,
                 multiControlAvailable = mcOk,
-                capabilitySummary = reply.detail,
+                capabilitySummary = "${selection.selected.enLabel} · ${selection.reason}",
+                capabilityProfile = profile,
+                backendSelection = selection,
                 apiUsed = reply.apiUsed.ifBlank { current.apiUsed },
                 binderSummary = formatBinderAndReadback(reply),
                 lastCode = reply.code,
-                lastDetail = reply.detail,
-                diagnosticReport = reply.diagnostics.ifBlank { reply.detail },
+                lastDetail = selection.blockedReason.ifBlank { selection.reason },
+                diagnosticReport = combinedDiag,
             )
         }
     }
@@ -474,6 +529,24 @@ object CursorFxController {
             selectProfile(app, profileId, dexDisplayId)
         }
         val settings = _uiState.value.settings
+        val manual = CursorCompatibilityEngine.CursorBackend.fromKey(settings.manualBackendPreference)
+        if (manual == CursorCompatibilityEngine.CursorBackend.EFFECTS_ONLY) {
+            val activeProf = _uiState.value.activeProfile
+            syncEffectOverlay(app, dexDisplayId, activeProf.effect.copy(enabled = true), activeEnabled = true, settings = settings)
+            _uiState.update {
+                it.copy(
+                    phase = if (CursorFxEffectOverlay.isRunning()) CursorFxPhase.ACTIVE else CursorFxPhase.BLOCKED,
+                    overlayRunning = CursorFxEffectOverlay.isRunning(),
+                    lastCode = if (CursorFxEffectOverlay.isRunning()) "EFFECTS_ONLY_ACTIVE" else "EFFECTS_ONLY_BLOCKED",
+                    lastDetail = if (CursorFxEffectOverlay.isRunning()) {
+                        "Backend C (Effects Only) active; native cursor untouched."
+                    } else {
+                        "Effects Only requires active Samsung DeX display, Shizuku, and overlay permission."
+                    },
+                )
+            }
+            return
+        }
         if (settings.renderingMode == RenderingMode.FULL_OVERLAY_EXPERIMENTAL) {
             applyFullOverlayMode(app, dexDisplayId, timed15s)
         } else {
@@ -483,13 +556,13 @@ object CursorFxController {
 
     /**
      * Strict 7-step safety sequence for Full Cursor Overlay Mode (Experimental):
-     * 1. Verify capability (`IMultiControlManager.forceHideCursor(boolean)`) + Overlay permission + DeX display.
-     *    If unavailable -> fall back safely to Native Mode!
+     * 1. Verify capability (`IMultiControlManager.forceHideCursor(boolean)`) + Overlay permission + DeX display
+     *    via [CursorCompatibilityEngine]. If unavailable -> fall back safely to Native Mode!
      * 2. Start Low Latency Overlay Engine.
-     * 3. Confirm engine received valid coordinates AND rendered its first frame.
+     * 3. Confirm layout + PreparedTransform + valid coordinates + first rendered frame.
      * 4. Acquire Shizuku Lease Watchdog and invoke `forceHideCursor(true)`.
-     * 5. Bind lease renewal + health fault recovery callback.
-     * 6. Monitor DeX, Shizuku, and display state.
+     * 5. Bind lease renewal + Auto System Region Native Fallback + health fault recovery callback.
+     * 6. Monitor DeX, Shizuku, display hotplug/rotation/insets.
      * 7. Guarantee `forceHideCursor(false)` on end, fault, disconnect, crash, or timeout.
      */
     private suspend fun applyFullOverlayMode(
@@ -514,13 +587,34 @@ object CursorFxController {
         }
 
         val capReply = CursorFxClient.probeCapabilities(app, dexDisplayId)
-        val mcAvailable = capReply.code == "CAPABILITIES_FULL"
-        _uiState.update { it.copy(multiControlAvailable = mcAvailable, capabilitySummary = capReply.detail) }
-        if (!mcAvailable) {
+        val capProfile = CursorCompatibilityEngine.buildProfileFromProbe(
+            probeReply = capReply,
+            shizukuAvailable = ShizukuAccess.status() == ShizukuStatus.READY,
+            dexDisplayAvailable = dexDisplayId > 0,
+            overlayPermissionGranted = Settings.canDrawOverlays(app),
+            fallbackManufacturer = Build.MANUFACTURER,
+            fallbackModel = Build.MODEL,
+            fallbackAndroid = Build.VERSION.RELEASE,
+            fallbackSdk = Build.VERSION.SDK_INT,
+            fallbackFingerprint = Build.FINGERPRINT,
+        )
+        CursorCompatibilityEngine.saveCached(app, capProfile)
+        val selection = CursorCompatibilityEngine.selectBackend(capProfile, settings.manualBackendPreference)
+        val fullSafetyBlock = CursorCompatibilityEngine.checkBackendSafety(capProfile, CursorCompatibilityEngine.CursorBackend.FULL_CURSOR_OVERLAY)
+        val mcAvailable = fullSafetyBlock == null
+        _uiState.update {
+            it.copy(
+                multiControlAvailable = mcAvailable,
+                capabilitySummary = "${selection.selected.enLabel} · ${selection.reason}",
+                capabilityProfile = capProfile,
+                backendSelection = selection,
+            )
+        }
+        if (fullSafetyBlock != null) {
             _uiState.update {
                 it.copy(
                     lastCode = "MULTICONTROL_UNAVAILABLE_FALLBACK",
-                    lastDetail = "IMultiControlManager.forceHideCursor unavailable; automatically fell back to Native Mode.",
+                    lastDetail = "$fullSafetyBlock Automatically fell back to Native Mode.",
                 )
             }
             applyNativeMode(app, dexDisplayId, timed15s)
@@ -816,6 +910,8 @@ object CursorFxController {
             coordSpace = settings.coordinateSpace,
             backend = settings.renderBackend,
             samplingTargetHz = settings.samplingTargetHz,
+            autoSystemRegionFallback = settings.autoSystemRegionFallback,
+            calibrationDebug = settings.calibrationDebugEnabled,
         )
         _uiState.update { it.copy(overlayRunning = CursorFxEffectOverlay.isRunning()) }
     }

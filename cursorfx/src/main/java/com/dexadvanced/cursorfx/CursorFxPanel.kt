@@ -311,9 +311,12 @@ fun CursorFxPanel(
             )
             CursorFxTab.RENDERING -> RenderingModeTabContent(
                 settings = settings,
+                appearance = appearance,
                 overlayAllowed = overlayAllowed,
                 multiControlAvailable = state.multiControlAvailable,
                 capabilitySummary = state.capabilitySummary,
+                backendSelection = state.backendSelection,
+                isVi = isVi,
                 onUpdateSettings = { transform -> CursorFxController.updateSettings(context, dexDisplayId, transform) },
                 onOpenOverlaySettings = {
                     runCatching {
@@ -343,6 +346,13 @@ fun CursorFxPanel(
                 shizuku = shizuku,
                 dexDisplayId = dexDisplayId,
                 state = state,
+                isVi = isVi,
+                onToggleCalibrationDebug = { enabled ->
+                    CursorFxController.updateSettings(context, dexDisplayId) { it.copy(calibrationDebugEnabled = enabled) }
+                },
+                onSelectCoordinateSpace = { space ->
+                    CursorFxController.updateSettings(context, dexDisplayId) { it.copy(coordinateSpace = space) }
+                },
                 onProbeCapabilities = { scope.launch { CursorFxController.probeCapabilities(context, dexDisplayId) } },
                 onProbeStatus = { scope.launch { CursorFxController.probeCurrentState(context, dexDisplayId) } },
                 onProbeExtended = { scope.launch { CursorFxController.probeExtendedApis(context, dexDisplayId) } },
@@ -831,14 +841,17 @@ private fun RolePreviewRow(
 @Composable
 private fun RenderingModeTabContent(
     settings: CursorFxSettings,
+    appearance: CursorAppearanceConfig,
     overlayAllowed: Boolean,
     multiControlAvailable: Boolean?,
     capabilitySummary: String,
+    backendSelection: CursorCompatibilityEngine.BackendSelection?,
+    isVi: Boolean,
     onUpdateSettings: ((CursorFxSettings) -> CursorFxSettings) -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onProbeCapabilities: () -> Unit,
 ) {
-    // 1. Rendering Mode Selection
+    // 1. Rendering Mode & Taskbar Coverage Mode
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.cfx_section_rendering_mode), style = MaterialTheme.typography.titleMedium)
@@ -849,20 +862,46 @@ private fun RenderingModeTabContent(
                     label = { Text(stringResource(R.string.cfx_mode_native)) },
                 )
                 FilterChip(
-                    selected = settings.renderingMode == RenderingMode.FULL_OVERLAY_EXPERIMENTAL,
-                    onClick = { onUpdateSettings { it.copy(renderingMode = RenderingMode.FULL_OVERLAY_EXPERIMENTAL) } },
+                    selected = settings.renderingMode == RenderingMode.FULL_OVERLAY_EXPERIMENTAL && settings.autoSystemRegionFallback,
+                    onClick = {
+                        onUpdateSettings {
+                            it.copy(
+                                renderingMode = RenderingMode.FULL_OVERLAY_EXPERIMENTAL,
+                                autoSystemRegionFallback = true,
+                            )
+                        }
+                    },
+                    label = { Text(stringResource(R.string.cfx_mode_auto_region_fallback)) },
+                )
+                FilterChip(
+                    selected = settings.renderingMode == RenderingMode.FULL_OVERLAY_EXPERIMENTAL && !settings.autoSystemRegionFallback,
+                    onClick = {
+                        onUpdateSettings {
+                            it.copy(
+                                renderingMode = RenderingMode.FULL_OVERLAY_EXPERIMENTAL,
+                                autoSystemRegionFallback = false,
+                            )
+                        }
+                    },
                     label = { Text(stringResource(R.string.cfx_mode_full_overlay)) },
                 )
             }
             Text(
-                text = if (settings.renderingMode == RenderingMode.FULL_OVERLAY_EXPERIMENTAL) {
-                    stringResource(R.string.cfx_mode_full_overlay_desc)
-                } else {
-                    stringResource(R.string.cfx_mode_native_desc)
+                text = when {
+                    settings.renderingMode == RenderingMode.NATIVE -> stringResource(R.string.cfx_mode_native_desc)
+                    settings.autoSystemRegionFallback -> stringResource(R.string.cfx_mode_auto_region_fallback_desc)
+                    else -> stringResource(R.string.cfx_mode_full_overlay_desc)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (settings.renderingMode == RenderingMode.NATIVE && appearance.sourceKind == CursorSourceKind.IMPORTED_ANI) {
+                Text(
+                    text = stringResource(R.string.cfx_ani_native_limit_notice),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             if (settings.renderingMode == RenderingMode.FULL_OVERLAY_EXPERIMENTAL && !overlayAllowed) {
                 Text(stringResource(R.string.cfx_overlay_perm_needed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 OutlinedButton(onClick = onOpenOverlaySettings) { Text(stringResource(R.string.cfx_btn_grant_overlay)) }
@@ -901,20 +940,28 @@ private fun RenderingModeTabContent(
             }
 
             Text(stringResource(R.string.cfx_label_coord_space), style = MaterialTheme.typography.labelMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(
                     selected = settings.coordinateSpace == CursorCoordinateMapper.CoordinateSpace.LOGICAL,
                     onClick = { onUpdateSettings { it.copy(coordinateSpace = CursorCoordinateMapper.CoordinateSpace.LOGICAL) } },
-                    label = { Text("Logical (Recommended)") },
+                    label = { Text(stringResource(R.string.cfx_coord_logical)) },
                 )
                 FilterChip(
                     selected = settings.coordinateSpace == CursorCoordinateMapper.CoordinateSpace.PHYSICAL,
                     onClick = { onUpdateSettings { it.copy(coordinateSpace = CursorCoordinateMapper.CoordinateSpace.PHYSICAL) } },
-                    label = { Text("Physical") },
+                    label = { Text(stringResource(R.string.cfx_coord_physical)) },
+                )
+                FilterChip(
+                    selected = settings.coordinateSpace == CursorCoordinateMapper.CoordinateSpace.TOPOLOGY_DP,
+                    onClick = { onUpdateSettings { it.copy(coordinateSpace = CursorCoordinateMapper.CoordinateSpace.TOPOLOGY_DP) } },
+                    label = { Text(stringResource(R.string.cfx_coord_topology_dp)) },
                 )
             }
 
             if (settings.renderingMode == RenderingMode.FULL_OVERLAY_EXPERIMENTAL) {
+                SwitchRow(stringResource(R.string.cfx_setting_auto_region_fallback), settings.autoSystemRegionFallback) { v ->
+                    onUpdateSettings { it.copy(autoSystemRegionFallback = v) }
+                }
                 Text(stringResource(R.string.cfx_label_safety_timeout), style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for ((sec, label) in listOf(0 to stringResource(R.string.cfx_timeout_watchdog), 15 to "15s", 60 to "60s")) {
@@ -929,7 +976,7 @@ private fun RenderingModeTabContent(
         }
     }
 
-    // 3. DeX Lifecycle & Firmware Capability Summary
+    // 3. DeX Lifecycle & Safe Backend Selection Engine
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.cfx_section_dex_safety), style = MaterialTheme.typography.titleMedium)
@@ -940,6 +987,35 @@ private fun RenderingModeTabContent(
                 onUpdateSettings { it.copy(restoreOnDisconnect = v) }
             }
             HorizontalDivider()
+            Text(stringResource(R.string.cfx_label_backend_override), style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val options = listOf(
+                    "auto" to stringResource(R.string.cfx_backend_auto),
+                    CursorCompatibilityEngine.CursorBackend.FULL_CURSOR_OVERLAY.key to "Backend A",
+                    CursorCompatibilityEngine.CursorBackend.NATIVE_BITMAP_EFFECTS.key to "Backend B",
+                    CursorCompatibilityEngine.CursorBackend.EFFECTS_ONLY.key to "Backend C",
+                )
+                for ((key, label) in options) {
+                    FilterChip(
+                        selected = settings.manualBackendPreference.equals(key, ignoreCase = true),
+                        onClick = { onUpdateSettings { it.copy(manualBackendPreference = key) } },
+                        label = { Text(label) },
+                    )
+                }
+            }
+            if (backendSelection != null) {
+                StatusRow(
+                    stringResource(R.string.cfx_compat_current_backend),
+                    if (isVi) backendSelection.selected.viLabel else backendSelection.selected.enLabel,
+                )
+                if (backendSelection.blockedReason.isNotBlank()) {
+                    Text(
+                        text = backendSelection.blockedReason,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
             StatusRow(
                 stringResource(R.string.cfx_cap_multicontrol),
                 when (multiControlAvailable) {
@@ -951,7 +1027,7 @@ private fun RenderingModeTabContent(
             if (capabilitySummary.isNotBlank()) {
                 Text(capabilitySummary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            OutlinedButton(onClick = onProbeCapabilities) { Text(stringResource(R.string.cfx_btn_probe_caps)) }
+            OutlinedButton(onClick = onProbeCapabilities) { Text(stringResource(R.string.cfx_btn_run_compat_test)) }
         }
     }
 }

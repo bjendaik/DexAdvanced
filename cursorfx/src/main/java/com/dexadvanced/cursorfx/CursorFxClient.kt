@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object CursorFxClient {
     private const val PROCESS_SUFFIX = "cursorfx"
-    private const val SERVICE_VERSION = 3
+    private const val SERVICE_VERSION = 4
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val MAX_BIND_ATTEMPTS = 2
     private const val RETRY_SETTLE_MS = 300L
@@ -45,6 +45,15 @@ object CursorFxClient {
         val forceHideActive: Boolean,
         val sampleTimeNs: Long,
         val binderRttNs: Long,
+    )
+
+    data class DualCoordSample(
+        val logicalX: Float,
+        val logicalY: Float,
+        val logicalValid: Boolean,
+        val physicalX: Float,
+        val physicalY: Float,
+        val physicalValid: Boolean,
     )
 
     private val sessionMutex = Mutex()
@@ -143,6 +152,24 @@ object CursorFxClient {
         }
     }
 
+    /**
+     * DEV.4 Transition-only native cursor visibility toggle on the dedicated sampling thread
+     * (never called per-frame, never called on UI thread).
+     */
+    fun setFullOverlayNativeHiddenDirect(sessionId: String, hide: Boolean): Boolean {
+        val svc = boundService ?: return false
+        val binder = boundBinder ?: return false
+        if (!binder.isBinderAlive) return false
+        return try {
+            svc.setFullOverlayNativeHidden(sessionId, hide)
+        } catch (_: DeadObjectException) {
+            clearCachedReferences()
+            false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     suspend fun endFullOverlayLease(
         context: Context,
         sessionId: String?,
@@ -184,6 +211,33 @@ object CursorFxClient {
                 forceHideActive = arr[5] > 0.5f,
                 sampleTimeNs = t1,
                 binderRttNs = (t1 - t0).coerceAtLeast(0L),
+            )
+        } catch (_: DeadObjectException) {
+            clearCachedReferences()
+            null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Dedicated-thread dual logical+physical coordinate reader used ONLY when
+     * Coordinate Calibration & Debug Mode is explicitly enabled.
+     */
+    fun readDualCursorCoordsBlocking(dexDisplayId: Int): DualCoordSample? {
+        val svc = boundService ?: return null
+        val binder = boundBinder ?: return null
+        if (!binder.isBinderAlive) return null
+        return try {
+            val arr = svc.readDualCursorCoordsFast(dexDisplayId)
+            if (arr == null || arr.size < 6) return null
+            DualCoordSample(
+                logicalX = arr[0],
+                logicalY = arr[1],
+                logicalValid = arr[2] > 0.5f,
+                physicalX = arr[3],
+                physicalY = arr[4],
+                physicalValid = arr[5] > 0.5f,
             )
         } catch (_: DeadObjectException) {
             clearCachedReferences()

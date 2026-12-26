@@ -27,6 +27,7 @@ interface ICursorFxService {
     String readActiveState();
     float[] readCursorPositionFast(int dexDisplayId);
     float[] readCursorFrameFast(int dexDisplayId, boolean usePhysical);
+    float[] readDualCursorCoordsFast(int dexDisplayId);
     String beginFullOverlayLease(
         String sessionId,
         long leaseMs,
@@ -35,6 +36,7 @@ interface ICursorFxService {
         IBinder clientToken
     );
     boolean renewFullOverlayLease(String sessionId, long leaseMs);
+    boolean setFullOverlayNativeHidden(String sessionId, boolean hide);
     String endFullOverlayLease(String sessionId, String reason);
     String testNativeCursorHideTimed(int durationSec);
     String emergencyRestoreAll(String reason);

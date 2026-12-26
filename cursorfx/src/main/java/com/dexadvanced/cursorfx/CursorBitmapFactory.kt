@@ -32,6 +32,10 @@ object CursorBitmapFactory {
         val bitmap: Bitmap,
         val hotspotX: Float,
         val hotspotY: Float,
+        val sourceWidth: Int = bitmap.width,
+        val sourceHeight: Int = bitmap.height,
+        val sourceHotspotX: Float = hotspotX,
+        val sourceHotspotY: Float = hotspotY,
     )
 
     fun arrowVertices(): List<Pair<Float, Float>> = listOf(
@@ -49,6 +53,7 @@ object CursorBitmapFactory {
     fun renderCursor(
         config: CursorAppearanceConfig,
         importedSource: Bitmap?,
+        exactSourceHotspot: Pair<Float, Float>? = null,
     ): RenderedCursor {
         val c = config.clamped()
         val srcW = if (c.sourceKind != CursorSourceKind.BUILTIN && importedSource != null) {
@@ -63,7 +68,11 @@ object CursorBitmapFactory {
         }
 
         val metrics = CursorGeometryMath.computeMetrics(srcW, srcH, c)
-        val out = Bitmap.createBitmap(metrics.widthPx, metrics.heightPx, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(metrics.widthPx, metrics.heightPx, Bitmap.Config.ARGB_8888).apply {
+            // CRITICAL DEV.4 FIX: Prevent Canvas.drawBitmap from applying phone-vs-DeX density scaling
+            // (e.g. 480dpi phone bitmap drawn onto 149dpi DeX overlay canvas).
+            density = Bitmap.DENSITY_NONE
+        }
         val canvas = Canvas(out)
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
 
@@ -80,7 +89,39 @@ object CursorBitmapFactory {
         }
         canvas.restore()
 
-        return RenderedCursor(out, metrics.hotspotX, metrics.hotspotY)
+        val srcHx: Float
+        val srcHy: Float
+        val finalHx: Float
+        val finalHy: Float
+        if (exactSourceHotspot != null && c.rotationDegrees == 0f) {
+            srcHx = exactSourceHotspot.first
+            srcHy = exactSourceHotspot.second
+            val unified = CursorCoordinateMapper.UnifiedHotspot.create(
+                sourceWidth = srcW,
+                sourceHeight = srcH,
+                sourceHotspotX = srcHx,
+                sourceHotspotY = srcHy,
+                renderedWidth = metrics.widthPx,
+                renderedHeight = metrics.heightPx,
+            )
+            finalHx = unified.scaledHotspotX
+            finalHy = unified.scaledHotspotY
+        } else {
+            srcHx = exactSourceHotspot?.first ?: (c.hotspotNormX * srcW)
+            srcHy = exactSourceHotspot?.second ?: (c.hotspotNormY * srcH)
+            finalHx = metrics.hotspotX
+            finalHy = metrics.hotspotY
+        }
+
+        return RenderedCursor(
+            bitmap = out,
+            hotspotX = finalHx,
+            hotspotY = finalHy,
+            sourceWidth = srcW,
+            sourceHeight = srcH,
+            sourceHotspotX = srcHx,
+            sourceHotspotY = srcHy,
+        )
     }
 
     /**
@@ -93,7 +134,9 @@ object CursorBitmapFactory {
         }
         val c = baseConfig.clamped()
         val size = c.sizePx.coerceIn(24, 128)
-        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
+            density = Bitmap.DENSITY_NONE
+        }
         val canvas = Canvas(out)
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
 
@@ -361,8 +404,9 @@ object CursorBitmapFactory {
         c: CursorAppearanceConfig,
         alphaInt: Int,
     ) {
-        val pad = if (c.shadowEnabled) (c.shadowRadiusPx * 0.5f).coerceAtMost(targetW * 0.12f) else 0f
-        val dst = RectF(pad, pad, targetW - pad, targetH - pad)
+        // Keep dst aligned strictly to (0, 0, targetW, targetH) so scaledHotspotX/Y always
+        // match the exact rendered pixel without shadow-induced offset drift.
+        val dst = RectF(0f, 0f, targetW.toFloat(), targetH.toFloat())
 
         if (c.shadowEnabled && c.shadowRadiusPx > 0.5f) {
             val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
@@ -593,12 +637,18 @@ object CursorBitmapFactory {
         val opts = BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.ARGB_8888
             inMutable = false
+            inScaled = false
         }
         val decoded = BitmapFactory.decodeByteArray(pngBytes, 0, pngBytes.size, opts) ?: return null
-        if (decoded.config == Bitmap.Config.ARGB_8888) return decoded
-        val copy = decoded.copy(Bitmap.Config.ARGB_8888, false)
-        decoded.recycle()
-        return copy
+        val out = if (decoded.config == Bitmap.Config.ARGB_8888) {
+            decoded
+        } else {
+            val copy = decoded.copy(Bitmap.Config.ARGB_8888, false)
+            decoded.recycle()
+            copy
+        }
+        out.density = Bitmap.DENSITY_NONE
+        return out
     }
 
     fun decodeSafeImage(bytes: ByteArray, maxEdgePx: Int = 512): Bitmap? {
@@ -616,6 +666,7 @@ object CursorBitmapFactory {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
             inMutable = false
+            inScaled = false
         }
         val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
         val argb = if (raw.config == Bitmap.Config.ARGB_8888) {
@@ -625,10 +676,12 @@ object CursorBitmapFactory {
             raw.recycle()
             copy
         }
+        argb.density = Bitmap.DENSITY_NONE
         if (argb.width <= maxEdgePx && argb.height <= maxEdgePx) return argb
         val scale = maxEdgePx.toFloat() / maxOf(argb.width, argb.height).toFloat()
         val m = Matrix().apply { postScale(scale, scale) }
         val scaled = Bitmap.createBitmap(argb, 0, 0, argb.width, argb.height, m, true)
+        scaled.density = Bitmap.DENSITY_NONE
         if (scaled !== argb) argb.recycle()
         return scaled
     }

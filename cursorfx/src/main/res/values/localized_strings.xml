@@ -198,6 +198,55 @@
     <string name="cfx_label_cursor_state">State</string>
     <string name="cfx_diagnostics_empty">Tap "Probe capabilities" or "Read status" to inspect MultiControl, InputManager, listener, and watchdog diagnostics.</string>
 
+    <string name="cfx_mode_auto_region_fallback">Full Overlay + Auto Taskbar Fallback</string>
+    <string name="cfx_mode_auto_region_fallback_desc">Recommended experimental mode: renders custom contextual cursors over desktop and apps, and automatically reveals Samsung\'s native cursor over the DeX taskbar or off-display regions using transition-only visibility calls.</string>
+    <string name="cfx_ani_native_limit_notice">Note: Native Mode updates default static/rate-limited PointerIcon frames only; switch to Full Overlay Mode for smooth stationary + moving .ani animation with per-frame hotspots.</string>
+    <string name="cfx_coord_logical">Logical (1:1 px)</string>
+    <string name="cfx_coord_physical">Physical (Panel px)</string>
+    <string name="cfx_coord_topology_dp">Topology DP (density)</string>
+    <string name="cfx_setting_auto_region_fallback">Auto System Region Native Fallback (Taskbar)</string>
+    <string name="cfx_label_backend_override">Backend Selection Engine (safe override)</string>
+    <string name="cfx_backend_auto">Auto (Recommended)</string>
+    <string name="cfx_btn_run_compat_test">Run Safe Compatibility Test</string>
+
+    <string name="cfx_cal_title">Coordinate Calibration &amp; Debug Tool</string>
+    <string name="cfx_cal_toggle_label">Show debug crosshair &amp; coordinate HUD</string>
+    <string name="cfx_cal_desc">Draws a magenta/cyan crosshair at the exact transformed cursor coordinate BEFORE hotspot subtraction plus a dashed taskbar outline so you can verify alignment at all 9 screen positions.</string>
+    <string name="cfx_cal_raw_logical">Raw logical X/Y</string>
+    <string name="cfx_cal_raw_physical">Raw physical X/Y</string>
+    <string name="cfx_cal_display_bounds">Display bounds (max)</string>
+    <string name="cfx_cal_physical_bounds">Physical mode bounds</string>
+    <string name="cfx_cal_overlay_bounds">Overlay bounds &amp; origin</string>
+    <string name="cfx_cal_canvas_bounds">Canvas &amp; usable bounds</string>
+    <string name="cfx_cal_scale_xy">Transform scale X/Y</string>
+    <string name="cfx_cal_local_xy">Local cursor X/Y</string>
+    <string name="cfx_cal_bitmap_dims">Bitmap src / rendered</string>
+    <string name="cfx_cal_hotspots">Hotspot orig / scaled</string>
+    <string name="cfx_cal_final_draw">Final draw X/Y</string>
+    <string name="cfx_cal_insets">Live WindowInsets</string>
+    <string name="cfx_cal_taskbar_region">Taskbar region &amp; state</string>
+    <string name="cfx_cal_window_info">Overlay window config</string>
+    <string name="cfx_cal_9pt_title">9-point calibration check (tap to mark verified):</string>
+
+    <string name="cfx_compat_title">Device Compatibility</string>
+    <string name="cfx_compat_subtitle">Capabilities are verified from real firmware APIs and cached per Build.FINGERPRINT (never marked Supported from method name or One UI version alone).</string>
+    <string name="cfx_compat_device">Device</string>
+    <string name="cfx_compat_os">Android / One UI</string>
+    <string name="cfx_compat_shizuku">Shizuku</string>
+    <string name="cfx_compat_dex">DeX display</string>
+    <string name="cfx_compat_current_backend">Selected backend</string>
+    <string name="cfx_compat_cap_native">Native Bitmap PointerIcon</string>
+    <string name="cfx_compat_cap_mc">MultiControl service</string>
+    <string name="cfx_compat_cap_hide">forceHideCursor(boolean)</string>
+    <string name="cfx_compat_cap_logical">Logical cursor position</string>
+    <string name="cfx_compat_cap_physical">Physical cursor position</string>
+    <string name="cfx_compat_cap_contextual">Contextual Pointer Type</string>
+    <string name="cfx_compat_cap_listener">PointerIconChangedListener</string>
+    <string name="cfx_compat_cap_overlay">Overlay window</string>
+    <string name="cfx_compat_cap_taskbar">Taskbar coverage / fallback</string>
+    <string name="cfx_compat_cap_watchdog">Shizuku lease watchdog</string>
+    <string name="cfx_compat_taskbar_live">Taskbar runtime status</string>
+
     <string name="tip_cfx_apply">Applies the active theme using the selected Rendering Mode (Native or Full Cursor Overlay Experimental).</string>
     <string name="tip_cfx_test">Runs a safe 15-second timed preview that automatically restores the original Samsung cursor.</string>
     <string name="tip_cfx_restore">Ends Full Overlay / motion effects and immediately restores Samsung\'s original cursor.</string>

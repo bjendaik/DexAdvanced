@@ -3,13 +3,16 @@ package com.dexadvanced.cursorfx
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.RenderNode
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.HandlerThread
@@ -22,12 +25,14 @@ import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import com.dexadvanced.shizuku.CorePlatform
 import com.dexadvanced.shizuku.ShizukuAccess
 import com.dexadvanced.shizuku.ShizukuStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.LockSupport
@@ -325,26 +330,55 @@ class MotionEffectEngine {
 }
 
 /**
- * Low Latency Contextual Cursor & Motion Effect Overlay Engine (DEV.3).
+ * Low Latency Contextual Cursor & Motion Effect Overlay Engine (DEV.4).
  *
- * Key low-latency improvements over DEV.2:
- * 1. Explicitly enables `WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED` on the overlay window
- *    (eliminating 2560x1440 software SkCanvas CPU blits).
- * 2. Dedicated high-priority input sampling thread (`Process.THREAD_PRIORITY_URGENT_DISPLAY`) using
- *    `LockSupport.parkNanos` with at most ONE in-flight Binder request, latest-sample-wins atomic slot,
- *    zero stale queues, and adaptive RTT backoff + low-lag idle tiers (30 Hz warm / 15 Hz deep).
- * 3. Reads freshest atomic sample RIGHT at render time with ZERO smoothing, ZERO lerp, ZERO easing.
- * 4. Separates cursor head rendering (always full VSync priority, pre-decoded Bitmap/ANI cache) from
- *    motion effects (`RenderNode` / independent FPS cap + overload frame skip).
- * 5. Supports both `HARDWARE_VIEW` (default, RenderNode) and `HARDWARE_SURFACE_VIEW` (off-UI-thread
- *    `lockHardwareCanvas()`).
- * 6. Actively renews the Shizuku lease ONLY while samples and frames remain healthy; triggers immediate
- *    fail-safe callback if coordinate stream drops or rendering faults.
+ * DEV.4 upgrades preserving DEV.3 low-latency performance:
+ * 1. True full-display coverage using `WindowManager.maximumWindowMetrics.bounds`, `fitInsetsTypes = 0`,
+ *    `fitInsetsSides = 0`, and `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`, plus live `OnApplyWindowInsetsListener`
+ *    and `DisplayManager.DisplayListener` for hotplug, rotation, density, and auto-hide taskbar updates.
+ * 2. Precomputed [CursorCoordinateMapper.PreparedTransform] updated ONLY on layout/display/space change
+ *    (zero per-frame math overhead, zero bogus `ovH/logH` taskbar squish!).
+ * 3. Pre-allocated `RectF` + `Bitmap.DENSITY_NONE` rendering eliminates hidden Android phone-vs-DeX density
+ *    scaling (`480dpi` vs `149dpi`).
+ * 4. Transition-only **Auto System Region Native Fallback** ([TaskbarRegionFallbackPolicy]) cleanly reveals
+ *    Samsung's native cursor over the DeX taskbar (or when moving off the DeX display) without per-frame
+ *    Binder calls, flicker, or double cursors.
+ * 5. Optional **Coordinate Calibration & Debug Mode** drawing a crosshair at `(localX, localY)` BEFORE
+ *    hotspot subtraction plus live dual logical/physical coordinate telemetry.
  */
 object CursorFxEffectOverlay {
     const val FULL_OVERLAY_LEASE_MS = 4_000L
     private const val LEASE_RENEW_INTERVAL_MS = 1_000L
     private const val COORD_STALE_FAILSAFE_MS = 2_500L
+
+    data class CalibrationSnapshot(
+        val rawLogicalX: Float = Float.NaN,
+        val rawLogicalY: Float = Float.NaN,
+        val rawPhysicalX: Float = Float.NaN,
+        val rawPhysicalY: Float = Float.NaN,
+        val targetDisplayId: Int = -1,
+        val displayBoundsText: String = "",
+        val physicalBoundsText: String = "",
+        val usableBoundsText: String = "",
+        val overlayBoundsText: String = "",
+        val overlayOriginText: String = "",
+        val canvasBoundsText: String = "",
+        val insetsText: String = "",
+        val taskbarRectText: String = "none",
+        val scaleX: Float = 1f,
+        val scaleY: Float = 1f,
+        val localX: Float = Float.NaN,
+        val localY: Float = Float.NaN,
+        val sourceBitmapDims: String = "",
+        val renderedBitmapDims: String = "",
+        val sourceHotspotText: String = "",
+        val scaledHotspotText: String = "",
+        val finalDrawText: String = "",
+        val windowTypeText: String = "TYPE_APPLICATION_OVERLAY (fitInsets=0)",
+        val windowFlagsText: String = "NOT_FOCUSABLE|NOT_TOUCHABLE|LAYOUT_IN_SCREEN|NO_LIMITS|HW_ACCEL",
+        val coversFullDisplay: Boolean = false,
+        val regionState: String = "idle",
+    )
 
     data class OverlayTelemetry(
         val running: Boolean = false,
@@ -360,21 +394,38 @@ object CursorFxEffectOverlay {
         val pointerSource: String = "unknown",
         val forceHideActive: Boolean = false,
         val watchdogStatus: String = "idle",
+        val regionState: String = "idle",
+        val taskbarCoverageSummary: String = "not_running",
+        val calibration: CalibrationSnapshot = CalibrationSnapshot(),
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val metrics = CursorPerfMetrics()
     private val latestSample = AtomicReference<CursorFxClient.CursorFrameSample?>(null)
+    private val latestDualSample = AtomicReference<CursorFxClient.DualCoordSample?>(null)
     private val renderCacheRef = AtomicReference<CursorRenderCache?>(null)
+    private val preparedTransformRef = AtomicReference<CursorCoordinateMapper.PreparedTransform?>(null)
+    private val lastDrawCalibrationRef = AtomicReference<CalibrationSnapshot?>(null)
+    private val regionPolicy = TaskbarRegionFallbackPolicy()
 
     @Volatile private var attachedDisplayId: Int = -1
     @Volatile private var attachedWindowManager: WindowManager? = null
+    @Volatile private var attachedDisplayManager: DisplayManager? = null
+    @Volatile private var attachedDisplayListener: DisplayManager.DisplayListener? = null
+    @Volatile private var attachedOverlayContext: Context? = null
     @Volatile private var attachedRootView: View? = null
     @Volatile private var activeRenderer: RendererHandle? = null
     @Volatile private var samplerThread: Thread? = null
     @Volatile private var samplingActive = AtomicBoolean(false)
 
     @Volatile private var fullCursorEnabled: Boolean = false
+    @Volatile private var autoSystemRegionFallbackEnabled: Boolean = true
+    @Volatile private var calibrationDebugEnabled: Boolean = false
+    @Volatile private var suppressOverlayHeadForFallback: Boolean = false
+    @Volatile private var activeTaskbarRect: TaskbarRegionFallbackPolicy.RectFSimple = TaskbarRegionFallbackPolicy.EMPTY_RECT
+    @Volatile private var regionStateText: String = "idle"
+    @Volatile private var overlayLaidOut: Boolean = false
+
     @Volatile private var activeLeaseSessionId: String? = null
     @Volatile private var currentEffectConfig: MotionEffectConfig = MotionEffectConfig()
     @Volatile private var currentCoordSpace: CursorCoordinateMapper.CoordinateSpace = CursorCoordinateMapper.CoordinateSpace.LOGICAL
@@ -392,7 +443,7 @@ object CursorFxEffectOverlay {
         fun stopLoop()
         fun wakeIfIdle()
         fun updateConfig(effect: MotionEffectConfig, fullCursor: Boolean)
-        fun updateGeometry(geometry: CursorCoordinateMapper.DisplayGeometry)
+        fun updateTransform(transform: CursorCoordinateMapper.PreparedTransform)
     }
 
     fun isRunning(): Boolean = attachedRootView != null && attachedDisplayId > 0
@@ -401,6 +452,7 @@ object CursorFxEffectOverlay {
 
     fun telemetry(): OverlayTelemetry {
         val g = currentGeometry
+        val t = preparedTransformRef.get()
         val s = latestSample.get()
         val rawType = s?.pointerType ?: CursorRoleRegistry.TYPE_ARROW
         val overrides = renderCacheRef.get()?.oemRoleOverrides ?: emptyMap()
@@ -408,6 +460,14 @@ object CursorFxEffectOverlay {
             is CursorRoleRegistry.RoleResolution.Hidden -> "Hidden (${r.reason})"
             is CursorRoleRegistry.RoleResolution.Mapped -> "${r.role.enLabel} [${r.source}]"
         }
+        val taskbarSummary = when {
+            !isRunning() || g == null -> "not_running"
+            !fullCursorEnabled -> "effects_only (coversFull=${g.coversFullDisplay})"
+            activeTaskbarRect.isEmpty && g.coversFullDisplay -> "full_display_no_inset (auto-hide or zero bar)"
+            autoSystemRegionFallbackEnabled -> "auto_native_fallback (bar=${activeTaskbarRect.formatCompact()}, state=$regionStateText)"
+            else -> "full_overlay_forced (coversFull=${g.coversFullDisplay}, bar=${activeTaskbarRect.formatCompact()})"
+        }
+        val cal = lastDrawCalibrationRef.get() ?: buildBaseCalibration(g, t, s, latestDualSample.get())
         return OverlayTelemetry(
             running = isRunning(),
             fullCursorMode = fullCursorEnabled,
@@ -422,6 +482,37 @@ object CursorFxEffectOverlay {
             pointerSource = s?.pointerSource ?: "none",
             forceHideActive = s?.forceHideActive == true,
             watchdogStatus = watchdogStatusText,
+            regionState = regionStateText,
+            taskbarCoverageSummary = taskbarSummary,
+            calibration = cal,
+        )
+    }
+
+    private fun buildBaseCalibration(
+        g: CursorCoordinateMapper.DisplayGeometry?,
+        t: CursorCoordinateMapper.PreparedTransform?,
+        s: CursorFxClient.CursorFrameSample?,
+        dual: CursorFxClient.DualCoordSample?,
+    ): CalibrationSnapshot {
+        if (g == null) return CalibrationSnapshot()
+        return CalibrationSnapshot(
+            rawLogicalX = if (dual?.logicalValid == true) dual.logicalX else if (currentCoordSpace != CursorCoordinateMapper.CoordinateSpace.PHYSICAL && s?.validPos == true) s.x else Float.NaN,
+            rawLogicalY = if (dual?.logicalValid == true) dual.logicalY else if (currentCoordSpace != CursorCoordinateMapper.CoordinateSpace.PHYSICAL && s?.validPos == true) s.y else Float.NaN,
+            rawPhysicalX = if (dual?.physicalValid == true) dual.physicalX else if (currentCoordSpace == CursorCoordinateMapper.CoordinateSpace.PHYSICAL && s?.validPos == true) s.x else Float.NaN,
+            rawPhysicalY = if (dual?.physicalValid == true) dual.physicalY else if (currentCoordSpace == CursorCoordinateMapper.CoordinateSpace.PHYSICAL && s?.validPos == true) s.y else Float.NaN,
+            targetDisplayId = g.displayId,
+            displayBoundsText = "${g.logicalWidth}×${g.logicalHeight} (${g.densityDpi}dpi, rot=${g.rotation * 90}°)",
+            physicalBoundsText = "${g.physicalWidth}×${g.physicalHeight}",
+            usableBoundsText = "${g.usableWidth}×${g.usableHeight}",
+            overlayBoundsText = "${g.overlayWidth}×${g.overlayHeight}",
+            overlayOriginText = "(${g.overlayOriginX}, ${g.overlayOriginY})",
+            canvasBoundsText = "${g.canvasWidth}×${g.canvasHeight}",
+            insetsText = "nav[${g.navBarInsets.formatCompact()}] tap[${g.tappableInsets.formatCompact()}] sys[${g.systemBarInsets.formatCompact()}]",
+            taskbarRectText = activeTaskbarRect.formatCompact(),
+            scaleX = t?.let { it.scaleX * it.canvasScaleX } ?: 1f,
+            scaleY = t?.let { it.scaleY * it.canvasScaleY } ?: 1f,
+            coversFullDisplay = g.coversFullDisplay,
+            regionState = regionStateText,
         )
     }
 
@@ -437,11 +528,18 @@ object CursorFxEffectOverlay {
     fun bindLeaseSession(sessionId: String?, statusNote: String) {
         activeLeaseSessionId = sessionId
         watchdogStatusText = statusNote
+        regionPolicy.reset(nativeInitiallyHidden = sessionId != null)
+        suppressOverlayHeadForFallback = false
+        regionStateText = if (sessionId != null) TaskbarRegionFallbackPolicy.RegionState.OVERLAY_ACTIVE.key else "idle"
     }
 
     /**
-     * Starts the overlay in Full Cursor Overlay Mode and awaits BOTH a valid cursor coordinate
-     * AND the first rendered frame BEFORE returning true (required before `forceHideCursor(true)`!).
+     * Starts the overlay in Full Cursor Overlay Mode and strictly awaits ALL readiness gates
+     * BEFORE returning `true` (required before `forceHideCursor(true)`!):
+     * 1. Overlay laid out (`width > 0 && height > 0`).
+     * 2. Precomputed [CursorCoordinateMapper.PreparedTransform] ready.
+     * 3. Valid coordinate sample received.
+     * 4. First frame actually rendered.
      */
     suspend fun startFullOverlayAndAwaitReady(
         context: Context,
@@ -462,7 +560,11 @@ object CursorFxEffectOverlay {
         val ready = CompletableDeferred<Boolean>()
         firstFrameReadyDeferred = ready
         healthFailureCallback = onHealthFailure
-        watchdogStatusText = "awaiting_first_sample"
+        watchdogStatusText = "awaiting_layout_and_sample"
+        autoSystemRegionFallbackEnabled = settings.autoSystemRegionFallback
+        calibrationDebugEnabled = settings.calibrationDebugEnabled
+        suppressOverlayHeadForFallback = false
+        overlayLaidOut = false
 
         startInternal(
             app = app,
@@ -472,13 +574,15 @@ object CursorFxEffectOverlay {
             coordSpace = settings.coordinateSpace,
             backend = settings.renderBackend,
             samplingTargetHz = settings.samplingTargetHz,
+            autoSystemRegionFallback = settings.autoSystemRegionFallback,
+            calibrationDebug = settings.calibrationDebugEnabled,
         )
 
         val ok = withTimeoutOrNull(3_000L) { ready.await() } == true
         firstFrameReadyDeferred = null
         if (!ok) {
             stop()
-            watchdogStatusText = "startup_timeout_no_sample"
+            watchdogStatusText = "startup_timeout_not_ready"
         }
         return ok
     }
@@ -492,11 +596,23 @@ object CursorFxEffectOverlay {
         coordSpace: CursorCoordinateMapper.CoordinateSpace = CursorCoordinateMapper.CoordinateSpace.LOGICAL,
         backend: RenderBackend = RenderBackend.HARDWARE_VIEW,
         samplingTargetHz: Int = 0,
+        autoSystemRegionFallback: Boolean = true,
+        calibrationDebug: Boolean = false,
     ) {
         val app = context.applicationContext ?: context
+        val spaceChanged = currentCoordSpace != coordSpace
         currentEffectConfig = effectConfig.clamped()
         currentCoordSpace = coordSpace
         currentSamplingTargetHz = samplingTargetHz
+        autoSystemRegionFallbackEnabled = autoSystemRegionFallback
+        calibrationDebugEnabled = calibrationDebug
+        if (!calibrationDebug) {
+            latestDualSample.set(null)
+        }
+
+        if (spaceChanged) {
+            currentGeometry?.let { g -> rebuildPreparedTransform(g) }
+        }
 
         if (fullCursorEnabled && isRunning()) {
             if (attachedDisplayId == dexDisplayId && currentRenderBackend == backend) {
@@ -508,8 +624,7 @@ object CursorFxEffectOverlay {
         }
 
         val shouldRunEffects = activeEnabled &&
-            currentEffectConfig.enabled &&
-            currentEffectConfig.type != MotionEffectType.NONE &&
+            (calibrationDebug || (currentEffectConfig.enabled && currentEffectConfig.type != MotionEffectType.NONE)) &&
             dexDisplayId > 0 &&
             ShizukuAccess.status() == ShizukuStatus.READY &&
             Settings.canDrawOverlays(app)
@@ -533,6 +648,8 @@ object CursorFxEffectOverlay {
             coordSpace = coordSpace,
             backend = backend,
             samplingTargetHz = samplingTargetHz,
+            autoSystemRegionFallback = autoSystemRegionFallback,
+            calibrationDebug = calibrationDebug,
         )
     }
 
@@ -545,16 +662,32 @@ object CursorFxEffectOverlay {
         samplerThread = null
         activeLeaseSessionId = null
         fullCursorEnabled = false
+        suppressOverlayHeadForFallback = false
+        overlayLaidOut = false
         healthFailureCallback = null
         firstFrameReadyDeferred?.complete(false)
         firstFrameReadyDeferred = null
         latestSample.set(null)
+        latestDualSample.set(null)
+        lastDrawCalibrationRef.set(null)
+        preparedTransformRef.set(null)
+        activeTaskbarRect = TaskbarRegionFallbackPolicy.EMPTY_RECT
+        regionStateText = "stopped"
+
+        val dm = attachedDisplayManager
+        val listener = attachedDisplayListener
+        attachedDisplayManager = null
+        attachedDisplayListener = null
+        if (dm != null && listener != null) {
+            runCatching { dm.unregisterDisplayListener(listener) }
+        }
 
         val view = attachedRootView
         val wm = attachedWindowManager
         val renderer = activeRenderer
         attachedRootView = null
         attachedWindowManager = null
+        attachedOverlayContext = null
         activeRenderer = null
         attachedDisplayId = -1
         currentGeometry = null
@@ -568,6 +701,56 @@ object CursorFxEffectOverlay {
         }
     }
 
+    private fun readDisplayGeometry(
+        dm: DisplayManager,
+        wm: WindowManager,
+        overlayCtx: Context,
+        dexDisplayId: Int,
+        existing: CursorCoordinateMapper.DisplayGeometry? = null,
+    ): CursorCoordinateMapper.DisplayGeometry? {
+        val display = dm.getDisplay(dexDisplayId) ?: return null
+        val dmMetrics = overlayCtx.resources.displayMetrics
+        val mode = display.mode
+        val maxBounds = runCatching { wm.maximumWindowMetrics.bounds }.getOrNull()
+        val curBounds = runCatching { wm.currentWindowMetrics.bounds }.getOrNull()
+        val maxW = (maxBounds?.width() ?: dmMetrics.widthPixels).coerceAtLeast(1)
+        val maxH = (maxBounds?.height() ?: dmMetrics.heightPixels).coerceAtLeast(1)
+        val usableW = (curBounds?.width() ?: dmMetrics.widthPixels).coerceAtLeast(1)
+        val usableH = (curBounds?.height() ?: dmMetrics.heightPixels).coerceAtLeast(1)
+        val physW = (mode?.physicalWidth ?: maxW).coerceAtLeast(1)
+        val physH = (mode?.physicalHeight ?: maxH).coerceAtLeast(1)
+
+        return CursorCoordinateMapper.DisplayGeometry(
+            displayId = dexDisplayId,
+            logicalWidth = maxW,
+            logicalHeight = maxH,
+            physicalWidth = physW,
+            physicalHeight = physH,
+            rotation = display.rotation,
+            densityDpi = dmMetrics.densityDpi,
+            refreshRateHz = (mode?.refreshRate ?: display.refreshRate).coerceIn(30f, 240f),
+            overlayOriginX = existing?.overlayOriginX ?: 0,
+            overlayOriginY = existing?.overlayOriginY ?: 0,
+            overlayWidth = existing?.overlayWidth?.takeIf { it > 0 } ?: maxW,
+            overlayHeight = existing?.overlayHeight?.takeIf { it > 0 } ?: maxH,
+            usableWidth = usableW,
+            usableHeight = usableH,
+            canvasWidth = existing?.canvasWidth?.takeIf { it > 0 } ?: (existing?.overlayWidth?.takeIf { it > 0 } ?: maxW),
+            canvasHeight = existing?.canvasHeight?.takeIf { it > 0 } ?: (existing?.overlayHeight?.takeIf { it > 0 } ?: maxH),
+            systemBarInsets = existing?.systemBarInsets ?: CursorCoordinateMapper.InsetsRect(),
+            navBarInsets = existing?.navBarInsets ?: CursorCoordinateMapper.InsetsRect(),
+            tappableInsets = existing?.tappableInsets ?: CursorCoordinateMapper.InsetsRect(),
+        )
+    }
+
+    private fun rebuildPreparedTransform(geom: CursorCoordinateMapper.DisplayGeometry) {
+        currentGeometry = geom
+        val prepared = CursorCoordinateMapper.prepare(currentCoordSpace, geom)
+        preparedTransformRef.set(prepared)
+        activeTaskbarRect = regionPolicy.primaryTaskbarRect(geom)
+        activeRenderer?.updateTransform(prepared)
+    }
+
     private fun startInternal(
         app: Context,
         dexDisplayId: Int,
@@ -576,39 +759,42 @@ object CursorFxEffectOverlay {
         coordSpace: CursorCoordinateMapper.CoordinateSpace,
         backend: RenderBackend,
         samplingTargetHz: Int,
+        autoSystemRegionFallback: Boolean,
+        calibrationDebug: Boolean,
     ) {
         val dm = app.getSystemService(DisplayManager::class.java) ?: return
         val display = dm.getDisplay(dexDisplayId) ?: return
         val overlayCtx = runCatching { CorePlatform.overlayContext(app, display) }.getOrNull() ?: return
         val wm = overlayCtx.getSystemService(WindowManager::class.java) ?: return
 
-        val dmMetrics = overlayCtx.resources.displayMetrics
-        val mode = display.mode
-        val geom = CursorCoordinateMapper.DisplayGeometry(
-            displayId = dexDisplayId,
-            logicalWidth = dmMetrics.widthPixels.coerceAtLeast(1),
-            logicalHeight = dmMetrics.heightPixels.coerceAtLeast(1),
-            physicalWidth = (mode?.physicalWidth ?: dmMetrics.widthPixels).coerceAtLeast(1),
-            physicalHeight = (mode?.physicalHeight ?: dmMetrics.heightPixels).coerceAtLeast(1),
-            rotation = display.rotation,
-            densityDpi = dmMetrics.densityDpi,
-            refreshRateHz = (mode?.refreshRate ?: display.refreshRate).coerceIn(30f, 240f),
-        )
+        val geom = readDisplayGeometry(dm, wm, overlayCtx, dexDisplayId) ?: return
 
-        currentGeometry = geom
         currentEffectConfig = effectConfig.clamped()
         currentCoordSpace = coordSpace
         currentRenderBackend = backend
         currentSamplingTargetHz = samplingTargetHz
+        autoSystemRegionFallbackEnabled = autoSystemRegionFallback
+        calibrationDebugEnabled = calibrationDebug
         fullCursorEnabled = fullCursor
+        suppressOverlayHeadForFallback = false
+        overlayLaidOut = false
+        regionPolicy.reset(nativeInitiallyHidden = false)
         metrics.reset(SystemClock.elapsedRealtimeNanos())
         lastRenderFrameElapsedMs = SystemClock.elapsedRealtime()
         lastValidSampleElapsedMs = SystemClock.elapsedRealtime()
 
-        // CRITICAL LOW-LATENCY FIX: Explicitly request FLAG_HARDWARE_ACCELERATED on WindowManager overlay!
+        val initialTransform = CursorCoordinateMapper.prepare(coordSpace, geom)
+        currentGeometry = geom
+        preparedTransformRef.set(initialTransform)
+        activeTaskbarRect = regionPolicy.primaryTaskbarRect(geom)
+
+        // DEV.4 FULL-DISPLAY COVERAGE FIX:
+        // Explicitly clear `fitInsetsTypes` and `fitInsetsSides` (API 30+), set cutout mode ALWAYS,
+        // and request exact `maximumWindowMetrics` full-display bounds so WindowManager does NOT
+        // shrink the overlay above the DeX taskbar!
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
+            geom.logicalWidth,
+            geom.logicalHeight,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -618,24 +804,97 @@ object CursorFxEffectOverlay {
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT,
         ).apply {
+            x = 0
+            y = 0
             gravity = Gravity.TOP or Gravity.START
             title = "DexAdvancedCursorFx"
+            fitInsetsTypes = 0
+            fitInsetsSides = 0
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
 
         val rootView: View
         val renderer: RendererHandle
         if (backend == RenderBackend.HARDWARE_SURFACE_VIEW) {
-            val sv = HardwareSurfaceCursorView(overlayCtx, geom, currentEffectConfig, fullCursor)
+            val sv = HardwareSurfaceCursorView(overlayCtx, initialTransform, currentEffectConfig, fullCursor)
             rootView = sv
             renderer = sv
         } else {
-            val hv = HardwareNodeCursorView(overlayCtx, geom, currentEffectConfig, fullCursor)
+            val hv = HardwareNodeCursorView(overlayCtx, initialTransform, currentEffectConfig, fullCursor)
             rootView = hv
             renderer = hv
         }
 
+        // Track live WindowInsets dynamically (adapts automatically when DeX taskbar auto-hides or resizes!)
+        rootView.setOnApplyWindowInsetsListener { _, insets ->
+            val nav = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
+            val navVis = insets.getInsets(WindowInsets.Type.navigationBars())
+            val tap = insets.getInsets(WindowInsets.Type.tappableElement())
+            val sys = insets.getInsets(WindowInsets.Type.systemBars())
+            val navVisible = insets.isVisible(WindowInsets.Type.navigationBars())
+            val effectiveNav = if (navVisible) {
+                CursorCoordinateMapper.InsetsRect(
+                    left = maxOf(nav.left, navVis.left),
+                    top = maxOf(nav.top, navVis.top),
+                    right = maxOf(nav.right, navVis.right),
+                    bottom = maxOf(nav.bottom, navVis.bottom),
+                )
+            } else {
+                // Auto-hide taskbar is currently hidden -> zero bottom bar!
+                CursorCoordinateMapper.InsetsRect(navVis.left, navVis.top, navVis.right, navVis.bottom)
+            }
+            val effectiveTap = CursorCoordinateMapper.InsetsRect(tap.left, tap.top, tap.right, tap.bottom)
+            val effectiveSys = CursorCoordinateMapper.InsetsRect(sys.left, sys.top, sys.right, sys.bottom)
+            currentGeometry?.let { cur ->
+                val updated = cur.copy(
+                    navBarInsets = effectiveNav,
+                    tappableInsets = effectiveTap,
+                    systemBarInsets = effectiveSys,
+                )
+                if (updated != cur) {
+                    rebuildPreparedTransform(updated)
+                }
+            }
+            insets
+        }
+
+        // Track display hotplug, resolution, rotation, density, and refresh-rate changes dynamically.
+        val dispListener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+
+            override fun onDisplayRemoved(displayId: Int) {
+                if (displayId == attachedDisplayId) {
+                    watchdogStatusText = "display_removed"
+                    healthFailureCallback?.invoke("display_removed")
+                }
+            }
+
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId != attachedDisplayId) return
+                val curWm = attachedWindowManager ?: return
+                val curCtx = attachedOverlayContext ?: return
+                val curView = attachedRootView ?: return
+                val refreshed = readDisplayGeometry(dm, curWm, curCtx, displayId, currentGeometry) ?: return
+                val sizeChanged = refreshed.logicalWidth != currentGeometry?.logicalWidth ||
+                    refreshed.logicalHeight != currentGeometry?.logicalHeight
+                rebuildPreparedTransform(refreshed)
+                if (sizeChanged) {
+                    val lp = curView.layoutParams as? WindowManager.LayoutParams
+                    if (lp != null) {
+                        lp.width = refreshed.logicalWidth
+                        lp.height = refreshed.logicalHeight
+                        runCatching { curWm.updateViewLayout(curView, lp) }
+                    }
+                }
+            }
+        }
+        dm.registerDisplayListener(dispListener, mainHandler)
+
         attachedDisplayId = dexDisplayId
+        attachedDisplayManager = dm
+        attachedDisplayListener = dispListener
         attachedWindowManager = wm
+        attachedOverlayContext = overlayCtx
         attachedRootView = rootView
         activeRenderer = renderer
 
@@ -643,6 +902,7 @@ object CursorFxEffectOverlay {
             if (attachedRootView !== rootView) return@post
             val added = runCatching {
                 wm.addView(rootView, params)
+                rootView.requestApplyInsets()
                 renderer.startLoop()
             }.isSuccess
             if (!added) {
@@ -664,6 +924,7 @@ object CursorFxEffectOverlay {
                 var prevType = Int.MIN_VALUE
                 var lastMoveMs = SystemClock.elapsedRealtime()
                 var lastRenewMs = SystemClock.elapsedRealtime()
+                var lastDualReadMs = 0L
                 var consecutiveNullSamples = 0
 
                 while (samplingActive.get() && attachedDisplayId == dexDisplayId) {
@@ -695,11 +956,19 @@ object CursorFxEffectOverlay {
                         consecutiveNullSamples++
                     }
 
-                    // Lease renewal & health supervision for Full Cursor Overlay Mode.
+                    // Calibration Debug dual-API read (throttled to ~20Hz, ONLY when Calibration Debug is ON).
+                    if (calibrationDebugEnabled && nowMs - lastDualReadMs >= 50L) {
+                        lastDualReadMs = nowMs
+                        CursorFxClient.readDualCursorCoordsBlocking(dexDisplayId)?.let { dual ->
+                            latestDualSample.set(dual)
+                        }
+                    }
+
+                    // Lease renewal, Auto System Region Native Fallback, and health supervision.
                     val sid = activeLeaseSessionId
                     if (fullCursorEnabled && sid != null) {
                         val sampleStale = (nowMs - lastValidSampleElapsedMs) > COORD_STALE_FAILSAFE_MS
-                        val renderStale = (nowMs - lastRenderFrameElapsedMs) > COORD_STALE_FAILSAFE_MS
+                        val renderStale = !suppressOverlayHeadForFallback && (nowMs - lastRenderFrameElapsedMs) > COORD_STALE_FAILSAFE_MS
                         if (sampleStale || renderStale || consecutiveNullSamples >= 40) {
                             val why = when {
                                 sampleStale -> "coordinate_stream_lost"
@@ -710,6 +979,46 @@ object CursorFxEffectOverlay {
                             healthFailureCallback?.invoke(why)
                             break
                         }
+
+                        // Evaluate Taskbar / System Region Native Fallback (transition-only Binder call!).
+                        val transform = preparedTransformRef.get()
+                        val geom = currentGeometry
+                        if (sample != null && sample.validPos && transform != null && geom != null) {
+                            val mapped = transform.map(sample.x, sample.y)
+                            val rendererHealthy = overlayLaidOut &&
+                                (suppressOverlayHeadForFallback || (nowMs - lastRenderFrameElapsedMs) <= 1_000L)
+                            val decision = regionPolicy.evaluate(
+                                displayX = mapped.displayX,
+                                displayY = mapped.displayY,
+                                inDisplayBounds = mapped.inDisplayBounds,
+                                geometry = geom,
+                                autoFallbackEnabled = autoSystemRegionFallbackEnabled,
+                                rendererHealthy = rendererHealthy,
+                            )
+                            val prevSuppress = suppressOverlayHeadForFallback
+                            suppressOverlayHeadForFallback = !decision.drawOverlayHead
+                            activeTaskbarRect = decision.activeTaskbarRect
+                            regionStateText = decision.regionState.key
+
+                            val toggleHide = decision.binderHideChange
+                            if (toggleHide != null) {
+                                // Transition order prevents double-cursor / missing-cursor flicker:
+                                // - Showing native (toggleHide == false): suppress overlay head first, then show native.
+                                // - Hiding native (toggleHide == true): wake overlay head first, then hide native.
+                                if (toggleHide) {
+                                    lastRenderFrameElapsedMs = nowMs
+                                    renderer.wakeIfIdle()
+                                }
+                                val toggled = CursorFxClient.setFullOverlayNativeHiddenDirect(sid, toggleHide)
+                                if (toggled) {
+                                    regionPolicy.commitBinderHideState(toggleHide)
+                                }
+                                renderer.wakeIfIdle()
+                            } else if (prevSuppress != suppressOverlayHeadForFallback) {
+                                renderer.wakeIfIdle()
+                            }
+                        }
+
                         if (nowMs - lastRenewMs >= LEASE_RENEW_INTERVAL_MS) {
                             lastRenewMs = nowMs
                             val ok = CursorFxClient.renewFullOverlayLeaseDirect(sid, FULL_OVERLAY_LEASE_MS)
@@ -718,7 +1027,11 @@ object CursorFxEffectOverlay {
                                 healthFailureCallback?.invoke("lease_expired")
                                 break
                             }
-                            watchdogStatusText = "healthy(lease=4s)"
+                            watchdogStatusText = if (suppressOverlayHeadForFallback) {
+                                "healthy(taskbar_fallback,lease=4s)"
+                            } else {
+                                "healthy(lease=4s)"
+                            }
                         }
                     }
 
@@ -743,16 +1056,101 @@ object CursorFxEffectOverlay {
         samplerThread = thread
     }
 
+    /** Shared zero-allocation calibration crosshair + HUD drawer (used ONLY when calibrationDebugEnabled == true). */
+    private class CalibrationDebugPainter {
+        private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val taskbarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = 0xCCFFD600.toInt()
+            strokeWidth = 2.5f
+            pathEffect = DashPathEffect(floatArrayOf(12f, 8f), 0f)
+        }
+        private val hudBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = 0xCC0D131D.toInt()
+        }
+        private val hudTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFE6F1FF.toInt()
+            textSize = 18f
+            typeface = Typeface.MONOSPACE
+        }
+
+        fun draw(
+            canvas: Canvas,
+            mapped: CursorCoordinateMapper.MappedPoint,
+            cal: CalibrationSnapshot,
+            taskbarRect: TaskbarRegionFallbackPolicy.RectFSimple,
+            originX: Int,
+            originY: Int,
+        ) {
+            // 1. Draw detected taskbar region outline (if any)
+            if (!taskbarRect.isEmpty) {
+                canvas.drawRect(
+                    taskbarRect.left - originX,
+                    taskbarRect.top - originY,
+                    taskbarRect.right - originX,
+                    taskbarRect.bottom - originY,
+                    taskbarPaint,
+                )
+            }
+
+            // 2. Draw crisp debug crosshair + center dot at (localX, localY) BEFORE hotspot subtraction!
+            val cx = mapped.localX
+            val cy = mapped.localY
+            val arm = 18f
+            linePaint.color = Color.WHITE
+            linePaint.strokeWidth = 4f
+            canvas.drawLine(cx - arm, cy, cx + arm, cy, linePaint)
+            canvas.drawLine(cx, cy - arm, cx, cy + arm, linePaint)
+            linePaint.color = 0xFFFF00FF.toInt() // High-contrast magenta
+            linePaint.strokeWidth = 2f
+            canvas.drawLine(cx - arm, cy, cx + arm, cy, linePaint)
+            canvas.drawLine(cx, cy - arm, cx, cy + arm, linePaint)
+            fillPaint.color = 0xFF00E5FF.toInt()
+            canvas.drawCircle(cx, cy, 3f, fillPaint)
+
+            // 3. Draw compact telemetry HUD at top-left (non-blocking)
+            val lines = arrayOf(
+                "CALIBRATION DEBUG (${currentCoordSpace.key}) · Disp #${cal.targetDisplayId}",
+                String.format(Locale.US, "RawLog=(%.1f, %.1f)  RawPhys=(%.1f, %.1f)", cal.rawLogicalX, cal.rawLogicalY, cal.rawPhysicalX, cal.rawPhysicalY),
+                "Disp=${cal.displayBoundsText}  Phys=${cal.physicalBoundsText}",
+                "Overlay=${cal.overlayBoundsText} Origin=${cal.overlayOriginText} Canvas=${cal.canvasBoundsText}",
+                String.format(Locale.US, "Scale=(%.4f, %.4f)  Local=(%.1f, %.1f)", cal.scaleX, cal.scaleY, cal.localX, cal.localY),
+                "Src=${cal.sourceBitmapDims} Ren=${cal.renderedBitmapDims} SrcHS=${cal.sourceHotspotText} SclHS=${cal.scaledHotspotText}",
+                "Draw=${cal.finalDrawText}  Region=${cal.regionState}  Bar=${cal.taskbarRectText}",
+            )
+            val pad = 12f
+            val lh = 22f
+            val boxW = 720f.coerceAtMost(canvas.width - 24f)
+            val boxH = pad * 2f + lines.size * lh
+            canvas.drawRoundRect(12f, 12f, 12f + boxW, 12f + boxH, 10f, 10f, hudBgPaint)
+            var y = 12f + pad + 16f
+            for (line in lines) {
+                canvas.drawText(line, 24f, y, hudTextPaint)
+                y += lh
+            }
+        }
+    }
+
     /**
      * Primary hardware-accelerated View + RenderNode pipeline:
      * - Cursor head drawn directly from pre-decoded [CursorRenderCache] at full VSync rate
-     *   using the freshest atomic sample read INSIDE `onDraw()` (zero smoothing, zero lerp).
+     *   using the freshest atomic sample read INSIDE `onDraw()` (zero smoothing, zero lerp),
+     *   with pre-allocated `RectF` + `Bitmap.DENSITY_NONE` (zero hidden density scaling).
      * - Motion effects isolated in their own [RenderNode] with independent FPS cap and automatic
      *   overload frame-skipping so effects NEVER slow down cursor head tracking.
+     * - ANI animation clock runs on monotonic `uptimeMillis()`, decoupled from input sampling,
+     *   continuing smoothly even while the cursor is stationary.
      */
     private class HardwareNodeCursorView(
         context: Context,
-        @Volatile private var geometry: CursorCoordinateMapper.DisplayGeometry,
+        @Volatile private var transform: CursorCoordinateMapper.PreparedTransform,
         @Volatile private var effectConfig: MotionEffectConfig,
         @Volatile private var drawCursorHead: Boolean,
     ) : View(context), Choreographer.FrameCallback, RendererHandle {
@@ -760,6 +1158,8 @@ object CursorFxEffectOverlay {
         private val engine = MotionEffectEngine()
         private val density = resources.displayMetrics.density.coerceAtLeast(1f)
         private val cursorPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private val cursorDstRect = RectF()
+        private val debugPainter = CalibrationDebugPainter()
         private val effectsNode = RenderNode("CursorFxEffects")
         private val locBuf = IntArray(2)
 
@@ -782,8 +1182,8 @@ object CursorFxEffectOverlay {
             wakeIfIdle()
         }
 
-        override fun updateGeometry(geometry: CursorCoordinateMapper.DisplayGeometry) {
-            this.geometry = geometry
+        override fun updateTransform(transform: CursorCoordinateMapper.PreparedTransform) {
+            this.transform = transform
             wakeIfIdle()
         }
 
@@ -810,26 +1210,33 @@ object CursorFxEffectOverlay {
                 post {
                     if (running) Choreographer.getInstance().postFrameCallback(this)
                 }
+            } else {
+                postInvalidateOnAnimation()
             }
         }
 
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
             super.onLayout(changed, left, top, right, bottom)
             if (width > 0 && height > 0) {
+                overlayLaidOut = true
                 getLocationOnScreen(locBuf)
-                geometry = geometry.copy(
+                val base = currentGeometry ?: transform.geometry
+                val updated = base.copy(
                     overlayOriginX = locBuf[0],
                     overlayOriginY = locBuf[1],
                     overlayWidth = width,
                     overlayHeight = height,
                 )
-                currentGeometry = geometry
+                if (updated != currentGeometry) {
+                    rebuildPreparedTransform(updated)
+                }
             }
         }
 
         override fun doFrame(frameTimeNanos: Long) {
             if (!running) return
-            val vsyncPeriodNs = (1_000_000_000.0 / geometry.refreshRateHz.coerceIn(30f, 240f)).toLong()
+            val geom = transform.geometry
+            val vsyncPeriodNs = (1_000_000_000.0 / geom.refreshRateHz.coerceIn(30f, 240f)).toLong()
             val dropped = lastVsyncNs > 0L && (frameTimeNanos - lastVsyncNs) > (vsyncPeriodNs * 16L / 10L)
             lastVsyncNs = frameTimeNanos
 
@@ -837,8 +1244,8 @@ object CursorFxEffectOverlay {
             val nowMs = SystemClock.uptimeMillis()
             val hasNewSample = sample != null && sample.validPos && sample.sampleTimeNs != lastDrawnSampleNs
 
-            // Check whether ANI cursor is actively animating so we keep VSync ticking cleanly.
-            val activeAsset = if (drawCursorHead && sample != null) resolveAsset(sample.pointerType) else null
+            // ANI animation keeps VSync ticking cleanly even when cursor is stationary!
+            val activeAsset = if (drawCursorHead && !suppressOverlayHeadForFallback && sample != null) resolveAsset(sample.pointerType) else null
             val aniTicking = activeAsset?.isAnimated == true
 
             val eff = effectConfig
@@ -847,14 +1254,11 @@ object CursorFxEffectOverlay {
             var effectSkipped = false
             if (eff.enabled && eff.type != MotionEffectType.NONE) {
                 if (dropped) {
-                    // Prioritize cursor head: skip effect update when a VSync frame was missed.
                     effectSkipped = true
                     effectsActive = engine.activeParticleCount > 0 || eff.type == MotionEffectType.NEON_GLOW || eff.type == MotionEffectType.HIGHLIGHT_RING
                 } else if (nowMs - lastEffectStepMs >= effMinIntervalMs - 2L) {
                     lastEffectStepMs = nowMs
-                    val mappedPos = sample?.takeIf { it.validPos }?.let {
-                        CursorCoordinateMapper.mapToOverlay(it.x, it.y, currentCoordSpace, geometry)
-                    }
+                    val mappedPos = sample?.takeIf { it.validPos }?.let { transform.map(it.x, it.y) }
                     effectsActive = engine.step(nowMs, mappedPos?.localX, mappedPos?.localY, eff, density)
                     recordEffectsRenderNode(nowMs, eff)
                 } else {
@@ -862,7 +1266,8 @@ object CursorFxEffectOverlay {
                 }
             }
 
-            if (hasNewSample || effectsActive || aniTicking) {
+            val needDraw = hasNewSample || effectsActive || aniTicking || calibrationDebugEnabled
+            if (needDraw) {
                 invalidate()
             }
 
@@ -872,7 +1277,7 @@ object CursorFxEffectOverlay {
                 metrics.recordRenderFrame(ageNs, dropped, effectSkipped, engine.activeParticleCount, SystemClock.elapsedRealtimeNanos())
             }
 
-            if (hasNewSample || effectsActive || aniTicking) {
+            if (needDraw) {
                 Choreographer.getInstance().postFrameCallback(this)
             } else {
                 sleeping = true
@@ -891,6 +1296,11 @@ object CursorFxEffectOverlay {
         }
 
         override fun onDraw(canvas: Canvas) {
+            val g = transform.geometry
+            if (canvas.width > 0 && canvas.height > 0 && (canvas.width != g.canvasWidth || canvas.height != g.canvasHeight)) {
+                rebuildPreparedTransform(g.copy(canvasWidth = canvas.width, canvasHeight = canvas.height))
+            }
+
             // 1. Draw isolated effects RenderNode underneath cursor head.
             if (effectConfig.enabled && effectConfig.type != MotionEffectType.NONE && effectsNode.hasDisplayList() && canvas.isHardwareAccelerated) {
                 canvas.drawRenderNode(effectsNode)
@@ -898,33 +1308,62 @@ object CursorFxEffectOverlay {
                 engine.draw(canvas, SystemClock.uptimeMillis(), effectConfig, density)
             }
 
-            // 2. Draw cursor head using the ABSOLUTE LATEST atomic sample (zero smoothing/lerp).
-            if (!drawCursorHead) return
             val sample = latestSample.get() ?: return
             if (!sample.validPos) return
             lastDrawnSampleNs = sample.sampleTimeNs
 
-            val cache = renderCacheRef.get() ?: return
-            val resolution = CursorRoleRegistry.resolve(sample.pointerType, cache.oemRoleOverrides)
-            if (resolution is CursorRoleRegistry.RoleResolution.Hidden) {
-                signalFirstFrameReady()
-                return
-            }
-            val role = (resolution as CursorRoleRegistry.RoleResolution.Mapped).role
-            val asset = cache.assetFor(role) ?: return
-            val frame = asset.frameAt(SystemClock.uptimeMillis())
-            if (frame.bitmap.isRecycled) return
+            val t = transform
+            var activeFrame: CursorRenderCache.CachedFrame? = null
+            var drawnMapped: CursorCoordinateMapper.MappedPoint? = null
 
-            val mapped = CursorCoordinateMapper.mapToOverlay(
-                rawX = sample.x,
-                rawY = sample.y,
-                space = currentCoordSpace,
-                geometry = geometry,
-                hotspotX = frame.hotspotX,
-                hotspotY = frame.hotspotY,
-            )
-            canvas.drawBitmap(frame.bitmap, mapped.drawLeft, mapped.drawTop, cursorPaint)
-            signalFirstFrameReady()
+            // 2. Draw cursor head using precomputed transform + exact pixel RectF (zero hidden density scaling).
+            if (drawCursorHead && !suppressOverlayHeadForFallback) {
+                val cache = renderCacheRef.get()
+                if (cache != null) {
+                    val resolution = CursorRoleRegistry.resolve(sample.pointerType, cache.oemRoleOverrides)
+                    if (resolution is CursorRoleRegistry.RoleResolution.Hidden) {
+                        signalFirstFrameReadyIfGatesMet()
+                    } else {
+                        val role = (resolution as CursorRoleRegistry.RoleResolution.Mapped).role
+                        val asset = cache.assetFor(role)
+                        if (asset != null) {
+                            val frame = asset.frameAt(SystemClock.uptimeMillis())
+                            if (!frame.bitmap.isRecycled) {
+                                activeFrame = frame
+                                val mapped = t.map(sample.x, sample.y, frame.hotspotX, frame.hotspotY)
+                                drawnMapped = mapped
+                                cursorDstRect.set(
+                                    mapped.drawLeft,
+                                    mapped.drawTop,
+                                    mapped.drawLeft + frame.bitmap.width,
+                                    mapped.drawTop + frame.bitmap.height,
+                                )
+                                canvas.drawBitmap(frame.bitmap, null, cursorDstRect, cursorPaint)
+                                signalFirstFrameReadyIfGatesMet()
+                            }
+                        }
+                    }
+                }
+            } else if (drawCursorHead && suppressOverlayHeadForFallback) {
+                signalFirstFrameReadyIfGatesMet()
+            }
+
+            // 3. Draw Calibration Debug crosshair + HUD ONLY when explicitly toggled ON.
+            if (calibrationDebugEnabled) {
+                val m = drawnMapped ?: t.map(sample.x, sample.y)
+                val base = buildBaseCalibration(t.geometry, t, sample, latestDualSample.get())
+                val cal = base.copy(
+                    localX = m.localX,
+                    localY = m.localY,
+                    sourceBitmapDims = activeFrame?.let { "${it.sourceWidth}×${it.sourceHeight}" } ?: "—",
+                    renderedBitmapDims = activeFrame?.let { "${it.bitmap.width}×${it.bitmap.height}" } ?: "—",
+                    sourceHotspotText = activeFrame?.let { String.format(Locale.US, "(%.1f, %.1f)", it.sourceHotspotX, it.sourceHotspotY) } ?: "—",
+                    scaledHotspotText = activeFrame?.let { String.format(Locale.US, "(%.1f, %.1f)", it.hotspotX, it.hotspotY) } ?: "—",
+                    finalDrawText = String.format(Locale.US, "(%.1f, %.1f)", m.drawLeft, m.drawTop),
+                )
+                lastDrawCalibrationRef.set(cal)
+                debugPainter.draw(canvas, m, cal, activeTaskbarRect, t.geometry.overlayOriginX, t.geometry.overlayOriginY)
+            }
         }
 
         private fun resolveAsset(pointerType: Int): CursorRenderCache.CachedRoleAsset? {
@@ -940,7 +1379,7 @@ object CursorFxEffectOverlay {
      */
     private class HardwareSurfaceCursorView(
         context: Context,
-        @Volatile private var geometry: CursorCoordinateMapper.DisplayGeometry,
+        @Volatile private var transform: CursorCoordinateMapper.PreparedTransform,
         @Volatile private var effectConfig: MotionEffectConfig,
         @Volatile private var drawCursorHead: Boolean,
     ) : SurfaceView(context), SurfaceHolder.Callback, RendererHandle {
@@ -948,6 +1387,8 @@ object CursorFxEffectOverlay {
         private val engine = MotionEffectEngine()
         private val density = resources.displayMetrics.density.coerceAtLeast(1f)
         private val cursorPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private val cursorDstRect = RectF()
+        private val debugPainter = CalibrationDebugPainter()
         private val locBuf = IntArray(2)
 
         private var renderThread: HandlerThread? = null
@@ -980,8 +1421,8 @@ object CursorFxEffectOverlay {
             wakeIfIdle()
         }
 
-        override fun updateGeometry(geometry: CursorCoordinateMapper.DisplayGeometry) {
-            this.geometry = geometry
+        override fun updateTransform(transform: CursorCoordinateMapper.PreparedTransform) {
+            this.transform = transform
             wakeIfIdle()
         }
 
@@ -1020,36 +1461,46 @@ object CursorFxEffectOverlay {
 
         override fun surfaceCreated(holder: SurfaceHolder) {
             surfaceReady = true
+            overlayLaidOut = width > 0 && height > 0
             getLocationOnScreen(locBuf)
-            geometry = geometry.copy(
-                overlayOriginX = locBuf[0],
-                overlayOriginY = locBuf[1],
-                overlayWidth = width.coerceAtLeast(1),
-                overlayHeight = height.coerceAtLeast(1),
+            val base = currentGeometry ?: transform.geometry
+            rebuildPreparedTransform(
+                base.copy(
+                    overlayOriginX = locBuf[0],
+                    overlayOriginY = locBuf[1],
+                    overlayWidth = width.coerceAtLeast(1),
+                    overlayHeight = height.coerceAtLeast(1),
+                ),
             )
-            currentGeometry = geometry
             wakeIfIdle()
         }
 
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+            overlayLaidOut = width > 0 && height > 0
             getLocationOnScreen(locBuf)
-            geometry = geometry.copy(
-                overlayOriginX = locBuf[0],
-                overlayOriginY = locBuf[1],
-                overlayWidth = width.coerceAtLeast(1),
-                overlayHeight = height.coerceAtLeast(1),
+            val base = currentGeometry ?: transform.geometry
+            rebuildPreparedTransform(
+                base.copy(
+                    overlayOriginX = locBuf[0],
+                    overlayOriginY = locBuf[1],
+                    overlayWidth = width.coerceAtLeast(1),
+                    overlayHeight = height.coerceAtLeast(1),
+                    canvasWidth = width.coerceAtLeast(1),
+                    canvasHeight = height.coerceAtLeast(1),
+                ),
             )
-            currentGeometry = geometry
             wakeIfIdle()
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             surfaceReady = false
+            overlayLaidOut = false
         }
 
         private fun renderTick(frameTimeNanos: Long) {
             if (!running || !surfaceReady) return
-            val vsyncPeriodNs = (1_000_000_000.0 / geometry.refreshRateHz.coerceIn(30f, 240f)).toLong()
+            val t = transform
+            val vsyncPeriodNs = (1_000_000_000.0 / t.geometry.refreshRateHz.coerceIn(30f, 240f)).toLong()
             val dropped = lastVsyncNs > 0L && (frameTimeNanos - lastVsyncNs) > (vsyncPeriodNs * 16L / 10L)
             lastVsyncNs = frameTimeNanos
 
@@ -1065,9 +1516,7 @@ object CursorFxEffectOverlay {
                     effectsActive = engine.activeParticleCount > 0
                 } else if (nowMs - lastEffectStepMs >= effMinMs - 2L) {
                     lastEffectStepMs = nowMs
-                    val mapped = sample?.takeIf { it.validPos }?.let {
-                        CursorCoordinateMapper.mapToOverlay(it.x, it.y, currentCoordSpace, geometry)
-                    }
+                    val mapped = sample?.takeIf { it.validPos }?.let { t.map(it.x, it.y) }
                     effectsActive = engine.step(nowMs, mapped?.localX, mapped?.localY, eff, density)
                 } else {
                     effectsActive = engine.activeParticleCount > 0 || eff.type == MotionEffectType.NEON_GLOW || eff.type == MotionEffectType.HIGHLIGHT_RING
@@ -1077,10 +1526,12 @@ object CursorFxEffectOverlay {
             val hasNewSample = sample != null && sample.validPos && sample.sampleTimeNs != lastDrawnSampleNs
             val cache = renderCacheRef.get()
             val roleRes = sample?.let { CursorRoleRegistry.resolve(it.pointerType, cache?.oemRoleOverrides ?: emptyMap()) }
-            val asset = if (drawCursorHead && roleRes is CursorRoleRegistry.RoleResolution.Mapped) cache?.assetFor(roleRes.role) else null
+            val asset = if (drawCursorHead && !suppressOverlayHeadForFallback && roleRes is CursorRoleRegistry.RoleResolution.Mapped) {
+                cache?.assetFor(roleRes.role)
+            } else null
             val aniTicking = asset?.isAnimated == true
 
-            if (hasNewSample || effectsActive || aniTicking) {
+            if (hasNewSample || effectsActive || aniTicking || calibrationDebugEnabled) {
                 val canvas = runCatching { holder.lockHardwareCanvas() }.getOrNull()
                 if (canvas != null) {
                     try {
@@ -1088,19 +1539,42 @@ object CursorFxEffectOverlay {
                         if (eff.enabled && eff.type != MotionEffectType.NONE) {
                             engine.draw(canvas, nowMs, eff, density)
                         }
-                        if (drawCursorHead && sample != null && sample.validPos && asset != null) {
+                        var activeFrame: CursorRenderCache.CachedFrame? = null
+                        var drawnMapped: CursorCoordinateMapper.MappedPoint? = null
+                        if (drawCursorHead && !suppressOverlayHeadForFallback && sample != null && sample.validPos && asset != null) {
                             lastDrawnSampleNs = sample.sampleTimeNs
                             val frame = asset.frameAt(nowMs)
                             if (!frame.bitmap.isRecycled) {
-                                val mapped = CursorCoordinateMapper.mapToOverlay(
-                                    sample.x, sample.y, currentCoordSpace, geometry, frame.hotspotX, frame.hotspotY,
+                                activeFrame = frame
+                                val mapped = t.map(sample.x, sample.y, frame.hotspotX, frame.hotspotY)
+                                drawnMapped = mapped
+                                cursorDstRect.set(
+                                    mapped.drawLeft,
+                                    mapped.drawTop,
+                                    mapped.drawLeft + frame.bitmap.width,
+                                    mapped.drawTop + frame.bitmap.height,
                                 )
-                                canvas.drawBitmap(frame.bitmap, mapped.drawLeft, mapped.drawTop, cursorPaint)
+                                canvas.drawBitmap(frame.bitmap, null, cursorDstRect, cursorPaint)
                             }
-                            signalFirstFrameReady()
-                        } else if (drawCursorHead && roleRes is CursorRoleRegistry.RoleResolution.Hidden && sample != null && sample.validPos) {
+                            signalFirstFrameReadyIfGatesMet()
+                        } else if (drawCursorHead && sample != null && sample.validPos && (suppressOverlayHeadForFallback || roleRes is CursorRoleRegistry.RoleResolution.Hidden)) {
                             lastDrawnSampleNs = sample.sampleTimeNs
-                            signalFirstFrameReady()
+                            signalFirstFrameReadyIfGatesMet()
+                        }
+                        if (calibrationDebugEnabled && sample != null && sample.validPos) {
+                            val m = drawnMapped ?: t.map(sample.x, sample.y)
+                            val base = buildBaseCalibration(t.geometry, t, sample, latestDualSample.get())
+                            val cal = base.copy(
+                                localX = m.localX,
+                                localY = m.localY,
+                                sourceBitmapDims = activeFrame?.let { "${it.sourceWidth}×${it.sourceHeight}" } ?: "—",
+                                renderedBitmapDims = activeFrame?.let { "${it.bitmap.width}×${it.bitmap.height}" } ?: "—",
+                                sourceHotspotText = activeFrame?.let { String.format(Locale.US, "(%.1f, %.1f)", it.sourceHotspotX, it.sourceHotspotY) } ?: "—",
+                                scaledHotspotText = activeFrame?.let { String.format(Locale.US, "(%.1f, %.1f)", it.hotspotX, it.hotspotY) } ?: "—",
+                                finalDrawText = String.format(Locale.US, "(%.1f, %.1f)", m.drawLeft, m.drawTop),
+                            )
+                            lastDrawCalibrationRef.set(cal)
+                            debugPainter.draw(canvas, m, cal, activeTaskbarRect, t.geometry.overlayOriginX, t.geometry.overlayOriginY)
                         }
                     } finally {
                         runCatching { holder.unlockCanvasAndPost(canvas) }
@@ -1118,9 +1592,14 @@ object CursorFxEffectOverlay {
         }
     }
 
-    private fun signalFirstFrameReady() {
-        val d = firstFrameReadyDeferred
-        if (d != null && !d.isCompleted) {
+    /** Strictly enforces all DEV.4 pre-hide readiness gates before `forceHideCursor(true)` can proceed. */
+    private fun signalFirstFrameReadyIfGatesMet() {
+        val d = firstFrameReadyDeferred ?: return
+        if (d.isCompleted) return
+        val hasLayout = overlayLaidOut
+        val hasTransform = preparedTransformRef.get() != null
+        val hasSample = latestSample.get()?.validPos == true
+        if (hasLayout && hasTransform && hasSample) {
             d.complete(true)
         }
     }

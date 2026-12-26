@@ -198,6 +198,55 @@
     <string name="cfx_label_cursor_state">Trạng thái</string>
     <string name="cfx_diagnostics_empty">Nhấn "Kiểm tra khả năng" hoặc "Đọc trạng thái" để kiểm tra MultiControl, InputManager, listener và watchdog.</string>
 
+    <string name="cfx_mode_auto_region_fallback">Full Overlay + Tự chuyển Native tại Taskbar</string>
+    <string name="cfx_mode_auto_region_fallback_desc">Chế độ thử nghiệm khuyến nghị: vẽ con trỏ ngữ cảnh trên màn hình và cửa sổ ứng dụng, đồng thời tự động hiện lại con trỏ gốc Samsung khi chuột đi vào vùng taskbar DeX hoặc rời màn hình DeX (chỉ gọi API khi đổi vùng).</string>
+    <string name="cfx_ani_native_limit_notice">Lưu ý: Native Mode chỉ cập nhật khung tĩnh/giới hạn FPS trên PointerIcon mặc định; hãy dùng Full Overlay Mode để phát hoạt ảnh .ani mượt cả khi đứng yên và bảo toàn hotspot từng khung.</string>
+    <string name="cfx_coord_logical">Logical (1:1 px)</string>
+    <string name="cfx_coord_physical">Physical (Panel px)</string>
+    <string name="cfx_coord_topology_dp">Topology DP (density)</string>
+    <string name="cfx_setting_auto_region_fallback">Tự chuyển con trỏ Native tại vùng Taskbar</string>
+    <string name="cfx_label_backend_override">Bộ chọn Backend an toàn</string>
+    <string name="cfx_backend_auto">Tự động (Khuyến nghị)</string>
+    <string name="cfx_btn_run_compat_test">Chạy kiểm tra tương thích an toàn</string>
+
+    <string name="cfx_cal_title">Hiệu chỉnh &amp; chẩn đoán tọa độ (Debug)</string>
+    <string name="cfx_cal_toggle_label">Hiện dấu cộng debug &amp; HUD tọa độ</string>
+    <string name="cfx_cal_desc">Vẽ dấu cộng hồng/xanh tại đúng tọa độ đã biến đổi TRƯỚC khi trừ hotspot cùng viền vùng taskbar để kiểm chứng độ khớp tại đủ 9 vị trí trên màn hình.</string>
+    <string name="cfx_cal_raw_logical">Tọa độ Logical gốc</string>
+    <string name="cfx_cal_raw_physical">Tọa độ Physical gốc</string>
+    <string name="cfx_cal_display_bounds">Khung màn hình (max)</string>
+    <string name="cfx_cal_physical_bounds">Khung vật lý (mode)</string>
+    <string name="cfx_cal_overlay_bounds">Khung &amp; gốc Overlay</string>
+    <string name="cfx_cal_canvas_bounds">Canvas &amp; vùng khả dụng</string>
+    <string name="cfx_cal_scale_xy">Tỷ lệ biến đổi X/Y</string>
+    <string name="cfx_cal_local_xy">Tọa độ local X/Y</string>
+    <string name="cfx_cal_bitmap_dims">Bitmap gốc / đã vẽ</string>
+    <string name="cfx_cal_hotspots">Hotspot gốc / đã scale</string>
+    <string name="cfx_cal_final_draw">Tọa độ vẽ cuối X/Y</string>
+    <string name="cfx_cal_insets">WindowInsets thực tế</string>
+    <string name="cfx_cal_taskbar_region">Vùng Taskbar &amp; trạng thái</string>
+    <string name="cfx_cal_window_info">Cấu hình cửa sổ Overlay</string>
+    <string name="cfx_cal_9pt_title">Kiểm tra 9 vị trí màn hình (chạm để đánh dấu đã khớp):</string>
+
+    <string name="cfx_compat_title">Tương thích thiết bị (Device Compatibility)</string>
+    <string name="cfx_compat_subtitle">Khả năng được kiểm tra từ API firmware thực tế và lưu theo Build.FINGERPRINT (không báo Hỗ trợ chỉ từ tên hàm hay phiên bản One UI).</string>
+    <string name="cfx_compat_device">Thiết bị</string>
+    <string name="cfx_compat_os">Android / One UI</string>
+    <string name="cfx_compat_shizuku">Shizuku</string>
+    <string name="cfx_compat_dex">Màn hình DeX</string>
+    <string name="cfx_compat_current_backend">Backend đang chọn</string>
+    <string name="cfx_compat_cap_native">Native Bitmap PointerIcon</string>
+    <string name="cfx_compat_cap_mc">Dịch vụ MultiControl</string>
+    <string name="cfx_compat_cap_hide">forceHideCursor(boolean)</string>
+    <string name="cfx_compat_cap_logical">Tọa độ chuột Logical</string>
+    <string name="cfx_compat_cap_physical">Tọa độ chuột Physical</string>
+    <string name="cfx_compat_cap_contextual">Pointer Type theo ngữ cảnh</string>
+    <string name="cfx_compat_cap_listener">PointerIconChangedListener</string>
+    <string name="cfx_compat_cap_overlay">Cửa sổ Overlay</string>
+    <string name="cfx_compat_cap_taskbar">Phủ Taskbar / fallback</string>
+    <string name="cfx_compat_cap_watchdog">Shizuku lease watchdog</string>
+    <string name="cfx_compat_taskbar_live">Trạng thái Taskbar thực tế</string>
+
     <string name="tip_cfx_apply">Áp dụng bộ giao diện đang chọn theo Chế độ hiển thị (Native hoặc Full Cursor Overlay Thử nghiệm).</string>
     <string name="tip_cfx_test">Chạy thử an toàn 15 giây rồi tự động khôi phục con trỏ gốc Samsung.</string>
     <string name="tip_cfx_restore">Tắt Full Overlay / hiệu ứng và khôi phục ngay con trỏ gốc của Samsung.</string>

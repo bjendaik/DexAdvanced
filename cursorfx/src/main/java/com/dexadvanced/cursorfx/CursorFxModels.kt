@@ -417,6 +417,9 @@ data class CursorFxSettings(
     val coordinateSpace: CursorCoordinateMapper.CoordinateSpace = CursorCoordinateMapper.CoordinateSpace.LOGICAL,
     val samplingTargetHz: Int = 0, // 0 = Auto (matches display refresh rate, 60..120Hz)
     val fullOverlayTimedSafetySec: Int = 0, // 0 = continuous with 4s Shizuku lease watchdog; >0 = hard session cap
+    val autoSystemRegionFallback: Boolean = true, // DEV.4: Auto show native cursor over DeX taskbar / obstructed system bar
+    val calibrationDebugEnabled: Boolean = false, // DEV.4: Show 9-point debug crosshair + coordinate HUD
+    val manualBackendPreference: String = "auto", // "auto" or CursorCompatibilityEngine.CursorBackend.key
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("enabled", enabled)
@@ -429,6 +432,9 @@ data class CursorFxSettings(
         .put("coordinateSpace", coordinateSpace.key)
         .put("samplingTargetHz", samplingTargetHz)
         .put("fullOverlayTimedSafetySec", fullOverlayTimedSafetySec)
+        .put("autoSystemRegionFallback", autoSystemRegionFallback)
+        .put("calibrationDebugEnabled", calibrationDebugEnabled)
+        .put("manualBackendPreference", manualBackendPreference)
 
     companion object {
         const val DEFAULT_PROFILE_ID = "default_neon"
@@ -446,6 +452,9 @@ data class CursorFxSettings(
                 coordinateSpace = CursorCoordinateMapper.CoordinateSpace.fromKey(obj.optString("coordinateSpace")),
                 samplingTargetHz = obj.optInt("samplingTargetHz", 0).let { if (it in setOf(0, 60, 90, 120)) it else 0 },
                 fullOverlayTimedSafetySec = obj.optInt("fullOverlayTimedSafetySec", 0).coerceIn(0, 600),
+                autoSystemRegionFallback = obj.optBoolean("autoSystemRegionFallback", true),
+                calibrationDebugEnabled = obj.optBoolean("calibrationDebugEnabled", false),
+                manualBackendPreference = obj.optString("manualBackendPreference", "auto").ifBlank { "auto" },
             )
         }
     }

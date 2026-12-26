@@ -66,6 +66,8 @@ class CursorFxUserService @JvmOverloads constructor(
 
     // MultiControl native hide + Lease Watchdog state
     @Volatile private var forceHideActive: Boolean = false
+    @Volatile private var forceHideRuntimeVerified: Boolean = false
+    @Volatile private var nativeBitmapRuntimeVerified: Boolean = false
     private var leaseSessionId: String? = null
     private var leaseExpiresAtMs: Long = 0L
     private var leaseHardStopAtMs: Long = 0L
@@ -110,41 +112,90 @@ class CursorFxUserService @JvmOverloads constructor(
         val input = resolveInputHandles(diag)
         val mc = resolveMultiControlHandles(diag)
 
-        val hasLogical = findPosMethod(input, physical = false) != null
-        val hasPhysical = findPosMethod(input, physical = true) != null
-        val hasPointerType = findPointerTypeMethod(input) != null
-        val hasListenerReg = findRegisterListenerMethod(input) != null
+        val logicalMethod = findPosMethod(input, physical = false)
+        val physicalMethod = findPosMethod(input, physical = true)
+        val pointerTypeMethod = findPointerTypeMethod(input)
+        val listenerRegMethod = findRegisterListenerMethod(input)
         val mcConflict = inspectMultiControlConflict(mc)
 
-        diag.appendLine("\n--- DEV.3 Firmware Capabilities ---")
-        diag.appendLine("multicontrol.service=${mc.binder != null} descriptor=${mc.descriptor}")
-        diag.appendLine("multicontrol.forceHideCursor=${mc.forceHideMethod != null} (${mc.methodSignature})")
+        // Safe read-only verification calls (NEVER mutate system state during passive probe!)
+        val dualCoords = readDualCursorCoordsFast(dexDisplayId)
+        val logicalLiveOk = dualCoords.size >= 3 && dualCoords[2] > 0.5f
+        val physicalLiveOk = dualCoords.size >= 6 && dualCoords[5] > 0.5f
+        val ptrTypeVal = queryPointerTypeDirect(input)
+        val ptrTypeLiveOk = ptrTypeVal != Int.MIN_VALUE
+
+        val hasSemSet = CursorFxPolicy.selectMethod(
+            methods = PointerIcon::class.java.declaredMethods + PointerIcon::class.java.methods,
+            name = "semSetDefaultPointerIcon",
+            preferredParamTypeNames = listOf(listOf("int", "android.view.PointerIcon"), listOf("int", "android.view.PointerIcon", "boolean")),
+            requireStatic = true,
+        ) != null
+        val hasImSet = input.inputManager != null && CursorFxPolicy.selectMethod(
+            methods = (input.inputInterface?.methods ?: emptyArray()) + input.inputManager.javaClass.methods,
+            name = "setDefaultPointerIcon",
+            preferredParamTypeNames = listOf(listOf("int", "android.view.PointerIcon", "boolean"), listOf("int", "android.view.PointerIcon")),
+            requireStatic = false,
+        ) != null
+        val defaultRead = readPointerIcon(input, isForced = false, toolType = CursorFxPolicy.TOOL_TYPE_MOUSE, expected = appliedCustomIcon)
+        val nativeBitmapProbe = when {
+            (hasSemSet || hasImSet) && !defaultRead.logLine.contains("ERROR") -> "verified_api"
+            hasSemSet || hasImSet -> "signature_only"
+            else -> "unsupported"
+        }
+
+        diag.appendLine("\n--- DEV.4 Firmware Capabilities (Safe Read-Only Probe) ---")
+        diag.appendLine("build.fingerprint=${Build.FINGERPRINT}")
+        diag.appendLine("multicontrol.service=${mc.binder != null} alive=${mc.binder?.isBinderAlive == true} descriptor=${mc.descriptor}")
+        diag.appendLine("multicontrol.forceHideCursor=${mc.forceHideMethod != null} (${mc.methodSignature}) runtimeVerified=$forceHideRuntimeVerified")
         diag.appendLine("multicontrol.conflictCheck=$mcConflict")
-        diag.appendLine("input.logicalPos=$hasLogical physicalPos=$hasPhysical")
-        diag.appendLine("input.getPointerIconType=$hasPointerType registerListener=$hasListenerReg")
-        diag.appendLine("listener.active=$pointerListenerRegistered callbacks=$listenerCallbackCount lastType=$listenerPointerType")
-        diag.appendLine("watchdog.forceHideActive=$forceHideActive leaseSession=${leaseSessionId ?: "none"} renewals=$leaseRenewalCount recoveries=$watchdogRecoveryCount note=$lastWatchdogNote")
+        diag.appendLine("input.nativeBitmap=$nativeBitmapProbe (semSet=$hasSemSet imSet=$hasImSet)")
+        diag.appendLine("input.logicalPos.method=${logicalMethod != null} liveRead=$logicalLiveOk")
+        diag.appendLine("input.physicalPos.method=${physicalMethod != null} liveRead=$physicalLiveOk")
+        diag.appendLine("input.getPointerIconType.method=${pointerTypeMethod != null} liveRead=$ptrTypeLiveOk val=$ptrTypeVal")
+        diag.appendLine("input.registerListener.method=${listenerRegMethod != null} active=$pointerListenerRegistered callbacks=$listenerCallbackCount")
+        diag.appendLine("watchdog.supported=true forceHideActive=$forceHideActive leaseSession=${leaseSessionId ?: "none"} renewals=$leaseRenewalCount recoveries=$watchdogRecoveryCount note=$lastWatchdogNote")
         diag.appendLine("emergencyManualCommand(verified_S24U_OneUI9_only)=service call multicontrol 6 i32 0")
 
-        val summary = buildString {
-            append("mc=").append(if (mc.available) "OK" else "UNAVAILABLE")
-            append("|pos=").append(if (hasLogical) "logical" else "none").append(if (hasPhysical) "+physical" else "")
-            append("|type=").append(if (hasPointerType) "OK" else "NO")
-            append("|listener=").append(if (hasListenerReg) "OK" else "NO")
-            append("|conflict=").append(mcConflict)
-            append("|forceHide=").append(forceHideActive)
-            append("|watchdog=").append(lastWatchdogNote)
-        }
+        val capJson = JSONObject()
+            .put("uid", Process.myUid())
+            .put("manufacturer", Build.MANUFACTURER)
+            .put("model", Build.MODEL)
+            .put("android", Build.VERSION.RELEASE)
+            .put("sdk", Build.VERSION.SDK_INT)
+            .put("oneui", readProp("ro.build.version.oneui"))
+            .put("fingerprint", Build.FINGERPRINT)
+            .put("inputBinderAlive", input.inputBinder?.isBinderAlive == true)
+            .put("nativeBitmap", nativeBitmapProbe)
+            .put("nativeBitmapRuntimeVerified", activeSessionOwned || nativeBitmapRuntimeVerified)
+            .put("logicalPosMethod", logicalMethod != null)
+            .put("logicalPosLive", logicalLiveOk)
+            .put("physicalPosMethod", physicalMethod != null)
+            .put("physicalPosLive", physicalLiveOk)
+            .put("pointerTypeMethod", pointerTypeMethod != null)
+            .put("pointerTypeLive", ptrTypeLiveOk)
+            .put("listenerMethod", listenerRegMethod != null)
+            .put("listenerActive", pointerListenerRegistered)
+            .put("listenerCallbacks", listenerCallbackCount)
+            .put("multiControlService", mc.binder != null && mc.binder.isBinderAlive)
+            .put("multiControlDescriptorOk", mc.descriptor == "com.samsung.android.multicontrol.IMultiControlManager")
+            .put("forceHideMethod", mc.forceHideMethod != null)
+            .put("forceHideRuntimeVerified", forceHideRuntimeVerified)
+            .put("multiControlConflict", mcConflict)
+            .put("watchdogSupported", true)
+            .put("watchdogNote", lastWatchdogNote)
+            .put("forceHideActive", forceHideActive)
+            .toString()
 
         CursorFxPolicy.ServiceReply(
             ok = input.inputManager != null,
             code = if (mc.available) "CAPABILITIES_FULL" else "CAPABILITIES_NATIVE_ONLY",
-            active = activeSessionOwned || forceHideActive,
+            active = activeSessionOwned || forceHideActive || leaseSessionId != null,
             apiUsed = mc.methodSignature.ifBlank { activeApiUsed },
             binderStatus = binderAliveText(input.inputBinder),
             cursorPos = readCursorPositionFormatted(input, dexDisplayId),
             remainingMs = remainingMsLocked(),
-            detail = summary,
+            detail = capJson,
             diagnostics = diag.toString().trimEnd(),
         ).encode()
     }
@@ -287,6 +338,7 @@ class CursorFxUserService @JvmOverloads constructor(
 
         val now = SystemClock.elapsedRealtime()
         forceHideActive = true
+        forceHideRuntimeVerified = true
         leaseSessionId = sid
         leaseExpiresAtMs = now + effectiveLeaseMs
         leaseHardStopAtMs = if (hardMaxDurationMs > 0L) now + hardMaxDurationMs.coerceIn(5_000L, 600_000L) else 0L
@@ -314,7 +366,7 @@ class CursorFxUserService @JvmOverloads constructor(
     }
 
     override fun renewFullOverlayLease(sessionId: String?, leaseMs: Long): Boolean = synchronized(lock) {
-        if (!forceHideActive || sessionId.isNullOrBlank() || leaseSessionId != sessionId) {
+        if (sessionId.isNullOrBlank() || leaseSessionId != sessionId) {
             return@synchronized false
         }
         val now = SystemClock.elapsedRealtime()
@@ -325,7 +377,36 @@ class CursorFxUserService @JvmOverloads constructor(
         val effectiveLeaseMs = leaseMs.coerceIn(2_000L, 12_000L)
         leaseExpiresAtMs = now + effectiveLeaseMs
         leaseRenewalCount++
-        lastWatchdogNote = "healthy(renewals=$leaseRenewalCount)"
+        lastWatchdogNote = if (forceHideActive) {
+            "healthy(renewals=$leaseRenewalCount)"
+        } else {
+            "healthy_taskbar_fallback(renewals=$leaseRenewalCount)"
+        }
+        true
+    }
+
+    /**
+     * DEV.4 Transition-only native cursor hide/show toggle used by Auto System Region Native Fallback
+     * (e.g. revealing Samsung's native cursor over the DeX taskbar and re-hiding when returning).
+     * Never called per-frame; keeps the Shizuku watchdog lease active while verifying session ownership.
+     */
+    override fun setFullOverlayNativeHidden(sessionId: String?, hide: Boolean): Boolean = synchronized(lock) {
+        if (sessionId.isNullOrBlank() || leaseSessionId != sessionId) {
+            return@synchronized false
+        }
+        if (forceHideActive == hide) {
+            return@synchronized true
+        }
+        val mc = resolveMultiControlHandles(StringBuilder())
+        if (!mc.available) return@synchronized false
+        val err = invokeForceHideCursor(mc, hide = hide)
+        if (err != null) {
+            lastWatchdogNote = "region_toggle_err:$err"
+            return@synchronized false
+        }
+        forceHideActive = hide
+        forceHideRuntimeVerified = true
+        lastWatchdogNote = if (hide) "healthy(overlay_active)" else "healthy(taskbar_native_fallback)"
         true
     }
 
@@ -368,6 +449,7 @@ class CursorFxUserService @JvmOverloads constructor(
         }
 
         forceHideActive = true
+        forceHideRuntimeVerified = true
         lastWatchdogNote = "timed_test_${secs}s"
         timedHideTestTask = scheduler.schedule(
             {
@@ -512,6 +594,46 @@ class CursorFxUserService @JvmOverloads constructor(
     override fun readCursorPositionFast(dexDisplayId: Int): FloatArray {
         val frame = readCursorFrameFast(dexDisplayId, usePhysical = false)
         return floatArrayOf(frame[0], frame[1], frame[2])
+    }
+
+    /**
+     * DEV.4 Coordinate Calibration Debug helper: reads BOTH `getCursorPositionInLogicalDisplay`
+     * AND `getCursorPositionInPhysicalDisplay` in a single Binder call.
+     * Only invoked when Calibration Debug Mode is explicitly enabled (zero overhead when off).
+     *
+     * Returns `float[6]`: `[logicalX, logicalY, logicalValid, physicalX, physicalY, physicalValid]`.
+     */
+    override fun readDualCursorCoordsFast(dexDisplayId: Int): FloatArray {
+        ensureFastInputHandles()
+        val manager = cachedInputManager ?: return floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f)
+        val displayArg = if (dexDisplayId >= 0) dexDisplayId else 0
+        var lx = 0f; var ly = 0f; var lValid = 0f
+        var px = 0f; var py = 0f; var pValid = 0f
+
+        fun readOne(method: Method?, takesId: Boolean): Triple<Float, Float, Float> {
+            if (method == null) return Triple(0f, 0f, 0f)
+            return try {
+                val raw = if (takesId) method.invoke(manager, displayArg) else method.invoke(manager)
+                when (raw) {
+                    is PointF -> if (raw.x.isFinite() && raw.y.isFinite() && !(raw.x < 0f && raw.y < 0f)) {
+                        Triple(raw.x, raw.y, 1f)
+                    } else Triple(0f, 0f, 0f)
+                    is FloatArray -> if (raw.size >= 2 && raw[0].isFinite() && raw[1].isFinite() && !(raw[0] < 0f && raw[1] < 0f)) {
+                        Triple(raw[0], raw[1], 1f)
+                    } else Triple(0f, 0f, 0f)
+                    else -> Triple(0f, 0f, 0f)
+                }
+            } catch (_: Throwable) {
+                invalidateFastHandlesIfDead()
+                Triple(0f, 0f, 0f)
+            }
+        }
+
+        val l = readOne(cachedLogicalPosMethod, cachedLogicalTakesId)
+        lx = l.first; ly = l.second; lValid = l.third
+        val p = readOne(cachedPhysicalPosMethod, cachedPhysicalTakesId)
+        px = p.first; py = p.second; pValid = p.third
+        return floatArrayOf(lx, ly, lValid, px, py, pValid)
     }
 
     // ---- Native Mode Apply & Restore (DEV.1/DEV.2 preserved cleanly) ----
@@ -780,7 +902,7 @@ class CursorFxUserService @JvmOverloads constructor(
         leaseWatchdogTask = scheduler.scheduleAtFixedRate(
             {
                 synchronized(lock) {
-                    if (!forceHideActive || leaseSessionId == null) {
+                    if (leaseSessionId == null) {
                         stopLeaseWatchdogLocked()
                         return@synchronized
                     }
@@ -820,7 +942,7 @@ class CursorFxUserService @JvmOverloads constructor(
         if (token == null) return
         val recipient = IBinder.DeathRecipient {
             synchronized(lock) {
-                if (forceHideActive && leaseSessionId == sid) {
+                if (leaseSessionId == sid) {
                     watchdogRecoveryCount++
                     runCatching { endFullOverlayLeaseLocked(sid, "watchdog_client_died") }
                 }
@@ -1096,6 +1218,7 @@ class CursorFxUserService @JvmOverloads constructor(
         }
 
         activeSessionOwned = true
+        nativeBitmapRuntimeVerified = true
         activeToolType = effectiveToolType
         activeDexDisplayId = dexDisplayId
         activeApiUsed = apiUsed
@@ -1592,7 +1715,7 @@ class CursorFxUserService @JvmOverloads constructor(
 
     private fun appendEnvHeader(diag: StringBuilder, dexDisplayId: Int) {
         diag.appendLine("=== CursorFX Diagnostics ===")
-        diag.appendLine("module=cursorfx version=0.1.0-dev.3 uid=${Process.myUid()} pid=${Process.myPid()}")
+        diag.appendLine("module=cursorfx version=0.1.0-dev.4 uid=${Process.myUid()} pid=${Process.myPid()}")
         diag.appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         diag.appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT} oneui=${readProp("ro.build.version.oneui")}")
         diag.appendLine("dexDisplayId=$dexDisplayId")
