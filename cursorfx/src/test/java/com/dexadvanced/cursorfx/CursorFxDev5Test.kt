@@ -93,6 +93,158 @@ class CursorFxDev5Test {
         assertFalse(HybridCursorStateMachine.isObstructingSystemPopupWindow(2, "com.google.android.apps.maps", "Maps"))
     }
 
+    @Test
+    fun dev6UnfocusedPersistentSamsungSystemWindowsNeverLockHybridInNative() {
+        // Regression test for DEV.5 bug: SemWindowManager.VisibleWindowInfo returns persistent
+        // unfocused NotificationShade (2040), NavigationBarPanel (2024), StatusBar (2000), etc.
+        // with bounds=null. These MUST be ignored so Full Cursor Overlay stays active on Desktop/apps!
+        val dexId = 12
+        assertEquals(
+            HybridCursorStateMachine.PopupWindowDecision.Ignore,
+            HybridCursorStateMachine.classifyVisibleWindowForPopup(
+                windowType = HybridCursorStateMachine.TYPE_NOTIFICATION_SHADE,
+                packageName = "com.android.systemui",
+                windowTitle = "NotificationShade",
+                focused = false,
+                windowDisplayId = null,
+                targetDexDisplayId = dexId,
+                topFocusedDisplayId = dexId,
+                bounds = null,
+            ),
+        )
+        assertEquals(
+            HybridCursorStateMachine.PopupWindowDecision.Ignore,
+            HybridCursorStateMachine.classifyVisibleWindowForPopup(
+                windowType = HybridCursorStateMachine.TYPE_NAVIGATION_BAR_PANEL,
+                packageName = "com.android.systemui",
+                windowTitle = "Taskbar",
+                focused = false,
+                windowDisplayId = dexId,
+                targetDexDisplayId = dexId,
+                topFocusedDisplayId = dexId,
+                bounds = null,
+            ),
+        )
+        assertEquals(
+            HybridCursorStateMachine.PopupWindowDecision.Ignore,
+            HybridCursorStateMachine.classifyVisibleWindowForPopup(
+                windowType = HybridCursorStateMachine.TYPE_STATUS_BAR_SUB_PANEL,
+                packageName = "com.sec.android.desktopmode.uiservice",
+                windowTitle = "DeskStatusBar",
+                focused = false,
+                windowDisplayId = dexId,
+                targetDexDisplayId = dexId,
+                topFocusedDisplayId = dexId,
+                bounds = null,
+            ),
+        )
+
+        // Unfocused full-screen invisible shade shell with bounds covering whole screen -> Ignore!
+        assertEquals(
+            HybridCursorStateMachine.PopupWindowDecision.Ignore,
+            HybridCursorStateMachine.classifyVisibleWindowForPopup(
+                windowType = HybridCursorStateMachine.TYPE_NOTIFICATION_SHADE,
+                packageName = "com.android.systemui",
+                windowTitle = "NotificationShade",
+                focused = false,
+                windowDisplayId = dexId,
+                targetDexDisplayId = dexId,
+                topFocusedDisplayId = dexId,
+                bounds = TaskbarRegionFallbackPolicy.RectFSimple(0f, 0f, 2560f, 1440f),
+                displayWidth = 2560,
+                displayHeight = 1440,
+            ),
+        )
+
+        // Phone-display focused SystemUI popup MUST NEVER affect DeX display!
+        assertEquals(
+            HybridCursorStateMachine.PopupWindowDecision.Ignore,
+            HybridCursorStateMachine.classifyVisibleWindowForPopup(
+                windowType = HybridCursorStateMachine.TYPE_NOTIFICATION_SHADE,
+                packageName = "com.android.systemui",
+                windowTitle = "NotificationShade",
+                focused = true,
+                windowDisplayId = 0,
+                targetDexDisplayId = dexId,
+                topFocusedDisplayId = 0,
+                bounds = null,
+            ),
+        )
+        assertEquals(
+            HybridCursorStateMachine.PopupWindowDecision.Ignore,
+            HybridCursorStateMachine.classifyVisibleWindowForPopup(
+                windowType = HybridCursorStateMachine.TYPE_NOTIFICATION_SHADE,
+                packageName = "com.android.systemui",
+                windowTitle = "NotificationShade",
+                focused = true,
+                windowDisplayId = null,
+                targetDexDisplayId = dexId,
+                topFocusedDisplayId = 0, // Phone is top-focused display, NOT DeX!
+                bounds = null,
+            ),
+        )
+
+        // Genuine FOCUSED DeX taskbar popups (Notification Panel, Calendar, Search, Quick Settings)
+        // MUST trigger FocusedPopup -> Native Bitmap while open!
+        assertEquals(
+            HybridCursorStateMachine.PopupWindowDecision.FocusedPopup,
+            HybridCursorStateMachine.classifyVisibleWindowForPopup(
+                windowType = HybridCursorStateMachine.TYPE_NOTIFICATION_SHADE,
+                packageName = "com.android.systemui",
+                windowTitle = "NotificationShade",
+                focused = true,
+                windowDisplayId = null,
+                targetDexDisplayId = dexId,
+                topFocusedDisplayId = dexId,
+                bounds = null,
+            ),
+        )
+        assertEquals(
+            HybridCursorStateMachine.PopupWindowDecision.FocusedPopup,
+            HybridCursorStateMachine.classifyVisibleWindowForPopup(
+                windowType = HybridCursorStateMachine.TYPE_NAVIGATION_BAR_PANEL,
+                packageName = "com.android.systemui",
+                windowTitle = "CalendarPopup",
+                focused = true,
+                windowDisplayId = dexId,
+                targetDexDisplayId = dexId,
+                topFocusedDisplayId = dexId,
+                bounds = null,
+            ),
+        )
+        assertEquals(
+            HybridCursorStateMachine.PopupWindowDecision.FocusedPopup,
+            HybridCursorStateMachine.classifyVisibleWindowForPopup(
+                windowType = 2005,
+                packageName = "com.samsung.android.app.galaxyfinder",
+                windowTitle = "FinderSearchPopup",
+                focused = true,
+                windowDisplayId = dexId,
+                targetDexDisplayId = dexId,
+                topFocusedDisplayId = dexId,
+                bounds = null,
+            ),
+        )
+
+        // Partial bounds popup on DeX display -> PartialRect (Native inside popup, Full Overlay outside!)
+        val calRect = TaskbarRegionFallbackPolicy.RectFSimple(1900f, 600f, 2540f, 1360f)
+        assertEquals(
+            HybridCursorStateMachine.PopupWindowDecision.PartialRect(calRect),
+            HybridCursorStateMachine.classifyVisibleWindowForPopup(
+                windowType = HybridCursorStateMachine.TYPE_NAVIGATION_BAR_PANEL,
+                packageName = "com.android.systemui",
+                windowTitle = "CalendarPopup",
+                focused = true,
+                windowDisplayId = dexId,
+                targetDexDisplayId = dexId,
+                topFocusedDisplayId = dexId,
+                bounds = calRect,
+                displayWidth = 2560,
+                displayHeight = 1440,
+            ),
+        )
+    }
+
     // ---- 2. Two-Way Samsung Pointer Size Sync (`mouse_pointer_size_step`) ----
 
     @Test

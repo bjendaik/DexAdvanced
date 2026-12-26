@@ -413,9 +413,10 @@ class CursorFxUserService @JvmOverloads constructor(
     }
 
     /**
-     * DEV.5 System Popup Region Detector (reflection-based, zero dumpsys, zero shell commands,
+     * DEV.6 System Popup Region Detector (reflection-based, zero dumpsys, zero shell commands,
      * zero hardcoded popup bounds). Inspects Samsung `SemWindowManager` / `IWindowManager` visible
-     * windows on [dexDisplayId], plus `IStatusBarService` and `IActivityTaskManager` focus fallback.
+     * windows scoped strictly to [dexDisplayId], ignoring persistent unfocused system containers
+     * (`NotificationShade`, `NavigationBarPanel`, `StatusBar`) that previously forced Native-only.
      *
      * Payload format: `"source|fullPopup(0/1)|focusedSysUi(0/1)|l,t,r,b;..."`
      */
@@ -426,60 +427,66 @@ class CursorFxUserService @JvmOverloads constructor(
         var focusedSysUi = false
         var source = "none"
 
-        // Tier 1: Samsung SemWindowManager / IWindowManager visible window list with real bounds
+        val topFocusedDisplayId = readTopFocusedDisplayIdReflection()
+
+        // Tier 1: Samsung SemWindowManager / IWindowManager visible window list (strictly display & focus scoped)
         val visibleList = queryVisibleWindowsReflection()
         if (visibleList != null) {
             source = "visible_window_info"
             for (win in visibleList) {
                 if (win == null) continue
                 val winDisplayId = readAnyInt(win, "displayId", "getDisplayId")
-                if (winDisplayId != null && winDisplayId != dexDisplayId) continue
-
                 val winType = readAnyInt(win, "type", "windowType", "getType") ?: 0
                 val pkg = readAnyString(win, "packageName", "getPackageName")
                 val title = readAnyString(win, "name", "title", "windowName", "getName")
                 val focused = readAnyBoolean(win, "focused", "isFocused") ?: false
-
-                if (!HybridCursorStateMachine.isObstructingSystemPopupWindow(winType, pkg, title)) {
-                    continue
+                val rawRect = readAnyRect(win, "bounds", "frame", "windowFrame", "getBounds")
+                val simpleBounds = rawRect?.takeIf { !it.isEmpty }?.let {
+                    TaskbarRegionFallbackPolicy.RectFSimple(
+                        it.left.toFloat(),
+                        it.top.toFloat(),
+                        it.right.toFloat(),
+                        it.bottom.toFloat(),
+                    )
                 }
 
-                if (focused && (pkg.contains("systemui", true) ||
-                        pkg.contains("desktopmode", true) ||
-                        pkg.contains("galaxyfinder", true) ||
-                        pkg.contains("honeyboard", true))
+                when (
+                    val decision = HybridCursorStateMachine.classifyVisibleWindowForPopup(
+                        windowType = winType,
+                        packageName = pkg,
+                        windowTitle = title,
+                        focused = focused,
+                        windowDisplayId = winDisplayId,
+                        targetDexDisplayId = dexDisplayId,
+                        topFocusedDisplayId = topFocusedDisplayId,
+                        bounds = simpleBounds,
+                    )
                 ) {
-                    focusedSysUi = true
-                }
-
-                val bounds = readAnyRect(win, "bounds", "frame", "windowFrame", "getBounds")
-                if (bounds != null && !bounds.isEmpty) {
-                    rects.add("${bounds.left},${bounds.top},${bounds.right},${bounds.bottom}")
-                } else if (winType == HybridCursorStateMachine.TYPE_NOTIFICATION_SHADE ||
-                    winType == HybridCursorStateMachine.TYPE_STATUS_BAR_PANEL ||
-                    winType == HybridCursorStateMachine.TYPE_STATUS_BAR_SUB_PANEL ||
-                    winType == HybridCursorStateMachine.TYPE_NAVIGATION_BAR_PANEL ||
-                    winType == HybridCursorStateMachine.TYPE_QS_DIALOG ||
-                    winType == HybridCursorStateMachine.TYPE_SYSTEM_DIALOG ||
-                    focused
-                ) {
-                    // System popup confirmed open on DeX display without partial bounds -> safe Native fallback!
-                    fullPopup = true
+                    HybridCursorStateMachine.PopupWindowDecision.Ignore -> Unit
+                    is HybridCursorStateMachine.PopupWindowDecision.PartialRect -> {
+                        val r = decision.rect
+                        rects.add("${r.left.toInt()},${r.top.toInt()},${r.right.toInt()},${r.bottom.toInt()}")
+                    }
+                    HybridCursorStateMachine.PopupWindowDecision.FocusedPopup -> {
+                        focusedSysUi = true
+                    }
                 }
             }
         }
 
-        // Tier 2: IStatusBarService notification / quick settings expansion check
-        if (!fullPopup && isStatusBarPanelExpandedReflection()) {
-            source = if (source == "none") "statusbar_panel" else "$source+statusbar"
+        // Tier 2: IStatusBarService fallback ONLY when Tier 1 is absent AND DeX is the top focused display
+        // (never allow phone-display status bar state to lock DeX into Native-only).
+        if (visibleList == null && topFocusedDisplayId == dexDisplayId && isStatusBarPanelExpandedReflection()) {
+            source = "statusbar_panel"
             fullPopup = true
         }
 
-        // Tier 3: Focused root task on DeX display (catches Samsung Finder / Search popup if Tier 1 absent)
+        // Tier 3: Focused root task strictly on dexDisplayId (catches Samsung Finder / Search popup)
         if (!focusedSysUi) {
             val focusedPkg = readFocusedPackageOnDisplayReflection(dexDisplayId)
             if (focusedPkg != null && (focusedPkg.contains("systemui", true) ||
                     focusedPkg.contains("desktopmode.uiservice", true) ||
+                    focusedPkg.contains("desktopsystemui", true) ||
                     focusedPkg.contains("galaxyfinder", true))
             ) {
                 source = if (source == "none") "focused_task" else "$source+focus"
@@ -1915,6 +1922,17 @@ class CursorFxUserService @JvmOverloads constructor(
         (m.invoke(sb) as? Boolean) == true
     }.getOrDefault(false)
 
+    private fun readTopFocusedDisplayIdReflection(): Int? = runCatching {
+        val sm = Class.forName("android.os.ServiceManager")
+        val binder = sm.getMethod("getService", String::class.java).invoke(null, "window") as? IBinder ?: return null
+        val wm = Class.forName("android.view.IWindowManager\$Stub")
+            .getMethod("asInterface", IBinder::class.java).invoke(null, binder) ?: return null
+        val m = wm.javaClass.methods.firstOrNull {
+            it.name == "getTopFocusedDisplayId" && it.parameterCount == 0
+        } ?: return null
+        m.invoke(wm) as? Int
+    }.getOrNull()
+
     private fun readFocusedPackageOnDisplayReflection(targetDisplayId: Int): String? = runCatching {
         val sm = Class.forName("android.os.ServiceManager")
         val binder = sm.getMethod("getService", String::class.java).invoke(null, "activity_task") as? IBinder ?: return null
@@ -1922,8 +1940,8 @@ class CursorFxUserService @JvmOverloads constructor(
             .getMethod("asInterface", IBinder::class.java).invoke(null, binder) ?: return null
         val m = atm.javaClass.methods.firstOrNull { it.name == "getFocusedRootTaskInfo" && it.parameterCount == 0 } ?: return null
         val info = m.invoke(atm) ?: return null
-        val dId = readAnyInt(info, "displayId", "getDisplayId")
-        if (dId != null && dId != targetDisplayId) return null
+        val dId = readAnyInt(info, "displayId", "getDisplayId") ?: return null
+        if (dId != targetDisplayId) return null
         val topAct = runCatching { info.javaClass.getField("topActivity").get(info) }.getOrNull()
         topAct?.let { runCatching { it.javaClass.getMethod("getPackageName").invoke(it) as? String }.getOrNull() }
     }.getOrNull()
@@ -1966,7 +1984,7 @@ class CursorFxUserService @JvmOverloads constructor(
 
     private fun appendEnvHeader(diag: StringBuilder, dexDisplayId: Int) {
         diag.appendLine("=== CursorFX Diagnostics ===")
-        diag.appendLine("module=cursorfx version=0.1.0-dev.5 uid=${Process.myUid()} pid=${Process.myPid()}")
+        diag.appendLine("module=cursorfx version=0.1.0-dev.6 uid=${Process.myUid()} pid=${Process.myPid()}")
         diag.appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         diag.appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT} oneui=${readProp("ro.build.version.oneui")}")
         diag.appendLine("dexDisplayId=$dexDisplayId")

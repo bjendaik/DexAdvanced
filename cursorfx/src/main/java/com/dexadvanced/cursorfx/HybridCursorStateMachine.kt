@@ -273,7 +273,15 @@ class HybridCursorStateMachine(
             "DesktopWallpaper",
             "NavigationBarBackground",
             "EdgeLighting",
+            "ScreenDecorOverlay",
+            "PointerLocation",
         )
+
+        sealed class PopupWindowDecision {
+            data object Ignore : PopupWindowDecision()
+            data class PartialRect(val rect: TaskbarRegionFallbackPolicy.RectFSimple) : PopupWindowDecision()
+            data object FocusedPopup : PopupWindowDecision()
+        }
 
         /**
          * Pure JVM-testable classifier determining whether a visible window on the DeX display
@@ -338,6 +346,65 @@ class HybridCursorStateMachine(
                 }
             }
             return false
+        }
+
+        /**
+         * DEV.6 strict visible-window popup classifier for Samsung `SemWindowManager.VisibleWindowInfo`
+         * and `IWindowManager` entries:
+         * - Persistent UNFOCUSED system containers (`NotificationShade`, `NavigationBarPanel`,
+         *   `StatusBar`, `Taskbar`) that lack explicit partial bounds MUST NEVER force full-display
+         *   Native fallback (taskbar & IME strips are already handled by live `WindowInsets`).
+         * - Enforces display scoping via `windowDisplayId` or `topFocusedDisplayId` so phone-screen
+         *   SystemUI windows never suppress Full Cursor Overlay on the Samsung DeX display.
+         * - Genuine focused DeX system popups (Notification Panel, Calendar Popup, Search Menu,
+         *   Quick Settings, Volume, IME) switch cleanly to cached Native Bitmap until focus leaves.
+         */
+        fun classifyVisibleWindowForPopup(
+            windowType: Int,
+            packageName: String?,
+            windowTitle: String?,
+            focused: Boolean,
+            windowDisplayId: Int?,
+            targetDexDisplayId: Int,
+            topFocusedDisplayId: Int? = null,
+            bounds: TaskbarRegionFallbackPolicy.RectFSimple? = null,
+            displayWidth: Int = 0,
+            displayHeight: Int = 0,
+        ): PopupWindowDecision {
+            if (targetDexDisplayId <= 0) return PopupWindowDecision.Ignore
+
+            // 1. Strict display scoping: ignore windows belonging to the phone or another display.
+            if (windowDisplayId != null && windowDisplayId != targetDexDisplayId) {
+                return PopupWindowDecision.Ignore
+            }
+            if (windowDisplayId == null && topFocusedDisplayId != null && topFocusedDisplayId != targetDexDisplayId) {
+                return PopupWindowDecision.Ignore
+            }
+
+            if (!isObstructingSystemPopupWindow(windowType, packageName, windowTitle)) {
+                return PopupWindowDecision.Ignore
+            }
+
+            // 2. Window reports real non-empty bounds: prefer per-pixel region fallback when partial.
+            if (bounds != null && !bounds.isEmpty) {
+                val coversWholeDisplay = displayWidth > 0 && displayHeight > 0 &&
+                    bounds.width >= displayWidth * 0.92f && bounds.height >= displayHeight * 0.92f
+                if (coversWholeDisplay) {
+                    // Unfocused full-screen shade/shell container is NOT an open popup!
+                    return if (focused) PopupWindowDecision.FocusedPopup else PopupWindowDecision.Ignore
+                }
+                if (windowDisplayId == targetDexDisplayId || focused) {
+                    return PopupWindowDecision.PartialRect(bounds)
+                }
+                return PopupWindowDecision.Ignore
+            }
+
+            // 3. No bounds exposed (Samsung SemWindowManager.VisibleWindowInfo):
+            //    ONLY treat as an active popup when ACTUALLY FOCUSED!
+            if (!focused) {
+                return PopupWindowDecision.Ignore
+            }
+            return PopupWindowDecision.FocusedPopup
         }
 
         /**

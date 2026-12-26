@@ -396,6 +396,7 @@ object CursorFxEffectOverlay {
         val watchdogStatus: String = "idle",
         val regionState: String = "idle",
         val taskbarCoverageSummary: String = "not_running",
+        val popupSummary: String = "none",
         val calibration: CalibrationSnapshot = CalibrationSnapshot(),
     )
 
@@ -444,6 +445,7 @@ object CursorFxEffectOverlay {
         fun startLoop()
         fun stopLoop()
         fun wakeIfIdle()
+        fun isSleepingIdle(): Boolean
         fun updateConfig(effect: MotionEffectConfig, fullCursor: Boolean)
         fun updateTransform(transform: CursorCoordinateMapper.PreparedTransform)
     }
@@ -469,6 +471,8 @@ object CursorFxEffectOverlay {
             autoSystemRegionFallbackEnabled -> "auto_native_fallback (bar=${activeTaskbarRect.formatCompact()}, state=$regionStateText)"
             else -> "full_overlay_forced (coversFull=${g.coversFullDisplay}, bar=${activeTaskbarRect.formatCompact()})"
         }
+        val pop = latestPopups.get()
+        val popupSummary = "${pop.source}(full=${pop.fullDisplayPopupActive},focused=${pop.focusedSystemUiPopup},rects=${pop.popupRects.size})"
         val cal = lastDrawCalibrationRef.get() ?: buildBaseCalibration(g, t, s, latestDualSample.get())
         return OverlayTelemetry(
             running = isRunning(),
@@ -486,6 +490,7 @@ object CursorFxEffectOverlay {
             watchdogStatus = watchdogStatusText,
             regionState = regionStateText,
             taskbarCoverageSummary = taskbarSummary,
+            popupSummary = popupSummary,
             calibration = cal,
         )
     }
@@ -984,8 +989,9 @@ object CursorFxEffectOverlay {
                     // Automatic Hybrid State Machine: Taskbar + System Popup coverage + Lease Watchdog.
                     val sid = activeLeaseSessionId
                     if (fullCursorEnabled && sid != null) {
+                        val rendererSleeping = renderer.isSleepingIdle()
                         val sampleStale = (nowMs - lastValidSampleElapsedMs) > COORD_STALE_FAILSAFE_MS
-                        val renderStale = !suppressOverlayHeadForFallback && (nowMs - lastRenderFrameElapsedMs) > COORD_STALE_FAILSAFE_MS
+                        val renderStale = !suppressOverlayHeadForFallback && !rendererSleeping && (nowMs - lastRenderFrameElapsedMs) > COORD_STALE_FAILSAFE_MS
                         if (sampleStale || renderStale || consecutiveNullSamples >= 40) {
                             val why = when {
                                 sampleStale -> "coordinate_stream_lost"
@@ -1009,7 +1015,7 @@ object CursorFxEffectOverlay {
                         if (sample != null && sample.validPos && transform != null && geom != null) {
                             val mapped = transform.map(sample.x, sample.y)
                             val rendererHealthy = overlayLaidOut &&
-                                (suppressOverlayHeadForFallback || (nowMs - lastRenderFrameElapsedMs) <= 1_000L)
+                                (suppressOverlayHeadForFallback || rendererSleeping || (nowMs - lastRenderFrameElapsedMs) <= 1_000L)
                             val decision = hybridMachine.evaluate(
                                 displayX = mapped.displayX,
                                 displayY = mapped.displayY,
@@ -1192,6 +1198,7 @@ object CursorFxEffectOverlay {
         private var lastVsyncNs = 0L
         private var lastEffectStepMs = 0L
         private var lastDrawnSampleNs = 0L
+        private var lastDrawnSuppressed = false
 
         init {
             isFocusable = false
@@ -1227,10 +1234,13 @@ object CursorFxEffectOverlay {
             effectsNode.discardDisplayList()
         }
 
+        override fun isSleepingIdle(): Boolean = running && sleeping
+
         override fun wakeIfIdle() {
             if (!running) return
             if (sleeping) {
                 sleeping = false
+                lastRenderFrameElapsedMs = SystemClock.elapsedRealtime()
                 post {
                     if (running) Choreographer.getInstance().postFrameCallback(this)
                 }
@@ -1269,6 +1279,7 @@ object CursorFxEffectOverlay {
             val sample = latestSample.get()
             val nowMs = SystemClock.uptimeMillis()
             val hasNewSample = sample != null && sample.validPos && sample.sampleTimeNs != lastDrawnSampleNs
+            val suppressChanged = lastDrawnSuppressed != suppressOverlayHeadForFallback
 
             // ANI animation keeps VSync ticking cleanly even when cursor is stationary!
             val activeAsset = if (drawCursorHead && !suppressOverlayHeadForFallback && sample != null) resolveAsset(sample.pointerType) else null
@@ -1292,7 +1303,7 @@ object CursorFxEffectOverlay {
                 }
             }
 
-            val needDraw = hasNewSample || effectsActive || aniTicking || calibrationDebugEnabled
+            val needDraw = hasNewSample || suppressChanged || effectsActive || aniTicking || calibrationDebugEnabled
             if (needDraw) {
                 invalidate()
             }
@@ -1337,6 +1348,7 @@ object CursorFxEffectOverlay {
             val sample = latestSample.get() ?: return
             if (!sample.validPos) return
             lastDrawnSampleNs = sample.sampleTimeNs
+            lastDrawnSuppressed = suppressOverlayHeadForFallback
 
             val t = transform
             var activeFrame: CursorRenderCache.CachedFrame? = null
@@ -1425,6 +1437,7 @@ object CursorFxEffectOverlay {
         private var lastVsyncNs = 0L
         private var lastEffectStepMs = 0L
         private var lastDrawnSampleNs = 0L
+        private var lastDrawnSuppressed = false
 
         private val frameCallback = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
@@ -1473,10 +1486,13 @@ object CursorFxEffectOverlay {
             renderHandler = null
         }
 
+        override fun isSleepingIdle(): Boolean = running && sleeping
+
         override fun wakeIfIdle() {
             if (!running || !surfaceReady) return
             if (sleeping || lastVsyncNs == 0L) {
                 sleeping = false
+                lastRenderFrameElapsedMs = SystemClock.elapsedRealtime()
                 renderHandler?.post {
                     if (running && surfaceReady) {
                         Choreographer.getInstance().postFrameCallback(frameCallback)
@@ -1550,6 +1566,7 @@ object CursorFxEffectOverlay {
             }
 
             val hasNewSample = sample != null && sample.validPos && sample.sampleTimeNs != lastDrawnSampleNs
+            val suppressChanged = lastDrawnSuppressed != suppressOverlayHeadForFallback
             val cache = renderCacheRef.get()
             val roleRes = sample?.let { CursorRoleRegistry.resolve(it.pointerType, cache?.oemRoleOverrides ?: emptyMap()) }
             val asset = if (drawCursorHead && !suppressOverlayHeadForFallback && roleRes is CursorRoleRegistry.RoleResolution.Mapped) {
@@ -1557,10 +1574,11 @@ object CursorFxEffectOverlay {
             } else null
             val aniTicking = asset?.isAnimated == true
 
-            if (hasNewSample || effectsActive || aniTicking || calibrationDebugEnabled) {
+            if (hasNewSample || suppressChanged || effectsActive || aniTicking || calibrationDebugEnabled) {
                 val canvas = runCatching { holder.lockHardwareCanvas() }.getOrNull()
                 if (canvas != null) {
                     try {
+                        lastDrawnSuppressed = suppressOverlayHeadForFallback
                         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
                         if (eff.enabled && eff.type != MotionEffectType.NONE) {
                             engine.draw(canvas, nowMs, eff, density)

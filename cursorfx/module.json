@@ -5,39 +5,35 @@
     "en": "Cursor Effects",
     "vi": "Hiệu ứng con trỏ"
   },
-  "version": "0.1.0-dev.5",
+  "version": "0.1.0-dev.6",
   "releaseNotes": {
-    "version": "0.1.0-dev.5",
+    "version": "0.1.0-dev.6",
     "releaseDate": "2026-12-26",
     "translations": {
       "en": {
         "features": [
-          "Switched to Automatic Hybrid Cursor Mode as the single default engine: automatically uses Full Cursor Overlay on Samsung DeX desktop and app windows, seamlessly transitions to the cached theme Native Bitmap cursor over taskbar and system popups, and falls back safely based on firmware capabilities.",
-          "Added System Popup Region Detection & Hybrid State Machine (FULL_OVERLAY, NATIVE_SYSTEM_REGION, NATIVE_FALLBACK, RECOVERY) covering taskbar, auto-hide taskbar, Notification Panel, Calendar Popup, Search Menu, Quick Settings, and IME without hardcoded bounds or continuous dumpsys polling.",
-          "Added two-way Samsung pointer size synchronization with Settings.System mouse_pointer_size_step (100% / 150% / 200%) via ContentObserver with anti-loop protection and unified effective sizing across Native Bitmap and Full Cursor Overlay.",
-          "Enabled automatic ANI animation playback for multi-frame imported cursors with per-frame hotspots and seamless static Native Bitmap fallback over system popups."
+          "Restored full Automatic Hybrid Cursor operation on Samsung DeX: Full Cursor Overlay (contextual cursor roles + automatic ANI animations) stays active across DeX desktop and app windows while switching to the cached theme Native Bitmap cursor over taskbar and genuinely focused system popups."
         ],
         "fixes": [
-          "Fixed cursor disappearing underneath Samsung DeX taskbar popups (Notification Panel, Calendar, Search Menu, Quick Settings) by detecting obstructing system windows and switching transition-only to the pre-cached Native Bitmap cursor.",
-          "Preserved original imported Windows cursor artwork faithfully (colors, borders, shadows, aspect ratio, hotspots, animation frames) without unwanted filters or double scaling."
+          "Fixed a DEV.5 regression where persistent unfocused Samsung system containers (NotificationShade, NavigationBarPanel, StatusBar) returned by SemWindowManager.getVisibleWindowInfoList() without bounds locked Automatic Hybrid Mode permanently into Native-only.",
+          "Added strict DeX display scoping (topFocusedDisplayId and per-window displayId checks) so phone-screen SystemUI windows and global status bar state never force DeX out of Full Cursor Overlay.",
+          "Fixed stationary static cursors triggering false renderer health/stall recovery when the VSync renderer enters power-saving idle sleep, and added instant overlay redraw on Hybrid region transitions even without mouse movement."
         ],
         "improvements": [
-          "Simplified the Material 3 interface into four user-focused groups (General Settings, Cursor Themes, Cursor Customization, Motion Effects), removing technical diagnostics, mode/backend selectors, built-in cursor presets, and unnecessary appearance controls while keeping internal capability checks, watchdog, recovery, and DEV.4 coordinate accuracy/latency intact."
+          "Added pure JVM regression tests covering persistent unfocused Samsung system windows, phone-vs-DeX display scoping, focused taskbar popups, and partial popup bounds."
         ]
       },
       "vi": {
         "features": [
-          "Chuyển sang Automatic Hybrid Cursor Mode làm cơ chế hoạt động mặc định duy nhất: tự dùng Full Cursor Overlay trên Desktop và cửa sổ ứng dụng DeX, tự chuyển mượt sang Native Bitmap đã cache của bộ con trỏ khi đi vào taskbar/popup hệ thống và tự fallback an toàn theo khả năng firmware.",
-          "Bổ sung nhận dạng vùng System Popup & Hybrid State Machine (FULL_OVERLAY, NATIVE_SYSTEM_REGION, NATIVE_FALLBACK, RECOVERY) hỗ trợ taskbar cố định/tự ẩn, Notification Panel, Calendar Popup, Search Menu, Quick Settings và bàn phím IME mà không hardcode tọa độ hay chạy dumpsys liên tục.",
-          "Đồng bộ kích thước con trỏ hai chiều với Cài đặt Samsung (mouse_pointer_size_step: 100% / 150% / 200%) qua ContentObserver chống vòng lặp, dùng chung một kích thước hiệu dụng cho cả Native Bitmap và Full Cursor Overlay.",
-          "Tự động phát hoạt ảnh cho mọi con trỏ .ani nhiều khung (bảo toàn hotspot từng khung) và dùng khung tĩnh tương ứng khi chuyển sang Native Bitmap trên vùng hệ thống."
+          "Khôi phục hoạt động đầy đủ của Automatic Hybrid Cursor trên Samsung DeX: Full Cursor Overlay (đổi con trỏ theo ngữ cảnh + tự chạy hoạt ảnh ANI) luôn hoạt động trên Desktop và cửa sổ ứng dụng DeX, đồng thời tự chuyển mượt sang Native Bitmap đã cache khi đi vào taskbar hoặc popup hệ thống đang mở."
         ],
         "fixes": [
-          "Khắc phục lỗi con trỏ bị che dưới các cửa sổ hệ thống mở từ taskbar Samsung DeX (Thông báo, Lịch, Tìm kiếm, Cài đặt nhanh) bằng cách phát hiện cửa sổ hệ thống che overlay và chuyển trạng thái sang Native Bitmap đã cache.",
-          "Giữ nguyên thiết kế gốc của bộ con trỏ Windows người dùng nhập (màu sắc, viền, bóng đổ, tỷ lệ, hotspot và khung hoạt ảnh) mà không áp dụng bộ lọc hay scale hai lần."
+          "Sửa lỗi DEV.5 khiến các cửa sổ hệ thống nền không focus của Samsung (NotificationShade, NavigationBarPanel, StatusBar) từ SemWindowManager.getVisibleWindowInfoList() không có bounds bị nhận nhầm thành popup toàn màn hình và khóa Hybrid Mode ở chế độ Native-only.",
+          "Bổ sung lọc chính xác theo màn hình DeX (topFocusedDisplayId và displayId từng cửa sổ) để cửa sổ SystemUI trên màn hình điện thoại không làm tắt Full Cursor Overlay trên DeX.",
+          "Sửa lỗi con trỏ tĩnh khi đứng yên bị nhận nhầm thành treo renderer lúc VSync vào chế độ nghỉ tiết kiệm pin, đồng thời vẽ lại ngay lớp overlay khi chuyển trạng thái Hybrid kể cả khi chuột không di chuyển."
         ],
         "improvements": [
-          "Tinh giản toàn bộ giao diện Material 3 thành 4 nhóm rõ ràng (Cài đặt chung, Bộ con trỏ, Tùy chỉnh con trỏ, Hiệu ứng), loại bỏ trang kỹ thuật, chọn chế độ/backend thủ công, preset dựng sẵn và tùy chỉnh hình ảnh thừa trong khi vẫn giữ nguyên toàn bộ cơ chế kiểm tra capability, watchdog, recovery và độ chính xác/độ trễ của DEV.4."
+          "Bổ sung unit test hồi quy cho cửa sổ hệ thống nền của Samsung, cách ly màn hình điện thoại/DeX, popup taskbar đang focus và vùng popup có bounds cục bộ."
         ]
       }
     }
