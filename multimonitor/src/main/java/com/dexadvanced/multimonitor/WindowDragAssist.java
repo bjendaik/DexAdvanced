@@ -313,6 +313,15 @@ final class WindowDragAssist {
     private volatile int resetDelayMs;
     private volatile int edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
     private volatile Boolean phoneInTopology;
+    private AtomicFile legacyPrefFile;
+    private boolean legacyPreferenceLoaded;
+    private volatile LegacyResetExperiment.Config legacyConfig = LegacyResetExperiment.Config.DISABLED;
+    private volatile Boolean phonePointerSettingEnabled;
+    private volatile LegacyResetExperiment.Resolution lastLegacyResolution;
+    private volatile int lastKnownPhonePowerState = -1;
+    private volatile boolean phoneScreenWakeObserved;
+    private volatile int virtualMouseDeviceId = -1;
+    private volatile boolean legacyChangeDeferred;
     private volatile String inputMonitorProbe = "not_checked";
     private volatile boolean requested, busy, pending = true, active, closed, displayRecheck;
     private volatile int applied, existing, failed;
@@ -653,7 +662,112 @@ final class WindowDragAssist {
         result.putString("dragRecoveryState", recSnap.state().name());
         result.putString("dragRecoveryLastAbort", recSnap.abortReason());
         result.putString("dragLastVerifiedResult", edgeSnapDiag.latestManualTransferSummary());
+        var lCfg = legacyConfig;
+        var lRes = lastLegacyResolution != null
+                ? lastLegacyResolution
+                : LegacyResetExperiment.resolve(lCfg, phonePointerSettingEnabled, phoneState, current);
+        result.putBoolean("dragLegacyEnabled", lCfg.enabled());
+        result.putBoolean("dragLegacyImmediate", lCfg.immediateOnDragStart());
+        result.putInt("dragLegacyTarget", lCfg.target().code);
+        result.putString("dragLegacyRequestedTrigger", lRes.requestedTrigger().label);
+        result.putString("dragLegacyEffectiveTrigger", lRes.effectiveTrigger().label);
+        result.putString("dragLegacyRequestedTarget", lRes.requestedTarget().label);
+        result.putString("dragLegacyEffectiveTarget", lRes.effectiveTarget().label);
+        result.putBoolean("dragLegacyRouteVerified", lRes.routeVerified());
+        result.putString("dragLegacyRouteFailure", lRes.failureReason());
+        result.putBoolean("dragLegacyDeferred", legacyChangeDeferred);
+        result.putBoolean("dragLegacyPhoneWake", phoneScreenWakeObserved);
+        result.putString("dragLegacyPhonePower", lRes.phoneDisplayPowerState());
         result.putString("dragError", error);
+    }
+
+    void setPhonePointerEnabled(Boolean enabled) {
+        Boolean prev = phonePointerSettingEnabled;
+        phonePointerSettingEnabled = enabled;
+        if ((prev == null && enabled != null) || (prev != null && !prev.equals(enabled))) {
+            displayRecheck = true;
+            if (!closed && legacyConfig.enabled()) {
+                worker.execute(this::tick);
+            }
+        }
+    }
+
+    LegacyResetExperiment.Config legacyConfig() {
+        return legacyConfig;
+    }
+
+    void setLegacyResetExperiment(boolean enabled, boolean immediateOnDragStart, int targetCode) {
+        if (closed) throw new IllegalStateException("Window drag service is closed");
+        var choice = LegacyResetExperiment.ResetTargetChoice.fromCode(targetCode);
+        var next = new LegacyResetExperiment.Config(enabled, immediateOnDragStart, choice);
+        legacyConfig = next;
+        saveLegacyPreferenceSafe(next);
+        if (!enabled) {
+            phoneScreenWakeObserved = false;
+            lastKnownPhonePowerState = -1;
+            legacyChangeDeferred = false;
+            // Revert cleanly to DEV2 baseline between drag sessions (never recreate mid-drag).
+            if (!hasActiveNativeDrag()) {
+                mode = Mode.EDGE_TRIGGERED;
+                resetTarget = ResetTarget.EXTERNAL;
+                lastSessionRestart = 0;
+            } else {
+                legacyChangeDeferred = true;
+            }
+        } else if (hasActiveNativeDrag()) {
+            legacyChangeDeferred = true;
+        }
+        tracker.appendNote("LEGACY_EXP -> enabled=" + enabled
+                + " immediate=" + immediateOnDragStart + " target=" + choice.label
+                + (legacyChangeDeferred ? " (deferred_until_drag_end)" : ""));
+        worker.execute(this::tick);
+    }
+
+    private boolean hasActiveNativeDrag() {
+        return edgeSnapDiag.hasActiveSession() || recoveryFsm.hasActiveNativeDrag();
+    }
+
+    private void loadLegacyPreference() {
+        if (legacyPreferenceLoaded) return;
+        try {
+            if (legacyPrefFile == null) {
+                legacyPrefFile = new AtomicFile(new File(
+                        WirelessDisplaySetting.storageDirectory(packageName),
+                        LegacyResetExperiment.PREF_FILENAME));
+            }
+            if (PointerLayoutStore.atomicFilePresent(legacyPrefFile.getBaseFile())) {
+                String raw = new String(legacyPrefFile.readFully(), StandardCharsets.UTF_8);
+                legacyConfig = LegacyResetExperiment.parseConfig(raw);
+            } else {
+                legacyConfig = LegacyResetExperiment.Config.DISABLED;
+            }
+        } catch (Exception ex) {
+            Log.w(TAG, "Unable to read legacy reset experiment pref; defaulting OFF", ex);
+            legacyConfig = LegacyResetExperiment.Config.DISABLED;
+        }
+        legacyPreferenceLoaded = true;
+    }
+
+    private void saveLegacyPreferenceSafe(LegacyResetExperiment.Config cfg) {
+        try {
+            if (legacyPrefFile == null) {
+                legacyPrefFile = new AtomicFile(new File(
+                        WirelessDisplaySetting.storageDirectory(packageName),
+                        LegacyResetExperiment.PREF_FILENAME));
+            }
+            byte[] data = cfg.toJson().getBytes(StandardCharsets.UTF_8);
+            var stream = legacyPrefFile.startWrite();
+            try {
+                stream.write(data);
+                legacyPrefFile.finishWrite(stream);
+            } catch (Exception ex) {
+                legacyPrefFile.failWrite(stream);
+                throw ex;
+            }
+            legacyPreferenceLoaded = true;
+        } catch (Exception ex) {
+            Log.w(TAG, "Unable to persist legacy reset experiment preference", ex);
+        }
     }
 
     void setRecoveryEnabled(boolean enabled) {
@@ -718,11 +832,36 @@ final class WindowDragAssist {
         topologyRegistry.updateWithDiff(current, recoveryFsm.sourceDisplayId(), recoveryFsm.intendedTargetDisplayId());
         NativeTaskTransfer.refreshHierarchyCache(topologyRegistry, deskResolver);
         edgeSnapDiag.syncFromRecoverySnapshot(recoveryFsm.snapshot());
+        var res = LegacyResetExperiment.resolve(legacyConfig, phonePointerSettingEnabled, phoneInTopology, current);
+        String phonePtrStr = phonePointerSettingEnabled == null ? "UNKNOWN"
+                : (phonePointerSettingEnabled ? "ON" : "OFF");
+        String phoneTopoStr = phoneInTopology == null ? "UNKNOWN"
+                : (phoneInTopology ? "TRUE" : "FALSE");
+        String failReason = res.failureReason().isEmpty()
+                ? (lastResetSkipReason.isEmpty() ? "NONE" : lastResetSkipReason)
+                : res.failureReason();
+        var d10 = new EdgeSnapDiagnostics.Dev10Meta(
+                res.experimentEnabled(),
+                res.requestedTrigger().label,
+                res.effectiveTrigger().label,
+                res.requestedTarget().label,
+                res.effectiveTarget().label,
+                res.resolvedDisplayId(),
+                res.resolvedUniqueId().isEmpty() ? "UNKNOWN" : res.resolvedUniqueId(),
+                phonePtrStr,
+                phoneTopoStr,
+                res.phoneDisplayPowerState(),
+                phoneScreenWakeObserved,
+                res.routeVerified(),
+                failReason,
+                virtualMouseDeviceId,
+                buttonObserver.primaryPhysicalDeviceId());
         return edgeSnapDiag.buildReport(
                 topologyRegistry,
                 deskResolver,
                 recoveryFsm.snapshot(),
-                buttonObserver);
+                buttonObserver,
+                d10);
     }
 
     String probeNativeTransferCapabilities() {
@@ -808,6 +947,7 @@ final class WindowDragAssist {
         try {
             loadJournal();
             loadPreference();
+            loadLegacyPreference();
             var current = screens.get();
             boolean edgesRefreshed = updatePhoneTopology(current);
             boolean available = supported() && hasMultipleParticipatingDisplays(current, phoneInTopology);
@@ -839,6 +979,43 @@ final class WindowDragAssist {
                 cleanup();
                 return;
             }
+            // Resolve effective legacy experiment config (master switch OFF -> exact DEV2 baseline).
+            var lCfg = legacyConfig;
+            var lRes = LegacyResetExperiment.resolve(lCfg, phonePointerSettingEnabled, phoneInTopology, current);
+            lastLegacyResolution = lRes;
+            if (lRes.usesLegacyPhoneDisplay()) {
+                var d0 = LegacyResetExperiment.findPhysicalDisplay0(current);
+                if (d0 != null) {
+                    int prevState = lastKnownPhonePowerState;
+                    lastKnownPhonePowerState = d0.state();
+                    if ((prevState == Display.STATE_OFF || prevState == Display.STATE_DOZE || prevState == Display.STATE_DOZE_SUSPEND)
+                            && d0.state() == Display.STATE_ON) {
+                        phoneScreenWakeObserved = true;
+                        tracker.appendNote("LEGACY_PHONE_WAKE_OBSERVED -> d0 transitioned " + prevState + " -> ON");
+                    }
+                }
+            } else {
+                lastKnownPhonePowerState = -1;
+            }
+            Mode desiredMode = lCfg.enabled()
+                    ? (lRes.usesImmediateReset() ? Mode.FULL : Mode.EDGE_TRIGGERED)
+                    : mode;
+            if (!lCfg.enabled()) {
+                // Keep exact DEV2 edge-triggered + external behavior whenever master switch is OFF.
+                if (legacyChangeDeferred && !hasActiveNativeDrag()) {
+                    desiredMode = Mode.EDGE_TRIGGERED;
+                    legacyChangeDeferred = false;
+                }
+            }
+            if (hasActiveNativeDrag() && desiredMode != mode) {
+                legacyChangeDeferred = true;
+            } else if (desiredMode != mode) {
+                mode = desiredMode;
+                legacyChangeDeferred = false;
+                if (desiredMode.edgeTriggered) {
+                    lastScan = 0;
+                }
+            }
             Mode activeMode = mode;
             if (activeMode.edgeTriggered && !edgesRefreshed) {
                 refreshEdgeGeometry(current);
@@ -856,32 +1033,50 @@ final class WindowDragAssist {
                     save();
                     resetIsolationDiagnostics("not_checked");
                 }
-                ResetTarget desiredTarget = effectiveResetTarget(phoneInTopology, ResetTarget.EXTERNAL);
-                String desiredUniqueId = resolveTargetUniqueId(current, desiredTarget);
-                if (desiredUniqueId.isEmpty() || isDefaultDisplayUniqueId(current, desiredUniqueId)) {
-                    // DEV 12: Never fall back to Phone / display 0. Skip reset cleanly when no external display is valid.
-                    if (session != null) {
+                ResetTarget desiredTarget = (lCfg.enabled() && lRes.effectiveTarget() == LegacyResetExperiment.ResetTargetChoice.DISPLAY_0)
+                        ? ResetTarget.PHONE
+                        : effectiveResetTarget(phoneInTopology, ResetTarget.EXTERNAL);
+                String desiredUniqueId = lCfg.enabled()
+                        ? lRes.resolvedUniqueId()
+                        : resolveTargetUniqueId(current, desiredTarget);
+                boolean targetValid = lCfg.enabled()
+                        ? (lRes.routeVerified() && desiredUniqueId != null && !desiredUniqueId.isEmpty()
+                                && (desiredTarget == ResetTarget.PHONE || !isDefaultDisplayUniqueId(current, desiredUniqueId)))
+                        : (desiredUniqueId != null && !desiredUniqueId.isEmpty() && !isDefaultDisplayUniqueId(current, desiredUniqueId));
+                if (!targetValid) {
+                    // Fail closed: never silently substitute a different target for an unverified request!
+                    if (session != null && !hasActiveNativeDrag()) {
                         stopInput();
                     }
-                    if (routeOwned) {
+                    if (routeOwned && !hasActiveNativeDrag()) {
                         inputAssociation(null);
                         routeOwned = false;
                         routeTarget = "";
                         save();
-                        lastResetSkipReason = "no_valid_external_display";
-                        tracker.appendNote("SKIP_RESET -> no_valid_external_display");
                     }
+                    lastResetSkipReason = !lRes.failureReason().isEmpty()
+                            ? lRes.failureReason()
+                            : "no_valid_external_display";
+                    tracker.appendNote("SKIP_RESET -> " + lastResetSkipReason);
                 } else {
                     hasExternalTarget = true;
                     if (session != null && !desiredUniqueId.equals(routeTarget)) {
-                        stopInput();
-                        if (routeOwned) {
-                            inputAssociation(null);
-                            routeOwned = false;
-                            routeTarget = "";
-                            save();
+                        if (hasActiveNativeDrag()) {
+                            // Never recreate or reroute virtual mouse during an active WM Shell drag!
+                            legacyChangeDeferred = true;
+                        } else {
+                            legacyChangeDeferred = false;
+                            stopInput();
+                            if (routeOwned) {
+                                inputAssociation(null);
+                                routeOwned = false;
+                                routeTarget = "";
+                                save();
+                            }
+                            tracker.appendNote("REBIND_ROUTE -> " + desiredTarget.label + " (" + routeTargetLabel(current, desiredUniqueId) + ")");
                         }
-                        tracker.appendNote("REBIND_ROUTE -> " + desiredTarget.label + " (" + routeTargetLabel(current, desiredUniqueId) + ")");
+                    } else if (!hasActiveNativeDrag()) {
+                        legacyChangeDeferred = false;
                     }
                     if (session != null && !session.alive()) {
                         long now = SystemClock.elapsedRealtime();
@@ -1529,24 +1724,32 @@ final class WindowDragAssist {
 
     private void startInput(List<MiracastPlatform.Screen> current, ResetTarget target, String targetUniqueId) throws Exception {
         if (!requested || closed) throw new DragCancelledException("Drag helper cancelled");
-        if (target != ResetTarget.EXTERNAL || targetUniqueId == null || targetUniqueId.isEmpty()
-                || isDefaultDisplayUniqueId(current, targetUniqueId)) {
+        boolean legacyPhoneAllowed = legacyConfig.enabled()
+                && target == ResetTarget.PHONE
+                && Boolean.FALSE.equals(phonePointerSettingEnabled)
+                && Boolean.FALSE.equals(phoneInTopology)
+                && targetUniqueId != null && targetUniqueId.startsWith("local:");
+        boolean externalAllowed = target == ResetTarget.EXTERNAL
+                && targetUniqueId != null && !targetUniqueId.isEmpty()
+                && !isDefaultDisplayUniqueId(current, targetUniqueId);
+        if (!legacyPhoneAllowed && !externalAllowed) {
             if (routeOwned) {
                 inputAssociation(null);
                 routeOwned = false;
                 routeTarget = "";
                 save();
             }
-            lastResetSkipReason = "invalid_or_phone_target";
-            tracker.appendNote("SKIP_RESET -> invalid_or_phone_target");
+            lastResetSkipReason = target == ResetTarget.PHONE ? "legacy_phone_ineligible" : "invalid_or_phone_target";
+            tracker.appendNote("SKIP_RESET -> " + lastResetSkipReason);
             return;
         }
-        // Write-ahead journal before binding the private port to the selected external display.
+        // Write-ahead journal before binding the private port to the selected display.
         routeOwned = true;
         routeTarget = targetUniqueId;
         save();
         inputAssociation(targetUniqueId);
-        tracker.appendNote("START_INPUT -> target=" + target.label + " (" + routeTargetLabel(current, targetUniqueId) + ")");
+        tracker.appendNote("START_INPUT -> target=" + target.label + " (" + routeTargetLabel(current, targetUniqueId) + ")"
+                + (legacyPhoneAllowed ? " [LEGACY_PHONE]" : ""));
         var started = new Session();
         session = started;
         try {
@@ -1667,7 +1870,10 @@ final class WindowDragAssist {
         private boolean registered() {
             for (int id : InputDevice.getDeviceIds()) {
                 var device = InputDevice.getDevice(id);
-                if (device != null && DEVICE.equals(device.getName()) && device.getVendorId() == 6353 && device.getProductId() == 57005) return true;
+                if (device != null && DEVICE.equals(device.getName()) && device.getVendorId() == 6353 && device.getProductId() == 57005) {
+                    virtualMouseDeviceId = id;
+                    return true;
+                }
             }
             return false;
         }
@@ -1709,11 +1915,22 @@ final class WindowDragAssist {
                     }
                     DragDecision decision = tracker.evaluate(event, now, injects, resetPending.get());
                     if (decision == DragDecision.INJECT_RESET) {
-                        int delayMs = effectiveResetDelayMs(phoneInTopology, resetTarget, resetDelayMs);
-                        if (delayMs <= 0) {
+                        boolean legacyImmediate = legacyConfig.enabled();
+                        if (legacyImmediate) {
+                            // Historical immediate reset: start native drag session, zero delay, once per gesture, no edge polling.
+                            stopEdgePolling();
+                            long sid = edgeSnapDiag.beginDragSession(now, "legacy_immediate delayMs=0 | " + event.detail(), topologyRegistry.formatInlineSummary());
+                            lastObservedPointerDisplay = -1;
+                            recoveryFsm.onDragSessionStart(sid, now, topologyRegistry.generation());
+                            startPostResetObserver(false, 0L);
                             writeReset(event, now, 0);
                         } else {
-                            scheduleReset(event, now, delayMs);
+                            int delayMs = effectiveResetDelayMs(phoneInTopology, resetTarget, resetDelayMs);
+                            if (delayMs <= 0) {
+                                writeReset(event, now, 0);
+                            } else {
+                                scheduleReset(event, now, delayMs);
+                            }
                         }
                     } else if (decision != DragDecision.NO_ACTION) {
                         Log.i(TAG, "Drag event " + event.type() + " -> " + decision + " | " + event.detail());

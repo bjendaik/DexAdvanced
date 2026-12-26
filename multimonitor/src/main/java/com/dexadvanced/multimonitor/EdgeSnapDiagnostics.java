@@ -200,13 +200,37 @@ final class EdgeSnapDiagnostics {
             String bounds, String indicator, String rawCoords, boolean sameDisplayFallback, String line
     ) {}
 
+    record Dev10Meta(
+            boolean legacyExperimentEnabled,
+            String requestedResetTriggerMode,
+            String effectiveResetTriggerMode,
+            String requestedResetTarget,
+            String effectiveResetTarget,
+            int resetDeviceDisplayId,
+            String resetDeviceDisplayUniqueId,
+            String phonePointerEnabled,
+            String phoneInPointerTopology,
+            String phoneDisplayPowerState,
+            boolean phoneScreenWakeObserved,
+            boolean resetRouteVerified,
+            String resetRouteFailureReason,
+            int virtualMouseDeviceId,
+            int physicalMouseDeviceId
+    ) {
+        static final Dev10Meta DEV2_DEFAULT = new Dev10Meta(
+                false, "edge_triggered", "edge_triggered", "external", "external",
+                -1, "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN", false, false, "not_checked", -1, -1);
+    }
+
     record OutcomeSummary(
             long dragSessionId, int identifiedTaskId, String taskIdentificationSource,
             int sourceDisplayId, int sourceDeskId, int intendedTargetDisplayId, int resolvedTargetDeskId,
             int actualTaskDisplayId, int actualTaskDeskId,
-            String firstCrossingDirection, int totalPointerCrossings, String crossingHistory,
+            String firstCrossingDirection, int totalPointerCrossings, int postDragEndCrossingsIgnored, String crossingHistory,
             int lastPointerDisplay, TriState pointerReturnedToSource,
             TriState nativeDragSurvivedFirstReset, long postResetNativeDragDurationMs,
+            int resetCountPerGesture, long dragStartToResetMs, long resetToPointerLockReleaseMs,
+            long resetToFirstCrossingMs, long resetToNativeDragEndMs,
             String rawNativeDragEndCoordinates, String nativeDragEndCoordinateSpace, int nativeDragEndDisplayId,
             boolean sameDisplayFallbackObserved,
             String originalTaskBounds, String restoredTaskBounds, String destinationTaskBounds, String finalTaskBounds,
@@ -234,13 +258,17 @@ final class EdgeSnapDiagnostics {
         int actualTaskDeskId = -1;
         String firstCrossingDirection = "UNKNOWN";
         int totalPointerCrossings;
+        int postDragEndCrossingsIgnored;
         final List<String> crossingHistory = new ArrayList<>();
         int lastPointerDisplay = -1;
         TriState pointerReturnedToSource = TriState.UNKNOWN;
+        int resetCountPerGesture;
         boolean dev2ResetDone;
         long resetRawMonoMs = -1L;
         long resetEpochId = -1L;
         long resetReceiptMs = -1L;
+        long lockReleaseReceiptMs = -1L;
+        long firstCrossingReceiptMs = -1L;
         long wmDragEndRawMonoMs = -1L;
         long wmDragEndEpochId = -1L;
         long wmDragEndReceiptMs = -1L;
@@ -280,6 +308,7 @@ final class EdgeSnapDiagnostics {
         String topologyInvalidationReason = "NONE";
         String overrideVerdict = "";
         boolean completed;
+        boolean archived;
 
         SessionState(long id, long startMs, String topoBefore) {
             this.id = id;
@@ -294,6 +323,11 @@ final class EdgeSnapDiagnostics {
 
         void addCrossing(int from, int to, long atMs) {
             if (from < 0 || to < 0 || from == to) return;
+            // DEV10: Never count pointer crossings after actual WM Shell drag termination as continuity!
+            if (wmDragEnded || actionCancelObserved || actionUpObserved) {
+                postDragEndCrossingsIgnored++;
+                return;
+            }
             if (from == lastCrossingFrom && to == lastCrossingTo && lastCrossingMs >= 0L
                     && Math.abs(atMs - lastCrossingMs) <= 250L) {
                 return;
@@ -303,6 +337,7 @@ final class EdgeSnapDiagnostics {
             lastCrossingMs = atMs;
             totalPointerCrossings++;
             lastPointerDisplay = to;
+            if (firstCrossingReceiptMs < 0L) firstCrossingReceiptMs = atMs;
             String hop = "d" + from + "->d" + to;
             if ("UNKNOWN".equals(firstCrossingDirection)) {
                 firstCrossingDirection = hop;
@@ -329,14 +364,34 @@ final class EdgeSnapDiagnostics {
             return -1L;
         }
 
+        long computeDragStartToResetMs() {
+            if (!dev2ResetDone || resetReceiptMs < 0L) return -1L;
+            long d = resetReceiptMs - startMs;
+            return d >= 0L ? d : -1L;
+        }
+
+        long computeResetToLockReleaseMs() {
+            if (!dev2ResetDone || resetReceiptMs < 0L || lockReleaseReceiptMs < 0L) return -1L;
+            long d = lockReleaseReceiptMs - resetReceiptMs;
+            return d >= 0L ? d : -1L;
+        }
+
+        long computeResetToFirstCrossingMs() {
+            if (!dev2ResetDone || resetReceiptMs < 0L || firstCrossingReceiptMs < 0L) return -1L;
+            long d = firstCrossingReceiptMs - resetReceiptMs;
+            return d >= 0L ? d : -1L;
+        }
+
         TriState computeSurvivedFirstReset(long durMs) {
             if (!dev2ResetDone) return TriState.UNKNOWN;
-            if (nativeReparentObserved || totalPointerCrossings >= 2) return TriState.TRUE;
+            // DEV10 fix: premature cancellation / source snap ALWAYS reports FALSE, never TRUE!
             if (snapCommitted || (actionCancelObserved && !actionUpObserved)) return TriState.FALSE;
-            if (wmDragEnded && durMs >= 0L) {
-                if (durMs <= EARLY_TERMINATION_WINDOW_MS && dragEndDisplayId == sourceDisplayId) return TriState.FALSE;
-                return TriState.TRUE;
+            if (wmDragEnded && durMs >= 0L && durMs <= EARLY_TERMINATION_WINDOW_MS
+                    && dragEndDisplayId == sourceDisplayId) {
+                return TriState.FALSE;
             }
+            if (nativeReparentObserved || totalPointerCrossings >= 2) return TriState.TRUE;
+            if (wmDragEnded && durMs > EARLY_TERMINATION_WINDOW_MS) return TriState.TRUE;
             return TriState.UNKNOWN;
         }
 
@@ -409,10 +464,12 @@ final class EdgeSnapDiagnostics {
                     id, identifiedTaskId, taskIdentificationSource,
                     sourceDisplayId, sourceDeskId, intendedTargetDisplayId, resolvedTargetDeskId,
                     actualTaskDisplayId, actualTaskDeskId,
-                    firstCrossingDirection, totalPointerCrossings,
+                    firstCrossingDirection, totalPointerCrossings, postDragEndCrossingsIgnored,
                     crossingHistory.isEmpty() ? "none" : String.join(",", crossingHistory),
                     lastPointerDisplay, pointerReturnedToSource,
                     survived, durMs,
+                    resetCountPerGesture, computeDragStartToResetMs(), computeResetToLockReleaseMs(),
+                    computeResetToFirstCrossingMs(), durMs,
                     rawDragEndCoords, dragEndCoordSpace, dragEndDisplayId, sameDisplayFallback,
                     originalBounds, restoredBounds, destinationBounds, finalBounds,
                     dragEndSeen ? TriState.TRUE : TriState.UNKNOWN,
@@ -577,12 +634,16 @@ final class EdgeSnapDiagnostics {
                 case VIRTUAL_MOUSE_RESET -> {
                     if (safe.contains("result=ok")) {
                         s.dev2ResetDone = true;
+                        s.resetCountPerGesture++;
                         s.resetReceiptMs = recvMs;
                         s.resetEpochId = epochId;
                         if (rawLogMs >= 0L) s.resetRawMonoMs = rawLogMs;
                     }
                 }
-                case POINTER_CHOREOGRAPHER_DRAG_END -> s.dragEndSeen = true;
+                case POINTER_CHOREOGRAPHER_DRAG_END -> {
+                    s.dragEndSeen = true;
+                    if (s.lockReleaseReceiptMs < 0L) s.lockReleaseReceiptMs = recvMs;
+                }
                 case WM_DRAG_END -> {
                     s.wmDragEnded = true;
                     s.wmDragEndReceiptMs = recvMs;
@@ -637,8 +698,9 @@ final class EdgeSnapDiagnostics {
 
     private void archiveCurrentSessionLocked() {
         SessionState s = currentSession;
-        if (s == null) return;
+        if (s == null || s.archived) return;
         s.completed = true;
+        s.archived = true;
         if (sessionHistory.size() >= MAX_SESSION_HISTORY) sessionHistory.removeFirst();
         sessionHistory.addLast(s.toSummary());
     }
@@ -647,7 +709,8 @@ final class EdgeSnapDiagnostics {
         if (currentSession != null) return currentSession.toSummary();
         if (!sessionHistory.isEmpty()) return sessionHistory.peekLast();
         return new OutcomeSummary(0L, -1, "UNKNOWN", -1, -1, -1, -1, -1, -1,
-                "UNKNOWN", 0, "none", -1, TriState.UNKNOWN, TriState.UNKNOWN, -1L,
+                "UNKNOWN", 0, 0, "none", -1, TriState.UNKNOWN, TriState.UNKNOWN, -1L,
+                0, -1L, -1L, -1L, -1L,
                 "UNKNOWN", "UNKNOWN", -1, false,
                 "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN",
                 TriState.UNKNOWN, TriState.UNKNOWN,
@@ -935,15 +998,49 @@ final class EdgeSnapDiagnostics {
             OutcomeSummary o, List<OutcomeSummary> history,
             List<TimelineEvent> timeline, List<BufferedLogLine> logs
     ) {
-        StringBuilder sb = new StringBuilder(20_480);
-        sb.append("=== DEV9 NATIVE DRAG CONTINUITY REPORT ===\n");
-        sb.append("ModuleVersion=1.2.1-dev.9\n");
+        return renderReport(
+                dev, androidVer, oneUi, uid, clockState, topoGen, displayDeskMap,
+                nativeTransferCap, nativeContinuityCap, slowFirstEdgeCap,
+                explicitTransferCap, observedCrossings, configuredRoutes,
+                mouseDev, btnObs, dev9Mode, manualSummary, Dev10Meta.DEV2_DEFAULT,
+                o, history, timeline, logs);
+    }
+
+    static String renderReport(
+            String dev, String androidVer, String oneUi, int uid,
+            String clockState, long topoGen, String displayDeskMap,
+            String nativeTransferCap, String nativeContinuityCap, String slowFirstEdgeCap,
+            String explicitTransferCap, String observedCrossings, String configuredRoutes,
+            String mouseDev, String btnObs, String dev9Mode, String manualSummary,
+            Dev10Meta d10,
+            OutcomeSummary o, List<OutcomeSummary> history,
+            List<TimelineEvent> timeline, List<BufferedLogLine> logs
+    ) {
+        Dev10Meta meta = d10 == null ? Dev10Meta.DEV2_DEFAULT : d10;
+        StringBuilder sb = new StringBuilder(22_528);
+        sb.append("=== DEV10 NATIVE DRAG CONTINUITY REPORT ===\n");
+        sb.append("ModuleVersion=1.2.1-dev.10\n");
         sb.append("DEV9Mode=").append(dev9Mode).append('\n');
+        sb.append("LegacyExperimentEnabled=").append(meta.legacyExperimentEnabled() ? "TRUE" : "FALSE").append('\n');
+        sb.append("RequestedResetTriggerMode=").append(meta.requestedResetTriggerMode()).append('\n');
+        sb.append("EffectiveResetTriggerMode=").append(meta.effectiveResetTriggerMode()).append('\n');
+        sb.append("RequestedResetTarget=").append(meta.requestedResetTarget()).append('\n');
+        sb.append("EffectiveResetTarget=").append(meta.effectiveResetTarget()).append('\n');
+        sb.append("ResetDeviceDisplayId=").append(meta.resetDeviceDisplayId() >= 0 ? meta.resetDeviceDisplayId() : "UNKNOWN").append('\n');
+        sb.append("ResetDeviceDisplayUniqueId=").append(meta.resetDeviceDisplayUniqueId()).append('\n');
+        sb.append("PhonePointerEnabled=").append(meta.phonePointerEnabled()).append('\n');
+        sb.append("PhoneInPointerTopology=").append(meta.phoneInPointerTopology()).append('\n');
+        sb.append("PhoneDisplayPowerState=").append(meta.phoneDisplayPowerState()).append('\n');
+        sb.append("PhoneScreenWakeObserved=").append(meta.phoneScreenWakeObserved() ? "TRUE" : "FALSE").append('\n');
+        sb.append("ResetRouteVerified=").append(meta.resetRouteVerified() ? "TRUE" : "FALSE").append('\n');
+        sb.append("ResetRouteFailureReason=").append(meta.resetRouteFailureReason().isEmpty() ? "NONE" : meta.resetRouteFailureReason()).append('\n');
+        sb.append("VirtualMouseDeviceId=").append(meta.virtualMouseDeviceId() >= 0 ? meta.virtualMouseDeviceId() : "UNKNOWN").append('\n');
+        sb.append("PhysicalMouseDeviceId=").append(meta.physicalMouseDeviceId() >= 0 ? meta.physicalMouseDeviceId() : "UNKNOWN").append('\n');
         sb.append("Device=").append(dev).append('\n');
         sb.append("AndroidVersion=").append(androidVer).append('\n');
         sb.append("OneUiPlatform=").append(oneUi).append('\n');
         sb.append("ShizukuUid=").append(uid).append('\n');
-        sb.append("DEV2RegressionStatus=UNCHANGED\n");
+        sb.append("DEV2RegressionStatus=").append(meta.legacyExperimentEnabled() ? "EXPERIMENT_ACTIVE" : "UNCHANGED").append('\n');
         sb.append("ClockCalibrationState=").append(clockState).append('\n');
         sb.append("TopologyGeneration=").append(topoGen).append('\n');
         sb.append("DisplayDeskMap=").append(displayDeskMap).append('\n');
@@ -956,7 +1053,7 @@ final class EdgeSnapDiagnostics {
         sb.append("ConfiguredExplicitRoutes=").append(configuredRoutes).append('\n');
         sb.append("PhysicalMouseDevice=").append(mouseDev).append('\n');
         sb.append("PhysicalButtonObserver=").append(btnObs).append('\n');
-        sb.append("PhysicalButtonContinuityVerified=UNAVAILABLE\n");
+        sb.append("PhysicalButtonContinuityVerified=UNKNOWN\n");
         sb.append("LatestManualTransfer=").append(manualSummary).append("\n\n");
 
         sb.append("DragSessionId=").append(o.dragSessionId() > 0 ? "s#" + o.dragSessionId() : "NONE").append('\n');
@@ -968,13 +1065,20 @@ final class EdgeSnapDiagnostics {
         sb.append("ResolvedTargetDeskId=").append(o.resolvedTargetDeskId() > 0 ? o.resolvedTargetDeskId() : "UNKNOWN").append('\n');
         sb.append("ActualTaskDisplayId=").append(o.actualTaskDisplayId() >= 0 ? o.actualTaskDisplayId() : "UNKNOWN").append('\n');
         sb.append("ActualTaskDeskId=").append(o.actualTaskDeskId() > 0 ? o.actualTaskDeskId() : "UNKNOWN").append('\n');
+        sb.append("ResetCountPerGesture=").append(o.resetCountPerGesture()).append('\n');
+        sb.append("DragStartToResetMs=").append(o.dragStartToResetMs() >= 0 ? o.dragStartToResetMs() + "ms" : "UNKNOWN").append('\n');
+        sb.append("ResetToPointerLockReleaseMs=").append(o.resetToPointerLockReleaseMs() >= 0 ? o.resetToPointerLockReleaseMs() + "ms" : "UNKNOWN").append('\n');
+        sb.append("ResetToFirstCrossingMs=").append(o.resetToFirstCrossingMs() >= 0 ? o.resetToFirstCrossingMs() + "ms" : "UNKNOWN").append('\n');
+        sb.append("ResetToNativeDragEndMs=").append(o.resetToNativeDragEndMs() >= 0 ? o.resetToNativeDragEndMs() + "ms" : "UNKNOWN").append('\n');
         sb.append("PointerLockReleased=").append(o.pointerLockReleased()).append('\n');
         sb.append("FirstEdgeDirection=").append(o.firstCrossingDirection()).append('\n');
         sb.append("TotalPointerCrossings=").append(o.totalPointerCrossings()).append('\n');
+        sb.append("PostDragEndCrossingsIgnored=").append(o.postDragEndCrossingsIgnored()).append('\n');
         sb.append("CrossingHistory=").append(o.crossingHistory()).append('\n');
         sb.append("LastPointerDisplay=").append(o.lastPointerDisplay() >= 0 ? "d" + o.lastPointerDisplay() : "UNKNOWN").append('\n');
         sb.append("PointerReturnedToSource=").append(o.pointerReturnedToSource()).append('\n');
         sb.append("NativeDragSurvivedFirstReset=").append(o.nativeDragSurvivedFirstReset()).append('\n');
+        sb.append("NativeDragSurvivedFirstCrossing=").append(o.nativeDragSurvivedFirstReset()).append('\n');
         sb.append("PostResetNativeDragDuration=").append(o.postResetNativeDragDurationMs() >= 0 ? o.postResetNativeDragDurationMs() + "ms" : "UNKNOWN").append('\n');
         sb.append("RawNativeDragEndCoordinates=").append(o.rawNativeDragEndCoordinates()).append('\n');
         sb.append("NativeDragEndCoordinateSpace=").append(o.nativeDragEndCoordinateSpace()).append('\n');
@@ -990,12 +1094,14 @@ final class EdgeSnapDiagnostics {
         sb.append("SnapIndicatorCreated=").append(o.snapIndicatorCreated() ? "TRUE" : "UNKNOWN").append('\n');
         sb.append("SnapRequested=").append(o.snapRequested() ? "TRUE" : "UNKNOWN").append('\n');
         sb.append("SnapCommitted=").append(o.snapCommitted() ? "TRUE" : "UNKNOWN").append('\n');
+        sb.append("SourceSnapCommitted=").append(o.snapCommitted() ? "TRUE" : "FALSE").append('\n');
         sb.append("SourceSnapOutcome=").append(o.sourceSnapOutcome()).append('\n');
         sb.append("BoundsRestoreTransitionId=").append(o.boundsRestoreTransitionId() > 0 ? o.boundsRestoreTransitionId() : "NONE").append('\n');
         sb.append("BoundsRestoreTransitionFinished=").append(o.boundsRestoreTransitionFinished() ? "TRUE" : "UNKNOWN").append('\n');
         sb.append("BoundsRestoreDeferredCount=").append(o.boundsRestoreDeferredCount()).append('\n');
         sb.append("NativeMoveRequested=").append(o.nativeMoveRequested() ? "TRUE" : "FALSE").append('\n');
         sb.append("NativeReparentObserved=").append(o.nativeReparentObserved() ? "TRUE" : "FALSE").append('\n');
+        sb.append("NativeTransferVerified=").append(o.nativeReparentObserved() && o.nativeTransitionFinished() ? "TRUE" : (o.nativeReparentObserved() ? "PENDING_FINISH" : "FALSE")).append('\n');
         sb.append("NativeTransferTransitionId=").append(o.nativeTransferTransitionId() > 0 ? o.nativeTransferTransitionId() : "NONE").append('\n');
         sb.append("NativeTransitionFinished=").append(o.nativeTransitionFinished() ? "TRUE" : "UNKNOWN").append('\n');
         sb.append("ActionCancelObserved=").append(o.actionCancelObserved() ? "TRUE" : "FALSE").append('\n');
@@ -1014,6 +1120,7 @@ final class EdgeSnapDiagnostics {
             sb.append("=== SESSION HISTORY (").append(history.size()).append(") ===\n");
             for (OutcomeSummary h : history) {
                 appendSafe(sb, "- s#" + h.dragSessionId() + " task=" + (h.identifiedTaskId() > 0 ? h.identifiedTaskId() : "UNKNOWN")
+                        + " resets=" + h.resetCountPerGesture()
                         + " first=" + h.firstCrossingDirection() + " crossings=" + h.totalPointerCrossings()
                         + " survived=" + h.nativeDragSurvivedFirstReset()
                         + " dur=" + (h.postResetNativeDragDurationMs() >= 0 ? h.postResetNativeDragDurationMs() + "ms" : "UNKNOWN")
@@ -1038,7 +1145,8 @@ final class EdgeSnapDiagnostics {
             DisplayTopologyRegistry topology,
             TargetDeskResolver deskResolver,
             EdgeSnapRecoveryStateMachine.Snapshot fsmSnap,
-            PhysicalButtonStateObserver btnObs
+            PhysicalButtonStateObserver btnObs,
+            Dev10Meta d10
     ) {
         recalibrateClockDirect();
         var bs = btnObs.snapshot();
@@ -1060,6 +1168,7 @@ final class EdgeSnapDiagnostics {
                 btnObs.formatSummary(),
                 fsmSnap.mode().name(),
                 latestManualTransferSummary,
+                d10,
                 outcomeSummary(),
                 snapshotSessionHistory(),
                 snapshotEvents(),

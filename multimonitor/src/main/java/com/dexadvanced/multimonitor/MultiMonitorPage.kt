@@ -260,6 +260,132 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                     },
                 )
                 HorizontalDivider()
+                val legacyEnabled = snapshot.getBoolean("dragLegacyEnabled", false)
+                val legacyImmediate = snapshot.getBoolean("dragLegacyImmediate", true)
+                val legacyTarget = snapshot.getInt("dragLegacyTarget", LegacyResetExperiment.TARGET_DISPLAY_0)
+                val legacyReqTrigger = snapshot.getString("dragLegacyRequestedTrigger").orEmpty().ifEmpty { "edge_triggered" }
+                val legacyEffTrigger = snapshot.getString("dragLegacyEffectiveTrigger").orEmpty().ifEmpty { "edge_triggered" }
+                val legacyReqTarget = snapshot.getString("dragLegacyRequestedTarget").orEmpty().ifEmpty { "external" }
+                val legacyEffTarget = snapshot.getString("dragLegacyEffectiveTarget").orEmpty().ifEmpty { "external" }
+                val legacyRouteOk = snapshot.getBoolean("dragLegacyRouteVerified", false)
+                val legacyRouteFail = snapshot.getString("dragLegacyRouteFailure").orEmpty()
+                val legacyDeferred = snapshot.getBoolean("dragLegacyDeferred", false)
+                val legacyPhoneWake = snapshot.getBoolean("dragLegacyPhoneWake", false)
+                val phonePtrOn = snapshot.getInt("flowPointerState", -1) == 1
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_legacy_title),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_legacy_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Switch(
+                        checked = legacyEnabled,
+                        enabled = remote != null && !working,
+                        onCheckedChange = { next ->
+                            action(resource = null) { it.setLegacyResetExperiment(next, legacyImmediate, legacyTarget) }
+                        },
+                    )
+                }
+                if (legacyEnabled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_immediate_title),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            Text(
+                                stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_immediate_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Switch(
+                            checked = legacyImmediate,
+                            enabled = remote != null && !working,
+                            onCheckedChange = { next ->
+                                action(resource = null) { it.setLegacyResetExperiment(true, next, legacyTarget) }
+                            },
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_label),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        FilterChip(
+                            selected = legacyTarget == LegacyResetExperiment.TARGET_EXTERNAL,
+                            enabled = remote != null && !working,
+                            onClick = {
+                                action(resource = null) {
+                                    it.setLegacyResetExperiment(true, legacyImmediate, LegacyResetExperiment.TARGET_EXTERNAL)
+                                }
+                            },
+                            label = { Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_external)) },
+                        )
+                        FilterChip(
+                            selected = legacyTarget == LegacyResetExperiment.TARGET_DISPLAY_0 && !phonePtrOn,
+                            enabled = remote != null && !working && !phonePtrOn,
+                            onClick = {
+                                action(resource = null) {
+                                    it.setLegacyResetExperiment(true, legacyImmediate, LegacyResetExperiment.TARGET_DISPLAY_0)
+                                }
+                            },
+                            label = { Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_phone)) },
+                        )
+                    }
+                    if (phonePtrOn && legacyTarget == LegacyResetExperiment.TARGET_DISPLAY_0) {
+                        Text(
+                            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_phone_pointer_block),
+                            color = MaterialTheme.colorScheme.secondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_status_trigger, legacyReqTrigger, legacyEffTrigger),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        stringResource(
+                            R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_status_target,
+                            legacyReqTarget,
+                            legacyEffTarget,
+                            if (legacyRouteOk) "VERIFIED" else "UNVERIFIED",
+                            legacyRouteFail.ifEmpty { "NONE" },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (legacyDeferred) {
+                        Text(
+                            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_deferred),
+                            color = MaterialTheme.colorScheme.secondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (legacyPhoneWake) {
+                        Text(
+                            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_phone_wake),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                HorizontalDivider()
                 val transferMode = snapshot.getInt("dragTransferMode", 1)
                 val transferStatus = snapshot.getString("dragNativeTransferSupported").orEmpty().ifEmpty { "SUPPORTED_VERIFIED" }
                 val continuousStatus = snapshot.getString("dragContinuousDragStatus").orEmpty().ifEmpty { "SUPPORTED_VERIFIED" }

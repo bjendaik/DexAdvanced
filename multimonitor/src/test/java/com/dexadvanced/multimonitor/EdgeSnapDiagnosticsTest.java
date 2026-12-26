@@ -101,11 +101,45 @@ public class EdgeSnapDiagnosticsTest {
                 "SUPPORTED_VERIFIED", "SUPPORTED_VERIFIED", "UNRESOLVED", "SUPPORTED_VERIFIED",
                 "d132(wifi)->d131(wired)x1", "none",
                 "SIGMACHIP USB Keyboard Mouse", "avail=DEVICE_FOUND_EVENTS_DENIED btnLeft=UNKNOWN",
-                "OBSERVE_ONLY", "NONE", o, diag.snapshotSessionHistory(), diag.snapshotEvents(), diag.snapshotLogs());
-        assertTrue(report.contains("=== DEV9 NATIVE DRAG CONTINUITY REPORT ==="));
-        assertTrue(report.contains("DEV2RegressionStatus=UNCHANGED"));
+                "OBSERVE_ONLY", "NONE",
+                new EdgeSnapDiagnostics.Dev10Meta(
+                        true, "immediate_on_drag_start", "immediate_on_drag_start",
+                        "display0_legacy_phone", "display0_legacy_phone",
+                        0, "local:1234", "OFF", "FALSE", "OFF", false, true, "", 19, 7),
+                o, diag.snapshotSessionHistory(), diag.snapshotEvents(), diag.snapshotLogs());
+        assertTrue(report.contains("=== DEV10 NATIVE DRAG CONTINUITY REPORT ==="));
+        assertTrue(report.contains("LegacyExperimentEnabled=TRUE"));
+        assertTrue(report.contains("RequestedResetTriggerMode=immediate_on_drag_start"));
+        assertTrue(report.contains("EffectiveResetTarget=display0_legacy_phone"));
+        assertTrue(report.contains("ResetDeviceDisplayId=0"));
+        assertTrue(report.contains("ResetRouteVerified=TRUE"));
+        assertTrue(report.contains("VirtualMouseDeviceId=19"));
+        assertTrue(report.contains("PhysicalMouseDeviceId=7"));
+        assertTrue(report.contains("ResetCountPerGesture=1"));
+        assertTrue(report.contains("NativeDragSurvivedFirstCrossing=FALSE"));
+        assertTrue(report.contains("SourceSnapCommitted=TRUE"));
         assertTrue(report.contains("RawNativeDragEndCoordinates=x=1927.0, y=1094.486328"));
-        assertTrue(report.contains("PhysicalButtonContinuityVerified=UNAVAILABLE"));
-        assertTrue(report.contains("DEV9InterventionExecuted=FALSE"));
+        assertTrue(report.contains("PhysicalButtonContinuityVerified=UNKNOWN"));
+    }
+
+    @Test public void ignoresPostDragEndCrossingsAndDoesNotDuplicateSessionHistory() {
+        var diag = new EdgeSnapDiagnostics();
+        long sid = diag.beginDragSession(1000L, "legacy_immediate delayMs=0", "d131, d132");
+        diag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, 1005L, 1005L, 131, 132, Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1, "result=ok delayMs=0");
+        diag.ingestLogLine("1.010  1000  1000 I PointerChoreographer: Window drag finished", 1010L, 1010L);
+        diag.ingestLogLine("1.050  1000  1000 D ResizeTaskPositioner: onDragPositioningEnd: taskId=54409, displayId=131, x=4656, y=1107", 1050L, 1050L);
+        // Crossings AFTER WM_DRAG_END MUST NOT count as continuous dragging!
+        diag.ingestLogLine("1.500  1000  1000 I PointerChoreographer: Moving cursor display 131->132", 1500L, 1500L);
+        diag.ingestLogLine("2.000  1000  1000 I PointerChoreographer: Moving cursor display 132->131", 2000L, 2000L);
+        assertEquals(0, diag.outcomeSummary().totalPointerCrossings());
+        assertEquals(2, diag.outcomeSummary().postDragEndCrossingsIgnored());
+        assertEquals(EdgeSnapDiagnostics.TriState.FALSE, diag.outcomeSummary().nativeDragSurvivedFirstReset());
+
+        // Calling finishPostResetObservation twice + starting a new session must archive s#1 EXACTLY once!
+        diag.finishPostResetObservation(3000L, 2000L);
+        diag.finishPostResetObservation(4000L, 2000L);
+        diag.beginDragSession(5000L, "delayMs=0", "d131, d132");
+        assertEquals(1, diag.snapshotSessionHistory().size());
+        assertEquals(sid, diag.snapshotSessionHistory().get(0).dragSessionId());
     }
 }

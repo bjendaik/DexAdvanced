@@ -176,11 +176,17 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             try {
                 flowPointerState = FlowPointerSetting.read(appContext);
                 flowPointerError = "";
+                if (flowPointerState == 0 || flowPointerState == 1) {
+                    windowDrag.setPhonePointerEnabled(flowPointerState == 1);
+                } else {
+                    windowDrag.setPhonePointerEnabled(null);
+                }
             } catch (Exception | LinkageError error) {
                 flowPointerError = error.toString();
                 lastFlowPointerError = flowPointerError;
                 lastFlowPointerErrorAtMs = System.currentTimeMillis();
                 lastFlowPointerOperation = "read";
+                windowDrag.setPhonePointerEnabled(null);
             }
             result.putString("flowPointerKey", FlowPointerSetting.KEY);
             result.putInt("flowPointerState", flowPointerState);
@@ -522,6 +528,13 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     @Override public String testExactDeskTransfer(int taskId, int targetDisplayId, int targetDeskId) {
         return asShell(() -> windowDrag.testExactDeskTransfer(taskId, targetDisplayId, targetDeskId, platform().screens()));
+    }
+
+    @Override public void setLegacyResetExperiment(boolean enabled, boolean immediateOnDragStart, int targetCode) {
+        asShell(() -> {
+            windowDrag.setLegacyResetExperiment(enabled, immediateOnDragStart, targetCode);
+            return null;
+        });
     }
 
     @Override public synchronized void restorePointerLayout() {
@@ -953,6 +966,12 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     private synchronized void onFlowPointerSettingChanged() {
         if (preparingPackageChange) return;
+        try {
+            int state = FlowPointerSetting.read(appContext);
+            windowDrag.setPhonePointerEnabled(state == 0 ? Boolean.FALSE : (state == 1 ? Boolean.TRUE : null));
+        } catch (Exception | LinkageError ignored) {
+            windowDrag.setPhonePointerEnabled(null);
+        }
         windowDrag.displaysChanged();
         worker.postDelayed(() -> {
             if (!preparingPackageChange) windowDrag.displaysChanged();

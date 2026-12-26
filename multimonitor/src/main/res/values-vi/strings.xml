@@ -153,4 +153,16 @@
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzz_dev9_observed_crossings">Lượt vượt mép đã quan sát: %1$s</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzz_dev9_slow_edge_status">Vượt mép đầu rất chậm: %1$s</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzz_dev9_stab_unavailable">Chế độ ổn định mép đầu vẫn thụ động (chưa có API chống hủy UID 2000 đã xác minh; không giả lập thao tác).</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_deferred">Thay đổi sẽ được áp dụng sau khi phiên kéo native hiện tại kết thúc.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_immediate_desc">TẮT: kích hoạt tại mép 2dp. BẬT: reset ngay khi bắt đầu kéo (notifyWindowDragStarted, độ trễ 0ms, tối đa 1 lần/lượt kéo).</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_immediate_title">Reset ngay khi bắt đầu kéo</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_legacy_desc">Mặc định TẮT (100% DEV2 gốc). Khi BẬT, thử cơ chế reset tức thì và/hoặc định tuyến Display 0 cũ khi Phone Pointer đang TẮT.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_legacy_title">Thử nghiệm Reset cũ (DEV10)</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_phone_pointer_block">Phone Pointer đang BẬT — đã khóa Display 0 và dùng màn hình ngoài.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_phone_wake">Phát hiện màn hình điện thoại tự sáng bất ngờ khi đang định tuyến Display 0 cũ.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_status_target">Đích: yêu cầu=%1$s, hiệu lực=%2$s (%3$s, lý do=%4$s)</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_status_trigger">Kích hoạt: yêu cầu=%1$s, hiệu lực=%2$s</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_external">Màn hình ngoài</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_label">Đích định tuyến chuột ảo reset</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_phone">Display 0 — Điện thoại (cũ)</string>
 </resources>

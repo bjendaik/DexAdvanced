@@ -272,6 +272,17 @@ final class PhysicalButtonStateObserver {
         }
     }
 
+    int primaryPhysicalDeviceId() {
+        List<DiscoveredMouse> mice = discovered;
+        if (mice == null || mice.isEmpty()) return -1;
+        return mice.get(0).inputReaderId();
+    }
+
+    String formatPrimaryDeviceId() {
+        int id = primaryPhysicalDeviceId();
+        return id >= 0 ? Integer.toString(id) : "UNKNOWN";
+    }
+
     Snapshot snapshot() {
         return new Snapshot(availability, buttonState, discovered, physicalDeviceSummary,
                 lastEventMs, continuouslyObserved, detail);
