@@ -167,6 +167,13 @@ final class NativeTaskTransfer {
                 if (modeM.find()) mode = modeM.group(1);
                 Matcher actM = ACTIVITY_PAIR.matcher(rest);
                 if (actM.find()) component = actM.group(1);
+                Matcher rootM = ROOT_TASK_ID_PATTERN.matcher(rest);
+                if (rootM.find()) rootTaskId = safeParseInt(rootM.group(1), taskId);
+                Matcher leafM = IS_LEAF_PATTERN.matcher(rest);
+                if (leafM.find()) {
+                    seenLeafFlag = true;
+                    leafTaskFlag = Boolean.parseBoolean(leafM.group(1));
+                }
                 continue;
             }
 
