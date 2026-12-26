@@ -486,6 +486,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         return asShell(SamsungDragApiProbe::run);
     }
 
+    @Override public String collectEdgeSnapDiagnostic() {
+        return asShell(() -> windowDrag.buildEdgeSnapDiagnosticReport(platform().screens()));
+    }
+
     @Override public synchronized void restorePointerLayout() {
         asShell(() -> {
             recoverPointerLayout();

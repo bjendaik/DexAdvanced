@@ -89,6 +89,10 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
     var probeReport by remember { mutableStateOf("") }
     var probeError by remember { mutableStateOf("") }
     var probeCopied by remember { mutableStateOf(false) }
+    var snapDiagRunning by remember { mutableStateOf(false) }
+    var snapDiagReport by remember { mutableStateOf("") }
+    var snapDiagError by remember { mutableStateOf("") }
+    var snapDiagCopied by remember { mutableStateOf(false) }
     LaunchedEffect(shizuku) {
         if (shizuku == ShizukuStatus.READY) MultiMonitorClient.ensureBound(context)
         else MultiMonitorClient.unavailable()
@@ -287,6 +291,41 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                             val clip = ClipData.newPlainText("Samsung Drag API Probe", probeReport)
                             context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
                             probeCopied = true
+                        }
+                    },
+                )
+                HorizontalDivider()
+                EdgeSnapDiagnosticSection(
+                    running = snapDiagRunning,
+                    report = snapDiagReport,
+                    error = snapDiagError,
+                    copied = snapDiagCopied,
+                    onCollect = {
+                        val service = remote ?: return@EdgeSnapDiagnosticSection
+                        if (snapDiagRunning) return@EdgeSnapDiagnosticSection
+                        snapDiagRunning = true
+                        snapDiagError = ""
+                        snapDiagCopied = false
+                        scope.launch {
+                            try {
+                                val text = withContext(Dispatchers.IO) { service.collectEdgeSnapDiagnostic() }
+                                snapDiagReport = text
+                            } catch (err: Exception) {
+                                if (err is CancellationException) throw err
+                                snapDiagError = err.message ?: err.javaClass.simpleName
+                                com.dexadvanced.shizuku.DiagnosticLog.report(
+                                    context, "multimonitor", "drag.edge_snap_diag", err, "MultiMonitorPage.edgeSnapDiag",
+                                )
+                            } finally {
+                                snapDiagRunning = false
+                            }
+                        }
+                    },
+                    onCopy = {
+                        if (snapDiagReport.isNotEmpty()) {
+                            val clip = ClipData.newPlainText("Edge Snap Diagnostic", snapDiagReport)
+                            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+                            snapDiagCopied = true
                         }
                     },
                 )
@@ -644,6 +683,72 @@ private fun SamsungDragApiProbeSection(
             }
             val preview = remember(report) {
                 if (report.length > 12_000) report.take(12_000) + "\n… (preview truncated; Copy report includes all ${report.length} chars)"
+                else report
+            }
+            SelectionContainer {
+                Text(
+                    text = preview,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState()),
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EdgeSnapDiagnosticSection(
+    running: Boolean,
+    report: String,
+    error: String,
+    copied: Boolean,
+    onCollect: () -> Unit,
+    onCopy: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            stringResource(R.string.zzz_mm_drag_zzzzzzzzzz_snap_guard_note),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            OutlinedButton(onClick = onCollect, enabled = !running) {
+                Text(stringResource(if (running) R.string.zzz_mm_drag_zzzzzzzzzz_snap_running else R.string.zzz_mm_drag_zzzzzzzzzz_snap_button))
+            }
+            OutlinedButton(onClick = onCopy, enabled = !running && report.isNotEmpty()) {
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzz_snap_copy))
+            }
+        }
+        if (error.isNotEmpty()) {
+            Text(
+                stringResource(R.string.zzz_mm_drag_zzzzzzzzzz_snap_failed, error),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (report.isNotEmpty()) {
+            Text(
+                stringResource(R.string.zzz_mm_drag_zzzzzzzzzz_snap_summary, report.length),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (copied) {
+                Text(
+                    stringResource(R.string.zzz_mm_drag_zzzzzzzzzz_snap_copied),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            val preview = remember(report) {
+                if (report.length > 12_000) report.take(12_000) + "\n… (preview truncated; Copy diagnostic includes all ${report.length} chars)"
                 else report
             }
             SelectionContainer {

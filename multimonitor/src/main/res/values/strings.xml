@@ -106,4 +106,11 @@
     <string name="zzz_mm_drag_zzzzzzzzz_probe_failed">API probe failed: %1$s</string>
     <string name="zzz_mm_drag_zzzzzzzzz_probe_running">Probing…</string>
     <string name="zzz_mm_drag_zzzzzzzzz_probe_summary">Read-only probe complete (%1$d chars).</string>
+    <string name="zzz_mm_drag_zzzzzzzzzz_snap_button">Edge Snap Diagnostic</string>
+    <string name="zzz_mm_drag_zzzzzzzzzz_snap_copied">Edge Snap diagnostic copied.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzz_snap_copy">Copy diagnostic</string>
+    <string name="zzz_mm_drag_zzzzzzzzzz_snap_failed">Diagnostic failed: %1$s</string>
+    <string name="zzz_mm_drag_zzzzzzzzzz_snap_guard_note">Edge Snap Guard is not enabled: no verified per-edge Samsung suppression API has been confirmed yet on One UI 8/9.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzz_snap_running">Collecting…</string>
+    <string name="zzz_mm_drag_zzzzzzzzzz_snap_summary">Diagnostic ready (%1$d chars).</string>
 </resources>

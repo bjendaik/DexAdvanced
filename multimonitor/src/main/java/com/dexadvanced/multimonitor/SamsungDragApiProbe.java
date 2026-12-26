@@ -9,22 +9,31 @@ import java.lang.reflect.Modifier;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 
 /**
- * Strictly read-only reflection and Binder descriptor probe for Samsung native Window Drag /
- * PointerChoreographer APIs. Never invokes state-changing methods, never creates virtual input
- * or displays, and never sends ACTION_UP/ACTION_CANCEL.
+ * Strictly read-only reflection and Binder descriptor probe for Samsung native Window Drag,
+ * Edge Snap, and PointerChoreographer APIs.
+ *
+ * <p>Uses {@code IActivityTaskManager.getMultiTaskingBinder()} via reflection (no hardcoded
+ * Binder transaction IDs) to inspect the live {@code IMultiTaskingBinder} proxy and lists ALL
+ * of its methods. Never invokes state-changing APIs, never creates virtual input/displays, and
+ * never sends ACTION_UP or ACTION_CANCEL.
  */
 final class SamsungDragApiProbe {
-    static final int MAX_REPORT_CHARS = 180_000;
+    static final int MAX_REPORT_CHARS = 240_000;
     static final int MAX_DISCOVERED_SERVICES = 48;
-    static final int MAX_RELATED_PER_TARGET = 40;
+    static final int MAX_RELATED_PER_TARGET = 60;
+
+    static final String[] REQUIRED_MULTITASKING_CHECK_METHODS = {
+            "registerDexSnappingCallback",
+            "unregisterDexSnappingCallback",
+            "scheduleNotifyDexSnappingCallback",
+            "notifyDragTaskToMoveStarted",
+    };
 
     private static final String[] PRIMARY_METHOD_TOKENS = {
             "notifywindowdragstarted",
@@ -52,6 +61,11 @@ final class SamsungDragApiProbe {
             "displaytopology",
             "defaultdisplayintopology",
             "startmovingtask",
+            "dexsnapping",
+            "snapping",
+            "docking",
+            "reposition",
+            "taskposition",
     };
 
     private static final String[] RELATED_METHOD_TOKENS = {
@@ -71,6 +85,16 @@ final class SamsungDragApiProbe {
             "dexpointer",
             "mouselock",
             "grab",
+            "snap",
+            "dock",
+            "split",
+            "edge",
+            "boundary",
+            "freeform",
+            "multitasking",
+            "tiling",
+            "desktop",
+            "gesture",
     };
 
     private static final String[] HAZARDOUS_METHOD_NAMES = {
@@ -80,6 +104,10 @@ final class SamsungDragApiProbe {
             "pilferpointers",
             "notifywindowdragstarted",
             "notifywindowdragfinished",
+            "schedulenotifydexsnappingcallback",
+            "notifydragtasktomovestarted",
+            "initdockingbounds",
+            "clearalldockingtasks",
             "opensession",
     };
 
@@ -98,6 +126,8 @@ final class SamsungDragApiProbe {
             "window",
             "activity_task",
             "drag",
+            "snap",
+            "dock",
     };
 
     private static final String[] BROAD_SERVICE_TOKENS = {
@@ -176,6 +206,25 @@ final class SamsungDragApiProbe {
             int droppedRelatedCount
     ) {}
 
+    record MultiTaskingCheckResult(
+            String methodName,
+            boolean exists,
+            String binderAccess,
+            List<String> signatures,
+            String note
+    ) {}
+
+    record MultiTaskingProbeResult(
+            ProxyStatus atmProxyStatus,
+            String getterSignature,
+            ProxyStatus binderProxyStatus,
+            String descriptor,
+            String statusDetail,
+            List<String> errors,
+            List<MethodEntry> allMethods,
+            List<MultiTaskingCheckResult> requiredChecks
+    ) {}
+
     record ProbeReport(
             String timestampIso,
             String manufacturer,
@@ -189,6 +238,7 @@ final class SamsungDragApiProbe {
             int totalServicesListed,
             String listServicesError,
             List<DiscoveredService> discoveredServices,
+            MultiTaskingProbeResult multiTaskingProbe,
             List<TargetResult> targets
     ) {}
 
@@ -252,8 +302,6 @@ final class SamsungDragApiProbe {
         }
 
         List<String> matchedServiceNames = prioritizeServices(rawServices, MAX_DISCOVERED_SERVICES);
-        Map<String, String> serviceDescriptors = new LinkedHashMap<>();
-        Map<String, String> serviceErrors = new LinkedHashMap<>();
         for (String name : matchedServiceNames) {
             String desc = "";
             String err = "";
@@ -263,14 +311,14 @@ final class SamsungDragApiProbe {
                     err = "SERVICE_NULL";
                 } else {
                     desc = nonNull(backend.interfaceDescriptor(binder));
-                    serviceDescriptors.put(name, desc);
                 }
             } catch (Throwable ex) {
                 err = compactError(ex);
-                serviceErrors.put(name, err);
             }
             discovered.add(new DiscoveredService(name, desc, err));
         }
+
+        MultiTaskingProbeResult multiTaskingProbe = probeMultiTaskingViaAtm(backend);
 
         List<TargetResult> targets = new ArrayList<>();
         Set<String> probedKeys = new LinkedHashSet<>();
@@ -281,12 +329,10 @@ final class SamsungDragApiProbe {
             targets.add(probeTarget(backend, ft.serviceName(), ft.interfaceName(), ft.classOnly()));
         }
 
-        // Probe dynamically discovered services whose descriptor or class differs from already-probed targets.
         for (DiscoveredService ds : discovered) {
             if (ds.descriptor().isEmpty() || ds.descriptor().startsWith("android.os.I")) continue;
             String key = ds.name() + "|" + ds.descriptor();
             if (!probedKeys.add(key)) continue;
-            // Skip duplicate service+interface combos already covered with fixed targets.
             if (fixedServiceNames.contains(ds.name())) {
                 boolean alreadySameDesc = targets.stream().anyMatch(t ->
                         t.serviceName().equals(ds.name()) && ds.descriptor().equals(t.targetClass()));
@@ -308,8 +354,156 @@ final class SamsungDragApiProbe {
                 totalServices,
                 listError,
                 discovered,
+                multiTaskingProbe,
                 targets
         );
+    }
+
+    /**
+     * Resolves Samsung's {@code IMultiTaskingBinder} through the documented read-only getter
+     * {@code IActivityTaskManager.getMultiTaskingBinder()} (same path as
+     * {@code MultiWindowManager.getDefault()}), with NO hardcoded transaction IDs, and captures
+     * ALL methods declared/exposed on {@code IMultiTaskingBinder}.
+     */
+    static MultiTaskingProbeResult probeMultiTaskingViaAtm(Backend backend) {
+        List<String> errors = new ArrayList<>();
+        ProxyStatus atmStatus = ProxyStatus.ERROR;
+        String getterSig = "";
+        ProxyStatus mtStatus = ProxyStatus.CLASS_NOT_FOUND;
+        String mtDescriptor = "";
+        String detail = "";
+        Class<?> mtClass = null;
+        Object mtProxy = null;
+
+        try {
+            IBinder atmBinder = backend.getService("activity_task");
+            if (atmBinder == null) {
+                atmStatus = ProxyStatus.SERVICE_NULL;
+                errors.add("getService(activity_task) returned null");
+            } else {
+                Class<?> atmClass = backend.loadClass("android.app.IActivityTaskManager");
+                Object atmProxy = backend.stubAsInterface(atmClass, atmBinder);
+                if (atmProxy == null) {
+                    atmStatus = ProxyStatus.DESCRIPTOR_OK_NO_STUB;
+                    errors.add("IActivityTaskManager.Stub.asInterface returned null");
+                } else {
+                    atmStatus = ProxyStatus.PROXY_OK;
+                    Method getter = null;
+                    try {
+                        getter = atmProxy.getClass().getMethod("getMultiTaskingBinder");
+                    } catch (NoSuchMethodException missing) {
+                        getter = atmClass.getMethod("getMultiTaskingBinder");
+                    }
+                    getterSig = formatSignature(getter);
+                    try {
+                        Object returned = getter.invoke(atmProxy);
+                        if (returned == null) {
+                            mtStatus = ProxyStatus.SERVICE_NULL;
+                            detail = "IActivityTaskManager.getMultiTaskingBinder() returned null";
+                        } else if (returned instanceof IBinder returnedBinder) {
+                            mtDescriptor = nonNull(backend.interfaceDescriptor(returnedBinder));
+                            mtClass = backend.loadClass("com.samsung.android.multiwindow.IMultiTaskingBinder");
+                            mtProxy = backend.stubAsInterface(mtClass, returnedBinder);
+                            mtStatus = mtProxy != null ? ProxyStatus.PROXY_OK : ProxyStatus.DESCRIPTOR_OK_NO_STUB;
+                            detail = mtProxy != null
+                                    ? "resolved_via=ATM.getMultiTaskingBinder()->IBinder->Stub.asInterface (" + mtProxy.getClass().getName() + ")"
+                                    : "resolved_via=ATM.getMultiTaskingBinder()->IBinder (no Stub proxy)";
+                        } else {
+                            mtProxy = returned;
+                            Class<?> returnedClass = returned.getClass();
+                            mtStatus = ProxyStatus.PROXY_OK;
+                            detail = "resolved_via=ATM.getMultiTaskingBinder() (" + returnedClass.getName() + ")";
+                            try {
+                                mtClass = backend.loadClass("com.samsung.android.multiwindow.IMultiTaskingBinder");
+                            } catch (Throwable ignored) {
+                                mtClass = returnedClass;
+                            }
+                            try {
+                                Method asBinder = returnedClass.getMethod("asBinder");
+                                Object b = asBinder.invoke(returned);
+                                if (b instanceof IBinder rawBinder) {
+                                    mtDescriptor = nonNull(backend.interfaceDescriptor(rawBinder));
+                                }
+                            } catch (Throwable ex) {
+                                errors.add("asBinder/getInterfaceDescriptor: " + compactError(ex));
+                            }
+                        }
+                    } catch (Throwable ex) {
+                        mtStatus = ProxyStatus.ERROR;
+                        detail = "ATM.getMultiTaskingBinder() invocation failed";
+                        errors.add("getMultiTaskingBinder(): " + compactError(ex));
+                    }
+                }
+            }
+        } catch (Throwable ex) {
+            errors.add("activity_task probe: " + compactError(ex));
+        }
+
+        // Fallback to class-only metadata reflection if live Binder getter failed or returned null.
+        if (mtClass == null) {
+            try {
+                mtClass = backend.loadClass("com.samsung.android.multiwindow.IMultiTaskingBinder");
+                if (mtStatus == ProxyStatus.CLASS_NOT_FOUND) {
+                    mtStatus = ProxyStatus.CLASS_ONLY;
+                    detail = "class_only fallback (live ATM getter unavailable)";
+                }
+            } catch (Throwable ex) {
+                errors.add("loadClass(IMultiTaskingBinder): " + compactError(ex));
+            }
+        }
+
+        List<MethodEntry> allMethods = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        String binderAccess = binderAccessLabel(mtStatus);
+        if (mtClass != null) {
+            collectMethods(mtClass, true, false, binderAccess, allMethods, allMethods, seen, errors);
+            collectMethods(mtClass, false, false, binderAccess, allMethods, allMethods, seen, errors);
+            allMethods.sort(Comparator.comparing(MethodEntry::name).thenComparing(MethodEntry::signature));
+        }
+
+        List<MultiTaskingCheckResult> requiredChecks = new ArrayList<>();
+        for (String targetName : REQUIRED_MULTITASKING_CHECK_METHODS) {
+            List<String> matchingSigs = new ArrayList<>();
+            for (MethodEntry entry : allMethods) {
+                if (entry.name().equalsIgnoreCase(targetName)) {
+                    matchingSigs.add(entry.signature());
+                }
+            }
+            String note = requiredMethodNote(targetName, !matchingSigs.isEmpty());
+            requiredChecks.add(new MultiTaskingCheckResult(
+                    targetName,
+                    !matchingSigs.isEmpty(),
+                    binderAccess,
+                    matchingSigs,
+                    note
+            ));
+        }
+
+        return new MultiTaskingProbeResult(
+                atmStatus,
+                getterSig,
+                mtStatus,
+                mtDescriptor,
+                detail,
+                errors,
+                allMethods,
+                requiredChecks
+        );
+    }
+
+    private static String requiredMethodNote(String name, boolean exists) {
+        if (!exists) return "NOT_FOUND in reflected IMultiTaskingBinder on this device/build";
+        return switch (name) {
+            case "registerDexSnappingCallback" ->
+                    "NOT_INVOKED (ref fw: enforces REAL_GET_TASKS; passive observer callback only, does not suppress snap)";
+            case "unregisterDexSnappingCallback" ->
+                    "NOT_INVOKED (ref fw: removes registered IDexSnappingCallback observer)";
+            case "scheduleNotifyDexSnappingCallback" ->
+                    "HAZARDOUS_NOT_INVOKED (ref fw: posts DexController msg 11 to notify callbacks; does not disable Edge Snap)";
+            case "notifyDragTaskToMoveStarted" ->
+                    "HAZARDOUS_NOT_INVOKED (not in older 488315 ref fw; state-notification API, NOT tested at runtime)";
+            default -> "NOT_INVOKED (read-only probe)";
+        };
     }
 
     private static TargetResult probeTarget(Backend backend, String serviceName, String className, boolean classOnly) {
@@ -399,8 +593,8 @@ final class SamsungDragApiProbe {
         int droppedRelated = 0;
         List<MethodEntry> relatedBuffer = new ArrayList<>();
 
-        collectMethods(loaded, true, binderAccess, collected, relatedBuffer, seenSignatures, errors);
-        collectMethods(loaded, false, binderAccess, collected, relatedBuffer, seenSignatures, errors);
+        collectMethods(loaded, true, true, binderAccess, collected, relatedBuffer, seenSignatures, errors);
+        collectMethods(loaded, false, true, binderAccess, collected, relatedBuffer, seenSignatures, errors);
 
         collected.sort(Comparator.comparing(MethodEntry::signature));
         relatedBuffer.sort(Comparator.comparing(MethodEntry::signature));
@@ -417,6 +611,7 @@ final class SamsungDragApiProbe {
     private static void collectMethods(
             Class<?> targetClass,
             boolean declaredOnly,
+            boolean filterByKeywords,
             String binderAccess,
             List<MethodEntry> highOut,
             List<MethodEntry> relatedOut,
@@ -433,7 +628,9 @@ final class SamsungDragApiProbe {
         for (Method method : methods) {
             String name = method.getName();
             Relevance rel = matchRelevance(name);
-            if (rel == Relevance.NONE) continue;
+            if (filterByKeywords && rel == Relevance.NONE) continue;
+            // Skip java.lang.Object noise when dumping unfiltered interface methods.
+            if (!filterByKeywords && method.getDeclaringClass() == Object.class) continue;
             String sig;
             try {
                 sig = formatSignature(method);
@@ -572,6 +769,26 @@ final class SamsungDragApiProbe {
         List<String> highSummaryLines = new ArrayList<>();
         Set<String> seenHigh = new LinkedHashSet<>();
 
+        MultiTaskingProbeResult mt = report.multiTaskingProbe();
+        if (mt != null) {
+            totalErrors += mt.errors().size();
+            for (MethodEntry m : mt.allMethods()) {
+                if (m.relevance() == Relevance.HIGH) {
+                    String key = "ATM.getMultiTaskingBinder|" + m.signature();
+                    if (seenHigh.add(key)) {
+                        highCount++;
+                        highSummaryLines.add("- [ATM.getMultiTaskingBinder] " + m.signature()
+                                + " | ret=" + m.returnType()
+                                + " | params=" + (m.parameterTypes().isEmpty() ? "none" : m.parameterTypes())
+                                + " | exists=true"
+                                + " | binder=" + m.binderAccess()
+                                + " | perm=" + m.invokePermission()
+                                + (m.hazardous() ? " | [HAZARDOUS_NOT_CALLED]" : ""));
+                    }
+                }
+            }
+        }
+
         for (TargetResult t : report.targets()) {
             if (t.proxyStatus() == ProxyStatus.PROXY_OK) proxyOk++;
             if (t.proxyStatus() == ProxyStatus.CLASS_ONLY) classOnly++;
@@ -598,9 +815,9 @@ final class SamsungDragApiProbe {
         }
 
         StringBuilder sb = new StringBuilder(Math.min(maxChars, 16_384));
-        sb.append("DexAdvanced MultiMonitor 1.2.1-dev.3 — Samsung Native Drag API Probe\n");
+        sb.append("DexAdvanced MultiMonitor 1.2.1-dev.4 — Samsung Native Drag & Edge Snap API Probe\n");
         sb.append("timestamp=").append(report.timestampIso()).append('\n');
-        sb.append("mode=READ_ONLY (no state-changing APIs invoked; no uinput/virtual display created; no ACTION_UP/ACTION_CANCEL sent)\n");
+        sb.append("mode=READ_ONLY (no state-changing APIs invoked; only ATM.getMultiTaskingBinder() getter used; no uinput/virtual display created; no ACTION_UP/ACTION_CANCEL sent)\n");
         sb.append("device=").append(report.manufacturer()).append(' ').append(report.model())
                 .append(" (").append(report.device()).append(")\n");
         sb.append("android=").append(report.androidRelease()).append(" (API ").append(report.androidApi()).append(")")
@@ -613,6 +830,7 @@ final class SamsungDragApiProbe {
                 .append(" classOnly:").append(classOnly)
                 .append(" targetErrors:").append(errorTargets)
                 .append(" totalErrors:").append(totalErrors)
+                .append(" mtAllMethods:").append(mt != null ? mt.allMethods().size() : 0)
                 .append(" highMethods:").append(highCount)
                 .append(" relatedMethods:").append(relatedCount).append('\n');
         sb.append("legend=EXISTS_IN_CLASS(reflected metadata) | BINDER_PROXY_ACCESSIBLE(Stub.asInterface OK, NOT invoked) | PERMISSION_VERIFIED=NOT_TESTED\n\n");
@@ -621,8 +839,39 @@ final class SamsungDragApiProbe {
             sb.append("listServicesError=").append(report.listServicesError()).append("\n\n");
         }
 
-        // Priority section: HIGH-relevance candidates are always rendered before verbose details.
-        sb.append("=== CANDIDATE WINDOW DRAG LOCK APIS (HIGH RELEVANCE: ").append(highSummaryLines.size()).append(") ===\n");
+        if (mt != null) {
+            sb.append("=== IMultiTaskingBinder VIA ActivityTaskManager.getService().getMultiTaskingBinder() ===\n");
+            sb.append("atmStatus=").append(mt.atmProxyStatus())
+                    .append(" getter=").append(mt.getterSignature().isEmpty() ? "missing" : mt.getterSignature()).append('\n');
+            sb.append("binderStatus=").append(mt.binderProxyStatus())
+                    .append(" descriptor=").append(mt.descriptor().isEmpty() ? "none" : mt.descriptor())
+                    .append(" detail=").append(mt.statusDetail()).append('\n');
+            for (String err : mt.errors()) {
+                sb.append("error=").append(err).append('\n');
+            }
+            sb.append("-- REQUIRED TARGET METHOD CHECKS --\n");
+            for (MultiTaskingCheckResult check : mt.requiredChecks()) {
+                sb.append("- ").append(check.methodName())
+                        .append(" exists=").append(check.exists())
+                        .append(" binder=").append(check.binderAccess())
+                        .append(" | ").append(check.note()).append('\n');
+                for (String sig : check.signatures()) {
+                    sb.append("    sig=").append(sig).append('\n');
+                }
+            }
+            sb.append("-- IMultiTaskingBinder ALL METHODS (UNFILTERED: ").append(mt.allMethods().size()).append(") --\n");
+            for (MethodEntry m : mt.allMethods()) {
+                String line = "  [" + m.relevance()
+                        + (m.hazardous() ? ",HAZARDOUS_NOT_CALLED" : "")
+                        + "] " + m.signature()
+                        + " | ret=" + m.returnType()
+                        + " | params=" + (m.parameterTypes().isEmpty() ? "none" : m.parameterTypes()) + "\n";
+                if (!appendWithinLimit(sb, line, maxChars)) break;
+            }
+            sb.append('\n');
+        }
+
+        sb.append("=== CANDIDATE WINDOW DRAG / EDGE SNAP APIS (HIGH RELEVANCE: ").append(highSummaryLines.size()).append(") ===\n");
         if (highSummaryLines.isEmpty()) {
             sb.append("(none found)\n");
         } else {
@@ -661,7 +910,7 @@ final class SamsungDragApiProbe {
                     block.append("  error=").append(err).append('\n');
                 }
                 if (t.methods().isEmpty()) {
-                    block.append("  methods=(no matching drag/pointer methods)\n");
+                    block.append("  methods=(no matching drag/snap/pointer methods)\n");
                 } else {
                     for (MethodEntry m : t.methods()) {
                         block.append("  [").append(m.relevance())
@@ -685,11 +934,12 @@ final class SamsungDragApiProbe {
             }
         }
 
-        String footer = (truncated ? "\n[TRUNCATED: report reached " + maxChars + " char limit; HIGH candidates above were preserved]\n" : "\n")
+        String footer = (truncated ? "\n[TRUNCATED: report reached " + maxChars + " char limit; IMultiTaskingBinder & HIGH candidates above were preserved]\n" : "\n")
                 + "=== DISCLAIMER ===\n"
                 + "Method existence and Binder proxy accessibility do NOT prove invoke permission under Shizuku UID 2000\n"
-                + "and do NOT prove the API releases Window Drag Lock while preserving mouse button hold.\n"
-                + "DEV3 is read-only discovery only. DEV4 implementation waits for real-device diagnostic review.\n";
+                + "and do NOT prove any API suppresses Edge Snap per-edge or releases Window Drag Lock.\n"
+                + "Ref framework (488315/samsung_framework) handles DexSnappingGuide inside SystemUI/WM Shell.\n"
+                + "One UI 8/9 implementation may differ; DEV4 remains read-only discovery + diagnostics.\n";
         if (sb.length() + footer.length() > maxChars) {
             int keep = Math.max(0, maxChars - footer.length());
             sb.setLength(keep);
@@ -699,7 +949,7 @@ final class SamsungDragApiProbe {
     }
 
     private static boolean appendWithinLimit(StringBuilder sb, String text, int maxChars) {
-        if (sb.length() + text.length() > maxChars - 360) return false;
+        if (sb.length() + text.length() > maxChars - 420) return false;
         sb.append(text);
         return true;
     }

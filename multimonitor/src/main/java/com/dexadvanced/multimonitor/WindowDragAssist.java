@@ -274,6 +274,7 @@ final class WindowDragAssist {
     private final Set<String> attempted = new LinkedHashSet<>();
     private final DragEventTracker tracker = new DragEventTracker();
     private final EdgeTriggerGeometry.Tracker edgeTracker = new EdgeTriggerGeometry.Tracker();
+    private final EdgeSnapDiagnostics edgeSnapDiag = new EdgeSnapDiagnostics();
     private volatile List<EdgeTriggerGeometry.DexTile> cachedDexTiles = List.of();
     private volatile List<EdgeTriggerGeometry.SharedEdge> cachedSharedEdges = List.of();
     private volatile CursorPositionReader cursorReader;
@@ -602,6 +603,25 @@ final class WindowDragAssist {
                 mouseActualTarget, isolationStatus, cleanupStatus, inputMonitorProbe,
                 cursorApiStatus, cursorMethods, cachedSharedEdges.size(), edgeTracker.summary(), thresholdDp));
         result.putString("dragError", error);
+    }
+
+    String buildEdgeSnapDiagnosticReport(List<MiracastPlatform.Screen> current) {
+        DragDiagnostics diag = tracker.snapshot();
+        String settings = "enabled=" + requested
+                + " active=" + active
+                + " mode=" + mode.label
+                + " edgeDp=" + edgeThresholdDp
+                + " minApproachDp=" + EdgeTriggerGeometry.MIN_APPROACH_DP
+                + " pollMs=" + EDGE_POLL_MS
+                + " triggerDelayMs=" + resetDelayMs
+                + " target=" + ResetTarget.EXTERNAL.label
+                + " route=" + routeTargetLabel(current, routeTarget)
+                + " resetsOk=" + diag.resets()
+                + " resetsFail=" + diag.resetFailures()
+                + " skip=" + (lastResetSkipReason.isEmpty() ? "none" : lastResetSkipReason);
+        String topology = EdgeSnapDiagnostics.formatTopology(
+                current, cachedDexTiles, cachedSharedEdges, phoneInTopology);
+        return edgeSnapDiag.buildReport(settings, topology);
     }
 
     private boolean updatePhoneTopology(List<MiracastPlatform.Screen> current) {
@@ -1517,6 +1537,9 @@ final class WindowDragAssist {
                     boolean injects = currentMode.injectsReset;
                     if (event.type() == DragEventType.END || event.type() == DragEventType.CANCEL) {
                         cancelPendingReset("drag_" + event.type().name().toLowerCase(Locale.ROOT));
+                        edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.DRAG_END, now, -1, -1,
+                                Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1,
+                                event.type().name() + " | " + event.detail());
                         stopEdgePolling();
                         tracker.evaluate(event, now, false, false);
                         Log.i(TAG, "Drag event " + event.type() + " -> IDLE | " + event.detail());
@@ -1527,6 +1550,9 @@ final class WindowDragAssist {
                             int delayMs = effectiveResetDelayMs(phoneInTopology, resetTarget, resetDelayMs);
                             // Never reset on notifyWindowDragStarted in edge-triggered mode; track cursor only.
                             tracker.appendNote("DRAG_START at=" + System.currentTimeMillis() + " delayMs=" + delayMs + " | " + event.detail());
+                            edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.DRAG_DETECTED, now, -1, -1,
+                                    Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1,
+                                    "delayMs=" + delayMs + " | " + event.detail());
                             startEdgePolling(event, now);
                         } else {
                             tracker.evaluate(event, now, false, false);
@@ -1552,6 +1578,7 @@ final class WindowDragAssist {
             activeEdgeEvent = event;
             pendingEdgeEnterWallMs = 0L;
             lastEdgeActivityMs = nowMs;
+            edgeSnapDiag.resetPointerDisplay();
             edgeTracker.onDragStarted();
             synchronized (pendingLock) {
                 if (stopped || !requested || !mode.edgeTriggered) return;
@@ -1567,6 +1594,7 @@ final class WindowDragAssist {
         private void stopEdgePolling() {
             activeEdgeEvent = null;
             pendingEdgeEnterWallMs = 0L;
+            edgeSnapDiag.resetPointerDisplay();
             edgeTracker.onDragEnded();
             ScheduledFuture<?> old;
             synchronized (pendingLock) {
@@ -1575,7 +1603,8 @@ final class WindowDragAssist {
             }
             if (old != null) old.cancel(false);
         }
-        private void recordEdgeArmed(EdgeTriggerGeometry.EdgeEvalResult result, long enterWallMs) {
+        private void recordEdgeArmed(EdgeTriggerGeometry.EdgeEvalResult result, long enterWallMs,
+                                     long nowElapsedMs, float rawX, float rawY, float dpX, float dpY) {
             var edge = result.edge();
             pendingEdgeEnterWallMs = enterWallMs;
             lastEdgeFromId = edge.fromId();
@@ -1588,6 +1617,9 @@ final class WindowDragAssist {
             tracker.appendNote("EDGE_ARM edge=" + edge.key()
                     + " from=d" + edge.fromId() + " to=d" + edge.toId()
                     + " delayMs=" + result.delayMs() + " enterAt=" + enterWallMs);
+            edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.SHARED_EDGE_ENTER, nowElapsedMs,
+                    edge.fromId(), edge.toId(), rawX, rawY, dpX, dpY, -1,
+                    "edge=" + edge.key() + " delayMs=" + result.delayMs());
         }
         private void recordEdgeCancelled(EdgeTriggerGeometry.EdgeEvalResult result, long cancelWallMs) {
             var edge = result.edge();
@@ -1604,9 +1636,13 @@ final class WindowDragAssist {
                     + " from=d" + edge.fromId() + " to=d" + edge.toId()
                     + " delayMs=" + result.delayMs() + " elapsedMs=" + result.elapsedMs()
                     + " cancelAt=" + cancelWallMs + " reason=" + result.reason());
+            edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.SHARED_EDGE_EXIT, SystemClock.elapsedRealtime(),
+                    edge.fromId(), edge.toId(), Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1,
+                    "edge=" + edge.key() + " elapsedMs=" + result.elapsedMs() + " reason=" + result.reason());
         }
         private void fireEdgeTrigger(EdgeTriggerGeometry.EdgeEvalResult result, long nowElapsedMs,
-                                     long enterWallMs, boolean physical) {
+                                     long enterWallMs, boolean physical,
+                                     float rawX, float rawY, float dpX, float dpY) {
             var triggered = result.edge();
             pendingEdgeEnterWallMs = 0L;
             lastEdgeFromId = triggered.fromId();
@@ -1617,11 +1653,19 @@ final class WindowDragAssist {
             lastEdgeCancelReason = "";
             lastEdgeDelayMs = result.delayMs();
             lastEdgeActivityMs = nowElapsedMs;
+            if (result.delayMs() == 0) {
+                edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.SHARED_EDGE_ENTER, nowElapsedMs,
+                        triggered.fromId(), triggered.toId(), rawX, rawY, dpX, dpY, -1,
+                        "edge=" + triggered.key() + " delayMs=0");
+            }
             var ev = activeEdgeEvent;
             if (!routeOwned || routeTarget == null || routeTarget.isEmpty()) {
                 lastResetSkipReason = "no_external_target";
                 tracker.appendNote("EDGE_SKIP -> no_external_target (" + triggered.key()
                         + " from=d" + triggered.fromId() + " to=d" + triggered.toId() + ")");
+                edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, nowElapsedMs,
+                        triggered.fromId(), triggered.toId(), rawX, rawY, dpX, dpY, -1,
+                        "skipped=no_external_target");
                 return;
             }
             String detail = "edge=" + triggered.key()
@@ -1677,12 +1721,13 @@ final class WindowDragAssist {
                 }
                 float dpX = pendingTile.toDpX(pos.x(), pendingTile.logicalWidth());
                 float dpY = pendingTile.toDpY(pos.y(), pendingTile.logicalHeight());
+                edgeSnapDiag.observePointerDisplay(now, pendingTile.id(), pos.x(), pos.y(), dpX, dpY);
                 var result = edgeTracker.evaluatePending(pendingTile.id(), dpX, dpY, now);
                 if (result.action() == EdgeTriggerGeometry.EdgeEvalAction.CANCELLED) {
                     recordEdgeCancelled(result, System.currentTimeMillis());
                 } else if (result.action() == EdgeTriggerGeometry.EdgeEvalAction.TRIGGERED) {
                     long enterWall = pendingEdgeEnterWallMs > 0L ? pendingEdgeEnterWallMs : System.currentTimeMillis();
-                    fireEdgeTrigger(result, now, enterWall, reader.physical());
+                    fireEdgeTrigger(result, now, enterWall, reader.physical(), pos.x(), pos.y(), dpX, dpY);
                 }
                 return;
             }
@@ -1693,14 +1738,15 @@ final class WindowDragAssist {
                 if (pos == null) continue;
                 float dpX = tile.toDpX(pos.x(), tile.logicalWidth());
                 float dpY = tile.toDpY(pos.y(), tile.logicalHeight());
+                edgeSnapDiag.observePointerDisplay(now, tile.id(), pos.x(), pos.y(), dpX, dpY);
                 var result = edgeTracker.evaluateSampleWithDelay(tile.id(), dpX, dpY, edges, now, delayMs);
                 if (result.action() == EdgeTriggerGeometry.EdgeEvalAction.ARMED) {
                     lastEdgeActivityMs = now;
-                    recordEdgeArmed(result, System.currentTimeMillis());
+                    recordEdgeArmed(result, System.currentTimeMillis(), now, pos.x(), pos.y(), dpX, dpY);
                     return;
                 }
                 if (result.action() == EdgeTriggerGeometry.EdgeEvalAction.TRIGGERED) {
-                    fireEdgeTrigger(result, now, System.currentTimeMillis(), reader.physical());
+                    fireEdgeTrigger(result, now, System.currentTimeMillis(), reader.physical(), pos.x(), pos.y(), dpX, dpY);
                     return;
                 }
             }
@@ -1737,6 +1783,9 @@ final class WindowDragAssist {
             if (!routeOwned || routeTarget == null || routeTarget.isEmpty()) {
                 lastResetSkipReason = "no_external_route";
                 tracker.appendNote("SKIP_RESET -> no_external_route");
+                edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, elapsedMs,
+                        lastEdgeFromId, lastEdgeToId, Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1,
+                        "skipped=no_external_route");
                 return;
             }
             try {
@@ -1751,6 +1800,9 @@ final class WindowDragAssist {
                 }
                 if (written) {
                     tracker.commitReset(elapsedMs, event, delayMs);
+                    edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, elapsedMs,
+                            lastEdgeFromId, lastEdgeToId, Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1,
+                            "result=ok delayMs=" + delayMs + " | " + event.detail());
                     Log.i(TAG, "Drag event " + event.type() + " -> RESET (delay=" + delayMs + "ms) | " + event.detail());
                 }
             } catch (Exception ex) {
@@ -1758,6 +1810,9 @@ final class WindowDragAssist {
                     lastResetFailure = ex.toString();
                     lastResetFailureAtMs = System.currentTimeMillis();
                     tracker.recordResetFailure(ex);
+                    edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, elapsedMs,
+                            lastEdgeFromId, lastEdgeToId, Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1,
+                            "result=fail error=" + ex.getClass().getSimpleName());
                     Log.w(TAG, "Virtual drag reset write failed", ex);
                 }
                 close();

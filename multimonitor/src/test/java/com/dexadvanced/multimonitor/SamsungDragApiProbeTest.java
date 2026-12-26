@@ -13,6 +13,17 @@ import static org.junit.Assert.*;
 public class SamsungDragApiProbeTest {
 
     @SuppressWarnings("unused")
+    private interface FakeActivityTaskManager {
+        IBinder getMultiTaskingBinder();
+    }
+
+    private static class FakeAtmProxy implements FakeActivityTaskManager {
+        private final IBinder mtBinder;
+        FakeAtmProxy(IBinder mtBinder) { this.mtBinder = mtBinder; }
+        @Override public IBinder getMultiTaskingBinder() { return mtBinder; }
+    }
+
+    @SuppressWarnings("unused")
     private interface FakeMultiTaskingBinder {
         void notifyWindowDragStarted(int displayId, String tag);
         void notifyWindowDragFinished(int displayId);
@@ -21,6 +32,10 @@ public class SamsungDragApiProbeTest {
         void cancelDragAndDrop();
         void pilferPointers(IBinder token);
         boolean setFlowPointerEnabled(boolean enabled);
+        void registerDexSnappingCallback(IBinder cb);
+        void unregisterDexSnappingCallback(IBinder cb);
+        void scheduleNotifyDexSnappingCallback(int taskId, Object bounds);
+        void notifyDragTaskToMoveStarted(int taskId);
         void unrelatedHelper(int x);
         String getPointerCursorPosition(int displayId);
     }
@@ -40,6 +55,29 @@ public class SamsungDragApiProbeTest {
         @Override public void unrelatedInputCall() {}
     }
 
+    private static class FakeMtProxy implements FakeMultiTaskingBinder {
+        @Override public void notifyWindowDragStarted(int displayId, String tag) {}
+        @Override public void notifyWindowDragFinished(int displayId) {}
+        @Override public void finishMovingTask(int taskId) {}
+        @Override public void cancelCurrentTouch() {}
+        @Override public void cancelDragAndDrop() {}
+        @Override public void pilferPointers(IBinder token) {}
+        @Override public boolean setFlowPointerEnabled(boolean enabled) { return false; }
+        @Override public void registerDexSnappingCallback(IBinder cb) {}
+        @Override public void unregisterDexSnappingCallback(IBinder cb) {}
+        @Override public void scheduleNotifyDexSnappingCallback(int taskId, Object bounds) {}
+        @Override public void notifyDragTaskToMoveStarted(int taskId) {}
+        @Override public void unrelatedHelper(int x) {}
+        @Override public String getPointerCursorPosition(int displayId) { return ""; }
+    }
+
+    private static IBinder fakeBinder() {
+        return (IBinder) java.lang.reflect.Proxy.newProxyInstance(
+                IBinder.class.getClassLoader(),
+                new Class<?>[]{IBinder.class},
+                (proxy, method, args) -> null);
+    }
+
     @Test public void classifiesPrimaryRelatedAndHazardousMethodsCorrectly() {
         assertEquals(SamsungDragApiProbe.Relevance.HIGH, SamsungDragApiProbe.matchRelevance("notifyWindowDragStarted"));
         assertEquals(SamsungDragApiProbe.Relevance.HIGH, SamsungDragApiProbe.matchRelevance("notifyWindowDragFinished"));
@@ -49,9 +87,23 @@ public class SamsungDragApiProbeTest {
         assertEquals(SamsungDragApiProbe.Relevance.HIGH, SamsungDragApiProbe.matchRelevance("finishMovingTask"));
         assertEquals(SamsungDragApiProbe.Relevance.HIGH, SamsungDragApiProbe.matchRelevance("setFlowPointer"));
         assertEquals(SamsungDragApiProbe.Relevance.HIGH, SamsungDragApiProbe.matchRelevance("pointerChoreographerDump"));
+        assertEquals(SamsungDragApiProbe.Relevance.HIGH, SamsungDragApiProbe.matchRelevance("registerDexSnappingCallback"));
+        assertEquals(SamsungDragApiProbe.Relevance.HIGH, SamsungDragApiProbe.matchRelevance("initDockingBounds"));
+        assertEquals(SamsungDragApiProbe.Relevance.HIGH, SamsungDragApiProbe.matchRelevance("repositionTask"));
+        assertEquals(SamsungDragApiProbe.Relevance.HIGH, SamsungDragApiProbe.matchRelevance("getTaskPosition"));
 
         assertEquals(SamsungDragApiProbe.Relevance.RELATED, SamsungDragApiProbe.matchRelevance("getMouseMode"));
         assertEquals(SamsungDragApiProbe.Relevance.RELATED, SamsungDragApiProbe.matchRelevance("getCursorIcon"));
+        assertEquals(SamsungDragApiProbe.Relevance.RELATED, SamsungDragApiProbe.matchRelevance("setSnapEnabled"));
+        assertEquals(SamsungDragApiProbe.Relevance.RELATED, SamsungDragApiProbe.matchRelevance("getDockSide"));
+        assertEquals(SamsungDragApiProbe.Relevance.RELATED, SamsungDragApiProbe.matchRelevance("dismissSplitTask"));
+        assertEquals(SamsungDragApiProbe.Relevance.RELATED, SamsungDragApiProbe.matchRelevance("getEdgeInset"));
+        assertEquals(SamsungDragApiProbe.Relevance.RELATED, SamsungDragApiProbe.matchRelevance("getBoundaryMouse"));
+        assertEquals(SamsungDragApiProbe.Relevance.RELATED, SamsungDragApiProbe.matchRelevance("toggleFreeform"));
+        assertEquals(SamsungDragApiProbe.Relevance.RELATED, SamsungDragApiProbe.matchRelevance("getMultiTaskingState"));
+        assertEquals(SamsungDragApiProbe.Relevance.RELATED, SamsungDragApiProbe.matchRelevance("setTilingMode"));
+        assertEquals(SamsungDragApiProbe.Relevance.RELATED, SamsungDragApiProbe.matchRelevance("isDesktopMode"));
+        assertEquals(SamsungDragApiProbe.Relevance.RELATED, SamsungDragApiProbe.matchRelevance("onGestureEdge"));
         assertEquals(SamsungDragApiProbe.Relevance.NONE, SamsungDragApiProbe.matchRelevance("getDisplayCount"));
 
         assertTrue(SamsungDragApiProbe.isHazardousApi("cancelCurrentTouch"));
@@ -60,6 +112,8 @@ public class SamsungDragApiProbeTest {
         assertTrue(SamsungDragApiProbe.isHazardousApi("pilferPointers"));
         assertTrue(SamsungDragApiProbe.isHazardousApi("notifyWindowDragStarted"));
         assertTrue(SamsungDragApiProbe.isHazardousApi("notifyWindowDragFinished"));
+        assertTrue(SamsungDragApiProbe.isHazardousApi("scheduleNotifyDexSnappingCallback"));
+        assertTrue(SamsungDragApiProbe.isHazardousApi("notifyDragTaskToMoveStarted"));
         assertFalse(SamsungDragApiProbe.isHazardousApi("getMouseMode"));
     }
 
@@ -94,15 +148,17 @@ public class SamsungDragApiProbeTest {
         assertTrue(sig.contains("notifyWindowDragStarted(int, java.lang.String)"));
     }
 
-    @Test public void collectDistinguishesProxyAccessibleClassOnlyAndErrorsWithoutInvokingMethods() {
-        IBinder fakeInputBinder = (IBinder) java.lang.reflect.Proxy.newProxyInstance(
-                IBinder.class.getClassLoader(),
-                new Class<?>[]{IBinder.class},
-                (proxy, method, args) -> null);
-        Map<String, IBinder> binders = Map.of("input", fakeInputBinder);
+    @Test public void resolvesMultiTaskingBinderViaAtmAndListsAllUnfilteredMethods() {
+        IBinder fakeInputBinder = fakeBinder();
+        IBinder fakeAtmBinder = fakeBinder();
+        IBinder fakeMtBinder = fakeBinder();
+        Map<String, IBinder> binders = Map.of(
+                "input", fakeInputBinder,
+                "activity_task", fakeAtmBinder
+        );
         SamsungDragApiProbe.Backend backend = new SamsungDragApiProbe.Backend() {
             @Override public String[] listServices() {
-                return new String[]{"input", "desktopmode", "unrelated"};
+                return new String[]{"input", "activity_task", "desktopmode", "unrelated"};
             }
             @Override public IBinder getService(String name) {
                 if ("desktopmode".equals(name)) {
@@ -112,40 +168,51 @@ public class SamsungDragApiProbeTest {
             }
             @Override public Class<?> loadClass(String className) throws ClassNotFoundException {
                 if ("android.hardware.input.IInputManager".equals(className)) return FakeInputInterface.class;
+                if ("android.app.IActivityTaskManager".equals(className)) return FakeActivityTaskManager.class;
                 if ("com.samsung.android.multiwindow.IMultiTaskingBinder".equals(className)) return FakeMultiTaskingBinder.class;
                 throw new ClassNotFoundException(className);
             }
             @Override public String interfaceDescriptor(IBinder binder) {
+                if (binder == fakeMtBinder) return "com.samsung.android.multiwindow.IMultiTaskingBinder";
+                if (binder == fakeAtmBinder) return "android.app.IActivityTaskManager";
                 return "android.hardware.input.IInputManager";
             }
             @Override public Object stubAsInterface(Class<?> ifaceClass, IBinder binder) {
-                return ifaceClass == FakeInputInterface.class ? new FakeProxy() : null;
+                if (ifaceClass == FakeInputInterface.class) return new FakeProxy();
+                if (ifaceClass == FakeActivityTaskManager.class) return new FakeAtmProxy(fakeMtBinder);
+                if (ifaceClass == FakeMultiTaskingBinder.class) return new FakeMtProxy();
+                return null;
             }
         };
 
         var report = SamsungDragApiProbe.collect(
                 backend, "samsung", "SM-S928B", "e3q", "17", 37, "180000", 2000, 1234, "2026-12-26T00:00:00Z");
 
-        String text = SamsungDragApiProbe.renderReport(report, 40_000);
+        String text = SamsungDragApiProbe.renderReport(report, 60_000);
         assertTrue(text.contains("samsung SM-S928B"));
         assertTrue(text.contains("API 37"));
         assertTrue(text.contains("oneUiPlatform=180000"));
         assertTrue(text.contains("shizukuUid:2000"));
+        assertTrue(text.contains("IMultiTaskingBinder VIA ActivityTaskManager.getService().getMultiTaskingBinder()"));
+        assertTrue(text.contains("resolved_via=ATM.getMultiTaskingBinder()->IBinder->Stub.asInterface"));
+        assertTrue(text.contains("registerDexSnappingCallback exists=true"));
+        assertTrue(text.contains("unregisterDexSnappingCallback exists=true"));
+        assertTrue(text.contains("scheduleNotifyDexSnappingCallback exists=true"));
+        assertTrue(text.contains("notifyDragTaskToMoveStarted exists=true"));
+        // Unfiltered IMultiTaskingBinder section MUST include non-matching method unrelatedHelper.
+        assertTrue(text.contains("IMultiTaskingBinder ALL METHODS (UNFILTERED:"));
+        assertTrue(text.contains("unrelatedHelper"));
+        // Filtered target sections must NOT include unrelatedInputCall.
+        assertFalse(text.contains("unrelatedInputCall"));
         assertTrue(text.contains("BINDER_PROXY_ACCESSIBLE"));
         assertTrue(text.contains("PERMISSION_VERIFIED=NOT_TESTED"));
-        assertTrue(text.contains("NOT_TESTED (read-only probe)"));
         assertTrue(text.contains("SecurityException: denied desktopmode"));
-        assertTrue(text.contains("requestPointerCapture"));
-        assertTrue(text.contains("notifyWindowDragStarted"));
         assertTrue(text.contains("HAZARDOUS_NOT_CALLED"));
         assertTrue(text.contains("class_only (openSession intentionally NOT called)"));
-        assertTrue(text.contains("EXISTS_IN_CLASS"));
         assertTrue(text.contains("do NOT prove invoke permission"));
-        assertFalse(text.contains("unrelatedHelper"));
-        assertFalse(text.contains("unrelatedInputCall"));
     }
 
-    @Test public void truncationPreservesHighRelevanceCandidatesSection() {
+    @Test public void truncationPreservesMultiTaskingAndHighRelevanceSections() {
         var high = new SamsungDragApiProbe.MethodEntry(
                 "notifyWindowDragFinished",
                 "public abstract void Fake.notifyWindowDragFinished(int)",
@@ -183,11 +250,12 @@ public class SamsungDragApiProbeTest {
         var report = new SamsungDragApiProbe.ProbeReport(
                 "2026-12-26T00:00:00Z", "samsung", "SM-S928B", "e3q", "17", 37, "180000", 2000, 1,
                 1, "", List.of(new SamsungDragApiProbe.DiscoveredService("window", "android.view.IWindowManager", "")),
+                null,
                 List.of(target));
 
-        String text = SamsungDragApiProbe.renderReport(report, 2_200);
-        assertTrue(text.length() <= 2_200);
-        assertTrue(text.contains("CANDIDATE WINDOW DRAG LOCK APIS"));
+        String text = SamsungDragApiProbe.renderReport(report, 2_400);
+        assertTrue(text.length() <= 2_400);
+        assertTrue(text.contains("CANDIDATE WINDOW DRAG / EDGE SNAP APIS"));
         assertTrue(text.contains("notifyWindowDragFinished"));
         assertTrue(text.contains("TRUNCATED"));
         assertTrue(text.contains("DISCLAIMER"));

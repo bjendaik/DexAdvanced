@@ -20,5 +20,6 @@ interface IMultiMonitor {
     void setWindowDragEdgeThresholdDp(int thresholdDp) = 21;
     void setFlowPointerToDeviceScreen(boolean enabled) = 22;
     String probeSamsungDragApis() = 23;
+    String collectEdgeSnapDiagnostic() = 24;
     void destroy() = 16777114;
 }
