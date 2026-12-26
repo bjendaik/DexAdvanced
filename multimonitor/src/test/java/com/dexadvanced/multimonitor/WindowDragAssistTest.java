@@ -88,28 +88,21 @@ public class WindowDragAssistTest {
         }
     }
 
-    @Test public void resetDelayValidationAndPhoneOffPreservesZeroMs() {
+    @Test public void resetDelayLockedToVerifiedZeroMsBaseline() {
         assertTrue(WindowDragAssist.validResetDelayMs(0));
-        assertTrue(WindowDragAssist.validResetDelayMs(200));
-        assertTrue(WindowDragAssist.validResetDelayMs(500));
-        assertTrue(WindowDragAssist.validResetDelayMs(1000));
+        assertFalse(WindowDragAssist.validResetDelayMs(200));
+        assertFalse(WindowDragAssist.validResetDelayMs(500));
+        assertFalse(WindowDragAssist.validResetDelayMs(1000));
         assertFalse(WindowDragAssist.validResetDelayMs(30));
-        assertFalse(WindowDragAssist.validResetDelayMs(60));
-        assertFalse(WindowDragAssist.validResetDelayMs(100));
-        assertFalse(WindowDragAssist.validResetDelayMs(15));
         assertFalse(WindowDragAssist.validResetDelayMs(-1));
-        assertFalse(WindowDragAssist.validResetDelayMs(250));
 
-        // When display 0 is NOT in pointer topology, effective delay stays 0ms.
+        // DEV12 locks the verified DEV11 Display 0 0ms delay regardless of legacy prefs.
         assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, 200));
-        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, 500));
-        // When display 0 IS in pointer topology (or unknown), configured delay applies.
-        assertEquals(500, WindowDragAssist.effectiveResetDelayMs(Boolean.TRUE, 500));
-        assertEquals(200, WindowDragAssist.effectiveResetDelayMs(null, 200));
-        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.TRUE, 15));
-        assertEquals(1000, WindowDragAssist.parseResetDelayMs(WindowDragAssist.formatPreferenceWithDelay(true, 1000)));
+        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.TRUE, 500));
+        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(null, 200));
+        assertEquals(0, WindowDragAssist.parseResetDelayMs(WindowDragAssist.formatPreferenceWithDelay(true, 1000)));
         assertEquals(0, WindowDragAssist.parseResetDelayMs("{\"schema\":1,\"enabled\":true}"));
-        assertEquals(0, WindowDragAssist.parseResetDelayMs("{\"schema\":1,\"enabled\":true,\"resetDelayMs\":30}"));
+        assertEquals(0, WindowDragAssist.parseResetDelayMs("{\"schema\":1,\"enabled\":true,\"resetDelayMs\":500}"));
     }
 
     @Test public void trackerRouteOnlyAndPendingResetSuppressionAndFormatting() {
@@ -149,55 +142,6 @@ public class WindowDragAssistTest {
         assertTrue(formatted.contains("pendingCancelled=1"));
     }
 
-    @Test public void isolatedVirtualDisplayVerificationAndFailClosedChecks() {
-        assertEquals("DexAdvanced Reset Display", WindowDragAssist.VIRTUAL_DISPLAY_NAME);
-        assertTrue(WindowDragAssist.isIsolatedResetDisplay(WindowDragAssist.VIRTUAL_DISPLAY_NAME, MiracastPlatform.TYPE_VIRTUAL));
-        assertTrue(WindowDragAssist.isIsolatedResetDisplay(WindowDragAssist.LEGACY_VIRTUAL_DISPLAY_NAME, MiracastPlatform.TYPE_VIRTUAL));
-        assertFalse(WindowDragAssist.isIsolatedResetDisplay(WindowDragAssist.VIRTUAL_DISPLAY_NAME, MiracastPlatform.TYPE_WIRED));
-        assertFalse(WindowDragAssist.isIsolatedResetDisplay("Other Virtual", MiracastPlatform.TYPE_VIRTUAL));
-
-        String uniqueId = "virtual:com.android.shell,2000,DexAdvanced Reset Display,0";
-        String dumpOk = """
-                Input Reader State:
-                  Device 12: DexAdvanced Drag Reset
-                    Location: dexadvanced-window-drag-reset
-                    AssociatedDisplayPort: dexadvanced-window-drag-reset
-                    AssociatedDisplayUniqueId: virtual:com.android.shell,2000,DexAdvanced Reset Display,0
-                    Viewport VIRTUAL: displayId=17, uniqueId=virtual:com.android.shell,2000,DexAdvanced Reset Display,0
-                  Device 13: Physical Mouse
-                    Location: usb-1
-                Event Hub State:
-                Viewports:
-                  DisplayViewport{type=INTERNAL, valid=true, isActive=true, displayId=0, uniqueId=local:phone-0}
-                  DisplayViewport{type=VIRTUAL, valid=true, isActive=true, displayId=17, uniqueId=virtual:com.android.shell,2000,DexAdvanced Reset Display,0}
-                Input Dispatcher State:
-                """;
-        var viewport = WindowDragAssist.parseInputViewport(dumpOk, 17, uniqueId);
-        assertTrue(viewport.found());
-        assertTrue(viewport.active());
-
-        var binding = WindowDragAssist.parseResetMouseBinding(dumpOk, "DexAdvanced Drag Reset", "dexadvanced-window-drag-reset");
-        assertTrue(binding.found());
-        assertTrue(binding.matchesDisplay(17, uniqueId));
-
-        assertTrue(WindowDragAssist.evaluateIsolation(17, uniqueId, true, true, Boolean.FALSE, viewport, binding).verified());
-        assertTrue(WindowDragAssist.evaluateIndependentDisplay(17, uniqueId, true, true, true, Boolean.FALSE, viewport, binding).verified());
-        assertTrue(WindowDragAssist.evaluateIndependentDisplay(17, uniqueId, false, false, false, Boolean.FALSE, viewport, binding).verified());
-        // Must fail closed if in topology, unknown topology, not private, inactive viewport, or bound to wrong display.
-        assertFalse(WindowDragAssist.evaluateIsolation(17, uniqueId, true, true, Boolean.TRUE, viewport, binding).verified());
-        assertFalse(WindowDragAssist.evaluateIsolation(17, uniqueId, true, true, null, viewport, binding).verified());
-        assertFalse(WindowDragAssist.evaluateIsolation(17, uniqueId, false, true, Boolean.FALSE, viewport, binding).verified());
-        assertFalse(WindowDragAssist.evaluateIndependentDisplay(17, uniqueId, false, false, false, Boolean.TRUE, viewport, binding).verified());
-        assertFalse(WindowDragAssist.evaluateIndependentDisplay(17, uniqueId, false, false, false, null, viewport, binding).verified());
-        assertFalse(WindowDragAssist.evaluateIsolation(17, uniqueId, true, true, Boolean.FALSE,
-                new WindowDragAssist.ViewportCheck(true, false, "inactive"), binding).verified());
-        var wrongBinding = new WindowDragAssist.MouseBindingCheck(true, "p", "local:phone-0", 0, "local:phone-0", "displayId=0");
-        assertFalse(WindowDragAssist.evaluateIsolation(17, uniqueId, true, true, Boolean.FALSE, viewport, wrongBinding).verified());
-        assertFalse(WindowDragAssist.evaluateIndependentDisplay(17, uniqueId, false, false, false, Boolean.FALSE, viewport, wrongBinding).verified());
-        // displayId=1 must not falsely match displayId=17.
-        assertFalse(WindowDragAssist.parseInputViewport(dumpOk, 1, "virtual:other").found());
-    }
-
     @Test public void distinguishesWindowDragFinishedAndActionCancelFromRealButtonRelease() {
         long now = System.currentTimeMillis();
         double stamp = now / 1000.0;
@@ -219,40 +163,33 @@ public class WindowDragAssistTest {
         assertTrue(tracker.snapshot().recentEvents().contains("ACTION_CANCEL -> IDLE"));
     }
 
-    @Test public void resetTargetAlwaysExternalAndNeverFallsBackToPhone() {
+    @Test public void resetTargetAlwaysDisplay0AndNeverFallsBackToExternal() {
         var phone = new MiracastPlatform.Screen(0, "local:phone-0", "Phone", 1, 0,
                 1440, 3120, 480, 120f, DISPLAY_STATE_ON, 0, 0);
         var wired = new MiracastPlatform.Screen(2, "local:wired-2", "HDMI", MiracastPlatform.TYPE_WIRED, 2,
                 1920, 1080, 160, 60f, DISPLAY_STATE_ON, 2, 0);
         var wifi = new MiracastPlatform.Screen(3, "wifi:miracast-3", "Screen X", MiracastPlatform.TYPE_WIFI, 3,
                 1920, 1080, 160, 60f, DISPLAY_STATE_ON, 3, 0);
-        var virtual = new MiracastPlatform.Screen(4, "virtual:reset-4", WindowDragAssist.VIRTUAL_DISPLAY_NAME,
+        var virtual = new MiracastPlatform.Screen(4, "virtual:reset-4", "Virtual Display",
                 MiracastPlatform.TYPE_VIRTUAL, 4, 64, 64, 160, 60f, DISPLAY_STATE_ON, 4, DISPLAY_FLAG_PRIVATE);
         var screens = List.of(phone, wired, wifi, virtual);
 
-        // Always EXTERNAL regardless of phoneInTopology or legacy target value.
-        assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
+        // DEV12 always resolves target to Display 0 (PHONE) and 0ms delay with zero external fallback.
+        assertEquals(WindowDragAssist.ResetTarget.PHONE,
                 WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.AUTO));
-        assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
+        assertEquals(WindowDragAssist.ResetTarget.PHONE,
                 WindowDragAssist.effectiveResetTarget(Boolean.TRUE, WindowDragAssist.ResetTarget.AUTO));
-        assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
+        assertEquals(WindowDragAssist.ResetTarget.PHONE,
                 WindowDragAssist.effectiveResetTarget(null, null));
-        assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
-                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.PHONE));
-        assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
+        assertEquals(WindowDragAssist.ResetTarget.PHONE,
+                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.EXTERNAL));
+        assertEquals(WindowDragAssist.ResetTarget.PHONE,
                 WindowDragAssist.effectiveResetTarget(Boolean.TRUE, WindowDragAssist.ResetTarget.UNASSOCIATED));
-        assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
-                WindowDragAssist.effectiveResetTarget(Boolean.TRUE, WindowDragAssist.ResetTarget.ISOLATED_VIRTUAL));
+        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, WindowDragAssist.ResetTarget.PHONE, 200));
 
-        // Explicit delay still applies for explicit EXTERNAL target.
-        assertEquals(200, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, WindowDragAssist.ResetTarget.EXTERNAL, 200));
-
-        // Prefers wired external, falls back to Miracast external when wired disconnects, NEVER returns phone or virtual.
-        assertEquals("local:wired-2", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.EXTERNAL));
-        assertEquals("wifi:miracast-3", WindowDragAssist.resolveTargetUniqueId(List.of(phone, wifi, virtual), WindowDragAssist.ResetTarget.EXTERNAL));
-        assertEquals("", WindowDragAssist.resolveTargetUniqueId(List.of(phone), WindowDragAssist.ResetTarget.EXTERNAL));
-        assertEquals("", WindowDragAssist.resolveTargetUniqueId(List.of(phone, virtual), WindowDragAssist.ResetTarget.EXTERNAL));
-        assertEquals("", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.PHONE));
+        assertEquals("local:phone-0", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.PHONE));
+        assertEquals("", WindowDragAssist.resolveTargetUniqueId(List.of(wired, wifi), WindowDragAssist.ResetTarget.PHONE));
+        assertEquals("", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.EXTERNAL));
         assertEquals("", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.UNASSOCIATED));
         assertTrue(WindowDragAssist.isDefaultDisplayUniqueId(screens, "local:phone-0"));
         assertFalse(WindowDragAssist.isDefaultDisplayUniqueId(screens, "local:wired-2"));
@@ -267,7 +204,7 @@ public class WindowDragAssistTest {
         var wired = screen(2, MiracastPlatform.TYPE_WIRED, 2, DISPLAY_STATE_ON, 0);
         var wifi = screen(3, MiracastPlatform.TYPE_WIFI, 3, DISPLAY_STATE_ON, 0);
         var wifiMirrored = screen(3, MiracastPlatform.TYPE_WIFI, 2, DISPLAY_STATE_ON, 0);
-        var virtual = new MiracastPlatform.Screen(4, "virtual:reset-4", WindowDragAssist.VIRTUAL_DISPLAY_NAME,
+        var virtual = new MiracastPlatform.Screen(4, "virtual:reset-4", "Virtual Display",
                 MiracastPlatform.TYPE_VIRTUAL, 4, 64, 64, 160, 60f, DISPLAY_STATE_ON, 4, 0);
 
         // Phone only -> always 1, switch hidden.

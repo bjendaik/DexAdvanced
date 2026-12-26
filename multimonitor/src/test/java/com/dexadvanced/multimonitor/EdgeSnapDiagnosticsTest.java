@@ -95,10 +95,7 @@ public class EdgeSnapDiagnosticsTest {
         assertEquals("HYP_D_SNAP_DECISION_RACE_OR_HYP_C_COORD_MISMATCH", o.failureClassification());
         assertEquals(EdgeSnapDiagnostics.TriState.FALSE, o.nativeDragSurvivedFirstReset());
 
-        var indMeta = new EdgeSnapDiagnostics.Dev12IndependentMeta(
-                "independent_display", "AVAILABLE", "DEDICATED_VIRTUAL",
-                25, "virtual:com.android.shell,2000,DexAdvanced Reset Display,0",
-                true, Boolean.FALSE, true, "d21(REJECT:foreign_owner)", false);
+        var assistMeta = new EdgeSnapDiagnostics.Dev12AssistanceMeta(true, true, "NONE");
         String report = EdgeSnapDiagnostics.renderReport(
                 "samsung SM-S928B", "17 (API 37)", "180000", 2000,
                 "state=CALIBRATED_LOG_WINDOW epoch=1 offsetMs=0 uncertaintyMs=10", 1L, "d131->desk#1",
@@ -107,25 +104,24 @@ public class EdgeSnapDiagnosticsTest {
                 "SIGMACHIP USB Keyboard Mouse", "avail=DEVICE_FOUND_EVENTS_DENIED btnLeft=UNKNOWN",
                 "OBSERVE_ONLY", "NONE",
                 new EdgeSnapDiagnostics.Dev10Meta(
-                        true, "edge", "edge",
-                        "auto", "independent_display",
-                        25, "virtual:com.android.shell,2000,DexAdvanced Reset Display,0",
-                        "ON", "TRUE", "ON", false, true, "", 19, 7,
+                        true, ResetRoutePolicy.RESET_TRIGGER_MODE, ResetRoutePolicy.RESET_TRIGGER_MODE,
+                        ResetRoutePolicy.RESET_TARGET, ResetRoutePolicy.RESET_TARGET,
+                        0, "local:4619827677550801152",
+                        "OFF", "FALSE", "ON", false, true, "", 19, 7,
                         "dev/multimonitor-1.2.1", true, true,
-                        "ON", "ON", false, -1L, "NONE", "NONE", "none", indMeta),
+                        "ON", "ON", false, -1L, "NONE", "NONE", "none", assistMeta),
                 o, diag.snapshotSessionHistory(), diag.snapshotEvents(), diag.snapshotLogs());
-        assertTrue(report.contains("=== DEV12 NATIVE DRAG CONTINUITY REPORT ==="));
-        assertTrue(report.contains("ModuleVersion=1.2.1-dev.12"));
-        assertTrue(report.contains("EffectiveResetTriggerMode=edge"));
-        assertTrue(report.contains("EffectiveResetRoute=independent_display"));
-        assertTrue(report.contains("ResetDeviceDisplayId=25"));
+        assertTrue(report.contains("=== DEV12 NATIVE DRAG DIAGNOSTIC REPORT ==="));
+        assertTrue(report.contains("ModuleVersion=1.2.1-dev.13"));
+        assertTrue(report.contains("PhonePointerEnabled=OFF"));
+        assertTrue(report.contains("PhoneInPointerTopology=FALSE"));
+        assertTrue(report.contains("WindowDragAssistanceRequested=TRUE"));
+        assertTrue(report.contains("WindowDragAssistanceEffective=TRUE"));
+        assertTrue(report.contains("WindowDragAssistanceBlockedReason=NONE"));
+        assertTrue(report.contains("ResetTriggerMode=edge_triggered"));
+        assertTrue(report.contains("ResetTarget=display0_legacy_phone"));
+        assertTrue(report.contains("ResetDeviceDisplayId=0"));
         assertTrue(report.contains("ResetRouteVerified=TRUE"));
-        assertTrue(report.contains("IndependentResetDisplayStatus=AVAILABLE"));
-        assertTrue(report.contains("IndependentResetDisplayType=DEDICATED_VIRTUAL"));
-        assertTrue(report.contains("IndependentResetDisplayId=25"));
-        assertTrue(report.contains("IndependentResetDisplayOwnedByModule=TRUE"));
-        assertTrue(report.contains("IndependentResetDisplayInPointerTopology=FALSE"));
-        assertTrue(report.contains("IndependentResetDisplayAssociationVerified=TRUE"));
         assertTrue(report.contains("VirtualMouseDeviceId=19"));
         assertTrue(report.contains("PhysicalMouseDeviceId=7"));
         assertTrue(report.contains("ResetCountPerGesture=1"));
@@ -133,6 +129,29 @@ public class EdgeSnapDiagnosticsTest {
         assertTrue(report.contains("SourceSnapCommitted=TRUE"));
         assertTrue(report.contains("RawNativeDragEndCoordinates=x=1927.0, y=1094.486328"));
         assertTrue(report.contains("PhysicalButtonContinuityVerified=UNKNOWN"));
+
+        // Verify blocked state when Phone Pointer is ON is reported cleanly.
+        var blockedMeta = new EdgeSnapDiagnostics.Dev12AssistanceMeta(false, false, "PHONE_POINTER_ENABLED");
+        String blockedReport = EdgeSnapDiagnostics.renderReport(
+                "samsung SM-S928B", "17 (API 37)", "180000", 2000,
+                "state=CALIBRATED_LOG_WINDOW epoch=1 offsetMs=0 uncertaintyMs=10", 1L, "d131->desk#1",
+                "SUPPORTED_VERIFIED", "SUPPORTED_VERIFIED", "UNRESOLVED", "SUPPORTED_VERIFIED",
+                "none", "none",
+                "SIGMACHIP USB Keyboard Mouse", "avail=DEVICE_FOUND_EVENTS_DENIED btnLeft=UNKNOWN",
+                "OBSERVE_ONLY", "NONE",
+                new EdgeSnapDiagnostics.Dev10Meta(
+                        false, ResetRoutePolicy.RESET_TRIGGER_MODE, ResetRoutePolicy.RESET_TRIGGER_MODE,
+                        ResetRoutePolicy.RESET_TARGET, ResetRoutePolicy.RESET_TARGET,
+                        -1, "UNKNOWN",
+                        "ON", "TRUE", "ON", false, false, "phone_pointer_enabled", -1, 7,
+                        "dev/multimonitor-1.2.1", false, false,
+                        "ON", "ON", false, -1L, "NONE", "NONE", "none", blockedMeta),
+                o, diag.snapshotSessionHistory(), diag.snapshotEvents(), diag.snapshotLogs());
+        assertTrue(blockedReport.contains("WindowDragAssistanceRequested=FALSE"));
+        assertTrue(blockedReport.contains("WindowDragAssistanceEffective=FALSE"));
+        assertTrue(blockedReport.contains("WindowDragAssistanceBlockedReason=PHONE_POINTER_ENABLED"));
+        assertTrue(blockedReport.contains("ResetDeviceDisplayId=NONE"));
+        assertTrue(blockedReport.contains("ResetRouteVerified=FALSE"));
     }
 
     @Test public void ignoresPostDragEndCrossingsAndDoesNotDuplicateSessionHistory() {

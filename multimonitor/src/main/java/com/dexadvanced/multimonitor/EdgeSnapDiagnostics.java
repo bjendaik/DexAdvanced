@@ -211,7 +211,7 @@ final class EdgeSnapDiagnostics {
             String bounds, String indicator, String rawCoords, boolean sameDisplayFallback, String line
     ) {}
 
-    static final String MODULE_VERSION = "1.2.1-dev.12";
+    static final String MODULE_VERSION = "1.2.1-dev.13";
 
     record SessionConfigSnapshot(
             boolean known,
