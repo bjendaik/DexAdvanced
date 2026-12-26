@@ -200,7 +200,7 @@
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
-      "version": "1.2.1-dev.7",
+      "version": "1.2.1-dev.8",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -228,41 +228,41 @@
       ],
       "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
       "filename": "DexAdvanced-multimonitor.apk",
-      "size": 725286,
-      "sha256": "32103c3cfa03957c1337f9869940c4c8edf0480daa20c17dcd2910d0268b4c13",
+      "size": 762150,
+      "sha256": "218eef93597d348e973fab6bde3e525d532a4387dee7e30a42dde5b8eba97832",
       "releaseNotes": {
-        "version": "1.2.1-dev.7",
+        "version": "1.2.1-dev.8",
         "releaseDate": "2026-12-26",
         "translations": {
           "en": {
             "features": [
-              "Adds an independent 17-state EdgeSnapRecoveryStateMachine and experimental Native Edge Snap Recovery toggle (default OFF) gated strictly to display routes and methods verified via Manual Native Task Transfer.",
-              "Adds ResizeTaskPositioner / ShellWindowDecoration drag candidate matching (including the 200-380ms lead window before PointerChoreographer.notifyWindowDragStarted) and ctrlType==0 move-vs-resize verification.",
-              "Upgrades NativeTaskTransfer with dynamic topology next-display prediction (no hardcoded display IDs), freeform bounds restoration math for mixed DPI/resolutions, and strict 7-value TransferVerdict reporting."
+              "Adds ClockDomainSynchronizer (direct CLOCK_BOOTTIME - CLOCK_MONOTONIC sampling + rolling discontinuity detection) to fix the ~7.8s post-suspend clock discrepancy seen in DEV7.",
+              "Adds DisplayTopologyRegistry with stable uniqueId display identities, topologyGeneration tracking, d0 desktop-eligibility enforcement, and directional route capabilities.",
+              "Adds read-only PhysicalButtonStateObserver (excludes the DEV2 virtual mouse), 3-mode Native window transfer selector (Off / Exact Task Transfer / Continuous Native Drag Handoff Exp), and Native Drag Handoff Test probe covering MultiDisplayTaskMover, RootTaskDesksOrganizer, startMovingTask, and transferTouchGesture."
             ],
             "fixes": [
-              "Rejects Java stack traces and exception lines so moveRootTaskToDisplay errors are never misclassified as TASK_DISPLAY_CHANGED.",
-              "Prevents setVisualIndicator from matching SNAP_INDICATOR_RELEASED and separates SNAP_INDICATOR_CREATED, SNAP_INDICATOR_ACTIVATED, SNAP_INDICATOR_RELEASED, SNAP_HANDLER_EXECUTED, SNAP_COMMITTED, and SNAP_RECOVERED.",
-              "Extracts taskId and source->target displays from display_move(tid=..., src->dst) and isolates manual transfers strictly under s#manual."
+              "Removes automatic fallback to relative moveToNextDisplay after DEV7 confirmed d126→d125 deterministically landed on d0 fullscreen; returns EXACT_TARGET_TRANSFER_UNSUPPORTED when no exact-target API is available.",
+              "Separates source/edge tiling (onAppTiled), maximize (willMaximize/toggle_desktop_task_size), ACTION_CANCEL, ACTION_UP, MultiDisplayTaskMover events, bounds-restore deferrals, and transition IDs.",
+              "Preserves immutable FirstCrossingDirection, LastPointerDisplay, and PointerReturnedToSource fields and validates local bounds to reject impossible values like Rect(3850,1098-4806,2122)."
             ],
             "improvements": [
-              "Honestly reports NativeDragContinuationSupported=FALSE / ContinuousDrag=UNSUPPORTED under non-root Shizuku UID 2000 (no fake continuous drag claims, no simulated ACTION_UP/ACTION_DOWN/clicks).",
+              "Adds per-session execution tokens, automatic wrong-display route invalidation, duplicate log line filtering, and receipt-time candidate correlation.",
               "Preserves DEV2 Virtual Mouse Reset (uinput, REL_X=1, 2dp, 0.5dp, 20ms, 0ms default) 100% unchanged."
             ]
           },
           "vi": {
             "features": [
-              "Bổ sung state machine độc lập 17 trạng thái (EdgeSnapRecoveryStateMachine) và công tắc Native Edge Snap Recovery (thử nghiệm, mặc định TẮT), chỉ mở khóa cho các tuyến và phương thức đã vượt qua Manual Native Task Transfer.",
-              "Bổ sung ghép pending drag candidate từ ResizeTaskPositioner / ShellWindowDecoration (hỗ trợ xuất hiện trước notifyWindowDragStarted 200-380ms) và kiểm tra ctrlType==0 phân biệt kéo di chuyển với resize.",
-              "Nâng cấp NativeTaskTransfer dự đoán màn hình kế tiếp động từ topology (không hardcode display ID), công thức khôi phục bounds freeform khác DPI/độ phân giải và 7 giá trị TransferVerdict nghiêm ngặt."
+              "Bổ sung ClockDomainSynchronizer (lấy mẫu trực tiếp CLOCK_BOOTTIME - CLOCK_MONOTONIC + phát hiện gián đoạn theo cửa sổ trượt) khắc phục độ lệch ~7,8s sau suspend trên DEV7.",
+              "Bổ sung DisplayTopologyRegistry theo uniqueId ổn định, bộ đếm topologyGeneration, chặn d0 khi không đủ điều kiện desktop và lưu năng lực tuyến theo từng hướng riêng.",
+              "Bổ sung PhysicalButtonStateObserver chỉ đọc (loại trừ chuột ảo DEV2), bộ chọn 3 chế độ Chuyển cửa sổ native (Tắt / Exact Task Transfer / Continuous Handoff TN) và nút Native Drag Handoff Test dò MultiDisplayTaskMover, RootTaskDesksOrganizer, startMovingTask và transferTouchGesture."
             ],
             "fixes": [
-              "Loại trừ stack trace / exception để lỗi moveRootTaskToDisplay không bao giờ bị nhận nhầm thành TASK_DISPLAY_CHANGED.",
-              "Không để setVisualIndicator bị nhận nhầm thành SNAP_INDICATOR_RELEASED; tách riêng SNAP_INDICATOR_CREATED, SNAP_INDICATOR_ACTIVATED, SNAP_INDICATOR_RELEASED, SNAP_HANDLER_EXECUTED, SNAP_COMMITTED và SNAP_RECOVERED.",
-              "Trích xuất taskId và src->dst từ display_move(tid=..., src->dst) và cô lập hoàn toàn manual transfer dưới s#manual."
+              "Gỡ bỏ fallback tự động sang moveToNextDisplay tương đối sau khi DEV7 xác nhận d126→d125 rơi vào d0 fullscreen 2 lần; trả về EXACT_TARGET_TRANSFER_UNSUPPORTED khi thiếu API đích chính xác.",
+              "Phân biệt riêng edge tiling (onAppTiled), maximize (willMaximize/toggle_desktop_task_size), ACTION_CANCEL, ACTION_UP, sự kiện MultiDisplayTaskMover, deferring bounds restore và Transition ID.",
+              "Tách riêng bất biến FirstCrossingDirection, LastPointerDisplay, PointerReturnedToSource và kiểm tra bounds hợp lệ để loại bỏ giá trị lỗi như Rect(3850,1098-4806,2122)."
             ],
             "improvements": [
-              "Báo cáo trung thực NativeDragContinuationSupported=FALSE / Kéo liên tục=UNSUPPORTED dưới Shizuku UID 2000 không root (không giả lập ACTION_UP/ACTION_DOWN/click).",
+              "Thêm execution token theo phiên, tự vô hiệu tuyến khi sai màn hình đích, lọc dòng log trùng và ghép candidate theo thời điểm nhận.",
               "Giữ nguyên 100% cơ chế Virtual Mouse Reset DEV2 (uinput, REL_X=1, 2dp, 0.5dp, 20ms, mặc định 0ms)."
             ]
           }
