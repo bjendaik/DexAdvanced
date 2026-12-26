@@ -502,6 +502,13 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         return asShell(() -> windowDrag.testNativeTaskTransfer(taskId, targetDisplayId, methodKey, platform().screens()));
     }
 
+    @Override public void setEdgeSnapRecoveryEnabled(boolean enabled) {
+        asShell(() -> {
+            windowDrag.setRecoveryEnabled(enabled);
+            return null;
+        });
+    }
+
     @Override public synchronized void restorePointerLayout() {
         asShell(() -> {
             recoverPointerLayout();

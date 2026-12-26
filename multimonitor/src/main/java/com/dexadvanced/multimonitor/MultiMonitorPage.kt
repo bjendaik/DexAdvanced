@@ -257,6 +257,51 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                         action(resource = null) { MultiMonitorClient.setDragResetDelay(it, delayMs) }
                     },
                 )
+                HorizontalDivider()
+                val recoveryEnabled = snapshot.getBoolean("dragRecoveryEnabled", false)
+                val transferStatus = snapshot.getString("dragNativeTransferSupported").orEmpty().ifEmpty { "UNKNOWN" }
+                val continuousStatus = snapshot.getString("dragContinuousDragStatus").orEmpty().ifEmpty { "UNSUPPORTED" }
+                val verifiedRoutes = snapshot.getString("dragVerifiedRoutes").orEmpty().ifEmpty { "none" }
+                val recoveryState = snapshot.getString("dragRecoveryState").orEmpty().ifEmpty { "IDLE" }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_title),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Switch(
+                        checked = recoveryEnabled,
+                        enabled = remote != null && !working,
+                        onCheckedChange = { next ->
+                            action(resource = null) { it.setEdgeSnapRecoveryEnabled(next) }
+                        },
+                    )
+                }
+                Text(
+                    stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_transfer_status, transferStatus),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_continuous_status, continuousStatus),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_routes, verifiedRoutes),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_state, recoveryState),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             dragErrorText.takeIf { it.isNotEmpty() }?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -833,7 +878,7 @@ private fun EdgeSnapDiagnosticSection(
                 Text(stringResource(if (running) R.string.zzz_mm_drag_zzzzzzzzzz_snap_running else R.string.zzz_mm_drag_zzzzzzzzzz_snap_button))
             }
             OutlinedButton(onClick = onCopy, enabled = !running && report.isNotEmpty()) {
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzz_snap_copy))
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_copy_diag))
             }
         }
         if (error.isNotEmpty()) {
