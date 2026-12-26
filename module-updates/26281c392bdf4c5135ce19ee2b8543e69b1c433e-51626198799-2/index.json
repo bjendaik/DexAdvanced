@@ -200,7 +200,7 @@
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
-      "version": "1.2.1-dev.8",
+      "version": "1.2.1-dev.9",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -228,42 +228,40 @@
       ],
       "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
       "filename": "DexAdvanced-multimonitor.apk",
-      "size": 762150,
-      "sha256": "218eef93597d348e973fab6bde3e525d532a4387dee7e30a42dde5b8eba97832",
+      "size": 794918,
+      "sha256": "c1664312581e98dae1e6b49037c007ab59f0c1992417c72cac0f5a3133e7ee9f",
       "releaseNotes": {
-        "version": "1.2.1-dev.8",
+        "version": "1.2.1-dev.9",
         "releaseDate": "2026-12-26",
         "translations": {
           "en": {
             "features": [
-              "Adds ClockDomainSynchronizer (direct CLOCK_BOOTTIME - CLOCK_MONOTONIC sampling + rolling discontinuity detection) to fix the ~7.8s post-suspend clock discrepancy seen in DEV7.",
-              "Adds DisplayTopologyRegistry with stable uniqueId display identities, topologyGeneration tracking, d0 desktop-eligibility enforcement, and directional route capabilities.",
-              "Adds read-only PhysicalButtonStateObserver (excludes the DEV2 virtual mouse), 3-mode Native window transfer selector (Off / Exact Task Transfer / Continuous Native Drag Handoff Exp), and Native Drag Handoff Test probe covering MultiDisplayTaskMover, RootTaskDesksOrganizer, startMovingTask, and transferTouchGesture."
+              "Adopts a native-first architecture matching real SM-S928B One UI 9 evidence (s#18/s#21/s#24 show Samsung MultiDisplayTaskMover already survives DEV2 reset and transfers tasks bidirectionally on drop): 3 modes (Off, Observe Only default, First-Edge Stabilization Exp fail-closed).",
+              "Separates 5 independent capability statuses (native transfer, native continuity, slow first-edge crossing, physical button observer, and explicit manual moveTaskToDesk) and separates configured routes from empirically observed pointer crossings.",
+              "Adds epoch-aware clock tracking (calibrationEpochId & uncertaintyMs), semantic topology validation (benign displays_changed callbacks no longer cancel active native drags), full === DEV9 NATIVE DRAG CONTINUITY REPORT === with 10 separated lifecycles, raw native drag-end coordinates, and separate manual moveTaskToDesk tool with TargetDeskResolver."
             ],
             "fixes": [
-              "Removes automatic fallback to relative moveToNextDisplay after DEV7 confirmed d126→d125 deterministically landed on d0 fullscreen; returns EXACT_TARGET_TRANSFER_UNSUPPORTED when no exact-target API is available.",
-              "Separates source/edge tiling (onAppTiled), maximize (willMaximize/toggle_desktop_task_size), ACTION_CANCEL, ACTION_UP, MultiDisplayTaskMover events, bounds-restore deferrals, and transition IDs.",
-              "Preserves immutable FirstCrossingDirection, LastPointerDisplay, and PointerReturnedToSource fields and validates local bounds to reject impossible values like Rect(3850,1098-4806,2122)."
+              "Stops closing active native drag sessions after a fixed 2s post-reset timer (long drags like s#18 lasted 45.6s) and stops labelling ordinary native drag events as s#manual.",
+              "Fixes DesktopModeTouchEventListener ACTION_UP/ACTION_CANCEL being misclassified as WM_DRAG_START, treats addMoveToDisplayChanges as request-only (not proof of move), aggregates repetitive bounds-restore-deferred lines, and deduplicates crossing counts within 250ms.",
+              "Fixes composite HID physical mouse discovery (SIGMACHIP USB Keyboard Mouse via InputReader/EventHub, excluding DEV2 virtual mouse) while honestly reporting PhysicalButtonContinuityVerified=UNAVAILABLE when /dev/input/event* is denied under UID 2000."
             ],
             "improvements": [
-              "Adds per-session execution tokens, automatic wrong-display route invalidation, duplicate log line filtering, and receipt-time candidate correlation.",
-              "Preserves DEV2 Virtual Mouse Reset (uinput, REL_X=1, 2dp, 0.5dp, 20ms, 0ms default) 100% unchanged."
+              "Preserves DEV2 Virtual Mouse Reset (uinput, REL_X=1, 2dp, 0.5dp, 20ms, 0ms default) 100% unchanged and never invokes moveTaskToDesk during an active drag."
             ]
           },
           "vi": {
             "features": [
-              "Bổ sung ClockDomainSynchronizer (lấy mẫu trực tiếp CLOCK_BOOTTIME - CLOCK_MONOTONIC + phát hiện gián đoạn theo cửa sổ trượt) khắc phục độ lệch ~7,8s sau suspend trên DEV7.",
-              "Bổ sung DisplayTopologyRegistry theo uniqueId ổn định, bộ đếm topologyGeneration, chặn d0 khi không đủ điều kiện desktop và lưu năng lực tuyến theo từng hướng riêng.",
-              "Bổ sung PhysicalButtonStateObserver chỉ đọc (loại trừ chuột ảo DEV2), bộ chọn 3 chế độ Chuyển cửa sổ native (Tắt / Exact Task Transfer / Continuous Handoff TN) và nút Native Drag Handoff Test dò MultiDisplayTaskMover, RootTaskDesksOrganizer, startMovingTask và transferTouchGesture."
+              "Chuyển sang kiến trúc ưu tiên native dựa trên bằng chứng thật trên SM-S928B One UI 9 (s#18/s#21/s#24 cho thấy MultiDisplayTaskMover giữ được phiên kéo sau reset DEV2 và chuyển task hai chiều khi thả chuột): 3 chế độ (Tắt, Chỉ quan sát mặc định, Ổn định mép đầu TN fail-closed).",
+              "Tách riêng 5 trạng thái năng lực (chuyển màn hình native, liên tục kéo native, vượt mép đầu chậm, theo dõi nút chuột vật lý, và moveTaskToDesk thủ công) và tách lượt vượt mép thực tế khỏi tuyến cấu hình.",
+              "Bổ sung epoch & độ bất định đồng hồ, kiểm tra topology theo ngữ nghĩa (callback displays_changed vô hại không còn hủy phiên kéo native), báo cáo === DEV9 NATIVE DRAG CONTINUITY REPORT === tách 10 vòng đời độc lập, giữ nguyên tọa độ gốc khi kết thúc kéo, và tách công cụ thủ công moveTaskToDesk kèm TargetDeskResolver."
             ],
             "fixes": [
-              "Gỡ bỏ fallback tự động sang moveToNextDisplay tương đối sau khi DEV7 xác nhận d126→d125 rơi vào d0 fullscreen 2 lần; trả về EXACT_TARGET_TRANSFER_UNSUPPORTED khi thiếu API đích chính xác.",
-              "Phân biệt riêng edge tiling (onAppTiled), maximize (willMaximize/toggle_desktop_task_size), ACTION_CANCEL, ACTION_UP, sự kiện MultiDisplayTaskMover, deferring bounds restore và Transition ID.",
-              "Tách riêng bất biến FirstCrossingDirection, LastPointerDisplay, PointerReturnedToSource và kiểm tra bounds hợp lệ để loại bỏ giá trị lỗi như Rect(3850,1098-4806,2122)."
+              "Ngừng đóng phiên kéo native sau 2 giây cố định sau reset (phiên kéo dài như s#18 đạt 45.6 giây) và ngừng gắn nhãn s#manual cho sự kiện kéo native bình thường.",
+              "Sửa lỗi ACTION_UP/ACTION_CANCEL bị nhận nhầm thành WM_DRAG_START, coi addMoveToDisplayChanges chỉ là yêu cầu (chưa chứng minh đã chuyển), gom dòng bounds-restore-deferred lặp lại và chống đếm trùng lượt vượt mép trong 250ms.",
+              "Sửa nhận diện chuột vật lý HID đa chức năng (SIGMACHIP USB Keyboard Mouse qua InputReader/EventHub, loại trừ chuột ảo DEV2) và báo trung thực PhysicalButtonContinuityVerified=UNAVAILABLE khi UID 2000 bị chặn /dev/input/event*."
             ],
             "improvements": [
-              "Thêm execution token theo phiên, tự vô hiệu tuyến khi sai màn hình đích, lọc dòng log trùng và ghép candidate theo thời điểm nhận.",
-              "Giữ nguyên 100% cơ chế Virtual Mouse Reset DEV2 (uinput, REL_X=1, 2dp, 0.5dp, 20ms, mặc định 0ms)."
+              "Giữ nguyên 100% cơ chế Virtual Mouse Reset DEV2 (uinput, REL_X=1, 2dp, 0.5dp, 20ms, mặc định 0ms) và không gọi moveTaskToDesk trong lúc đang kéo."
             ]
           }
         }
