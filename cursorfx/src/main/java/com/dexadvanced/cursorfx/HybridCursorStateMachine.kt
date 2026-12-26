@@ -46,6 +46,12 @@ class HybridCursorStateMachine(
         val reason: String,
     )
 
+    sealed class PopupWindowDecision {
+        data object Ignore : PopupWindowDecision()
+        data class PartialRect(val rect: TaskbarRegionFallbackPolicy.RectFSimple) : PopupWindowDecision()
+        data object FocusedPopup : PopupWindowDecision()
+    }
+
     private val taskbarPolicy = TaskbarRegionFallbackPolicy(hysteresisPx = hysteresisPx)
     private var currentState: HybridState = HybridState.FULL_OVERLAY
     private var nativeHiddenConfirmed: Boolean = false
@@ -276,12 +282,6 @@ class HybridCursorStateMachine(
             "ScreenDecorOverlay",
             "PointerLocation",
         )
-
-        sealed class PopupWindowDecision {
-            data object Ignore : PopupWindowDecision()
-            data class PartialRect(val rect: TaskbarRegionFallbackPolicy.RectFSimple) : PopupWindowDecision()
-            data object FocusedPopup : PopupWindowDecision()
-        }
 
         /**
          * Pure JVM-testable classifier determining whether a visible window on the DeX display
