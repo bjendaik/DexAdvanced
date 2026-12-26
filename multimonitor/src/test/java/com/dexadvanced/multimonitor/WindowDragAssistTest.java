@@ -150,24 +150,26 @@ public class WindowDragAssistTest {
     }
 
     @Test public void isolatedVirtualDisplayVerificationAndFailClosedChecks() {
+        assertEquals("DexAdvanced Reset Display", WindowDragAssist.VIRTUAL_DISPLAY_NAME);
         assertTrue(WindowDragAssist.isIsolatedResetDisplay(WindowDragAssist.VIRTUAL_DISPLAY_NAME, MiracastPlatform.TYPE_VIRTUAL));
+        assertTrue(WindowDragAssist.isIsolatedResetDisplay(WindowDragAssist.LEGACY_VIRTUAL_DISPLAY_NAME, MiracastPlatform.TYPE_VIRTUAL));
         assertFalse(WindowDragAssist.isIsolatedResetDisplay(WindowDragAssist.VIRTUAL_DISPLAY_NAME, MiracastPlatform.TYPE_WIRED));
         assertFalse(WindowDragAssist.isIsolatedResetDisplay("Other Virtual", MiracastPlatform.TYPE_VIRTUAL));
 
-        String uniqueId = "virtual:com.android.shell,2000,DexAdvanced Drag Reset Display,0";
+        String uniqueId = "virtual:com.android.shell,2000,DexAdvanced Reset Display,0";
         String dumpOk = """
                 Input Reader State:
                   Device 12: DexAdvanced Drag Reset
                     Location: dexadvanced-window-drag-reset
                     AssociatedDisplayPort: dexadvanced-window-drag-reset
-                    AssociatedDisplayUniqueId: virtual:com.android.shell,2000,DexAdvanced Drag Reset Display,0
-                    Viewport VIRTUAL: displayId=17, uniqueId=virtual:com.android.shell,2000,DexAdvanced Drag Reset Display,0
+                    AssociatedDisplayUniqueId: virtual:com.android.shell,2000,DexAdvanced Reset Display,0
+                    Viewport VIRTUAL: displayId=17, uniqueId=virtual:com.android.shell,2000,DexAdvanced Reset Display,0
                   Device 13: Physical Mouse
                     Location: usb-1
                 Event Hub State:
                 Viewports:
                   DisplayViewport{type=INTERNAL, valid=true, isActive=true, displayId=0, uniqueId=local:phone-0}
-                  DisplayViewport{type=VIRTUAL, valid=true, isActive=true, displayId=17, uniqueId=virtual:com.android.shell,2000,DexAdvanced Drag Reset Display,0}
+                  DisplayViewport{type=VIRTUAL, valid=true, isActive=true, displayId=17, uniqueId=virtual:com.android.shell,2000,DexAdvanced Reset Display,0}
                 Input Dispatcher State:
                 """;
         var viewport = WindowDragAssist.parseInputViewport(dumpOk, 17, uniqueId);
@@ -179,14 +181,19 @@ public class WindowDragAssistTest {
         assertTrue(binding.matchesDisplay(17, uniqueId));
 
         assertTrue(WindowDragAssist.evaluateIsolation(17, uniqueId, true, true, Boolean.FALSE, viewport, binding).verified());
+        assertTrue(WindowDragAssist.evaluateIndependentDisplay(17, uniqueId, true, true, true, Boolean.FALSE, viewport, binding).verified());
+        assertTrue(WindowDragAssist.evaluateIndependentDisplay(17, uniqueId, false, false, false, Boolean.FALSE, viewport, binding).verified());
         // Must fail closed if in topology, unknown topology, not private, inactive viewport, or bound to wrong display.
         assertFalse(WindowDragAssist.evaluateIsolation(17, uniqueId, true, true, Boolean.TRUE, viewport, binding).verified());
         assertFalse(WindowDragAssist.evaluateIsolation(17, uniqueId, true, true, null, viewport, binding).verified());
         assertFalse(WindowDragAssist.evaluateIsolation(17, uniqueId, false, true, Boolean.FALSE, viewport, binding).verified());
+        assertFalse(WindowDragAssist.evaluateIndependentDisplay(17, uniqueId, false, false, false, Boolean.TRUE, viewport, binding).verified());
+        assertFalse(WindowDragAssist.evaluateIndependentDisplay(17, uniqueId, false, false, false, null, viewport, binding).verified());
         assertFalse(WindowDragAssist.evaluateIsolation(17, uniqueId, true, true, Boolean.FALSE,
                 new WindowDragAssist.ViewportCheck(true, false, "inactive"), binding).verified());
         var wrongBinding = new WindowDragAssist.MouseBindingCheck(true, "p", "local:phone-0", 0, "local:phone-0", "displayId=0");
         assertFalse(WindowDragAssist.evaluateIsolation(17, uniqueId, true, true, Boolean.FALSE, viewport, wrongBinding).verified());
+        assertFalse(WindowDragAssist.evaluateIndependentDisplay(17, uniqueId, false, false, false, Boolean.FALSE, viewport, wrongBinding).verified());
         // displayId=1 must not falsely match displayId=17.
         assertFalse(WindowDragAssist.parseInputViewport(dumpOk, 1, "virtual:other").found());
     }
