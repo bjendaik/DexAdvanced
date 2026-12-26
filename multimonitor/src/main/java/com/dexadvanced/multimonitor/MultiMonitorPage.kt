@@ -73,6 +73,7 @@ import kotlinx.coroutines.withContext
 
 private typealias MonitorTooltip = @Composable (String, @Composable () -> Unit) -> Unit
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @Composable () -> Unit) {
     val context = LocalContext.current
