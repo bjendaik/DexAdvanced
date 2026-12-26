@@ -200,7 +200,7 @@
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
-      "version": "1.2.1-dev.9",
+      "version": "1.2.1-dev.10",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -228,40 +228,40 @@
       ],
       "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
       "filename": "DexAdvanced-multimonitor.apk",
-      "size": 794918,
-      "sha256": "c1664312581e98dae1e6b49037c007ab59f0c1992417c72cac0f5a3133e7ee9f",
+      "size": 835878,
+      "sha256": "76d8c2b750db1a2906270be1cf48479d7c640d48c782e5a065d3df2bd7b494b2",
       "releaseNotes": {
-        "version": "1.2.1-dev.9",
+        "version": "1.2.1-dev.10",
         "releaseDate": "2026-12-26",
         "translations": {
           "en": {
             "features": [
-              "Adopts a native-first architecture matching real SM-S928B One UI 9 evidence (s#18/s#21/s#24 show Samsung MultiDisplayTaskMover already survives DEV2 reset and transfers tasks bidirectionally on drop): 3 modes (Off, Observe Only default, First-Edge Stabilization Exp fail-closed).",
-              "Separates 5 independent capability statuses (native transfer, native continuity, slow first-edge crossing, physical button observer, and explicit manual moveTaskToDesk) and separates configured routes from empirically observed pointer crossings.",
-              "Adds epoch-aware clock tracking (calibrationEpochId & uncertaintyMs), semantic topology validation (benign displays_changed callbacks no longer cancel active native drags), full === DEV9 NATIVE DRAG CONTINUITY REPORT === with 10 separated lifecycles, raw native drag-end coordinates, and separate manual moveTaskToDesk tool with TargetDeskResolver."
+              "Adds isolated Legacy Reset Experiment (default OFF, stored separately in window-drag-legacy-experiment.json) reproducing historical DEV commits c37d219, 1dbe29f, 49a5e9f, and 33c5483: independent toggles for immediate drag-start reset (zero delay, once per gesture, no concurrent edge polling) and virtual mouse reset target (External display vs Display 0 — Legacy Phone).",
+              "Enforces strict Display 0 eligibility: disabled and overridden to External whenever Phone Pointer is ON; checks topology exclusion independently of display power state (OFF/DOZE/ON) and fails closed without substituting another target when Display 0 cannot be verified.",
+              "Expands diagnostics to === DEV10 NATIVE DRAG CONTINUITY REPORT === with requested vs effective trigger/target, Display 0 power & wake detection, virtual vs physical mouse IDs, ResetCountPerGesture, DragStartToResetMs, ResetToPointerLockReleaseMs, ResetToFirstCrossingMs, ResetToNativeDragEndMs, and deferred mid-drag switch protection."
             ],
             "fixes": [
-              "Stops closing active native drag sessions after a fixed 2s post-reset timer (long drags like s#18 lasted 45.6s) and stops labelling ordinary native drag events as s#manual.",
-              "Fixes DesktopModeTouchEventListener ACTION_UP/ACTION_CANCEL being misclassified as WM_DRAG_START, treats addMoveToDisplayChanges as request-only (not proof of move), aggregates repetitive bounds-restore-deferred lines, and deduplicates crossing counts within 250ms.",
-              "Fixes composite HID physical mouse discovery (SIGMACHIP USB Keyboard Mouse via InputReader/EventHub, excluding DEV2 virtual mouse) while honestly reporting PhysicalButtonContinuityVerified=UNAVAILABLE when /dev/input/event* is denied under UID 2000."
+              "Prevents duplicate session history entries via an archived guard on SessionState.",
+              "Excludes pointer crossings occurring after actual WM Shell drag termination from continuous drag counts (reported in PostDragEndCrossingsIgnored).",
+              "Ensures prematurely cancelled or source-snapped sessions never report NativeDragSurvivedFirstCrossing=TRUE."
             ],
             "improvements": [
-              "Preserves DEV2 Virtual Mouse Reset (uinput, REL_X=1, 2dp, 0.5dp, 20ms, 0ms default) 100% unchanged and never invokes moveTaskToDesk during an active drag."
+              "Preserves 100% of DEV2 baseline behavior (uinput, REL_X=1, 2dp, 0.5dp, 20ms, 0ms default, external-only routing) whenever Legacy Reset Experiment is OFF, ignoring all stored experimental settings."
             ]
           },
           "vi": {
             "features": [
-              "Chuyển sang kiến trúc ưu tiên native dựa trên bằng chứng thật trên SM-S928B One UI 9 (s#18/s#21/s#24 cho thấy MultiDisplayTaskMover giữ được phiên kéo sau reset DEV2 và chuyển task hai chiều khi thả chuột): 3 chế độ (Tắt, Chỉ quan sát mặc định, Ổn định mép đầu TN fail-closed).",
-              "Tách riêng 5 trạng thái năng lực (chuyển màn hình native, liên tục kéo native, vượt mép đầu chậm, theo dõi nút chuột vật lý, và moveTaskToDesk thủ công) và tách lượt vượt mép thực tế khỏi tuyến cấu hình.",
-              "Bổ sung epoch & độ bất định đồng hồ, kiểm tra topology theo ngữ nghĩa (callback displays_changed vô hại không còn hủy phiên kéo native), báo cáo === DEV9 NATIVE DRAG CONTINUITY REPORT === tách 10 vòng đời độc lập, giữ nguyên tọa độ gốc khi kết thúc kéo, và tách công cụ thủ công moveTaskToDesk kèm TargetDeskResolver."
+              "Bổ sung mục thử nghiệm cô lập Legacy Reset Experiment (mặc định TẮT, lưu riêng tại window-drag-legacy-experiment.json) tái hiện hành vi các commit cũ c37d219, 1dbe29f, 49a5e9f và 33c5483: hai tùy chọn độc lập gồm Reset ngay khi bắt đầu kéo (0ms, tối đa 1 lần/lượt kéo, không poll mép song song) và đích định tuyến chuột ảo (Màn hình ngoài vs Display 0 — Điện thoại cũ).",
+              "Áp dụng kiểm tra điều kiện Display 0 nghiêm ngặt: tự khóa và dùng Màn hình ngoài khi Phone Pointer BẬT; kiểm tra topology độc lập với trạng thái nguồn màn hình (OFF/DOZE/ON) và fail-closed (không tự ý đổi đích khác) khi Display 0 không hợp lệ.",
+              "Mở rộng báo cáo === DEV10 NATIVE DRAG CONTINUITY REPORT === với đầy đủ trigger/target yêu cầu & hiệu lực, trạng thái nguồn & phát hiện tự sáng Display 0, ID chuột ảo/vật lý, ResetCountPerGesture, các mốc thời gian DragStartToResetMs / ResetToPointerLockReleaseMs / ResetToFirstCrossingMs / ResetToNativeDragEndMs, và hoãn đổi cấu hình giữa phiên kéo."
             ],
             "fixes": [
-              "Ngừng đóng phiên kéo native sau 2 giây cố định sau reset (phiên kéo dài như s#18 đạt 45.6 giây) và ngừng gắn nhãn s#manual cho sự kiện kéo native bình thường.",
-              "Sửa lỗi ACTION_UP/ACTION_CANCEL bị nhận nhầm thành WM_DRAG_START, coi addMoveToDisplayChanges chỉ là yêu cầu (chưa chứng minh đã chuyển), gom dòng bounds-restore-deferred lặp lại và chống đếm trùng lượt vượt mép trong 250ms.",
-              "Sửa nhận diện chuột vật lý HID đa chức năng (SIGMACHIP USB Keyboard Mouse qua InputReader/EventHub, loại trừ chuột ảo DEV2) và báo trung thực PhysicalButtonContinuityVerified=UNAVAILABLE khi UID 2000 bị chặn /dev/input/event*."
+              "Chống ghi trùng mục trong lịch sử phiên kéo bằng cờ archived trên SessionState.",
+              "Không tính các lượt con trỏ qua mép sau khi WM Shell đã kết thúc kéo vào độ liên tục (tách riêng ở PostDragEndCrossingsIgnored).",
+              "Đảm bảo phiên bị hủy sớm hoặc bị snap về màn nguồn không bao giờ báo NativeDragSurvivedFirstCrossing=TRUE."
             ],
             "improvements": [
-              "Giữ nguyên 100% cơ chế Virtual Mouse Reset DEV2 (uinput, REL_X=1, 2dp, 0.5dp, 20ms, mặc định 0ms) và không gọi moveTaskToDesk trong lúc đang kéo."
+              "Giữ nguyên 100% hành vi gốc DEV2 (uinput, REL_X=1, 2dp, 0.5dp, 20ms, mặc định 0ms, chỉ định tuyến màn hình ngoài) khi Legacy Reset Experiment TẮT, bỏ qua toàn bộ tùy chọn thử nghiệm đã lưu."
             ]
           }
         }
