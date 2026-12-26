@@ -200,7 +200,7 @@
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
-      "version": "1.2.1-dev.12",
+      "version": "1.2.1-dev.13",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -228,40 +228,36 @@
       ],
       "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
       "filename": "DexAdvanced-multimonitor.apk",
-      "size": 770342,
-      "sha256": "a165d1320e8f4f1901886ce5b53a3e3ba9cd776edb279cf16284b2807d39e011",
+      "size": 708902,
+      "sha256": "4abb2802937502b7a1e3e74c2ebeca803feb0be88d3147b481db9fb4c8986057",
       "releaseNotes": {
-        "version": "1.2.1-dev.12",
+        "version": "1.2.1-dev.13",
         "releaseDate": "2026-12-26",
         "translations": {
           "en": {
             "features": [
-              "Adds automatic edge-triggered reset routing: keeps the user-confirmed DEV11 Display 0 route when Phone Pointer is OFF (display 0 outside pointer topology), and acquires a verified Independent Reset Display when Phone Pointer is ON so Phone Pointer can stay enabled without falling back to external-display jitter.",
-              "Adds Phase A runtime read-only discovery of existing non-participating logical displays (strictly rejecting system/Samsung-owned, stale, desktop, external, or in-topology displays without hardcoding IDs) and Phase B dedicated 64x64 private DexAdvanced Reset Display with independent dumpsys input viewport and mouse-binding verification.",
-              "Adds safe fallback to the protected original DEV2 external route whenever the independent reset display is unavailable or unverified, plus a discreet developer-only Force original DEV2 baseline switch for regression testing."
+              "Stabilizes cross-display native window dragging exclusively on the verified DEV11 edge-triggered Display 0 mechanism (uinput, REL_X=1, 2dp edge threshold, 0.5dp approach, 20ms poll, 0ms delay, once per gesture) with no DEV2 external fallback, no immediate drag-start reset, and no virtual reset display.",
+              "Enforces strict mutual exclusion between Phone Pointer and cross-display window drag assistance at both UI and Shizuku runtime layers: turning Phone Pointer ON automatically disables and persists window drag assistance OFF, locks its toggle with an explanatory message, and blocks all drag resets; turning Phone Pointer OFF unlocks the toggle without auto-enabling it."
             ],
             "fixes": [
-              "Freezes the effective reset route during active native WM Shell drags and defers route switches, virtual display creation/release, and device reassociation until the real native drag ends; cleans up deterministically on disable, topology change, or Shizuku disconnect.",
-              "Excludes DexAdvanced Reset Display from user display lists, display arrangement UI, and physical pointer topology."
+              "Defers virtual-device teardown and pointer topology sync if toggles change during an active native WM Shell drag (never treating PointerChoreographer drag finished alone as drag completion) while immediately blocking any new resets in incompatible states.",
+              "Safely migrates startup and older DEV10/DEV11/early-DEV12 configurations: Phone Pointer takes priority if both features were previously enabled, obsolete experimental preference files are retired, and Display 0 routing works independently of phone screen power state."
             ],
             "improvements": [
-              "Simplifies the Multi Monitor UI and removes obsolete DEV3–DEV11 experimental panels (immediate drag-start reset, manual trigger/target selectors, experimental delay chips, Samsung API probe, and manual explicit desk-transfer test tool) while retaining compact reset-route status and === DEV12 NATIVE DRAG CONTINUITY REPORT === export.",
-              "Preserves 100% of original DEV2 constants/payload (uinput, REL_X=1, 2dp, 0.5dp, 20ms, 0ms default) and DEV11 Display 0 behavior, safely migrates legacy preference files, and bumps Shizuku UserService version to 51."
+              "Removes obsolete DEV3–DEV11 experimental code and UI controls (Legacy Reset Experiment panel, immediate drag-start reset, external/virtual display routing, DEV2 override switch, and manual task-transfer triggers) while retaining a compact DEV12 diagnostic report export and bumping Shizuku UserService version to 52."
             ]
           },
           "vi": {
             "features": [
-              "Bổ sung định tuyến reset tự động theo mép: giữ nguyên tuyến Display 0 đã được xác nhận ở DEV11 khi Phone Pointer TẮT (Display 0 ngoài topology con trỏ), và tự động dùng Màn hình Reset Độc lập đã xác minh khi Phone Pointer BẬT để vẫn di chuột lên điện thoại bình thường mà không bị giật/hủy kéo.",
-              "Bổ sung Pha A tự động kiểm tra chỉ-đọc các màn hình logic sẵn có ngoài topology (không hardcode ID, loại bỏ nghiêm ngặt màn hình hệ thống/Samsung, tắt/cũ, có desktop/task hoặc nằm trong topology) và Pha B tạo màn hình ảo riêng 64x64 DexAdvanced Reset Display kèm xác minh độc lập DisplayViewport và liên kết chuột qua dumpsys input.",
-              "Tự động dự phòng an toàn về tuyến ngoài DEV2 gốc nếu màn hình reset độc lập không khả dụng hoặc chưa xác minh, kèm công tắc ẩn dành riêng cho chế độ nhà phát triển để ép chạy chuẩn DEV2 gốc khi kiểm thử hồi quy."
+              "Ổn định tính năng kéo cửa sổ native giữa các màn hình hoàn toàn dựa trên cơ chế kích hoạt theo mép Display 0 đã xác nhận ở DEV11 (uinput, REL_X=1, ngưỡng mép 2dp, tiệm cận 0.5dp, chu kỳ 20ms, độ trễ 0ms, 1 lần mỗi lượt kéo), bỏ hoàn toàn fallback màn hình ngoài DEV2, bỏ reset tức thì và không tạo màn hình ảo reset.",
+              "Áp dụng loại trừ lẫn nhau nghiêm ngặt giữa di chuyển con trỏ sang điện thoại (Phone Pointer) và kéo cửa sổ giữa các màn hình ở cả giao diện lẫn dịch vụ Shizuku: khi bật Phone Pointer sẽ tự động tắt và lưu trạng thái tắt kéo cửa sổ, khóa công tắc kèm thông báo hướng dẫn và chặn mọi lệnh reset; khi tắt Phone Pointer sẽ mở khóa công tắc nhưng không tự bật lại."
             ],
             "fixes": [
-              "Đóng băng tuyến reset trong suốt phiên kéo cửa sổ native WM Shell đang diễn ra và trì hoãn việc đổi tuyến, tạo/hủy màn hình ảo hay gán lại thiết bị đến khi phiên kéo kết thúc thật sự; dọn dẹp chắc chắn khi tắt tính năng, đổi topology hoặc ngắt Shizuku.",
-              "Loại trừ hoàn toàn DexAdvanced Reset Display khỏi danh sách màn hình người dùng, giao diện sắp xếp màn hình và topology con trỏ vật lý."
+              "Trì hoãn việc hủy thiết bị ảo và đồng bộ topology con trỏ nếu người dùng đổi cài đặt khi đang có phiên kéo cửa sổ native WM Shell (không coi thông báo PointerChoreographer: Window drag finished là kết thúc kéo), đồng thời chặn ngay mọi lệnh reset mới khi trạng thái không tương thích.",
+              "Di trú cấu hình khởi động và các bản DEV10/DEV11/DEV12 cũ an toàn: ưu tiên Phone Pointer nếu cả hai cùng bật, dọn các tệp cấu hình thử nghiệm lỗi thời và tách biệt kiểm tra Display 0 khỏi trạng thái sáng/tắt màn hình điện thoại."
             ],
             "improvements": [
-              "Đơn giản hóa giao diện Multi Monitor và gỡ bỏ các bảng thử nghiệm lỗi thời từ DEV3–DEV11 (reset tức thì khi bắt đầu kéo, chọn thủ công kiểu/đích reset, nút trễ thử nghiệm, công cụ dò Samsung API và công cụ chuyển desk thủ công) trong khi vẫn giữ trạng thái tuyến reset gọn nhẹ và xuất báo cáo === DEV12 NATIVE DRAG CONTINUITY REPORT ===.",
-              "Bảo toàn 100% hằng số/payload DEV2 gốc (uinput, REL_X=1, 2dp, 0.5dp, 20ms, mặc định 0ms) và cơ chế Display 0 của DEV11, di trú cấu hình cũ an toàn và nâng Shizuku UserService lên phiên bản 51."
+              "Gỡ bỏ mã và điều khiển thử nghiệm lỗi thời từ DEV3–DEV11 (bảng thử nghiệm reset cũ, reset tức thì, định tuyến màn hình ngoài/ảo, công tắc ép DEV2 và nút chuyển task thủ công), giữ xuất báo cáo chẩn đoán gọn nhẹ và nâng Shizuku UserService lên phiên bản 52."
             ]
           }
         }
