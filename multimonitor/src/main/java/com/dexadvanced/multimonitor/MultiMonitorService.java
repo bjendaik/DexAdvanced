@@ -170,18 +170,24 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             MiracastPlatform controller = platform();
             var screens = controller.screens();
             Bundle result = new Bundle();
-            windowDrag.snapshot(result, screens);
             if (!flowPointerObserverRegistered) registerFlowPointerObserver();
             int flowPointerState = -1;
             try {
                 flowPointerState = FlowPointerSetting.read(appContext);
                 flowPointerError = "";
+                if (flowPointerState == 0 || flowPointerState == 1) {
+                    windowDrag.setPhonePointerEnabled(flowPointerState == 1);
+                } else {
+                    windowDrag.setPhonePointerEnabled(null);
+                }
             } catch (Exception | LinkageError error) {
                 flowPointerError = error.toString();
                 lastFlowPointerError = flowPointerError;
                 lastFlowPointerErrorAtMs = System.currentTimeMillis();
                 lastFlowPointerOperation = "read";
+                windowDrag.setPhonePointerEnabled(null);
             }
+            windowDrag.snapshot(result, screens);
             result.putString("flowPointerKey", FlowPointerSetting.KEY);
             result.putInt("flowPointerState", flowPointerState);
             result.putString("flowPointerError", flowPointerError);
@@ -479,6 +485,62 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 lastFlowPointerOperation = "write";
                 throw error;
             }
+        });
+    }
+
+    @Override public String probeSamsungDragApis() {
+        return asShell(() -> "Retired in DEV12");
+    }
+
+    @Override public String collectEdgeSnapDiagnostic() {
+        return asShell(() -> windowDrag.buildEdgeSnapDiagnosticReport(platform().screens()));
+    }
+
+    @Override public String probeNativeTransfer() {
+        return asShell(() -> windowDrag.probeNativeTransferCapabilities());
+    }
+
+    @Override public Bundle listActiveTasks() {
+        return asShell(() -> windowDrag.listTransferableTasks(platform().screens()));
+    }
+
+    @Override public String testNativeTransfer(int taskId, int targetDisplayId, String methodKey) {
+        return asShell(() -> windowDrag.testNativeTaskTransfer(taskId, targetDisplayId, methodKey, platform().screens()));
+    }
+
+    @Override public void setEdgeSnapRecoveryEnabled(boolean enabled) {
+        asShell(() -> {
+            windowDrag.setRecoveryEnabled(enabled);
+            return null;
+        });
+    }
+
+    @Override public void setNativeTransferMode(int modeCode) {
+        asShell(() -> {
+            windowDrag.setTransferMode(modeCode);
+            return null;
+        });
+    }
+
+    @Override public String probeDragHandoff() {
+        return asShell(() -> windowDrag.probeDragHandoff(platform().screens()));
+    }
+
+    @Override public String testExactDeskTransfer(int taskId, int targetDisplayId, int targetDeskId) {
+        return asShell(() -> windowDrag.testExactDeskTransfer(taskId, targetDisplayId, targetDeskId, platform().screens()));
+    }
+
+    @Override public void setLegacyResetExperiment(boolean enabled, boolean immediateOnDragStart, int targetCode) {
+        asShell(() -> {
+            windowDrag.setLegacyResetExperiment(enabled, immediateOnDragStart, targetCode);
+            return null;
+        });
+    }
+
+    @Override public void setForceDev2Baseline(boolean enabled) {
+        asShell(() -> {
+            windowDrag.setForceDev2Baseline(enabled);
+            return null;
         });
     }
 
@@ -891,6 +953,12 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             }
         }
         registerFlowPointerObserver();
+        try {
+            int state = FlowPointerSetting.read(appContext);
+            windowDrag.setPhonePointerEnabled(state == 0 ? Boolean.FALSE : (state == 1 ? Boolean.TRUE : null));
+        } catch (Exception | LinkageError ignored) {
+            windowDrag.setPhonePointerEnabled(null);
+        }
         schedulePointerSync();
     }
 
@@ -911,6 +979,12 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     private synchronized void onFlowPointerSettingChanged() {
         if (preparingPackageChange) return;
+        try {
+            int state = FlowPointerSetting.read(appContext);
+            windowDrag.setPhonePointerEnabled(state == 0 ? Boolean.FALSE : (state == 1 ? Boolean.TRUE : null));
+        } catch (Exception | LinkageError ignored) {
+            windowDrag.setPhonePointerEnabled(null);
+        }
         windowDrag.displaysChanged();
         worker.postDelayed(() -> {
             if (!preparingPackageChange) windowDrag.displaysChanged();

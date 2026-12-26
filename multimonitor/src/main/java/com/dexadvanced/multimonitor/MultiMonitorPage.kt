@@ -2,9 +2,13 @@ package com.dexadvanced.multimonitor
 
 import com.dexadvanced.bridge.tutorialAnchor
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -15,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -23,6 +26,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -67,6 +72,7 @@ import kotlinx.coroutines.withContext
 
 private typealias MonitorTooltip = @Composable (String, @Composable () -> Unit) -> Unit
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -74,11 +80,18 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
     val scope = rememberCoroutineScope()
     val remote by MultiMonitorClient.service.collectAsState()
     val bindingError by MultiMonitorClient.bindingError.collectAsState()
+    val developerMode = remember(context) {
+        context.getSharedPreferences("lab", Context.MODE_PRIVATE).getBoolean("experimental_modules", false)
+    }
     var snapshot by remember { mutableStateOf(Bundle.EMPTY) }
     var operationError by remember { mutableStateOf("") }
     var refreshError by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     var startingSearch by remember { mutableStateOf(false) }
+    var snapDiagRunning by remember { mutableStateOf(false) }
+    var snapDiagReport by remember { mutableStateOf("") }
+    var snapDiagError by remember { mutableStateOf("") }
+    var snapDiagCopied by remember { mutableStateOf(false) }
     LaunchedEffect(shizuku) {
         if (shizuku == ShizukuStatus.READY) MultiMonitorClient.ensureBound(context)
         else MultiMonitorClient.unavailable()
@@ -227,6 +240,71 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                         )
                     }
                 }
+                val effRoute = snapshot.getString("dragEffectiveRoute").orEmpty()
+                val indStatus = snapshot.getString("dragIndependentStatus").orEmpty()
+                val routeDeferred = snapshot.getBoolean("dragRouteDeferred", false)
+                val dev2Forced = snapshot.getBoolean("dragDev2BaselineForced", false)
+                val routeLabelRes = when (effRoute) {
+                    ResetRoutePolicy.RouteKind.DISPLAY_0.label -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_display0
+                    ResetRoutePolicy.RouteKind.INDEPENDENT_DISPLAY.label -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_independent
+                    else -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_dev2
+                }
+                Text(
+                    stringResource(
+                        R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_status,
+                        stringResource(routeLabelRes),
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (indStatus.isNotEmpty() && indStatus != ResetRoutePolicy.IndependentDisplayStatus.NOT_NEEDED.label) {
+                    val indLabelRes = when (indStatus) {
+                        ResetRoutePolicy.IndependentDisplayStatus.AVAILABLE.label -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_available
+                        ResetRoutePolicy.IndependentDisplayStatus.UNVERIFIED.label -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_unverified
+                        else -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_unavailable
+                    }
+                    Text(
+                        stringResource(
+                            R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_status,
+                            stringResource(indLabelRes),
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (routeDeferred) {
+                    Text(
+                        stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_deferred),
+                        color = MaterialTheme.colorScheme.secondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (developerMode) {
+                    HorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_dev2_override_title),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            Text(
+                                stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_dev2_override_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Switch(
+                            checked = dev2Forced,
+                            enabled = remote != null && !working,
+                            onCheckedChange = { next ->
+                                action(resource = null) { it.setForceDev2Baseline(next) }
+                            },
+                        )
+                    }
+                }
             }
             dragErrorText.takeIf { it.isNotEmpty() }?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -234,6 +312,45 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
             if (pendingDrag && !enabled && !busyDrag) {
                 OutlinedButton(onClick = { action(resource = null) { MultiMonitorClient.setDragEnabled(it, false) } },
                     enabled = remote != null && !working) { Text(stringResource(R.string.zz_mm_drag_retry)) }
+            }
+            if (remote != null) {
+                if (showFlowPointerSwitch || showDragSwitch || showDragRecovery || dragErrorText.isNotEmpty()) {
+                    HorizontalDivider()
+                }
+                EdgeSnapDiagnosticSection(
+                    running = snapDiagRunning,
+                    report = snapDiagReport,
+                    error = snapDiagError,
+                    copied = snapDiagCopied,
+                    onCollect = {
+                        val service = remote ?: return@EdgeSnapDiagnosticSection
+                        if (snapDiagRunning) return@EdgeSnapDiagnosticSection
+                        snapDiagRunning = true
+                        snapDiagError = ""
+                        snapDiagCopied = false
+                        scope.launch {
+                            try {
+                                val text = withContext(Dispatchers.IO) { service.collectEdgeSnapDiagnostic() }
+                                snapDiagReport = text
+                            } catch (err: Exception) {
+                                if (err is CancellationException) throw err
+                                snapDiagError = err.message ?: err.javaClass.simpleName
+                                com.dexadvanced.shizuku.DiagnosticLog.report(
+                                    context, "multimonitor", "drag.edge_snap_diag", err, "MultiMonitorPage.edgeSnapDiag",
+                                )
+                            } finally {
+                                snapDiagRunning = false
+                            }
+                        }
+                    },
+                    onCopy = {
+                        if (snapDiagReport.isNotEmpty()) {
+                            val clip = ClipData.newPlainText("Multi Monitor Drag Diagnostic", snapDiagReport)
+                            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+                            snapDiagCopied = true
+                        }
+                    },
+                )
             }
         }
     }
@@ -511,6 +628,68 @@ private fun MonitorCard(content: @Composable () -> Unit) {
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             content()
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EdgeSnapDiagnosticSection(
+    running: Boolean,
+    report: String,
+    error: String,
+    copied: Boolean,
+    onCollect: () -> Unit,
+    onCopy: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            OutlinedButton(onClick = onCollect, enabled = !running) {
+                Text(stringResource(if (running) R.string.zzz_mm_drag_zzzzzzzzzz_snap_running else R.string.zzz_mm_drag_zzzzzzzzzz_snap_button))
+            }
+            OutlinedButton(onClick = onCopy, enabled = !running && report.isNotEmpty()) {
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_copy_diag))
+            }
+        }
+        if (error.isNotEmpty()) {
+            Text(
+                stringResource(R.string.zzz_mm_drag_zzzzzzzzzz_snap_failed, error),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (report.isNotEmpty()) {
+            Text(
+                stringResource(R.string.zzz_mm_drag_zzzzzzzzzz_snap_summary, report.length),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (copied) {
+                Text(
+                    stringResource(R.string.zzz_mm_drag_zzzzzzzzzz_snap_copied),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            val preview = remember(report) {
+                if (report.length > 12_000) report.take(12_000) + "\n… (preview truncated; Copy diagnostic includes all ${report.length} chars)"
+                else report
+            }
+            SelectionContainer {
+                Text(
+                    text = preview,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState()),
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
         }
     }
 }

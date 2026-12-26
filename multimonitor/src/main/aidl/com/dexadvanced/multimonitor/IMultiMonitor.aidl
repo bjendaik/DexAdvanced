@@ -19,5 +19,16 @@ interface IMultiMonitor {
     void setWindowDragResetTarget(int target) = 20;
     void setWindowDragEdgeThresholdDp(int thresholdDp) = 21;
     void setFlowPointerToDeviceScreen(boolean enabled) = 22;
+    String probeSamsungDragApis() = 23;
+    String collectEdgeSnapDiagnostic() = 24;
+    String probeNativeTransfer() = 25;
+    Bundle listActiveTasks() = 26;
+    String testNativeTransfer(int taskId, int targetDisplayId, String methodKey) = 27;
+    void setEdgeSnapRecoveryEnabled(boolean enabled) = 28;
+    void setNativeTransferMode(int modeCode) = 29;
+    String probeDragHandoff() = 30;
+    String testExactDeskTransfer(int taskId, int targetDisplayId, int targetDeskId) = 31;
+    void setLegacyResetExperiment(boolean enabled, boolean immediateOnDragStart, int targetCode) = 32;
+    void setForceDev2Baseline(boolean enabled) = 33;
     void destroy() = 16777114;
 }

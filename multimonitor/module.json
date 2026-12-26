@@ -1,8 +1,8 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.2.0",
-  "releaseState": "stable",
+  "version": "1.2.1-dev.12",
+  "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
   "minSdk": 31,
@@ -31,37 +31,37 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.2.0",
-    "releaseDate": "2026-12-25",
+    "version": "1.2.1-dev.12",
+    "releaseDate": "2026-12-26",
     "translations": {
       "en": {
         "features": [
-          "Supports dragging and dropping app windows between multiple DeX displays.",
-          "Adds a direct switch to flow the pointer to the device's main screen right inside DexAdvanced.",
-          "Syncs two-way with Samsung DeX Settings via ContentObserver."
+          "Adds automatic edge-triggered reset routing: keeps the user-confirmed DEV11 Display 0 route when Phone Pointer is OFF (display 0 outside pointer topology), and acquires a verified Independent Reset Display when Phone Pointer is ON so Phone Pointer can stay enabled without falling back to external-display jitter.",
+          "Adds Phase A runtime read-only discovery of existing non-participating logical displays (strictly rejecting system/Samsung-owned, stale, desktop, external, or in-topology displays without hardcoding IDs) and Phase B dedicated 64x64 private DexAdvanced Reset Display with independent dumpsys input viewport and mouse-binding verification.",
+          "Adds safe fallback to the protected original DEV2 external route whenever the independent reset display is unavailable or unverified, plus a discreet developer-only Force original DEV2 baseline switch for regression testing."
         ],
         "fixes": [
-          "Fixes the device screen waking unexpectedly caused by mouse reset routing.",
-          "Fixes the tested Miracast simultaneous connection failure with a wired display."
+          "Freezes the effective reset route during active native WM Shell drags and defers route switches, virtual display creation/release, and device reassociation until the real native drag ends; cleans up deterministically on disable, topology change, or Shizuku disconnect.",
+          "Excludes DexAdvanced Reset Display from user display lists, display arrangement UI, and physical pointer topology."
         ],
         "improvements": [
-          "Improves window drag stability across display edges (fixed 2 dp Edge Trigger, External Reset Target, default ON, no root, no virtual reset display).",
-          "Streamlines the UI and adds standard hover tooltips for both switches."
+          "Simplifies the Multi Monitor UI and removes obsolete DEV3–DEV11 experimental panels (immediate drag-start reset, manual trigger/target selectors, experimental delay chips, Samsung API probe, and manual explicit desk-transfer test tool) while retaining compact reset-route status and === DEV12 NATIVE DRAG CONTINUITY REPORT === export.",
+          "Preserves 100% of original DEV2 constants/payload (uinput, REL_X=1, 2dp, 0.5dp, 20ms, 0ms default) and DEV11 Display 0 behavior, safely migrates legacy preference files, and bumps Shizuku UserService version to 51."
         ]
       },
       "vi": {
         "features": [
-          "Hỗ trợ kéo và thả cửa sổ ứng dụng giữa nhiều màn hình DeX.",
-          "Hỗ trợ bật/tắt di chuyển chuột sang màn hình chính ngay trong DexAdvanced.",
-          "Đồng bộ hai chiều với Samsung DeX Settings."
+          "Bổ sung định tuyến reset tự động theo mép: giữ nguyên tuyến Display 0 đã được xác nhận ở DEV11 khi Phone Pointer TẮT (Display 0 ngoài topology con trỏ), và tự động dùng Màn hình Reset Độc lập đã xác minh khi Phone Pointer BẬT để vẫn di chuột lên điện thoại bình thường mà không bị giật/hủy kéo.",
+          "Bổ sung Pha A tự động kiểm tra chỉ-đọc các màn hình logic sẵn có ngoài topology (không hardcode ID, loại bỏ nghiêm ngặt màn hình hệ thống/Samsung, tắt/cũ, có desktop/task hoặc nằm trong topology) và Pha B tạo màn hình ảo riêng 64x64 DexAdvanced Reset Display kèm xác minh độc lập DisplayViewport và liên kết chuột qua dumpsys input.",
+          "Tự động dự phòng an toàn về tuyến ngoài DEV2 gốc nếu màn hình reset độc lập không khả dụng hoặc chưa xác minh, kèm công tắc ẩn dành riêng cho chế độ nhà phát triển để ép chạy chuẩn DEV2 gốc khi kiểm thử hồi quy."
         ],
         "fixes": [
-          "Khắc phục hiện tượng màn hình điện thoại tự sáng do cơ chế reset chuột.",
-          "Khắc phục lỗi kết nối Miracast đồng thời với màn hình có dây đã được kiểm thử."
+          "Đóng băng tuyến reset trong suốt phiên kéo cửa sổ native WM Shell đang diễn ra và trì hoãn việc đổi tuyến, tạo/hủy màn hình ảo hay gán lại thiết bị đến khi phiên kéo kết thúc thật sự; dọn dẹp chắc chắn khi tắt tính năng, đổi topology hoặc ngắt Shizuku.",
+          "Loại trừ hoàn toàn DexAdvanced Reset Display khỏi danh sách màn hình người dùng, giao diện sắp xếp màn hình và topology con trỏ vật lý."
         ],
         "improvements": [
-          "Cải thiện độ ổn định khi kéo cửa sổ qua rìa màn hình (Edge Trigger cố định 2 dp, Reset Target External Display, mặc định ON, không cần root, không tạo màn hình ảo reset).",
-          "Tối ưu giao diện và bổ sung chú thích tính năng."
+          "Đơn giản hóa giao diện Multi Monitor và gỡ bỏ các bảng thử nghiệm lỗi thời từ DEV3–DEV11 (reset tức thì khi bắt đầu kéo, chọn thủ công kiểu/đích reset, nút trễ thử nghiệm, công cụ dò Samsung API và công cụ chuyển desk thủ công) trong khi vẫn giữ trạng thái tuyến reset gọn nhẹ và xuất báo cáo === DEV12 NATIVE DRAG CONTINUITY REPORT ===.",
+          "Bảo toàn 100% hằng số/payload DEV2 gốc (uinput, REL_X=1, 2dp, 0.5dp, 20ms, mặc định 0ms) và cơ chế Display 0 của DEV11, di trú cấu hình cũ an toàn và nâng Shizuku UserService lên phiên bản 51."
         ]
       }
     }

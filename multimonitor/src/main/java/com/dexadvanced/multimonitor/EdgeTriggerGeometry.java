@@ -19,6 +19,13 @@ final class EdgeTriggerGeometry {
     static final float MIN_APPROACH_DP = 0.5f;
     static final float MIN_MOVE_DP = 0.1f;
 
+    enum EdgeEvalAction { NONE, ARMED, TRIGGERED, CANCELLED }
+
+    record EdgeEvalResult(EdgeEvalAction action, SharedEdge edge,
+                          long enterElapsedMs, long elapsedMs, int delayMs, String reason) {
+        static final EdgeEvalResult NONE = new EdgeEvalResult(EdgeEvalAction.NONE, null, 0L, 0L, 0, "");
+    }
+
     static boolean isValidThresholdDp(int dp) {
         for (int allowed : ALLOWED_THRESHOLDS_DP) {
             if (allowed == dp) return true;
@@ -28,6 +35,36 @@ final class EdgeTriggerGeometry {
 
     static float effectiveThresholdDp(int configuredDp) {
         return configuredDp;
+    }
+
+    static boolean isInsideEdgeZone(SharedEdge edge, int displayId, float dpX, float dpY, float thresholdDp) {
+        if (edge == null || edge.fromId() != displayId || !Float.isFinite(dpX) || !Float.isFinite(dpY)) {
+            return false;
+        }
+        float dist;
+        boolean inside;
+        switch (edge.side()) {
+            case RIGHT -> {
+                dist = Math.abs(edge.edgePos() - dpX);
+                inside = dpY >= edge.overlapStart() && dpY <= edge.overlapEnd();
+            }
+            case LEFT -> {
+                dist = Math.abs(dpX - edge.edgePos());
+                inside = dpY >= edge.overlapStart() && dpY <= edge.overlapEnd();
+            }
+            case BOTTOM -> {
+                dist = Math.abs(edge.edgePos() - dpY);
+                inside = dpX >= edge.overlapStart() && dpX <= edge.overlapEnd();
+            }
+            case TOP -> {
+                dist = Math.abs(dpY - edge.edgePos());
+                inside = dpX >= edge.overlapStart() && dpX <= edge.overlapEnd();
+            }
+            default -> {
+                return false;
+            }
+        }
+        return inside && dist <= thresholdDp;
     }
 
     enum Side { LEFT, RIGHT, TOP, BOTTOM }
@@ -116,6 +153,9 @@ final class EdgeTriggerGeometry {
         private final Set<String> firedEdges = new HashSet<>();
         private boolean dragActive;
         private boolean resetFiredThisDrag;
+        private SharedEdge pendingEdge;
+        private long pendingEnterElapsedMs;
+        private int pendingDelayMs;
         private long edgeTriggers;
         private long suppressedHold;
         private long samplesProcessed;
@@ -151,6 +191,9 @@ final class EdgeTriggerGeometry {
         synchronized void resetCounters() {
             dragActive = false;
             resetFiredThisDrag = false;
+            pendingEdge = null;
+            pendingEnterElapsedMs = 0L;
+            pendingDelayMs = 0;
             lastPos.clear();
             firedEdges.clear();
             edgeTriggers = 0L;
@@ -165,6 +208,9 @@ final class EdgeTriggerGeometry {
         synchronized void onDragStarted() {
             dragActive = true;
             resetFiredThisDrag = false;
+            pendingEdge = null;
+            pendingEnterElapsedMs = 0L;
+            pendingDelayMs = 0;
             lastPos.clear();
             firedEdges.clear();
             lastDecision = "tracking_started";
@@ -173,6 +219,9 @@ final class EdgeTriggerGeometry {
         synchronized void onDragEnded() {
             dragActive = false;
             resetFiredThisDrag = false;
+            pendingEdge = null;
+            pendingEnterElapsedMs = 0L;
+            pendingDelayMs = 0;
             lastPos.clear();
             firedEdges.clear();
             lastDecision = "tracking_stopped";
@@ -182,7 +231,84 @@ final class EdgeTriggerGeometry {
             return dragActive;
         }
 
+        synchronized SharedEdge pendingEdge() {
+            return pendingEdge;
+        }
+
+        synchronized EdgeEvalResult cancelPending(long nowElapsedMs, String reason) {
+            if (pendingEdge == null) {
+                return null;
+            }
+            SharedEdge cancelled = pendingEdge;
+            long enter = pendingEnterElapsedMs;
+            int delay = pendingDelayMs;
+            long elapsed = Math.max(0L, nowElapsedMs - enter);
+            pendingEdge = null;
+            pendingEnterElapsedMs = 0L;
+            pendingDelayMs = 0;
+            lastDecision = "cancelled_" + cancelled.key() + "_" + reason;
+            return new EdgeEvalResult(EdgeEvalAction.CANCELLED, cancelled, enter, elapsed, delay, reason);
+        }
+
+        synchronized EdgeEvalResult evaluatePending(int displayId, float dpX, float dpY, long nowElapsedMs) {
+            if (pendingEdge == null) {
+                return EdgeEvalResult.NONE;
+            }
+            if (!dragActive || displayId < Display.DEFAULT_DISPLAY || !Float.isFinite(dpX) || !Float.isFinite(dpY)) {
+                return cancelPending(nowElapsedMs, "inactive");
+            }
+            samplesProcessed++;
+            lastPos.put(displayId, new float[]{dpX, dpY});
+            lastDisplayId = displayId;
+            lastDpX = dpX;
+            lastDpY = dpY;
+            if (!isInsideEdgeZone(pendingEdge, displayId, dpX, dpY, thresholdDp)) {
+                return cancelPending(nowElapsedMs, "left_edge_zone");
+            }
+            long elapsed = Math.max(0L, nowElapsedMs - pendingEnterElapsedMs);
+            if (elapsed >= pendingDelayMs) {
+                SharedEdge edge = pendingEdge;
+                long enter = pendingEnterElapsedMs;
+                int delay = pendingDelayMs;
+                pendingEdge = null;
+                pendingEnterElapsedMs = 0L;
+                pendingDelayMs = 0;
+                String key = edge.key();
+                if (!resetFiredThisDrag && !firedEdges.contains(key)) {
+                    firedEdges.add(key);
+                    resetFiredThisDrag = true;
+                    edgeTriggers++;
+                    lastDecision = "trigger_" + key + "_after" + elapsed + "ms";
+                    return new EdgeEvalResult(EdgeEvalAction.TRIGGERED, edge, enter, elapsed, delay, "delay_elapsed");
+                }
+            }
+            return EdgeEvalResult.NONE;
+        }
+
+        synchronized EdgeEvalResult evaluateSampleWithDelay(int displayId, float dpX, float dpY,
+                                                            List<SharedEdge> edges, long nowElapsedMs, int delayMs) {
+            if (pendingEdge != null) {
+                return evaluatePending(displayId, dpX, dpY, nowElapsedMs);
+            }
+            if (delayMs <= 0) {
+                SharedEdge hit = findCandidate(displayId, dpX, dpY, edges, true);
+                if (hit == null) return EdgeEvalResult.NONE;
+                return new EdgeEvalResult(EdgeEvalAction.TRIGGERED, hit, nowElapsedMs, 0L, 0, "immediate");
+            }
+            SharedEdge candidate = findCandidate(displayId, dpX, dpY, edges, false);
+            if (candidate == null) return EdgeEvalResult.NONE;
+            pendingEdge = candidate;
+            pendingEnterElapsedMs = nowElapsedMs;
+            pendingDelayMs = delayMs;
+            lastDecision = "armed_" + candidate.key() + "_" + delayMs + "ms";
+            return new EdgeEvalResult(EdgeEvalAction.ARMED, candidate, nowElapsedMs, 0L, delayMs, "entered_edge_zone");
+        }
+
         synchronized SharedEdge evaluateSample(int displayId, float dpX, float dpY, List<SharedEdge> edges) {
+            return findCandidate(displayId, dpX, dpY, edges, true);
+        }
+
+        private SharedEdge findCandidate(int displayId, float dpX, float dpY, List<SharedEdge> edges, boolean commit) {
             if (!dragActive || displayId < Display.DEFAULT_DISPLAY || !Float.isFinite(dpX) || !Float.isFinite(dpY)) {
                 return null;
             }
@@ -244,10 +370,12 @@ final class EdgeTriggerGeometry {
                     continue;
                 }
                 if (inside && dist <= thresholdDp && toward >= MIN_APPROACH_DP) {
-                    firedEdges.add(key);
-                    resetFiredThisDrag = true;
-                    edgeTriggers++;
-                    lastDecision = "trigger_" + key + "_d" + Math.round(dist) + "dp";
+                    if (commit) {
+                        firedEdges.add(key);
+                        resetFiredThisDrag = true;
+                        edgeTriggers++;
+                        lastDecision = "trigger_" + key + "_d" + Math.round(dist) + "dp";
+                    }
                     return edge;
                 }
             }
@@ -257,6 +385,7 @@ final class EdgeTriggerGeometry {
         synchronized String summary() {
             return "dragTrack=" + dragActive
                     + " thresholdDp=" + configuredThresholdDp
+                    + " pendingEdge=" + (pendingEdge != null ? pendingEdge.key() + "@" + pendingDelayMs + "ms" : "none")
                     + " edgeTriggers=" + edgeTriggers
                     + " edgeSuppressed=" + suppressedHold
                     + " samples=" + samplesProcessed
