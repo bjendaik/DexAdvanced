@@ -225,8 +225,8 @@ final class EdgeSnapDiagnostics {
                         : s.type() == MiracastPlatform.TYPE_VIRTUAL ? "virtual" : "other";
                 sb.append("- d").append(s.id()).append(" (").append(kind).append(") ")
                         .append(s.width()).append('x').append(s.height())
-                        .append(" dpi=").append(s.densityDpi())
-                        .append(" refresh=").append(s.refreshRate())
+                        .append(" dpi=").append(s.dpi())
+                        .append(" refresh=").append(s.hz())
                         .append(" state=").append(s.state())
                         .append(" layerStack=").append(s.layerStack())
                         .append('\n');
