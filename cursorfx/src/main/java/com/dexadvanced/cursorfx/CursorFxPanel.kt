@@ -663,7 +663,7 @@ private fun ThemeTabContent(
             }
             if (appearance.sourceKind == CursorSourceKind.BUILTIN || appearance.tintImported) {
                 Text(stringResource(R.string.cfx_label_fill_color), style = MaterialTheme.typography.labelMedium)
-                ColorSwatchRow(appearance.fillColorArgb) { c -> onUpdateAppearance { it.copy(fillColorArgb = c) } }
+                ColorSwatchRow(selectedArgb = appearance.fillColorArgb, onSelect = { c -> onUpdateAppearance { it.copy(fillColorArgb = c) } })
             }
             LabeledSlider(stringResource(R.string.cfx_label_opacity, (appearance.opacity * 100f).roundToInt()), appearance.opacity, 0.2f..1.0f) { v ->
                 onUpdateAppearance { it.copy(opacity = v) }
@@ -672,7 +672,7 @@ private fun ThemeTabContent(
                 onUpdateAppearance { it.copy(borderEnabled = en) }
             }
             if (appearance.borderEnabled) {
-                ColorSwatchRow(appearance.borderColorArgb) { c -> onUpdateAppearance { it.copy(borderColorArgb = c) } }
+                ColorSwatchRow(selectedArgb = appearance.borderColorArgb, onSelect = { c -> onUpdateAppearance { it.copy(borderColorArgb = c) } })
                 LabeledSlider(stringResource(R.string.cfx_label_border_width, appearance.borderWidthPx), appearance.borderWidthPx, 0.5f..8f) { v ->
                     onUpdateAppearance { it.copy(borderWidthPx = v) }
                 }
@@ -1005,7 +1005,7 @@ private fun EffectsTabContent(
 
             if (effect.type != MotionEffectType.NONE && effect.type != MotionEffectType.RAINBOW) {
                 Text(stringResource(R.string.cfx_label_effect_color), style = MaterialTheme.typography.labelMedium)
-                ColorSwatchRow(effect.colorArgb) { c -> onUpdate { it.copy(colorArgb = c) } }
+                ColorSwatchRow(selectedArgb = effect.colorArgb, onSelect = { c -> onUpdate { it.copy(colorArgb = c) } })
             }
 
             if (effect.type != MotionEffectType.NONE) {

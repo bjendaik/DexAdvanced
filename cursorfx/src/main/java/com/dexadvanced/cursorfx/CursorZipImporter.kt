@@ -283,8 +283,8 @@ object CursorZipImporter {
                     val limit = if (ext in setOf("inf", "theme")) MAX_TEXT_META_BYTES else MAX_ENTRY_BYTES
                     val bytes = runCatching { readBoundedUri(context, docUri, limit) }.getOrElse { err ->
                         skipped.add("$name (${err.message})")
-                        continue
-                    }
+                        null
+                    } ?: continue
                     totalBytes += bytes.size
                     if (totalBytes > MAX_TOTAL_BYTES) {
                         throw SecurityException("Selected folder exceeds $MAX_TOTAL_BYTES byte import limit")
