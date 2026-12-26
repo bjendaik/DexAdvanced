@@ -14,6 +14,7 @@ import android.graphics.RenderNode
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.hardware.display.DisplayManager
+import android.hardware.input.InputManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -397,6 +398,7 @@ object CursorFxEffectOverlay {
         val regionState: String = "idle",
         val taskbarCoverageSummary: String = "not_running",
         val popupSummary: String = "none",
+        val overlayAlpha: Float = 0.79f,
         val calibration: CalibrationSnapshot = CalibrationSnapshot(),
     )
 
@@ -428,6 +430,7 @@ object CursorFxEffectOverlay {
     @Volatile private var activeTaskbarRect: TaskbarRegionFallbackPolicy.RectFSimple = TaskbarRegionFallbackPolicy.EMPTY_RECT
     @Volatile private var regionStateText: String = "idle"
     @Volatile private var overlayLaidOut: Boolean = false
+    @Volatile private var currentOverlayAlpha: Float = 0.79f
 
     @Volatile private var activeLeaseSessionId: String? = null
     @Volatile private var currentEffectConfig: MotionEffectConfig = MotionEffectConfig()
@@ -491,6 +494,7 @@ object CursorFxEffectOverlay {
             regionState = regionStateText,
             taskbarCoverageSummary = taskbarSummary,
             popupSummary = popupSummary,
+            overlayAlpha = currentOverlayAlpha,
             calibration = cal,
         )
     }
@@ -802,6 +806,16 @@ object CursorFxEffectOverlay {
         preparedTransformRef.set(initialTransform)
         activeTaskbarRect = regionPolicy.primaryTaskbarRect(geom)
 
+        // DEV.7 ANDROID 12–17 UNTRUSTED-TOUCH PASS-THROUGH FIX:
+        // Android's InputDispatcher blocks left/right mouse clicks & hover pass-through and displays
+        // "App is not optimized for the current Android version" if a TYPE_APPLICATION_OVERLAY with
+        // FLAG_NOT_TOUCHABLE has LayoutParams.alpha > InputManager.getMaximumObscuringOpacityForTouch() (0.8f).
+        val maxTouchOpacity = runCatching {
+            app.getSystemService(InputManager::class.java)?.maximumObscuringOpacityForTouch
+        }.getOrNull()
+        val safeOverlayAlpha = HybridCursorStateMachine.computeSafePassThroughOverlayAlpha(maxTouchOpacity)
+        currentOverlayAlpha = safeOverlayAlpha
+
         // DEV.4 FULL-DISPLAY COVERAGE FIX:
         // Explicitly clear `fitInsetsTypes` and `fitInsetsSides` (API 30+), set cutout mode ALWAYS,
         // and request exact `maximumWindowMetrics` full-display bounds so WindowManager does NOT
@@ -822,6 +836,7 @@ object CursorFxEffectOverlay {
             y = 0
             gravity = Gravity.TOP or Gravity.START
             title = "DexAdvancedCursorFx"
+            alpha = safeOverlayAlpha
             fitInsetsTypes = 0
             fitInsetsSides = 0
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS

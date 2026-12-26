@@ -408,6 +408,20 @@ class HybridCursorStateMachine(
         }
 
         /**
+         * Computes a safe `WindowManager.LayoutParams.alpha` strictly below Android 12–17's
+         * `InputManager.getMaximumObscuringOpacityForTouch()` (`0.8f` default) so `TYPE_APPLICATION_OVERLAY`
+         * with `FLAG_NOT_TOUCHABLE` never triggers InputDispatcher untrusted-touch blocking, lost
+         * left/right clicks, lost hover context, or "App is not optimized for Android" toasts.
+         */
+        fun computeSafePassThroughOverlayAlpha(maxObscuringOpacity: Float?): Float {
+            val limit = maxObscuringOpacity
+                ?.takeIf { it.isFinite() && it > 0.05f && it <= 1.0f }
+                ?: 0.8f
+            // Subtract 0.01f safety margin so float rounding never hits > limit in SurfaceFlinger/InputDispatcher.
+            return (limit - 0.01f).coerceIn(0.1f, 0.79f)
+        }
+
+        /**
          * Decodes a compact pipe/semicolon payload from `ICursorFxService.readSystemPopupRegions`:
          * Format: `"source|fullPopup(0/1)|focusedSysUi(0/1)|l,t,r,b;l,t,r,b"`
          */

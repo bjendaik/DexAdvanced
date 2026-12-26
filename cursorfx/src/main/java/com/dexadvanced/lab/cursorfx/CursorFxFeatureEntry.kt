@@ -177,9 +177,9 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         val tel = CursorFxEffectOverlay.telemetry()
         val dex = CursorFxController.detectActiveDexDisplayId(context)
         return buildList {
-            add("cursorfx.version=0.1.0-dev.6")
+            add("cursorfx.version=0.1.0-dev.7")
             add("cursorfx.engine=automatic_hybrid,backend=${ui.backendSelection?.selected?.key ?: "auto"},sizeStep=${ui.settings.pointerSizeStep}")
-            add("cursorfx.phase=${ui.phase.name},overlay=${tel.running},forceHide=${tel.forceHideActive},region=${tel.regionState},popup=${tel.popupSummary}")
+            add("cursorfx.phase=${ui.phase.name},overlay=${tel.running},alpha=${tel.overlayAlpha},forceHide=${tel.forceHideActive},region=${tel.regionState},popup=${tel.popupSummary}")
             add("cursorfx.perf=${tel.perf.formatCompact()}")
             add("cursorfx.pointerType=${tel.currentPointerType}(${tel.pointerSource}),watchdog=${tel.watchdogStatus}")
             add("cursorfx.profile=${ui.activeProfile.name},slots=${ui.activeProfile.schemeSlots.size},profiles=${ui.store.profiles.size}")

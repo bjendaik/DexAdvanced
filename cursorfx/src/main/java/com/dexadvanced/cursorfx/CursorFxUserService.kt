@@ -98,6 +98,16 @@ class CursorFxUserService @JvmOverloads constructor(
     private var appliedAniIcons: List<PointerIcon> = emptyList()
     private var aniFallbackNote: String = ""
 
+    // DEV.7 Pre-built in-memory Hybrid Native Bitmap PointerIcon (applied ONLY inside NATIVE_SYSTEM_REGION
+    // so IInputManager stays 100% stock during FULL_OVERLAY, preserving all contextual pointer types!).
+    private var cachedHybridNativeIcon: PointerIcon? = null
+    private var cachedHybridNativeW: Int = 0
+    private var cachedHybridNativeH: Int = 0
+    private var cachedHybridNativeToolType: Int = CursorFxPolicy.TOOL_TYPE_MOUSE
+    private var cachedHybridNativeDexDisplayId: Int = -1
+    private var cachedHybridNativeClientToken: IBinder? = null
+    private var hybridNativeIconCurrentlyApplied: Boolean = false
+
     private var autoRestoreTask: ScheduledFuture<*>? = null
     private var dexWatchTask: ScheduledFuture<*>? = null
     private var aniFrameTask: ScheduledFuture<*>? = null
@@ -388,9 +398,12 @@ class CursorFxUserService @JvmOverloads constructor(
     }
 
     /**
-     * DEV.4 Transition-only native cursor hide/show toggle used by Auto System Region Native Fallback
-     * (e.g. revealing Samsung's native cursor over the DeX taskbar and re-hiding when returning).
-     * Never called per-frame; keeps the Shizuku watchdog lease active while verifying session ownership.
+     * DEV.7 Transition-only Hybrid native cursor visibility & cached Native Bitmap controller:
+     * - Entering Taskbar / System Popup (`hide == false`): applies pre-cached in-memory theme `PointerIcon`
+     *   (zero PNG/Bitmap decoding) BEFORE calling `forceHideCursor(false)` -> instant custom native cursor.
+     * - Leaving Taskbar / System Popup (`hide == true`): calls `forceHideCursor(true)` FIRST (zero stock-arrow
+     *   flash), then restores stock `IInputManager` default `PointerIcon` so contextual `getPointerIconType()`
+     *   and `IPointerIconChangedListener` remain 100% DEV.4-identical during `FULL_OVERLAY`.
      */
     override fun setFullOverlayNativeHidden(sessionId: String?, hide: Boolean): Boolean = synchronized(lock) {
         if (sessionId.isNullOrBlank() || leaseSessionId != sessionId) {
@@ -401,6 +414,12 @@ class CursorFxUserService @JvmOverloads constructor(
         }
         val mc = resolveMultiControlHandles(StringBuilder())
         if (!mc.available) return@synchronized false
+
+        if (!hide) {
+            // Entering Taskbar / System Popup -> apply pre-cached theme PointerIcon BEFORE unhiding native!
+            applyCachedHybridNativeIconIfNeededLocked()
+        }
+
         val err = invokeForceHideCursor(mc, hide = hide)
         if (err != null) {
             lastWatchdogNote = "region_toggle_err:$err"
@@ -408,6 +427,13 @@ class CursorFxUserService @JvmOverloads constructor(
         }
         forceHideActive = hide
         forceHideRuntimeVerified = true
+
+        if (hide && hybridNativeIconCurrentlyApplied) {
+            // Returned to Full Cursor Overlay (native now invisible) -> restore stock PointerIcon silently
+            // so Samsung contextual pointer types (Text, Hand, Move, Resize) never get stuck at TYPE_CUSTOM (-1)!
+            restoreHybridNativeIconSilentlyLocked()
+        }
+
         lastWatchdogNote = if (hide) "healthy(overlay_active)" else "healthy(system_region_native_bitmap)"
         true
     }
@@ -498,10 +524,10 @@ class CursorFxUserService @JvmOverloads constructor(
     }
 
     /**
-     * DEV.5 Cached Hybrid Native Bitmap fallback: applies the active theme's static NORMAL cursor
-     * ONCE per session/theme/size update so crossing into Taskbar / Notification / Calendar / Search /
-     * Quick Settings shows the matching custom cursor immediately via `forceHideCursor(false)` with
-     * zero Bitmap re-decoding and zero PointerIcon fighting.
+     * DEV.7 Cached Hybrid Native Bitmap fallback: pre-decodes & caches the active theme's static NORMAL
+     * `PointerIcon` in Shizuku RAM ONCE per session/theme/size update. Does NOT mutate `IInputManager`
+     * while `FULL_OVERLAY` is active (keeping contextual pointer detection 100% stock), and applies the
+     * cached icon instantaneously only when entering Taskbar or System Popups.
      */
     override fun setHybridNativeFallbackIcon(
         pngBytes: ByteArray?,
@@ -512,20 +538,17 @@ class CursorFxUserService @JvmOverloads constructor(
         clientToken: IBinder?,
     ): String = synchronized(lock) {
         if (pngBytes == null || pngBytes.isEmpty()) {
+            cachedHybridNativeIcon = null
+            cachedHybridNativeW = 0
+            cachedHybridNativeH = 0
+            if (hybridNativeIconCurrentlyApplied) {
+                restoreHybridNativeIconSilentlyLocked()
+            }
             return@synchronized CursorFxPolicy.ServiceReply(
                 ok = true,
                 code = "HYBRID_NATIVE_SAMSUNG_DEFAULT",
                 active = leaseSessionId != null,
                 detail = "No custom bitmap supplied; Samsung native cursor will be used on system regions.",
-            ).encode()
-        }
-        val diag = StringBuilder()
-        val handles = resolveInputHandles(diag)
-        if (handles.inputManager == null || handles.inputBinder == null) {
-            return@synchronized CursorFxPolicy.ServiceReply(
-                ok = false,
-                code = "NO_INPUT_MANAGER",
-                detail = "IInputManager unavailable for Hybrid native fallback.",
             ).encode()
         }
         val bitmap = runCatching { CursorBitmapFactory.decodeArgb8888(pngBytes) }.getOrNull()
@@ -547,18 +570,54 @@ class CursorFxUserService @JvmOverloads constructor(
                 detail = "PointerIcon.create failed for Hybrid native fallback.",
             ).encode()
 
-        val effectiveToolType = if (toolType > 0) toolType else CursorFxPolicy.TOOL_TYPE_MOUSE
-        return@synchronized applyPointerIconLocked(
+        cachedHybridNativeIcon = icon
+        cachedHybridNativeW = bitmap.width
+        cachedHybridNativeH = bitmap.height
+        cachedHybridNativeToolType = if (toolType > 0) toolType else CursorFxPolicy.TOOL_TYPE_MOUSE
+        cachedHybridNativeDexDisplayId = dexDisplayId
+        cachedHybridNativeClientToken = clientToken
+
+        // Only apply immediately if Hybrid is CURRENTLY showing the native cursor over a system region!
+        if (leaseSessionId != null && !forceHideActive) {
+            hybridNativeIconCurrentlyApplied = false
+            applyCachedHybridNativeIconIfNeededLocked()
+        }
+
+        return@synchronized CursorFxPolicy.ServiceReply(
+            ok = true,
+            code = "HYBRID_NATIVE_CACHED",
+            active = leaseSessionId != null,
+            detail = "Cached Hybrid native fallback PointerIcon (${bitmap.width}x${bitmap.height}); applied only on system regions.",
+        ).encode()
+    }
+
+    private fun applyCachedHybridNativeIconIfNeededLocked() {
+        val icon = cachedHybridNativeIcon ?: return
+        if (hybridNativeIconCurrentlyApplied) return
+        val diag = StringBuilder()
+        val handles = resolveInputHandles(diag)
+        if (handles.inputManager == null || handles.inputBinder == null) return
+        val reply = applyPointerIconLocked(
             handles = handles,
             customIcon = icon,
-            expectedW = bitmap.width,
-            expectedH = bitmap.height,
-            effectiveToolType = effectiveToolType,
-            dexDisplayId = dexDisplayId,
-            effectiveTimeoutMs = 0L, // Managed by Hybrid 4s lease watchdog + endFullOverlayLeaseLocked
-            clientToken = clientToken,
+            expectedW = cachedHybridNativeW,
+            expectedH = cachedHybridNativeH,
+            effectiveToolType = cachedHybridNativeToolType,
+            dexDisplayId = cachedHybridNativeDexDisplayId,
+            effectiveTimeoutMs = 0L,
+            clientToken = cachedHybridNativeClientToken,
             diag = diag,
-        ).encode()
+        )
+        if (reply.ok) {
+            hybridNativeIconCurrentlyApplied = true
+        }
+    }
+
+    private fun restoreHybridNativeIconSilentlyLocked() {
+        hybridNativeIconCurrentlyApplied = false
+        if (activeSessionOwned) {
+            runCatching { restoreLocked("hybrid_return_full_overlay", forceRestore = false) }
+        }
     }
 
     /**
@@ -666,6 +725,8 @@ class CursorFxUserService @JvmOverloads constructor(
         leaseSessionId = null
         leaseExpiresAtMs = 0L
         leaseHardStopAtMs = 0L
+        cachedHybridNativeIcon = null
+        hybridNativeIconCurrentlyApplied = false
         lastWatchdogNote = "emergency_restored:$why"
         diag.appendLine("multiControlRestore=$hideRestoredText")
 
@@ -1048,7 +1109,9 @@ class CursorFxUserService @JvmOverloads constructor(
         leaseSessionId = null
         leaseExpiresAtMs = 0L
         leaseHardStopAtMs = 0L
-        // DEV.5 Hybrid: also restore the cached Native Bitmap PointerIcon baseline if owned by our session.
+        cachedHybridNativeIcon = null
+        hybridNativeIconCurrentlyApplied = false
+        // DEV.5/DEV.7 Hybrid: also restore the cached Native Bitmap PointerIcon baseline if owned by our session.
         if (activeSessionOwned) {
             runCatching { restoreLocked("hybrid_end:$reason", forceRestore = false) }
         }
@@ -1984,7 +2047,7 @@ class CursorFxUserService @JvmOverloads constructor(
 
     private fun appendEnvHeader(diag: StringBuilder, dexDisplayId: Int) {
         diag.appendLine("=== CursorFX Diagnostics ===")
-        diag.appendLine("module=cursorfx version=0.1.0-dev.6 uid=${Process.myUid()} pid=${Process.myPid()}")
+        diag.appendLine("module=cursorfx version=0.1.0-dev.7 uid=${Process.myUid()} pid=${Process.myPid()}")
         diag.appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         diag.appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT} oneui=${readProp("ro.build.version.oneui")}")
         diag.appendLine("dexDisplayId=$dexDisplayId")

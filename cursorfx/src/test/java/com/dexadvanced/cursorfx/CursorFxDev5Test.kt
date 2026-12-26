@@ -245,6 +245,17 @@ class CursorFxDev5Test {
         )
     }
 
+    @Test
+    fun dev7SafePassThroughOverlayAlphaStaysStrictlyBelowAndroidLimit() {
+        // Android 12-17 InputManager.getMaximumObscuringOpacityForTouch() default is 0.8f:
+        // overlay alpha MUST stay strictly below limit so left/right clicks & hover never get dropped!
+        assertEquals(0.79f, HybridCursorStateMachine.computeSafePassThroughOverlayAlpha(0.8f), 0.0001f)
+        assertEquals(0.79f, HybridCursorStateMachine.computeSafePassThroughOverlayAlpha(null), 0.0001f)
+        assertEquals(0.79f, HybridCursorStateMachine.computeSafePassThroughOverlayAlpha(1.0f), 0.0001f)
+        assertEquals(0.49f, HybridCursorStateMachine.computeSafePassThroughOverlayAlpha(0.5f), 0.0001f)
+        assertTrue(HybridCursorStateMachine.computeSafePassThroughOverlayAlpha(0.8f) < 0.8f)
+    }
+
     // ---- 2. Two-Way Samsung Pointer Size Sync (`mouse_pointer_size_step`) ----
 
     @Test
