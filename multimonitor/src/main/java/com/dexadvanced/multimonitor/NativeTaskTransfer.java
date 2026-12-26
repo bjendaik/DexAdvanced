@@ -13,7 +13,6 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -22,33 +21,27 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * DEV7 Native Task Transfer Engine (independent of DEV2 Virtual Mouse Reset).
+ * DEV8 Exact-Target Task Transfer Engine & Read-Only Native Capability Probe.
  *
- * <p>Safety invariants:
+ * <p>Critical DEV7 findings enforced here:
  * <ul>
- *   <li>No hardcoded display IDs (113/114); all routing comes from live display topology.</li>
- *   <li>Never defaults blindly to {@code moveToNextDisplay}; only uses it automatically when
- *       the predicted next eligible desktop display matches the intended target display.</li>
- *   <li>Refuses to move root desks or multi-window containers.</li>
- *   <li>Never closes apps or launches new instances.</li>
- *   <li>Never treats exit code 0 as success; always verifies the SAME {@code taskId} moved.</li>
- *   <li>Never simulates {@code ACTION_UP}, {@code ACTION_DOWN}, {@code BTN_LEFT}, or clicks.</li>
+ *   <li>{@code WMShell moveToNextDisplay} is RELATIVE (d126→d125 deterministically landed on d0
+ *       fullscreen twice!) — it is strictly restricted to explicit manual compatibility tests and
+ *       NEVER used automatically as an exact-target primitive.</li>
+ *   <li>No force-stop/relaunch, no intent reopening, no root desk moves, no repeated
+ *       {@code moveToNextDisplay} hops, no intermediate d0 detours, no blind Binder transactions.</li>
+ *   <li>If no safe exact-target API is available to UID 2000, returns
+ *       {@code EXACT_TARGET_TRANSFER_UNSUPPORTED} honestly.</li>
+ *   <li>Probes handoff candidates ({@code IWindowSession.startMovingTask},
+ *       {@code IWindowManager.transferTouchGesture}, {@code IMultiTaskingBinder.notifyDragTaskToMoveStarted},
+ *       {@code MultiDisplayTaskMover}, {@code RootTaskDesksOrganizer}) strictly read-only.</li>
  * </ul>
  */
 final class NativeTaskTransfer {
-    static final String METHOD_AUTO_EXACT = "auto_exact";
+    static final String METHOD_EXACT_AUTO = "exact_auto";
     static final String METHOD_ATM_MOVE_TASK = "atm_move_task";
-    static final String METHOD_ATM_MOVE_ROOT_TASK = "atm_move_root_task";
     static final String METHOD_WMSHELL_MOVE_TO_DISPLAY = "wmshell_move_to_display";
-    static final String METHOD_WMSHELL_MOVE_TO_NEXT = "wmshell_move_to_next";
-
-    static final String[] ALL_METHODS = {
-            METHOD_AUTO_EXACT,
-            METHOD_ATM_MOVE_TASK,
-            METHOD_ATM_MOVE_ROOT_TASK,
-            METHOD_WMSHELL_MOVE_TO_DISPLAY,
-            METHOD_WMSHELL_MOVE_TO_NEXT,
-    };
+    static final String METHOD_WMSHELL_MOVE_TO_NEXT_COMPAT = "wmshell_move_to_next";
 
     private static final Pattern DISPLAY_HEADER = Pattern.compile("Display #(\\d+)\\b");
     private static final Pattern TASK_HEADER = Pattern.compile("Task\\{[0-9a-fA-F]+\\s+#(\\d+)\\s+(.*)");
@@ -61,7 +54,9 @@ final class NativeTaskTransfer {
     private static final Pattern ROOT_TASK_ID_PATTERN = Pattern.compile("rootTaskId=(\\d+)");
     private static final Pattern IS_LEAF_PATTERN = Pattern.compile("isLeafTask=(true|false)");
 
-    private static volatile String lastKnownSupportStatus = "UNKNOWN";
+    private static volatile String exactTransferSupportStatus = "UNKNOWN";
+    private static volatile EdgeSnapRecoveryStateMachine.HandoffCapability handoffCapability =
+            EdgeSnapRecoveryStateMachine.HandoffCapability.UNKNOWN;
 
     record ActiveTask(
             int taskId,
@@ -110,7 +105,10 @@ final class NativeTaskTransfer {
             int sourceDisplayId,
             int targetDisplayId,
             int actualDisplayId,
-            long latencyMs,
+            String beforeMode,
+            String afterMode,
+            long commandLatencyMs,
+            long verifyLatencyMs,
             String beforeBounds,
             String afterBounds,
             String execDetail,
@@ -119,8 +117,22 @@ final class NativeTaskTransfer {
 
     private NativeTaskTransfer() {}
 
-    static String supportStatus() {
-        return lastKnownSupportStatus;
+    static String exactSupportStatus() { return exactTransferSupportStatus; }
+    static EdgeSnapRecoveryStateMachine.HandoffCapability handoffCapability() { return handoffCapability; }
+
+    /** Rejects impossible intermediate bounds such as Rect(3850,1098-4806,2122) on a 1920x1080 display. */
+    static boolean isValidLocalBounds(String bounds, int displayWidth, int displayHeight) {
+        if (bounds == null || bounds.isBlank() || displayWidth <= 0 || displayHeight <= 0) return false;
+        Matcher m = PLAIN_RECT_PATTERN.matcher(bounds);
+        if (!m.find()) return false;
+        int l = safeParseInt(m.group(1), -1);
+        int t = safeParseInt(m.group(2), -1);
+        int r = safeParseInt(m.group(3), -1);
+        int b = safeParseInt(m.group(4), -1);
+        if (r <= l || b <= t) return false;
+        // Reject bounds completely outside the display or larger than 1.5x display dimensions.
+        if (l >= displayWidth || t >= displayHeight || r <= 0 || b <= 0) return false;
+        return (r - l) <= displayWidth * 3 / 2 && (b - t) <= displayHeight * 3 / 2;
     }
 
     static List<ActiveTask> parseActiveTasks(String dumpsysOutput) {
@@ -138,8 +150,7 @@ final class NativeTaskTransfer {
         boolean leafTaskFlag = true;
         boolean seenLeafFlag = false;
 
-        String[] lines = dumpsysOutput.split("\n");
-        for (String raw : lines) {
+        for (String raw : dumpsysOutput.split("\n")) {
             String line = raw.trim();
             if (line.isEmpty()) continue;
 
@@ -165,7 +176,8 @@ final class NativeTaskTransfer {
                 bounds = "unknown";
                 numActivities = -1;
                 String lowerRest = rest.toLowerCase(Locale.ROOT);
-                hasDeskHint = lowerRest.contains("desk") || lowerRest.contains("stage");
+                hasDeskHint = lowerRest.contains("desk") || lowerRest.contains("stage")
+                        || lowerRest.contains("minimizeddesk");
                 leafTaskFlag = true;
                 seenLeafFlag = false;
 
@@ -217,7 +229,8 @@ final class NativeTaskTransfer {
                 }
             }
             String lowerLine = line.toLowerCase(Locale.ROOT);
-            if (lowerLine.contains("isdeskroot=true") || lowerLine.contains("haschildtasks=true")) {
+            if (lowerLine.contains("isdeskroot=true") || lowerLine.contains("haschildtasks=true")
+                    || lowerLine.contains("minimizeddesk")) {
                 hasDeskHint = true;
             }
         }
@@ -227,16 +240,9 @@ final class NativeTaskTransfer {
     }
 
     private static void flushTask(
-            Map<Integer, ActiveTask> out,
-            int taskId,
-            int displayId,
-            int rootTaskId,
-            String component,
-            String type,
-            String mode,
-            String bounds,
-            int numActivities,
-            boolean isDeskOrContainer
+            Map<Integer, ActiveTask> out, int taskId, int displayId, int rootTaskId,
+            String component, String type, String mode, String bounds,
+            int numActivities, boolean isDeskOrContainer
     ) {
         if (taskId <= 0 || displayId < Display.DEFAULT_DISPLAY) return;
         String lowerType = type.toLowerCase(Locale.ROOT);
@@ -244,51 +250,20 @@ final class NativeTaskTransfer {
         if (component.isEmpty() && !isDeskOrContainer) return;
         if (component.contains("Launcher") && "home".equals(lowerType)) return;
         ActiveTask existing = out.get(taskId);
-        if (existing != null && !existing.bounds().equals("unknown") && bounds.equals("unknown")) {
-            return;
-        }
+        if (existing != null && !existing.bounds().equals("unknown") && bounds.equals("unknown")) return;
         out.put(taskId, new ActiveTask(
                 taskId, displayId, rootTaskId,
                 component.isEmpty() ? "(container)" : component,
                 type, mode, bounds, numActivities, isDeskOrContainer));
     }
 
-    /**
-     * Dynamically predicts which display {@code WMShell desktopmode moveToNextDisplay} targets
-     * among active non-virtual, non-private external desktop displays (never hardcodes IDs).
-     */
-    static int resolvePredictedNextDisplayId(int currentDisplayId, List<MiracastPlatform.Screen> screens) {
-        if (screens == null || screens.isEmpty()) return -1;
-        List<MiracastPlatform.Screen> desktop = new ArrayList<>();
-        for (var s : screens) {
-            if (s != null
-                    && s.id() > Display.DEFAULT_DISPLAY
-                    && s.state() == Display.STATE_ON
-                    && s.type() != MiracastPlatform.TYPE_VIRTUAL
-                    && (s.flags() & Display.FLAG_PRIVATE) == 0) {
-                desktop.add(s);
-            }
-        }
-        if (desktop.size() < 2) return -1;
-        desktop.sort(Comparator.comparingInt(MiracastPlatform.Screen::id));
-        for (int i = 0; i < desktop.size(); i++) {
-            if (desktop.get(i).id() == currentDisplayId) {
-                return desktop.get((i + 1) % desktop.size()).id();
-            }
-        }
-        return -1;
-    }
-
-    /**
-     * Computes restored freeform bounds when moving a window from source to target display,
-     * scaling by DPI ratio and clamping to the target display size so windows do not jump off-screen.
-     */
+    /** Computes DPI-scaled, target-clamped restored freeform bounds without jumping off-screen. */
     static String computeRestoredBounds(
             String originalBounds,
             int srcWidth, int srcHeight, int srcDpi,
             int dstWidth, int dstHeight, int dstDpi
     ) {
-        if (originalBounds == null || originalBounds.isBlank() || dstWidth <= 0 || dstHeight <= 0) {
+        if (!isValidLocalBounds(originalBounds, srcWidth, srcHeight) || dstWidth <= 0 || dstHeight <= 0) {
             return "UNKNOWN";
         }
         Matcher m = PLAIN_RECT_PATTERN.matcher(originalBounds);
@@ -299,23 +274,23 @@ final class NativeTaskTransfer {
         int b = safeParseInt(m.group(4), 0);
         int origW = r - l;
         int origH = b - t;
-        if (origW <= 0 || origH <= 0) return "UNKNOWN";
-
         float scale = (srcDpi > 0 && dstDpi > 0) ? ((float) dstDpi / (float) srcDpi) : 1f;
         int targetW = Math.min(dstWidth, Math.max(200, Math.round(origW * scale)));
         int targetH = Math.min(dstHeight, Math.max(150, Math.round(origH * scale)));
-        float xRatio = srcWidth > 0 ? Math.max(0f, Math.min(1f, (float) l / (float) srcWidth)) : 0f;
-        float yRatio = srcHeight > 0 ? Math.max(0f, Math.min(1f, (float) t / (float) srcHeight)) : 0f;
+        float xRatio = Math.max(0f, Math.min(1f, (float) l / (float) srcWidth));
+        float yRatio = Math.max(0f, Math.min(1f, (float) t / (float) srcHeight));
         int newL = Math.max(0, Math.min(dstWidth - targetW, Math.round(xRatio * dstWidth)));
         int newT = Math.max(0, Math.min(dstHeight - targetH, Math.round(yRatio * dstHeight)));
         return "Rect(" + newL + "," + newT + "-" + (newL + targetW) + "," + (newT + targetH) + ")";
     }
 
-    /** Pure-Java strict verdict classification — never trusts exit code 0 alone. */
+    /** Strict DEV8 verification classifier — never trusts exit code 0 alone. */
     static EdgeSnapRecoveryStateMachine.TransferVerdict classifyTransferVerdict(
             int beforeDisplayId,
             int targetDisplayId,
+            String beforeMode,
             int afterDisplayId,
+            String afterMode,
             boolean afterFound,
             String execDetail
     ) {
@@ -325,25 +300,30 @@ final class NativeTaskTransfer {
             return EdgeSnapRecoveryStateMachine.TransferVerdict.PERMISSION_DENIED;
         }
         if (lower.contains("method_not_found") || lower.contains("does not advertise")
-                || lower.contains("unknown command") || lower.contains("unsupported_method")
+                || lower.contains("unknown command") || lower.contains("exact_target_transfer_unsupported")
                 || lower.startsWith("skipped")) {
-            return EdgeSnapRecoveryStateMachine.TransferVerdict.UNSUPPORTED;
+            return EdgeSnapRecoveryStateMachine.TransferVerdict.EXACT_TARGET_TRANSFER_UNSUPPORTED;
         }
         if (afterFound) {
             if (afterDisplayId == targetDisplayId) {
+                if ("freeform".equalsIgnoreCase(beforeMode) && "fullscreen".equalsIgnoreCase(afterMode)) {
+                    return EdgeSnapRecoveryStateMachine.TransferVerdict.WINDOWING_MODE_CHANGED_UNEXPECTEDLY;
+                }
                 return EdgeSnapRecoveryStateMachine.TransferVerdict.MOVED_TO_TARGET;
             }
             if (afterDisplayId >= Display.DEFAULT_DISPLAY && afterDisplayId != beforeDisplayId) {
                 return EdgeSnapRecoveryStateMachine.TransferVerdict.MOVED_TO_WRONG_DISPLAY;
             }
             if (afterDisplayId == beforeDisplayId) {
-                return EdgeSnapRecoveryStateMachine.TransferVerdict.NOT_MOVED;
+                return EdgeSnapRecoveryStateMachine.TransferVerdict.TASK_NOT_MOVED;
             }
+        } else if (lower.startsWith("ok") || lower.contains("exit=0")) {
+            return EdgeSnapRecoveryStateMachine.TransferVerdict.TASK_VANISHED;
         }
         if (lower.startsWith("fail") || lower.contains("error=")) {
             return EdgeSnapRecoveryStateMachine.TransferVerdict.FAILED;
         }
-        return EdgeSnapRecoveryStateMachine.TransferVerdict.UNKNOWN;
+        return EdgeSnapRecoveryStateMachine.TransferVerdict.TRANSFER_UNVERIFIED;
     }
 
     static List<ActiveTask> listActiveTasks() {
@@ -351,33 +331,32 @@ final class NativeTaskTransfer {
         return parseActiveTasks(res.output());
     }
 
-    static Bundle listActiveTasksBundle(List<MiracastPlatform.Screen> screens) {
+    static Bundle listActiveTasksBundle(DisplayTopologyRegistry topology) {
         Bundle result = new Bundle();
         ArrayList<Bundle> taskBundles = new ArrayList<>();
         for (ActiveTask t : listActiveTasks()) {
             taskBundles.add(t.toBundle());
         }
         ArrayList<Bundle> displayBundles = new ArrayList<>();
-        if (screens != null) {
-            for (var s : screens) {
-                if (s.state() != Display.STATE_ON
-                        || s.type() == MiracastPlatform.TYPE_VIRTUAL
-                        || (s.flags() & Display.FLAG_PRIVATE) != 0) continue;
-                Bundle d = new Bundle();
-                d.putInt("id", s.id());
-                d.putString("name", s.name());
-                d.putInt("width", s.width());
-                d.putInt("height", s.height());
-                d.putInt("dpi", s.dpi());
-                String kind = s.id() == Display.DEFAULT_DISPLAY ? "phone"
-                        : s.type() == MiracastPlatform.TYPE_WIRED ? "wired"
-                        : s.type() == MiracastPlatform.TYPE_WIFI ? "wifi" : "other";
-                d.putString("kind", kind);
-                displayBundles.add(d);
+        if (topology != null) {
+            for (var d : topology.snapshotDisplays()) {
+                if (!d.desktopEligible() && d.runtimeId() != Display.DEFAULT_DISPLAY) continue;
+                if (d.state() != Display.STATE_ON || d.type() == MiracastPlatform.TYPE_VIRTUAL) continue;
+                Bundle b = new Bundle();
+                b.putInt("id", d.runtimeId());
+                b.putString("name", d.name());
+                b.putString("uniqueId", d.uniqueId());
+                b.putInt("width", d.width());
+                b.putInt("height", d.height());
+                b.putInt("dpi", d.dpi());
+                b.putString("kind", d.kind());
+                b.putBoolean("desktopEligible", d.desktopEligible());
+                displayBundles.add(b);
             }
         }
         result.putParcelableArrayList("tasks", taskBundles);
         result.putParcelableArrayList("displays", displayBundles);
+        result.putLong("topologyGeneration", topology != null ? topology.generation() : 0L);
         result.putLong("refreshedAtMs", System.currentTimeMillis());
         return result;
     }
@@ -389,56 +368,66 @@ final class NativeTaskTransfer {
         return null;
     }
 
-    /** Strictly read-only probe of WMShell desktopmode commands and ATMS/WOC transfer APIs. */
-    static String probeCapabilities() {
+    /** Strictly read-only capability probe of exact-transfer & native drag-handoff candidates. */
+    static String probeCapabilities(DisplayTopologyRegistry topology) {
+        handoffCapability = EdgeSnapRecoveryStateMachine.HandoffCapability.PROBING;
         StringBuilder sb = new StringBuilder();
-        sb.append("DexAdvanced MultiMonitor 1.2.1-dev.7 — Native Task Transfer Capability Probe\n");
+        sb.append("DexAdvanced MultiMonitor 1.2.1-dev.8 — Native Exact Transfer & Drag Handoff Probe\n");
         sb.append("timestamp=").append(Instant.now()).append('\n');
         sb.append("device=").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
                 .append(" android=").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")")
                 .append(" oneUiPlatform=").append(readOneUiPlatform())
                 .append(" shizukuUid=").append(Process.myUid()).append('\n');
-        sb.append("continuousDragSupported=FALSE (no verified UID 2000 drag-ownership continuation API)\n\n");
-
-        sb.append("=== 1. WMShell help ===\n");
-        CommandResult shellHelp = runShell(4,
-                "/system/bin/dumpsys", "activity", "service", "SystemUIService", "WMShell", "help");
-        sb.append("exit=").append(shellHelp.exitCode())
-                .append(shellHelp.error().isEmpty() ? "" : " error=" + shellHelp.error()).append('\n');
-        sb.append(truncate(filterNonBlank(shellHelp.output(), 90), 5_000)).append("\n\n");
-
-        sb.append("=== 2. WMShell desktopmode help ===\n");
-        CommandResult desktopHelp = runShell(4,
-                "/system/bin/dumpsys", "activity", "service", "SystemUIService", "WMShell", "desktopmode", "help");
-        sb.append("exit=").append(desktopHelp.exitCode())
-                .append(desktopHelp.error().isEmpty() ? "" : " error=" + desktopHelp.error()).append('\n');
-        String desktopHelpText = desktopHelp.output();
-        String lowerHelp = desktopHelpText.toLowerCase(Locale.ROOT);
-        boolean hasMoveToDisplay = lowerHelp.contains("movetodisplay");
-        boolean hasMoveToNext = lowerHelp.contains("movetonextdisplay");
-        sb.append(truncate(filterNonBlank(desktopHelpText, 90), 5_000)).append('\n');
-        sb.append("hasMoveToDisplay=").append(hasMoveToDisplay).append('\n');
-        sb.append("hasMoveToNextDisplay=").append(hasMoveToNext).append("\n\n");
-
-        if (hasMoveToDisplay || hasMoveToNext) {
-            lastKnownSupportStatus = "SUPPORTED";
-        } else {
-            lastKnownSupportStatus = "UNSUPPORTED";
+        if (topology != null) {
+            sb.append("topologyGeneration=").append(topology.generation())
+                    .append(" defaultDisplayDesktopEligible=").append(topology.defaultDisplayDesktopEligible()).append('\n');
+            sb.append(topology.formatDisplaysSummary()).append("\n\n");
         }
 
-        sb.append("=== 3. IActivityTaskManager transfer methods (reflection, NOT invoked) ===\n");
-        sb.append(probeAtmTransferMethods()).append('\n');
+        sb.append("=== 1. WMShell desktopmode help ===\n");
+        CommandResult desktopHelp = runShell(4,
+                "/system/bin/dumpsys", "activity", "service", "SystemUIService", "WMShell", "desktopmode", "help");
+        String helpText = desktopHelp.output();
+        String lowerHelp = helpText.toLowerCase(Locale.ROOT);
+        boolean hasMoveToDisplay = lowerHelp.contains("movetodisplay");
+        boolean hasMoveToNext = lowerHelp.contains("movetonextdisplay");
+        sb.append("exit=").append(desktopHelp.exitCode()).append('\n');
+        sb.append(truncate(filterNonBlank(helpText, 80), 4_500)).append('\n');
+        sb.append("hasExactMoveToDisplay=").append(hasMoveToDisplay)
+                .append(" hasRelativeMoveToNextDisplay=").append(hasMoveToNext).append("\n\n");
 
-        sb.append("=== 4. IWindowOrganizerController & WindowContainerTransaction.reparent (reflection, NOT invoked) ===\n");
-        sb.append(probeWocMethods()).append('\n');
+        sb.append("=== 2. WMShell MultiDisplayTaskMover / RootTaskDesksOrganizer dump (READ-ONLY) ===\n");
+        CommandResult wmDump = runShell(4,
+                "/system/bin/dumpsys", "activity", "service", "SystemUIService", "WMShell");
+        sb.append(filterPattern(wmDump.output(),
+                Pattern.compile("MultiDisplayTaskMover|RootTaskDesks|DesktopTasksController|deskId|isDefaultDisplayDesktopEligible|deferring move|bounds restore", Pattern.CASE_INSENSITIVE),
+                60)).append("\n\n");
 
-        sb.append("=== NOTE ===\n");
-        sb.append("Method/command existence does NOT prove UID 2000 permission or single-task safety.\n");
-        sb.append("Automatic Edge Snap Recovery only unlocks routes verified via manual 'Test Native Transfer'.\n");
+        sb.append("=== 3. IActivityTaskManager exact moveTaskToDisplay check (NOT invoked) ===\n");
+        String atmReport = probeAtmMethods();
+        boolean hasAtmExact = atmReport.contains("moveTaskToDisplay(");
+        sb.append(atmReport).append('\n');
+
+        sb.append("=== 4. Native Gesture Handoff Candidates (reflection metadata ONLY, NOT invoked) ===\n");
+        sb.append(probeHandoffCandidates()).append('\n');
+
+        sb.append("=== 5. ActivityTaskManager shell command help (READ-ONLY) ===\n");
+        CommandResult amHelp = runShell(3, "/system/bin/cmd", "activity", "help");
+        sb.append(filterPattern(amHelp.output(),
+                Pattern.compile("display|move|task|reparent|desktop|freeform", Pattern.CASE_INSENSITIVE), 35)).append("\n\n");
+
+        exactTransferSupportStatus = (hasAtmExact || hasMoveToDisplay) ? "SUPPORTED" : "EXACT_TARGET_TRANSFER_UNSUPPORTED";
+        // Metadata inspection alone never proves UID 2000 drag-handoff permission or semantics.
+        handoffCapability = EdgeSnapRecoveryStateMachine.HandoffCapability.UNSUPPORTED_CONFIRMED;
+        sb.append("=== CAPABILITY SUMMARY ===\n");
+        sb.append("exactTargetTransfer=").append(exactTransferSupportStatus).append('\n');
+        sb.append("relativeMoveToNextDisplay=").append(hasMoveToNext ? "AVAILABLE_MANUAL_COMPAT_ONLY" : "UNAVAILABLE").append('\n');
+        sb.append("nativeDragHandoff=").append(handoffCapability.name())
+                .append(" (MultiDisplayTaskMover lives in SystemUI; startMovingTask/transferTouchGesture require owning window/channel)\n");
         return sb.toString();
     }
 
-    private static String probeAtmTransferMethods() {
+    private static String probeAtmMethods() {
         try {
             Object atmProxy = getAtmProxy();
             if (atmProxy == null) return "activity_task=SERVICE_NULL\n";
@@ -446,9 +435,8 @@ final class NativeTaskTransfer {
             List<String> hits = new ArrayList<>();
             for (Method m : atmClass.getDeclaredMethods()) {
                 String n = m.getName().toLowerCase(Locale.ROOT);
-                if (n.contains("movetask") || n.contains("moveroot") || n.contains("reparent")
-                        || n.contains("display") || n.contains("organizer") || n.contains("gettasks")
-                        || n.contains("roottask")) {
+                if (n.contains("movetask") || n.contains("moveroot") || n.contains("display")
+                        || n.contains("reparent") || n.contains("startmoving")) {
                     hits.add("  - " + SamsungDragApiProbe.formatSignature(m));
                 }
             }
@@ -459,218 +447,231 @@ final class NativeTaskTransfer {
         }
     }
 
-    private static String probeWocMethods() {
+    private static String probeHandoffCandidates() {
         StringBuilder sb = new StringBuilder();
-        try {
-            Object atmProxy = getAtmProxy();
-            if (atmProxy != null) {
-                try {
-                    Method getter = atmProxy.getClass().getMethod("getWindowOrganizerController");
-                    Object woc = getter.invoke(atmProxy);
-                    sb.append("ATM.getWindowOrganizerController() => ")
-                            .append(woc != null ? woc.getClass().getName() : "null").append('\n');
-                } catch (Throwable ex) {
-                    sb.append("ATM.getWindowOrganizerController() error => ")
-                            .append(ex.getClass().getSimpleName()).append(": ").append(ex.getMessage()).append('\n');
-                }
-            }
-            Class<?> wocClass = Class.forName("android.window.IWindowOrganizerController", false, NativeTaskTransfer.class.getClassLoader());
-            for (Method m : wocClass.getDeclaredMethods()) {
-                sb.append("  - ").append(SamsungDragApiProbe.formatSignature(m)).append('\n');
-            }
-        } catch (Throwable ex) {
-            sb.append("IWindowOrganizerController error => ").append(ex.getClass().getSimpleName()).append(": ").append(ex.getMessage()).append('\n');
-        }
-        try {
-            Class<?> wctClass = Class.forName("android.window.WindowContainerTransaction", false, NativeTaskTransfer.class.getClassLoader());
-            sb.append("WindowContainerTransaction reparent/move methods:\n");
-            for (Method m : wctClass.getDeclaredMethods()) {
-                String n = m.getName().toLowerCase(Locale.ROOT);
-                if (n.contains("reparent") || n.contains("move") || n.contains("display")) {
-                    sb.append("  - ").append(SamsungDragApiProbe.formatSignature(m)).append('\n');
-                }
-            }
-        } catch (Throwable ex) {
-            sb.append("WindowContainerTransaction error => ").append(ex.getClass().getSimpleName()).append(": ").append(ex.getMessage()).append('\n');
-        }
+        sb.append(inspectMethods("android.view.IWindowSession", "startMovingTask", "finishMovingTask", "transfer"));
+        sb.append(inspectMethods("android.view.IWindowManager", "transferTouchGesture", "transferTouch", "pilfer", "display"));
+        sb.append(inspectMethods("com.samsung.android.multiwindow.IMultiTaskingBinder",
+                "notifyDragTask", "drag", "moveTask", "desktop", "display"));
+        sb.append(inspectClassLoadable("com.android.wm.shell.windowdecor.MultiDisplayTaskMover"));
+        sb.append(inspectClassLoadable("com.android.wm.shell.desktopmode.DesktopTasksController"));
+        sb.append(inspectClassLoadable("com.android.wm.shell.desks.RootTaskDesksOrganizer"));
         return sb.toString();
     }
 
-    /** Executes a transfer (manual or verified auto-recovery) and strictly verifies the SAME taskId. */
+    private static String inspectMethods(String className, String... keywords) {
+        try {
+            Class<?> cls = Class.forName(className, false, NativeTaskTransfer.class.getClassLoader());
+            List<String> hits = new ArrayList<>();
+            for (Method m : cls.getDeclaredMethods()) {
+                String lower = m.getName().toLowerCase(Locale.ROOT);
+                for (String kw : keywords) {
+                    if (lower.contains(kw.toLowerCase(Locale.ROOT))) {
+                        hits.add("    * " + SamsungDragApiProbe.formatSignature(m));
+                        break;
+                    }
+                }
+            }
+            return "- " + className + " => IN_BOOTCLASSPATH matches=" + hits.size() + "\n"
+                    + (hits.isEmpty() ? "    (no matching methods)\n" : String.join("\n", hits) + "\n");
+        } catch (Throwable ex) {
+            return "- " + className + " => NOT_LOADABLE (" + ex.getClass().getSimpleName() + ")\n";
+        }
+    }
+
+    private static String inspectClassLoadable(String className) {
+        try {
+            Class.forName(className, false, NativeTaskTransfer.class.getClassLoader());
+            return "- " + className + " => IN_BOOTCLASSPATH\n";
+        } catch (Throwable ignored) {
+            return "- " + className + " => SYSTEMUI_ONLY (not loadable from UID 2000)\n";
+        }
+    }
+
+    /** Executes one task transfer and strictly verifies same taskId, target displayId, mode, and bounds. */
     static TransferOutcome executeTransfer(
             int taskId,
             int targetDisplayId,
             String methodKey,
-            List<MiracastPlatform.Screen> screens,
+            DisplayTopologyRegistry topology,
             EdgeSnapDiagnostics diagnostics,
             EdgeSnapRecoveryStateMachine fsm,
             boolean isManualTest
     ) {
         StringBuilder sb = new StringBuilder();
-        sb.append("DexAdvanced MultiMonitor 1.2.1-dev.7 — ")
-                .append(isManualTest ? "Manual Native Task Transfer Test" : "Automatic Edge Snap Recovery Transfer")
+        sb.append("DexAdvanced MultiMonitor 1.2.1-dev.8 — ")
+                .append(isManualTest ? "Manual Task Transfer Test" : "Automatic Exact Task Transfer")
                 .append('\n');
         sb.append("timestamp=").append(Instant.now()).append('\n');
         sb.append("methodRequested=").append(methodKey)
                 .append(" taskId=").append(taskId)
-                .append(" targetDisplayId=").append(targetDisplayId).append('\n');
+                .append(" targetDisplayId=").append(targetDisplayId)
+                .append(" topologyGeneration=").append(topology != null ? topology.generation() : 0L).append('\n');
 
-        MiracastPlatform.Screen targetScreen = findEligibleTarget(screens, targetDisplayId);
-        if (targetScreen == null) {
-            String msg = "targetDisplayId " + targetDisplayId + " is not an active non-virtual non-private display";
-            sb.append("VERDICT=UNSUPPORTED (").append(msg).append(")\n");
-            return new TransferOutcome(EdgeSnapRecoveryStateMachine.TransferVerdict.UNSUPPORTED,
-                    methodKey, taskId, -1, targetDisplayId, -1, 0L, "UNKNOWN", "UNKNOWN", msg, sb.toString());
+        // Strict prohibition: never auto-run relative moveToNextDisplay!
+        if (!isManualTest && METHOD_WMSHELL_MOVE_TO_NEXT_COMPAT.equals(methodKey)) {
+            String msg = "moveToNextDisplay is relative and forbidden for automatic exact transfer";
+            sb.append("VERDICT=EXACT_TARGET_TRANSFER_UNSUPPORTED (").append(msg).append(")\n");
+            return new TransferOutcome(EdgeSnapRecoveryStateMachine.TransferVerdict.EXACT_TARGET_TRANSFER_UNSUPPORTED,
+                    methodKey, taskId, -1, targetDisplayId, -1, "unknown", "unknown", 0L, 0L,
+                    "UNKNOWN", "UNKNOWN", msg, sb.toString());
+        }
+
+        if (topology != null && !topology.isDesktopTransferTargetEligible(targetDisplayId)) {
+            String msg = "targetDisplayId " + targetDisplayId + " is not desktop-transfer eligible (e.g. d0 phone/virtual/private)";
+            sb.append("VERDICT=EXACT_TARGET_TRANSFER_UNSUPPORTED (").append(msg).append(")\n");
+            return new TransferOutcome(EdgeSnapRecoveryStateMachine.TransferVerdict.EXACT_TARGET_TRANSFER_UNSUPPORTED,
+                    methodKey, taskId, -1, targetDisplayId, -1, "unknown", "unknown", 0L, 0L,
+                    "UNKNOWN", "UNKNOWN", msg, sb.toString());
         }
 
         ActiveTask before = findTaskById(taskId);
         if (before == null) {
-            sb.append("BEFORE=NOT_FOUND\nVERDICT=FAILED (taskId not found)\n");
-            return new TransferOutcome(EdgeSnapRecoveryStateMachine.TransferVerdict.FAILED,
-                    methodKey, taskId, -1, targetDisplayId, -1, 0L, "UNKNOWN", "UNKNOWN", "task_not_found", sb.toString());
+            sb.append("BEFORE=NOT_FOUND\nVERDICT=TASK_VANISHED (taskId not running)\n");
+            return new TransferOutcome(EdgeSnapRecoveryStateMachine.TransferVerdict.TASK_VANISHED,
+                    methodKey, taskId, -1, targetDisplayId, -1, "unknown", "unknown", 0L, 0L,
+                    "UNKNOWN", "UNKNOWN", "task_not_running", sb.toString());
         }
         sb.append("BEFORE: ").append(before.summary()).append('\n');
         if (before.isDeskOrMultiWindowContainer()) {
-            sb.append("VERDICT=UNSUPPORTED (refusing to move root desk or multi-window container)\n");
-            return new TransferOutcome(EdgeSnapRecoveryStateMachine.TransferVerdict.UNSUPPORTED,
-                    methodKey, taskId, before.displayId(), targetDisplayId, before.displayId(), 0L,
-                    before.bounds(), before.bounds(), "root_desk_blocked", sb.toString());
+            sb.append("VERDICT=EXACT_TARGET_TRANSFER_UNSUPPORTED (refusing to move desk/minimized desk/container)\n");
+            return new TransferOutcome(EdgeSnapRecoveryStateMachine.TransferVerdict.EXACT_TARGET_TRANSFER_UNSUPPORTED,
+                    methodKey, taskId, before.displayId(), targetDisplayId, before.displayId(),
+                    before.windowingMode(), before.windowingMode(), 0L, 0L,
+                    before.bounds(), before.bounds(), "container_blocked", sb.toString());
         }
         if (before.displayId() == targetDisplayId) {
             sb.append("VERDICT=MOVED_TO_TARGET (already on target display)\n");
             return new TransferOutcome(EdgeSnapRecoveryStateMachine.TransferVerdict.MOVED_TO_TARGET,
-                    methodKey, taskId, before.displayId(), targetDisplayId, before.displayId(), 0L,
+                    methodKey, taskId, before.displayId(), targetDisplayId, before.displayId(),
+                    before.windowingMode(), before.windowingMode(), 0L, 0L,
                     before.bounds(), before.bounds(), "already_on_target", sb.toString());
         }
 
-        MiracastPlatform.Screen srcScreen = findScreenById(screens, before.displayId());
-        String predictedRestored = (srcScreen != null)
-                ? computeRestoredBounds(before.bounds(), srcScreen.width(), srcScreen.height(), srcScreen.dpi(),
-                targetScreen.width(), targetScreen.height(), targetScreen.dpi())
-                : "UNKNOWN";
-        int predictedNext = resolvePredictedNextDisplayId(before.displayId(), screens);
-        sb.append("predictedNextDisplayId=").append(predictedNext >= 0 ? predictedNext : "UNKNOWN")
-                .append(" restoredBoundsEstimate=").append(predictedRestored).append('\n');
-
         long attemptMs = SystemClock.elapsedRealtime();
         if (diagnostics != null) {
-            diagnostics.recordManualOrTransferEvent(
-                    isManualTest,
+            diagnostics.recordManualOrTransferEvent(isManualTest,
                     EdgeSnapDiagnostics.EventType.NATIVE_TRANSFER_ATTEMPT,
                     attemptMs, before.displayId(), targetDisplayId, taskId,
-                    "method=" + methodKey + " predictedNext=" + predictedNext);
+                    "method=" + methodKey + " beforeMode=" + before.windowingMode());
         }
 
-        String[] execResult = executeTransferMethod(methodKey, taskId, targetDisplayId, predictedNext, !isManualTest);
+        String[] execResult = executeTransferMethod(methodKey, taskId, targetDisplayId);
+        long cmdDoneMs = SystemClock.elapsedRealtime();
+        long cmdLatencyMs = Math.max(0L, cmdDoneMs - attemptMs);
         String actualMethodUsed = execResult[0];
         String execDetail = execResult[1];
-        sb.append("EXEC [").append(actualMethodUsed).append("]: ").append(execDetail).append('\n');
+        sb.append("EXEC [").append(actualMethodUsed).append("] cmdMs=").append(cmdLatencyMs)
+                .append(": ").append(execDetail).append('\n');
 
         ActiveTask after = null;
-        long verifiedAtMs = attemptMs;
-        for (int i = 0; i < 10; i++) {
-            try { Thread.sleep(120L); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); break; }
-            after = findTaskById(taskId);
-            verifiedAtMs = SystemClock.elapsedRealtime();
-            if (after != null && after.displayId() == targetDisplayId) break;
+        long verifiedAtMs = cmdDoneMs;
+        if (!execDetail.startsWith("SKIPPED") && !execDetail.contains("METHOD_NOT_FOUND")) {
+            for (int i = 0; i < 12; i++) {
+                try { Thread.sleep(120L); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); break; }
+                after = findTaskById(taskId);
+                verifiedAtMs = SystemClock.elapsedRealtime();
+                if (after != null && after.displayId() != before.displayId()) break;
+            }
         }
-        long latencyMs = Math.max(0L, verifiedAtMs - attemptMs);
+        long verifyLatencyMs = Math.max(0L, verifiedAtMs - attemptMs);
         int actualDisplayId = after != null ? after.displayId() : -1;
+        String afterMode = after != null ? after.windowingMode() : "unknown";
         String afterBounds = after != null ? after.bounds() : "UNKNOWN";
 
-        EdgeSnapRecoveryStateMachine.TransferVerdict verdict = classifyTransferVerdict(
-                before.displayId(), targetDisplayId, after != null ? after.displayId() : -1, after != null, execDetail);
+        var verdict = classifyTransferVerdict(
+                before.displayId(), targetDisplayId, before.windowingMode(),
+                actualDisplayId, afterMode, after != null, execDetail);
 
-        if (after != null) {
-            sb.append("AFTER: ").append(after.summary()).append('\n');
-        } else {
-            sb.append("AFTER: NOT_FOUND\n");
-        }
-        sb.append("LATENCY_MS=").append(latencyMs).append('\n');
+        boolean exactMethod = METHOD_ATM_MOVE_TASK.equals(actualMethodUsed)
+                || METHOD_WMSHELL_MOVE_TO_DISPLAY.equals(actualMethodUsed);
+        if (after != null) sb.append("AFTER: ").append(after.summary()).append('\n');
+        else sb.append("AFTER: NOT_FOUND\n");
+        sb.append("COMMAND_LATENCY_MS=").append(cmdLatencyMs)
+                .append(" VERIFY_LATENCY_MS=").append(verifyLatencyMs).append('\n');
         sb.append("VERDICT=").append(verdict.name()).append('\n');
-        sb.append("CONTINUOUS_DRAG_SUPPORTED=FALSE (non-root Shizuku UID 2000 cannot transfer WM Shell drag ownership)\n");
 
         if (verdict == EdgeSnapRecoveryStateMachine.TransferVerdict.MOVED_TO_TARGET) {
-            lastKnownSupportStatus = "SUPPORTED";
-            if (isManualTest && fsm != null) {
-                fsm.markRouteVerified(before.displayId(), targetDisplayId, actualMethodUsed);
-                sb.append("ROUTE_UNLOCKED=d").append(before.displayId()).append("->d").append(targetDisplayId)
-                        .append(" via ").append(actualMethodUsed).append('\n');
+            if (exactMethod) {
+                exactTransferSupportStatus = "SUPPORTED";
+                if (isManualTest && fsm != null) {
+                    fsm.markExactRouteVerified(before.displayId(), targetDisplayId, actualMethodUsed);
+                    sb.append("EXACT_ROUTE_VERIFIED=d").append(before.displayId())
+                            .append("->d").append(targetDisplayId).append(" via ").append(actualMethodUsed).append('\n');
+                }
+            }
+            if (topology != null) {
+                topology.recordRouteResult(before.displayId(), targetDisplayId, actualMethodUsed,
+                        exactMethod, true, verdict.name(), verifyLatencyMs);
             }
             if (diagnostics != null) {
-                diagnostics.recordManualOrTransferEvent(
-                        isManualTest,
+                diagnostics.recordManualOrTransferEvent(isManualTest,
                         EdgeSnapDiagnostics.EventType.TASK_DISPLAY_CHANGED,
                         verifiedAtMs, before.displayId(), targetDisplayId, taskId,
-                        "verified_by_dumpsys method=" + actualMethodUsed + " latencyMs=" + latencyMs);
+                        "verified_by_dumpsys method=" + actualMethodUsed + " verifyMs=" + verifyLatencyMs);
             }
-        } else if (verdict == EdgeSnapRecoveryStateMachine.TransferVerdict.UNSUPPORTED
-                && "UNKNOWN".equals(lastKnownSupportStatus)) {
-            lastKnownSupportStatus = "UNSUPPORTED";
+        } else if (verdict == EdgeSnapRecoveryStateMachine.TransferVerdict.MOVED_TO_WRONG_DISPLAY) {
+            if (topology != null) {
+                topology.invalidateDirection(before.displayId(), targetDisplayId,
+                        "WRONG_DISPLAY_d" + actualDisplayId);
+            }
+            if (fsm != null) {
+                fsm.invalidateRoute(before.displayId(), targetDisplayId);
+            }
+            sb.append("SAFETY_INVALIDATED=direction d").append(before.displayId())
+                    .append("->d").append(targetDisplayId)
+                    .append(" disabled after landing on d").append(actualDisplayId).append('\n');
+        } else if (verdict == EdgeSnapRecoveryStateMachine.TransferVerdict.EXACT_TARGET_TRANSFER_UNSUPPORTED
+                && exactMethod && "UNKNOWN".equals(exactTransferSupportStatus)) {
+            exactTransferSupportStatus = "EXACT_TARGET_TRANSFER_UNSUPPORTED";
         }
 
         if (diagnostics != null) {
-            diagnostics.recordManualOrTransferEvent(
-                    isManualTest,
+            diagnostics.recordManualOrTransferEvent(isManualTest,
                     EdgeSnapDiagnostics.EventType.NATIVE_TRANSFER_RESULT,
                     verifiedAtMs, before.displayId(), targetDisplayId, taskId,
                     "method=" + actualMethodUsed + " verdict=" + verdict.name()
-                            + " actualDisplay=" + actualDisplayId + " latencyMs=" + latencyMs);
+                            + " actualDisplay=" + actualDisplayId + " cmdMs=" + cmdLatencyMs
+                            + " verifyMs=" + verifyLatencyMs);
             if (isManualTest) {
                 diagnostics.recordManualTransferSummary(
                         "taskId=" + taskId + " d" + before.displayId() + "->d" + targetDisplayId
-                                + " actual=d" + actualDisplayId + " method=" + actualMethodUsed
-                                + " verdict=" + verdict.name() + " latencyMs=" + latencyMs);
+                                + " actual=d" + actualDisplayId + " mode=" + before.windowingMode() + "->" + afterMode
+                                + " method=" + actualMethodUsed + " verdict=" + verdict.name()
+                                + " cmdMs=" + cmdLatencyMs + " verifyMs=" + verifyLatencyMs);
             }
         }
-
         return new TransferOutcome(
                 verdict, actualMethodUsed, taskId, before.displayId(), targetDisplayId,
-                actualDisplayId, latencyMs, before.bounds(), afterBounds, execDetail, sb.toString());
+                actualDisplayId, before.windowingMode(), afterMode, cmdLatencyMs, verifyLatencyMs,
+                before.bounds(), afterBounds, execDetail, sb.toString());
     }
 
-    private static String[] executeTransferMethod(
-            String methodKey, int taskId, int targetDisplayId, int predictedNextDisplayId, boolean autoMode
-    ) {
+    private static String[] executeTransferMethod(String methodKey, int taskId, int targetDisplayId) {
         return switch (methodKey) {
-            case METHOD_ATM_MOVE_TASK -> new String[]{METHOD_ATM_MOVE_TASK, invokeAtmIntInt("moveTaskToDisplay", taskId, targetDisplayId)};
-            case METHOD_ATM_MOVE_ROOT_TASK -> {
-                // Only allowed for non-desk leaf task (caller already checked isDeskOrMultiWindowContainer).
-                yield new String[]{METHOD_ATM_MOVE_ROOT_TASK, invokeAtmIntInt("moveRootTaskToDisplay", taskId, targetDisplayId)};
-            }
-            case METHOD_WMSHELL_MOVE_TO_DISPLAY -> new String[]{METHOD_WMSHELL_MOVE_TO_DISPLAY, runWmshellMoveToDisplay(taskId, targetDisplayId)};
-            case METHOD_WMSHELL_MOVE_TO_NEXT -> {
-                if (autoMode && predictedNextDisplayId != targetDisplayId) {
-                    yield new String[]{METHOD_WMSHELL_MOVE_TO_NEXT,
-                            "SKIPPED (predictedNext=" + predictedNextDisplayId + " != target=" + targetDisplayId + ")"};
-                }
+            case METHOD_ATM_MOVE_TASK ->
+                    new String[]{METHOD_ATM_MOVE_TASK, invokeAtmIntInt("moveTaskToDisplay", taskId, targetDisplayId)};
+            case METHOD_WMSHELL_MOVE_TO_DISPLAY ->
+                    new String[]{METHOD_WMSHELL_MOVE_TO_DISPLAY, runWmshellMoveToDisplay(taskId, targetDisplayId)};
+            case METHOD_WMSHELL_MOVE_TO_NEXT_COMPAT -> {
                 CommandResult r = runShell(5,
                         "/system/bin/dumpsys", "activity", "service", "SystemUIService", "WMShell",
                         "desktopmode", "moveToNextDisplay", Integer.toString(taskId));
-                yield new String[]{METHOD_WMSHELL_MOVE_TO_NEXT,
-                        "wmshell.moveToNextDisplay exit=" + r.exitCode()
+                yield new String[]{METHOD_WMSHELL_MOVE_TO_NEXT_COMPAT,
+                        "wmshell.moveToNextDisplay(COMPAT_ONLY) exit=" + r.exitCode()
                                 + (r.error().isEmpty() ? "" : " error=" + r.error())
                                 + " out=" + compactOneLine(r.output(), 220)};
             }
-            case METHOD_AUTO_EXACT -> {
+            case METHOD_EXACT_AUTO -> {
                 String r1 = invokeAtmIntInt("moveTaskToDisplay", taskId, targetDisplayId);
                 if (r1.startsWith("OK")) yield new String[]{METHOD_ATM_MOVE_TASK, r1};
                 String r2 = runWmshellMoveToDisplay(taskId, targetDisplayId);
                 if (!r2.startsWith("SKIPPED")) yield new String[]{METHOD_WMSHELL_MOVE_TO_DISPLAY, r2};
-                // Only fall back to moveToNextDisplay when dynamic topology confirms next == target!
-                if (predictedNextDisplayId == targetDisplayId) {
-                    CommandResult r3 = runShell(5,
-                            "/system/bin/dumpsys", "activity", "service", "SystemUIService", "WMShell",
-                            "desktopmode", "moveToNextDisplay", Integer.toString(taskId));
-                    yield new String[]{METHOD_WMSHELL_MOVE_TO_NEXT,
-                            "wmshell.moveToNextDisplay(verifiedNext) exit=" + r3.exitCode()
-                                    + (r3.error().isEmpty() ? "" : " error=" + r3.error())
-                                    + " out=" + compactOneLine(r3.output(), 220)};
-                }
-                yield new String[]{METHOD_AUTO_EXACT, r1 + " || " + r2
-                        + " || moveToNextDisplay skipped (predictedNext=" + predictedNextDisplayId + " != target=" + targetDisplayId + ")"};
+                // DEV8 strict rule: NEVER fall back to relative moveToNextDisplay!
+                yield new String[]{METHOD_EXACT_AUTO,
+                        "EXACT_TARGET_TRANSFER_UNSUPPORTED (" + r1 + " || " + r2 + ")"};
             }
-            default -> new String[]{methodKey, "UNSUPPORTED_METHOD:" + methodKey};
+            default -> new String[]{methodKey, "EXACT_TARGET_TRANSFER_UNSUPPORTED:" + methodKey};
         };
     }
 
@@ -707,27 +708,6 @@ final class NativeTaskTransfer {
         }
     }
 
-    private static MiracastPlatform.Screen findEligibleTarget(List<MiracastPlatform.Screen> screens, int targetDisplayId) {
-        if (screens == null) return null;
-        for (var s : screens) {
-            if (s != null && s.id() == targetDisplayId
-                    && s.state() == Display.STATE_ON
-                    && s.type() != MiracastPlatform.TYPE_VIRTUAL
-                    && (s.flags() & Display.FLAG_PRIVATE) == 0) {
-                return s;
-            }
-        }
-        return null;
-    }
-
-    private static MiracastPlatform.Screen findScreenById(List<MiracastPlatform.Screen> screens, int displayId) {
-        if (screens == null) return null;
-        for (var s : screens) {
-            if (s != null && s.id() == displayId) return s;
-        }
-        return null;
-    }
-
     private static Object getAtmProxy() throws Exception {
         Class<?> sm = Class.forName("android.os.ServiceManager", false, NativeTaskTransfer.class.getClassLoader());
         IBinder binder = (IBinder) sm.getMethod("getService", String.class).invoke(null, "activity_task");
@@ -755,8 +735,7 @@ final class NativeTaskTransfer {
                     out.append(line).append('\n');
                 }
             }
-            int code = p.waitFor();
-            return new CommandResult(code, out.toString(), "");
+            return new CommandResult(p.waitFor(), out.toString(), "");
         } catch (Throwable ex) {
             return new CommandResult(-1, "", ex.getClass().getSimpleName()
                     + (ex.getMessage() == null ? "" : ": " + ex.getMessage()));
@@ -778,6 +757,18 @@ final class NativeTaskTransfer {
             if (kept.size() >= maxLines) break;
         }
         return kept.isEmpty() ? "(empty)" : String.join("\n", kept);
+    }
+
+    private static String filterPattern(String text, Pattern pattern, int maxLines) {
+        if (text == null || text.isBlank()) return "(empty)";
+        List<String> kept = new ArrayList<>();
+        for (String line : text.split("\n")) {
+            if (pattern.matcher(line).find()) {
+                kept.add(compactOneLine(line, 220));
+                if (kept.size() >= maxLines) break;
+            }
+        }
+        return kept.isEmpty() ? "(no matching lines)" : String.join("\n", kept);
     }
 
     private static String truncate(String s, int maxChars) {

@@ -276,11 +276,12 @@ final class WindowDragAssist {
     private final EdgeTriggerGeometry.Tracker edgeTracker = new EdgeTriggerGeometry.Tracker();
     private final EdgeSnapDiagnostics edgeSnapDiag = new EdgeSnapDiagnostics();
     private final EdgeSnapRecoveryStateMachine recoveryFsm = new EdgeSnapRecoveryStateMachine();
+    private final DisplayTopologyRegistry topologyRegistry = new DisplayTopologyRegistry();
+    private final PhysicalButtonStateObserver buttonObserver = new PhysicalButtonStateObserver();
     private final ScheduledExecutorService recoveryWorker = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "dex-snap-recovery"); t.setDaemon(true); return t;
     });
-    private volatile boolean recoveryEnabled; // DEV7: Default OFF, independent of DEV2 reset.
-    private volatile String lastRecoveryDisplaySet = "";
+    private volatile boolean recoveryEnabled; // DEV8: Default OFF, independent of DEV2 reset.
     private volatile List<EdgeTriggerGeometry.DexTile> cachedDexTiles = List.of();
     private volatile List<EdgeTriggerGeometry.SharedEdge> cachedSharedEdges = List.of();
     private volatile CursorPositionReader cursorReader;
@@ -359,16 +360,16 @@ final class WindowDragAssist {
                 recoveryFsm.onDragCandidate(candidate);
             }
             @Override public void onTaskIdentifiedLate(long sessionId, int taskId, int displayId, int ctrlType,
-                                                       String bounds, String source, long normMs) {
-                recoveryFsm.onTaskIdentifiedLate(sessionId, taskId, displayId, ctrlType, bounds, source, normMs);
+                                                       String bounds, String source) {
+                recoveryFsm.onTaskIdentifiedLate(sessionId, taskId, displayId, ctrlType, bounds, source);
             }
-            @Override public void onSnapDetected(long sessionId, int taskId, boolean handlerExecuted,
-                                                 boolean committed, String bounds) {
-                recoveryFsm.onSnapEvidence(sessionId, taskId, handlerExecuted, committed, bounds);
-                if (handlerExecuted || committed) maybeScheduleRecovery(sessionId);
+            @Override public void onSnapOutcome(long sessionId, int taskId, String outcome, String bounds) {
+                recoveryFsm.onSnapOutcome(sessionId, taskId, outcome, bounds);
+                if ("EDGE_TILING_COMMITTED".equals(outcome) || "SNAP_HANDLER_EXECUTED".equals(outcome)) {
+                    maybeScheduleRecovery(sessionId);
+                }
             }
             @Override public void onWmDragEnd(long sessionId, int taskId, int displayId) {
-                // Observation only: WM Shell drag end does not always coincide with PointerChoreographer DRAG_END.
                 edgeSnapDiag.syncFromRecoverySnapshot(recoveryFsm.snapshot());
             }
         });
@@ -627,79 +628,85 @@ final class WindowDragAssist {
                 mouseActualTarget, isolationStatus, cleanupStatus, inputMonitorProbe,
                 cursorApiStatus, cursorMethods, cachedSharedEdges.size(), edgeTracker.summary(), thresholdDp));
         var recSnap = recoveryFsm.snapshot();
-        result.putBoolean("dragRecoveryEnabled", recoveryEnabled);
-        result.putString("dragNativeTransferSupported", NativeTaskTransfer.supportStatus());
-        result.putString("dragContinuousDragStatus", "UNSUPPORTED");
-        result.putString("dragVerifiedRoutes", recoveryFsm.formatVerifiedRoutes());
+        var btnSnap = buttonObserver.snapshot();
+        result.putInt("dragTransferMode", recSnap.mode().code);
+        result.putBoolean("dragRecoveryEnabled", recSnap.mode() != EdgeSnapRecoveryStateMachine.Mode.OFF);
+        result.putString("dragNativeTransferSupported", NativeTaskTransfer.exactSupportStatus());
+        result.putString("dragContinuousDragStatus", NativeTaskTransfer.handoffCapability().name());
+        result.putString("dragButtonObserverStatus", btnSnap.availability().name());
+        result.putString("dragButtonState", btnSnap.buttonState().name());
+        result.putLong("dragTopologyGeneration", topologyRegistry.generation());
+        result.putString("dragVerifiedRoutes", topologyRegistry.formatRoutesSummary());
         result.putString("dragRecoveryState", recSnap.state().name());
         result.putString("dragRecoveryLastAbort", recSnap.abortReason());
+        result.putString("dragLastVerifiedResult", edgeSnapDiag.latestManualTransferSummary());
         result.putString("dragError", error);
     }
 
     void setRecoveryEnabled(boolean enabled) {
+        setTransferMode(enabled
+                ? EdgeSnapRecoveryStateMachine.Mode.EXACT_TASK_TRANSFER.code
+                : EdgeSnapRecoveryStateMachine.Mode.OFF.code);
+    }
+
+    void setTransferMode(int modeCode) {
         if (closed) throw new IllegalStateException("Window drag service is closed");
-        recoveryEnabled = enabled;
-        if (!enabled) {
-            recoveryFsm.onCancel("disabled_by_user");
-        }
-        tracker.appendNote("RECOVERY_ENABLED -> " + enabled + " (default OFF, independent of DEV2 reset)");
+        var next = EdgeSnapRecoveryStateMachine.Mode.fromCode(modeCode);
+        recoveryEnabled = next != EdgeSnapRecoveryStateMachine.Mode.OFF;
+        recoveryFsm.setMode(next);
+        tracker.appendNote("DEV8_TRANSFER_MODE -> " + next.label + " (independent of DEV2 reset)");
     }
 
     private void maybeScheduleRecovery(long sessionId) {
         if (!recoveryEnabled || closed) return;
         long now = SystemClock.elapsedRealtime();
-        var req = recoveryFsm.evaluateRecoveryTrigger(sessionId, recoveryEnabled, now);
+        var req = recoveryFsm.evaluateExactTransferTrigger(
+                sessionId, topologyRegistry, now, buttonObserver.snapshot().buttonState());
         if (req == null) {
             edgeSnapDiag.syncFromRecoverySnapshot(recoveryFsm.snapshot());
             return;
         }
-        recoveryFsm.markTransferExecuting(sessionId);
         recoveryWorker.execute(() -> {
+            if (!recoveryFsm.isTokenCurrent(req.dragSessionId(), req.executionToken(), req.topologyGeneration())) {
+                return;
+            }
             try {
-                var current = screens.get();
                 var outcome = NativeTaskTransfer.executeTransfer(
                         req.taskId(), req.targetDisplayId(), req.methodKey(),
-                        current, edgeSnapDiag, recoveryFsm, false);
+                        topologyRegistry, edgeSnapDiag, recoveryFsm, false);
                 recoveryFsm.onTransferResult(
-                        req.dragSessionId(), outcome.verdict(), outcome.actualDisplayId(),
-                        outcome.latencyMs(), outcome.afterBounds(), outcome.execDetail());
+                        req.dragSessionId(), req.executionToken(), outcome.verdict(),
+                        outcome.actualDisplayId(), outcome.commandLatencyMs(), outcome.verifyLatencyMs(),
+                        outcome.afterBounds(), outcome.execDetail());
                 if (outcome.verdict() == EdgeSnapRecoveryStateMachine.TransferVerdict.MOVED_TO_TARGET) {
                     edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.SNAP_RECOVERED,
                             SystemClock.elapsedRealtime(), SystemClock.elapsedRealtime(),
                             req.sourceDisplayId(), req.targetDisplayId(),
                             Float.NaN, Float.NaN, Float.NaN, Float.NaN, req.taskId(),
-                            "method=" + outcome.methodUsed() + " latencyMs=" + outcome.latencyMs()
-                                    + " continuousDrag=UNSUPPORTED");
+                            "method=" + outcome.methodUsed() + " cmdMs=" + outcome.commandLatencyMs()
+                                    + " verifyMs=" + outcome.verifyLatencyMs());
                 }
                 edgeSnapDiag.syncFromRecoverySnapshot(recoveryFsm.snapshot());
             } catch (Throwable ex) {
                 recoveryFsm.onTransferResult(
-                        req.dragSessionId(), EdgeSnapRecoveryStateMachine.TransferVerdict.FAILED,
-                        -1, -1L, "UNKNOWN", ex.getClass().getSimpleName());
+                        req.dragSessionId(), req.executionToken(),
+                        EdgeSnapRecoveryStateMachine.TransferVerdict.FAILED,
+                        -1, -1L, -1L, "UNKNOWN", ex.getClass().getSimpleName());
                 edgeSnapDiag.syncFromRecoverySnapshot(recoveryFsm.snapshot());
             }
         });
     }
 
     private void syncRecoveryDisplaySet(List<MiracastPlatform.Screen> current) {
-        if (current == null) return;
-        var ids = current.stream()
-                .filter(s -> s != null && s.state() == Display.STATE_ON
-                        && s.type() != MiracastPlatform.TYPE_VIRTUAL
-                        && (s.flags() & Display.FLAG_PRIVATE) == 0)
-                .map(MiracastPlatform.Screen::id)
-                .sorted()
-                .map(String::valueOf)
-                .toList();
-        String sig = String.join(",", ids);
-        String prev = lastRecoveryDisplaySet;
-        if (!prev.isEmpty() && !prev.equals(sig)) {
-            recoveryFsm.onTopologyChanged(prev + "->" + sig);
+        if (topologyRegistry.update(current)) {
+            edgeSnapDiag.recalibrateClockDirect();
+            recoveryFsm.onTopologyChanged(topologyRegistry.generation(), "displays_changed");
+            recoveryFsm.clearVerifiedRoutes();
         }
-        lastRecoveryDisplaySet = sig;
     }
 
     String buildEdgeSnapDiagnosticReport(List<MiracastPlatform.Screen> current) {
+        topologyRegistry.update(current);
         DragDiagnostics diag = tracker.snapshot();
         edgeSnapDiag.syncFromRecoverySnapshot(recoveryFsm.snapshot());
         String settings = "enabled=" + requested
@@ -711,27 +718,53 @@ final class WindowDragAssist {
                 + " triggerDelayMs=" + resetDelayMs
                 + " target=" + ResetTarget.EXTERNAL.label
                 + " route=" + routeTargetLabel(current, routeTarget)
-                + " recoveryEnabled=" + recoveryEnabled
+                + " dev8Mode=" + recoveryFsm.mode().label
                 + " resetsOk=" + diag.resets()
                 + " resetsFail=" + diag.resetFailures()
                 + " skip=" + (lastResetSkipReason.isEmpty() ? "none" : lastResetSkipReason);
-        String topology = EdgeSnapDiagnostics.formatTopology(
-                current, cachedDexTiles, cachedSharedEdges, phoneInTopology);
-        return edgeSnapDiag.buildReport(settings, topology, recoveryFsm.formatVerifiedRoutes());
+        return edgeSnapDiag.buildReport(
+                settings,
+                topologyRegistry,
+                NativeTaskTransfer.exactSupportStatus(),
+                NativeTaskTransfer.handoffCapability().name(),
+                buttonObserver.formatSummary());
     }
 
     String probeNativeTransferCapabilities() {
-        return NativeTaskTransfer.probeCapabilities();
+        String report = NativeTaskTransfer.probeCapabilities(topologyRegistry);
+        recoveryFsm.setHandoffCapability(NativeTaskTransfer.handoffCapability());
+        return report;
+    }
+
+    String probeDragHandoff(List<MiracastPlatform.Screen> current) {
+        topologyRegistry.update(current);
+        var btn = buttonObserver.probe();
+        String probe = NativeTaskTransfer.probeCapabilities(topologyRegistry);
+        recoveryFsm.setHandoffCapability(NativeTaskTransfer.handoffCapability());
+        return "DexAdvanced MultiMonitor 1.2.1-dev.8 — Controlled Native Drag Handoff Probe\n"
+                + "physicalButtonObserver=" + buttonObserver.formatSummary() + "\n"
+                + "nativeDragHandoffCapability=" + NativeTaskTransfer.handoffCapability().name() + "\n"
+                + "exactTargetTransfer=" + NativeTaskTransfer.exactSupportStatus() + "\n"
+                + "topologyGeneration=" + topologyRegistry.generation() + "\n"
+                + "buttonState=" + btn.buttonState().name() + " (NEVER inferred from drag end or ACTION_CANCEL)\n\n"
+                + "CONTROLLED TEST INSTRUCTIONS:\n"
+                + "1. Hold physical left mouse button on a desktop window caption.\n"
+                + "2. Drag across the shared boundary to the destination display.\n"
+                + "3. Continue moving horizontally and vertically WITHOUT releasing the button.\n"
+                + "4. Release the button on the destination display, then tap Copy DEV8 Diagnostic.\n\n"
+                + probe;
     }
 
     Bundle listTransferableTasks(List<MiracastPlatform.Screen> current) {
-        return NativeTaskTransfer.listActiveTasksBundle(current);
+        topologyRegistry.update(current);
+        return NativeTaskTransfer.listActiveTasksBundle(topologyRegistry);
     }
 
     String testNativeTaskTransfer(int taskId, int targetDisplayId, String methodKey,
                                   List<MiracastPlatform.Screen> current) {
+        topologyRegistry.update(current);
         return NativeTaskTransfer.executeTransfer(
-                taskId, targetDisplayId, methodKey, current, edgeSnapDiag, recoveryFsm, true).report();
+                taskId, targetDisplayId, methodKey, topologyRegistry, edgeSnapDiag, recoveryFsm, true).report();
     }
 
     private boolean updatePhoneTopology(List<MiracastPlatform.Screen> current) {
@@ -1673,7 +1706,7 @@ final class WindowDragAssist {
                             tracker.appendNote("DRAG_START at=" + System.currentTimeMillis() + " delayMs=" + delayMs + " | " + event.detail());
                             long sid = edgeSnapDiag.beginDragSession(now, "delayMs=" + delayMs + " | " + event.detail());
                             lastObservedPointerDisplay = -1;
-                            recoveryFsm.onDragSessionStart(sid, now);
+                            recoveryFsm.onDragSessionStart(sid, now, topologyRegistry.generation());
                             startPostResetObserver(false, 0L);
                             startEdgePolling(event, now);
                         } else {
@@ -1773,7 +1806,7 @@ final class WindowDragAssist {
                     lastObservedPointerDisplay = tile.id();
                     if (prevDisp >= Display.DEFAULT_DISPLAY && prevDisp != tile.id()) {
                         long sid = edgeSnapDiag.currentSessionId();
-                        recoveryFsm.onPointerDisplayChanged(sid, prevDisp, tile.id());
+                        recoveryFsm.onPointerDisplayChanged(sid, prevDisp, tile.id(), now);
                         if (postResetPhase) maybeScheduleRecovery(sid);
                     }
                 }
@@ -1980,7 +2013,7 @@ final class WindowDragAssist {
                     edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, elapsedMs, elapsedMs,
                             lastEdgeFromId, lastEdgeToId, Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1,
                             "result=ok delayMs=" + delayMs + " | " + event.detail());
-                    recoveryFsm.onVirtualMouseResetOk(edgeSnapDiag.currentSessionId(), lastEdgeFromId, lastEdgeToId);
+                    recoveryFsm.onDev2ResetObserved(edgeSnapDiag.currentSessionId(), lastEdgeFromId, lastEdgeToId, elapsedMs);
                     Log.i(TAG, "Drag event " + event.type() + " -> RESET (delay=" + delayMs + "ms) | " + event.detail());
                 }
             } catch (Exception ex) {

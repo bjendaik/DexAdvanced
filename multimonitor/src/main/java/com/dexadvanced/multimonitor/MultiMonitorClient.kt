@@ -237,7 +237,7 @@ internal fun connectionProblemMessage(phase: String): Int? = when (phase) {
 }
 
 internal object MultiMonitorClient {
-    private const val USER_SERVICE_VERSION = 47
+    private const val USER_SERVICE_VERSION = 48
     val service = MutableStateFlow<IMultiMonitor?>(null)
     val bindingError = MutableStateFlow("")
     private var binding = false

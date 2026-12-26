@@ -509,6 +509,17 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         });
     }
 
+    @Override public void setNativeTransferMode(int modeCode) {
+        asShell(() -> {
+            windowDrag.setTransferMode(modeCode);
+            return null;
+        });
+    }
+
+    @Override public String probeDragHandoff() {
+        return asShell(() -> windowDrag.probeDragHandoff(platform().screens()));
+    }
+
     @Override public synchronized void restorePointerLayout() {
         asShell(() -> {
             recoverPointerLayout();

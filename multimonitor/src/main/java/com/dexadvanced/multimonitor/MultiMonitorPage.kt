@@ -98,7 +98,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
     var xferDisplays by remember { mutableStateOf<List<Bundle>>(emptyList()) }
     var xferSelectedTaskId by remember { mutableStateOf<Int?>(null) }
     var xferSelectedDisplayId by remember { mutableStateOf<Int?>(null) }
-    var xferSelectedMethod by remember { mutableStateOf(NativeTaskTransfer.METHOD_AUTO_EXACT) }
+    var xferSelectedMethod by remember { mutableStateOf(NativeTaskTransfer.METHOD_EXACT_AUTO) }
     var xferReport by remember { mutableStateOf("") }
     var xferError by remember { mutableStateOf("") }
     var xferCopied by remember { mutableStateOf(false) }
@@ -258,50 +258,69 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                     },
                 )
                 HorizontalDivider()
-                val recoveryEnabled = snapshot.getBoolean("dragRecoveryEnabled", false)
+                val transferMode = snapshot.getInt("dragTransferMode", 0)
                 val transferStatus = snapshot.getString("dragNativeTransferSupported").orEmpty().ifEmpty { "UNKNOWN" }
-                val continuousStatus = snapshot.getString("dragContinuousDragStatus").orEmpty().ifEmpty { "UNSUPPORTED" }
+                val continuousStatus = snapshot.getString("dragContinuousDragStatus").orEmpty().ifEmpty { "UNKNOWN" }
+                val btnAvail = snapshot.getString("dragButtonObserverStatus").orEmpty().ifEmpty { "UNKNOWN" }
+                val btnState = snapshot.getString("dragButtonState").orEmpty().ifEmpty { "UNKNOWN" }
+                val topoGen = snapshot.getLong("dragTopologyGeneration", 0L)
                 val verifiedRoutes = snapshot.getString("dragVerifiedRoutes").orEmpty().ifEmpty { "none" }
                 val recoveryState = snapshot.getString("dragRecoveryState").orEmpty().ifEmpty { "IDLE" }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                val lastResult = snapshot.getString("dragLastVerifiedResult").orEmpty().ifEmpty { "NONE" }
+                Text(
+                    stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_mode_title),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_title),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Text(
-                            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_desc),
-                            style = MaterialTheme.typography.bodySmall,
+                    listOf(
+                        0 to R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_mode_off,
+                        1 to R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_mode_exact,
+                        2 to R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_mode_continuous,
+                    ).forEach { (code, labelRes) ->
+                        FilterChip(
+                            selected = transferMode == code,
+                            enabled = remote != null && !working,
+                            onClick = { action(resource = null) { it.setNativeTransferMode(code) } },
+                            label = { Text(stringResource(labelRes)) },
                         )
                     }
-                    Switch(
-                        checked = recoveryEnabled,
-                        enabled = remote != null && !working,
-                        onCheckedChange = { next ->
-                            action(resource = null) { it.setEdgeSnapRecoveryEnabled(next) }
-                        },
-                    )
                 }
-                Text(
-                    stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_transfer_status, transferStatus),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_continuous_status, continuousStatus),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_routes, verifiedRoutes),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_state, recoveryState),
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_transfer_status, transferStatus), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_continuous_status, continuousStatus), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_routes, verifiedRoutes), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_btn_status, btnAvail, btnState), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_topo_gen, topoGen), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_state, recoveryState), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_last_result, lastResult), style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(
+                    enabled = remote != null && !xferRunning,
+                    onClick = {
+                        val service = remote ?: return@OutlinedButton
+                        xferRunning = true
+                        xferError = ""
+                        xferCopied = false
+                        scope.launch {
+                            try {
+                                xferReport = withContext(Dispatchers.IO) { service.probeDragHandoff() }
+                            } catch (err: Exception) {
+                                if (err is CancellationException) throw err
+                                xferError = err.message ?: err.javaClass.simpleName
+                            } finally {
+                                xferRunning = false
+                            }
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_handoff_btn))
+                }
             }
             dragErrorText.takeIf { it.isNotEmpty() }?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -942,11 +961,10 @@ private fun NativeTaskTransferSection(
 ) {
     val methods = remember {
         listOf(
-            NativeTaskTransfer.METHOD_AUTO_EXACT to "Auto (exact)",
+            NativeTaskTransfer.METHOD_EXACT_AUTO to "Auto (exact only)",
             NativeTaskTransfer.METHOD_ATM_MOVE_TASK to "ATM moveTaskToDisplay",
-            NativeTaskTransfer.METHOD_ATM_MOVE_ROOT_TASK to "ATM moveRootTaskToDisplay",
             NativeTaskTransfer.METHOD_WMSHELL_MOVE_TO_DISPLAY to "WMShell moveToDisplay",
-            NativeTaskTransfer.METHOD_WMSHELL_MOVE_TO_NEXT to "WMShell moveToNextDisplay",
+            NativeTaskTransfer.METHOD_WMSHELL_MOVE_TO_NEXT_COMPAT to "WMShell moveToNextDisplay (compat manual only)",
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

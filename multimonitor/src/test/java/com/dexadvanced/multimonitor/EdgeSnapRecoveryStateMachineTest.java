@@ -1,86 +1,98 @@
 package com.dexadvanced.multimonitor;
 
+import android.view.Display;
 import org.junit.Test;
+
+import java.util.List;
 
 import static org.junit.Assert.*;
 
 public class EdgeSnapRecoveryStateMachineTest {
 
-    @Test public void executesSingleShotRecoveryOnlyForVerifiedRouteAndMoveGesture() {
+    private static DisplayTopologyRegistry twoDisplayTopology() {
+        var reg = new DisplayTopologyRegistry();
+        reg.setDefaultDisplayDesktopEligible(false);
+        reg.update(List.of(
+                new MiracastPlatform.Screen(0, "local:0", "Phone", 1, 0, 1440, 3120, 480, 120f, Display.STATE_ON, 0, 0),
+                new MiracastPlatform.Screen(125, "hdmi:w", "Wired", MiracastPlatform.TYPE_WIRED, 125, 1920, 1080, 160, 60f, Display.STATE_ON, 0, 0),
+                new MiracastPlatform.Screen(126, "wifi:x", "Wifi", MiracastPlatform.TYPE_WIFI, 126, 1920, 1080, 160, 60f, Display.STATE_ON, 0, 0)
+        ));
+        return reg;
+    }
+
+    @Test public void rejectsMoveToNextDisplayAsExactRouteAndRejectsPhoneTarget() {
+        var topo = twoDisplayTopology();
         var fsm = new EdgeSnapRecoveryStateMachine();
-        // Resize gesture (ctrlType != 0) must be ignored as drag candidate.
-        fsm.onDragCandidate(new EdgeSnapRecoveryStateMachine.PendingDragCandidate(
-                54323, 113, 2, "Rect(100,100-900,700)", "freeform", "ResizeTaskPositioner", 1000L));
-        assertNull(fsm.pendingCandidate());
+        fsm.setMode(EdgeSnapRecoveryStateMachine.Mode.EXACT_TASK_TRANSFER);
+        // moveToNextDisplay MUST NEVER unlock an exact route!
+        fsm.markExactRouteVerified(125, 126, NativeTaskTransfer.METHOD_WMSHELL_MOVE_TO_NEXT_COMPAT);
+        assertNull(fsm.verifiedExactMethod(125, 126));
 
-        // Move gesture (ctrlType == 0) 300ms before session start binds cleanly.
         fsm.onDragCandidate(new EdgeSnapRecoveryStateMachine.PendingDragCandidate(
-                54323, 113, 0, "Rect(100,100-900,700)", "freeform", "ResizeTaskPositioner", 1000L));
-        fsm.onDragSessionStart(1L, 1300L);
-        fsm.onSharedEdgeApproach(1L, 113, 114);
-        fsm.onVirtualMouseResetOk(1L, 113, 114);
+                54323, 125, 0, "Rect(10,10-800,600)", "freeform", "ResizeTaskPositioner", 1000L, 1000L));
+        fsm.onDragSessionStart(1L, 1200L, topo.generation());
+        fsm.onSharedEdgeApproach(1L, 125, 0); // Phone d0 target!
+        fsm.onDev2ResetObserved(1L, 125, 0, 1250L);
         fsm.onPointerLockReleased(1L);
-        fsm.onPointerDisplayChanged(1L, 113, 114);
-        fsm.onSnapEvidence(1L, 54323, true, false, "Rect(964,0-1920,1024)");
+        fsm.onPointerDisplayChanged(1L, 125, 0, 1270L);
+        assertNull(fsm.evaluateExactTransferTrigger(1L, topo, 1300L, PhysicalButtonStateObserver.ButtonState.UNKNOWN));
+        assertTrue(fsm.snapshot().abortReason().contains("not_desktop_eligible"));
+    }
 
-        // Unverified route -> UNSUPPORTED!
-        assertNull(fsm.evaluateRecoveryTrigger(1L, true, 1400L));
-        assertEquals(EdgeSnapRecoveryStateMachine.State.UNSUPPORTED, fsm.state());
-
-        // Start a fresh session WITH verified route d113->d114.
-        fsm.markRouteVerified(113, 114, NativeTaskTransfer.METHOD_WMSHELL_MOVE_TO_NEXT);
+    @Test public void preservesFirstCrossingDirectionAndCancelsTokenOnReturnToSource() {
+        var topo = twoDisplayTopology();
+        var fsm = new EdgeSnapRecoveryStateMachine();
+        fsm.setMode(EdgeSnapRecoveryStateMachine.Mode.EXACT_TASK_TRANSFER);
+        fsm.markExactRouteVerified(125, 126, NativeTaskTransfer.METHOD_WMSHELL_MOVE_TO_DISPLAY);
         fsm.onDragCandidate(new EdgeSnapRecoveryStateMachine.PendingDragCandidate(
-                54323, 113, 0, "Rect(100,100-900,700)", "freeform", "ResizeTaskPositioner", 2000L));
-        fsm.onDragSessionStart(2L, 2250L);
-        fsm.onSharedEdgeApproach(2L, 113, 114);
-        fsm.onVirtualMouseResetOk(2L, 113, 114);
-        fsm.onPointerLockReleased(2L);
-        fsm.onPointerDisplayChanged(2L, 113, 114);
-        fsm.onSnapEvidence(2L, 54323, true, false, "Rect(964,0-1920,1024)");
-
-        var req = fsm.evaluateRecoveryTrigger(2L, true, 2350L);
-        assertNotNull(req);
-        assertEquals(54323, req.taskId());
-        assertEquals(113, req.sourceDisplayId());
-        assertEquals(114, req.targetDisplayId());
-        assertEquals(NativeTaskTransfer.METHOD_WMSHELL_MOVE_TO_NEXT, req.methodKey());
-        // Single-transfer-per-crossing invariant: second call returns null!
-        assertNull(fsm.evaluateRecoveryTrigger(2L, true, 2360L));
-
-        fsm.markTransferExecuting(2L);
-        fsm.onTransferResult(2L, EdgeSnapRecoveryStateMachine.TransferVerdict.MOVED_TO_TARGET, 114, 240L, "Rect(100,100-900,700)", "OK");
+                54323, 125, 0, "Rect(10,10-800,600)", "freeform", "ResizeTaskPositioner", 1000L, 1000L));
+        fsm.onDragSessionStart(1L, 1200L, topo.generation());
+        long tok1 = fsm.executionToken();
+        fsm.onSharedEdgeApproach(1L, 125, 126);
+        fsm.onDev2ResetObserved(1L, 125, 126, 1250L);
+        fsm.onPointerLockReleased(1L);
+        fsm.onPointerDisplayChanged(1L, 125, 126, 1270L);
+        // Pointer returns to source 125 -> immutable firstCrossingDirection stays d125->d126!
+        fsm.onPointerDisplayChanged(1L, 126, 125, 1400L);
         var snap = fsm.snapshot();
-        assertEquals(EdgeSnapRecoveryStateMachine.TriState.TRUE, snap.taskTransferVerified());
-        assertEquals(EdgeSnapRecoveryStateMachine.TriState.FALSE, snap.nativeDragContinuationSupported());
-        assertEquals(EdgeSnapRecoveryStateMachine.TriState.UNKNOWN, snap.continuousDragVerified());
-        assertEquals(EdgeSnapRecoveryStateMachine.State.DRAG_CONTINUATION_PENDING, snap.state());
+        assertEquals("d125->d126", snap.firstCrossingDirection());
+        assertEquals(125, snap.lastPointerDisplay());
+        assertEquals(EdgeSnapRecoveryStateMachine.TriState.TRUE, snap.pointerReturnedToSource());
+        assertEquals(EdgeSnapRecoveryStateMachine.State.CANCELLED, snap.state());
+        assertFalse(fsm.isTokenCurrent(1L, tok1, topo.generation()));
     }
 
-    @Test public void cancelsOnPointerReturnToSourceAndClearsRoutesOnTopologyChange() {
+    @Test public void wrongDisplayInvalidatesRouteAndBlocksContinuousHandoffWithoutVerifiedButtonState() {
+        var topo = twoDisplayTopology();
         var fsm = new EdgeSnapRecoveryStateMachine();
-        fsm.markRouteVerified(113, 114, NativeTaskTransfer.METHOD_WMSHELL_MOVE_TO_NEXT);
+        fsm.setMode(EdgeSnapRecoveryStateMachine.Mode.EXACT_TASK_TRANSFER);
+        fsm.markExactRouteVerified(125, 126, NativeTaskTransfer.METHOD_WMSHELL_MOVE_TO_DISPLAY);
         fsm.onDragCandidate(new EdgeSnapRecoveryStateMachine.PendingDragCandidate(
-                54323, 113, 0, "Rect(0,0-800,600)", "freeform", "ResizeTaskPositioner", 1000L));
-        fsm.onDragSessionStart(1L, 1200L);
-        fsm.onSharedEdgeApproach(1L, 113, 114);
-        fsm.onVirtualMouseResetOk(1L, 113, 114);
+                54323, 125, 0, "Rect(10,10-800,600)", "freeform", "ResizeTaskPositioner", 1000L, 1000L));
+        fsm.onDragSessionStart(1L, 1200L, topo.generation());
+        fsm.onSharedEdgeApproach(1L, 125, 126);
+        fsm.onDev2ResetObserved(1L, 125, 126, 1250L);
         fsm.onPointerLockReleased(1L);
-        fsm.onPointerDisplayChanged(1L, 113, 114);
-        // User changed direction back to source display 113 before transfer ran.
-        fsm.onPointerDisplayChanged(1L, 114, 113);
-        assertEquals(EdgeSnapRecoveryStateMachine.State.CANCELLED, fsm.state());
-        assertNull(fsm.evaluateRecoveryTrigger(1L, true, 1300L));
+        fsm.onPointerDisplayChanged(1L, 125, 126, 1270L);
 
-        fsm.onTopologyChanged("113,114->113");
-        assertTrue(fsm.snapshotVerifiedRoutes().isEmpty());
-    }
+        var req = fsm.evaluateExactTransferTrigger(1L, topo, 1300L, PhysicalButtonStateObserver.ButtonState.UNKNOWN);
+        assertNotNull(req);
+        // Simulate landing on d0 -> route invalidated!
+        fsm.onTransferResult(1L, req.executionToken(),
+                EdgeSnapRecoveryStateMachine.TransferVerdict.MOVED_TO_WRONG_DISPLAY, 0, 100L, 500L, "UNKNOWN", "landed_d0");
+        assertNull(fsm.verifiedExactMethod(125, 126));
 
-    @Test public void ignoresStalePendingCandidate() {
-        var fsm = new EdgeSnapRecoveryStateMachine();
+        // Continuous handoff requires SUPPORTED_VERIFIED + PRESSED button state.
+        fsm.setMode(EdgeSnapRecoveryStateMachine.Mode.CONTINUOUS_NATIVE_HANDOFF);
+        fsm.setHandoffCapability(EdgeSnapRecoveryStateMachine.HandoffCapability.UNSUPPORTED_CONFIRMED);
+        fsm.markExactRouteVerified(125, 126, NativeTaskTransfer.METHOD_WMSHELL_MOVE_TO_DISPLAY);
         fsm.onDragCandidate(new EdgeSnapRecoveryStateMachine.PendingDragCandidate(
-                54323, 113, 0, "Rect(0,0-800,600)", "freeform", "ResizeTaskPositioner", 1000L));
-        // 1500ms later (> PENDING_CANDIDATE_MAX_AGE_MS = 1000ms) -> must NOT bind!
-        fsm.onDragSessionStart(1L, 2500L);
-        assertEquals(-1, fsm.snapshot().identifiedTaskId());
+                54323, 125, 0, "Rect(10,10-800,600)", "freeform", "ResizeTaskPositioner", 2000L, 2000L));
+        fsm.onDragSessionStart(2L, 2100L, topo.generation());
+        fsm.onSharedEdgeApproach(2L, 125, 126);
+        fsm.onDev2ResetObserved(2L, 125, 126, 2150L);
+        fsm.onPointerLockReleased(2L);
+        fsm.onPointerDisplayChanged(2L, 125, 126, 2170L);
+        assertNull(fsm.evaluateExactTransferTrigger(2L, topo, 2200L, PhysicalButtonStateObserver.ButtonState.UNKNOWN));
     }
 }

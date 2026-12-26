@@ -25,5 +25,7 @@ interface IMultiMonitor {
     Bundle listActiveTasks() = 26;
     String testNativeTransfer(int taskId, int targetDisplayId, String methodKey) = 27;
     void setEdgeSnapRecoveryEnabled(boolean enabled) = 28;
+    void setNativeTransferMode(int modeCode) = 29;
+    String probeDragHandoff() = 30;
     void destroy() = 16777114;
 }

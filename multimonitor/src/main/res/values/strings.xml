@@ -110,7 +110,7 @@
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_copied">Edge Snap diagnostic copied.</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_copy">Copy diagnostic</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_failed">Diagnostic failed: %1$s</string>
-    <string name="zzz_mm_drag_zzzzzzzzzz_snap_guard_note">DEV7 keeps DEV2 reset (uinput, REL_X=1, 2dp, 0.5dp, 20ms, 0ms default) untouched. Adds ResizeTaskPositioner task ID matching, 17-state recovery FSM, display_move parsing, and stack-trace filtering.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzz_snap_guard_note">DEV8 preserves DEV2 reset (uinput, REL_X=1, 2dp, 0.5dp, 20ms, 0ms default) 100% unchanged. Fixes clock discontinuities (~7.8s), MultiDisplayTaskMover / onAppTiled / maximize parsing, and enforces exact-target transfer safety.</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_running">Collecting…</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_summary">Diagnostic ready (%1$d chars).</string>
     <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_button">Test Native Transfer</string>
@@ -121,18 +121,27 @@
     <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_empty_tasks">Tap Refresh Windows to list active tasks.</string>
     <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_failed">Transfer failed: %1$s</string>
     <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_method_label">Transfer method</string>
-    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_note">Successful manual tests unlock that exact display route for optional Native Edge Snap Recovery. Continuous drag ownership cannot be transferred under non-root Shizuku UID 2000.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_note">moveToNextDisplay is relative and manual compatibility ONLY (d126→d125 landed on d0 fullscreen in DEV7). Automatic transfer requires an exact-target verified direction.</string>
     <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_probe_button">Probe Transfer APIs</string>
     <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_refresh_button">Refresh Windows</string>
     <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_running">Running…</string>
     <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_summary">Result ready (%1$d chars).</string>
     <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_task_label">Active window (task)</string>
-    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_title">Native Task Transfer Test (DEV7)</string>
-    <string name="zzz_mm_drag_zzzzzzzzzzzz_dev7_continuous_status">Continuous Drag: %1$s (non-root UID 2000)</string>
-    <string name="zzz_mm_drag_zzzzzzzzzzzz_dev7_copy_diag">Copy DEV7 Diagnostic</string>
-    <string name="zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_desc">Experimental recovery using only routes verified by Manual Native Task Transfer. Off by default; independent of DEV2 reset.</string>
-    <string name="zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_state">Recovery FSM: %1$s</string>
-    <string name="zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_title">Native Edge Snap Recovery (Experimental)</string>
-    <string name="zzz_mm_drag_zzzzzzzzzzzz_dev7_routes">Verified routes: %1$s</string>
-    <string name="zzz_mm_drag_zzzzzzzzzzzz_dev7_transfer_status">Native Transfer: %1$s</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_title">Manual Native Task Transfer Test (DEV8)</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzz_dev7_continuous_status">Native Drag Handoff: %1$s</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzz_dev7_copy_diag">Copy DEV8 Diagnostic</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_desc">Default Off; never blocks or replaces DEV2 Virtual Mouse Reset.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_state">Session FSM: %1$s</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_title">Native window transfer (DEV8)</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzz_dev7_routes">Directional routes: %1$s</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzz_dev7_transfer_status">Exact-target transfer: %1$s</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzz_dev8_btn_status">Physical mouse button: %1$s (%2$s)</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzz_dev8_copy_diag">Copy DEV8 Diagnostic</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzz_dev8_handoff_btn">Native Drag Handoff Test</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzz_dev8_last_result">Last verified result: %1$s</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzz_dev8_mode_continuous">Continuous Handoff (Exp)</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzz_dev8_mode_exact">Exact Task Transfer</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzz_dev8_mode_off">Off</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzz_dev8_mode_title">Native window transfer</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzz_dev8_topo_gen">Topology gen: %1$d (Shizuku UID 2000)</string>
 </resources>
