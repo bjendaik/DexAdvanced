@@ -166,4 +166,14 @@
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_label">Virtual mouse reset target</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_phone">Display 0 — Legacy Phone</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzz_dev11_recommended_note">Recommended experimental config (Phone Pointer OFF): Immediate reset on drag start + Display 0 — Legacy Phone. Note: Display 0 routing may wake the phone screen.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_dev2_override_desc">Developer testing only: bypasses automatic Display 0 / Independent Display routing and forces original DEV2 external routing.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_dev2_override_title">Force original DEV2 baseline</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_available">Available</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_status">Independent display: %1$s</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_unavailable">Unavailable</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_unverified">Unverified</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_dev2">Original DEV2</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_display0">Display 0</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_independent">Independent Display</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_status">Reset route: %1$s</string>
 </resources>

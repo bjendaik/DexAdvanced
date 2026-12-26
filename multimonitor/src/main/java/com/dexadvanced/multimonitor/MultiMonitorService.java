@@ -489,7 +489,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     }
 
     @Override public String probeSamsungDragApis() {
-        return asShell(SamsungDragApiProbe::run);
+        return asShell(() -> "Retired in DEV12");
     }
 
     @Override public String collectEdgeSnapDiagnostic() {

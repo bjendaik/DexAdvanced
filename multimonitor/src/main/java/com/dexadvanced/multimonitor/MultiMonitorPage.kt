@@ -4,6 +4,7 @@ import com.dexadvanced.bridge.tutorialAnchor
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -31,7 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -81,29 +80,18 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
     val scope = rememberCoroutineScope()
     val remote by MultiMonitorClient.service.collectAsState()
     val bindingError by MultiMonitorClient.bindingError.collectAsState()
+    val developerMode = remember(context) {
+        context.getSharedPreferences("lab", Context.MODE_PRIVATE).getBoolean("experimental_modules", false)
+    }
     var snapshot by remember { mutableStateOf(Bundle.EMPTY) }
     var operationError by remember { mutableStateOf("") }
     var refreshError by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     var startingSearch by remember { mutableStateOf(false) }
-    var probeRunning by remember { mutableStateOf(false) }
-    var probeReport by remember { mutableStateOf("") }
-    var probeError by remember { mutableStateOf("") }
-    var probeCopied by remember { mutableStateOf(false) }
     var snapDiagRunning by remember { mutableStateOf(false) }
     var snapDiagReport by remember { mutableStateOf("") }
     var snapDiagError by remember { mutableStateOf("") }
     var snapDiagCopied by remember { mutableStateOf(false) }
-    var xferRunning by remember { mutableStateOf(false) }
-    var xferTasks by remember { mutableStateOf<List<Bundle>>(emptyList()) }
-    var xferDesks by remember { mutableStateOf<List<Bundle>>(emptyList()) }
-    var xferDisplays by remember { mutableStateOf<List<Bundle>>(emptyList()) }
-    var xferSelectedTaskId by remember { mutableStateOf<Int?>(null) }
-    var xferSelectedDisplayId by remember { mutableStateOf<Int?>(null) }
-    var xferSelectedDeskId by remember { mutableStateOf<Int?>(null) }
-    var xferReport by remember { mutableStateOf("") }
-    var xferError by remember { mutableStateOf("") }
-    var xferCopied by remember { mutableStateOf(false) }
     LaunchedEffect(shizuku) {
         if (shizuku == ShizukuStatus.READY) MultiMonitorClient.ensureBound(context)
         else MultiMonitorClient.unavailable()
@@ -252,54 +240,47 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                         )
                     }
                 }
-                EdgeDragDelaySelector(
-                    selectedMs = snapshot.getInt("dragResetDelayMs", 0),
-                    enabled = remote != null && !working,
-                    onSelect = { delayMs ->
-                        action(resource = null) { MultiMonitorClient.setDragResetDelay(it, delayMs) }
-                    },
+                val effRoute = snapshot.getString("dragEffectiveRoute").orEmpty()
+                val indStatus = snapshot.getString("dragIndependentStatus").orEmpty()
+                val routeDeferred = snapshot.getBoolean("dragRouteDeferred", false)
+                val dev2Forced = snapshot.getBoolean("dragDev2BaselineForced", false)
+                val routeLabelRes = when (effRoute) {
+                    ResetRoutePolicy.RouteKind.DISPLAY_0.label -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_display0
+                    ResetRoutePolicy.RouteKind.INDEPENDENT_DISPLAY.label -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_independent
+                    else -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_dev2
+                }
+                Text(
+                    stringResource(
+                        R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_status,
+                        stringResource(routeLabelRes),
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
                 )
-                HorizontalDivider()
-                val legacyEnabled = snapshot.getBoolean("dragLegacyEnabled", false)
-                val legacyImmediate = snapshot.getBoolean("dragLegacyImmediate", true)
-                val legacyTarget = snapshot.getInt("dragLegacyTarget", LegacyResetExperiment.TARGET_DISPLAY_0)
-                val legacyReqTrigger = snapshot.getString("dragLegacyRequestedTrigger").orEmpty().ifEmpty { "edge_triggered" }
-                val legacyEffTrigger = snapshot.getString("dragLegacyEffectiveTrigger").orEmpty().ifEmpty { "edge_triggered" }
-                val legacyReqTarget = snapshot.getString("dragLegacyRequestedTarget").orEmpty().ifEmpty { "external" }
-                val legacyEffTarget = snapshot.getString("dragLegacyEffectiveTarget").orEmpty().ifEmpty { "external" }
-                val legacyRouteOk = snapshot.getBoolean("dragLegacyRouteVerified", false)
-                val legacyRouteFail = snapshot.getString("dragLegacyRouteFailure").orEmpty()
-                val legacyDeferred = snapshot.getBoolean("dragLegacyDeferred", false)
-                val legacyPhoneWake = snapshot.getBoolean("dragLegacyPhoneWake", false)
-                val flowPointerState = snapshot.getInt("flowPointerState", -1)
-                val phonePtrOn = flowPointerState == 1
-                val phonePtrOff = flowPointerState == 0
-                val phoneExcludedFromTopology = snapshot.getInt("dragPhoneInTopology", -1) == 0
-                val display0Eligible = phonePtrOff && phoneExcludedFromTopology
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_legacy_title),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Text(
-                            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_legacy_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                if (indStatus.isNotEmpty() && indStatus != ResetRoutePolicy.IndependentDisplayStatus.NOT_NEEDED.label) {
+                    val indLabelRes = when (indStatus) {
+                        ResetRoutePolicy.IndependentDisplayStatus.AVAILABLE.label -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_available
+                        ResetRoutePolicy.IndependentDisplayStatus.UNVERIFIED.label -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_unverified
+                        else -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_unavailable
                     }
-                    Switch(
-                        checked = legacyEnabled,
-                        enabled = remote != null && !working,
-                        onCheckedChange = { next ->
-                            action(resource = null) { it.setLegacyResetExperiment(next, legacyImmediate, legacyTarget) }
-                        },
+                    Text(
+                        stringResource(
+                            R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_status,
+                            stringResource(indLabelRes),
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                if (legacyEnabled) {
+                if (routeDeferred) {
+                    Text(
+                        stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_deferred),
+                        color = MaterialTheme.colorScheme.secondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (developerMode) {
+                    HorizontalDivider()
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -307,175 +288,22 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_immediate_title),
+                                stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_dev2_override_title),
                                 style = MaterialTheme.typography.labelLarge,
                             )
                             Text(
-                                stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_immediate_desc),
+                                stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_dev2_override_desc),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
                         Switch(
-                            checked = legacyImmediate,
+                            checked = dev2Forced,
                             enabled = remote != null && !working,
                             onCheckedChange = { next ->
-                                action(resource = null) { it.setLegacyResetExperiment(true, next, legacyTarget) }
+                                action(resource = null) { it.setForceDev2Baseline(next) }
                             },
                         )
                     }
-                    Text(
-                        stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_label),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        FilterChip(
-                            selected = legacyTarget == LegacyResetExperiment.TARGET_EXTERNAL,
-                            enabled = remote != null && !working,
-                            onClick = {
-                                action(resource = null) {
-                                    it.setLegacyResetExperiment(true, legacyImmediate, LegacyResetExperiment.TARGET_EXTERNAL)
-                                }
-                            },
-                            label = { Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_external)) },
-                        )
-                        FilterChip(
-                            selected = legacyTarget == LegacyResetExperiment.TARGET_DISPLAY_0 && display0Eligible,
-                            enabled = remote != null && !working && display0Eligible,
-                            onClick = {
-                                action(resource = null) {
-                                    it.setLegacyResetExperiment(true, legacyImmediate, LegacyResetExperiment.TARGET_DISPLAY_0)
-                                }
-                            },
-                            label = { Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_phone)) },
-                        )
-                    }
-                    Text(
-                        stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzz_dev11_recommended_note),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    if (phonePtrOn && legacyTarget == LegacyResetExperiment.TARGET_DISPLAY_0) {
-                        Text(
-                            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_phone_pointer_block),
-                            color = MaterialTheme.colorScheme.secondary,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    Text(
-                        stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_status_trigger, legacyReqTrigger, legacyEffTrigger),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        stringResource(
-                            R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_status_target,
-                            legacyReqTarget,
-                            legacyEffTarget,
-                            if (legacyRouteOk) "VERIFIED" else "UNVERIFIED",
-                            legacyRouteFail.ifEmpty { "NONE" },
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    if (legacyDeferred) {
-                        Text(
-                            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_deferred),
-                            color = MaterialTheme.colorScheme.secondary,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    if (legacyPhoneWake) {
-                        Text(
-                            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_phone_wake),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-                HorizontalDivider()
-                val transferMode = snapshot.getInt("dragTransferMode", 1)
-                val transferStatus = snapshot.getString("dragNativeTransferSupported").orEmpty().ifEmpty { "SUPPORTED_VERIFIED" }
-                val continuousStatus = snapshot.getString("dragContinuousDragStatus").orEmpty().ifEmpty { "SUPPORTED_VERIFIED" }
-                val slowEdgeStatus = snapshot.getString("dragSlowFirstEdgeStatus").orEmpty().ifEmpty { "UNRESOLVED" }
-                val explicitStatus = snapshot.getString("dragExplicitTransferStatus").orEmpty().ifEmpty { "SUPPORTED_VERIFIED" }
-                val antiSnapStatus = snapshot.getString("dragAntiSnapCapability").orEmpty().ifEmpty { "UNSUPPORTED_CONFIRMED" }
-                val observedCrossings = snapshot.getString("dragObservedCrossings").orEmpty().ifEmpty { "none" }
-                val deskMap = snapshot.getString("dragDisplayDeskMap").orEmpty().ifEmpty { "none" }
-                val mouseDev = snapshot.getString("dragPhysicalMouseDevice").orEmpty().ifEmpty { "UNKNOWN" }
-                val btnAvail = snapshot.getString("dragButtonObserverStatus").orEmpty().ifEmpty { "UNKNOWN" }
-                val btnState = snapshot.getString("dragButtonState").orEmpty().ifEmpty { "UNKNOWN" }
-                val topoGen = snapshot.getLong("dragTopologyGeneration", 0L)
-                val verifiedRoutes = snapshot.getString("dragVerifiedRoutes").orEmpty().ifEmpty { "none" }
-                val recoveryState = snapshot.getString("dragRecoveryState").orEmpty().ifEmpty { "IDLE" }
-                val lastResult = snapshot.getString("dragLastVerifiedResult").orEmpty().ifEmpty { "NONE" }
-                Text(
-                    stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_mode_title),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Text(
-                    stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    listOf(
-                        0 to R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_mode_off,
-                        1 to R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_mode_exact,
-                        2 to R.string.zzz_mm_drag_zzzzzzzzzzzzzz_dev9_mode_antisnap,
-                    ).forEach { (code, labelRes) ->
-                        FilterChip(
-                            selected = transferMode == code,
-                            enabled = remote != null && !working,
-                            onClick = { action(resource = null) { it.setNativeTransferMode(code) } },
-                            label = { Text(stringResource(labelRes)) },
-                        )
-                    }
-                }
-                if (transferMode == 2) {
-                    Text(
-                        stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzz_dev9_stab_unavailable),
-                        color = MaterialTheme.colorScheme.secondary,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_transfer_status, transferStatus), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_continuous_status, continuousStatus), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzz_dev9_slow_edge_status, slowEdgeStatus), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzz_dev9_explicit_status, explicitStatus), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzz_dev9_antisnap_status, antiSnapStatus), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzz_dev9_observed_crossings, observedCrossings), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzz_dev9_desk_map, deskMap), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_routes, verifiedRoutes), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzz_dev9_mouse_device, mouseDev), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_btn_status, btnAvail, btnState), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_topo_gen, topoGen), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_state, recoveryState), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_last_result, lastResult), style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(
-                    enabled = remote != null && !xferRunning,
-                    onClick = {
-                        val service = remote ?: return@OutlinedButton
-                        xferRunning = true
-                        xferError = ""
-                        xferCopied = false
-                        scope.launch {
-                            try {
-                                xferReport = withContext(Dispatchers.IO) { service.probeDragHandoff() }
-                            } catch (err: Exception) {
-                                if (err is CancellationException) throw err
-                                xferError = err.message ?: err.javaClass.simpleName
-                            } finally {
-                                xferRunning = false
-                            }
-                        }
-                    },
-                ) {
-                    Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_handoff_btn))
                 }
             }
             dragErrorText.takeIf { it.isNotEmpty() }?.let {
@@ -489,41 +317,6 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                 if (showFlowPointerSwitch || showDragSwitch || showDragRecovery || dragErrorText.isNotEmpty()) {
                     HorizontalDivider()
                 }
-                SamsungDragApiProbeSection(
-                    running = probeRunning,
-                    report = probeReport,
-                    error = probeError,
-                    copied = probeCopied,
-                    onProbe = {
-                        val service = remote ?: return@SamsungDragApiProbeSection
-                        if (probeRunning) return@SamsungDragApiProbeSection
-                        probeRunning = true
-                        probeError = ""
-                        probeCopied = false
-                        scope.launch {
-                            try {
-                                val text = withContext(Dispatchers.IO) { service.probeSamsungDragApis() }
-                                probeReport = text
-                            } catch (err: Exception) {
-                                if (err is CancellationException) throw err
-                                probeError = err.message ?: err.javaClass.simpleName
-                                com.dexadvanced.shizuku.DiagnosticLog.report(
-                                    context, "multimonitor", "drag.api_probe", err, "MultiMonitorPage.probe",
-                                )
-                            } finally {
-                                probeRunning = false
-                            }
-                        }
-                    },
-                    onCopy = {
-                        if (probeReport.isNotEmpty()) {
-                            val clip = ClipData.newPlainText("Samsung Drag API Probe", probeReport)
-                            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
-                            probeCopied = true
-                        }
-                    },
-                )
-                HorizontalDivider()
                 EdgeSnapDiagnosticSection(
                     running = snapDiagRunning,
                     report = snapDiagReport,
@@ -552,115 +345,9 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                     },
                     onCopy = {
                         if (snapDiagReport.isNotEmpty()) {
-                            val clip = ClipData.newPlainText("Edge Snap Diagnostic", snapDiagReport)
+                            val clip = ClipData.newPlainText("Multi Monitor Drag Diagnostic", snapDiagReport)
                             context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
                             snapDiagCopied = true
-                        }
-                    },
-                )
-                HorizontalDivider()
-                NativeTaskTransferSection(
-                    running = xferRunning,
-                    tasks = xferTasks,
-                    desks = xferDesks,
-                    displays = xferDisplays,
-                    selectedTaskId = xferSelectedTaskId,
-                    selectedDisplayId = xferSelectedDisplayId,
-                    selectedDeskId = xferSelectedDeskId,
-                    report = xferReport,
-                    error = xferError,
-                    copied = xferCopied,
-                    onSelectTask = { xferSelectedTaskId = it },
-                    onSelectDisplay = {
-                        xferSelectedDisplayId = it
-                        xferSelectedDeskId = xferDesks.firstOrNull { d -> d.getInt("displayId") == it }?.getInt("deskId")
-                    },
-                    onSelectDesk = { xferSelectedDeskId = it },
-                    onRefresh = {
-                        val service = remote ?: return@NativeTaskTransferSection
-                        if (xferRunning) return@NativeTaskTransferSection
-                        xferRunning = true
-                        xferError = ""
-                        xferCopied = false
-                        scope.launch {
-                            try {
-                                val bundle = withContext(Dispatchers.IO) { service.listActiveTasks() }
-                                val taskList = bundle.rows("tasks")
-                                val deskList = bundle.rows("desks")
-                                val displayList = bundle.rows("displays")
-                                xferTasks = taskList
-                                xferDesks = deskList
-                                xferDisplays = displayList
-                                if (xferSelectedTaskId == null || taskList.none { it.getInt("taskId") == xferSelectedTaskId }) {
-                                    xferSelectedTaskId = taskList.firstOrNull { !it.getBoolean("deskOrContainer") }?.getInt("taskId")
-                                        ?: taskList.firstOrNull()?.getInt("taskId")
-                                }
-                                if (xferSelectedDisplayId == null || displayList.none { it.getInt("id") == xferSelectedDisplayId }) {
-                                    val srcDisp = taskList.firstOrNull { it.getInt("taskId") == xferSelectedTaskId }?.getInt("displayId")
-                                    xferSelectedDisplayId = displayList.firstOrNull { it.getInt("id") != srcDisp && it.getBoolean("desktopEligible") }?.getInt("id")
-                                        ?: displayList.firstOrNull { it.getBoolean("desktopEligible") }?.getInt("id")
-                                }
-                                xferSelectedDeskId = deskList.firstOrNull { it.getInt("displayId") == xferSelectedDisplayId }?.getInt("deskId")
-                            } catch (err: Exception) {
-                                if (err is CancellationException) throw err
-                                xferError = err.message ?: err.javaClass.simpleName
-                                com.dexadvanced.shizuku.DiagnosticLog.report(
-                                    context, "multimonitor", "drag.native_transfer_list", err, "MultiMonitorPage.xferList",
-                                )
-                            } finally {
-                                xferRunning = false
-                            }
-                        }
-                    },
-                    onProbe = {
-                        val service = remote ?: return@NativeTaskTransferSection
-                        if (xferRunning) return@NativeTaskTransferSection
-                        xferRunning = true
-                        xferError = ""
-                        xferCopied = false
-                        scope.launch {
-                            try {
-                                xferReport = withContext(Dispatchers.IO) { service.probeNativeTransfer() }
-                            } catch (err: Exception) {
-                                if (err is CancellationException) throw err
-                                xferError = err.message ?: err.javaClass.simpleName
-                                com.dexadvanced.shizuku.DiagnosticLog.report(
-                                    context, "multimonitor", "drag.native_transfer_probe", err, "MultiMonitorPage.xferProbe",
-                                )
-                            } finally {
-                                xferRunning = false
-                            }
-                        }
-                    },
-                    onTest = {
-                        val service = remote ?: return@NativeTaskTransferSection
-                        val taskId = xferSelectedTaskId ?: return@NativeTaskTransferSection
-                        val displayId = xferSelectedDisplayId ?: return@NativeTaskTransferSection
-                        if (xferRunning) return@NativeTaskTransferSection
-                        xferRunning = true
-                        xferError = ""
-                        xferCopied = false
-                        scope.launch {
-                            try {
-                                xferReport = withContext(Dispatchers.IO) {
-                                    service.testExactDeskTransfer(taskId, displayId, xferSelectedDeskId ?: -1)
-                                }
-                            } catch (err: Exception) {
-                                if (err is CancellationException) throw err
-                                xferError = err.message ?: err.javaClass.simpleName
-                                com.dexadvanced.shizuku.DiagnosticLog.report(
-                                    context, "multimonitor", "drag.native_transfer_test", err, "MultiMonitorPage.xferTest",
-                                )
-                            } finally {
-                                xferRunning = false
-                            }
-                        }
-                    },
-                    onCopy = {
-                        if (xferReport.isNotEmpty()) {
-                            val clip = ClipData.newPlainText("Exact Desk Transfer Report", xferReport)
-                            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
-                            xferCopied = true
                         }
                     },
                 )
@@ -947,97 +634,6 @@ private fun MonitorCard(content: @Composable () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EdgeDragDelaySelector(
-    selectedMs: Int,
-    enabled: Boolean,
-    onSelect: (Int) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            stringResource(R.string.zzz_mm_drag_zzzzzzzz_edge_delay_label),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            WindowDragAssist.ALLOWED_RESET_DELAYS_MS.forEach { delayMs ->
-                FilterChip(
-                    selected = selectedMs == delayMs,
-                    enabled = enabled,
-                    onClick = { if (selectedMs != delayMs) onSelect(delayMs) },
-                    label = { Text(stringResource(R.string.zzz_mm_drag_z_delay_ms, delayMs)) },
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SamsungDragApiProbeSection(
-    running: Boolean,
-    report: String,
-    error: String,
-    copied: Boolean,
-    onProbe: () -> Unit,
-    onCopy: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OutlinedButton(onClick = onProbe, enabled = !running) {
-                Text(stringResource(if (running) R.string.zzz_mm_drag_zzzzzzzzz_probe_running else R.string.zzz_mm_drag_zzzzzzzzz_probe_button))
-            }
-            OutlinedButton(onClick = onCopy, enabled = !running && report.isNotEmpty()) {
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzz_probe_copy))
-            }
-        }
-        if (error.isNotEmpty()) {
-            Text(
-                stringResource(R.string.zzz_mm_drag_zzzzzzzzz_probe_failed, error),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        if (report.isNotEmpty()) {
-            Text(
-                stringResource(R.string.zzz_mm_drag_zzzzzzzzz_probe_summary, report.length),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (copied) {
-                Text(
-                    stringResource(R.string.zzz_mm_drag_zzzzzzzzz_probe_copied),
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            val preview = remember(report) {
-                if (report.length > 12_000) report.take(12_000) + "\n… (preview truncated; Copy report includes all ${report.length} chars)"
-                else report
-            }
-            SelectionContainer {
-                Text(
-                    text = preview,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 260.dp)
-                        .verticalScroll(rememberScrollState())
-                        .horizontalScroll(rememberScrollState()),
-                    fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
 private fun EdgeSnapDiagnosticSection(
     running: Boolean,
     report: String,
@@ -1047,10 +643,6 @@ private fun EdgeSnapDiagnosticSection(
     onCopy: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            stringResource(R.string.zzz_mm_drag_zzzzzzzzzz_snap_guard_note),
-            style = MaterialTheme.typography.bodySmall,
-        )
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1084,188 +676,6 @@ private fun EdgeSnapDiagnosticSection(
             }
             val preview = remember(report) {
                 if (report.length > 12_000) report.take(12_000) + "\n… (preview truncated; Copy diagnostic includes all ${report.length} chars)"
-                else report
-            }
-            SelectionContainer {
-                Text(
-                    text = preview,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 260.dp)
-                        .verticalScroll(rememberScrollState())
-                        .horizontalScroll(rememberScrollState()),
-                    fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun NativeTaskTransferSection(
-    running: Boolean,
-    tasks: List<Bundle>,
-    desks: List<Bundle>,
-    displays: List<Bundle>,
-    selectedTaskId: Int?,
-    selectedDisplayId: Int?,
-    selectedDeskId: Int?,
-    report: String,
-    error: String,
-    copied: Boolean,
-    onSelectTask: (Int) -> Unit,
-    onSelectDisplay: (Int) -> Unit,
-    onSelectDesk: (Int?) -> Unit,
-    onRefresh: () -> Unit,
-    onProbe: () -> Unit,
-    onTest: () -> Unit,
-    onCopy: () -> Unit,
-) {
-    val displayDesks = remember(desks, selectedDisplayId) {
-        desks.filter { selectedDisplayId == null || it.getInt("displayId") == selectedDisplayId }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_title),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        Text(
-            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_note),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OutlinedButton(onClick = onProbe, enabled = !running) {
-                Text(stringResource(if (running) R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_running else R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_probe_button))
-            }
-            OutlinedButton(onClick = onRefresh, enabled = !running) {
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_refresh_button))
-            }
-            OutlinedButton(
-                onClick = onTest,
-                enabled = !running && selectedTaskId != null && selectedDisplayId != null,
-            ) {
-                Text(stringResource(if (running) R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_running else R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_button))
-            }
-            OutlinedButton(onClick = onCopy, enabled = !running && report.isNotEmpty()) {
-                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_copy))
-            }
-        }
-        Text(
-            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_task_label),
-            style = MaterialTheme.typography.labelMedium,
-        )
-        if (tasks.isEmpty()) {
-            Text(
-                stringResource(R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_empty_tasks),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        } else {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                tasks.forEach { task ->
-                    val tid = task.getInt("taskId")
-                    val disp = task.getInt("displayId")
-                    val mode = task.getString("windowingMode").orEmpty()
-                    val bounds = task.getString("bounds").orEmpty()
-                    val isDesk = task.getBoolean("deskOrContainer")
-                    val comp = task.getString("component").orEmpty().substringBefore('/').takeLast(24)
-                    val label = "#$tid $comp (d$disp $mode $bounds)" + if (isDesk) " [DESK]" else ""
-                    FilterChip(
-                        selected = selectedTaskId == tid,
-                        onClick = { onSelectTask(tid) },
-                        enabled = !running,
-                        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    )
-                }
-            }
-        }
-        Text(
-            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_display_label),
-            style = MaterialTheme.typography.labelMedium,
-        )
-        if (displays.isEmpty()) {
-            Text(
-                stringResource(R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_empty_displays),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        } else {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                displays.forEach { d ->
-                    val id = d.getInt("id")
-                    val kind = d.getString("kind").orEmpty()
-                    val w = d.getInt("width")
-                    val h = d.getInt("height")
-                    FilterChip(
-                        selected = selectedDisplayId == id,
-                        onClick = { onSelectDisplay(id) },
-                        enabled = !running,
-                        label = { Text("d$id ($kind ${w}x$h)") },
-                    )
-                }
-            }
-        }
-        Text(
-            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzz_dev9_desk_label),
-            style = MaterialTheme.typography.labelMedium,
-        )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            FilterChip(
-                selected = selectedDeskId == null,
-                onClick = { onSelectDesk(null) },
-                enabled = !running,
-                label = { Text("Auto") },
-            )
-            displayDesks.forEach { dk ->
-                val deskId = dk.getInt("deskId")
-                val dispId = dk.getInt("displayId")
-                val vis = dk.getBoolean("visible")
-                val sz = dk.getInt("childCount")
-                FilterChip(
-                    selected = selectedDeskId == deskId,
-                    onClick = { onSelectDesk(deskId) },
-                    enabled = !running,
-                    label = { Text("d$dispId -> #$deskId (${if (vis) "vis" else "hid"}, sz=$sz)") },
-                )
-            }
-        }
-        if (error.isNotEmpty()) {
-            Text(
-                stringResource(R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_failed, error),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        if (report.isNotEmpty()) {
-            Text(
-                stringResource(R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_summary, report.length),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (copied) {
-                Text(
-                    stringResource(R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_copied),
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            val preview = remember(report) {
-                if (report.length > 12_000) report.take(12_000) + "\n… (preview truncated; Copy report includes all ${report.length} chars)"
                 else report
             }
             SelectionContainer {

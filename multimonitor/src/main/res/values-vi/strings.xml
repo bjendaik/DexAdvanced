@@ -166,4 +166,14 @@
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_label">Đích định tuyến chuột ảo reset</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_phone">Display 0 — Điện thoại (cũ)</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzz_dev11_recommended_note">Cấu hình thử nghiệm khuyến nghị (khi Phone Pointer TẮT): Reset ngay khi bắt đầu kéo + Display 0 — Điện thoại (cũ). Lưu ý: định tuyến Display 0 có thể làm sáng màn hình điện thoại.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_dev2_override_desc">Chỉ dùng cho kiểm thử nhà phát triển: bỏ qua định tuyến tự động Display 0 / Màn hình độc lập và ép dùng định tuyến ngoài DEV2 gốc.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_dev2_override_title">Ép dùng chuẩn gốc DEV2</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_available">Khả dụng</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_status">Màn hình độc lập: %1$s</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_unavailable">Không khả dụng</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_unverified">Chưa xác minh</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_dev2">DEV2 gốc</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_display0">Display 0</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_independent">Màn hình độc lập</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_status">Đích reset: %1$s</string>
 </resources>

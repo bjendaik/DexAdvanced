@@ -619,7 +619,7 @@ final class NativeTaskTransfer {
                 String lower = m.getName().toLowerCase(Locale.ROOT);
                 for (String kw : keywords) {
                     if (lower.contains(kw.toLowerCase(Locale.ROOT))) {
-                        hits.add("    * " + SamsungDragApiProbe.formatSignature(m));
+                        hits.add("    * " + formatMethodSignature(m));
                         break;
                     }
                 }
@@ -629,6 +629,18 @@ final class NativeTaskTransfer {
         } catch (Throwable ex) {
             return "- " + className + " => NOT_LOADABLE (" + ex.getClass().getSimpleName() + ")\n";
         }
+    }
+
+    private static String formatMethodSignature(Method m) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(m.getReturnType().getSimpleName()).append(' ').append(m.getName()).append('(');
+        Class<?>[] params = m.getParameterTypes();
+        for (int i = 0; i < params.length; i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(params[i].getSimpleName());
+        }
+        sb.append(')');
+        return sb.toString();
     }
 
     private static String inspectClassLoadable(String className) {
