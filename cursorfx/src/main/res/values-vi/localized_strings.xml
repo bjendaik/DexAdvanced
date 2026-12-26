@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cfx_title">Hiệu ứng con trỏ</string>
+    <string name="cfx_poc_subtitle">DEV POC · Thay thế PointerIcon Bitmap hệ thống (không root, không overlay)</string>
+
+    <string name="cfx_overview_status">Trạng thái</string>
+    <string name="cfx_overview_dex">Màn hình DeX</string>
+    <string name="cfx_overview_open">Mở Hiệu ứng con trỏ</string>
+
+    <string name="cfx_status_idle">Con trỏ Samsung mặc định</string>
+    <string name="cfx_status_active">Đang thử con trỏ tùy chỉnh (còn %1$ds)</string>
+    <string name="cfx_status_restored">Đã khôi phục con trỏ Samsung</string>
+    <string name="cfx_status_blocked">Đã chặn (ứng dụng khác đang dùng con trỏ)</string>
+    <string name="cfx_status_error">Lỗi</string>
+    <string name="cfx_status_working">Đang xử lý…</string>
+
+    <string name="cfx_dex_connected">Đã kết nối (#%1$d)</string>
+    <string name="cfx_dex_disconnected">Chưa kết nối</string>
+
+    <string name="cfx_preview_heading">Xem trước Bitmap</string>
+    <string name="cfx_preview_meta">64 × 64 px · ARGB_8888 · Mũi tên xanh neon viền trắng · Hotspot (%1$d, %2$d) · toolType=3</string>
+    <string name="cfx_preview_dark">Nền tối</string>
+    <string name="cfx_preview_light">Nền sáng</string>
+    <string name="cfx_preview_cd">Xem trước Bitmap con trỏ mũi tên xanh neon viền trắng</string>
+
+    <string name="cfx_btn_test">Thử con trỏ tùy chỉnh</string>
+    <string name="cfx_btn_restore">Khôi phục con trỏ Samsung</string>
+    <string name="cfx_btn_probe">Đọc trạng thái hiện tại</string>
+    <string name="cfx_btn_copy">Sao chép báo cáo</string>
+    <string name="cfx_btn_manage_shizuku">Quản lý Shizuku</string>
+
+    <string name="cfx_shizuku_required">Hãy kết nối Shizuku (UID 2000) để thử thay thế con trỏ chuột hệ thống của Samsung DeX.</string>
+    <string name="cfx_dex_hint">Kết nối Samsung DeX (hoặc chuột) để quan sát thay đổi con trỏ hệ thống. Tự động khôi phục sau 15 giây, khi ngắt DeX, khi mất Shizuku hoặc khi gỡ module.</string>
+    <string name="cfx_auto_restore_countdown">Tự khôi phục con trỏ Samsung sau %1$ds…</string>
+    <string name="cfx_copied">Đã sao chép báo cáo chẩn đoán.</string>
+
+    <string name="cfx_section_status">Trạng thái &amp; kiểm chứng</string>
+    <string name="cfx_label_shizuku">Shizuku</string>
+    <string name="cfx_label_dex">Màn hình DeX</string>
+    <string name="cfx_label_cursor_state">Trạng thái con trỏ</string>
+    <string name="cfx_label_api_used">API đã gọi</string>
+    <string name="cfx_label_binder">Binder &amp; đọc lại</string>
+    <string name="cfx_value_none">Chưa có</string>
+
+    <string name="cfx_section_diagnostics">Báo cáo chẩn đoán</string>
+    <string name="cfx_diagnostics_empty">Nhấn "Đọc trạng thái hiện tại" hoặc "Thử con trỏ tùy chỉnh" để kiểm tra API firmware, kết quả Binder và đọc lại PointerIcon.</string>
+
+    <string name="tip_cfx_test">Tạo Bitmap 64×64 ARGB_8888 và PointerIcon.create(bitmap, hotspotX, hotspotY), sau đó gọi semSetDefaultPointerIcon hoặc IInputManager.setDefaultPointerIcon(toolType=3) bằng reflection trong Shizuku UID 2000. Tự động khôi phục sau 15 giây.</string>
+    <string name="tip_cfx_restore">Khôi phục ngay con trỏ mặc định ban đầu của Samsung qua Shizuku UID 2000 và đọc lại để xác nhận.</string>
+</resources>

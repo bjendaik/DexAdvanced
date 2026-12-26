@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cfx_title">Cursor Effects</string>
+    <string name="cfx_poc_subtitle">DEV POC · Custom system PointerIcon Bitmap (no root, no overlay)</string>
+
+    <string name="cfx_overview_status">Status</string>
+    <string name="cfx_overview_dex">DeX display</string>
+    <string name="cfx_overview_open">Open Cursor Effects</string>
+
+    <string name="cfx_status_idle">Samsung default</string>
+    <string name="cfx_status_active">Custom cursor active (%1$ds left)</string>
+    <string name="cfx_status_restored">Samsung cursor restored</string>
+    <string name="cfx_status_blocked">Blocked (external cursor active)</string>
+    <string name="cfx_status_error">Error</string>
+    <string name="cfx_status_working">Working…</string>
+
+    <string name="cfx_dex_connected">Connected (#%1$d)</string>
+    <string name="cfx_dex_disconnected">Not connected</string>
+
+    <string name="cfx_preview_heading">Bitmap preview</string>
+    <string name="cfx_preview_meta">64 × 64 px · ARGB_8888 · Neon green + white border · Hotspot (%1$d, %2$d) · toolType=3</string>
+    <string name="cfx_preview_dark">Dark bg</string>
+    <string name="cfx_preview_light">Light bg</string>
+    <string name="cfx_preview_cd">Custom neon-green arrow cursor bitmap preview</string>
+
+    <string name="cfx_btn_test">Test custom cursor</string>
+    <string name="cfx_btn_restore">Restore Samsung cursor</string>
+    <string name="cfx_btn_probe">Read current state</string>
+    <string name="cfx_btn_copy">Copy report</string>
+    <string name="cfx_btn_manage_shizuku">Manage Shizuku</string>
+
+    <string name="cfx_shizuku_required">Connect Shizuku (UID 2000) to test replacing the system DeX mouse pointer.</string>
+    <string name="cfx_dex_hint">Connect Samsung DeX (or a mouse) to observe the system pointer change. Auto-restores after 15 seconds, on DeX disconnect, on Shizuku loss, or when removing this module.</string>
+    <string name="cfx_auto_restore_countdown">Auto-restoring Samsung cursor in %1$ds…</string>
+    <string name="cfx_copied">Diagnostic report copied.</string>
+
+    <string name="cfx_section_status">Status &amp; verification</string>
+    <string name="cfx_label_shizuku">Shizuku</string>
+    <string name="cfx_label_dex">DeX display</string>
+    <string name="cfx_label_cursor_state">Pointer state</string>
+    <string name="cfx_label_api_used">API used</string>
+    <string name="cfx_label_binder">Binder &amp; readback</string>
+    <string name="cfx_value_none">None</string>
+
+    <string name="cfx_section_diagnostics">Diagnostic report</string>
+    <string name="cfx_diagnostics_empty">Tap "Read current state" or "Test custom cursor" to inspect firmware APIs, Binder results, and PointerIcon readback.</string>
+
+    <string name="tip_cfx_test">Creates a 64×64 ARGB_8888 Bitmap and PointerIcon.create(bitmap, hotspotX, hotspotY), then calls semSetDefaultPointerIcon or IInputManager.setDefaultPointerIcon(toolType=3) via reflection inside Shizuku UID 2000. Automatically restores after 15 seconds.</string>
+    <string name="tip_cfx_restore">Immediately restores the saved original Samsung default pointer icon via Shizuku UID 2000 and verifies readback.</string>
+</resources>
