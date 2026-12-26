@@ -50,7 +50,7 @@ final class EdgeSnapDiagnostics {
     private static final Pattern TASK_ID_PATTERN = Pattern.compile(
             "(?:taskId|mTaskId|task\\s*#)\\s*[=:]?\\s*(\\d{1,7})", Pattern.CASE_INSENSITIVE);
     private static final Pattern DISPLAY_CHANGE_TARGET_PATTERN = Pattern.compile(
-            "(?:displayId\\s*(?:->|changed to|=)|toDisplay(?:Id)?\\s*[=:]|move(?:Root)?TaskToDisplay\\s*\\(\\s*\\d+\\s*,\\s*)(\\d{1,4})",
+            "(?:displayId\\s*(?:->|changed to|=)\\s*|toDisplay(?:Id)?\\s*[=:]\\s*|move(?:Root)?TaskToDisplay\\s*\\(\\s*\\d+\\s*,\\s*)(\\d{1,4})",
             Pattern.CASE_INSENSITIVE);
 
     // Bug 2 fix: check RELEASED before COMMITTED before ACTIVATED.

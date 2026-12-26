@@ -100,6 +100,8 @@ public class EdgeSnapDiagnosticsTest {
         assertEquals(6052L, n3);
 
         var diag = new EdgeSnapDiagnostics();
+        // Earlier low-lag sample establishes true boottime-monotonic offset (5000ms).
+        diag.ingestLogLine("1.000  2000  2000 D DesktopTasksController: init", 1000L, 6000L);
         diag.beginDragSession(6000L, "delayMs=0");
         diag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, 6042L, 6042L, 2, 3,
                 Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1, "result=ok");

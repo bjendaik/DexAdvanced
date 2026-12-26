@@ -18,14 +18,14 @@ public class NativeTaskTransferTest {
                 + "  * Task{def456 #200 type=standard mode=freeform isLeafTask=false}\n"
                 + "    isDeskRoot=true hasChildTasks=true\n"
                 + "    mBounds=Rect(0, 0 - 1920, 1080)\n"
-                + "  * Task{ghi789 #201 type=standard mode=freeform rootTaskId=200}\n"
+                + "  * Task{1a2b3c #201 type=standard mode=freeform rootTaskId=200}\n"
                 + "    realActivity=com.android.chrome/com.google.android.apps.chrome.Main\n"
                 + "    mBounds=Rect(100, 120 - 1100, 920)\n"
                 + "    numActivities=2\n"
-                + "  * Task{jkl012 #202 type=recents mode=fullscreen}\n"
+                + "  * Task{4d5e6f #202 type=recents mode=fullscreen}\n"
                 + "    realActivity=com.sec.android.app.launcher/.Recents\n"
                 + "Display #3 (activities from top to bottom):\n"
-                + "  * Task{mno345 #301 type=standard A=org.mozilla.firefox/.App mode=freeform}\n"
+                + "  * Task{7890ab #301 type=standard A=org.mozilla.firefox/.App mode=freeform}\n"
                 + "    mBounds=Rect(50, 50 - 950, 750)\n";
 
         List<NativeTaskTransfer.ActiveTask> tasks = NativeTaskTransfer.parseActiveTasks(sample);
