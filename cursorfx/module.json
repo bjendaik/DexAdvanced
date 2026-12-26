@@ -5,41 +5,39 @@
     "en": "Cursor Effects",
     "vi": "Hiệu ứng con trỏ"
   },
-  "version": "0.1.0-dev.4",
+  "version": "0.1.0-dev.5",
   "releaseNotes": {
-    "version": "0.1.0-dev.4",
+    "version": "0.1.0-dev.5",
     "releaseDate": "2026-12-26",
     "translations": {
       "en": {
         "features": [
-          "Added Coordinate Calibration & 9-Point Debug Tool: draws a crosshair at the transformed cursor coordinate before hotspot subtraction, outlines the detected taskbar region, reads both logical and physical cursor APIs live, and reports full display/overlay/canvas bounds, scale X/Y, and hotspots.",
-          "Added Auto System Region Native Fallback for Samsung DeX taskbar: dynamically tracks live WindowInsets (supporting auto-hide taskbar with zero hardcoded heights), uses 4px edge hysteresis, and invokes forceHideCursor only on region transitions to avoid flicker, double cursors, or missing cursors over the taskbar or phone screen.",
-          "Added Samsung Compatibility Engine & Safe Backend Selection Engine (Backends A/B/C/D): evaluates real firmware APIs with honest Supported/Partially supported/Unsupported/Not tested/Failed states, caches per Build.FINGERPRINT with auto-invalidation on OS updates, and blocks unsafe manual overrides.",
-          "Added Device Compatibility card with Run Safe Compatibility Test and Copy Diagnostics."
+          "Switched to Automatic Hybrid Cursor Mode as the single default engine: automatically uses Full Cursor Overlay on Samsung DeX desktop and app windows, seamlessly transitions to the cached theme Native Bitmap cursor over taskbar and system popups, and falls back safely based on firmware capabilities.",
+          "Added System Popup Region Detection & Hybrid State Machine (FULL_OVERLAY, NATIVE_SYSTEM_REGION, NATIVE_FALLBACK, RECOVERY) covering taskbar, auto-hide taskbar, Notification Panel, Calendar Popup, Search Menu, Quick Settings, and IME without hardcoded bounds or continuous dumpsys polling.",
+          "Added two-way Samsung pointer size synchronization with Settings.System mouse_pointer_size_step (100% / 150% / 200%) via ContentObserver with anti-loop protection and unified effective sizing across Native Bitmap and Full Cursor Overlay.",
+          "Enabled automatic ANI animation playback for multi-frame imported cursors with per-frame hotspots and seamless static Native Bitmap fallback over system popups."
         ],
         "fixes": [
-          "Fixed DEV.3 Bug A (Coordinate Misalignment): removed bogus overlayHeight/logicalHeight coordinate squishing when taskbar insets differed from full display height, switched display bounds to maximumWindowMetrics, precomputed PreparedTransform on layout/display changes only, enforced Bitmap.DENSITY_NONE + explicit pixel RectF drawing to eliminate phone-vs-DeX density scaling drift, fixed shadow dst-rect shrinking on imported cursors, and preserved per-frame ANI hotspots.",
-          "Fixed DEV.3 Bug B (Taskbar Coverage): cleared fitInsetsTypes/fitInsetsSides with LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS for full-display overlay coverage and paired it with Auto System Region Native Fallback where DeX taskbar Z-order sits above TYPE_APPLICATION_OVERLAY.",
-          "Kept Shizuku watchdog lease alive during temporary taskbar native fallback and enforced strict pre-hide readiness gates (layout + transform + valid sample + first frame) before forceHideCursor(true)."
+          "Fixed cursor disappearing underneath Samsung DeX taskbar popups (Notification Panel, Calendar, Search Menu, Quick Settings) by detecting obstructing system windows and switching transition-only to the pre-cached Native Bitmap cursor.",
+          "Preserved original imported Windows cursor artwork faithfully (colors, borders, shadows, aspect ratio, hotspots, animation frames) without unwanted filters or double scaling."
         ],
         "improvements": [
-          "Added DisplayManager.DisplayListener to adapt seamlessly to DeX display hotplug, resolution, rotation, density, and refresh-rate changes while preserving DEV.3 low-latency performance and keeping Base 0.4.36 (120) / Core 1.4.1 (API 2) untouched."
+          "Simplified the Material 3 interface into four user-focused groups (General Settings, Cursor Themes, Cursor Customization, Motion Effects), removing technical diagnostics, mode/backend selectors, built-in cursor presets, and unnecessary appearance controls while keeping internal capability checks, watchdog, recovery, and DEV.4 coordinate accuracy/latency intact."
         ]
       },
       "vi": {
         "features": [
-          "Thêm công cụ Hiệu chỉnh & chẩn đoán tọa độ 9 điểm: vẽ dấu cộng tại đúng tọa độ đã biến đổi trước khi trừ hotspot, kẻ viền vùng taskbar phát hiện được, đọc đồng thời API tọa độ logical và physical cùng đầy đủ thông số khung màn hình/overlay/canvas, scale X/Y và hotspot.",
-          "Thêm chế độ Tự chuyển Native tại vùng Taskbar (Auto System Region Native Fallback): theo dõi WindowInsets trực tiếp (hỗ trợ taskbar tự ẩn, không hardcode chiều cao), có độ trễ biên 4px chống nhấp nháy và chỉ gọi forceHideCursor khi đổi vùng để không mất con trỏ trên taskbar hoặc màn hình điện thoại.",
-          "Thêm Samsung Compatibility Engine & Bộ chọn Backend an toàn (Backend A/B/C/D): đánh giá API thực tế theo trạng thái Hỗ trợ / Hỗ trợ một phần / Không hỗ trợ / Chưa kiểm tra / Thất bại, lưu cache theo Build.FINGERPRINT tự làm mới khi cập nhật hệ thống và chặn chọn thủ công không an toàn.",
-          "Thêm thẻ Tương thích thiết bị (Device Compatibility) với nút Chạy kiểm tra tương thích an toàn và Sao chép chẩn đoán."
+          "Chuyển sang Automatic Hybrid Cursor Mode làm cơ chế hoạt động mặc định duy nhất: tự dùng Full Cursor Overlay trên Desktop và cửa sổ ứng dụng DeX, tự chuyển mượt sang Native Bitmap đã cache của bộ con trỏ khi đi vào taskbar/popup hệ thống và tự fallback an toàn theo khả năng firmware.",
+          "Bổ sung nhận dạng vùng System Popup & Hybrid State Machine (FULL_OVERLAY, NATIVE_SYSTEM_REGION, NATIVE_FALLBACK, RECOVERY) hỗ trợ taskbar cố định/tự ẩn, Notification Panel, Calendar Popup, Search Menu, Quick Settings và bàn phím IME mà không hardcode tọa độ hay chạy dumpsys liên tục.",
+          "Đồng bộ kích thước con trỏ hai chiều với Cài đặt Samsung (mouse_pointer_size_step: 100% / 150% / 200%) qua ContentObserver chống vòng lặp, dùng chung một kích thước hiệu dụng cho cả Native Bitmap và Full Cursor Overlay.",
+          "Tự động phát hoạt ảnh cho mọi con trỏ .ani nhiều khung (bảo toàn hotspot từng khung) và dùng khung tĩnh tương ứng khi chuyển sang Native Bitmap trên vùng hệ thống."
         ],
         "fixes": [
-          "Sửa triệt để lỗi A của DEV.3 (Lệch tọa độ): loại bỏ phép co tọa độ sai theo overlayHeight/logicalHeight khi bị taskbar cắt, dùng maximumWindowMetrics và PreparedTransform tính trước khi đổi bố cục, đặt Bitmap.DENSITY_NONE kết hợp vẽ RectF theo pixel thực để loại bỏ sai lệch mật độ điện thoại/DeX, bỏ co khung do đổ bóng trên ảnh nhập và bảo toàn hotspot riêng từng khung ANI.",
-          "Sửa lỗi B của DEV.3 (Con trỏ biến mất ở Taskbar): đặt fitInsetsTypes=0, fitInsetsSides=0 và LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS để phủ toàn màn hình, kết hợp Auto System Region Native Fallback khi Z-order taskbar Samsung nằm cao hơn TYPE_APPLICATION_OVERLAY.",
-          "Giữ Shizuku lease watchdog hoạt động xuyên suốt trong trạng thái tạm hiện con trỏ native ở taskbar và siết chặt điều kiện sẵn sàng (đã layout + có transform + có mẫu hợp lệ + đã vẽ khung đầu) trước khi gọi forceHideCursor(true)."
+          "Khắc phục lỗi con trỏ bị che dưới các cửa sổ hệ thống mở từ taskbar Samsung DeX (Thông báo, Lịch, Tìm kiếm, Cài đặt nhanh) bằng cách phát hiện cửa sổ hệ thống che overlay và chuyển trạng thái sang Native Bitmap đã cache.",
+          "Giữ nguyên thiết kế gốc của bộ con trỏ Windows người dùng nhập (màu sắc, viền, bóng đổ, tỷ lệ, hotspot và khung hoạt ảnh) mà không áp dụng bộ lọc hay scale hai lần."
         ],
         "improvements": [
-          "Bổ sung DisplayManager.DisplayListener tự cập nhật khi đổi độ phân giải, xoay màn hình, đổi mật độ điểm ảnh, tần số quét hoặc tháo màn hình DeX, bảo toàn độ trễ thấp DEV.3 và giữ nguyên Base 0.4.36 (120) / Core 1.4.1 (API 2)."
+          "Tinh giản toàn bộ giao diện Material 3 thành 4 nhóm rõ ràng (Cài đặt chung, Bộ con trỏ, Tùy chỉnh con trỏ, Hiệu ứng), loại bỏ trang kỹ thuật, chọn chế độ/backend thủ công, preset dựng sẵn và tùy chỉnh hình ảnh thừa trong khi vẫn giữ nguyên toàn bộ cơ chế kiểm tra capability, watchdog, recovery và độ chính xác/độ trễ của DEV.4."
         ]
       }
     }
@@ -48,10 +46,10 @@
   "distributionApproved": true,
   "category": "display",
   "iconName": "ic_cursor_fx",
-  "description": "Low-latency contextual cursor engine for Samsung DeX with Windows CUR/ANI/ZIP/folder schemes, MultiControl native hide (experimental), and motion effects via Shizuku UID 2000.",
+  "description": "Automatic Hybrid Cursor engine for Samsung DeX with Windows CUR/ANI/ZIP themes, system popup coverage, Samsung pointer size sync, and motion effects via Shizuku UID 2000.",
   "descriptionTranslations": {
-    "en": "Low-latency contextual cursor engine for Samsung DeX with Windows CUR/ANI/ZIP/folder schemes, MultiControl native hide (experimental), and motion effects via Shizuku UID 2000.",
-    "vi": "Hệ thống con trỏ theo ngữ cảnh độ trễ thấp cho Samsung DeX, hỗ trợ bộ con trỏ Windows CUR/ANI/ZIP/thư mục, ẩn native MultiControl (thử nghiệm) và hiệu ứng qua Shizuku UID 2000."
+    "en": "Automatic Hybrid Cursor engine for Samsung DeX with Windows CUR/ANI/ZIP themes, system popup coverage, Samsung pointer size sync, and motion effects via Shizuku UID 2000.",
+    "vi": "Hệ thống con trỏ Hybrid tự động cho Samsung DeX với bộ con trỏ Windows CUR/ANI/ZIP, xử lý taskbar/popup hệ thống, đồng bộ kích thước Samsung và hiệu ứng qua Shizuku UID 2000."
   },
   "minSdk": 31,
   "minCoreApiVersion": 2,

@@ -181,6 +181,23 @@ data class CursorAppearanceConfig(
         aniMaxFps = aniMaxFps.coerceIn(4, 20),
     )
 
+    /**
+     * DEV.5 faithful original-artwork preset: preserves original imported cursor colors, borders,
+     * shadows, aspect ratio, hotspots, and automatic ANI animation using the single Samsung-synced size.
+     */
+    fun normalizedForDev5(effectiveSizePx: Int): CursorAppearanceConfig = copy(
+        sizePx = effectiveSizePx.coerceIn(32, 128),
+        keepAspectRatio = true,
+        widthScale = 1.0f,
+        heightScale = 1.0f,
+        tintImported = false,
+        opacity = 1.0f,
+        borderEnabled = sourceKind == CursorSourceKind.BUILTIN,
+        shadowEnabled = false,
+        rotationDegrees = 0f,
+        aniPlaybackMode = AniPlaybackMode.ANIMATED_SYSTEM,
+    ).clamped()
+
     fun toJson(): JSONObject = JSONObject()
         .put("sourceKind", sourceKind.key)
         .put("builtInStyle", builtInStyle.key)
@@ -418,8 +435,9 @@ data class CursorFxSettings(
     val samplingTargetHz: Int = 0, // 0 = Auto (matches display refresh rate, 60..120Hz)
     val fullOverlayTimedSafetySec: Int = 0, // 0 = continuous with 4s Shizuku lease watchdog; >0 = hard session cap
     val autoSystemRegionFallback: Boolean = true, // DEV.4: Auto show native cursor over DeX taskbar / obstructed system bar
-    val calibrationDebugEnabled: Boolean = false, // DEV.4: Show 9-point debug crosshair + coordinate HUD
-    val manualBackendPreference: String = "auto", // "auto" or CursorCompatibilityEngine.CursorBackend.key
+    val calibrationDebugEnabled: Boolean = false, // DEV.4 internal (hidden from user UI in DEV.5)
+    val manualBackendPreference: String = "auto", // DEV.4 internal ("auto" always used in DEV.5)
+    val pointerSizeStep: Int = SamsungPointerSizeSync.DEFAULT_STEP, // DEV.5: Synced 1..3 with Samsung mouse_pointer_size_step
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("enabled", enabled)
@@ -435,6 +453,7 @@ data class CursorFxSettings(
         .put("autoSystemRegionFallback", autoSystemRegionFallback)
         .put("calibrationDebugEnabled", calibrationDebugEnabled)
         .put("manualBackendPreference", manualBackendPreference)
+        .put("pointerSizeStep", SamsungPointerSizeSync.clampUiStep(pointerSizeStep))
 
     companion object {
         const val DEFAULT_PROFILE_ID = "default_neon"
@@ -455,6 +474,9 @@ data class CursorFxSettings(
                 autoSystemRegionFallback = obj.optBoolean("autoSystemRegionFallback", true),
                 calibrationDebugEnabled = obj.optBoolean("calibrationDebugEnabled", false),
                 manualBackendPreference = obj.optString("manualBackendPreference", "auto").ifBlank { "auto" },
+                pointerSizeStep = SamsungPointerSizeSync.clampUiStep(
+                    obj.optInt("pointerSizeStep", SamsungPointerSizeSync.DEFAULT_STEP),
+                ),
             )
         }
     }

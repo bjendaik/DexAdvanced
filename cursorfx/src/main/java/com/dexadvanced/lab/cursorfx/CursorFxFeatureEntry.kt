@@ -50,6 +50,7 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         CoreServices.recovery().register(this)
         val ctx = host.activity
         CursorFxController.ensureInitialized(ctx)
+        CursorFxController.startSamsungSizeObserver(ctx)
         dexDisplayId = CursorFxController.detectActiveDexDisplayId(ctx)
         if (ShizukuAccess.status() == ShizukuStatus.READY) {
             scope().launch {
@@ -64,6 +65,7 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
     override fun onHostResume(host: HostContext) {
         val ctx = host.activity
         CursorFxController.ensureInitialized(ctx)
+        CursorFxController.startSamsungSizeObserver(ctx)
         dexDisplayId = CursorFxController.detectActiveDexDisplayId(ctx)
     }
 
@@ -101,12 +103,14 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
     override fun onHostDestroy() {
         lifecycleScope?.cancel()
         lifecycleScope = null
+        CursorFxController.stopSamsungSizeObserver()
         CursorFxController.releaseOnHostDestroy()
     }
 
     override suspend fun prepareForPackageChange(context: Context) {
         lifecycleScope?.cancel()
         lifecycleScope = null
+        CursorFxController.stopSamsungSizeObserver()
         // Preserve user profiles, schemes, and imported cursor assets across OTA updates.
         CursorFxController.prepareForTeardown(context, reason = "package_change", clearAllData = false)
     }
@@ -114,6 +118,7 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
     override fun onPackageChangeFinished(host: HostContext) {
         val ctx = host.activity
         CursorFxController.ensureInitialized(ctx)
+        CursorFxController.startSamsungSizeObserver(ctx)
         dexDisplayId = CursorFxController.detectActiveDexDisplayId(ctx)
         if (dexDisplayId > 0 && ShizukuAccess.status() == ShizukuStatus.READY) {
             scope().launch {
@@ -125,6 +130,7 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
     override suspend fun prepareForRemoval(context: Context) {
         lifecycleScope?.cancel()
         lifecycleScope = null
+        CursorFxController.stopSamsungSizeObserver()
         CursorFxController.prepareForTeardown(context, reason = "module_removal", clearAllData = true)
     }
 
@@ -143,7 +149,7 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
                 true,
                 ShizukuAccess.status() == ShizukuStatus.READY,
                 false,
-                "Reconnect Shizuku and tap Emergency Restore in Cursor Effects, or reconnect Samsung DeX.",
+                "Reconnect Shizuku or Samsung DeX to restore the default Samsung cursor.",
             ),
         )
     }
@@ -171,9 +177,9 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         val tel = CursorFxEffectOverlay.telemetry()
         val dex = CursorFxController.detectActiveDexDisplayId(context)
         return buildList {
-            add("cursorfx.version=0.1.0-dev.3")
-            add("cursorfx.mode=${ui.settings.renderingMode.key},backend=${ui.settings.renderBackend.key},coord=${ui.settings.coordinateSpace.key}")
-            add("cursorfx.phase=${ui.phase.name},timed=${ui.isTimedPreview},overlay=${tel.running},forceHide=${tel.forceHideActive}")
+            add("cursorfx.version=0.1.0-dev.5")
+            add("cursorfx.engine=automatic_hybrid,backend=${ui.backendSelection?.selected?.key ?: "auto"},sizeStep=${ui.settings.pointerSizeStep}")
+            add("cursorfx.phase=${ui.phase.name},overlay=${tel.running},forceHide=${tel.forceHideActive},region=${tel.regionState}")
             add("cursorfx.perf=${tel.perf.formatCompact()}")
             add("cursorfx.pointerType=${tel.currentPointerType}(${tel.pointerSource}),watchdog=${tel.watchdogStatus}")
             add("cursorfx.profile=${ui.activeProfile.name},slots=${ui.activeProfile.schemeSlots.size},profiles=${ui.store.profiles.size}")

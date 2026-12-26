@@ -215,23 +215,22 @@ fun ProfileNameDialog(
 fun SlotHotspotEditDialog(
     context: android.content.Context,
     slot: SchemeSlotEntry,
+    effectiveSizePx: Int,
     onDismiss: () -> Unit,
-    onSave: (hx: Float, hy: Float, sizeScale: Float, animateInOverlay: Boolean) -> Unit,
+    onSave: (hx: Float, hy: Float) -> Unit,
 ) {
     var hx by remember(slot) { mutableFloatStateOf(slot.hotspotNormX) }
     var hy by remember(slot) { mutableFloatStateOf(slot.hotspotNormY) }
-    var scale by remember(slot) { mutableFloatStateOf(slot.sizeScale) }
-    var animate by remember(slot) { mutableStateOf(slot.animateInOverlay) }
     val isVi = Locale.getDefault().language.equals("vi", ignoreCase = true)
     val previewAppearance = CursorAppearanceConfig(
         sourceKind = if (slot.format == "ani") CursorSourceKind.IMPORTED_ANI else CursorSourceKind.IMPORTED_STATIC,
         assetFile = slot.assetFile,
-        sizePx = (64 * scale).roundToInt().coerceIn(24, 128),
+        sizePx = effectiveSizePx,
         borderEnabled = false,
         hotspotNormX = hx,
         hotspotNormY = hy,
-        aniPlaybackMode = if (animate) AniPlaybackMode.ANIMATED_SYSTEM else AniPlaybackMode.STATIC_FRAME,
-    )
+        aniPlaybackMode = AniPlaybackMode.ANIMATED_SYSTEM,
+    ).normalizedForDev5(effectiveSizePx)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -246,19 +245,6 @@ fun SlotHotspotEditDialog(
                     appearance = previewAppearance,
                     onHotspotChanged = { nx, ny -> hx = nx; hy = ny },
                 )
-                HorizontalDivider()
-                Text(stringResource(R.string.cfx_slot_scale_label, (scale * 100f).roundToInt()), style = MaterialTheme.typography.bodySmall)
-                Slider(value = scale, onValueChange = { scale = it }, valueRange = 0.5f..1.8f)
-                if (slot.format == "ani") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(stringResource(R.string.cfx_slot_ani_toggle), style = MaterialTheme.typography.bodySmall)
-                        Switch(checked = animate, onCheckedChange = { animate = it })
-                    }
-                }
                 Text(
                     text = slot.displayName.ifBlank { slot.assetFile },
                     style = MaterialTheme.typography.labelSmall,
@@ -267,7 +253,7 @@ fun SlotHotspotEditDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(hx, hy, scale, animate) }) { Text(stringResource(R.string.cfx_btn_save)) }
+            Button(onClick = { onSave(hx, hy) }) { Text(stringResource(R.string.cfx_btn_save)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cfx_btn_cancel)) } },
     )
@@ -320,50 +306,5 @@ fun ApplyToMultipleRolesDialog(
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cfx_btn_cancel)) } },
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun OemRoleOverrideDialog(
-    oem: CursorRoleRegistry.OemTypeDescriptor,
-    currentOverride: CursorRole?,
-    onDismiss: () -> Unit,
-    onSave: (CursorRole?) -> Unit,
-) {
-    val isVi = Locale.getDefault().language.equals("vi", ignoreCase = true)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(oem.name) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.cfx_oem_override_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
-                        selected = currentOverride == null,
-                        onClick = { onSave(null) },
-                        label = { Text(stringResource(R.string.cfx_oem_override_auto)) },
-                    )
-                    for (role in CursorRole.entries) {
-                        FilterChip(
-                            selected = currentOverride == role,
-                            onClick = { onSave(role) },
-                            label = { Text(if (isVi) role.viLabel else role.enLabel) },
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cfx_btn_cancel)) } },
     )
 }

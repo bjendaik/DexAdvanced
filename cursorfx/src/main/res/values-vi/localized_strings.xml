@@ -247,6 +247,16 @@
     <string name="cfx_compat_cap_watchdog">Shizuku lease watchdog</string>
     <string name="cfx_compat_taskbar_live">Trạng thái Taskbar thực tế</string>
 
+    <string name="cfx_section_general">Cài đặt chung</string>
+    <string name="cfx_setting_enable_cursorfx">Bật CursorFX</string>
+    <string name="cfx_tab_cursor">Tùy chỉnh con trỏ</string>
+    <string name="cfx_themes_empty_hint">Nhập bộ con trỏ Windows (.zip, thư mục, .cur hoặc .ani) để bắt đầu. Con trỏ mặc định của Samsung vẫn được giữ cho đến khi áp dụng bộ giao diện.</string>
+    <string name="cfx_section_size_sync">Kích thước con trỏ</string>
+    <string name="cfx_size_sync_value">Kích thước: %1$d%%</string>
+    <string name="cfx_size_sync_desc">Đồng bộ hai chiều với kích thước con trỏ trong Cài đặt Samsung.</string>
+    <string name="cfx_size_local_desc">Áp dụng đồng nhất cho bộ con trỏ đang sử dụng.</string>
+    <string name="cfx_role_samsung_fallback">Mặc định Samsung</string>
+
     <string name="tip_cfx_apply">Áp dụng bộ giao diện đang chọn theo Chế độ hiển thị (Native hoặc Full Cursor Overlay Thử nghiệm).</string>
     <string name="tip_cfx_test">Chạy thử an toàn 15 giây rồi tự động khôi phục con trỏ gốc Samsung.</string>
     <string name="tip_cfx_restore">Tắt Full Overlay / hiệu ứng và khôi phục ngay con trỏ gốc của Samsung.</string>

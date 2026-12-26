@@ -3,21 +3,31 @@ package com.dexadvanced.cursorfx
 import android.content.Context
 import android.graphics.Bitmap
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
  * Immutable, pre-decoded Bitmap & ANI frame cache for all [CursorRole]s in a [CursorProfile].
- * Built off the UI/render thread whenever the profile changes so switching Pointer Types
- * and stepping `.ani` frames at 60–120 Hz performs ZERO disk I/O and ZERO Bitmap decoding!
+ * Built off the UI/render thread whenever the profile or Samsung pointer size changes so switching
+ * Pointer Types, crossing taskbar/system popups, and stepping `.ani` frames at 60–120 Hz performs
+ * ZERO disk I/O and ZERO Bitmap decoding!
  *
- * DEV.4 Unified Hotspot Model:
- * - Shares [CursorBitmapFactory.renderCursor] directly with Native Mode so both backends
- *   produce identical pixel Bitmaps (`Bitmap.DENSITY_NONE`) and identical scaled hotspots.
- * - Preserves per-frame `(hotspotX, hotspotY)` and frame dimensions across multi-frame `.ani` files.
+ * DEV.5 Unified Hybrid guarantees:
+ * - Uses ONE unified `effectiveSizePx` synced with Samsung Settings (`mouse_pointer_size_step`)
+ *   for BOTH Native Bitmap fallback and Full Cursor Overlay (zero double-scaling).
+ * - Preserves original imported artwork faithfully (no artificial tints, borders, shadows, rotation,
+ *   or aspect-ratio distortion).
+ * - Automatically animates any multi-frame `.ani` cursor (no manual animation toggle) and preserves
+ *   per-frame `(hotspotX, hotspotY)` across all frames.
+ * - Pre-encodes the static `NORMAL` frame PNG bytes + hotspot ONCE for instant Native Bitmap fallback
+ *   when entering taskbar or system popups.
  */
 class CursorRenderCache private constructor(
     val profileId: String,
+    val effectiveSizePx: Int,
     val oemRoleOverrides: Map<Int, CursorRole>,
+    val hasCustomNormalCursor: Boolean,
+    val nativeFallbackPngBytes: ByteArray?,
+    val nativeFallbackHotspotX: Float,
+    val nativeFallbackHotspotY: Float,
     private val roles: Map<CursorRole, CachedRoleAsset>,
 ) {
     data class CachedFrame(
@@ -71,34 +81,54 @@ class CursorRenderCache private constructor(
     companion object {
         private const val MAX_CACHED_ANI_FRAMES = 48
 
-        fun build(context: Context, profile: CursorProfile): CursorRenderCache {
-            val baseApp = profile.appearance.clamped()
+        fun build(
+            context: Context,
+            profile: CursorProfile,
+            effectiveSizePx: Int = SamsungPointerSizeSync.effectiveSizePxForStep(SamsungPointerSizeSync.DEFAULT_STEP),
+        ): CursorRenderCache {
+            val baseApp = profile.appearance.normalizedForDev5(effectiveSizePx)
             val map = LinkedHashMap<CursorRole, CachedRoleAsset>(CursorRole.entries.size)
 
+            var hasCustomNormal = false
             for (role in CursorRole.entries) {
                 val slot = profile.schemeSlots[role]
                 val asset = when {
-                    role == CursorRole.NORMAL && baseApp.sourceKind != CursorSourceKind.BUILTIN && !baseApp.assetFile.isNullOrBlank() ->
-                        decodeSlotAsset(context, role, baseApp.assetFile, baseApp, animate = baseApp.aniPlaybackMode == AniPlaybackMode.ANIMATED_SYSTEM)
+                    role == CursorRole.NORMAL && baseApp.sourceKind != CursorSourceKind.BUILTIN && !baseApp.assetFile.isNullOrBlank() -> {
+                        hasCustomNormal = true
+                        decodeSlotAsset(context, role, baseApp.assetFile, baseApp)
+                    }
                     slot != null -> {
-                        val slotSize = (baseApp.sizePx * slot.sizeScale).roundToInt().coerceIn(24, 128)
+                        if (role == CursorRole.NORMAL) hasCustomNormal = true
                         val slotApp = baseApp.copy(
                             sourceKind = if (slot.format == "ani") CursorSourceKind.IMPORTED_ANI else CursorSourceKind.IMPORTED_STATIC,
                             assetFile = slot.assetFile,
-                            sizePx = slotSize,
+                            sizePx = effectiveSizePx,
                             hotspotNormX = slot.hotspotNormX,
                             hotspotNormY = slot.hotspotNormY,
-                        )
-                        decodeSlotAsset(context, role, slot.assetFile, slotApp, animate = slot.animateInOverlay)
+                        ).normalizedForDev5(effectiveSizePx)
+                        decodeSlotAsset(context, role, slot.assetFile, slotApp)
                     }
                     else -> buildBuiltInAsset(role, baseApp)
                 }
                 map[role] = asset ?: buildBuiltInAsset(role, baseApp)
             }
 
+            // Pre-encode static frame 0 of NORMAL cursor ONCE for instant Hybrid Native Bitmap fallback.
+            val normalFrame = map[CursorRole.NORMAL]?.frames?.firstOrNull()
+            val fallbackPng = if (normalFrame != null && !normalFrame.bitmap.isRecycled) {
+                CursorBitmapFactory.encodePng(normalFrame.bitmap)
+            } else {
+                null
+            }
+
             return CursorRenderCache(
                 profileId = profile.id,
+                effectiveSizePx = effectiveSizePx,
                 oemRoleOverrides = profile.oemRoleOverrides,
+                hasCustomNormalCursor = hasCustomNormal,
+                nativeFallbackPngBytes = fallbackPng,
+                nativeFallbackHotspotX = normalFrame?.hotspotX ?: 0f,
+                nativeFallbackHotspotY = normalFrame?.hotspotY ?: 0f,
                 roles = map,
             )
         }
@@ -129,24 +159,20 @@ class CursorRenderCache private constructor(
             role: CursorRole,
             assetFile: String,
             app: CursorAppearanceConfig,
-            animate: Boolean,
         ): CachedRoleAsset? {
             if (app.sourceKind == CursorSourceKind.IMPORTED_ANI || assetFile.endsWith(".ani", ignoreCase = true)) {
                 val ani = CursorFxProfileStore.decodeAssetAni(context, assetFile, app.sizePx) ?: return null
                 return try {
                     val maxFrames = ani.frames.size.coerceAtMost(MAX_CACHED_ANI_FRAMES)
-                    // Check if user manually dragged hotspot away from frame 0's native hotspot.
                     val f0 = ani.frames[0]
                     val f0NativeNormX = f0.hotspotX / (f0.bitmap.width - 1).coerceAtLeast(1)
                     val f0NativeNormY = f0.hotspotY / (f0.bitmap.height - 1).coerceAtLeast(1)
                     val userOverrodeHotspot = abs(app.hotspotNormX - f0NativeNormX) > 0.03f ||
                         abs(app.hotspotNormY - f0NativeNormY) > 0.03f
 
-                    if (!animate || maxFrames <= 1) {
-                        val idx = app.aniStaticFrameIndex.coerceIn(0, maxFrames - 1)
-                        val fr = ani.frames[idx]
-                        val exactHs = if (!userOverrodeHotspot) fr.hotspotX to fr.hotspotY else null
-                        val rendered = CursorBitmapFactory.renderCursor(app, fr.bitmap, exactSourceHotspot = exactHs)
+                    if (maxFrames <= 1) {
+                        val exactHs = if (!userOverrodeHotspot) f0.hotspotX to f0.hotspotY else null
+                        val rendered = CursorBitmapFactory.renderCursor(app, f0.bitmap, exactSourceHotspot = exactHs)
                         CachedRoleAsset(
                             role = role,
                             frames = listOf(toCachedFrame(rendered)),

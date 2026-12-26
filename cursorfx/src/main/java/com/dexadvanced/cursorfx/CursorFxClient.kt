@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object CursorFxClient {
     private const val PROCESS_SUFFIX = "cursorfx"
-    private const val SERVICE_VERSION = 4
+    private const val SERVICE_VERSION = 5
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val MAX_BIND_ATTEMPTS = 2
     private const val RETRY_SETTLE_MS = 300L
@@ -116,6 +116,26 @@ object CursorFxClient {
         it.applyAnimatedCursor(aniBytes, appearanceJson, toolType, dexDisplayId, autoRestoreMs, clientToken)
     }
 
+    suspend fun setHybridNativeFallbackIcon(
+        context: Context,
+        pngBytes: ByteArray?,
+        hotspotX: Float,
+        hotspotY: Float,
+        toolType: Int,
+        dexDisplayId: Int,
+    ): CursorFxPolicy.ServiceReply = callService(context) {
+        it.setHybridNativeFallbackIcon(pngBytes, hotspotX, hotspotY, toolType, dexDisplayId, clientToken)
+    }
+
+    suspend fun setSamsungPointerSizeStep(context: Context, step: Int): Boolean = sessionMutex.withLock {
+        if (ShizukuAccess.status() != ShizukuStatus.READY) return@withLock false
+        val app = context.applicationContext ?: context
+        val connected = ensureConnectedLocked(app) as? BindOutcome.Connected ?: return@withLock false
+        runCatching {
+            withContext(Dispatchers.IO) { connected.service.setSamsungPointerSizeStep(step) }
+        }.getOrDefault(false)
+    }
+
     suspend fun restoreOriginalCursor(
         context: Context,
         reason: String,
@@ -153,7 +173,7 @@ object CursorFxClient {
     }
 
     /**
-     * DEV.4 Transition-only native cursor visibility toggle on the dedicated sampling thread
+     * Transition-only native cursor visibility toggle on the dedicated sampling thread
      * (never called per-frame, never called on UI thread).
      */
     fun setFullOverlayNativeHiddenDirect(sessionId: String, hide: Boolean): Boolean {
@@ -167,6 +187,25 @@ object CursorFxClient {
             false
         } catch (_: Throwable) {
             false
+        }
+    }
+
+    /**
+     * Low-frequency (~200ms) System Popup region query on the dedicated sampling thread
+     * (never called per-frame, never called on UI thread, zero dumpsys/shell).
+     */
+    fun readSystemPopupRegionsBlocking(dexDisplayId: Int): HybridCursorStateMachine.SystemPopupSnapshot {
+        val svc = boundService ?: return HybridCursorStateMachine.SystemPopupSnapshot()
+        val binder = boundBinder ?: return HybridCursorStateMachine.SystemPopupSnapshot()
+        if (!binder.isBinderAlive) return HybridCursorStateMachine.SystemPopupSnapshot()
+        return try {
+            val raw = svc.readSystemPopupRegions(dexDisplayId)
+            HybridCursorStateMachine.decodePopupPayload(raw, SystemClock.elapsedRealtime())
+        } catch (_: DeadObjectException) {
+            clearCachedReferences()
+            HybridCursorStateMachine.SystemPopupSnapshot()
+        } catch (_: Throwable) {
+            HybridCursorStateMachine.SystemPopupSnapshot()
         }
     }
 
@@ -222,7 +261,7 @@ object CursorFxClient {
 
     /**
      * Dedicated-thread dual logical+physical coordinate reader used ONLY when
-     * Coordinate Calibration & Debug Mode is explicitly enabled.
+     * internal calibration debug is active.
      */
     fun readDualCursorCoordsBlocking(dexDisplayId: Int): DualCoordSample? {
         val svc = boundService ?: return null

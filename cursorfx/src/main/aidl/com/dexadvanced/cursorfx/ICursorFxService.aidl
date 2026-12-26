@@ -37,6 +37,16 @@ interface ICursorFxService {
     );
     boolean renewFullOverlayLease(String sessionId, long leaseMs);
     boolean setFullOverlayNativeHidden(String sessionId, boolean hide);
+    String readSystemPopupRegions(int dexDisplayId);
+    String setHybridNativeFallbackIcon(
+        in byte[] pngBytes,
+        float hotspotX,
+        float hotspotY,
+        int toolType,
+        int dexDisplayId,
+        IBinder clientToken
+    );
+    boolean setSamsungPointerSizeStep(int step);
     String endFullOverlayLease(String sessionId, String reason);
     String testNativeCursorHideTimed(int durationSec);
     String emergencyRestoreAll(String reason);

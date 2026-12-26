@@ -106,14 +106,10 @@ fun InteractiveCursorPreviewCard(
         onDispose { loadedStatic?.let { if (!it.isRecycled) it.recycle() } }
     }
 
-    // Step ANI animation live in preview.
+    // Automatically play multi-frame ANI animation in preview (no manual animation toggle).
     var aniStepPos by remember(loadedAni) { mutableIntStateOf(0) }
-    LaunchedEffect(loadedAni, appearance.aniPlaybackMode, appearance.aniStaticFrameIndex) {
+    LaunchedEffect(loadedAni) {
         if (loadedAni == null || loadedAni.frames.size <= 1) return@LaunchedEffect
-        if (appearance.aniPlaybackMode == AniPlaybackMode.STATIC_FRAME) {
-            aniStepPos = appearance.aniStaticFrameIndex.coerceIn(0, loadedAni.frames.lastIndex)
-            return@LaunchedEffect
-        }
         while (true) {
             val stepDuration = loadedAni.stepDurationsMs.getOrElse(aniStepPos) { 100L }
             delay(stepDuration)
@@ -123,18 +119,15 @@ fun InteractiveCursorPreviewCard(
 
     val sourceFrame: Bitmap? = when {
         loadedAni != null -> {
-            val frameIdx = if (appearance.aniPlaybackMode == AniPlaybackMode.STATIC_FRAME) {
-                appearance.aniStaticFrameIndex.coerceIn(0, loadedAni.frames.lastIndex)
-            } else {
-                loadedAni.stepFrameIndices.getOrElse(aniStepPos) { 0 }.coerceIn(0, loadedAni.frames.lastIndex)
-            }
+            val frameIdx = loadedAni.stepFrameIndices.getOrElse(aniStepPos) { 0 }.coerceIn(0, loadedAni.frames.lastIndex)
             loadedAni.frames[frameIdx].bitmap
         }
         else -> loadedStatic
     }
 
-    val rendered = remember(appearance, sourceFrame) {
-        CursorBitmapFactory.renderCursor(appearance, sourceFrame)
+    val cleanAppearance = remember(appearance) { appearance.normalizedForDev5(appearance.sizePx) }
+    val rendered = remember(cleanAppearance, sourceFrame) {
+        CursorBitmapFactory.renderCursor(cleanAppearance, sourceFrame)
     }
     val imageBitmap = remember(rendered) { rendered.bitmap.asImageBitmap() }
     DisposableEffect(rendered) {

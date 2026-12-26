@@ -247,6 +247,16 @@
     <string name="cfx_compat_cap_watchdog">Shizuku lease watchdog</string>
     <string name="cfx_compat_taskbar_live">Taskbar runtime status</string>
 
+    <string name="cfx_section_general">General</string>
+    <string name="cfx_setting_enable_cursorfx">Enable CursorFX</string>
+    <string name="cfx_tab_cursor">Cursor</string>
+    <string name="cfx_themes_empty_hint">Import a Windows cursor theme (.zip, folder, .cur, or .ani) to get started. Samsung\'s default cursor stays active until a theme is applied.</string>
+    <string name="cfx_section_size_sync">Cursor size</string>
+    <string name="cfx_size_sync_value">Size: %1$d%%</string>
+    <string name="cfx_size_sync_desc">Synced two-way with Samsung Settings pointer size.</string>
+    <string name="cfx_size_local_desc">Applies uniformly to your active cursor theme.</string>
+    <string name="cfx_role_samsung_fallback">Samsung default</string>
+
     <string name="tip_cfx_apply">Applies the active theme using the selected Rendering Mode (Native or Full Cursor Overlay Experimental).</string>
     <string name="tip_cfx_test">Runs a safe 15-second timed preview that automatically restores the original Samsung cursor.</string>
     <string name="tip_cfx_restore">Ends Full Overlay / motion effects and immediately restores Samsung\'s original cursor.</string>

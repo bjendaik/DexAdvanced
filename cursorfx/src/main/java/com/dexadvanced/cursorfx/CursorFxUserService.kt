@@ -3,12 +3,14 @@ package com.dexadvanced.cursorfx
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.PointF
+import android.graphics.Rect
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.Parcel
 import android.os.Process
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.PointerIcon
 import org.json.JSONObject
 import java.lang.reflect.InvocationTargetException
@@ -406,8 +408,164 @@ class CursorFxUserService @JvmOverloads constructor(
         }
         forceHideActive = hide
         forceHideRuntimeVerified = true
-        lastWatchdogNote = if (hide) "healthy(overlay_active)" else "healthy(taskbar_native_fallback)"
+        lastWatchdogNote = if (hide) "healthy(overlay_active)" else "healthy(system_region_native_bitmap)"
         true
+    }
+
+    /**
+     * DEV.5 System Popup Region Detector (reflection-based, zero dumpsys, zero shell commands,
+     * zero hardcoded popup bounds). Inspects Samsung `SemWindowManager` / `IWindowManager` visible
+     * windows on [dexDisplayId], plus `IStatusBarService` and `IActivityTaskManager` focus fallback.
+     *
+     * Payload format: `"source|fullPopup(0/1)|focusedSysUi(0/1)|l,t,r,b;..."`
+     */
+    override fun readSystemPopupRegions(dexDisplayId: Int): String {
+        if (dexDisplayId <= 0) return "no_dex|0|0|"
+        val rects = ArrayList<String>(4)
+        var fullPopup = false
+        var focusedSysUi = false
+        var source = "none"
+
+        // Tier 1: Samsung SemWindowManager / IWindowManager visible window list with real bounds
+        val visibleList = queryVisibleWindowsReflection()
+        if (visibleList != null) {
+            source = "visible_window_info"
+            for (win in visibleList) {
+                if (win == null) continue
+                val winDisplayId = readAnyInt(win, "displayId", "getDisplayId")
+                if (winDisplayId != null && winDisplayId != dexDisplayId) continue
+
+                val winType = readAnyInt(win, "type", "windowType", "getType") ?: 0
+                val pkg = readAnyString(win, "packageName", "getPackageName")
+                val title = readAnyString(win, "name", "title", "windowName", "getName")
+                val focused = readAnyBoolean(win, "focused", "isFocused") ?: false
+
+                if (!HybridCursorStateMachine.isObstructingSystemPopupWindow(winType, pkg, title)) {
+                    continue
+                }
+
+                if (focused && (pkg.contains("systemui", true) ||
+                        pkg.contains("desktopmode", true) ||
+                        pkg.contains("galaxyfinder", true) ||
+                        pkg.contains("honeyboard", true))
+                ) {
+                    focusedSysUi = true
+                }
+
+                val bounds = readAnyRect(win, "bounds", "frame", "windowFrame", "getBounds")
+                if (bounds != null && !bounds.isEmpty) {
+                    rects.add("${bounds.left},${bounds.top},${bounds.right},${bounds.bottom}")
+                } else if (winType == HybridCursorStateMachine.TYPE_NOTIFICATION_SHADE ||
+                    winType == HybridCursorStateMachine.TYPE_STATUS_BAR_PANEL ||
+                    winType == HybridCursorStateMachine.TYPE_STATUS_BAR_SUB_PANEL ||
+                    winType == HybridCursorStateMachine.TYPE_NAVIGATION_BAR_PANEL ||
+                    winType == HybridCursorStateMachine.TYPE_QS_DIALOG ||
+                    winType == HybridCursorStateMachine.TYPE_SYSTEM_DIALOG ||
+                    focused
+                ) {
+                    // System popup confirmed open on DeX display without partial bounds -> safe Native fallback!
+                    fullPopup = true
+                }
+            }
+        }
+
+        // Tier 2: IStatusBarService notification / quick settings expansion check
+        if (!fullPopup && isStatusBarPanelExpandedReflection()) {
+            source = if (source == "none") "statusbar_panel" else "$source+statusbar"
+            fullPopup = true
+        }
+
+        // Tier 3: Focused root task on DeX display (catches Samsung Finder / Search popup if Tier 1 absent)
+        if (!focusedSysUi) {
+            val focusedPkg = readFocusedPackageOnDisplayReflection(dexDisplayId)
+            if (focusedPkg != null && (focusedPkg.contains("systemui", true) ||
+                    focusedPkg.contains("desktopmode.uiservice", true) ||
+                    focusedPkg.contains("galaxyfinder", true))
+            ) {
+                source = if (source == "none") "focused_task" else "$source+focus"
+                focusedSysUi = true
+            }
+        }
+
+        return "$source|${if (fullPopup) "1" else "0"}|${if (focusedSysUi) "1" else "0"}|${rects.joinToString(";")}"
+    }
+
+    /**
+     * DEV.5 Cached Hybrid Native Bitmap fallback: applies the active theme's static NORMAL cursor
+     * ONCE per session/theme/size update so crossing into Taskbar / Notification / Calendar / Search /
+     * Quick Settings shows the matching custom cursor immediately via `forceHideCursor(false)` with
+     * zero Bitmap re-decoding and zero PointerIcon fighting.
+     */
+    override fun setHybridNativeFallbackIcon(
+        pngBytes: ByteArray?,
+        hotspotX: Float,
+        hotspotY: Float,
+        toolType: Int,
+        dexDisplayId: Int,
+        clientToken: IBinder?,
+    ): String = synchronized(lock) {
+        if (pngBytes == null || pngBytes.isEmpty()) {
+            return@synchronized CursorFxPolicy.ServiceReply(
+                ok = true,
+                code = "HYBRID_NATIVE_SAMSUNG_DEFAULT",
+                active = leaseSessionId != null,
+                detail = "No custom bitmap supplied; Samsung native cursor will be used on system regions.",
+            ).encode()
+        }
+        val diag = StringBuilder()
+        val handles = resolveInputHandles(diag)
+        if (handles.inputManager == null || handles.inputBinder == null) {
+            return@synchronized CursorFxPolicy.ServiceReply(
+                ok = false,
+                code = "NO_INPUT_MANAGER",
+                detail = "IInputManager unavailable for Hybrid native fallback.",
+            ).encode()
+        }
+        val bitmap = runCatching { CursorBitmapFactory.decodeArgb8888(pngBytes) }.getOrNull()
+            ?: return@synchronized CursorFxPolicy.ServiceReply(
+                ok = false,
+                code = "BITMAP_ERROR",
+                detail = "Failed to decode cached Hybrid native fallback PNG.",
+            ).encode()
+        val icon = runCatching {
+            PointerIcon.create(
+                bitmap,
+                hotspotX.coerceIn(0f, (bitmap.width - 1).toFloat()),
+                hotspotY.coerceIn(0f, (bitmap.height - 1).toFloat()),
+            )
+        }.getOrNull()
+            ?: return@synchronized CursorFxPolicy.ServiceReply(
+                ok = false,
+                code = "POINTER_ICON_CREATE_ERROR",
+                detail = "PointerIcon.create failed for Hybrid native fallback.",
+            ).encode()
+
+        val effectiveToolType = if (toolType > 0) toolType else CursorFxPolicy.TOOL_TYPE_MOUSE
+        return@synchronized applyPointerIconLocked(
+            handles = handles,
+            customIcon = icon,
+            expectedW = bitmap.width,
+            expectedH = bitmap.height,
+            effectiveToolType = effectiveToolType,
+            dexDisplayId = dexDisplayId,
+            effectiveTimeoutMs = 0L, // Managed by Hybrid 4s lease watchdog + endFullOverlayLeaseLocked
+            clientToken = clientToken,
+            diag = diag,
+        ).encode()
+    }
+
+    /**
+     * DEV.5 Two-way Samsung Pointer Size Sync: writes `Settings.System.mouse_pointer_size_step`
+     * directly from Shizuku UID 2000 (no shell process spawn) and verifies readback.
+     */
+    override fun setSamsungPointerSizeStep(step: Int): Boolean = synchronized(lock) {
+        val clamped = SamsungPointerSizeSync.clampUiStep(step)
+        val ctx = resolveSystemContext() ?: return@synchronized false
+        return@synchronized runCatching {
+            val wrote = Settings.System.putInt(ctx.contentResolver, SamsungPointerSizeSync.SETTING_KEY, clamped)
+            val verified = Settings.System.getInt(ctx.contentResolver, SamsungPointerSizeSync.SETTING_KEY, -1)
+            wrote && verified == clamped
+        }.getOrDefault(false)
     }
 
     override fun endFullOverlayLease(sessionId: String?, reason: String?): String = synchronized(lock) {
@@ -883,6 +1041,10 @@ class CursorFxUserService @JvmOverloads constructor(
         leaseSessionId = null
         leaseExpiresAtMs = 0L
         leaseHardStopAtMs = 0L
+        // DEV.5 Hybrid: also restore the cached Native Bitmap PointerIcon baseline if owned by our session.
+        if (activeSessionOwned) {
+            runCatching { restoreLocked("hybrid_end:$reason", forceRestore = false) }
+        }
         lastWatchdogNote = if (restoreErr == null) "restored:$reason" else "restore_err:$reason:$restoreErr"
         lastEventNote = "full_overlay_ended:$reason"
 
@@ -1704,18 +1866,107 @@ class CursorFxUserService @JvmOverloads constructor(
         }.getOrDefault(true)
     }
 
-    private fun resolveSystemArrowIcon(): PointerIcon? = runCatching {
-        val ctx = context ?: runCatching {
-            val at = Class.forName("android.app.ActivityThread")
-            val current = at.getMethod("currentActivityThread").invoke(null) ?: at.getMethod("systemMain").invoke(null)
-            at.getMethod("getSystemContext").invoke(current) as? Context
-        }.getOrNull()
-        ctx?.let { PointerIcon.getSystemIcon(it, PointerIcon.TYPE_ARROW) }
+    private fun resolveSystemContext(): Context? = context ?: runCatching {
+        val at = Class.forName("android.app.ActivityThread")
+        val current = at.getMethod("currentActivityThread").invoke(null) ?: at.getMethod("systemMain").invoke(null)
+        at.getMethod("getSystemContext").invoke(current) as? Context
     }.getOrNull()
+
+    private fun resolveSystemArrowIcon(): PointerIcon? = runCatching {
+        resolveSystemContext()?.let { PointerIcon.getSystemIcon(it, PointerIcon.TYPE_ARROW) }
+    }.getOrNull()
+
+    private fun queryVisibleWindowsReflection(): List<*>? {
+        // 1. Try Samsung SemWindowManager.getInstance().getVisibleWindowInfoList()
+        runCatching {
+            val semCls = Class.forName("com.samsung.android.view.SemWindowManager")
+            val inst = semCls.getMethod("getInstance").invoke(null)
+            val m = semCls.methods.firstOrNull {
+                (it.name == "getVisibleWindowInfoList" || it.name == "getVisibleWindowInfo") && it.parameterCount == 0
+            }
+            if (inst != null && m != null) {
+                val res = m.invoke(inst)
+                if (res is List<*>) return res
+            }
+        }
+        // 2. Fallback: IWindowManager.getVisibleWindowInfoList()
+        runCatching {
+            val sm = Class.forName("android.os.ServiceManager")
+            val binder = sm.getMethod("getService", String::class.java).invoke(null, "window") as? IBinder ?: return null
+            val wm = Class.forName("android.view.IWindowManager\$Stub")
+                .getMethod("asInterface", IBinder::class.java).invoke(null, binder) ?: return null
+            val m = wm.javaClass.methods.firstOrNull {
+                (it.name == "getVisibleWindowInfoList" || it.name == "getVisibleWindowInfo") && it.parameterCount == 0
+            } ?: return null
+            val res = m.invoke(wm)
+            if (res is List<*>) return res
+        }
+        return null
+    }
+
+    private fun isStatusBarPanelExpandedReflection(): Boolean = runCatching {
+        val sm = Class.forName("android.os.ServiceManager")
+        val binder = sm.getMethod("getService", String::class.java).invoke(null, "statusbar") as? IBinder ?: return false
+        val sb = Class.forName("com.android.internal.statusbar.IStatusBarService\$Stub")
+            .getMethod("asInterface", IBinder::class.java).invoke(null, binder) ?: return false
+        val m = sb.javaClass.methods.firstOrNull {
+            (it.name == "isPanelExpanded" || it.name == "isExpanded") && it.parameterCount == 0
+        } ?: return false
+        (m.invoke(sb) as? Boolean) == true
+    }.getOrDefault(false)
+
+    private fun readFocusedPackageOnDisplayReflection(targetDisplayId: Int): String? = runCatching {
+        val sm = Class.forName("android.os.ServiceManager")
+        val binder = sm.getMethod("getService", String::class.java).invoke(null, "activity_task") as? IBinder ?: return null
+        val atm = Class.forName("android.app.IActivityTaskManager\$Stub")
+            .getMethod("asInterface", IBinder::class.java).invoke(null, binder) ?: return null
+        val m = atm.javaClass.methods.firstOrNull { it.name == "getFocusedRootTaskInfo" && it.parameterCount == 0 } ?: return null
+        val info = m.invoke(atm) ?: return null
+        val dId = readAnyInt(info, "displayId", "getDisplayId")
+        if (dId != null && dId != targetDisplayId) return null
+        val topAct = runCatching { info.javaClass.getField("topActivity").get(info) }.getOrNull()
+        topAct?.let { runCatching { it.javaClass.getMethod("getPackageName").invoke(it) as? String }.getOrNull() }
+    }.getOrNull()
+
+    private fun readAnyInt(target: Any, vararg names: String): Int? {
+        for (n in names) {
+            runCatching { (target.javaClass.getMethod(n).invoke(target) as? Int)?.let { return it } }
+            runCatching { (target.javaClass.getField(n).get(target) as? Int)?.let { return it } }
+            runCatching { (target.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(target) as? Int)?.let { return it } }
+        }
+        return null
+    }
+
+    private fun readAnyString(target: Any, vararg names: String): String {
+        for (n in names) {
+            runCatching { (target.javaClass.getMethod(n).invoke(target) as? CharSequence)?.toString()?.let { return it } }
+            runCatching { (target.javaClass.getField(n).get(target) as? CharSequence)?.toString()?.let { return it } }
+            runCatching { (target.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(target) as? CharSequence)?.toString()?.let { return it } }
+        }
+        return ""
+    }
+
+    private fun readAnyBoolean(target: Any, vararg names: String): Boolean? {
+        for (n in names) {
+            runCatching { (target.javaClass.getMethod(n).invoke(target) as? Boolean)?.let { return it } }
+            runCatching { (target.javaClass.getField(n).get(target) as? Boolean)?.let { return it } }
+            runCatching { (target.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(target) as? Boolean)?.let { return it } }
+        }
+        return null
+    }
+
+    private fun readAnyRect(target: Any, vararg names: String): Rect? {
+        for (n in names) {
+            runCatching { (target.javaClass.getMethod(n).invoke(target) as? Rect)?.let { return it } }
+            runCatching { (target.javaClass.getField(n).get(target) as? Rect)?.let { return it } }
+            runCatching { (target.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(target) as? Rect)?.let { return it } }
+        }
+        return null
+    }
 
     private fun appendEnvHeader(diag: StringBuilder, dexDisplayId: Int) {
         diag.appendLine("=== CursorFX Diagnostics ===")
-        diag.appendLine("module=cursorfx version=0.1.0-dev.4 uid=${Process.myUid()} pid=${Process.myPid()}")
+        diag.appendLine("module=cursorfx version=0.1.0-dev.5 uid=${Process.myUid()} pid=${Process.myPid()}")
         diag.appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         diag.appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT} oneui=${readProp("ro.build.version.oneui")}")
         diag.appendLine("dexDisplayId=$dexDisplayId")

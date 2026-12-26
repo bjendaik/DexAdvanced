@@ -1,6 +1,7 @@
 package com.dexadvanced.cursorfx
 
 import android.content.Context
+import android.database.ContentObserver
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
@@ -45,6 +46,7 @@ data class CursorFxUiState(
     val remainingFraction: Float = 0f,
     val overlayRunning: Boolean = false,
     val multiControlAvailable: Boolean? = null,
+    val samsungSizeSyncSupported: Boolean = false,
     val capabilitySummary: String = "",
     val capabilityProfile: CursorCompatibilityEngine.DeviceCapabilityProfile? = null,
     val backendSelection: CursorCompatibilityEngine.BackendSelection? = null,
@@ -57,32 +59,44 @@ data class CursorFxUiState(
 ) {
     val activeProfile: CursorProfile get() = store.activeProfile()
     val settings: CursorFxSettings get() = store.settings
+    val isActive: Boolean get() = phase == CursorFxPhase.ACTIVE || phase == CursorFxPhase.FULL_OVERLAY_ACTIVE
 }
 
 /**
- * Coordinates CursorFX 0.1.0-dev.4 across Native Mode, Full Cursor Overlay Mode with Auto System
- * Region Native Fallback, Coordinate Calibration Debug, and Samsung Compatibility Engine.
+ * Coordinates CursorFX 0.1.0-dev.5 using **Automatic Hybrid Cursor Mode** as the single default
+ * engine, plus two-way Samsung pointer size synchronization (`mouse_pointer_size_step`) and
+ * internal capability/watchdog/recovery safety.
  */
 object CursorFxController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _uiState = MutableStateFlow(CursorFxUiState())
     val uiState: StateFlow<CursorFxUiState> = _uiState.asStateFlow()
 
+    private val sizeSyncGuard = SamsungPointerSizeSync.TwoWaySyncGuard()
     @Volatile private var countdownJob: Job? = null
     @Volatile private var activeLeaseSessionId: String? = null
+    @Volatile private var sizeObserver: ContentObserver? = null
+    @Volatile private var sizeObserverContext: Context? = null
 
     fun ensureInitialized(context: Context) {
         if (_uiState.value.initialized) return
         val app = context.applicationContext ?: context
-        val loaded = CursorFxProfileStore.load(app)
+        var loaded = CursorFxProfileStore.load(app)
+        val sysSupported = SamsungPointerSizeSync.isSettingSupported(app)
+        val sysStep = SamsungPointerSizeSync.readSystemStepOrNull(app)
+        if (sysStep != null && sysStep != loaded.settings.pointerSizeStep) {
+            loaded = loaded.copy(settings = loaded.settings.copy(pointerSizeStep = sysStep))
+            CursorFxProfileStore.save(app, loaded)
+        }
         val cachedCap = CursorCompatibilityEngine.loadCachedIfMatchingFingerprint(app, Build.FINGERPRINT)
         val selection = cachedCap?.let {
-            CursorCompatibilityEngine.selectBackend(it, loaded.settings.manualBackendPreference)
+            CursorCompatibilityEngine.selectBackend(it, "auto")
         }
         _uiState.update {
             it.copy(
                 initialized = true,
                 store = loaded,
+                samsungSizeSyncSupported = sysSupported,
                 capabilityProfile = cachedCap,
                 backendSelection = selection,
                 multiControlAvailable = cachedCap?.let { p ->
@@ -90,6 +104,99 @@ object CursorFxController {
                         p.forceHideCursor == CursorCompatibilityEngine.CapabilityStatus.PARTIALLY_SUPPORTED
                 },
             )
+        }
+    }
+
+    fun startSamsungSizeObserver(context: Context) {
+        val app = context.applicationContext ?: context
+        if (sizeObserver != null) return
+        val obs = SamsungPointerSizeSync.registerObserver(app) { observedStep ->
+            val currentStep = _uiState.value.settings.pointerSizeStep
+            if (!sizeSyncGuard.shouldAcceptExternalChange(observedStep, currentStep, SystemClock.elapsedRealtime())) {
+                return@registerObserver
+            }
+            val clean = SamsungPointerSizeSync.clampUiStep(observedStep)
+            val dexId = detectActiveDexDisplayId(app)
+            applyLocalPointerSizeStep(app, dexId, clean, writeBackToSamsung = false)
+        }
+        if (obs != null) {
+            sizeObserver = obs
+            sizeObserverContext = app
+        }
+    }
+
+    fun stopSamsungSizeObserver() {
+        val ctx = sizeObserverContext
+        val obs = sizeObserver
+        sizeObserver = null
+        sizeObserverContext = null
+        if (ctx != null && obs != null) {
+            SamsungPointerSizeSync.unregisterObserver(ctx, obs)
+        }
+    }
+
+    /** User changed cursor size step (`1..3`) inside CursorFX -> sync to Samsung Settings + live cursor. */
+    fun setPointerSizeStep(context: Context, dexDisplayId: Int, step: Int) {
+        val app = context.applicationContext ?: context
+        ensureInitialized(app)
+        val clean = SamsungPointerSizeSync.clampUiStep(step)
+        sizeSyncGuard.recordLocalWrite(clean, SystemClock.elapsedRealtime())
+        applyLocalPointerSizeStep(app, dexDisplayId, clean, writeBackToSamsung = true)
+    }
+
+    private fun applyLocalPointerSizeStep(
+        app: Context,
+        dexDisplayId: Int,
+        step: Int,
+        writeBackToSamsung: Boolean,
+    ) {
+        val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForStep(step)
+        val current = _uiState.value.store
+        val nextStore = current.copy(
+            settings = current.settings.copy(pointerSizeStep = step),
+            profiles = current.profiles.map { p ->
+                if (p.id == current.settings.activeProfileId) {
+                    p.copy(appearance = p.appearance.copy(sizePx = effectiveSize))
+                } else {
+                    p
+                }
+            },
+        )
+        CursorFxProfileStore.save(app, nextStore)
+        _uiState.update { it.copy(store = nextStore) }
+
+        scope.launch {
+            if (writeBackToSamsung && ShizukuAccess.status() == ShizukuStatus.READY) {
+                CursorFxClient.setSamsungPointerSizeStep(app, step)
+            }
+            if (CursorFxEffectOverlay.isFullCursorOverlayActive()) {
+                val activeProf = nextStore.activeProfile()
+                val rebuilt = CursorRenderCache.build(app, activeProf, effectiveSize)
+                CursorFxEffectOverlay.updateRenderCache(rebuilt)
+                if (rebuilt.hasCustomNormalCursor && ShizukuAccess.status() == ShizukuStatus.READY) {
+                    CursorFxClient.setHybridNativeFallbackIcon(
+                        context = app,
+                        pngBytes = rebuilt.nativeFallbackPngBytes,
+                        hotspotX = rebuilt.nativeFallbackHotspotX,
+                        hotspotY = rebuilt.nativeFallbackHotspotY,
+                        toolType = CursorFxPolicy.TOOL_TYPE_MOUSE,
+                        dexDisplayId = dexDisplayId,
+                    )
+                }
+            } else if (_uiState.value.phase == CursorFxPhase.ACTIVE && ShizukuAccess.status() == ShizukuStatus.READY) {
+                applyNativeMode(app, dexDisplayId, timed15s = false)
+            }
+        }
+    }
+
+    /** Master ON/OFF toggle for Automatic Hybrid CursorFX (never resets Samsung pointer size). */
+    suspend fun setCursorFxEnabled(context: Context, dexDisplayId: Int, enabled: Boolean) {
+        val app = context.applicationContext ?: context
+        ensureInitialized(app)
+        if (enabled) {
+            applyProfile(app, dexDisplayId, timed15s = false)
+        } else {
+            restoreSamsungCursor(app, reason = "user_disabled", forceRestore = true, disablePersistent = true)
         }
     }
 
@@ -133,10 +240,21 @@ object CursorFxController {
         _uiState.update { it.copy(store = nextStore) }
 
         if (CursorFxEffectOverlay.isFullCursorOverlayActive()) {
-            // Hot-swap pre-decoded Bitmap/ANI cache without recreating overlay window!
+            // Hot-swap pre-decoded Bitmap/ANI cache + cached Native fallback icon without recreating overlay!
             scope.launch {
-                val rebuilt = CursorRenderCache.build(app, updated)
+                val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForStep(nextStore.settings.pointerSizeStep)
+                val rebuilt = CursorRenderCache.build(app, updated, effectiveSize)
                 CursorFxEffectOverlay.updateRenderCache(rebuilt)
+                if (rebuilt.hasCustomNormalCursor && ShizukuAccess.status() == ShizukuStatus.READY) {
+                    CursorFxClient.setHybridNativeFallbackIcon(
+                        context = app,
+                        pngBytes = rebuilt.nativeFallbackPngBytes,
+                        hotspotX = rebuilt.nativeFallbackHotspotX,
+                        hotspotY = rebuilt.nativeFallbackHotspotY,
+                        toolType = CursorFxPolicy.TOOL_TYPE_MOUSE,
+                        dexDisplayId = dexDisplayId,
+                    )
+                }
                 CursorFxEffectOverlay.sync(
                     context = app,
                     dexDisplayId = dexDisplayId,
@@ -145,12 +263,12 @@ object CursorFxController {
                     coordSpace = nextStore.settings.coordinateSpace,
                     backend = nextStore.settings.renderBackend,
                     samplingTargetHz = nextStore.settings.samplingTargetHz,
-                    autoSystemRegionFallback = nextStore.settings.autoSystemRegionFallback,
-                    calibrationDebug = nextStore.settings.calibrationDebugEnabled,
+                    autoSystemRegionFallback = true,
+                    calibrationDebug = false,
                 )
             }
         } else {
-            syncEffectOverlay(app, dexDisplayId, updated.effect, _uiState.value.phase == CursorFxPhase.ACTIVE || nextStore.settings.enabled || nextStore.settings.calibrationDebugEnabled, nextStore.settings)
+            syncEffectOverlay(app, dexDisplayId, updated.effect, _uiState.value.phase == CursorFxPhase.ACTIVE || nextStore.settings.enabled, nextStore.settings)
         }
     }
 
@@ -166,7 +284,7 @@ object CursorFxController {
         val nextStore = current.copy(settings = nextSettings)
         CursorFxProfileStore.save(app, nextStore)
         val refreshedSel = _uiState.value.capabilityProfile?.let {
-            CursorCompatibilityEngine.selectBackend(it, nextSettings.manualBackendPreference)
+            CursorCompatibilityEngine.selectBackend(it, "auto")
         }
         _uiState.update { it.copy(store = nextStore, backendSelection = refreshedSel ?: it.backendSelection) }
         if (!CursorFxEffectOverlay.isFullCursorOverlayActive()) {
@@ -174,7 +292,7 @@ object CursorFxController {
                 app,
                 dexDisplayId,
                 nextStore.activeProfile().effect,
-                _uiState.value.phase == CursorFxPhase.ACTIVE || nextSettings.enabled || nextSettings.calibrationDebugEnabled,
+                _uiState.value.phase == CursorFxPhase.ACTIVE || nextSettings.enabled,
                 nextSettings,
             )
         } else {
@@ -186,8 +304,8 @@ object CursorFxController {
                 coordSpace = nextSettings.coordinateSpace,
                 backend = nextSettings.renderBackend,
                 samplingTargetHz = nextSettings.samplingTargetHz,
-                autoSystemRegionFallback = nextSettings.autoSystemRegionFallback,
-                calibrationDebug = nextSettings.calibrationDebugEnabled,
+                autoSystemRegionFallback = true,
+                calibrationDebug = false,
             )
         }
     }
@@ -197,8 +315,20 @@ object CursorFxController {
         if (CursorFxEffectOverlay.isFullCursorOverlayActive()) {
             val app = context.applicationContext ?: context
             val prof = _uiState.value.activeProfile
+            val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForStep(_uiState.value.settings.pointerSizeStep)
             scope.launch {
-                CursorFxEffectOverlay.updateRenderCache(CursorRenderCache.build(app, prof))
+                val rebuilt = CursorRenderCache.build(app, prof, effectiveSize)
+                CursorFxEffectOverlay.updateRenderCache(rebuilt)
+                if (rebuilt.hasCustomNormalCursor && ShizukuAccess.status() == ShizukuStatus.READY) {
+                    CursorFxClient.setHybridNativeFallbackIcon(
+                        context = app,
+                        pngBytes = rebuilt.nativeFallbackPngBytes,
+                        hotspotX = rebuilt.nativeFallbackHotspotX,
+                        hotspotY = rebuilt.nativeFallbackHotspotY,
+                        toolType = CursorFxPolicy.TOOL_TYPE_MOUSE,
+                        dexDisplayId = dexDisplayId,
+                    )
+                }
             }
         }
     }
@@ -387,7 +517,19 @@ object CursorFxController {
             pending.recyclePreviews()
             _uiState.update { it.copy(store = nextStore, pendingImport = null) }
             if (CursorFxEffectOverlay.isFullCursorOverlayActive()) {
-                CursorFxEffectOverlay.updateRenderCache(CursorRenderCache.build(app, created))
+                val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForStep(nextStore.settings.pointerSizeStep)
+                val rebuilt = CursorRenderCache.build(app, created, effectiveSize)
+                CursorFxEffectOverlay.updateRenderCache(rebuilt)
+                if (rebuilt.hasCustomNormalCursor && ShizukuAccess.status() == ShizukuStatus.READY) {
+                    CursorFxClient.setHybridNativeFallbackIcon(
+                        context = app,
+                        pngBytes = rebuilt.nativeFallbackPngBytes,
+                        hotspotX = rebuilt.nativeFallbackHotspotX,
+                        hotspotY = rebuilt.nativeFallbackHotspotY,
+                        toolType = CursorFxPolicy.TOOL_TYPE_MOUSE,
+                        dexDisplayId = dexDisplayId,
+                    )
+                }
             }
             "OK:${created.name}"
         }.getOrElse { err -> "ERROR:${err.javaClass.simpleName}: ${err.message}" }
@@ -515,12 +657,12 @@ object CursorFxController {
         }
     }
 
-    // ---- Apply Dispatch (Native Mode vs Full Cursor Overlay Mode — Experimental) ----
+    // ---- Apply Dispatch: Automatic Hybrid Cursor Mode (DEV.5 single default) ----
 
     suspend fun applyProfile(
         context: Context,
         dexDisplayId: Int,
-        timed15s: Boolean,
+        timed15s: Boolean = false,
         profileId: String? = null,
     ) {
         val app = context.applicationContext ?: context
@@ -529,69 +671,20 @@ object CursorFxController {
             selectProfile(app, profileId, dexDisplayId)
         }
         val settings = _uiState.value.settings
-        val manual = CursorCompatibilityEngine.CursorBackend.fromKey(settings.manualBackendPreference)
-        if (manual == CursorCompatibilityEngine.CursorBackend.EFFECTS_ONLY) {
-            val activeProf = _uiState.value.activeProfile
-            syncEffectOverlay(app, dexDisplayId, activeProf.effect.copy(enabled = true), activeEnabled = true, settings = settings)
-            _uiState.update {
-                it.copy(
-                    phase = if (CursorFxEffectOverlay.isRunning()) CursorFxPhase.ACTIVE else CursorFxPhase.BLOCKED,
-                    overlayRunning = CursorFxEffectOverlay.isRunning(),
-                    lastCode = if (CursorFxEffectOverlay.isRunning()) "EFFECTS_ONLY_ACTIVE" else "EFFECTS_ONLY_BLOCKED",
-                    lastDetail = if (CursorFxEffectOverlay.isRunning()) {
-                        "Backend C (Effects Only) active; native cursor untouched."
-                    } else {
-                        "Effects Only requires active Samsung DeX display, Shizuku, and overlay permission."
-                    },
-                )
-            }
-            return
-        }
-        if (settings.renderingMode == RenderingMode.FULL_OVERLAY_EXPERIMENTAL) {
-            applyFullOverlayMode(app, dexDisplayId, timed15s)
-        } else {
-            applyNativeMode(app, dexDisplayId, timed15s)
-        }
-    }
-
-    /**
-     * Strict 7-step safety sequence for Full Cursor Overlay Mode (Experimental):
-     * 1. Verify capability (`IMultiControlManager.forceHideCursor(boolean)`) + Overlay permission + DeX display
-     *    via [CursorCompatibilityEngine]. If unavailable -> fall back safely to Native Mode!
-     * 2. Start Low Latency Overlay Engine.
-     * 3. Confirm layout + PreparedTransform + valid coordinates + first rendered frame.
-     * 4. Acquire Shizuku Lease Watchdog and invoke `forceHideCursor(true)`.
-     * 5. Bind lease renewal + Auto System Region Native Fallback + health fault recovery callback.
-     * 6. Monitor DeX, Shizuku, display hotplug/rotation/insets.
-     * 7. Guarantee `forceHideCursor(false)` on end, fault, disconnect, crash, or timeout.
-     */
-    private suspend fun applyFullOverlayMode(
-        app: Context,
-        dexDisplayId: Int,
-        timed15s: Boolean,
-    ) {
-        val profile = _uiState.value.activeProfile
-        val settings = _uiState.value.settings
         _uiState.update { it.copy(busy = true) }
 
-        // Prerequisite checks before touching native visibility
-        if (dexDisplayId <= 0 || !Settings.canDrawOverlays(app)) {
-            val why = if (dexDisplayId <= 0) {
-                "Full Cursor Overlay requires an active Samsung DeX display; falling back to Native Mode."
-            } else {
-                "Overlay permission required for Full Cursor Overlay; falling back to Native Mode."
-            }
-            _uiState.update { it.copy(lastCode = "FALLBACK_NATIVE", lastDetail = why) }
-            applyNativeMode(app, dexDisplayId, timed15s)
-            return
+        val shizukuReady = ShizukuAccess.status() == ShizukuStatus.READY
+        val overlayPerm = Settings.canDrawOverlays(app)
+        val capReply = if (shizukuReady) {
+            CursorFxClient.probeCapabilities(app, dexDisplayId)
+        } else {
+            CursorFxPolicy.ServiceReply(ok = false, code = "SHIZUKU_NOT_READY", detail = "Shizuku not ready")
         }
-
-        val capReply = CursorFxClient.probeCapabilities(app, dexDisplayId)
         val capProfile = CursorCompatibilityEngine.buildProfileFromProbe(
             probeReply = capReply,
-            shizukuAvailable = ShizukuAccess.status() == ShizukuStatus.READY,
+            shizukuAvailable = shizukuReady,
             dexDisplayAvailable = dexDisplayId > 0,
-            overlayPermissionGranted = Settings.canDrawOverlays(app),
+            overlayPermissionGranted = overlayPerm,
             fallbackManufacturer = Build.MANUFACTURER,
             fallbackModel = Build.MODEL,
             fallbackAndroid = Build.VERSION.RELEASE,
@@ -599,27 +692,68 @@ object CursorFxController {
             fallbackFingerprint = Build.FINGERPRINT,
         )
         CursorCompatibilityEngine.saveCached(app, capProfile)
-        val selection = CursorCompatibilityEngine.selectBackend(capProfile, settings.manualBackendPreference)
-        val fullSafetyBlock = CursorCompatibilityEngine.checkBackendSafety(capProfile, CursorCompatibilityEngine.CursorBackend.FULL_CURSOR_OVERLAY)
-        val mcAvailable = fullSafetyBlock == null
+        val selection = CursorCompatibilityEngine.selectBackend(capProfile, "auto")
         _uiState.update {
             it.copy(
-                multiControlAvailable = mcAvailable,
-                capabilitySummary = "${selection.selected.enLabel} · ${selection.reason}",
                 capabilityProfile = capProfile,
                 backendSelection = selection,
+                multiControlAvailable = capProfile.forceHideCursor == CursorCompatibilityEngine.CapabilityStatus.SUPPORTED ||
+                    capProfile.forceHideCursor == CursorCompatibilityEngine.CapabilityStatus.PARTIALLY_SUPPORTED,
+                capabilitySummary = "${selection.selected.enLabel} · ${selection.reason}",
             )
         }
-        if (fullSafetyBlock != null) {
-            _uiState.update {
-                it.copy(
-                    lastCode = "MULTICONTROL_UNAVAILABLE_FALLBACK",
-                    lastDetail = "$fullSafetyBlock Automatically fell back to Native Mode.",
-                )
+
+        when (selection.selected) {
+            CursorCompatibilityEngine.CursorBackend.FULL_CURSOR_OVERLAY -> {
+                applyHybridOverlayMode(app, dexDisplayId, timed15s)
             }
-            applyNativeMode(app, dexDisplayId, timed15s)
-            return
+            CursorCompatibilityEngine.CursorBackend.NATIVE_BITMAP_EFFECTS -> {
+                applyNativeMode(app, dexDisplayId, timed15s)
+            }
+            CursorCompatibilityEngine.CursorBackend.EFFECTS_ONLY -> {
+                val activeProf = _uiState.value.activeProfile
+                syncEffectOverlay(app, dexDisplayId, activeProf.effect, activeEnabled = true, settings = settings)
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        phase = if (CursorFxEffectOverlay.isRunning()) CursorFxPhase.ACTIVE else CursorFxPhase.BLOCKED,
+                        overlayRunning = CursorFxEffectOverlay.isRunning(),
+                        lastCode = if (CursorFxEffectOverlay.isRunning()) "EFFECTS_ONLY_ACTIVE" else "EFFECTS_ONLY_BLOCKED",
+                        lastDetail = selection.reason,
+                    )
+                }
+            }
+            CursorCompatibilityEngine.CursorBackend.UNSUPPORTED -> {
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        phase = CursorFxPhase.BLOCKED,
+                        overlayRunning = false,
+                        lastCode = "UNSUPPORTED",
+                        lastDetail = selection.reason,
+                    )
+                }
+            }
         }
+    }
+
+    /**
+     * Strict Automatic Hybrid safety sequence:
+     * 1. Pre-build unified `CursorRenderCache` at Samsung-synced size (`mouse_pointer_size_step`).
+     * 2. Start Low Latency Overlay Engine and await layout + transform + valid sample + first frame.
+     * 3. Apply cached theme NORMAL static `PointerIcon` ONCE for seamless Taskbar / System Popup fallback.
+     * 4. Acquire Shizuku 4s Lease Watchdog and invoke `forceHideCursor(true)`.
+     * 5. Hybrid state machine switches `forceHideCursor(false/true)` ONLY on taskbar/popup/display transitions.
+     * 6. Guarantee BOTH `forceHideCursor(false)` AND baseline `PointerIcon` restoration on end/fault/disconnect.
+     */
+    private suspend fun applyHybridOverlayMode(
+        app: Context,
+        dexDisplayId: Int,
+        timed15s: Boolean,
+    ) {
+        val profile = _uiState.value.activeProfile
+        val settings = _uiState.value.settings
+        _uiState.update { it.copy(busy = true) }
 
         val leaseConflict = CoreServices.resources().acquire(
             CursorFxPolicy.MODULE_ID,
@@ -638,13 +772,18 @@ object CursorFxController {
         CursorFxEffectOverlay.stop()
 
         val sessionId = "cfx_${UUID.randomUUID().toString().take(8)}"
+        val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForStep(settings.pointerSizeStep)
+        val cache = withContext(Dispatchers.IO) {
+            CursorRenderCache.build(app, profile, effectiveSize)
+        }
 
-        // Step 1-2: Start Overlay Engine & wait until coordinates + first frame are confirmed ready!
+        // Step 1-2: Start Overlay Engine & wait until layout + transform + coordinates + first frame are confirmed ready!
         val ready = CursorFxEffectOverlay.startFullOverlayAndAwaitReady(
             context = app,
             dexDisplayId = dexDisplayId,
             profile = profile,
             settings = settings,
+            prebuiltCache = cache,
             onHealthFailure = { faultReason ->
                 scope.launch {
                     handleFullOverlayHealthFault(app, sessionId, faultReason)
@@ -653,24 +792,27 @@ object CursorFxController {
         )
         if (!ready) {
             CoreServices.resources().release(CursorFxPolicy.MODULE_ID)
-            _uiState.update {
-                it.copy(
-                    busy = false,
-                    phase = CursorFxPhase.ERROR,
-                    overlayRunning = false,
-                    lastCode = "OVERLAY_NOT_READY",
-                    lastDetail = "Overlay did not receive cursor coordinates within 3s; native cursor was NOT hidden.",
-                )
-            }
+            // Safe fallback to Native Mode instead of leaving user without custom cursor
+            applyNativeMode(app, dexDisplayId, timed15s)
             return
         }
 
-        // Step 3-4: Overlay is confirmed live & drawing -> acquire Shizuku lease watchdog & call forceHideCursor(true)!
-        val hardMaxMs = when {
-            timed15s -> CursorFxPolicy.AUTO_RESTORE_MS
-            settings.fullOverlayTimedSafetySec > 0 -> settings.fullOverlayTimedSafetySec * 1000L
-            else -> 0L
+        // Step 3: Apply cached Native Bitmap fallback icon ONCE (zero re-decode when crossing taskbar/popups!)
+        if (cache.hasCustomNormalCursor && cache.nativeFallbackPngBytes != null) {
+            runCatching {
+                CursorFxClient.setHybridNativeFallbackIcon(
+                    context = app,
+                    pngBytes = cache.nativeFallbackPngBytes,
+                    hotspotX = cache.nativeFallbackHotspotX,
+                    hotspotY = cache.nativeFallbackHotspotY,
+                    toolType = CursorFxPolicy.TOOL_TYPE_MOUSE,
+                    dexDisplayId = dexDisplayId,
+                )
+            }
         }
+
+        // Step 4: Overlay confirmed live & drawing -> acquire Shizuku lease watchdog & call forceHideCursor(true)!
+        val hardMaxMs = if (timed15s) CursorFxPolicy.AUTO_RESTORE_MS else 0L
         val leaseReply = CursorFxClient.beginFullOverlayLease(
             context = app,
             sessionId = sessionId,
@@ -681,21 +823,13 @@ object CursorFxController {
         if (!leaseReply.ok) {
             CursorFxEffectOverlay.stop()
             CoreServices.resources().release(CursorFxPolicy.MODULE_ID)
-            _uiState.update {
-                it.copy(
-                    busy = false,
-                    phase = CursorFxPhase.ERROR,
-                    overlayRunning = false,
-                    lastCode = leaseReply.code,
-                    lastDetail = leaseReply.detail,
-                    diagnosticReport = leaseReply.diagnostics,
-                )
-            }
+            // Fall back safely to Native Mode if MultiControl hide fails at runtime
+            applyNativeMode(app, dexDisplayId, timed15s)
             return
         }
 
         activeLeaseSessionId = sessionId
-        CursorFxEffectOverlay.bindLeaseSession(sessionId, "healthy(lease=4s)")
+        CursorFxEffectOverlay.bindLeaseSession(sessionId, "healthy(hybrid,lease=4s)")
         CursorFxStateStore.markApplied(app, leaseReply.apiUsed, leaseReply.code)
         if (!timed15s) {
             updateSettings(app, dexDisplayId) { it.copy(enabled = true) }
@@ -705,7 +839,7 @@ object CursorFxController {
             it.copy(
                 busy = false,
                 phase = CursorFxPhase.FULL_OVERLAY_ACTIVE,
-                isTimedPreview = timed15s || hardMaxMs > 0L,
+                isTimedPreview = timed15s,
                 remainingSeconds = CursorFxPolicy.remainingSeconds(hardMaxMs),
                 remainingFraction = if (hardMaxMs > 0L) 1f else 0f,
                 overlayRunning = true,
@@ -721,7 +855,7 @@ object CursorFxController {
         } else {
             cancelCountdown()
         }
-        DiagnosticLog.detail(app, CursorFxPolicy.MODULE_ID, "full_overlay.ok", leaseReply.code, "sid=$sessionId hardMaxMs=$hardMaxMs")
+        DiagnosticLog.detail(app, CursorFxPolicy.MODULE_ID, "hybrid.ok", leaseReply.code, "sid=$sessionId size=$effectiveSize")
     }
 
     private suspend fun handleFullOverlayHealthFault(app: Context, sessionId: String, faultReason: String) {
@@ -741,10 +875,10 @@ object CursorFxController {
                 remainingFraction = 0f,
                 overlayRunning = false,
                 lastCode = "AUTO_RECOVERED_$faultReason",
-                lastDetail = "Full Overlay fault ($faultReason); native Samsung cursor restored (${reply.detail}).",
+                lastDetail = "CursorFX recovered safely ($faultReason).",
             )
         }
-        DiagnosticLog.detail(app, CursorFxPolicy.MODULE_ID, "full_overlay.fault", faultReason, reply.detail)
+        DiagnosticLog.detail(app, CursorFxPolicy.MODULE_ID, "hybrid.fault", faultReason, reply.detail)
     }
 
     private suspend fun applyNativeMode(
@@ -752,7 +886,6 @@ object CursorFxController {
         dexDisplayId: Int,
         timed15s: Boolean,
     ) {
-        // Ensure Full Overlay lease is cleanly ended if switching back to Native Mode.
         activeLeaseSessionId?.let { sid ->
             activeLeaseSessionId = null
             CursorFxEffectOverlay.stop()
@@ -760,8 +893,9 @@ object CursorFxController {
         }
 
         val profile = _uiState.value.activeProfile
-        val appearance = profile.appearance.clamped()
         val settings = _uiState.value.settings
+        val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForStep(settings.pointerSizeStep)
+        val appearance = profile.appearance.normalizedForDev5(effectiveSize)
         _uiState.update { it.copy(busy = true) }
 
         val leaseConflict = CoreServices.resources().acquire(
@@ -775,31 +909,22 @@ object CursorFxController {
 
         val timeoutMs = if (timed15s) CursorFxPolicy.AUTO_RESTORE_MS else 0L
         val reply: CursorFxPolicy.ServiceReply = withContext(Dispatchers.IO) {
-            if (appearance.sourceKind == CursorSourceKind.IMPORTED_ANI && !appearance.assetFile.isNullOrBlank()) {
-                val aniBytes = CursorFxProfileStore.readAssetBytes(app, appearance.assetFile)
-                if (aniBytes != null) {
-                    CursorFxClient.applyAnimatedCursor(app, aniBytes, appearance.toJson().toString(), CursorFxPolicy.TOOL_TYPE_MOUSE, dexDisplayId, timeoutMs)
-                } else {
-                    CursorFxPolicy.ServiceReply(ok = false, code = "ASSET_MISSING", detail = "Imported .ani asset not found.")
-                }
+            val importedBmp = if (appearance.sourceKind != CursorSourceKind.BUILTIN && !appearance.assetFile.isNullOrBlank()) {
+                CursorFxProfileStore.decodeAssetStaticBitmap(app, appearance.assetFile, effectiveSize)
             } else {
-                val importedBmp = if (appearance.sourceKind != CursorSourceKind.BUILTIN) {
-                    CursorFxProfileStore.decodeAssetStaticBitmap(app, appearance.assetFile, appearance.sizePx)
-                } else {
-                    null
-                }
-                val rendered = try {
-                    CursorBitmapFactory.renderCursor(appearance, importedBmp)
-                } finally {
-                    importedBmp?.let { if (!it.isRecycled) it.recycle() }
-                }
-                val pngBytes = try {
-                    CursorBitmapFactory.encodePng(rendered.bitmap)
-                } finally {
-                    if (!rendered.bitmap.isRecycled) rendered.bitmap.recycle()
-                }
-                CursorFxClient.applyCustomCursor(app, pngBytes, rendered.hotspotX, rendered.hotspotY, CursorFxPolicy.TOOL_TYPE_MOUSE, dexDisplayId, timeoutMs)
+                null
             }
+            val rendered = try {
+                CursorBitmapFactory.renderCursor(appearance, importedBmp)
+            } finally {
+                importedBmp?.let { if (!it.isRecycled) it.recycle() }
+            }
+            val pngBytes = try {
+                CursorBitmapFactory.encodePng(rendered.bitmap)
+            } finally {
+                if (!rendered.bitmap.isRecycled) rendered.bitmap.recycle()
+            }
+            CursorFxClient.applyCustomCursor(app, pngBytes, rendered.hotspotX, rendered.hotspotY, CursorFxPolicy.TOOL_TYPE_MOUSE, dexDisplayId, timeoutMs)
         }
 
         val binderText = formatBinderAndReadback(reply)

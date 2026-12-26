@@ -403,10 +403,12 @@ object CursorFxEffectOverlay {
     private val metrics = CursorPerfMetrics()
     private val latestSample = AtomicReference<CursorFxClient.CursorFrameSample?>(null)
     private val latestDualSample = AtomicReference<CursorFxClient.DualCoordSample?>(null)
+    private val latestPopups = AtomicReference(HybridCursorStateMachine.SystemPopupSnapshot())
     private val renderCacheRef = AtomicReference<CursorRenderCache?>(null)
     private val preparedTransformRef = AtomicReference<CursorCoordinateMapper.PreparedTransform?>(null)
     private val lastDrawCalibrationRef = AtomicReference<CalibrationSnapshot?>(null)
     private val regionPolicy = TaskbarRegionFallbackPolicy()
+    private val hybridMachine = HybridCursorStateMachine()
 
     @Volatile private var attachedDisplayId: Int = -1
     @Volatile private var attachedWindowManager: WindowManager? = null
@@ -529,13 +531,17 @@ object CursorFxEffectOverlay {
         activeLeaseSessionId = sessionId
         watchdogStatusText = statusNote
         regionPolicy.reset(nativeInitiallyHidden = sessionId != null)
+        hybridMachine.reset(
+            initialState = if (sessionId != null) HybridCursorStateMachine.HybridState.FULL_OVERLAY else HybridCursorStateMachine.HybridState.NATIVE_FALLBACK,
+            nativeInitiallyHidden = sessionId != null,
+        )
         suppressOverlayHeadForFallback = false
-        regionStateText = if (sessionId != null) TaskbarRegionFallbackPolicy.RegionState.OVERLAY_ACTIVE.key else "idle"
+        regionStateText = if (sessionId != null) HybridCursorStateMachine.HybridState.FULL_OVERLAY.key else "idle"
     }
 
     /**
-     * Starts the overlay in Full Cursor Overlay Mode and strictly awaits ALL readiness gates
-     * BEFORE returning `true` (required before `forceHideCursor(true)`!):
+     * Starts the overlay in Automatic Hybrid Full Cursor Overlay Mode and strictly awaits ALL readiness
+     * gates BEFORE returning `true` (required before `forceHideCursor(true)`!):
      * 1. Overlay laid out (`width > 0 && height > 0`).
      * 2. Precomputed [CursorCoordinateMapper.PreparedTransform] ready.
      * 3. Valid coordinate sample received.
@@ -546,6 +552,7 @@ object CursorFxEffectOverlay {
         dexDisplayId: Int,
         profile: CursorProfile,
         settings: CursorFxSettings,
+        prebuiltCache: CursorRenderCache? = null,
         onHealthFailure: (String) -> Unit,
     ): Boolean {
         val app = context.applicationContext ?: context
@@ -554,17 +561,19 @@ object CursorFxEffectOverlay {
         }
         if (!CursorFxClient.ensureConnected(app)) return false
 
-        val cache = CursorRenderCache.build(app, profile)
+        val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForStep(settings.pointerSizeStep)
+        val cache = prebuiltCache ?: CursorRenderCache.build(app, profile, effectiveSize)
         updateRenderCache(cache)
 
         val ready = CompletableDeferred<Boolean>()
         firstFrameReadyDeferred = ready
         healthFailureCallback = onHealthFailure
         watchdogStatusText = "awaiting_layout_and_sample"
-        autoSystemRegionFallbackEnabled = settings.autoSystemRegionFallback
+        autoSystemRegionFallbackEnabled = true
         calibrationDebugEnabled = settings.calibrationDebugEnabled
         suppressOverlayHeadForFallback = false
         overlayLaidOut = false
+        latestPopups.set(HybridCursorStateMachine.SystemPopupSnapshot())
 
         startInternal(
             app = app,
@@ -574,7 +583,7 @@ object CursorFxEffectOverlay {
             coordSpace = settings.coordinateSpace,
             backend = settings.renderBackend,
             samplingTargetHz = settings.samplingTargetHz,
-            autoSystemRegionFallback = settings.autoSystemRegionFallback,
+            autoSystemRegionFallback = true,
             calibrationDebug = settings.calibrationDebugEnabled,
         )
 
@@ -830,6 +839,7 @@ object CursorFxEffectOverlay {
             val nav = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
             val navVis = insets.getInsets(WindowInsets.Type.navigationBars())
             val tap = insets.getInsets(WindowInsets.Type.tappableElement())
+            val ime = insets.getInsets(WindowInsets.Type.ime())
             val sys = insets.getInsets(WindowInsets.Type.systemBars())
             val navVisible = insets.isVisible(WindowInsets.Type.navigationBars())
             val effectiveNav = if (navVisible) {
@@ -843,7 +853,13 @@ object CursorFxEffectOverlay {
                 // Auto-hide taskbar is currently hidden -> zero bottom bar!
                 CursorCoordinateMapper.InsetsRect(navVis.left, navVis.top, navVis.right, navVis.bottom)
             }
-            val effectiveTap = CursorCoordinateMapper.InsetsRect(tap.left, tap.top, tap.right, tap.bottom)
+            // Merge IME bottom inset cleanly into tappableInsets so soft keyboard popups use Native Bitmap too.
+            val effectiveTap = CursorCoordinateMapper.InsetsRect(
+                left = maxOf(tap.left, ime.left),
+                top = maxOf(tap.top, ime.top),
+                right = maxOf(tap.right, ime.right),
+                bottom = maxOf(tap.bottom, ime.bottom),
+            )
             val effectiveSys = CursorCoordinateMapper.InsetsRect(sys.left, sys.top, sys.right, sys.bottom)
             currentGeometry?.let { cur ->
                 val updated = cur.copy(
@@ -924,6 +940,7 @@ object CursorFxEffectOverlay {
                 var prevType = Int.MIN_VALUE
                 var lastMoveMs = SystemClock.elapsedRealtime()
                 var lastRenewMs = SystemClock.elapsedRealtime()
+                var lastPopupCheckMs = 0L
                 var lastDualReadMs = 0L
                 var consecutiveNullSamples = 0
 
@@ -956,7 +973,7 @@ object CursorFxEffectOverlay {
                         consecutiveNullSamples++
                     }
 
-                    // Calibration Debug dual-API read (throttled to ~20Hz, ONLY when Calibration Debug is ON).
+                    // Internal Calibration Debug dual-API read (only when explicitly enabled).
                     if (calibrationDebugEnabled && nowMs - lastDualReadMs >= 50L) {
                         lastDualReadMs = nowMs
                         CursorFxClient.readDualCursorCoordsBlocking(dexDisplayId)?.let { dual ->
@@ -964,7 +981,7 @@ object CursorFxEffectOverlay {
                         }
                     }
 
-                    // Lease renewal, Auto System Region Native Fallback, and health supervision.
+                    // Automatic Hybrid State Machine: Taskbar + System Popup coverage + Lease Watchdog.
                     val sid = activeLeaseSessionId
                     if (fullCursorEnabled && sid != null) {
                         val sampleStale = (nowMs - lastValidSampleElapsedMs) > COORD_STALE_FAILSAFE_MS
@@ -980,37 +997,44 @@ object CursorFxEffectOverlay {
                             break
                         }
 
-                        // Evaluate Taskbar / System Region Native Fallback (transition-only Binder call!).
+                        // Low-frequency (~200ms) reflection-based System Popup region check (NEVER per-frame, zero dumpsys).
+                        if (nowMs - lastPopupCheckMs >= 200L) {
+                            lastPopupCheckMs = nowMs
+                            latestPopups.set(CursorFxClient.readSystemPopupRegionsBlocking(dexDisplayId))
+                        }
+
+                        // Evaluate Hybrid State Machine (transition-only Binder call!).
                         val transform = preparedTransformRef.get()
                         val geom = currentGeometry
                         if (sample != null && sample.validPos && transform != null && geom != null) {
                             val mapped = transform.map(sample.x, sample.y)
                             val rendererHealthy = overlayLaidOut &&
                                 (suppressOverlayHeadForFallback || (nowMs - lastRenderFrameElapsedMs) <= 1_000L)
-                            val decision = regionPolicy.evaluate(
+                            val decision = hybridMachine.evaluate(
                                 displayX = mapped.displayX,
                                 displayY = mapped.displayY,
                                 inDisplayBounds = mapped.inDisplayBounds,
                                 geometry = geom,
-                                autoFallbackEnabled = autoSystemRegionFallbackEnabled,
+                                popups = latestPopups.get(),
+                                fullOverlayCapable = true,
                                 rendererHealthy = rendererHealthy,
+                                faultActive = false,
+                                nowMs = nowMs,
                             )
                             val prevSuppress = suppressOverlayHeadForFallback
                             suppressOverlayHeadForFallback = !decision.drawOverlayHead
-                            activeTaskbarRect = decision.activeTaskbarRect
-                            regionStateText = decision.regionState.key
+                            activeTaskbarRect = decision.obstructedRegions.firstOrNull() ?: TaskbarRegionFallbackPolicy.EMPTY_RECT
+                            regionStateText = "${decision.state.key}:${decision.reason}"
 
                             val toggleHide = decision.binderHideChange
                             if (toggleHide != null) {
-                                // Transition order prevents double-cursor / missing-cursor flicker:
-                                // - Showing native (toggleHide == false): suppress overlay head first, then show native.
-                                // - Hiding native (toggleHide == true): wake overlay head first, then hide native.
                                 if (toggleHide) {
                                     lastRenderFrameElapsedMs = nowMs
                                     renderer.wakeIfIdle()
                                 }
                                 val toggled = CursorFxClient.setFullOverlayNativeHiddenDirect(sid, toggleHide)
                                 if (toggled) {
+                                    hybridMachine.commitBinderHideState(toggleHide)
                                     regionPolicy.commitBinderHideState(toggleHide)
                                 }
                                 renderer.wakeIfIdle()
@@ -1028,9 +1052,9 @@ object CursorFxEffectOverlay {
                                 break
                             }
                             watchdogStatusText = if (suppressOverlayHeadForFallback) {
-                                "healthy(taskbar_fallback,lease=4s)"
+                                "healthy(native_system_region,lease=4s)"
                             } else {
-                                "healthy(lease=4s)"
+                                "healthy(full_overlay,lease=4s)"
                             }
                         }
                     }
