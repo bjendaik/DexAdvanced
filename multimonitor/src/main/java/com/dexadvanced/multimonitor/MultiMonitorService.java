@@ -482,6 +482,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         });
     }
 
+    @Override public String probeSamsungDragApis() {
+        return asShell(SamsungDragApiProbe::run);
+    }
+
     @Override public synchronized void restorePointerLayout() {
         asShell(() -> {
             recoverPointerLayout();

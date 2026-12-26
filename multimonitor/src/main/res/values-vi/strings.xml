@@ -100,4 +100,10 @@
     <string name="zzz_mm_drag_zzzzzzz_flow_pointer_tip">Cho phép di chuyển con trỏ chuột giữa màn hình DeX và màn hình chính của thiết bị.</string>
     <string name="zzz_mm_drag_zzzzzzz_window_drag_tip">Cho phép kéo và thả cửa sổ ứng dụng giữa các màn hình được kết nối.</string>
     <string name="zzz_mm_drag_zzzzzzzz_edge_delay_label">Thời gian kích hoạt khi kéo đến mép màn hình</string>
+    <string name="zzz_mm_drag_zzzzzzzzz_probe_button">Samsung Drag API Probe</string>
+    <string name="zzz_mm_drag_zzzzzzzzz_probe_copied">Đã sao chép báo cáo probe.</string>
+    <string name="zzz_mm_drag_zzzzzzzzz_probe_copy">Sao chép báo cáo</string>
+    <string name="zzz_mm_drag_zzzzzzzzz_probe_failed">Dò API thất bại: %1$s</string>
+    <string name="zzz_mm_drag_zzzzzzzzz_probe_running">Đang dò API…</string>
+    <string name="zzz_mm_drag_zzzzzzzzz_probe_summary">Đã hoàn tất dò chỉ đọc (%1$d ký tự).</string>
 </resources>

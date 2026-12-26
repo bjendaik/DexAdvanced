@@ -100,4 +100,10 @@
     <string name="zzz_mm_drag_zzzzzzz_flow_pointer_tip">Allow moving the mouse pointer between DeX displays and the device\'s main screen.</string>
     <string name="zzz_mm_drag_zzzzzzz_window_drag_tip">Allow dragging and dropping app windows between connected displays.</string>
     <string name="zzz_mm_drag_zzzzzzzz_edge_delay_label">Edge drag trigger delay</string>
+    <string name="zzz_mm_drag_zzzzzzzzz_probe_button">Samsung Drag API Probe</string>
+    <string name="zzz_mm_drag_zzzzzzzzz_probe_copied">Probe report copied.</string>
+    <string name="zzz_mm_drag_zzzzzzzzz_probe_copy">Copy report</string>
+    <string name="zzz_mm_drag_zzzzzzzzz_probe_failed">API probe failed: %1$s</string>
+    <string name="zzz_mm_drag_zzzzzzzzz_probe_running">Probing…</string>
+    <string name="zzz_mm_drag_zzzzzzzzz_probe_summary">Read-only probe complete (%1$d chars).</string>
 </resources>
