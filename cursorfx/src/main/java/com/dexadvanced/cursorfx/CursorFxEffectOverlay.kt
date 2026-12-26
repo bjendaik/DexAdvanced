@@ -506,7 +506,7 @@ object CursorFxEffectOverlay {
             usableBoundsText = "${g.usableWidth}×${g.usableHeight}",
             overlayBoundsText = "${g.overlayWidth}×${g.overlayHeight}",
             overlayOriginText = "(${g.overlayOriginX}, ${g.overlayOriginY})",
-            canvasBoundsText = "${g.canvasWidth}×${g.canvasHeight}",
+            canvasBoundsText = "${g.effectiveCanvasWidth}×${g.effectiveCanvasHeight}",
             insetsText = "nav[${g.navBarInsets.formatCompact()}] tap[${g.tappableInsets.formatCompact()}] sys[${g.systemBarInsets.formatCompact()}]",
             taskbarRectText = activeTaskbarRect.formatCompact(),
             scaleX = t?.let { it.scaleX * it.canvasScaleX } ?: 1f,
@@ -735,8 +735,8 @@ object CursorFxEffectOverlay {
             overlayHeight = existing?.overlayHeight?.takeIf { it > 0 } ?: maxH,
             usableWidth = usableW,
             usableHeight = usableH,
-            canvasWidth = existing?.canvasWidth?.takeIf { it > 0 } ?: (existing?.overlayWidth?.takeIf { it > 0 } ?: maxW),
-            canvasHeight = existing?.canvasHeight?.takeIf { it > 0 } ?: (existing?.overlayHeight?.takeIf { it > 0 } ?: maxH),
+            canvasWidth = existing?.canvasWidth ?: 0,
+            canvasHeight = existing?.canvasHeight ?: 0,
             systemBarInsets = existing?.systemBarInsets ?: CursorCoordinateMapper.InsetsRect(),
             navBarInsets = existing?.navBarInsets ?: CursorCoordinateMapper.InsetsRect(),
             tappableInsets = existing?.tappableInsets ?: CursorCoordinateMapper.InsetsRect(),
@@ -1226,6 +1226,8 @@ object CursorFxEffectOverlay {
                     overlayOriginY = locBuf[1],
                     overlayWidth = width,
                     overlayHeight = height,
+                    canvasWidth = 0,
+                    canvasHeight = 0,
                 )
                 if (updated != currentGeometry) {
                     rebuildPreparedTransform(updated)
@@ -1297,7 +1299,7 @@ object CursorFxEffectOverlay {
 
         override fun onDraw(canvas: Canvas) {
             val g = transform.geometry
-            if (canvas.width > 0 && canvas.height > 0 && (canvas.width != g.canvasWidth || canvas.height != g.canvasHeight)) {
+            if (canvas.width > 0 && canvas.height > 0 && (canvas.width != g.effectiveCanvasWidth || canvas.height != g.effectiveCanvasHeight)) {
                 rebuildPreparedTransform(g.copy(canvasWidth = canvas.width, canvasHeight = canvas.height))
             }
 

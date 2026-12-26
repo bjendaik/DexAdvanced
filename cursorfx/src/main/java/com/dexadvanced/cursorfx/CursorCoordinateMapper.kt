@@ -53,12 +53,15 @@ object CursorCoordinateMapper {
         val overlayHeight: Int = logicalHeight,
         val usableWidth: Int = logicalWidth,
         val usableHeight: Int = logicalHeight,
-        val canvasWidth: Int = overlayWidth,
-        val canvasHeight: Int = overlayHeight,
+        val canvasWidth: Int = 0,
+        val canvasHeight: Int = 0,
         val systemBarInsets: InsetsRect = InsetsRect(),
         val navBarInsets: InsetsRect = InsetsRect(),
         val tappableInsets: InsetsRect = InsetsRect(),
     ) {
+        val effectiveCanvasWidth: Int get() = if (canvasWidth > 0) canvasWidth else overlayWidth
+        val effectiveCanvasHeight: Int get() = if (canvasHeight > 0) canvasHeight else overlayHeight
+
         /** Display density factor derived dynamically from firmware `densityDpi / 160f`. */
         val densityFactor: Float get() = (densityDpi.coerceAtLeast(1) / 160f)
 
@@ -235,12 +238,13 @@ object CursorCoordinateMapper {
             }
         }
 
-        // Only account for canvas buffer scaling if SurfaceView/View backing canvas resolution
-        // genuinely differs from laid-out View dimensions. Never confuse taskbar insets with scaling.
-        val cW = geometry.canvasWidth.coerceAtLeast(1).toFloat()
-        val cH = geometry.canvasHeight.coerceAtLeast(1).toFloat()
-        val canvasScaleX = if (abs(cW - ovW) > 1.5f) cW / ovW else 1f
-        val canvasScaleY = if (abs(cH - ovH) > 1.5f) cH / ovH else 1f
+        // Only account for canvas buffer scaling if canvasWidth/canvasHeight were explicitly measured
+        // and genuinely differ from laid-out View dimensions. Never confuse taskbar insets with scaling.
+        val hasExplicitCanvas = geometry.canvasWidth > 0 && geometry.canvasHeight > 0
+        val cW = geometry.effectiveCanvasWidth.coerceAtLeast(1).toFloat()
+        val cH = geometry.effectiveCanvasHeight.coerceAtLeast(1).toFloat()
+        val canvasScaleX = if (hasExplicitCanvas && abs(cW - ovW) > 1.5f) cW / ovW else 1f
+        val canvasScaleY = if (hasExplicitCanvas && abs(cH - ovH) > 1.5f) cH / ovH else 1f
 
         return PreparedTransform(
             space = space,
@@ -255,8 +259,8 @@ object CursorCoordinateMapper {
             physHeightF = physH,
             logicalWidthF = logW,
             logicalHeightF = logH,
-            overlayWidthF = if (abs(cW - ovW) > 1.5f) cW else ovW,
-            overlayHeightF = if (abs(cH - ovH) > 1.5f) cH else ovH,
+            overlayWidthF = if (hasExplicitCanvas && abs(cW - ovW) > 1.5f) cW else ovW,
+            overlayHeightF = if (hasExplicitCanvas && abs(cH - ovH) > 1.5f) cH else ovH,
             rotationMod = rot,
         )
     }
