@@ -21,5 +21,8 @@ interface IMultiMonitor {
     void setFlowPointerToDeviceScreen(boolean enabled) = 22;
     String probeSamsungDragApis() = 23;
     String collectEdgeSnapDiagnostic() = 24;
+    String probeNativeTransfer() = 25;
+    Bundle listActiveTasks() = 26;
+    String testNativeTransfer(int taskId, int targetDisplayId, String methodKey) = 27;
     void destroy() = 16777114;
 }

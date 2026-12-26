@@ -110,7 +110,22 @@
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_copied">Edge Snap diagnostic copied.</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_copy">Copy diagnostic</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_failed">Diagnostic failed: %1$s</string>
-    <string name="zzz_mm_drag_zzzzzzzzzz_snap_guard_note">Edge Snap Guard is not implemented: One UI 9 removed legacy registerDexSnappingCallback, and WM Shell runs in SystemUI (no verified UID 2000 per-edge suppression API). DEV5 runs a read-only 2s post-reset observer and continuous log collector.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzz_snap_guard_note">Edge Snap Guard is not implemented (One UI 9 removed legacy registerDexSnappingCallback; no verified UID 2000 per-edge API). DEV6 fixes session isolation, clock normalization, indicator release vs activation, and moveHomeTaskToTop false positives.</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_running">Collecting…</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_summary">Diagnostic ready (%1$d chars).</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_button">Test Native Transfer</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_copied">Transfer report copied.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_copy">Copy report</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_display_label">Target display</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_empty_displays">No active non-virtual target displays.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_empty_tasks">Tap Refresh Windows to list active tasks.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_failed">Transfer failed: %1$s</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_method_label">Transfer method</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_note">Manual test only: automatic Edge Snap Recovery is NOT enabled in DEV6 until exact taskId → displayId transfer is verified on real hardware.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_probe_button">Probe Transfer APIs</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_refresh_button">Refresh Windows</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_running">Running…</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_summary">Result ready (%1$d chars).</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_task_label">Active window (task)</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_title">Native Task Transfer Test (DEV6)</string>
 </resources>

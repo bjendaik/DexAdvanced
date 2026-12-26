@@ -624,6 +624,19 @@ final class WindowDragAssist {
         return edgeSnapDiag.buildReport(settings, topology);
     }
 
+    String probeNativeTransferCapabilities() {
+        return NativeTaskTransfer.probeCapabilities();
+    }
+
+    Bundle listTransferableTasks(List<MiracastPlatform.Screen> current) {
+        return NativeTaskTransfer.listActiveTasksBundle(current);
+    }
+
+    String testNativeTaskTransfer(int taskId, int targetDisplayId, String methodKey,
+                                  List<MiracastPlatform.Screen> current) {
+        return NativeTaskTransfer.testTransfer(taskId, targetDisplayId, methodKey, current, edgeSnapDiag);
+    }
+
     private boolean updatePhoneTopology(List<MiracastPlatform.Screen> current) {
         Boolean next = topologyProbe.inTopology(current, Display.DEFAULT_DISPLAY);
         Boolean prev = phoneInTopology;
@@ -1558,7 +1571,7 @@ final class WindowDragAssist {
                             int delayMs = effectiveResetDelayMs(phoneInTopology, resetTarget, resetDelayMs);
                             // Never reset on notifyWindowDragStarted in edge-triggered mode; track cursor only.
                             tracker.appendNote("DRAG_START at=" + System.currentTimeMillis() + " delayMs=" + delayMs + " | " + event.detail());
-                            edgeSnapDiag.beginDragCycle(now, now, "delayMs=" + delayMs + " | " + event.detail());
+                            edgeSnapDiag.beginDragSession(now, "delayMs=" + delayMs + " | " + event.detail());
                             startPostResetObserver(false, 0L);
                             startEdgePolling(event, now);
                         } else {

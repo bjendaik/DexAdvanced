@@ -490,6 +490,18 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         return asShell(() -> windowDrag.buildEdgeSnapDiagnosticReport(platform().screens()));
     }
 
+    @Override public String probeNativeTransfer() {
+        return asShell(() -> windowDrag.probeNativeTransferCapabilities());
+    }
+
+    @Override public Bundle listActiveTasks() {
+        return asShell(() -> windowDrag.listTransferableTasks(platform().screens()));
+    }
+
+    @Override public String testNativeTransfer(int taskId, int targetDisplayId, String methodKey) {
+        return asShell(() -> windowDrag.testNativeTaskTransfer(taskId, targetDisplayId, methodKey, platform().screens()));
+    }
+
     @Override public synchronized void restorePointerLayout() {
         asShell(() -> {
             recoverPointerLayout();

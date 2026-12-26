@@ -110,7 +110,22 @@
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_copied">Đã sao chép báo cáo Edge Snap.</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_copy">Sao chép chẩn đoán</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_failed">Thu thập thất bại: %1$s</string>
-    <string name="zzz_mm_drag_zzzzzzzzzz_snap_guard_note">Chưa triển khai Edge Snap Guard: One UI 9 đã bỏ registerDexSnappingCallback cũ và WM Shell chạy trong SystemUI (chưa có API UID 2000 để chặn theo từng mép). DEV5 bổ sung quan sát chỉ đọc 2 giây sau reset và thu thập log liên tục.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzz_snap_guard_note">Chưa triển khai Edge Snap Guard (One UI 9 đã bỏ registerDexSnappingCallback cũ; chưa có API UID 2000 để chặn theo từng mép). DEV6 sửa cô lập phiên kéo, chuẩn hóa đồng hồ, tách released/activated và loại trừ moveHomeTaskToTop.</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_running">Đang thu thập…</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_summary">Đã tạo báo cáo chẩn đoán (%1$d ký tự).</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_button">Test Native Transfer</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_copied">Đã sao chép báo cáo chuyển task.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_copy">Sao chép báo cáo</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_display_label">Màn hình đích</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_empty_displays">Chưa có màn hình đích hoạt động (không ảo).</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_empty_tasks">Nhấn Làm mới cửa sổ để liệt kê task đang mở.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_failed">Thử nghiệm thất bại: %1$s</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_method_label">Phương thức chuyển</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_note">Chỉ kiểm thử thủ công: tự động Edge Snap Recovery CHƯA được bật trong DEV6 cho đến khi chuyển đúng taskId → displayId được xác minh trên máy thật.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_probe_button">Dò API chuyển task</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_refresh_button">Làm mới cửa sổ</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_running">Đang chạy…</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_summary">Đã có kết quả (%1$d ký tự).</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_task_label">Cửa sổ đang mở (task)</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_title">Native Task Transfer Test (DEV6)</string>
 </resources>
