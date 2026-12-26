@@ -200,8 +200,8 @@
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
-      "version": "1.2.1-dev.14",
-      "releaseState": "dev",
+      "version": "1.2.1",
+      "releaseState": "stable",
       "minSdk": 31,
       "minCoreApiVersion": 1,
       "requiredCapabilities": {
@@ -229,31 +229,35 @@
       "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
       "filename": "DexAdvanced-multimonitor.apk",
       "size": 696614,
-      "sha256": "c3c82afb9da79eb3d5a3b5c2388e2f32d02183517cee367522a4c6897551a69a",
+      "sha256": "8a6a49b2fe966239d7a291cd2e9e73f7dbe7e3c30cdfea628d3bd30c42d0ae37",
       "releaseNotes": {
-        "version": "1.2.1-dev.14",
+        "version": "1.2.1",
         "releaseDate": "2026-12-26",
         "translations": {
           "en": {
             "features": [
-              "Sets a fixed 1000 ms edge-trigger dwell delay inside the 2 dp shared-edge zone before triggering the Display 0 virtual mouse reset, cancelling the timer immediately if the pointer leaves the edge or the drag ends early, while keeping the one-reset-per-gesture limit and Phone Pointer mutual exclusion."
+              "Stabilizes native cross-display window dragging on DeX using Display 0 edge-triggered reset with a fixed 1000 ms dwell delay inside the 2 dp shared-edge zone and a strict one-reset-per-gesture limit.",
+              "Enforces mutual exclusion between moving the pointer to the main screen and cross-display window dragging: enabling main-screen pointer flow automatically disables and locks window drag assistance with an inline notice."
             ],
             "fixes": [
-              "Prevents accidental edge resets during brief edge touches by requiring a full 1000 ms dwell while preserving internal diagnostics, error recovery, and published resource IDs for Module-only OTA."
+              "Eliminates cursor jitter and premature window drag cancellation during slow boundary crossings when moving the pointer to the main screen is turned off.",
+              "Cancels the edge-trigger timer immediately if the pointer leaves the shared edge or the drag ends before 1000 ms, preventing unintended resets."
             ],
             "improvements": [
-              "Removes the Edge Snap Diagnostic UI section, DEV9 Copy diagnostic button, and diagnostic report preview from the Multi Monitor page in preparation for Stable, and bumps Shizuku UserService version to 53."
+              "Streamlines the Multi Monitor interface for Stable by removing experimental controls and diagnostic preview panels while retaining internal diagnostics and error recovery."
             ]
           },
           "vi": {
             "features": [
-              "Cố định độ trễ kích hoạt tại mép 1000 ms trong vùng mép chung 2 dp trước khi gửi lệnh reset chuột ảo Display 0; tự hủy bộ đếm ngay khi con trỏ rời mép hoặc kết thúc kéo sớm, đồng thời giữ nguyên giới hạn tối đa 1 lần reset mỗi lượt kéo và cơ chế loại trừ lẫn nhau với Phone Pointer."
+              "Ổn định kéo thả cửa sổ tự nhiên giữa các màn hình DeX bằng cơ chế reset tại mép Display 0 với độ trễ cố định 1000 ms trong vùng mép chung 2 dp và giới hạn tối đa một lần reset mỗi lượt kéo.",
+              "Loại trừ lẫn nhau giữa di chuyển con trỏ sang màn hình chính và kéo cửa sổ giữa các màn hình: khi bật di chuyển con trỏ sang màn hình chính, hỗ trợ kéo cửa sổ tự động tắt và khóa kèm hướng dẫn trực tiếp."
             ],
             "fixes": [
-              "Tránh kích hoạt reset ngoài ý muốn khi chạm nhẹ vào mép màn hình nhờ yêu cầu giữ đủ 1000 ms, đồng thời giữ nguyên chẩn đoán nội bộ, cơ chế phục hồi lỗi và bảo toàn resource ID cho Module-only OTA."
+              "Khắc phục tình trạng rung giật con trỏ và hủy kéo cửa sổ sớm khi kéo chậm qua mép màn hình trong trạng thái tắt di chuyển con trỏ sang màn hình chính.",
+              "Tự hủy bộ đếm kích hoạt ngay khi con trỏ rời vùng mép hoặc kết thúc thao tác kéo trước 1000 ms, tránh reset ngoài ý muốn."
             ],
             "improvements": [
-              "Gỡ bỏ toàn bộ mục Edge Snap Diagnostic, nút Sao chép chẩn đoán DEV9 và khung xem trước báo cáo khỏi giao diện Multi Monitor để chuẩn bị phát hành Stable, đồng thời nâng Shizuku UserService lên phiên bản 53."
+              "Gọn sạch giao diện Multi Monitor cho bản Stable bằng cách gỡ các tùy chọn thử nghiệm và khung xem trước chẩn đoán, đồng thời giữ nguyên chẩn đoán nội bộ và cơ chế phục hồi lỗi."
             ]
           }
         }
