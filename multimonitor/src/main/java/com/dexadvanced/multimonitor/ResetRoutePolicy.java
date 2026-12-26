@@ -32,6 +32,95 @@ final class ResetRoutePolicy {
     private static final Pattern SCHEMA_PATTERN = Pattern.compile("\"schema\"\\s*:\\s*(\\d+)(?=\\s*[,}])");
     private static final Pattern FORCE_DEV2_TRUE = Pattern.compile("\"forceDev2Baseline\"\\s*:\\s*true(?=\\s*[,}])");
 
+    enum BlockedReason {
+        NONE("NONE"),
+        FEATURE_DISABLED("FEATURE_DISABLED"),
+        PHONE_POINTER_ENABLED("PHONE_POINTER_ENABLED"),
+        PHONE_POINTER_STATE_UNKNOWN("PHONE_POINTER_STATE_UNKNOWN"),
+        PHONE_IN_POINTER_TOPOLOGY("PHONE_IN_POINTER_TOPOLOGY"),
+        DISPLAY_0_UNAVAILABLE("DISPLAY_0_UNAVAILABLE"),
+        RESET_ROUTE_UNVERIFIED("RESET_ROUTE_UNVERIFIED");
+
+        final String label;
+
+        BlockedReason(String label) {
+            this.label = label;
+        }
+    }
+
+    static boolean resolveStartupPreferredEnabled(boolean storedDragEnabled, Boolean phonePointerEnabled) {
+        if (Boolean.TRUE.equals(phonePointerEnabled)) {
+            return false;
+        }
+        return storedDragEnabled;
+    }
+
+    static boolean shouldPersistDisabledOnPhonePointer(
+            boolean currentPreferredEnabled,
+            boolean currentRequested,
+            Boolean phonePointerEnabled
+    ) {
+        return Boolean.TRUE.equals(phonePointerEnabled) && (currentPreferredEnabled || currentRequested);
+    }
+
+    static boolean isDragToggleUnlocked(int flowPointerState) {
+        return flowPointerState == 0;
+    }
+
+    static boolean canAttemptWindowDragReset(
+            Boolean phonePointerEnabled,
+            Boolean phoneInTopology,
+            boolean routeOwned,
+            String routeTarget,
+            int boundRouteDisplayId
+    ) {
+        return Boolean.FALSE.equals(phonePointerEnabled)
+                && Boolean.FALSE.equals(phoneInTopology)
+                && routeOwned
+                && boundRouteDisplayId == Display.DEFAULT_DISPLAY
+                && routeTarget != null
+                && routeTarget.startsWith("local:");
+    }
+
+    static MiracastPlatform.Screen findPhysicalDisplay0(List<MiracastPlatform.Screen> screens) {
+        if (screens == null) return null;
+        for (MiracastPlatform.Screen s : screens) {
+            if (s != null
+                    && s.id() == Display.DEFAULT_DISPLAY
+                    && !s.virtual()
+                    && (s.flags() & Display.FLAG_PRIVATE) == 0) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    static int findDisplayIdByUniqueId(List<MiracastPlatform.Screen> screens, String uniqueId) {
+        if (screens == null || uniqueId == null || uniqueId.isEmpty()) return -1;
+        for (MiracastPlatform.Screen s : screens) {
+            if (s != null && uniqueId.equals(s.uniqueId())) return s.id();
+        }
+        return -1;
+    }
+
+    static String formatDisplayPowerState(List<MiracastPlatform.Screen> screens) {
+        MiracastPlatform.Screen d0 = findPhysicalDisplay0(screens);
+        if (d0 == null) return "MISSING";
+        return displayStateName(d0.state());
+    }
+
+    static String displayStateName(int state) {
+        return switch (state) {
+            case Display.STATE_OFF -> "OFF";
+            case Display.STATE_ON -> "ON";
+            case Display.STATE_DOZE -> "DOZE";
+            case Display.STATE_DOZE_SUSPEND -> "DOZE_SUSPEND";
+            case Display.STATE_ON_SUSPEND -> "ON_SUSPEND";
+            case Display.STATE_VR -> "VR";
+            default -> "UNKNOWN(" + state + ")";
+        };
+    }
+
     enum RouteKind {
         DISPLAY_0("display0"),
         INDEPENDENT_DISPLAY("independent_display"),

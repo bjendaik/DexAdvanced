@@ -161,6 +161,12 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                         return java.util.List.of();
                     }
                 });
+        try {
+            int initialFlow = FlowPointerSetting.read(appContext);
+            windowDrag.setPhonePointerEnabled(initialFlow == 0 ? Boolean.FALSE : (initialFlow == 1 ? Boolean.TRUE : null));
+        } catch (Exception | LinkageError ignored) {
+            windowDrag.setPhonePointerEnabled(null);
+        }
         worker.post(this::startPointerSync);
         worker.postDelayed(restoreSetting, RESTORE_DELAY_MS);
     }
@@ -435,8 +441,25 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     @Override public synchronized void setWindowDragEnabled(boolean enabled) {
         asShell(() -> {
-            if (enabled && (preparingPackageChange || !windowDrag.canEnable(platform().screens()))) {
-                throw new IllegalStateException("Connect at least two participating displays before enabling window drag");
+            if (enabled) {
+                try {
+                    int flowState = FlowPointerSetting.read(appContext);
+                    windowDrag.setPhonePointerEnabled(flowState == 0 ? Boolean.FALSE : (flowState == 1 ? Boolean.TRUE : null));
+                    if (flowState == 1) {
+                        throw new IllegalStateException("Disable Phone Pointer before enabling window drag assistance");
+                    }
+                    if (flowState != 0) {
+                        throw new IllegalStateException("Phone Pointer state is unknown");
+                    }
+                } catch (IllegalStateException ex) {
+                    throw ex;
+                } catch (Exception | LinkageError error) {
+                    windowDrag.setPhonePointerEnabled(null);
+                    throw new IllegalStateException("Phone Pointer state is unknown", error);
+                }
+                if (preparingPackageChange || !windowDrag.canEnable(platform().screens())) {
+                    throw new IllegalStateException("Connect two external displays with Phone Pointer OFF before enabling window drag");
+                }
             }
             windowDrag.setEnabled(enabled);
             return null;
@@ -474,6 +497,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
     @Override public synchronized void setFlowPointerToDeviceScreen(boolean enabled) {
         asShell(() -> {
             try {
+                if (enabled) {
+                    // Enforce strict mutual exclusion BEFORE enabling Phone Pointer topology.
+                    windowDrag.onPhonePointerEnabling();
+                }
                 FlowPointerSetting.write(appContext, enabled);
                 flowPointerError = "";
                 onFlowPointerSettingChanged();
@@ -1006,6 +1033,11 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
 
     private synchronized void syncPointerLayout() {
         if (preparingPackageChange || attempt != null && attempt.verified == null) return;
+        if (windowDrag.hasActiveNativeDrag()) {
+            worker.removeCallbacks(pointerSync);
+            worker.postDelayed(pointerSync, 500L);
+            return;
+        }
         boolean waitingForWireless = false;
         try {
             var controller = platform();

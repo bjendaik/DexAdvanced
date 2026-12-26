@@ -335,6 +335,8 @@ final class WindowDragAssist {
     private volatile int boundRouteDisplayId = -1;
     private volatile int virtualMouseDeviceId = -1;
     private volatile boolean routeChangeDeferred;
+    private volatile boolean deferredTeardownForActiveDrag;
+    private volatile ResetRoutePolicy.BlockedReason lastBlockedReason = ResetRoutePolicy.BlockedReason.FEATURE_DISABLED;
     private volatile String inputMonitorProbe = "not_checked";
     private volatile boolean requested, busy, pending = true, active, closed, displayRecheck;
     private volatile int applied, existing, failed;
@@ -428,9 +430,13 @@ final class WindowDragAssist {
 
     boolean canEnable(List<MiracastPlatform.Screen> current) {
         if (!supported()) return false;
+        if (!Boolean.FALSE.equals(phonePointerSettingEnabled)) return false;
         Boolean probed = topologyProbe.inTopology(current, Display.DEFAULT_DISPLAY);
         if (probed != null) phoneInTopology = probed;
-        return hasMultipleParticipatingDisplays(current, phoneInTopology);
+        if (!Boolean.FALSE.equals(phoneInTopology)) return false;
+        var d0 = ResetRoutePolicy.findPhysicalDisplay0(current);
+        if (d0 == null || d0.uniqueId() == null || !d0.uniqueId().startsWith("local:")) return false;
+        return dualDisplays(current);
     }
 
     private void activateEdgeAssist() {
@@ -440,6 +446,7 @@ final class WindowDragAssist {
         lastLoggedError = "";
         busy = true;
         pending = true;
+        deferredTeardownForActiveDrag = false;
         cleanupBackoffUntil = 0;
         lastSessionRestart = 0;
         lastScan = 0;
@@ -449,24 +456,36 @@ final class WindowDragAssist {
         lastEdgeElapsedMs = -1L;
         lastEdgeCancelAtMs = 0L;
         lastEdgeCancelReason = "";
-        lastEdgeDelayMs = resetDelayMs;
+        lastEdgeDelayMs = 0;
         tracker.resetForNewRun();
         edgeTracker.resetCounters();
     }
 
     void setEnabled(boolean enabled) {
         if (closed) throw new IllegalStateException("Window drag service is closed");
-        if (enabled && (!supported() || (pending && !requested))) {
-            throw new IllegalStateException("Window drag is unsupported or recovery is pending");
+        if (enabled) {
+            if (Boolean.TRUE.equals(phonePointerSettingEnabled)) {
+                throw new IllegalStateException("Disable Phone Pointer before enabling window drag assistance");
+            }
+            if (phonePointerSettingEnabled == null) {
+                throw new IllegalStateException("Phone Pointer state is unknown");
+            }
+            if (Boolean.TRUE.equals(phoneInTopology)) {
+                throw new IllegalStateException("Display 0 is still in pointer topology");
+            }
+            if (!supported() || (pending && !requested)) {
+                throw new IllegalStateException("Window drag is unsupported or recovery is pending");
+            }
         }
         boolean changed = requested != enabled;
-        if (changed) {
+        if (changed || (!enabled && preferredEnabled)) {
             preferredEnabled = enabled;
-            savePreferenceSafe(enabled, edgeThresholdDp, resetDelayMs);
+            savePreferenceSafe(enabled, edgeThresholdDp, 0);
         }
         if (enabled) {
             autoStartSuppressed = false;
             pausedForPackageChange = false;
+            deferredTeardownForActiveDrag = false;
         }
         requested = enabled;
         if (enabled && changed) {
@@ -478,7 +497,14 @@ final class WindowDragAssist {
                 currentSession.cancelPendingReset("disabled");
             }
             edgeTracker.onDragEnded();
-            stopInput();
+            if (hasActiveNativeDrag() && session != null) {
+                deferredTeardownForActiveDrag = true;
+                active = false;
+                tracker.appendNote("DISABLE_DEFERRED -> waiting_for_native_drag_end");
+            } else {
+                deferredTeardownForActiveDrag = false;
+                stopInput();
+            }
             cleanupBackoffUntil = 0;
             lastSessionRestart = 0;
             if (pending && !changed) {
@@ -696,12 +722,55 @@ final class WindowDragAssist {
         result.putString("dragError", error);
     }
 
+    void onPhonePointerEnabling() {
+        phonePointerSettingEnabled = Boolean.TRUE;
+        enforcePhonePointerMutualExclusion();
+    }
+
     void setPhonePointerEnabled(Boolean enabled) {
         Boolean prev = phonePointerSettingEnabled;
         phonePointerSettingEnabled = enabled;
+        if (Boolean.TRUE.equals(enabled)) {
+            enforcePhonePointerMutualExclusion();
+        }
         if ((prev == null && enabled != null) || (prev != null && !prev.equals(enabled))) {
             displayRecheck = true;
             lastIndependentAttemptTopoGen = Long.MIN_VALUE;
+            if (!closed) {
+                worker.execute(this::tick);
+            }
+        }
+    }
+
+    private void enforcePhonePointerMutualExclusion() {
+        loadPreference();
+        lastBlockedReason = ResetRoutePolicy.BlockedReason.PHONE_POINTER_ENABLED;
+        boolean mustPersist = ResetRoutePolicy.shouldPersistDisabledOnPhonePointer(
+                preferredEnabled, requested, Boolean.TRUE);
+        if (mustPersist) {
+            preferredEnabled = false;
+            savePreferenceSafe(false, edgeThresholdDp, 0);
+        }
+        boolean hadActive = requested || session != null || routeOwned;
+        requested = false;
+        active = false;
+        autoStartSuppressed = false;
+        var currentSession = session;
+        if (currentSession != null) {
+            currentSession.cancelPendingReset("phone_pointer_enabled");
+        }
+        edgeTracker.onDragEnded();
+        if (hadActive) {
+            if (hasActiveNativeDrag() && session != null) {
+                deferredTeardownForActiveDrag = true;
+                tracker.appendNote("MUTUAL_EXCLUSION -> phone_pointer_on (teardown_deferred_until_drag_end)");
+            } else {
+                deferredTeardownForActiveDrag = false;
+                stopInput();
+                cleanupBackoffUntil = 0;
+                lastSessionRestart = 0;
+                tracker.appendNote("MUTUAL_EXCLUSION -> phone_pointer_on (disabled_and_persisted)");
+            }
             if (!closed) {
                 worker.execute(this::tick);
             }
@@ -749,7 +818,7 @@ final class WindowDragAssist {
         worker.execute(this::tick);
     }
 
-    private boolean hasActiveNativeDrag() {
+    boolean hasActiveNativeDrag() {
         return edgeSnapDiag.hasActiveNativeDrag(SystemClock.elapsedRealtime());
     }
 
@@ -1103,8 +1172,17 @@ final class WindowDragAssist {
             loadResetPolicy();
             var current = screens.get();
             boolean edgesRefreshed = updatePhoneTopology(current);
-            boolean available = supported() && hasMultipleParticipatingDisplays(current, phoneInTopology);
+            if (Boolean.TRUE.equals(phonePointerSettingEnabled)) {
+                if (preferredEnabled || requested) {
+                    enforcePhonePointerMutualExclusion();
+                }
+            }
+            boolean available = supported() && dualDisplays(current);
             if (!requested) {
+                if (deferredTeardownForActiveDrag && hasActiveNativeDrag()) {
+                    return;
+                }
+                deferredTeardownForActiveDrag = false;
                 if (pending || routeOwned || virtualDisplayOwned || isolatedDisplay != null || !owned.isEmpty()) {
                     long now = SystemClock.elapsedRealtime();
                     if (cleanupBackoffUntil == 0 || now >= cleanupBackoffUntil) {
@@ -1116,7 +1194,11 @@ final class WindowDragAssist {
                     autoStartSuppressed = false;
                     return;
                 }
-                if (preferredEnabled && !pausedForPackageChange && !autoStartSuppressed) {
+                if (preferredEnabled
+                        && !pausedForPackageChange
+                        && !autoStartSuppressed
+                        && Boolean.FALSE.equals(phonePointerSettingEnabled)
+                        && Boolean.FALSE.equals(phoneInTopology)) {
                     activateEdgeAssist();
                     requested = true;
                 } else {
@@ -1129,7 +1211,12 @@ final class WindowDragAssist {
                     autoStartSuppressed = false;
                 }
                 requested = false;
-                cleanup();
+                if (hasActiveNativeDrag() && session != null) {
+                    deferredTeardownForActiveDrag = true;
+                    active = false;
+                } else {
+                    cleanup();
+                }
                 return;
             }
             // DEV12 always uses edge-triggered reset (immediate reset retired).
@@ -2455,13 +2542,17 @@ final class WindowDragAssist {
                 recoveryFsm.onSharedEdgeApproach(edgeSnapDiag.currentSessionId(), triggered.fromId(), triggered.toId());
             }
             var ev = activeEdgeEvent;
-            if (!routeOwned || routeTarget == null || routeTarget.isEmpty()) {
-                lastResetSkipReason = "no_external_target";
-                tracker.appendNote("EDGE_SKIP -> no_external_target (" + triggered.key()
+            if (!ResetRoutePolicy.canAttemptWindowDragReset(
+                    phonePointerSettingEnabled, phoneInTopology, routeOwned, routeTarget, boundRouteDisplayId)) {
+                lastResetSkipReason = Boolean.TRUE.equals(phonePointerSettingEnabled)
+                        ? "phone_pointer_enabled"
+                        : (phonePointerSettingEnabled == null ? "phone_pointer_state_unknown"
+                        : (!Boolean.FALSE.equals(phoneInTopology) ? "phone_in_pointer_topology" : "display0_route_unverified"));
+                tracker.appendNote("EDGE_SKIP -> " + lastResetSkipReason + " (" + triggered.key()
                         + " from=d" + triggered.fromId() + " to=d" + triggered.toId() + ")");
                 edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, nowElapsedMs, nowElapsedMs,
                         triggered.fromId(), triggered.toId(), rawX, rawY, dpX, dpY, -1,
-                        "skipped=no_external_target");
+                        "skipped=" + lastResetSkipReason);
                 return;
             }
             String detail = "edge=" + triggered.key()
@@ -2475,7 +2566,9 @@ final class WindowDragAssist {
         }
         private void pollEdgeOnce() {
             long now = SystemClock.elapsedRealtime();
-            if (stopped || !requested || !mode.edgeTriggered || !edgeTracker.isDragActive()) {
+            if (stopped || !requested || !mode.edgeTriggered || !edgeTracker.isDragActive()
+                    || !Boolean.FALSE.equals(phonePointerSettingEnabled)
+                    || !Boolean.FALSE.equals(phoneInTopology)) {
                 cancelPendingReset("stopped_or_inactive");
                 stopEdgePolling();
                 return;
@@ -2576,12 +2669,16 @@ final class WindowDragAssist {
             if (stopped || !requested || !mode.injectsReset) return;
             int resetFrom = mode.edgeTriggered ? lastEdgeFromId : -1;
             int resetTo = mode.edgeTriggered ? lastEdgeToId : -1;
-            if (!routeOwned || routeTarget == null || routeTarget.isEmpty()) {
-                lastResetSkipReason = "no_external_route";
-                tracker.appendNote("SKIP_RESET -> no_external_route");
+            if (!ResetRoutePolicy.canAttemptWindowDragReset(
+                    phonePointerSettingEnabled, phoneInTopology, routeOwned, routeTarget, boundRouteDisplayId)) {
+                lastResetSkipReason = Boolean.TRUE.equals(phonePointerSettingEnabled)
+                        ? "phone_pointer_enabled"
+                        : (phonePointerSettingEnabled == null ? "phone_pointer_state_unknown"
+                        : (!Boolean.FALSE.equals(phoneInTopology) ? "phone_in_pointer_topology" : "display0_route_unverified"));
+                tracker.appendNote("SKIP_RESET -> " + lastResetSkipReason);
                 edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, elapsedMs, elapsedMs,
                         resetFrom, resetTo, Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1,
-                        "skipped=no_external_route");
+                        "skipped=" + lastResetSkipReason);
                 return;
             }
             try {
@@ -2589,7 +2686,10 @@ final class WindowDragAssist {
                 synchronized (ioLock) {
                     var stream = commands;
                     if (stream == null || stopped || !requested || !mode.injectsReset
-                            || !routeOwned || routeTarget == null || routeTarget.isEmpty()) return;
+                            || !ResetRoutePolicy.canAttemptWindowDragReset(
+                                    phonePointerSettingEnabled, phoneInTopology, routeOwned, routeTarget, boundRouteDisplayId)) {
+                        return;
+                    }
                     stream.write(RESET);
                     stream.flush();
                     written = true;
