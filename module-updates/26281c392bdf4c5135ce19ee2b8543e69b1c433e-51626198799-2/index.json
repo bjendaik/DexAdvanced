@@ -200,7 +200,7 @@
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
-      "version": "1.2.1-dev.5",
+      "version": "1.2.1-dev.6",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -228,33 +228,41 @@
       ],
       "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
       "filename": "DexAdvanced-multimonitor.apk",
-      "size": 610598,
-      "sha256": "a37021c7db9ef947cc8b0907191d8d6fc447e3298e87d71c6d49229a139ae5ef",
+      "size": 684326,
+      "sha256": "adf828851b2f3bfaa9ee6318e66b032c923f423b8f29e42d4e8c29a40261bcc8",
       "releaseNotes": {
-        "version": "1.2.1-dev.5",
+        "version": "1.2.1-dev.6",
         "releaseDate": "2026-12-26",
         "translations": {
           "en": {
             "features": [
-              "Adds an independent, strictly read-only 2-second post-reset observer that continues tracking cursor display changes after PointerChoreographer DRAG_END without ever triggering another reset.",
-              "Replaces the one-shot 350-line logcat dump with a continuous bounded monotonic logcat ring buffer (600 lines) distinguishing source timestamp (srcMs) from collector read timestamp (readMs).",
-              "Separates outcomes explicitly (reset sent, drag lock released, pointer display changed, task display changed, button release, snap activated, transfer verdict) and marks unobserved data as UNKNOWN."
+              "Adds a manual Native Task Transfer Test UI (Probe Transfer APIs, Refresh Windows, pick active task & target display, Test Native Transfer) that verifies the same taskId moved to the target displayId and blocks root desks/multi-window containers.",
+              "Upgrades the Edge Snap timeline to all 15 DEV6 events with per-dragSessionId isolation and per-session log tagging (auto Edge Snap Recovery stays disabled until manual transfer is verified on real hardware)."
             ],
-            "fixes": [],
+            "fixes": [
+              "Rejects moveHomeTaskToTop, moveTaskToFront, moveTaskToBack, and moveToTop from TASK_DISPLAY_CHANGED matching.",
+              "Separates SNAP_INDICATOR_RELEASED (checked first), SNAP_COMMITTED, and SNAP_INDICATOR_ACTIVATED so releaseVisualIndicator is no longer misclassified as activation.",
+              "Removes all cross-session ever* leakage so each dragSessionId tracks only its own taskId, sourceDisplayId, and targetDisplayId.",
+              "Adds ClockNormalizer to align logcat CLOCK_MONOTONIC timestamps onto CLOCK_BOOTTIME/elapsedRealtime before computing latency deltas."
+            ],
             "improvements": [
-              "Adds read-only One UI 9 WMShell, Settings, DeviceConfig, active task, and notifyDragTaskToMoveStarted metadata snapshots when collecting Edge Snap Diagnostic off the polling thread.",
+              "Tightens the logcat filter to reduce unrelated noise in the 600-line session-tagged ring buffer.",
               "Preserves DEV2 virtual mouse reset, uinput, REL_X, External Reset Target, 2 dp threshold, 0.5 dp MIN_APPROACH_DP, 20 ms polling interval, and 0/200/500/1000 ms trigger delay unchanged."
             ]
           },
           "vi": {
             "features": [
-              "Bổ sung luồng quan sát chỉ đọc độc lập tiếp tục theo dõi 2 giây sau DRAG_END (tuyệt đối không kích hoạt thêm reset) để ghi nhận con trỏ và sự kiện chuyển màn hình sau reset.",
-              "Thay thế logcat 350 dòng khi xuất báo cáo bằng bộ đệm logcat liên tục có giới hạn (600 dòng, monotonic), phân biệt rõ thời điểm phát sinh log (srcMs) và thời điểm đọc log (readMs).",
-              "Tách bạch 4 kết quả (gửi lệnh reset, giải phóng Window Drag, con trỏ đổi màn hình, cửa sổ đổi màn hình) cùng trạng thái nút chuột/snap và ghi rõ UNKNOWN khi thiếu bằng chứng."
+              "Bổ sung giao diện kiểm thử thủ công Native Task Transfer Test (Dò API chuyển task, Làm mới cửa sổ, chọn task & màn hình đích, Test Native Transfer) xác minh cùng taskId đã chuyển sang displayId đích và chặn root desk/container nhiều cửa sổ.",
+              "Nâng timeline Edge Snap lên đầy đủ 15 sự kiện DEV6, cô lập theo dragSessionId và gắn nhãn log theo phiên (chưa bật tự động Edge Snap Recovery trước khi kiểm thử thủ công thành công trên máy thật)."
             ],
-            "fixes": [],
+            "fixes": [
+              "Loại trừ moveHomeTaskToTop, moveTaskToFront, moveTaskToBack và moveToTop khỏi nhận diện TASK_DISPLAY_CHANGED.",
+              "Tách riêng SNAP_INDICATOR_RELEASED (ưu tiên kiểm tra trước), SNAP_COMMITTED và SNAP_INDICATOR_ACTIVATED để không nhận nhầm releaseVisualIndicator thành kích hoạt snap.",
+              "Loại bỏ hoàn toàn biến ever* gây rò rỉ chéo phiên; mỗi dragSessionId chỉ theo dõi taskId, sourceDisplayId và targetDisplayId của riêng nó.",
+              "Bổ sung ClockNormalizer chuẩn hóa timestamp logcat CLOCK_MONOTONIC về CLOCK_BOOTTIME/elapsedRealtime trước khi tính độ trễ."
+            ],
             "improvements": [
-              "Bổ sung chụp chỉ đọc WMShell, Settings, DeviceConfig, task đang mở và metadata notifyDragTaskToMoveStarted ngoài vòng polling chuột khi xuất Edge Snap Diagnostic.",
+              "Siết bộ lọc logcat để giảm log nhiễu trong bộ đệm vòng 600 dòng gắn theo phiên.",
               "Giữ nguyên cơ chế reset chuột ảo DEV2, uinput, REL_X, External Reset Target, ngưỡng 2 dp, MIN_APPROACH_DP = 0.5 dp, polling 20 ms và delay 0/200/500/1000 ms."
             ]
           }
