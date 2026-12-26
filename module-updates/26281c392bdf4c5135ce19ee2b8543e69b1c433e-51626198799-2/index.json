@@ -200,7 +200,7 @@
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
-      "version": "1.2.1-dev.6",
+      "version": "1.2.1-dev.7",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -228,42 +228,42 @@
       ],
       "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
       "filename": "DexAdvanced-multimonitor.apk",
-      "size": 684326,
-      "sha256": "adf828851b2f3bfaa9ee6318e66b032c923f423b8f29e42d4e8c29a40261bcc8",
+      "size": 725286,
+      "sha256": "32103c3cfa03957c1337f9869940c4c8edf0480daa20c17dcd2910d0268b4c13",
       "releaseNotes": {
-        "version": "1.2.1-dev.6",
+        "version": "1.2.1-dev.7",
         "releaseDate": "2026-12-26",
         "translations": {
           "en": {
             "features": [
-              "Adds a manual Native Task Transfer Test UI (Probe Transfer APIs, Refresh Windows, pick active task & target display, Test Native Transfer) that verifies the same taskId moved to the target displayId and blocks root desks/multi-window containers.",
-              "Upgrades the Edge Snap timeline to all 15 DEV6 events with per-dragSessionId isolation and per-session log tagging (auto Edge Snap Recovery stays disabled until manual transfer is verified on real hardware)."
+              "Adds an independent 17-state EdgeSnapRecoveryStateMachine and experimental Native Edge Snap Recovery toggle (default OFF) gated strictly to display routes and methods verified via Manual Native Task Transfer.",
+              "Adds ResizeTaskPositioner / ShellWindowDecoration drag candidate matching (including the 200-380ms lead window before PointerChoreographer.notifyWindowDragStarted) and ctrlType==0 move-vs-resize verification.",
+              "Upgrades NativeTaskTransfer with dynamic topology next-display prediction (no hardcoded display IDs), freeform bounds restoration math for mixed DPI/resolutions, and strict 7-value TransferVerdict reporting."
             ],
             "fixes": [
-              "Rejects moveHomeTaskToTop, moveTaskToFront, moveTaskToBack, and moveToTop from TASK_DISPLAY_CHANGED matching.",
-              "Separates SNAP_INDICATOR_RELEASED (checked first), SNAP_COMMITTED, and SNAP_INDICATOR_ACTIVATED so releaseVisualIndicator is no longer misclassified as activation.",
-              "Removes all cross-session ever* leakage so each dragSessionId tracks only its own taskId, sourceDisplayId, and targetDisplayId.",
-              "Adds ClockNormalizer to align logcat CLOCK_MONOTONIC timestamps onto CLOCK_BOOTTIME/elapsedRealtime before computing latency deltas."
+              "Rejects Java stack traces and exception lines so moveRootTaskToDisplay errors are never misclassified as TASK_DISPLAY_CHANGED.",
+              "Prevents setVisualIndicator from matching SNAP_INDICATOR_RELEASED and separates SNAP_INDICATOR_CREATED, SNAP_INDICATOR_ACTIVATED, SNAP_INDICATOR_RELEASED, SNAP_HANDLER_EXECUTED, SNAP_COMMITTED, and SNAP_RECOVERED.",
+              "Extracts taskId and source->target displays from display_move(tid=..., src->dst) and isolates manual transfers strictly under s#manual."
             ],
             "improvements": [
-              "Tightens the logcat filter to reduce unrelated noise in the 600-line session-tagged ring buffer.",
-              "Preserves DEV2 virtual mouse reset, uinput, REL_X, External Reset Target, 2 dp threshold, 0.5 dp MIN_APPROACH_DP, 20 ms polling interval, and 0/200/500/1000 ms trigger delay unchanged."
+              "Honestly reports NativeDragContinuationSupported=FALSE / ContinuousDrag=UNSUPPORTED under non-root Shizuku UID 2000 (no fake continuous drag claims, no simulated ACTION_UP/ACTION_DOWN/clicks).",
+              "Preserves DEV2 Virtual Mouse Reset (uinput, REL_X=1, 2dp, 0.5dp, 20ms, 0ms default) 100% unchanged."
             ]
           },
           "vi": {
             "features": [
-              "Bổ sung giao diện kiểm thử thủ công Native Task Transfer Test (Dò API chuyển task, Làm mới cửa sổ, chọn task & màn hình đích, Test Native Transfer) xác minh cùng taskId đã chuyển sang displayId đích và chặn root desk/container nhiều cửa sổ.",
-              "Nâng timeline Edge Snap lên đầy đủ 15 sự kiện DEV6, cô lập theo dragSessionId và gắn nhãn log theo phiên (chưa bật tự động Edge Snap Recovery trước khi kiểm thử thủ công thành công trên máy thật)."
+              "Bổ sung state machine độc lập 17 trạng thái (EdgeSnapRecoveryStateMachine) và công tắc Native Edge Snap Recovery (thử nghiệm, mặc định TẮT), chỉ mở khóa cho các tuyến và phương thức đã vượt qua Manual Native Task Transfer.",
+              "Bổ sung ghép pending drag candidate từ ResizeTaskPositioner / ShellWindowDecoration (hỗ trợ xuất hiện trước notifyWindowDragStarted 200-380ms) và kiểm tra ctrlType==0 phân biệt kéo di chuyển với resize.",
+              "Nâng cấp NativeTaskTransfer dự đoán màn hình kế tiếp động từ topology (không hardcode display ID), công thức khôi phục bounds freeform khác DPI/độ phân giải và 7 giá trị TransferVerdict nghiêm ngặt."
             ],
             "fixes": [
-              "Loại trừ moveHomeTaskToTop, moveTaskToFront, moveTaskToBack và moveToTop khỏi nhận diện TASK_DISPLAY_CHANGED.",
-              "Tách riêng SNAP_INDICATOR_RELEASED (ưu tiên kiểm tra trước), SNAP_COMMITTED và SNAP_INDICATOR_ACTIVATED để không nhận nhầm releaseVisualIndicator thành kích hoạt snap.",
-              "Loại bỏ hoàn toàn biến ever* gây rò rỉ chéo phiên; mỗi dragSessionId chỉ theo dõi taskId, sourceDisplayId và targetDisplayId của riêng nó.",
-              "Bổ sung ClockNormalizer chuẩn hóa timestamp logcat CLOCK_MONOTONIC về CLOCK_BOOTTIME/elapsedRealtime trước khi tính độ trễ."
+              "Loại trừ stack trace / exception để lỗi moveRootTaskToDisplay không bao giờ bị nhận nhầm thành TASK_DISPLAY_CHANGED.",
+              "Không để setVisualIndicator bị nhận nhầm thành SNAP_INDICATOR_RELEASED; tách riêng SNAP_INDICATOR_CREATED, SNAP_INDICATOR_ACTIVATED, SNAP_INDICATOR_RELEASED, SNAP_HANDLER_EXECUTED, SNAP_COMMITTED và SNAP_RECOVERED.",
+              "Trích xuất taskId và src->dst từ display_move(tid=..., src->dst) và cô lập hoàn toàn manual transfer dưới s#manual."
             ],
             "improvements": [
-              "Siết bộ lọc logcat để giảm log nhiễu trong bộ đệm vòng 600 dòng gắn theo phiên.",
-              "Giữ nguyên cơ chế reset chuột ảo DEV2, uinput, REL_X, External Reset Target, ngưỡng 2 dp, MIN_APPROACH_DP = 0.5 dp, polling 20 ms và delay 0/200/500/1000 ms."
+              "Báo cáo trung thực NativeDragContinuationSupported=FALSE / Kéo liên tục=UNSUPPORTED dưới Shizuku UID 2000 không root (không giả lập ACTION_UP/ACTION_DOWN/click).",
+              "Giữ nguyên 100% cơ chế Virtual Mouse Reset DEV2 (uinput, REL_X=1, 2dp, 0.5dp, 20ms, mặc định 0ms)."
             ]
           }
         }
