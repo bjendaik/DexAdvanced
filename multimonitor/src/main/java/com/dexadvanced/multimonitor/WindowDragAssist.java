@@ -194,19 +194,20 @@ final class WindowDragAssist {
         return base;
     }
 
-    static final int[] ALLOWED_RESET_DELAYS_MS = {0};
+    static final int FIXED_EDGE_TRIGGER_DELAY_MS = 1000;
+    static final int[] ALLOWED_RESET_DELAYS_MS = {FIXED_EDGE_TRIGGER_DELAY_MS};
 
     static boolean validResetDelayMs(int delayMs) {
-        return delayMs == 0;
+        return delayMs == FIXED_EDGE_TRIGGER_DELAY_MS;
     }
 
     static int effectiveResetDelayMs(Boolean phoneInTopology, int configuredDelayMs) {
-        return 0;
+        return FIXED_EDGE_TRIGGER_DELAY_MS;
     }
 
     static int effectiveResetDelayMs(Boolean phoneInTopology, ResetTarget configuredTarget, int configuredDelayMs) {
-        // DEV12 preserves the verified DEV11 Display 0 0ms edge-triggered delay.
-        return 0;
+        // DEV14 locks edge-trigger dwell delay to fixed 1000ms on Display 0.
+        return FIXED_EDGE_TRIGGER_DELAY_MS;
     }
 
     enum DragEventType { NONE, START, END, CANCEL }
@@ -263,7 +264,7 @@ final class WindowDragAssist {
     private volatile String routeTarget = "";
     private volatile Mode mode = Mode.EDGE_TRIGGERED;
     private volatile ResetTarget resetTarget = ResetTarget.PHONE;
-    private volatile int resetDelayMs;
+    private volatile int resetDelayMs = FIXED_EDGE_TRIGGER_DELAY_MS;
     private volatile int edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
     private volatile Boolean phoneInTopology;
     private volatile Boolean phonePointerSettingEnabled;
@@ -382,7 +383,7 @@ final class WindowDragAssist {
     private void activateEdgeAssist() {
         mode = Mode.EDGE_TRIGGERED;
         resetTarget = ResetTarget.PHONE;
-        resetDelayMs = 0;
+        resetDelayMs = FIXED_EDGE_TRIGGER_DELAY_MS;
         error = "";
         lastLoggedError = "";
         busy = true;
@@ -397,7 +398,7 @@ final class WindowDragAssist {
         lastEdgeElapsedMs = -1L;
         lastEdgeCancelAtMs = 0L;
         lastEdgeCancelReason = "";
-        lastEdgeDelayMs = 0;
+        lastEdgeDelayMs = FIXED_EDGE_TRIGGER_DELAY_MS;
         tracker.resetForNewRun();
         edgeTracker.resetCounters();
     }
@@ -485,8 +486,8 @@ final class WindowDragAssist {
 
     void setResetDelay(int delayMs) {
         if (closed) throw new IllegalStateException("Window drag service is closed");
-        // DEV12 locks the verified DEV11 Display 0 0ms edge-triggered delay.
-        resetDelayMs = 0;
+        // DEV14 locks edge-trigger dwell delay to fixed 1000ms on Display 0.
+        resetDelayMs = FIXED_EDGE_TRIGGER_DELAY_MS;
     }
 
     void setResetTarget(int targetCode) {
@@ -537,8 +538,8 @@ final class WindowDragAssist {
         result.putInt("dragResetTarget", configuredTarget.code);
         result.putInt("dragEffectiveTarget", effectiveTarget.code);
         result.putString("dragRouteTarget", targetLabel);
-        result.putInt("dragResetDelayMs", 0);
-        result.putInt("dragEffectiveDelayMs", 0);
+        result.putInt("dragResetDelayMs", FIXED_EDGE_TRIGGER_DELAY_MS);
+        result.putInt("dragEffectiveDelayMs", FIXED_EDGE_TRIGGER_DELAY_MS);
         result.putInt("dragEdgeThresholdDp", thresholdDp);
         result.putInt("dragPhoneInTopology", phoneState == null ? -1 : (phoneState ? 1 : 0));
         result.putInt("dragVirtualDisplayId", -1);
@@ -585,7 +586,7 @@ final class WindowDragAssist {
         result.putLong("dragLastGapMs", diag.lastGapMs());
         result.putString("dragDiagnostics", diag.format(
                 currentMode, routeOwned, targetLabel, owned.size(), applied, existing, failed,
-                phoneState, configuredTarget, effectiveTarget, 0, 0,
+                phoneState, configuredTarget, effectiveTarget, FIXED_EDGE_TRIGGER_DELAY_MS, FIXED_EDGE_TRIGGER_DELAY_MS,
                 -1, "", false,
                 "not_used", "not_used", PORT + " -> " + (routeTarget.isEmpty() ? "none" : routeTarget),
                 targetLabel, "not_used", cleanupStatus, inputMonitorProbe,
@@ -755,7 +756,7 @@ final class WindowDragAssist {
                 "dev/multimonitor-1.2.1",
                 vMouseId >= 0,
                 routeOwned && routeTarget != null && !routeTarget.isEmpty(),
-                0);
+                FIXED_EDGE_TRIGGER_DELAY_MS);
     }
 
     String buildEdgeSnapDiagnosticReport(List<MiracastPlatform.Screen> current) {
@@ -855,7 +856,7 @@ final class WindowDragAssist {
             }
             refreshEdgeGeometry(current);
             tracker.appendNote("PHONE_TOPOLOGY -> " + next
-                    + " (target=" + ResetRoutePolicy.RESET_TARGET + ", delay=0ms)");
+                    + " (target=" + ResetRoutePolicy.RESET_TARGET + ", delay=" + FIXED_EDGE_TRIGGER_DELAY_MS + "ms)");
             Log.i(TAG, "Phone pointer topology changed: " + next);
             return true;
         }
@@ -973,10 +974,10 @@ final class WindowDragAssist {
                 return;
             }
 
-            // DEV12 locks the verified DEV11 edge-triggered Display 0 mechanism exclusively.
+            // DEV14 locks edge-triggered Display 0 routing with fixed 1000ms edge dwell delay.
             mode = Mode.EDGE_TRIGGERED;
             resetTarget = ResetTarget.PHONE;
-            resetDelayMs = 0;
+            resetDelayMs = FIXED_EDGE_TRIGGER_DELAY_MS;
             if (!edgesRefreshed) {
                 refreshEdgeGeometry(current);
             }
@@ -1185,8 +1186,8 @@ final class WindowDragAssist {
     }
 
     static int parseResetDelayMs(String raw) {
-        // DEV12 locks the verified DEV11 Display 0 0ms delay.
-        return 0;
+        // DEV14 locks edge-trigger dwell delay to fixed 1000ms.
+        return FIXED_EDGE_TRIGGER_DELAY_MS;
     }
 
     static String formatPreference(boolean enabled) {
@@ -1198,7 +1199,7 @@ final class WindowDragAssist {
     }
 
     static String formatPreferenceWithDelay(boolean enabled, int delayMs) {
-        return "{\"schema\":1,\"enabled\":" + enabled + ",\"resetDelayMs\":0}";
+        return "{\"schema\":1,\"enabled\":" + enabled + ",\"resetDelayMs\":" + FIXED_EDGE_TRIGGER_DELAY_MS + "}";
     }
 
     private void loadPreference() {
@@ -1227,7 +1228,7 @@ final class WindowDragAssist {
             deleteObsoletePrefQuietly(new File(dir, ResetRoutePolicy.OBSOLETE_LEGACY_PREF_FILENAME));
             deleteObsoletePrefQuietly(new File(dir, ResetRoutePolicy.OBSOLETE_POLICY_PREF_FILENAME));
         }
-        resetDelayMs = 0;
+        resetDelayMs = FIXED_EDGE_TRIGGER_DELAY_MS;
         mode = Mode.EDGE_TRIGGERED;
         resetTarget = ResetTarget.PHONE;
         edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
@@ -1235,7 +1236,7 @@ final class WindowDragAssist {
         boolean migrated = ResetRoutePolicy.resolveStartupPreferredEnabled(preferredEnabled, phonePointerSettingEnabled);
         if (migrated != preferredEnabled) {
             preferredEnabled = migrated;
-            savePreferenceSafe(false, edgeThresholdDp, 0);
+            savePreferenceSafe(false, edgeThresholdDp, FIXED_EDGE_TRIGGER_DELAY_MS);
         }
         preferenceLoaded = true;
     }
@@ -1251,7 +1252,7 @@ final class WindowDragAssist {
     }
 
     private void savePreferenceSafe(boolean enabled, int thresholdDp) {
-        savePreferenceSafe(enabled, thresholdDp, 0);
+        savePreferenceSafe(enabled, thresholdDp, FIXED_EDGE_TRIGGER_DELAY_MS);
     }
 
     private void savePreferenceSafe(boolean enabled, int thresholdDp, int delayMs) {
@@ -1259,7 +1260,7 @@ final class WindowDragAssist {
             if (prefFile == null) {
                 prefFile = new AtomicFile(new File(WirelessDisplaySetting.storageDirectory(packageName), "window-drag-pref.json"));
             }
-            byte[] data = formatPreferenceWithDelay(enabled, 0).getBytes(StandardCharsets.UTF_8);
+            byte[] data = formatPreferenceWithDelay(enabled, FIXED_EDGE_TRIGGER_DELAY_MS).getBytes(StandardCharsets.UTF_8);
             var stream = prefFile.startWrite();
             try {
                 stream.write(data);
@@ -1548,10 +1549,13 @@ final class WindowDragAssist {
                         continue;
                     }
                     if (event.type() == DragEventType.START) {
-                        // DEV12 preserves DEV11 edge-triggered Display 0 behavior: never reset on drag start.
-                        tracker.appendNote("DRAG_START at=" + System.currentTimeMillis() + " delayMs=0 | " + event.detail());
-                        long sid = edgeSnapDiag.beginDragSession(now, "delayMs=0 | " + event.detail(),
-                                topologyRegistry.formatInlineSummary(), captureSessionConfigSnapshot(0));
+                        // DEV14 uses edge-triggered Display 0 routing with fixed 1000ms dwell delay; never reset on drag start.
+                        tracker.appendNote("DRAG_START at=" + System.currentTimeMillis()
+                                + " delayMs=" + FIXED_EDGE_TRIGGER_DELAY_MS + " | " + event.detail());
+                        long sid = edgeSnapDiag.beginDragSession(now,
+                                "delayMs=" + FIXED_EDGE_TRIGGER_DELAY_MS + " | " + event.detail(),
+                                topologyRegistry.formatInlineSummary(),
+                                captureSessionConfigSnapshot(FIXED_EDGE_TRIGGER_DELAY_MS));
                         lastObservedPointerDisplay = -1;
                         recoveryFsm.onDragSessionStart(sid, now, topologyRegistry.generation());
                         startPostResetObserver(false, 0L);

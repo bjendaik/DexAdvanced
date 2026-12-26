@@ -88,21 +88,21 @@ public class WindowDragAssistTest {
         }
     }
 
-    @Test public void resetDelayLockedToVerifiedZeroMsBaseline() {
-        assertTrue(WindowDragAssist.validResetDelayMs(0));
+    @Test public void resetDelayLockedToFixed1000Ms() {
+        assertTrue(WindowDragAssist.validResetDelayMs(1000));
+        assertFalse(WindowDragAssist.validResetDelayMs(0));
         assertFalse(WindowDragAssist.validResetDelayMs(200));
         assertFalse(WindowDragAssist.validResetDelayMs(500));
-        assertFalse(WindowDragAssist.validResetDelayMs(1000));
         assertFalse(WindowDragAssist.validResetDelayMs(30));
         assertFalse(WindowDragAssist.validResetDelayMs(-1));
 
-        // DEV12 locks the verified DEV11 Display 0 0ms delay regardless of legacy prefs.
-        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, 200));
-        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.TRUE, 500));
-        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(null, 200));
-        assertEquals(0, WindowDragAssist.parseResetDelayMs(WindowDragAssist.formatPreferenceWithDelay(true, 1000)));
-        assertEquals(0, WindowDragAssist.parseResetDelayMs("{\"schema\":1,\"enabled\":true}"));
-        assertEquals(0, WindowDragAssist.parseResetDelayMs("{\"schema\":1,\"enabled\":true,\"resetDelayMs\":500}"));
+        // DEV14 locks edge trigger delay to fixed 1000ms regardless of legacy prefs.
+        assertEquals(1000, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, 0));
+        assertEquals(1000, WindowDragAssist.effectiveResetDelayMs(Boolean.TRUE, 500));
+        assertEquals(1000, WindowDragAssist.effectiveResetDelayMs(null, 200));
+        assertEquals(1000, WindowDragAssist.parseResetDelayMs(WindowDragAssist.formatPreferenceWithDelay(true, 0)));
+        assertEquals(1000, WindowDragAssist.parseResetDelayMs("{\"schema\":1,\"enabled\":true}"));
+        assertEquals(1000, WindowDragAssist.parseResetDelayMs("{\"schema\":1,\"enabled\":true,\"resetDelayMs\":500}"));
     }
 
     @Test public void trackerRouteOnlyAndPendingResetSuppressionAndFormatting() {
@@ -174,7 +174,7 @@ public class WindowDragAssistTest {
                 MiracastPlatform.TYPE_VIRTUAL, 4, 64, 64, 160, 60f, DISPLAY_STATE_ON, 4, DISPLAY_FLAG_PRIVATE);
         var screens = List.of(phone, wired, wifi, virtual);
 
-        // DEV12 always resolves target to Display 0 (PHONE) and 0ms delay with zero external fallback.
+        // DEV14 always resolves target to Display 0 (PHONE) and fixed 1000ms delay with zero external fallback.
         assertEquals(WindowDragAssist.ResetTarget.PHONE,
                 WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.AUTO));
         assertEquals(WindowDragAssist.ResetTarget.PHONE,
@@ -185,7 +185,7 @@ public class WindowDragAssistTest {
                 WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.EXTERNAL));
         assertEquals(WindowDragAssist.ResetTarget.PHONE,
                 WindowDragAssist.effectiveResetTarget(Boolean.TRUE, WindowDragAssist.ResetTarget.UNASSOCIATED));
-        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, WindowDragAssist.ResetTarget.PHONE, 200));
+        assertEquals(1000, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, WindowDragAssist.ResetTarget.PHONE, 200));
 
         assertEquals("local:phone-0", WindowDragAssist.resolveTargetUniqueId(screens, WindowDragAssist.ResetTarget.PHONE));
         assertEquals("", WindowDragAssist.resolveTargetUniqueId(List.of(wired, wifi), WindowDragAssist.ResetTarget.PHONE));

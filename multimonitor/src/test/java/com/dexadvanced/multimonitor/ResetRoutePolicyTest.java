@@ -29,17 +29,19 @@ public final class ResetRoutePolicyTest {
                         1920, 1080, 160, 60f, DISPLAY_STATE_ON, 141, 0));
     }
 
-    @Test public void preservesExactDev11ResetParametersAndUinputPayload() {
+    @Test public void preservesExactDev11ResetParametersAndFixed1000MsEdgeDelay() {
         assertEquals(2, EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP);
         assertEquals(0.5f, EdgeTriggerGeometry.MIN_APPROACH_DP, 0.0001f);
         assertEquals(4f, EdgeTriggerGeometry.EDGE_TOUCH_TOLERANCE_DP, 0.0001f);
         assertEquals(24f, EdgeTriggerGeometry.REARM_HYSTERESIS_DP, 0.0001f);
         assertEquals(20L, WindowDragAssist.EDGE_POLL_MS);
         assertEquals(100L, WindowDragAssist.RESET_DEBOUNCE_MS);
-        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, 0));
-        assertEquals(0, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, WindowDragAssist.ResetTarget.PHONE, 500));
-        assertEquals(0, WindowDragAssist.parseResetDelayMs("{\"schema\":1,\"enabled\":true,\"resetDelayMs\":500}"));
-        assertTrue(WindowDragAssist.validResetDelayMs(0));
+        assertEquals(1000, WindowDragAssist.FIXED_EDGE_TRIGGER_DELAY_MS);
+        assertEquals(1000, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, 0));
+        assertEquals(1000, WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, WindowDragAssist.ResetTarget.PHONE, 500));
+        assertEquals(1000, WindowDragAssist.parseResetDelayMs("{\"schema\":1,\"enabled\":true,\"resetDelayMs\":0}"));
+        assertTrue(WindowDragAssist.validResetDelayMs(1000));
+        assertFalse(WindowDragAssist.validResetDelayMs(0));
         assertFalse(WindowDragAssist.validResetDelayMs(200));
 
         assertEquals(
@@ -193,45 +195,81 @@ public final class ResetRoutePolicyTest {
         assertNotNull(ResetRoutePolicy.findPhysicalDisplay0(screens));
     }
 
-    @Test public void edgeTriggerFiresAtMostOncePerGestureAndActiveDragSurvivesChoreographerFinish() {
-        // 1. Verify one-reset-per-gesture invariant on shared external edge (no duplicate reset when crossing back & forth).
+    @Test public void fixed1000MsEdgeDwellCancelsOnLeaveOrDragEndAndTriggersOncePerGesture() {
         var tiles = List.of(
                 new EdgeTriggerGeometry.DexTile(140, 0f, 0f, 1920f, 1080f, 1920, 1080, MiracastPlatform.TYPE_WIRED),
                 new EdgeTriggerGeometry.DexTile(141, 1920f, 0f, 1920f, 1080f, 1920, 1080, MiracastPlatform.TYPE_WIFI));
         var edges = EdgeTriggerGeometry.sharedDexEdges(tiles, EdgeTriggerGeometry.EDGE_TOUCH_TOLERANCE_DP, false);
         assertEquals(2, edges.size());
+        int delayMs = WindowDragAssist.effectiveResetDelayMs(Boolean.FALSE, WindowDragAssist.ResetTarget.PHONE, 0);
+        assertEquals(1000, delayMs);
 
+        // 1. Leave edge before 1000ms -> cancels timer, no reset; re-entering requires fresh 1000ms dwell.
         var tracker = new EdgeTriggerGeometry.Tracker();
         tracker.onDragStarted();
-        // Start in interior of d140 -> no trigger (no immediate reset on drag start).
         assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
-                tracker.evaluateSampleWithDelay(140, 1000f, 540f, edges, 100L, 0).action());
-        // Approach shared right edge within 2dp -> triggers once.
-        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.TRIGGERED,
-                tracker.evaluateSampleWithDelay(140, 1919f, 540f, edges, 120L, 0).action());
-        // Crossing back and forth repeatedly in the same gesture must NOT fire a second reset!
+                tracker.evaluateSampleWithDelay(140, 1000f, 540f, edges, 100L, delayMs).action());
+        var armed1 = tracker.evaluateSampleWithDelay(140, 1919f, 540f, edges, 200L, delayMs);
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.ARMED, armed1.action());
+        assertEquals(1000, armed1.delayMs());
+        // Still inside 2dp edge at +999ms -> must NOT trigger yet.
         assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
-                tracker.evaluateSampleWithDelay(141, 1960f, 540f, edges, 140L, 0).action());
-        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
-                tracker.evaluateSampleWithDelay(141, 1921f, 540f, edges, 160L, 0).action());
-        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
-                tracker.evaluateSampleWithDelay(140, 1850f, 540f, edges, 180L, 0).action());
-        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
-                tracker.evaluateSampleWithDelay(140, 1919f, 540f, edges, 200L, 0).action());
+                tracker.evaluatePending(140, 1919f, 540f, 1199L).action());
+        // Pull away from 2dp edge before 1000ms -> CANCELLED.
+        var leftEarly = tracker.evaluatePending(140, 1910f, 540f, 1199L);
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.CANCELLED, leftEarly.action());
+        assertEquals("left_edge_zone", leftEarly.reason());
+        assertNull(tracker.pendingEdge());
 
-        // 2. Verify PointerChoreographer "Window drag finished" alone does NOT terminate active WM Shell drag.
+        // Re-enter edge zone -> arms a fresh 1000ms timer, holds full 1000ms -> TRIGGERED once.
+        var armed2 = tracker.evaluateSampleWithDelay(140, 1919f, 540f, edges, 1300L, delayMs);
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.ARMED, armed2.action());
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                tracker.evaluatePending(140, 1919f, 540f, 2299L).action());
+        var triggered = tracker.evaluatePending(140, 1919f, 540f, 2300L);
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.TRIGGERED, triggered.action());
+        assertEquals(1000L, triggered.elapsedMs());
+
+        // Crossing back and forth and dwelling >1000ms again in the same gesture must NOT fire a second reset!
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                tracker.evaluateSampleWithDelay(141, 1960f, 540f, edges, 2500L, delayMs).action());
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                tracker.evaluateSampleWithDelay(141, 1921f, 540f, edges, 2600L, delayMs).action());
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                tracker.evaluateSampleWithDelay(141, 1921f, 540f, edges, 4000L, delayMs).action());
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                tracker.evaluateSampleWithDelay(140, 1850f, 540f, edges, 4100L, delayMs).action());
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                tracker.evaluateSampleWithDelay(140, 1919f, 540f, edges, 4200L, delayMs).action());
+        assertNull(tracker.pendingEdge());
+
+        // 2. Ending drag before 1000ms cancels the pending timer and produces zero reset.
+        var dragEndTracker = new EdgeTriggerGeometry.Tracker();
+        dragEndTracker.onDragStarted();
+        dragEndTracker.evaluateSampleWithDelay(140, 1000f, 540f, edges, 100L, delayMs);
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.ARMED,
+                dragEndTracker.evaluateSampleWithDelay(140, 1919f, 540f, edges, 200L, delayMs).action());
+        var cancelledEnd = dragEndTracker.cancelPending(700L, "drag_end");
+        assertNotNull(cancelledEnd);
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.CANCELLED, cancelledEnd.action());
+        dragEndTracker.onDragEnded();
+        assertNull(dragEndTracker.pendingEdge());
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                dragEndTracker.evaluatePending(140, 1919f, 540f, 2000L).action());
+
+        // 3. PointerChoreographer "Window drag finished" alone does NOT terminate active WM Shell drag.
         var diag = new EdgeSnapDiagnostics();
-        diag.beginDragSession(1_000L, "delayMs=0", "d140, d141");
+        diag.beginDragSession(1_000L, "delayMs=1000", "d140, d141");
         diag.ingestLogLine("1.005  1000  1000 D ResizeTaskPositioner: onDragPositioningStart taskId=54562 displayId=140 ctrlType=0",
                 1_005L, 1_005L);
-        diag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, 1_050L, 1_050L,
-                140, 141, Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1, "result=ok delayMs=0");
-        diag.ingestLogLine("1.055  1000  1000 I PointerChoreographer: Window drag finished", 1_055L, 1_055L);
+        diag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, 2_050L, 2_050L,
+                140, 141, Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1, "result=ok delayMs=1000");
+        diag.ingestLogLine("2.055  1000  1000 I PointerChoreographer: Window drag finished", 2_055L, 2_055L);
         assertTrue("Active native WM Shell drag must remain active after early PointerChoreographer finish",
-                diag.hasActiveNativeDrag(1_500L));
-        diag.ingestLogLine("2.500  1000  1000 D ResizeTaskPositioner: onDragPositioningEnd taskId=54562 displayId=141 x=500 y=200",
-                2_500L, 2_500L);
+                diag.hasActiveNativeDrag(2_500L));
+        diag.ingestLogLine("3.500  1000  1000 D ResizeTaskPositioner: onDragPositioningEnd taskId=54562 displayId=141 x=500 y=200",
+                3_500L, 3_500L);
         assertFalse("Native drag must end once real WM Shell onDragPositioningEnd is observed",
-                diag.hasActiveNativeDrag(2_550L));
+                diag.hasActiveNativeDrag(3_550L));
     }
 }

@@ -195,7 +195,7 @@ private fun Bundle.toDiagSnapshot(
         dragBusy = getBoolean("dragBusy"),
         dragPending = getBoolean("dragPending"),
         dragEdgeThresholdDp = getInt("dragEdgeThresholdDp", EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP),
-        dragResetDelayMs = getInt("dragResetDelayMs", 0),
+        dragResetDelayMs = getInt("dragResetDelayMs", WindowDragAssist.FIXED_EDGE_TRIGGER_DELAY_MS),
         dragEffectiveTarget = effectiveTarget,
         dragRouteTarget = getString("dragRouteTarget").orEmpty().ifEmpty { "none" },
         dragDisplaySummary = getString("dragDisplaySummary").orEmpty(),
@@ -237,7 +237,7 @@ internal fun connectionProblemMessage(phase: String): Int? = when (phase) {
 }
 
 internal object MultiMonitorClient {
-    private const val USER_SERVICE_VERSION = 52
+    private const val USER_SERVICE_VERSION = 53
     val service = MutableStateFlow<IMultiMonitor?>(null)
     val bindingError = MutableStateFlow("")
     private var binding = false

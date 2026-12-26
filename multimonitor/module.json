@@ -1,7 +1,7 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.2.1-dev.13",
+  "version": "1.2.1-dev.14",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
@@ -31,33 +31,29 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.2.1-dev.13",
+    "version": "1.2.1-dev.14",
     "releaseDate": "2026-12-26",
     "translations": {
       "en": {
         "features": [
-          "Stabilizes cross-display native window dragging exclusively on the verified DEV11 edge-triggered Display 0 mechanism (uinput, REL_X=1, 2dp edge threshold, 0.5dp approach, 20ms poll, 0ms delay, once per gesture) with no DEV2 external fallback, no immediate drag-start reset, and no virtual reset display.",
-          "Enforces strict mutual exclusion between Phone Pointer and cross-display window drag assistance at both UI and Shizuku runtime layers: turning Phone Pointer ON automatically disables and persists window drag assistance OFF, locks its toggle with an explanatory message, and blocks all drag resets; turning Phone Pointer OFF unlocks the toggle without auto-enabling it."
+          "Sets a fixed 1000 ms edge-trigger dwell delay inside the 2 dp shared-edge zone before triggering the Display 0 virtual mouse reset, cancelling the timer immediately if the pointer leaves the edge or the drag ends early, while keeping the one-reset-per-gesture limit and Phone Pointer mutual exclusion."
         ],
         "fixes": [
-          "Defers virtual-device teardown and pointer topology sync if toggles change during an active native WM Shell drag (never treating PointerChoreographer drag finished alone as drag completion) while immediately blocking any new resets in incompatible states.",
-          "Safely migrates startup and older DEV10/DEV11/early-DEV12 configurations: Phone Pointer takes priority if both features were previously enabled, obsolete experimental preference files are retired, and Display 0 routing works independently of phone screen power state."
+          "Prevents accidental edge resets during brief edge touches by requiring a full 1000 ms dwell while preserving internal diagnostics, error recovery, and published resource IDs for Module-only OTA."
         ],
         "improvements": [
-          "Removes obsolete DEV3–DEV11 experimental code and UI controls (Legacy Reset Experiment panel, immediate drag-start reset, external/virtual display routing, DEV2 override switch, and manual task-transfer triggers) while retaining a compact DEV12 diagnostic report export and bumping Shizuku UserService version to 52."
+          "Removes the Edge Snap Diagnostic UI section, DEV9 Copy diagnostic button, and diagnostic report preview from the Multi Monitor page in preparation for Stable, and bumps Shizuku UserService version to 53."
         ]
       },
       "vi": {
         "features": [
-          "Ổn định tính năng kéo cửa sổ native giữa các màn hình hoàn toàn dựa trên cơ chế kích hoạt theo mép Display 0 đã xác nhận ở DEV11 (uinput, REL_X=1, ngưỡng mép 2dp, tiệm cận 0.5dp, chu kỳ 20ms, độ trễ 0ms, 1 lần mỗi lượt kéo), bỏ hoàn toàn fallback màn hình ngoài DEV2, bỏ reset tức thì và không tạo màn hình ảo reset.",
-          "Áp dụng loại trừ lẫn nhau nghiêm ngặt giữa di chuyển con trỏ sang điện thoại (Phone Pointer) và kéo cửa sổ giữa các màn hình ở cả giao diện lẫn dịch vụ Shizuku: khi bật Phone Pointer sẽ tự động tắt và lưu trạng thái tắt kéo cửa sổ, khóa công tắc kèm thông báo hướng dẫn và chặn mọi lệnh reset; khi tắt Phone Pointer sẽ mở khóa công tắc nhưng không tự bật lại."
+          "Cố định độ trễ kích hoạt tại mép 1000 ms trong vùng mép chung 2 dp trước khi gửi lệnh reset chuột ảo Display 0; tự hủy bộ đếm ngay khi con trỏ rời mép hoặc kết thúc kéo sớm, đồng thời giữ nguyên giới hạn tối đa 1 lần reset mỗi lượt kéo và cơ chế loại trừ lẫn nhau với Phone Pointer."
         ],
         "fixes": [
-          "Trì hoãn việc hủy thiết bị ảo và đồng bộ topology con trỏ nếu người dùng đổi cài đặt khi đang có phiên kéo cửa sổ native WM Shell (không coi thông báo PointerChoreographer: Window drag finished là kết thúc kéo), đồng thời chặn ngay mọi lệnh reset mới khi trạng thái không tương thích.",
-          "Di trú cấu hình khởi động và các bản DEV10/DEV11/DEV12 cũ an toàn: ưu tiên Phone Pointer nếu cả hai cùng bật, dọn các tệp cấu hình thử nghiệm lỗi thời và tách biệt kiểm tra Display 0 khỏi trạng thái sáng/tắt màn hình điện thoại."
+          "Tránh kích hoạt reset ngoài ý muốn khi chạm nhẹ vào mép màn hình nhờ yêu cầu giữ đủ 1000 ms, đồng thời giữ nguyên chẩn đoán nội bộ, cơ chế phục hồi lỗi và bảo toàn resource ID cho Module-only OTA."
         ],
         "improvements": [
-          "Gỡ bỏ mã và điều khiển thử nghiệm lỗi thời từ DEV3–DEV11 (bảng thử nghiệm reset cũ, reset tức thì, định tuyến màn hình ngoài/ảo, công tắc ép DEV2 và nút chuyển task thủ công), giữ xuất báo cáo chẩn đoán gọn nhẹ và nâng Shizuku UserService lên phiên bản 52."
+          "Gỡ bỏ toàn bộ mục Edge Snap Diagnostic, nút Sao chép chẩn đoán DEV9 và khung xem trước báo cáo khỏi giao diện Multi Monitor để chuẩn bị phát hành Stable, đồng thời nâng Shizuku UserService lên phiên bản 53."
         ]
       }
     }

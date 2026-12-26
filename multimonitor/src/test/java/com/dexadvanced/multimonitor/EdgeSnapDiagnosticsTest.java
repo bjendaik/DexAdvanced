@@ -112,7 +112,7 @@ public class EdgeSnapDiagnosticsTest {
                         "ON", "ON", false, -1L, "NONE", "NONE", "none", assistMeta),
                 o, diag.snapshotSessionHistory(), diag.snapshotEvents(), diag.snapshotLogs());
         assertTrue(report.contains("=== DEV12 NATIVE DRAG DIAGNOSTIC REPORT ==="));
-        assertTrue(report.contains("ModuleVersion=1.2.1-dev.13"));
+        assertTrue(report.contains("ModuleVersion=1.2.1-dev.14"));
         assertTrue(report.contains("PhonePointerEnabled=OFF"));
         assertTrue(report.contains("PhoneInPointerTopology=FALSE"));
         assertTrue(report.contains("WindowDragAssistanceRequested=TRUE"));
