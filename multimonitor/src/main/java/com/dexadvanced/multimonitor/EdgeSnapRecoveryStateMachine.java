@@ -7,88 +7,85 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * DEV8 independent event-driven recovery & handoff state machine.
+ * DEV9 Native-First Drag Continuity Coordinator & State Machine.
  *
- * <p>Key guarantees:
- * <ul>
- *   <li>Completely separate from DEV2 Virtual Mouse Reset.</li>
- *   <li>Uses stable-identity directional routes via {@link DisplayTopologyRegistry}; wired→wireless
- *       NEVER unlocks wireless→wired.</li>
- *   <li>Uses a single execution token per drag session so stale workers cannot execute after cancel.</li>
- *   <li>Never overwrites {@code firstCrossingDirection} on a subsequent pointer return.</li>
- *   <li>Tracks native continuous drag handoff using the 6-state capability model instead of
- *       hardcoding permanent impossibility or faking support.</li>
- * </ul>
+ * <p>Based on real SM-S928B One UI 9 evidence (sessions s#18, s#21, s#24), Samsung's native
+ * {@code MultiDisplayTaskMover} already survives DEV2 pointer-lock release and performs genuine
+ * bidirectional cross-display task transfer on drop. Therefore DEV9 does NOT invoke
+ * {@code moveTaskToDesk} during an active physical drag.
+ *
+ * <p>Provides 3 safe modes (default {@link Mode#OBSERVE_ONLY}), tracks 5 independent capability
+ * states without collapsing them, separates {@code PointerChoreographer} drag-lock release from
+ * native drag termination, and uses semantic topology validation so benign {@code displays_changed}
+ * callbacks never cancel an active native drag.
  */
 final class EdgeSnapRecoveryStateMachine {
     static final long PENDING_CANDIDATE_MAX_AGE_MS = 1_500L;
-    static final long CROSSING_TIMEOUT_MS = 2_000L;
-    static final long HANDOFF_TIMEOUT_MS = 2_500L;
-    static final long VERIFY_TIMEOUT_MS = 3_000L;
+    static final long EARLY_TERMINATION_WINDOW_MS = 500L;
+    static final long STALE_ACTIVE_DRAG_MS = 180_000L;
 
     enum Mode {
         OFF(0, "off"),
-        EXACT_TASK_TRANSFER(1, "exact_task_transfer"),
-        CONTINUOUS_NATIVE_HANDOFF(2, "continuous_native_handoff");
+        OBSERVE_ONLY(1, "observe_only"),
+        FIRST_EDGE_STABILIZATION_EXPERIMENTAL(2, "first_edge_stabilization_experimental");
 
         final int code;
         final String label;
 
-        Mode(int code, String label) {
-            this.code = code;
-            this.label = label;
-        }
+        Mode(int code, String label) { this.code = code; this.label = label; }
 
         static Mode fromCode(int code) {
-            for (Mode m : values()) {
-                if (m.code == code) return m;
-            }
-            return OFF;
+            for (Mode m : values()) if (m.code == code) return m;
+            return OBSERVE_ONLY;
         }
     }
 
-    enum HandoffCapability {
+    /** Capability model distinguishing verified, observed, unresolved, denied, and unsupported states. */
+    enum CapabilityState {
         UNKNOWN,
+        NOT_TESTED,
+        DISCOVERED,
         PROBING,
+        OBSERVED,
+        UNRESOLVED,
         SUPPORTED_VERIFIED,
+        DEVICE_FOUND_EVENTS_DENIED,
         UNSUPPORTED_CONFIRMED,
         PERMISSION_DENIED,
+        UNAVAILABLE,
         SEMANTICS_INCOMPATIBLE
     }
 
+    /** Native-first lifecycle states separating pointer-lock release from native WMShell drag end. */
     enum State {
         IDLE,
-        DRAG_CANDIDATE,
-        TASK_IDENTIFIED,
-        SOURCE_DRAG_ACTIVE,
-        SHARED_EDGE_APPROACHED,
-        DEV2_RESET_OBSERVED,
-        POINTER_CROSSED,
-        NATIVE_HANDOFF_IN_PROGRESS,
-        TASK_TRANSFER_IN_PROGRESS,
-        DESTINATION_TASK_VERIFIED,
-        DESTINATION_DRAG_ACTIVE,
-        CONTINUOUS_DRAG_VERIFIED,
-        COMPLETED,
-        CANCELLED,
-        FAILED
+        NATIVE_DRAG_STARTED,
+        FIRST_EDGE_APPROACH,
+        DEV2_RESET_COMPLETED,
+        POINTER_LOCK_RELEASED,
+        NATIVE_DRAG_CONTINUING,
+        NATIVE_DROP_PENDING_VERIFICATION,
+        NATIVE_TRANSFER_COMMITTED,
+        NATIVE_SOURCE_DROP,
+        NATIVE_CANCELLED,
+        EARLY_NATIVE_TERMINATION,
+        UNVERIFIABLE
     }
 
-    /** Strict DEV8 verification outcomes (never treats exit code 0 alone as success). */
+    /** Exact transfer result states used by the separate explicit manual moveTaskToDesk tool. */
     enum TransferVerdict {
-        MOVE_REQUESTED,
-        MOVE_ACCEPTED,
-        MOVE_COMMITTED,
+        NOT_EXECUTED,
         MOVED_TO_TARGET,
         MOVED_TO_WRONG_DISPLAY,
         TASK_NOT_MOVED,
         TASK_VANISHED,
+        TARGET_DESK_NOT_FOUND,
+        TARGET_DESK_AMBIGUOUS,
+        TOPOLOGY_CHANGED,
         WINDOWING_MODE_CHANGED_UNEXPECTEDLY,
-        TRANSFER_UNVERIFIED,
-        EXACT_TARGET_TRANSFER_UNSUPPORTED,
+        COMMAND_FAILED,
         PERMISSION_DENIED,
-        FAILED,
-        UNKNOWN
+        TRANSFER_UNVERIFIED
     }
 
     enum TriState { TRUE, FALSE, UNKNOWN }
@@ -103,27 +100,18 @@ final class EdgeSnapRecoveryStateMachine {
             long normMs,
             long receiptMs
     ) {
-        boolean isMoveGesture() {
-            return ctrlType == 0;
-        }
+        boolean isMoveGesture() { return ctrlType == 0; }
     }
-
-    record TransferRequest(
-            long dragSessionId,
-            long executionToken,
-            long topologyGeneration,
-            int taskId,
-            int sourceDisplayId,
-            int targetDisplayId,
-            String methodKey,
-            String originalBounds,
-            String snappedBounds
-    ) {}
 
     record Snapshot(
             State state,
             Mode mode,
-            HandoffCapability handoffCapability,
+            CapabilityState nativeTransferCapability,
+            CapabilityState nativeContinuityCapability,
+            CapabilityState slowFirstEdgeCapability,
+            CapabilityState physicalButtonCapability,
+            CapabilityState explicitShellTransferCapability,
+            CapabilityState antiSnapCapability,
             long dragSessionId,
             long executionToken,
             long topologyGeneration,
@@ -131,31 +119,42 @@ final class EdgeSnapRecoveryStateMachine {
             String taskIdentificationSource,
             int ctrlType,
             int sourceDisplayId,
+            int sourceDeskId,
             int intendedTargetDisplayId,
+            int resolvedTargetDeskId,
             int actualTaskDisplayId,
+            int actualTaskDeskId,
             String firstCrossingDirection,
+            int totalPointerCrossings,
             int lastPointerDisplay,
             TriState pointerReturnedToSource,
+            TriState nativeDragSurvivedFirstReset,
             String originalTaskBounds,
-            String restoredTaskBounds,
             String destinationTaskBounds,
             TriState pointerLockReleased,
             TriState pointerCrossed,
-            String snapOutcome,
+            String sourceSnapOutcome,
             String nativeTransferMethod,
-            long commandLatencyMs,
-            long totalVerifyLatencyMs,
-            TriState taskTransferVerified,
-            TriState continuousDragVerified,
+            boolean dev9InterventionExecuted,
+            boolean explicitTransferCommandExecuted,
             String recoveryVerdict,
             String abortReason,
-            boolean transferAttemptedThisCrossing
+            String topologyInvalidationReason
     ) {}
 
-    private final Map<String, String> verifiedRuntimeRoutes = new LinkedHashMap<>();
+    private final Map<String, String> verifiedExplicitRoutes = new LinkedHashMap<>();
 
-    private Mode mode = Mode.OFF;
-    private HandoffCapability handoffCapability = HandoffCapability.UNKNOWN;
+    // Default safe mode: OBSERVE_ONLY (zero behavioral intervention).
+    private Mode mode = Mode.OBSERVE_ONLY;
+
+    // 5 independent capability states seeded strictly from verified SM-S928B One UI 9 evidence.
+    private CapabilityState nativeTransferCapability = CapabilityState.SUPPORTED_VERIFIED;
+    private CapabilityState nativeContinuityCapability = CapabilityState.SUPPORTED_VERIFIED;
+    private CapabilityState slowFirstEdgeCapability = CapabilityState.UNRESOLVED;
+    private CapabilityState physicalButtonCapability = CapabilityState.UNKNOWN;
+    private CapabilityState explicitShellTransferCapability = CapabilityState.SUPPORTED_VERIFIED;
+    private CapabilityState antiSnapCapability = CapabilityState.UNSUPPORTED_CONFIRMED;
+
     private State state = State.IDLE;
     private long dragSessionId;
     private long executionToken;
@@ -164,27 +163,28 @@ final class EdgeSnapRecoveryStateMachine {
     private String taskIdentificationSource = "UNKNOWN";
     private int ctrlType = -1;
     private int sourceDisplayId = -1;
+    private int sourceDeskId = -1;
     private int intendedTargetDisplayId = -1;
+    private int resolvedTargetDeskId = -1;
     private int actualTaskDisplayId = -1;
+    private int actualTaskDeskId = -1;
     private String firstCrossingDirection = "UNKNOWN";
+    private int totalPointerCrossings;
     private int lastPointerDisplay = -1;
     private TriState pointerReturnedToSource = TriState.UNKNOWN;
+    private TriState nativeDragSurvivedFirstReset = TriState.UNKNOWN;
     private String originalTaskBounds = "UNKNOWN";
-    private String restoredTaskBounds = "UNKNOWN";
     private String destinationTaskBounds = "UNKNOWN";
     private TriState pointerLockReleased = TriState.UNKNOWN;
     private TriState pointerCrossed = TriState.UNKNOWN;
-    private String snapOutcome = "UNKNOWN";
-    private String nativeTransferMethod = "NONE";
-    private long commandLatencyMs = -1L;
-    private long totalVerifyLatencyMs = -1L;
-    private TriState taskTransferVerified = TriState.UNKNOWN;
-    private TriState continuousDragVerified = TriState.UNKNOWN;
-    private String recoveryVerdict = "UNKNOWN";
+    private String sourceSnapOutcome = "UNKNOWN";
+    private String nativeTransferMethod = "NATIVE_WMSHELL";
+    private boolean dev9InterventionExecuted;
+    private boolean explicitTransferCommandExecuted;
+    private String recoveryVerdict = "UNVERIFIABLE";
     private String abortReason = "";
-    private boolean transferAttemptedThisCrossing;
+    private String topologyInvalidationReason = "NONE";
     private long resetObservedMs = -1L;
-    private long crossingMs = -1L;
     private PendingDragCandidate pendingCandidate;
 
     static String routeKey(int sourceDisplayId, int targetDisplayId) {
@@ -192,81 +192,70 @@ final class EdgeSnapRecoveryStateMachine {
     }
 
     synchronized void setMode(Mode next) {
-        mode = next == null ? Mode.OFF : next;
+        mode = next == null ? Mode.OBSERVE_ONLY : next;
         if (mode == Mode.OFF && !isTerminalLocked()) {
-            cancelLocked("mode_off");
+            abortReason = "mode_off";
         }
     }
 
     synchronized Mode mode() { return mode; }
 
-    synchronized void setHandoffCapability(HandoffCapability capability) {
-        handoffCapability = capability == null ? HandoffCapability.UNKNOWN : capability;
+    synchronized void setNativeTransferCapability(CapabilityState c) { if (c != null) nativeTransferCapability = c; }
+    synchronized void setNativeContinuityCapability(CapabilityState c) { if (c != null) nativeContinuityCapability = c; }
+    synchronized void setSlowFirstEdgeCapability(CapabilityState c) { if (c != null) slowFirstEdgeCapability = c; }
+    synchronized void setPhysicalButtonCapability(CapabilityState c) { if (c != null) physicalButtonCapability = c; }
+    synchronized void setExplicitShellTransferCapability(CapabilityState c) { if (c != null) explicitShellTransferCapability = c; }
+    synchronized void setAntiSnapCapability(CapabilityState c) { if (c != null) antiSnapCapability = c; }
+
+    synchronized CapabilityState nativeTransferCapability() { return nativeTransferCapability; }
+    synchronized CapabilityState nativeContinuityCapability() { return nativeContinuityCapability; }
+    synchronized CapabilityState slowFirstEdgeCapability() { return slowFirstEdgeCapability; }
+    synchronized CapabilityState physicalButtonCapability() { return physicalButtonCapability; }
+    synchronized CapabilityState explicitShellTransferCapability() { return explicitShellTransferCapability; }
+    synchronized CapabilityState antiSnapCapability() { return antiSnapCapability; }
+
+    /** Tracks verified directions for the separate explicit manual moveTaskToDesk tool. */
+    synchronized void markExplicitRouteVerified(int srcDisplayId, int dstDisplayId, String methodKey) {
+        if (srcDisplayId < Display.DEFAULT_DISPLAY || dstDisplayId < Display.DEFAULT_DISPLAY
+                || srcDisplayId == dstDisplayId || methodKey == null || methodKey.isBlank()) return;
+        verifiedExplicitRoutes.put(routeKey(srcDisplayId, dstDisplayId), methodKey);
+        explicitShellTransferCapability = CapabilityState.SUPPORTED_VERIFIED;
     }
 
-    synchronized HandoffCapability handoffCapability() { return handoffCapability; }
-
-    synchronized void setTopologyGeneration(long generation) {
-        topologyGeneration = generation;
+    synchronized void invalidateExplicitRoute(int srcDisplayId, int dstDisplayId) {
+        verifiedExplicitRoutes.remove(routeKey(srcDisplayId, dstDisplayId));
     }
 
-    /** Records an EXACT verified directional route (never unlocks the reverse direction!). */
-    synchronized void markExactRouteVerified(int sourceDisplayId, int targetDisplayId, String methodKey) {
-        if (sourceDisplayId < Display.DEFAULT_DISPLAY || targetDisplayId < Display.DEFAULT_DISPLAY
-                || sourceDisplayId == targetDisplayId || methodKey == null || methodKey.isBlank()) {
-            return;
-        }
-        // Strict rule: moveToNextDisplay is relative, NEVER an exact-target route capability!
-        if (NativeTaskTransfer.METHOD_WMSHELL_MOVE_TO_NEXT_COMPAT.equals(methodKey)) {
-            return;
-        }
-        verifiedRuntimeRoutes.put(routeKey(sourceDisplayId, targetDisplayId), methodKey);
+    synchronized String verifiedExplicitMethod(int srcDisplayId, int dstDisplayId) {
+        return verifiedExplicitRoutes.get(routeKey(srcDisplayId, dstDisplayId));
     }
 
-    synchronized void invalidateRoute(int sourceDisplayId, int targetDisplayId) {
-        verifiedRuntimeRoutes.remove(routeKey(sourceDisplayId, targetDisplayId));
+    synchronized Map<String, String> snapshotVerifiedExplicitRoutes() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(verifiedExplicitRoutes));
     }
 
-    synchronized String verifiedExactMethod(int sourceDisplayId, int targetDisplayId) {
-        return verifiedRuntimeRoutes.get(routeKey(sourceDisplayId, targetDisplayId));
-    }
-
-    synchronized Map<String, String> snapshotVerifiedRoutes() {
-        return Collections.unmodifiableMap(new LinkedHashMap<>(verifiedRuntimeRoutes));
-    }
-
-    synchronized String formatVerifiedRoutes() {
-        if (verifiedRuntimeRoutes.isEmpty()) return "none";
-        StringBuilder sb = new StringBuilder();
-        for (var entry : verifiedRuntimeRoutes.entrySet()) {
-            if (sb.length() > 0) sb.append(", ");
-            sb.append('d').append(entry.getKey().replace("->", "->d"))
-                    .append(" (").append(entry.getValue()).append(')');
-        }
-        return sb.toString();
-    }
-
-    synchronized void clearVerifiedRoutes() {
-        verifiedRuntimeRoutes.clear();
-    }
+    synchronized void clearVerifiedRoutes() { verifiedExplicitRoutes.clear(); }
 
     synchronized State state() { return state; }
     synchronized long executionToken() { return executionToken; }
+    synchronized int sourceDisplayId() { return sourceDisplayId; }
+    synchronized int intendedTargetDisplayId() { return intendedTargetDisplayId; }
     synchronized PendingDragCandidate pendingCandidate() { return pendingCandidate; }
+
+    synchronized boolean hasActiveNativeDrag() {
+        return state != State.IDLE && !isTerminalLocked();
+    }
 
     synchronized void onDragCandidate(PendingDragCandidate candidate) {
         if (candidate == null || candidate.taskId() <= 0 || candidate.displayId() < Display.DEFAULT_DISPLAY) return;
-        if (!candidate.isMoveGesture()) return; // Ignore resize gestures (ctrlType != 0)
+        if (!candidate.isMoveGesture()) return;
         pendingCandidate = candidate;
-        if (state == State.IDLE || isTerminalLocked()) {
-            state = State.DRAG_CANDIDATE;
-        }
     }
 
     synchronized void onDragSessionStart(long sessionId, long nowMs, long topoGen) {
         executionToken++;
         resetSessionFieldsLocked(sessionId, topoGen);
-        state = State.SOURCE_DRAG_ACTIVE;
+        state = State.NATIVE_DRAG_STARTED;
         PendingDragCandidate cand = pendingCandidate;
         if (cand != null && cand.isMoveGesture()) {
             long ageMs = nowMs - cand.receiptMs();
@@ -278,7 +267,6 @@ final class EdgeSnapRecoveryStateMachine {
                 if (cand.bounds() != null && !cand.bounds().isEmpty() && !"UNKNOWN".equals(cand.bounds())) {
                     originalTaskBounds = cand.bounds();
                 }
-                state = State.TASK_IDENTIFIED;
                 pendingCandidate = null;
             } else if (ageMs > PENDING_CANDIDATE_MAX_AGE_MS) {
                 pendingCandidate = null;
@@ -290,7 +278,9 @@ final class EdgeSnapRecoveryStateMachine {
                                               String bounds, String source) {
         if (sessionId != dragSessionId || taskId <= 0 || isTerminalLocked()) return false;
         if (newCtrlType > 0) {
-            cancelLocked("resize_gesture_ctrlType=" + newCtrlType);
+            abortReason = "resize_gesture_ctrlType=" + newCtrlType;
+            state = State.NATIVE_CANCELLED;
+            recoveryVerdict = "UNVERIFIABLE";
             return false;
         }
         if (identifiedTaskId > 0 && identifiedTaskId != taskId) return false;
@@ -298,12 +288,7 @@ final class EdgeSnapRecoveryStateMachine {
         taskIdentificationSource = source == null ? "UNKNOWN" : source;
         ctrlType = newCtrlType;
         if (sourceDisplayId < 0 && displayId >= Display.DEFAULT_DISPLAY) sourceDisplayId = displayId;
-        if ("UNKNOWN".equals(originalTaskBounds) && bounds != null && !bounds.isEmpty()) {
-            originalTaskBounds = bounds;
-        }
-        if (state == State.SOURCE_DRAG_ACTIVE) {
-            state = State.TASK_IDENTIFIED;
-        }
+        if ("UNKNOWN".equals(originalTaskBounds) && bounds != null && !bounds.isEmpty()) originalTaskBounds = bounds;
         return true;
     }
 
@@ -311,7 +296,9 @@ final class EdgeSnapRecoveryStateMachine {
         if (sessionId != dragSessionId || isTerminalLocked()) return;
         if (sourceDisplayId < 0) sourceDisplayId = fromDisplayId;
         if (intendedTargetDisplayId < 0) intendedTargetDisplayId = toDisplayId;
-        state = State.SHARED_EDGE_APPROACHED;
+        if (state == State.NATIVE_DRAG_STARTED) {
+            state = State.FIRST_EDGE_APPROACH;
+        }
     }
 
     synchronized void onDev2ResetObserved(long sessionId, int fromDisplayId, int toDisplayId, long nowMs) {
@@ -319,209 +306,168 @@ final class EdgeSnapRecoveryStateMachine {
         if (sourceDisplayId < 0) sourceDisplayId = fromDisplayId;
         if (intendedTargetDisplayId < 0) intendedTargetDisplayId = toDisplayId;
         resetObservedMs = nowMs;
-        state = State.DEV2_RESET_OBSERVED;
+        if (state == State.NATIVE_DRAG_STARTED || state == State.FIRST_EDGE_APPROACH) {
+            state = State.DEV2_RESET_COMPLETED;
+        }
     }
 
+    /**
+     * PointerChoreographer drag-lock release does NOT end the native WMShell drag!
+     * Sessions stay open to observe continuing movement and repeated crossings.
+     */
     synchronized void onPointerLockReleased(long sessionId) {
         if (sessionId != dragSessionId || isTerminalLocked()) return;
         pointerLockReleased = TriState.TRUE;
+        if (state == State.DEV2_RESET_COMPLETED || state == State.FIRST_EDGE_APPROACH
+                || state == State.NATIVE_DRAG_STARTED) {
+            state = State.POINTER_LOCK_RELEASED;
+        }
     }
 
     synchronized void onPointerDisplayChanged(long sessionId, int fromDisplayId, int toDisplayId, long nowMs) {
         if (sessionId != dragSessionId || isTerminalLocked()) return;
-        lastPointerDisplay = toDisplayId;
-
-        // First crossing direction is immutable once recorded — NEVER overwritten by a later return!
-        if ("UNKNOWN".equals(firstCrossingDirection) && fromDisplayId >= 0 && toDisplayId >= 0 && fromDisplayId != toDisplayId) {
-            firstCrossingDirection = "d" + fromDisplayId + "->d" + toDisplayId;
-            if (intendedTargetDisplayId < 0) intendedTargetDisplayId = toDisplayId;
-            crossingMs = nowMs;
-            pointerCrossed = TriState.TRUE;
-            pointerReturnedToSource = TriState.FALSE;
-            if (state == State.DEV2_RESET_OBSERVED || state == State.SHARED_EDGE_APPROACHED
-                    || state == State.SOURCE_DRAG_ACTIVE || state == State.TASK_IDENTIFIED) {
-                state = State.POINTER_CROSSED;
+        if (fromDisplayId >= 0 && toDisplayId >= 0 && fromDisplayId != toDisplayId) {
+            totalPointerCrossings++;
+            lastPointerDisplay = toDisplayId;
+            if ("UNKNOWN".equals(firstCrossingDirection)) {
+                firstCrossingDirection = "d" + fromDisplayId + "->d" + toDisplayId;
+                if (intendedTargetDisplayId < 0) intendedTargetDisplayId = toDisplayId;
+                pointerCrossed = TriState.TRUE;
+                pointerReturnedToSource = TriState.FALSE;
+            } else if (toDisplayId == sourceDisplayId) {
+                pointerReturnedToSource = TriState.TRUE;
             }
-            return;
-        }
-
-        // Subsequent return back to the source display before transfer runs -> cancel pending recovery!
-        if (pointerCrossed == TriState.TRUE && toDisplayId == sourceDisplayId) {
-            pointerReturnedToSource = TriState.TRUE;
-            if (state != State.TASK_TRANSFER_IN_PROGRESS
-                    && state != State.DESTINATION_TASK_VERIFIED
-                    && state != State.DESTINATION_DRAG_ACTIVE) {
-                cancelLocked("pointer_returned_to_source");
+            // Repeated crossings after reset prove native continuity is still alive (do NOT cancel!).
+            if (pointerLockReleased == TriState.TRUE && !isTerminalLocked()) {
+                state = State.NATIVE_DRAG_CONTINUING;
+                nativeDragSurvivedFirstReset = TriState.TRUE;
             }
         }
     }
 
     synchronized void onSnapOutcome(long sessionId, int taskId, String outcome, String bounds) {
-        if (sessionId != dragSessionId) return;
+        if (sessionId != dragSessionId || isTerminalLocked()) return;
         if (identifiedTaskId > 0 && taskId > 0 && taskId != identifiedTaskId) return;
-        if (outcome != null && !outcome.isEmpty()) snapOutcome = outcome;
-        if (bounds != null && !bounds.isEmpty() && !"UNKNOWN".equals(bounds)) {
-            if ("UNKNOWN".equals(restoredTaskBounds)) restoredTaskBounds = bounds;
+        if (outcome != null && !outcome.isEmpty()) sourceSnapOutcome = outcome;
+    }
+
+    synchronized void onActionCancel(long sessionId, long nowMs) {
+        if (sessionId != dragSessionId || isTerminalLocked()) return;
+        if (resetObservedMs > 0L && (nowMs - resetObservedMs) <= EARLY_TERMINATION_WINDOW_MS) {
+            nativeDragSurvivedFirstReset = TriState.FALSE;
+            state = State.NATIVE_CANCELLED;
+            recoveryVerdict = "EARLY_NATIVE_CANCEL_CONFIRMED";
+            abortReason = "action_cancel_after_reset_" + (nowMs - resetObservedMs) + "ms";
+        } else {
+            state = State.NATIVE_CANCELLED;
+            recoveryVerdict = "EARLY_NATIVE_CANCEL_CONFIRMED";
+            abortReason = "action_cancel_observed";
         }
     }
 
-    /** Returns {@code true} only if {@code token} is still the active non-cancelled session token. */
-    synchronized boolean isTokenCurrent(long sessionId, long token, long expectedTopoGen) {
-        return sessionId == dragSessionId
-                && token == executionToken
-                && expectedTopoGen == topologyGeneration
-                && !isTerminalLocked();
+    synchronized void onWmDragEnd(long sessionId, int taskId, int endDisplayId, long nowMs, boolean snapCommitted) {
+        if (sessionId != dragSessionId || isTerminalLocked()) return;
+        if (identifiedTaskId > 0 && taskId > 0 && taskId != identifiedTaskId) return;
+        actualTaskDisplayId = endDisplayId;
+        if (snapCommitted) {
+            nativeDragSurvivedFirstReset = TriState.FALSE;
+            state = State.EARLY_NATIVE_TERMINATION;
+            recoveryVerdict = "SOURCE_EDGE_SNAP_COMMITTED";
+            abortReason = "source_edge_snap_on_d" + endDisplayId;
+            return;
+        }
+        if (resetObservedMs > 0L && (nowMs - resetObservedMs) <= EARLY_TERMINATION_WINDOW_MS
+                && endDisplayId == sourceDisplayId) {
+            nativeDragSurvivedFirstReset = TriState.FALSE;
+            state = State.EARLY_NATIVE_TERMINATION;
+            recoveryVerdict = "EARLY_NATIVE_DRAG_TERMINATION";
+            abortReason = "wm_drag_end_" + (nowMs - resetObservedMs) + "ms_after_reset";
+            return;
+        }
+        if (pointerLockReleased == TriState.TRUE) {
+            nativeDragSurvivedFirstReset = TriState.TRUE;
+        }
+        state = State.NATIVE_DROP_PENDING_VERIFICATION;
+        if (intendedTargetDisplayId >= 0 && endDisplayId == intendedTargetDisplayId) {
+            recoveryVerdict = "NATIVE_CONTINUITY_OBSERVED";
+        } else if (endDisplayId == sourceDisplayId) {
+            state = State.NATIVE_SOURCE_DROP;
+            recoveryVerdict = "NATIVE_SOURCE_DROP_CONFIRMED";
+        } else if (endDisplayId >= 0) {
+            recoveryVerdict = "WRONG_DISPLAY_TRANSFER";
+        }
+    }
+
+    synchronized void onNativeTransferCommitted(long sessionId, int taskId, int srcDisp, int dstDisp, int deskId) {
+        if (sessionId != dragSessionId) return;
+        if (identifiedTaskId > 0 && taskId > 0 && taskId != identifiedTaskId) return;
+        actualTaskDisplayId = dstDisp;
+        actualTaskDeskId = deskId;
+        nativeDragSurvivedFirstReset = TriState.TRUE;
+        if (intendedTargetDisplayId >= 0 && dstDisp != intendedTargetDisplayId) {
+            state = State.NATIVE_TRANSFER_COMMITTED;
+            recoveryVerdict = "WRONG_DISPLAY_TRANSFER";
+        } else {
+            state = State.NATIVE_TRANSFER_COMMITTED;
+            recoveryVerdict = "NATIVE_TRANSFER_CONFIRMED";
+        }
     }
 
     /**
-     * Evaluates all DEV8 fail-closed preconditions before queuing a single-shot transfer.
-     * Never returns a request when mode is OFF, taskId is unknown, ctrlType!=0, target is d0
-     * ineligible, or no exact-target verified route exists.
+     * Evaluates whether FIRST_EDGE_STABILIZATION_EXPERIMENTAL has a verified non-root action.
+     * Currently strictly fail-closed: ZERO synthetic input, overlays, or moveTaskToDesk during drag.
      */
-    synchronized TransferRequest evaluateExactTransferTrigger(
-            long sessionId,
-            DisplayTopologyRegistry topology,
-            long nowMs,
-            PhysicalButtonStateObserver.ButtonState buttonState
-    ) {
-        if (mode == Mode.OFF) return null;
-        if (sessionId != dragSessionId || isTerminalLocked()) return null;
-        if (transferAttemptedThisCrossing) return null;
-
-        if (mode == Mode.CONTINUOUS_NATIVE_HANDOFF) {
-            if (handoffCapability != HandoffCapability.SUPPORTED_VERIFIED) {
-                abortReason = "handoff_" + handoffCapability.name();
-                recoveryVerdict = "UNSUPPORTED";
-                return null;
-            }
-            if (buttonState != PhysicalButtonStateObserver.ButtonState.PRESSED) {
-                abortReason = "physical_button_state_" + buttonState.name();
-                recoveryVerdict = "CANCELLED";
-                return null;
-            }
-        }
-        if (resetObservedMs > 0L && crossingMs < 0L && nowMs - resetObservedMs > CROSSING_TIMEOUT_MS) {
-            cancelLocked("crossing_timeout");
-            return null;
-        }
-        if (identifiedTaskId <= 0) {
-            abortReason = "unidentified_task_id";
-            return null;
-        }
-        if (ctrlType != 0) {
-            abortReason = "not_move_gesture_ctrlType=" + ctrlType;
-            return null;
-        }
-        if (sourceDisplayId < Display.DEFAULT_DISPLAY || intendedTargetDisplayId < Display.DEFAULT_DISPLAY
-                || sourceDisplayId == intendedTargetDisplayId) {
-            abortReason = "invalid_route";
-            return null;
-        }
-        if (topology != null && !topology.isDesktopTransferTargetEligible(intendedTargetDisplayId)) {
-            abortReason = "target_display_not_desktop_eligible:d" + intendedTargetDisplayId;
-            return null;
-        }
-        if (pointerReturnedToSource == TriState.TRUE) {
-            cancelLocked("pointer_returned_to_source");
-            return null;
-        }
-        if (pointerLockReleased != TriState.TRUE || pointerCrossed != TriState.TRUE) return null;
-
-        String method = verifiedExactMethod(sourceDisplayId, intendedTargetDisplayId);
-        if (method == null || method.isBlank() || NativeTaskTransfer.METHOD_WMSHELL_MOVE_TO_NEXT_COMPAT.equals(method)) {
-            abortReason = "exact_target_transfer_unsupported";
-            recoveryVerdict = TransferVerdict.EXACT_TARGET_TRANSFER_UNSUPPORTED.name();
-            return null;
-        }
-
-        transferAttemptedThisCrossing = true;
-        nativeTransferMethod = method;
-        state = (mode == Mode.CONTINUOUS_NATIVE_HANDOFF)
-                ? State.NATIVE_HANDOFF_IN_PROGRESS
-                : State.TASK_TRANSFER_IN_PROGRESS;
-        return new TransferRequest(
-                dragSessionId, executionToken, topologyGeneration,
-                identifiedTaskId, sourceDisplayId, intendedTargetDisplayId,
-                method, originalTaskBounds, restoredTaskBounds);
+    synchronized boolean canExecuteExperimentalStabilization() {
+        return mode == Mode.FIRST_EDGE_STABILIZATION_EXPERIMENTAL
+                && antiSnapCapability == CapabilityState.SUPPORTED_VERIFIED;
     }
 
-    synchronized void onTransferResult(
-            long sessionId,
-            long token,
-            TransferVerdict verdict,
-            int actualDisplayId,
-            long cmdLatencyMs,
-            long verifyLatencyMs,
-            String finalBounds,
-            String detail
-    ) {
-        if (sessionId != dragSessionId || token != executionToken) return;
-        actualTaskDisplayId = actualDisplayId;
-        commandLatencyMs = cmdLatencyMs;
-        totalVerifyLatencyMs = verifyLatencyMs;
-        if (finalBounds != null && !finalBounds.isEmpty()) destinationTaskBounds = finalBounds;
-        recoveryVerdict = verdict.name();
-
-        switch (verdict) {
-            case MOVED_TO_TARGET -> {
-                taskTransferVerified = TriState.TRUE;
-                state = State.DESTINATION_TASK_VERIFIED;
-                if (mode == Mode.CONTINUOUS_NATIVE_HANDOFF && handoffCapability == HandoffCapability.SUPPORTED_VERIFIED) {
-                    state = State.DESTINATION_DRAG_ACTIVE;
-                } else {
-                    continuousDragVerified = TriState.UNKNOWN;
-                    abortReason = "handoff_capability=" + handoffCapability.name();
-                }
-            }
-            case MOVED_TO_WRONG_DISPLAY -> {
-                taskTransferVerified = TriState.FALSE;
-                invalidateRoute(sourceDisplayId, intendedTargetDisplayId);
-                abortReason = "wrong_display_d" + actualDisplayId + (detail == null ? "" : ":" + detail);
-                state = State.FAILED;
-            }
-            case EXACT_TARGET_TRANSFER_UNSUPPORTED, PERMISSION_DENIED -> {
-                taskTransferVerified = TriState.FALSE;
-                abortReason = verdict.name() + (detail == null || detail.isEmpty() ? "" : ":" + detail);
-                state = State.FAILED;
-            }
-            default -> {
-                taskTransferVerified = (verdict == TransferVerdict.UNKNOWN || verdict == TransferVerdict.TRANSFER_UNVERIFIED)
-                        ? TriState.UNKNOWN : TriState.FALSE;
-                abortReason = verdict.name() + (detail == null || detail.isEmpty() ? "" : ":" + detail);
-                state = State.FAILED;
-            }
+    /**
+     * Semantic topology handling: benign or unrelated display callbacks NEVER cancel an active
+     * native drag session! Only removal/identity-change/geometry-change of source or target cancels.
+     */
+    synchronized boolean onSemanticTopologyChanged(DisplayTopologyRegistry.TopologyChange change) {
+        if (change == null) return false;
+        topologyGeneration = change.nextGeneration();
+        if (!change.signatureChanged()) return false;
+        if (!change.invalidatesActiveDrag()) {
+            // Preserve active native drag session intact!
+            return false;
         }
-    }
-
-    synchronized void onTopologyChanged(long newGeneration, String reason) {
-        topologyGeneration = newGeneration;
         pendingCandidate = null;
+        topologyInvalidationReason = change.reason();
         if (!isTerminalLocked()) {
-            cancelLocked("topology_changed:" + (reason == null ? "" : reason));
+            abortReason = "topology_invalidated:" + change.reason();
+            recoveryVerdict = "TOPOLOGY_INVALIDATED";
+            state = State.UNVERIFIABLE;
         }
+        return true;
     }
 
     synchronized void onShizukuDisconnected() {
         clearVerifiedRoutes();
         pendingCandidate = null;
         if (!isTerminalLocked()) {
-            cancelLocked("shizuku_disconnected");
+            abortReason = "shizuku_disconnected";
+            recoveryVerdict = "UNVERIFIABLE";
+            state = State.UNVERIFIABLE;
         }
     }
 
-    synchronized void onCancel(String reason) {
-        executionToken++;
-        if (!isTerminalLocked()) cancelLocked(reason);
-    }
-
-    private void cancelLocked(String reason) {
-        abortReason = reason == null ? "cancelled" : reason;
-        if ("UNKNOWN".equals(recoveryVerdict)) recoveryVerdict = "CANCELLED";
-        state = State.CANCELLED;
+    synchronized void markCompleted(long sessionId) {
+        if (sessionId != dragSessionId || isTerminalLocked()) return;
+        if (state == State.NATIVE_DRAG_CONTINUING || state == State.NATIVE_DROP_PENDING_VERIFICATION) {
+            recoveryVerdict = "NATIVE_CONTINUITY_OBSERVED";
+        }
+        state = State.NATIVE_SOURCE_DROP;
     }
 
     private boolean isTerminalLocked() {
-        return state == State.COMPLETED || state == State.CANCELLED || state == State.FAILED;
+        return state == State.NATIVE_TRANSFER_COMMITTED
+                || state == State.NATIVE_SOURCE_DROP
+                || state == State.NATIVE_CANCELLED
+                || state == State.EARLY_NATIVE_TERMINATION
+                || state == State.UNVERIFIABLE;
     }
 
     private void resetSessionFieldsLocked(long sessionId, long topoGen) {
@@ -531,40 +477,44 @@ final class EdgeSnapRecoveryStateMachine {
         taskIdentificationSource = "UNKNOWN";
         ctrlType = -1;
         sourceDisplayId = -1;
+        sourceDeskId = -1;
         intendedTargetDisplayId = -1;
+        resolvedTargetDeskId = -1;
         actualTaskDisplayId = -1;
+        actualTaskDeskId = -1;
         firstCrossingDirection = "UNKNOWN";
+        totalPointerCrossings = 0;
         lastPointerDisplay = -1;
         pointerReturnedToSource = TriState.UNKNOWN;
+        nativeDragSurvivedFirstReset = TriState.UNKNOWN;
         originalTaskBounds = "UNKNOWN";
-        restoredTaskBounds = "UNKNOWN";
         destinationTaskBounds = "UNKNOWN";
         pointerLockReleased = TriState.UNKNOWN;
         pointerCrossed = TriState.UNKNOWN;
-        snapOutcome = "UNKNOWN";
-        nativeTransferMethod = "NONE";
-        commandLatencyMs = -1L;
-        totalVerifyLatencyMs = -1L;
-        taskTransferVerified = TriState.UNKNOWN;
-        continuousDragVerified = TriState.UNKNOWN;
-        recoveryVerdict = "UNKNOWN";
+        sourceSnapOutcome = "UNKNOWN";
+        nativeTransferMethod = "NATIVE_WMSHELL";
+        dev9InterventionExecuted = false;
+        explicitTransferCommandExecuted = false;
+        recoveryVerdict = "UNVERIFIABLE";
         abortReason = "";
-        transferAttemptedThisCrossing = false;
+        topologyInvalidationReason = "NONE";
         resetObservedMs = -1L;
-        crossingMs = -1L;
     }
 
     synchronized Snapshot snapshot() {
         return new Snapshot(
-                state, mode, handoffCapability,
+                state, mode,
+                nativeTransferCapability, nativeContinuityCapability, slowFirstEdgeCapability,
+                physicalButtonCapability, explicitShellTransferCapability, antiSnapCapability,
                 dragSessionId, executionToken, topologyGeneration,
                 identifiedTaskId, taskIdentificationSource, ctrlType,
-                sourceDisplayId, intendedTargetDisplayId, actualTaskDisplayId,
-                firstCrossingDirection, lastPointerDisplay, pointerReturnedToSource,
-                originalTaskBounds, restoredTaskBounds, destinationTaskBounds,
-                pointerLockReleased, pointerCrossed, snapOutcome,
-                nativeTransferMethod, commandLatencyMs, totalVerifyLatencyMs,
-                taskTransferVerified, continuousDragVerified,
-                recoveryVerdict, abortReason, transferAttemptedThisCrossing);
+                sourceDisplayId, sourceDeskId, intendedTargetDisplayId, resolvedTargetDeskId,
+                actualTaskDisplayId, actualTaskDeskId,
+                firstCrossingDirection, totalPointerCrossings, lastPointerDisplay,
+                pointerReturnedToSource, nativeDragSurvivedFirstReset,
+                originalTaskBounds, destinationTaskBounds,
+                pointerLockReleased, pointerCrossed, sourceSnapOutcome,
+                nativeTransferMethod, dev9InterventionExecuted, explicitTransferCommandExecuted,
+                recoveryVerdict, abortReason, topologyInvalidationReason);
     }
 }

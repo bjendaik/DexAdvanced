@@ -27,5 +27,6 @@ interface IMultiMonitor {
     void setEdgeSnapRecoveryEnabled(boolean enabled) = 28;
     void setNativeTransferMode(int modeCode) = 29;
     String probeDragHandoff() = 30;
+    String testExactDeskTransfer(int taskId, int targetDisplayId, int targetDeskId) = 31;
     void destroy() = 16777114;
 }

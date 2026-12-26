@@ -520,6 +520,10 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         return asShell(() -> windowDrag.probeDragHandoff(platform().screens()));
     }
 
+    @Override public String testExactDeskTransfer(int taskId, int targetDisplayId, int targetDeskId) {
+        return asShell(() -> windowDrag.testExactDeskTransfer(taskId, targetDisplayId, targetDeskId, platform().screens()));
+    }
+
     @Override public synchronized void restorePointerLayout() {
         asShell(() -> {
             recoverPointerLayout();

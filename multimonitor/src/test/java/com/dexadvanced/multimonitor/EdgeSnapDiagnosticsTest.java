@@ -6,95 +6,106 @@ import static org.junit.Assert.*;
 
 public class EdgeSnapDiagnosticsTest {
 
-    @Test public void distinguishesEdgeTilingMaximizeMoverDeferredAndActionCancel() {
-        var tiled = EdgeSnapDiagnostics.parseLogLineForEvidence(
-                "10.100  1000  1000 I DesktopTasksController: onAppTiled taskId=54323 Transition 6219 Rect(964, 0 - 1920, 1024)");
-        assertNotNull(tiled);
-        assertEquals(EdgeSnapDiagnostics.EventType.EDGE_TILING_COMMITTED, tiled.type());
-        assertEquals(54323, tiled.taskId());
-        assertEquals(6219, tiled.transitionId());
-        assertEquals("Rect(964,0-1920,1024)", tiled.bounds());
-
-        var max = EdgeSnapDiagnostics.parseLogLineForEvidence(
-                "10.200  1000  1000 I DesktopTasksController: toggle_desktop_task_size(maximize=true) taskId=54323 Rect(0, 0 - 1920, 1024)");
-        assertNotNull(max);
-        assertEquals(EdgeSnapDiagnostics.EventType.MAXIMIZE_COMMITTED, max.type());
-
-        var mover = EdgeSnapDiagnostics.parseLogLineForEvidence(
-                "10.300  1000  1000 D MultiDisplayTaskMover: onMoveEnd: displayId=125 sameDisplay=true");
-        assertNotNull(mover);
-        assertEquals(EdgeSnapDiagnostics.EventType.MULTI_DISPLAY_MOVER_EVENT, mover.type());
-        assertEquals(125, mover.sourceDisplayId());
-
-        var deferred = EdgeSnapDiagnostics.parseLogLineForEvidence(
-                "10.350  1000  1000 D MultiDisplayTaskMover: deferring move due to ongoing bounds restore transition");
-        assertNotNull(deferred);
-        assertEquals(EdgeSnapDiagnostics.EventType.BOUNDS_RESTORE_DEFERRED, deferred.type());
+    @Test public void checksActionUpAndCancelBeforeWmDragStartAndRejectsMoveHomeTaskToTop() {
+        var up = EdgeSnapDiagnostics.parseLogLineForEvidence(
+                "74548.988  1000  1000 D DesktopModeTouchEventListener: ACTION_UP taskId=54409");
+        assertNotNull(up);
+        assertEquals(EdgeSnapDiagnostics.EventType.ACTION_UP_OBSERVED, up.type());
 
         var cancel = EdgeSnapDiagnostics.parseLogLineForEvidence(
-                "10.400  1000  1000 D CaptionController: ACTION_CANCEL taskId=54323");
+                "74559.660  1000  1000 D DesktopModeTouchEventListener: ACTION_CANCEL taskId=54409");
         assertNotNull(cancel);
         assertEquals(EdgeSnapDiagnostics.EventType.ACTION_CANCEL_OBSERVED, cancel.type());
-    }
 
-    @Test public void rejectsStackTracesAndMoveHomeTaskToTopAndParsesDisplayMove() {
         assertNull(EdgeSnapDiagnostics.parseLogLineForEvidence(
                 "10.000  1000  1000 I ActivityTaskManager: moveHomeTaskToTop displayId=0"));
         assertNull(EdgeSnapDiagnostics.parseLogLineForEvidence(
                 "10.035  2000  2000 E System: at android.app.IActivityTaskManager$Stub$Proxy.moveRootTaskToDisplay(IActivityTaskManager.java:1234)"));
-
-        var dm = EdgeSnapDiagnostics.parseLogLineForEvidence(
-                "11.100  1000  1000 I ChangeTransitionController: display_move(tid=54215, 126->0)");
-        assertNotNull(dm);
-        assertEquals(EdgeSnapDiagnostics.EventType.TASK_DISPLAY_CHANGED, dm.type());
-        assertEquals(54215, dm.taskId());
-        assertEquals(126, dm.sourceDisplayId());
-        assertEquals(0, dm.targetDisplayId());
     }
 
-    @Test public void correlatesCandidateDespiteSevenSecondMonotonicJumpAndPreservesFirstCrossingDirection() {
+    @Test public void replaysSession21BidirectionalTransferAndKeepsLongDragOpenPastTwoSeconds() {
         var diag = new EdgeSnapDiagnostics();
-        // Pre-suspend offset 8_326_712ms
-        diag.ingestLogLine("1.000  2000  2000 D DesktopTasksController: init", 68_548_000L, 76_874_712L);
-        // Post-suspend jump (~7.8s): receipt lead time before DRAG_SESSION_START is only 168ms!
         diag.ingestLogLine(
-                "68548.082  1000  1000 D ResizeTaskPositioner: onDragPositioningStart: taskId=54323, ctrlType=0, displayId=125 Rect(100, 100 - 900, 700)",
-                68_548_082L, 76_882_575L);
-        long sid = diag.beginDragSession(76_882_743L, "delayMs=0");
+                "74539.040  1000  1000 D ResizeTaskPositioner: onDragPositioningStart: taskId=54409, ctrlType=0, displayId=131 Rect(100, 100 - 900, 700)",
+                74_539_040L, 74_539_100L);
+        long sid = diag.beginDragSession(74_539_290L, "delayMs=0", "d131(wired 1920x1080@160), d132(wifi 1920x1080@160)");
+        diag.record(EdgeSnapDiagnostics.EventType.SHARED_EDGE_APPROACH, 74_540_050L, 74_540_050L, 131, 132, 1919f, 500f, 1919f, 500f, 54409, "edge=right");
+        diag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, 74_540_093L, 74_540_093L, 131, 132, Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1, "result=ok delayMs=0");
+        diag.ingestLogLine("74540.094  1000  1000 I PointerChoreographer: Window drag finished", 74_540_094L, 74_540_110L);
+        diag.ingestLogLine("74540.094  1000  1000 I PointerChoreographer: Moving cursor display 131->132", 74_540_094L, 74_540_112L);
+
+        // Calling finishPostResetObservation after 2s MUST NOT close an active native drag!
+        diag.finishPostResetObservation(74_542_200L, 2_000L);
+        assertTrue(diag.hasActiveSession());
+
+        // Same crossing within 250ms from polling is deduplicated; later crossings accumulate.
+        diag.observePointerDisplay(74_540_150L, 131, 1919f, 500f, 1919f, 500f, true);
+        diag.observePointerDisplay(74_540_160L, 132, 5f, 500f, 1925f, 500f, true);
+        diag.ingestLogLine("74543.063  1000  1000 I PointerChoreographer: Moving cursor display 132->131", 74_543_063L, 74_543_080L);
+        diag.ingestLogLine("74544.145  1000  1000 I PointerChoreographer: Moving cursor display 131->132", 74_544_145L, 74_544_160L);
+
+        // addMoveToDisplayChanges is request-only — NOT proof of reparent!
+        diag.ingestLogLine("74548.944  1000  1000 I DesktopTasksController: addMoveToDisplayChanges: taskId=54409 displayId=132", 74_548_944L, 74_548_960L);
+        assertFalse(diag.outcomeSummary().nativeReparentObserved());
+        assertTrue(diag.outcomeSummary().nativeMoveRequested());
+
+        diag.ingestLogLine("74548.944  1000  1000 I DesktopTasksController: addDeskActivationChanges: deskId=54473 displayId=132", 74_548_944L, 74_548_961L);
+        diag.ingestLogLine("74548.956  1000  1000 I ChangeTransitionController: handleMoveTaskToDisplay display_move(tid=54409, 131->132) Transition 6796", 74_548_956L, 74_548_970L);
+        diag.ingestLogLine("74548.988  1000  1000 D DesktopModeVisualIndicator: releaseVisualIndicator: NO_INDICATOR", 74_548_988L, 74_549_000L);
+        diag.ingestLogLine("74549.168  1000  1000 I ChangeTransitionController: Transition 6796 finished", 74_549_168L, 74_549_180L);
 
         var o = diag.outcomeSummary();
         assertEquals(sid, o.dragSessionId());
-        assertEquals(54323, o.identifiedTaskId());
-        assertEquals(125, o.sourceDisplayId());
-
-        // Pointer crosses d125 -> d126, then returns to d125! FirstCrossingDirection must stay immutable.
-        diag.observePointerDisplay(76_882_800L, 125, 1800f, 500f, 1800f, 500f, false);
-        diag.observePointerDisplay(76_882_850L, 126, 20f, 500f, 1940f, 500f, true);
-        diag.observePointerDisplay(76_883_100L, 125, 1850f, 500f, 1850f, 500f, true);
-
-        var after = diag.outcomeSummary();
-        assertEquals("d125->d126", after.firstCrossingDirection());
-        assertEquals(125, after.lastPointerDisplay());
-        assertEquals(EdgeSnapDiagnostics.TriState.TRUE, after.pointerReturnedToSource());
+        assertEquals(54409, o.identifiedTaskId());
+        assertEquals(3, o.totalPointerCrossings());
+        assertEquals("d131->d132,d132->d131,d131->d132", o.crossingHistory());
+        assertTrue(o.nativeReparentObserved());
+        assertEquals(6796, o.nativeTransferTransitionId());
+        assertTrue(o.nativeTransitionFinished());
+        assertEquals("NATIVE_TRANSFER_CONFIRMED", o.finalVerdict());
+        assertEquals(EdgeSnapDiagnostics.TriState.TRUE, o.nativeDragSurvivedFirstReset());
     }
 
-    @Test public void rendersDev8DiagnosticHeaderAndRequiredFields() {
+    @Test public void replaysSession23LeftwardAnomalyPreservingRawCoordsAndAggregatesBoundsDeferred() {
         var diag = new EdgeSnapDiagnostics();
-        diag.beginDragSession(1000L, 1000L, 125, 126, "delayMs=0");
+        diag.ingestLogLine(
+                "74558.500  1000  1000 D ResizeTaskPositioner: onDragPositioningStart: taskId=54409, ctrlType=0, displayId=132 shouldRestoreBoundsOnMove=true",
+                74_558_500L, 74_558_520L);
+        diag.beginDragSession(74_558_700L, "delayMs=0", "d131(wired), d132(wifi)");
+        diag.ingestLogLine("74558.800  1000  1000 D MultiDisplayTaskMover: deferring move due to ongoing bounds restore transition", 74_558_800L, 74_558_820L);
+        diag.ingestLogLine("74558.820  1000  1000 D MultiDisplayTaskMover: deferring move due to ongoing bounds restore transition", 74_558_820L, 74_558_840L);
+        diag.ingestLogLine("74558.840  1000  1000 D MultiDisplayTaskMover: deferring move due to ongoing bounds restore transition", 74_558_840L, 74_558_860L);
+        diag.record(EdgeSnapDiagnostics.EventType.SHARED_EDGE_APPROACH, 74_559_600L, 74_559_600L, 132, 131, 1f, 500f, 1f, 500f, 54409, "edge=left");
+        diag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, 74_559_631L, 74_559_631L, 132, 131, Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1, "result=ok delayMs=0");
+        diag.ingestLogLine("74559.633  1000  1000 D ResizeTaskPositioner: onDragPositioningEnd: taskId=54409, displayId=132, x=1927.0, y=1094.486328", 74_559_633L, 74_559_633L);
+        diag.ingestLogLine("74559.633  1000  1000 D MultiDisplayTaskMover: Falling back to single-display move sameDisplay=true Rect(1536, 1080 - 2356, 1898)", 74_559_633L, 74_559_633L);
+        diag.ingestLogLine("74559.633  1000  1000 D DesktopModeVisualIndicator: releaseVisualIndicator: TO_SPLIT_RIGHT_INDICATOR", 74_559_633L, 74_559_633L);
+        diag.ingestLogLine("74559.637  1000  1000 I PointerChoreographer: Moving cursor display 132->131", 74_559_637L, 74_559_637L);
+        diag.ingestLogLine("74559.640  1000  1000 I DesktopTasksController: onAppTiled taskId=54409", 74_559_640L, 74_559_640L);
+        diag.ingestLogLine("74559.660  1000  1000 D DesktopModeTouchEventListener: ACTION_CANCEL taskId=54409", 74_559_660L, 74_559_660L);
+
+        var o = diag.outcomeSummary();
+        assertEquals(3, o.boundsRestoreDeferredCount());
+        assertEquals("x=1927.0, y=1094.486328", o.rawNativeDragEndCoordinates());
+        assertEquals("RAW_WMSHELL_LOG", o.nativeDragEndCoordinateSpace());
+        assertEquals(132, o.nativeDragEndDisplayId());
+        assertTrue(o.sameDisplayFallbackObserved());
+        assertEquals("TO_SPLIT_RIGHT_INDICATOR", o.finalSnapIndicator());
+        assertEquals("SOURCE_EDGE_SNAP_COMMITTED", o.finalVerdict());
+        assertEquals("HYP_D_SNAP_DECISION_RACE_OR_HYP_C_COORD_MISMATCH", o.failureClassification());
+        assertEquals(EdgeSnapDiagnostics.TriState.FALSE, o.nativeDragSurvivedFirstReset());
+
         String report = EdgeSnapDiagnostics.renderReport(
-                "2026-12-26T04:00:00Z", "samsung", "SM-S928B", "17", 37, "180000", 2000,
-                "edgeDp=2 minApproachDp=0.5 pollMs=20",
-                "state=CALIBRATED_LOG_WINDOW", 2L, "- d125", "none",
-                "EXACT_TARGET_TRANSFER_UNSUPPORTED", "UNSUPPORTED_CONFIRMED",
-                "avail=PERMISSION_DENIED btnLeft=UNKNOWN", "NONE",
-                diag.outcomeSummary(), diag.snapshotSessionHistory(), diag.snapshotEvents(), diag.snapshotLogs(), ""
-        );
-        assertTrue(report.contains("DexAdvanced MultiMonitor 1.2.1-dev.8 — Exact Task Transfer & Native Drag Handoff Diagnostic"));
-        assertTrue(report.contains("FirstCrossingDirection="));
-        assertTrue(report.contains("LastPointerDisplay="));
-        assertTrue(report.contains("PointerReturnedToSource="));
+                "samsung SM-S928B", "17 (API 37)", "180000", 2000,
+                "state=CALIBRATED_LOG_WINDOW epoch=1 offsetMs=0 uncertaintyMs=10", 1L, "d131->desk#1",
+                "SUPPORTED_VERIFIED", "SUPPORTED_VERIFIED", "UNRESOLVED", "SUPPORTED_VERIFIED",
+                "d132(wifi)->d131(wired)x1", "none",
+                "SIGMACHIP USB Keyboard Mouse", "avail=DEVICE_FOUND_EVENTS_DENIED btnLeft=UNKNOWN",
+                "OBSERVE_ONLY", "NONE", o, diag.snapshotSessionHistory(), diag.snapshotEvents(), diag.snapshotLogs());
+        assertTrue(report.contains("=== DEV9 NATIVE DRAG CONTINUITY REPORT ==="));
         assertTrue(report.contains("DEV2RegressionStatus=UNCHANGED"));
-        assertTrue(report.contains("exactTargetTransferCapability=EXACT_TARGET_TRANSFER_UNSUPPORTED"));
-        assertTrue(report.contains("nativeDragHandoffCapability=UNSUPPORTED_CONFIRMED"));
+        assertTrue(report.contains("RawNativeDragEndCoordinates=x=1927.0, y=1094.486328"));
+        assertTrue(report.contains("PhysicalButtonContinuityVerified=UNAVAILABLE"));
+        assertTrue(report.contains("DEV9InterventionExecuted=FALSE"));
     }
 }

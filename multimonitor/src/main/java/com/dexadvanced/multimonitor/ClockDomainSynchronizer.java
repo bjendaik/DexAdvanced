@@ -32,6 +32,8 @@ final class ClockDomainSynchronizer {
             long receiptMs,
             long offsetUsedMs,
             long estimatedDeliveryLatencyMs,
+            long calibrationEpochId,
+            long estimatedUncertaintyMs,
             boolean orderingAmbiguous,
             boolean recalibrated
     ) {}
@@ -42,6 +44,8 @@ final class ClockDomainSynchronizer {
     private long currentOffsetMs;
     private long lastDriftMs;
     private long recalibrationCount;
+    private long calibrationEpochId;
+    private long estimatedUncertaintyMs = -1L;
     private long totalSamples;
     private CalibrationState state = CalibrationState.UNCALIBRATED;
 
@@ -64,6 +68,8 @@ final class ClockDomainSynchronizer {
         if (!initialized) {
             currentOffsetMs = directOffsetMs;
             initialized = true;
+            calibrationEpochId = 1L;
+            estimatedUncertaintyMs = 15L;
             state = CalibrationState.CALIBRATED_DIRECT;
             changed = true;
         } else {
@@ -72,10 +78,14 @@ final class ClockDomainSynchronizer {
                 lastDriftMs = drift;
                 currentOffsetMs = directOffsetMs;
                 recalibrationCount++;
+                calibrationEpochId++;
+                estimatedUncertaintyMs = Math.min(Math.abs(drift), 500L);
                 recentDeltas.clear();
                 upwardBurst.clear();
                 state = CalibrationState.RECALIBRATED_DISCONTINUITY;
                 changed = true;
+            } else {
+                estimatedUncertaintyMs = Math.max(5L, Math.abs(drift));
             }
         }
         return changed;
@@ -85,7 +95,7 @@ final class ClockDomainSynchronizer {
     synchronized NormalizedSample normalize(long rawMonotonicMs, long receiptElapsedMs) {
         if (rawMonotonicMs < 0L || receiptElapsedMs < 0L) {
             return new NormalizedSample(rawMonotonicMs, receiptElapsedMs, receiptElapsedMs,
-                    currentOffsetMs, -1L, true, false);
+                    currentOffsetMs, -1L, calibrationEpochId, -1L, true, false);
         }
         totalSamples++;
         long delta = receiptElapsedMs - rawMonotonicMs;
@@ -94,6 +104,8 @@ final class ClockDomainSynchronizer {
         if (!initialized) {
             currentOffsetMs = delta;
             initialized = true;
+            calibrationEpochId = 1L;
+            estimatedUncertaintyMs = 25L;
             state = CalibrationState.CALIBRATED_LOG_WINDOW;
         } else if (delta < currentOffsetMs) {
             // Strictly lower delivery lag within the same epoch -> tighten offset downward.
@@ -101,6 +113,7 @@ final class ClockDomainSynchronizer {
             if (Math.abs(drift) > DRIFT_THRESHOLD_MS) {
                 lastDriftMs = drift;
                 recalibrationCount++;
+                calibrationEpochId++;
                 state = CalibrationState.RECALIBRATED_DISCONTINUITY;
                 recalibrated = true;
                 recentDeltas.clear();
@@ -117,6 +130,7 @@ final class ClockDomainSynchronizer {
                     lastDriftMs = newOffset - currentOffsetMs;
                     currentOffsetMs = newOffset;
                     recalibrationCount++;
+                    calibrationEpochId++;
                     state = CalibrationState.RECALIBRATED_DISCONTINUITY;
                     recalibrated = true;
                     recentDeltas.clear();
@@ -134,25 +148,55 @@ final class ClockDomainSynchronizer {
 
         if (recentDeltas.size() >= WINDOW_SIZE) recentDeltas.removeFirst();
         recentDeltas.addLast(delta);
+        updateUncertaintyLocked();
 
         long normMs = rawMonotonicMs + currentOffsetMs;
         long estLagMs = receiptElapsedMs - normMs;
         boolean ambiguous = estLagMs < -50L || estLagMs > MAX_PLAUSIBLE_DELIVERY_LAG_MS;
         return new NormalizedSample(
                 rawMonotonicMs, normMs, receiptElapsedMs, currentOffsetMs,
-                estLagMs, ambiguous, recalibrated);
+                estLagMs, calibrationEpochId, estimatedUncertaintyMs, ambiguous, recalibrated);
+    }
+
+    private void updateUncertaintyLocked() {
+        if (recentDeltas.isEmpty()) {
+            estimatedUncertaintyMs = -1L;
+            return;
+        }
+        long min = Long.MAX_VALUE;
+        long max = Long.MIN_VALUE;
+        for (long d : recentDeltas) {
+            if (d < min) min = d;
+            if (d > max) max = d;
+        }
+        estimatedUncertaintyMs = Math.max(5L, max - min);
+    }
+
+    /** Returns safe millisecond delta only when both samples share the same calibration epoch. */
+    static long safeDeltaMs(NormalizedSample earlier, NormalizedSample later) {
+        if (earlier == null || later == null) return Long.MIN_VALUE;
+        if (earlier.calibrationEpochId() > 0 && earlier.calibrationEpochId() == later.calibrationEpochId()) {
+            return later.rawMonotonicMs() >= 0 && earlier.rawMonotonicMs() >= 0
+                    ? later.rawMonotonicMs() - earlier.rawMonotonicMs()
+                    : later.normalizedMs() - earlier.normalizedMs();
+        }
+        return Long.MIN_VALUE;
     }
 
     synchronized long offsetMs() { return initialized ? currentOffsetMs : 0L; }
     synchronized boolean hasOffset() { return initialized; }
     synchronized long lastDriftMs() { return lastDriftMs; }
     synchronized long recalibrationCount() { return recalibrationCount; }
+    synchronized long epochId() { return calibrationEpochId; }
+    synchronized long estimatedUncertaintyMs() { return estimatedUncertaintyMs; }
     synchronized long totalSamples() { return totalSamples; }
     synchronized CalibrationState calibrationState() { return state; }
 
     synchronized String formatStatus() {
         return "state=" + state.name()
+                + " epoch=" + calibrationEpochId
                 + " offsetMs=" + (initialized ? currentOffsetMs : "UNKNOWN")
+                + " uncertaintyMs=" + (estimatedUncertaintyMs >= 0 ? estimatedUncertaintyMs : "UNKNOWN")
                 + " lastDriftMs=" + lastDriftMs
                 + " recalibrations=" + recalibrationCount
                 + " samples=" + totalSamples;

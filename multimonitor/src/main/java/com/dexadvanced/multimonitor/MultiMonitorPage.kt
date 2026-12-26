@@ -96,10 +96,11 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
     var snapDiagCopied by remember { mutableStateOf(false) }
     var xferRunning by remember { mutableStateOf(false) }
     var xferTasks by remember { mutableStateOf<List<Bundle>>(emptyList()) }
+    var xferDesks by remember { mutableStateOf<List<Bundle>>(emptyList()) }
     var xferDisplays by remember { mutableStateOf<List<Bundle>>(emptyList()) }
     var xferSelectedTaskId by remember { mutableStateOf<Int?>(null) }
     var xferSelectedDisplayId by remember { mutableStateOf<Int?>(null) }
-    var xferSelectedMethod by remember { mutableStateOf(NativeTaskTransfer.METHOD_EXACT_AUTO) }
+    var xferSelectedDeskId by remember { mutableStateOf<Int?>(null) }
     var xferReport by remember { mutableStateOf("") }
     var xferError by remember { mutableStateOf("") }
     var xferCopied by remember { mutableStateOf(false) }
@@ -259,9 +260,15 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                     },
                 )
                 HorizontalDivider()
-                val transferMode = snapshot.getInt("dragTransferMode", 0)
-                val transferStatus = snapshot.getString("dragNativeTransferSupported").orEmpty().ifEmpty { "UNKNOWN" }
-                val continuousStatus = snapshot.getString("dragContinuousDragStatus").orEmpty().ifEmpty { "UNKNOWN" }
+                val transferMode = snapshot.getInt("dragTransferMode", 1)
+                val transferStatus = snapshot.getString("dragNativeTransferSupported").orEmpty().ifEmpty { "SUPPORTED_VERIFIED" }
+                val continuousStatus = snapshot.getString("dragContinuousDragStatus").orEmpty().ifEmpty { "SUPPORTED_VERIFIED" }
+                val slowEdgeStatus = snapshot.getString("dragSlowFirstEdgeStatus").orEmpty().ifEmpty { "UNRESOLVED" }
+                val explicitStatus = snapshot.getString("dragExplicitTransferStatus").orEmpty().ifEmpty { "SUPPORTED_VERIFIED" }
+                val antiSnapStatus = snapshot.getString("dragAntiSnapCapability").orEmpty().ifEmpty { "UNSUPPORTED_CONFIRMED" }
+                val observedCrossings = snapshot.getString("dragObservedCrossings").orEmpty().ifEmpty { "none" }
+                val deskMap = snapshot.getString("dragDisplayDeskMap").orEmpty().ifEmpty { "none" }
+                val mouseDev = snapshot.getString("dragPhysicalMouseDevice").orEmpty().ifEmpty { "UNKNOWN" }
                 val btnAvail = snapshot.getString("dragButtonObserverStatus").orEmpty().ifEmpty { "UNKNOWN" }
                 val btnState = snapshot.getString("dragButtonState").orEmpty().ifEmpty { "UNKNOWN" }
                 val topoGen = snapshot.getLong("dragTopologyGeneration", 0L)
@@ -284,7 +291,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                     listOf(
                         0 to R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_mode_off,
                         1 to R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_mode_exact,
-                        2 to R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_mode_continuous,
+                        2 to R.string.zzz_mm_drag_zzzzzzzzzzzzzz_dev9_mode_antisnap,
                     ).forEach { (code, labelRes) ->
                         FilterChip(
                             selected = transferMode == code,
@@ -294,9 +301,22 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                         )
                     }
                 }
+                if (transferMode == 2) {
+                    Text(
+                        stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzz_dev9_stab_unavailable),
+                        color = MaterialTheme.colorScheme.secondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_transfer_status, transferStatus), style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_continuous_status, continuousStatus), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzz_dev9_slow_edge_status, slowEdgeStatus), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzz_dev9_explicit_status, explicitStatus), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzz_dev9_antisnap_status, antiSnapStatus), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzz_dev9_observed_crossings, observedCrossings), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzz_dev9_desk_map, deskMap), style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_routes, verifiedRoutes), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzz_dev9_mouse_device, mouseDev), style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_btn_status, btnAvail, btnState), style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzz_dev8_topo_gen, topoGen), style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzz_dev7_recovery_state, recoveryState), style = MaterialTheme.typography.bodySmall)
@@ -407,16 +427,20 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                 NativeTaskTransferSection(
                     running = xferRunning,
                     tasks = xferTasks,
+                    desks = xferDesks,
                     displays = xferDisplays,
                     selectedTaskId = xferSelectedTaskId,
                     selectedDisplayId = xferSelectedDisplayId,
-                    selectedMethod = xferSelectedMethod,
+                    selectedDeskId = xferSelectedDeskId,
                     report = xferReport,
                     error = xferError,
                     copied = xferCopied,
                     onSelectTask = { xferSelectedTaskId = it },
-                    onSelectDisplay = { xferSelectedDisplayId = it },
-                    onSelectMethod = { xferSelectedMethod = it },
+                    onSelectDisplay = {
+                        xferSelectedDisplayId = it
+                        xferSelectedDeskId = xferDesks.firstOrNull { d -> d.getInt("displayId") == it }?.getInt("deskId")
+                    },
+                    onSelectDesk = { xferSelectedDeskId = it },
                     onRefresh = {
                         val service = remote ?: return@NativeTaskTransferSection
                         if (xferRunning) return@NativeTaskTransferSection
@@ -427,8 +451,10 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                             try {
                                 val bundle = withContext(Dispatchers.IO) { service.listActiveTasks() }
                                 val taskList = bundle.rows("tasks")
+                                val deskList = bundle.rows("desks")
                                 val displayList = bundle.rows("displays")
                                 xferTasks = taskList
+                                xferDesks = deskList
                                 xferDisplays = displayList
                                 if (xferSelectedTaskId == null || taskList.none { it.getInt("taskId") == xferSelectedTaskId }) {
                                     xferSelectedTaskId = taskList.firstOrNull { !it.getBoolean("deskOrContainer") }?.getInt("taskId")
@@ -436,9 +462,10 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                                 }
                                 if (xferSelectedDisplayId == null || displayList.none { it.getInt("id") == xferSelectedDisplayId }) {
                                     val srcDisp = taskList.firstOrNull { it.getInt("taskId") == xferSelectedTaskId }?.getInt("displayId")
-                                    xferSelectedDisplayId = displayList.firstOrNull { it.getInt("id") != srcDisp }?.getInt("id")
-                                        ?: displayList.firstOrNull()?.getInt("id")
+                                    xferSelectedDisplayId = displayList.firstOrNull { it.getInt("id") != srcDisp && it.getBoolean("desktopEligible") }?.getInt("id")
+                                        ?: displayList.firstOrNull { it.getBoolean("desktopEligible") }?.getInt("id")
                                 }
+                                xferSelectedDeskId = deskList.firstOrNull { it.getInt("displayId") == xferSelectedDisplayId }?.getInt("deskId")
                             } catch (err: Exception) {
                                 if (err is CancellationException) throw err
                                 xferError = err.message ?: err.javaClass.simpleName
@@ -481,7 +508,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                         scope.launch {
                             try {
                                 xferReport = withContext(Dispatchers.IO) {
-                                    service.testNativeTransfer(taskId, displayId, xferSelectedMethod)
+                                    service.testExactDeskTransfer(taskId, displayId, xferSelectedDeskId ?: -1)
                                 }
                             } catch (err: Exception) {
                                 if (err is CancellationException) throw err
@@ -496,7 +523,7 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                     },
                     onCopy = {
                         if (xferReport.isNotEmpty()) {
-                            val clip = ClipData.newPlainText("Native Task Transfer Report", xferReport)
+                            val clip = ClipData.newPlainText("Exact Desk Transfer Report", xferReport)
                             context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
                             xferCopied = true
                         }
@@ -945,28 +972,24 @@ private fun EdgeSnapDiagnosticSection(
 private fun NativeTaskTransferSection(
     running: Boolean,
     tasks: List<Bundle>,
+    desks: List<Bundle>,
     displays: List<Bundle>,
     selectedTaskId: Int?,
     selectedDisplayId: Int?,
-    selectedMethod: String,
+    selectedDeskId: Int?,
     report: String,
     error: String,
     copied: Boolean,
     onSelectTask: (Int) -> Unit,
     onSelectDisplay: (Int) -> Unit,
-    onSelectMethod: (String) -> Unit,
+    onSelectDesk: (Int?) -> Unit,
     onRefresh: () -> Unit,
     onProbe: () -> Unit,
     onTest: () -> Unit,
     onCopy: () -> Unit,
 ) {
-    val methods = remember {
-        listOf(
-            NativeTaskTransfer.METHOD_EXACT_AUTO to "Auto (exact only)",
-            NativeTaskTransfer.METHOD_ATM_MOVE_TASK to "ATM moveTaskToDisplay",
-            NativeTaskTransfer.METHOD_WMSHELL_MOVE_TO_DISPLAY to "WMShell moveToDisplay",
-            NativeTaskTransfer.METHOD_WMSHELL_MOVE_TO_NEXT_COMPAT to "WMShell moveToNextDisplay (compat manual only)",
-        )
+    val displayDesks = remember(desks, selectedDisplayId) {
+        desks.filter { selectedDisplayId == null || it.getInt("displayId") == selectedDisplayId }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -1060,7 +1083,7 @@ private fun NativeTaskTransferSection(
             }
         }
         Text(
-            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzz_xfer_method_label),
+            stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzz_dev9_desk_label),
             style = MaterialTheme.typography.labelMedium,
         )
         FlowRow(
@@ -1068,12 +1091,22 @@ private fun NativeTaskTransferSection(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            methods.forEach { (key, label) ->
+            FilterChip(
+                selected = selectedDeskId == null,
+                onClick = { onSelectDesk(null) },
+                enabled = !running,
+                label = { Text("Auto") },
+            )
+            displayDesks.forEach { dk ->
+                val deskId = dk.getInt("deskId")
+                val dispId = dk.getInt("displayId")
+                val vis = dk.getBoolean("visible")
+                val sz = dk.getInt("childCount")
                 FilterChip(
-                    selected = selectedMethod == key,
-                    onClick = { onSelectMethod(key) },
+                    selected = selectedDeskId == deskId,
+                    onClick = { onSelectDesk(deskId) },
                     enabled = !running,
-                    label = { Text(label) },
+                    label = { Text("d$dispId -> #$deskId (${if (vis) "vis" else "hid"}, sz=$sz)") },
                 )
             }
         }

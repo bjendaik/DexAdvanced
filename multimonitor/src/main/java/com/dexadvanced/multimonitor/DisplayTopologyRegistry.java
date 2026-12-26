@@ -57,11 +57,36 @@ final class DisplayTopologyRegistry {
             long verifiedGeneration
     ) {}
 
+    enum TopologyChangeType {
+        NO_MATERIAL_CHANGE,
+        UNRELATED_DISPLAY_CHANGE,
+        PARTICIPATING_DISPLAY_REMOVED,
+        DISPLAY_IDENTITY_CHANGED,
+        GEOMETRY_CHANGED
+    }
+
+    record TopologyChange(
+            boolean signatureChanged,
+            TopologyChangeType changeType,
+            String reason,
+            String previousSummary,
+            String nextSummary,
+            long previousGeneration,
+            long nextGeneration
+    ) {
+        boolean invalidatesActiveDrag() {
+            return changeType == TopologyChangeType.PARTICIPATING_DISPLAY_REMOVED
+                    || changeType == TopologyChangeType.DISPLAY_IDENTITY_CHANGED
+                    || changeType == TopologyChangeType.GEOMETRY_CHANGED;
+        }
+    }
+
     private long topologyGeneration;
     private String lastSignature = "";
     private boolean defaultDisplayDesktopEligible;
     private final Map<Integer, DisplayIdentity> byRuntimeId = new LinkedHashMap<>();
     private final Map<String, RouteCapability> directionalRoutes = new LinkedHashMap<>();
+    private final Map<String, Integer> observedPointerCrossings = new LinkedHashMap<>();
 
     synchronized void setDefaultDisplayDesktopEligible(boolean eligible) {
         defaultDisplayDesktopEligible = eligible;
@@ -76,10 +101,54 @@ final class DisplayTopologyRegistry {
     }
 
     /**
-     * Updates active display identities and increments {@code topologyGeneration} if any display
-     * identity, state, resolution, or DPI changed. Returns {@code true} if topology changed.
+     * Updates active display identities and returns semantic change metadata so active native
+     * drags are NOT cancelled on benign {@code displays_changed} callbacks.
      */
+    synchronized TopologyChange updateWithDiff(List<MiracastPlatform.Screen> screens,
+                                               int activeSourceDisplayId,
+                                               int activeTargetDisplayId) {
+        long prevGen = topologyGeneration;
+        String prevSummary = formatInlineSummaryLocked();
+        Map<Integer, DisplayIdentity> prevMap = new LinkedHashMap<>(byRuntimeId);
+
+        List<DisplayIdentity> list = buildIdentityList(screens);
+        String newSig = computeSignature(list);
+        boolean changed = !newSig.equals(lastSignature);
+
+        byRuntimeId.clear();
+        for (var d : list) byRuntimeId.put(d.runtimeId(), d);
+
+        TopologyChangeType changeType = TopologyChangeType.NO_MATERIAL_CHANGE;
+        String reason = "no_material_change";
+        if (changed) {
+            lastSignature = newSig;
+            topologyGeneration++;
+            // Evaluate semantic impact against the active drag's participating displays.
+            if (activeSourceDisplayId >= 0 || activeTargetDisplayId >= 0) {
+                changeType = classifyForPairLocked(prevMap, byRuntimeId, activeSourceDisplayId, activeTargetDisplayId);
+                reason = describePairChangeLocked(prevMap, byRuntimeId, activeSourceDisplayId, activeTargetDisplayId, changeType);
+            } else {
+                changeType = TopologyChangeType.UNRELATED_DISPLAY_CHANGE;
+                reason = "no_active_drag_displays_changed";
+            }
+            // Invalidate configured routes whose source or target stable identity disappeared or changed eligibility.
+            directionalRoutes.entrySet().removeIf(entry -> {
+                RouteCapability r = entry.getValue();
+                DisplayIdentity src = findByStableKeyLocked(r.srcStableKey());
+                DisplayIdentity dst = findByStableKeyLocked(r.dstStableKey());
+                return src == null || dst == null || !src.desktopEligible() || !dst.desktopEligible();
+            });
+        }
+        String nextSummary = formatInlineSummaryLocked();
+        return new TopologyChange(changed, changeType, reason, prevSummary, nextSummary, prevGen, topologyGeneration);
+    }
+
+    /** Backwards-compatible update returning whether topology signature changed. */
     synchronized boolean update(List<MiracastPlatform.Screen> screens) {
+        return updateWithDiff(screens, -1, -1).signatureChanged();
+    }
+
+    private List<DisplayIdentity> buildIdentityList(List<MiracastPlatform.Screen> screens) {
         List<DisplayIdentity> list = new ArrayList<>();
         if (screens != null) {
             for (var s : screens) {
@@ -101,30 +170,70 @@ final class DisplayTopologyRegistry {
             }
         }
         list.sort(Comparator.comparingInt(DisplayIdentity::runtimeId));
+        return list;
+    }
+
+    private static String computeSignature(List<DisplayIdentity> list) {
         StringBuilder sig = new StringBuilder();
         for (var d : list) {
             sig.append(d.runtimeId()).append(':').append(d.stableKey())
                     .append(':').append(d.state()).append(':').append(d.width()).append('x').append(d.height())
                     .append('@').append(d.dpi()).append(';');
         }
-        String newSig = sig.toString();
-        boolean changed = !newSig.equals(lastSignature);
-        byRuntimeId.clear();
-        for (var d : list) {
-            byRuntimeId.put(d.runtimeId(), d);
+        return sig.toString();
+    }
+
+    private static TopologyChangeType classifyForPairLocked(
+            Map<Integer, DisplayIdentity> prev, Map<Integer, DisplayIdentity> next, int srcId, int dstId) {
+        int[] watched = {srcId, dstId};
+        boolean unrelated = false;
+        for (int id : watched) {
+            if (id < 0) continue;
+            DisplayIdentity before = prev.get(id);
+            DisplayIdentity after = next.get(id);
+            if (before != null && (after == null || after.state() != Display.STATE_ON)) {
+                return TopologyChangeType.PARTICIPATING_DISPLAY_REMOVED;
+            }
+            if (before != null && after != null) {
+                if (!before.stableKey().equals(after.stableKey())) {
+                    return TopologyChangeType.DISPLAY_IDENTITY_CHANGED;
+                }
+                if (before.width() != after.width() || before.height() != after.height() || before.dpi() != after.dpi()) {
+                    return TopologyChangeType.GEOMETRY_CHANGED;
+                }
+            } else if (before == null && after != null) {
+                unrelated = true;
+            }
         }
-        if (changed) {
-            lastSignature = newSig;
-            topologyGeneration++;
-            // Invalidate routes whose source or target stable identity disappeared or changed eligibility.
-            directionalRoutes.entrySet().removeIf(entry -> {
-                RouteCapability r = entry.getValue();
-                DisplayIdentity src = findByStableKeyLocked(r.srcStableKey());
-                DisplayIdentity dst = findByStableKeyLocked(r.dstStableKey());
-                return src == null || dst == null || !src.desktopEligible() || !dst.desktopEligible();
-            });
+        return unrelated ? TopologyChangeType.UNRELATED_DISPLAY_CHANGE : TopologyChangeType.NO_MATERIAL_CHANGE;
+    }
+
+    private static String describePairChangeLocked(
+            Map<Integer, DisplayIdentity> prev, Map<Integer, DisplayIdentity> next,
+            int srcId, int dstId, TopologyChangeType type) {
+        if (type == TopologyChangeType.NO_MATERIAL_CHANGE) {
+            return "benign_callback_participating_displays_unchanged";
         }
-        return changed;
+        if (type == TopologyChangeType.UNRELATED_DISPLAY_CHANGE) {
+            return "unrelated_display_changed_active_drag_preserved";
+        }
+        int[] watched = {srcId, dstId};
+        for (int id : watched) {
+            if (id < 0) continue;
+            DisplayIdentity b = prev.get(id);
+            DisplayIdentity a = next.get(id);
+            if (b != null && (a == null || a.state() != Display.STATE_ON)) {
+                return "display_removed_or_off:d" + id;
+            }
+            if (b != null && a != null && !b.stableKey().equals(a.stableKey())) {
+                return "display_identity_changed:d" + id;
+            }
+            if (b != null && a != null && (b.width() != a.width() || b.height() != a.height() || b.dpi() != a.dpi())) {
+                return "display_geometry_changed:d" + id + "(" + b.width() + "x" + b.height() + "@" + b.dpi()
+                        + "->" + a.width() + "x" + a.height() + "@" + a.dpi() + ")";
+            }
+        }
+        return type.name().toLowerCase();
     }
 
     synchronized DisplayIdentity byRuntimeId(int runtimeId) {
@@ -138,6 +247,30 @@ final class DisplayTopologyRegistry {
 
     synchronized List<DisplayIdentity> snapshotDisplays() {
         return new ArrayList<>(byRuntimeId.values());
+    }
+
+    /** Records an empirically observed pointer crossing (separate from configured transfer routes). */
+    synchronized void recordObservedPointerCrossing(int srcRuntimeId, int dstRuntimeId) {
+        if (srcRuntimeId < 0 || dstRuntimeId < 0 || srcRuntimeId == dstRuntimeId) return;
+        DisplayIdentity src = byRuntimeId.get(srcRuntimeId);
+        DisplayIdentity dst = byRuntimeId.get(dstRuntimeId);
+        String key = (src != null ? "d" + srcRuntimeId + "(" + src.kind() + ")" : "d" + srcRuntimeId)
+                + "->" + (dst != null ? "d" + dstRuntimeId + "(" + dst.kind() + ")" : "d" + dstRuntimeId);
+        observedPointerCrossings.put(key, observedPointerCrossings.getOrDefault(key, 0) + 1);
+    }
+
+    synchronized Map<String, Integer> snapshotObservedCrossings() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(observedPointerCrossings));
+    }
+
+    synchronized String formatObservedCrossingsSummary() {
+        if (observedPointerCrossings.isEmpty()) return "none";
+        StringBuilder sb = new StringBuilder();
+        for (var e : observedPointerCrossings.entrySet()) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(e.getKey()).append('x').append(e.getValue());
+        }
+        return sb.toString();
     }
 
     /** Records a directional route outcome keyed by stable uniqueId (never unlocks the reverse direction!). */
@@ -197,6 +330,22 @@ final class DisplayTopologyRegistry {
                     .append('[').append(r.methodKey())
                     .append(r.verified() && r.exactSupported() ? ":EXACT_OK" : (r.verified() ? ":REL_ONLY" : ":" + r.lastVerdict()))
                     .append(']');
+        }
+        return sb.toString();
+    }
+
+    synchronized String formatInlineSummary() {
+        return formatInlineSummaryLocked();
+    }
+
+    private String formatInlineSummaryLocked() {
+        if (byRuntimeId.isEmpty()) return "none";
+        StringBuilder sb = new StringBuilder();
+        for (var d : byRuntimeId.values()) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append('d').append(d.runtimeId()).append('(').append(d.kind())
+                    .append(' ').append(d.width()).append('x').append(d.height())
+                    .append('@').append(d.dpi()).append(')');
         }
         return sb.toString();
     }

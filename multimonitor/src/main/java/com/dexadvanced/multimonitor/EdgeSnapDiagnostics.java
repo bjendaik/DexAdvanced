@@ -8,7 +8,6 @@ import android.view.Display;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -19,126 +18,113 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * DEV8 diagnostic observer & event parser (strictly read-only, non-blocking).
+ * DEV9 Native Drag Continuity & First-Edge Anti-Cancel Diagnostics (strictly read-only).
  *
- * <p>Upgrades over DEV7:
- * <ul>
- *   <li>Uses {@link ClockDomainSynchronizer} to handle post-suspend ~7.8s monotonic-to-boottime
- *       discontinuities without rejecting valid drag candidates.</li>
- *   <li>Correlates {@code ResizeTaskPositioner}, {@code MultiDisplayTaskMover},
- *       {@code DesktopModeTouchEventListener}, and {@code PointerChoreographer} using receipt
- *       time + taskId + displayId (never drops candidates solely due to monotonic clock jump).</li>
- *   <li>Distinguishes source/destination edge tiling ({@code onAppTiled}), maximization
- *       ({@code willMaximize=true} / {@code toggle_desktop_task_size}), {@code ACTION_CANCEL},
- *       {@code MultiDisplayTaskMover.onMoveEnd} ({@code sameDisplay=true/false}), and
- *       {@code deferring move due to ongoing bounds restore transition}.</li>
- *   <li>Preserves independent {@code FirstCrossingDirection}, {@code LastPointerDisplay}, and
- *       {@code PointerReturnedToSource} fields.</li>
- * </ul>
+ * <p>Key DEV9 fixes over DEV8:
+ * <ol>
+ *   <li>Does NOT terminate an active native drag after a fixed 2s post-reset window (s#18 lasted 45.6s).</li>
+ *   <li>Does NOT classify ordinary native drag events as {@code s#manual} after DEV2 reset finishes.</li>
+ *   <li>Checks {@code ACTION_UP} / {@code ACTION_CANCEL} before {@code WM_DRAG_START}.</li>
+ *   <li>Treats {@code addMoveToDisplayChanges} as a request, NOT proof of completed move; requires
+ *       {@code handleMoveTaskToDisplay} / {@code display_move(...)} / {@code onTransitionFinished}.</li>
+ *   <li>Preserves raw native drag-end coordinates and coordinate space without clamping.</li>
+ *   <li>Aggregates repetitive {@code deferring move due to ongoing bounds restore transition} spam.</li>
+ *   <li>Reports epoch-aware clock telemetry and all 10 separated lifecycles honestly.</li>
+ * </ol>
  */
 final class EdgeSnapDiagnostics {
     static final long POST_RESET_OBSERVE_MS = 2_000L;
     static final long PENDING_CANDIDATE_MAX_AGE_MS = EdgeSnapRecoveryStateMachine.PENDING_CANDIDATE_MAX_AGE_MS;
-    static final int MAX_TIMELINE_EVENTS = 320;
-    static final int MAX_LOG_LINES = 600;
-    static final int MAX_SESSION_HISTORY = 8;
+    static final long EARLY_TERMINATION_WINDOW_MS = EdgeSnapRecoveryStateMachine.EARLY_TERMINATION_WINDOW_MS;
+    static final int MAX_TIMELINE_EVENTS = 400;
+    static final int MAX_LOG_LINES = 650;
+    static final int MAX_SESSION_HISTORY = 12;
     static final int MAX_REPORT_CHARS = 220_000;
-    static final int MAX_WMSHELL_LINES = 80;
+    static final int MAX_CROSSING_HISTORY = 32;
 
     private static final Pattern MONOTONIC_STAMP = Pattern.compile("^\\s*(\\d+(?:\\.\\d+)?)\\s+");
     private static final Pattern TASK_ID_PATTERN = Pattern.compile(
             "(?:taskId|mTaskId|tid|task\\s*#)\\s*[=:]?\\s*(\\d{1,7})", Pattern.CASE_INSENSITIVE);
-    private static final Pattern CTRL_TYPE_PATTERN = Pattern.compile(
-            "ctrlType\\s*[=:]\\s*(-?\\d+)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern DISPLAY_ID_PATTERN = Pattern.compile(
-            "displayId\\s*[=:]\\s*(\\d{1,4})", Pattern.CASE_INSENSITIVE);
-    private static final Pattern TRANSITION_ID_PATTERN = Pattern.compile(
-            "(?:Transition|transitionId)\\s*[#:=]?\\s*(\\d{1,7})", Pattern.CASE_INSENSITIVE);
+    private static final Pattern CTRL_TYPE_PATTERN = Pattern.compile("ctrlType\\s*[=:]\\s*(-?\\d+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DISPLAY_ID_PATTERN = Pattern.compile("displayId\\s*[=:]\\s*(\\d{1,4})", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DESK_ID_PATTERN = Pattern.compile("deskId\\s*[=:]\\s*(\\d{1,7})", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TRANSITION_ID_PATTERN = Pattern.compile("(?:Transition|transitionId)\\s*[#:=]?\\s*(\\d{1,7})", Pattern.CASE_INSENSITIVE);
+    private static final Pattern COORD_X_PATTERN = Pattern.compile("\\bx\\s*=\\s*(-?\\d+(?:\\.\\d+)?)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern COORD_Y_PATTERN = Pattern.compile("\\by\\s*=\\s*(-?\\d+(?:\\.\\d+)?)", Pattern.CASE_INSENSITIVE);
     private static final Pattern DISPLAY_MOVE_PAIR_PATTERN = Pattern.compile(
             "display_move\\s*\\([^)]*?(?:tid\\s*=\\s*(\\d{1,7}))?[^)]*?(\\d{1,4})\\s*->\\s*(\\d{1,4})",
             Pattern.CASE_INSENSITIVE);
-    private static final Pattern DISPLAY_CHANGE_TARGET_PATTERN = Pattern.compile(
-            "(?:displayId\\s*(?:->|changed to|=)\\s*|destinationDisplayId\\s*[=:]\\s*|toDisplay(?:Id)?\\s*[=:]\\s*|move(?:Root)?TaskToDisplay\\s*\\(\\s*\\d+\\s*,\\s*)(\\d{1,4})",
+    private static final Pattern MOVING_CURSOR_PATTERN = Pattern.compile(
+            "Moving cursor display\\s*(\\d{1,4})\\s*->\\s*(\\d{1,4})", Pattern.CASE_INSENSITIVE);
+    private static final Pattern INDICATOR_TYPE_PATTERN = Pattern.compile(
+            "\\b(NO_INDICATOR|TO_FULLSCREEN_INDICATOR|TO_SPLIT_LEFT_INDICATOR|TO_SPLIT_RIGHT_INDICATOR|TO_DESKTOP_INDICATOR)\\b",
             Pattern.CASE_INSENSITIVE);
-    private static final Pattern RECT_PATTERN = Pattern.compile(
-            "Rect\\((-?\\d+),\\s*(-?\\d+)\\s*-\\s*(-?\\d+),\\s*(-?\\d+)\\)");
-    private static final Pattern WINDOWING_MODE_PATTERN = Pattern.compile(
-            "(?:windowingMode|mode)\\s*[=:]\\s*([a-zA-Z0-9_]+)", Pattern.CASE_INSENSITIVE);
-
+    private static final Pattern RECT_PATTERN = Pattern.compile("Rect\\((-?\\d+),\\s*(-?\\d+)\\s*-\\s*(-?\\d+),\\s*(-?\\d+)\\)");
+    private static final Pattern RESTORED_BOUNDS_PATTERN = Pattern.compile(
+            "restoredBounds\\s*=\\s*Rect\\((-?\\d+),\\s*(-?\\d+)\\s*-\\s*(-?\\d+),\\s*(-?\\d+)\\)", Pattern.CASE_INSENSITIVE);
     private static final Pattern STACK_TRACE_REJECT_PATTERN = Pattern.compile(
             "^\\s*at\\s+|Caused by:|\\.java:\\d+\\)|\\.kt:\\d+\\)|"
                     + "(?:SecurityException|IllegalArgumentException|NullPointerException|NoSuchMethodException|RemoteException):",
             Pattern.CASE_INSENSITIVE);
 
+    // Check ACTION_UP & ACTION_CANCEL FIRST so DesktopModeTouchEventListener ACTION_UP is NEVER WM_DRAG_START!
+    private static final Pattern ACTION_CANCEL_PATTERN = Pattern.compile("\\bACTION_CANCEL\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ACTION_UP_PATTERN = Pattern.compile("\\bACTION_UP\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ACTION_DOWN_PATTERN = Pattern.compile("\\bACTION_DOWN\\b", Pattern.CASE_INSENSITIVE);
+
     private static final Pattern WM_DRAG_START_PATTERN = Pattern.compile(
             "(?:ResizeTaskPositioner[^\\n]*onDragPositioningStart"
                     + "|ShellWindowDecoration[^\\n]*onDragPositioningStart"
                     + "|DesktopModeWindowDecorViewModel[^\\n]*(?:onDragPositioningStart|startDrag)"
-                    + "|DesktopModeTouchEventListener[^\\n]*onDragStart)",
+                    + "|DesktopModeTouchEventListener[^\\n]*(?:onDragStart|ACTION_DOWN))",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern WM_DRAG_END_PATTERN = Pattern.compile(
-            "(?:ResizeTaskPositioner[^\\n]*onDragPositioningEnd"
-                    + "|ShellWindowDecoration[^\\n]*onDragPositioningEnd)",
+            "(?:ResizeTaskPositioner[^\\n]*onDragPositioningEnd|ShellWindowDecoration[^\\n]*onDragPositioningEnd)",
             Pattern.CASE_INSENSITIVE);
-    private static final Pattern MULTI_DISPLAY_MOVER_PATTERN = Pattern.compile(
-            "MultiDisplayTaskMover[^\\n]*(?:onMoveUpdate|onMoveEnd|sameDisplay)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MULTI_DISPLAY_MOVER_END_PATTERN = Pattern.compile(
+            "MultiDisplayTaskMover[^\\n]*(?:onMoveEnd|Falling back to single-display move|sameDisplay)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MULTI_DISPLAY_MOVER_UPDATE_PATTERN = Pattern.compile(
+            "MultiDisplayTaskMover[^\\n]*onMoveUpdate", Pattern.CASE_INSENSITIVE);
     private static final Pattern BOUNDS_RESTORE_DEFERRED_PATTERN = Pattern.compile(
             "deferring move due to ongoing bounds restore transition", Pattern.CASE_INSENSITIVE);
-    private static final Pattern APP_TILED_PATTERN = Pattern.compile(
-            "\\bonAppTiled\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern MAXIMIZE_PATTERN = Pattern.compile(
-            "willMaximize\\s*=\\s*true|toggle_desktop_task_size\\s*\\([^)]*maximize\\s*=\\s*true",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern ACTION_CANCEL_PATTERN = Pattern.compile(
-            "\\bACTION_CANCEL\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern ACTION_UP_PATTERN = Pattern.compile(
-            "\\bACTION_UP\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern SNAP_HANDLER_PATTERN = Pattern.compile(
-            "handleSnapResizingTaskOnDrag|handleSnapResizingTask", Pattern.CASE_INSENSITIVE);
+    private static final Pattern BOUNDS_RESTORE_START_PATTERN = Pattern.compile(
+            "shouldRestoreBoundsOnMove\\s*=\\s*true|restoredBounds\\s*=", Pattern.CASE_INSENSITIVE);
     private static final Pattern SNAP_INDICATOR_CREATED_PATTERN = Pattern.compile(
-            "createVisualIndicator|new\\s+DesktopModeVisualIndicator|DexSnappingGuide[^\\n]*create",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern SNAP_RELEASED_PATTERN = Pattern.compile(
-            "releaseVisualIndicator|hideVisualIndicator|clearVisualIndicator|dismissVisualIndicator"
-                    + "|NO_INDICATOR|\\bsnapType\\s*[=:]\\s*0\\b|\\bmLastSnapType\\s*[=:]\\s*0\\b",
-            Pattern.CASE_INSENSITIVE);
+            "createVisualIndicator|new\\s+DesktopModeVisualIndicator|DexSnappingGuide[^\\n]*create", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SNAP_INDICATOR_RELEASED_PATTERN = Pattern.compile(
+            "releaseVisualIndicator", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SNAP_INDICATOR_SET_PATTERN = Pattern.compile(
+            "setVisualIndicator|showVisualIndicator|TO_SPLIT_(?:LEFT|RIGHT)_INDICATOR", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SNAP_REQUESTED_PATTERN = Pattern.compile(
+            "handleSnapResizingTaskOnDrag|handleSnapResizingTask", Pattern.CASE_INSENSITIVE);
     private static final Pattern SNAP_COMMITTED_PATTERN = Pattern.compile(
-            "commitSnap|snapCommitted|onWindowSnappingCommitted|moveTaskToSplit"
-                    + "|TO_SPLIT_(?:LEFT|RIGHT)(?!_INDICATOR)\\b|entering\\s+split",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern SNAP_ACTIVATED_PATTERN = Pattern.compile(
-            "TO_SPLIT_(?:LEFT|RIGHT)_INDICATOR|setVisualIndicator(?!.*NO_INDICATOR)"
-                    + "|showVisualIndicator|DexSnappingGuide[^\\n]*show|DexSnappingGuideWindow"
-                    + "|onWindowSnappingChanged|\\bmLastSnapType\\s*[=:]\\s*[1-9]|\\bsnapType\\s*[=:]\\s*[1-9]"
-                    + "|snapping\\s*(?:show|guide|bound)|tiling\\s*(?:indicator|preview|show|snap|activate)",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern TASK_DISPLAY_CHANGE_REJECT_PATTERN = Pattern.compile(
-            "moveHomeTaskToTop|moveTaskToFront|moveTaskToBack|moveToTop",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern TASK_DISPLAY_CHANGE_PATTERN = Pattern.compile(
-            "(?:display_move\\s*\\(|addMoveToDisplayChanges|onTaskMovedToDisplay"
-                    + "|moveTaskToDisplay|moveRootTaskToDisplay|reparent[^\\n]*display"
-                    + "|task[^\\n]*displayId\\s*(?:->|changed to)"
-                    + "|DesktopTasksController[^\\n]*move(?:ToDisplay|ToNextDisplay))",
-            Pattern.CASE_INSENSITIVE);
+            "\\bonAppTiled\\b|commitSnap|snapCommitted|onWindowSnappingCommitted", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MAXIMIZE_PATTERN = Pattern.compile(
+            "willMaximize\\s*=\\s*true|toggle_desktop_task_size\\s*\\([^)]*maximize\\s*=\\s*true", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ADD_MOVE_REQUEST_PATTERN = Pattern.compile(
+            "addMoveToDisplayChanges", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ADD_DESK_ACTIVATION_PATTERN = Pattern.compile(
+            "addDeskActivationChanges", Pattern.CASE_INSENSITIVE);
+    private static final Pattern START_TRANSITION_PATTERN = Pattern.compile(
+            "WindowOrganizer[^\\n]*startNewTransition|startNewTransition", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TRANSACTION_READY_PATTERN = Pattern.compile(
+            "onTransactionReady", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TRANSITION_FINISHED_PATTERN = Pattern.compile(
+            "onTransitionFinished|Transition\\s*#?\\d+\\s+finished", Pattern.CASE_INSENSITIVE);
     private static final Pattern CHOREOGRAPHER_DRAG_END_PATTERN = Pattern.compile(
-            "PointerChoreographer[^\\n]*(?:Window drag finished|drag finished)",
-            Pattern.CASE_INSENSITIVE);
-
+            "PointerChoreographer[^\\n]*(?:Window drag finished|drag finished)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TASK_DISPLAY_CHANGE_REJECT_PATTERN = Pattern.compile(
+            "moveHomeTaskToTop|moveTaskToFront|moveTaskToBack|moveToTop", Pattern.CASE_INSENSITIVE);
     private static final Pattern RELEVANT_LOG_LINE = Pattern.compile(
-            "PointerChoreographer|ResizeTaskPositioner|ShellWindowDecoration"
-                    + "|MultiDisplayTaskMover|DesktopModeTouchEventListener|CaptionController"
-                    + "|DesktopTasksController|DesktopModeVisualIndicator|DesktopModeWindowDecor"
-                    + "|ChangeTransitionController|display_move|addMoveToDisplayChanges"
-                    + "|handleSnapResizingTask|shouldRestoreBoundsOnMove|onAppTiled"
-                    + "|willMaximize|toggle_desktop_task_size|deferring move due to ongoing"
-                    + "|ShellTaskOrganizer|DexSnapping|DexDocking|DeXWindowDrag|MultiTasking"
-                    + "|setVisualIndicator|releaseVisualIndicator|hideVisualIndicator|clearVisualIndicator"
-                    + "|createVisualIndicator|onDragPositioningStart|onDragPositioningEnd"
-                    + "|TO_SPLIT_(?:LEFT|RIGHT)|Window drag finished|ACTION_CANCEL|\\b(?:mLast)?snapType\\s*[=:]",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern WMSHELL_FILTER = Pattern.compile(
-            "Desktop|Snap|Dock|Tiling|Drag|TaskPositioner|MultiDisplayTaskMover|RootTaskDesks|Freeform|Indicator|Edge|Display|Split",
+            "PointerChoreographer|ResizeTaskPositioner|ShellWindowDecoration|MultiDisplayTaskMover"
+                    + "|DesktopModeTouchEventListener|DesktopTasksController|DesktopModeVisualIndicator"
+                    + "|ChangeTransitionController|WindowOrganizer|display_move|addMoveToDisplayChanges"
+                    + "|addDeskActivationChanges|startNewTransition|onTransactionReady|onTransitionFinished"
+                    + "|handleSnapResizingTask|shouldRestoreBoundsOnMove|restoredBounds|onAppTiled|willMaximize"
+                    + "|toggle_desktop_task_size|deferring move due to ongoing|ACTION_CANCEL|ACTION_UP|ACTION_DOWN"
+                    + "|createVisualIndicator|setVisualIndicator|releaseVisualIndicator|TO_SPLIT_(?:LEFT|RIGHT)"
+                    + "|NO_INDICATOR|onDragPositioningStart|onDragPositioningEnd|Window drag finished"
+                    + "|Moving cursor display|moveTaskToDesk|DeXWindowDrag|Restore transition",
             Pattern.CASE_INSENSITIVE);
 
     enum EventType {
@@ -146,28 +132,33 @@ final class EdgeSnapDiagnostics {
         DRAGGED_TASK_IDENTIFIED,
         WM_DRAG_START,
         WM_DRAG_END,
-        MULTI_DISPLAY_MOVER_EVENT,
+        MULTI_DISPLAY_MOVER_UPDATE,
+        MULTI_DISPLAY_MOVER_END,
+        BOUNDS_RESTORE_REQUEST,
         BOUNDS_RESTORE_DEFERRED,
         SHARED_EDGE_APPROACH,
         SNAP_INDICATOR_CREATED,
-        SNAP_INDICATOR_ACTIVATED,
+        SNAP_INDICATOR_SET,
         SNAP_INDICATOR_RELEASED,
-        SNAP_HANDLER_EXECUTED,
-        EDGE_TILING_COMMITTED,
-        MAXIMIZE_COMMITTED,
+        SNAP_REQUESTED,
         SNAP_COMMITTED,
-        SNAP_RECOVERED,
+        MAXIMIZE_COMMITTED,
+        ACTION_DOWN_OBSERVED,
         ACTION_CANCEL_OBSERVED,
         ACTION_UP_OBSERVED,
         VIRTUAL_MOUSE_RESET,
         POINTER_CHOREOGRAPHER_DRAG_END,
         POINTER_DISPLAY_CHANGED,
+        NATIVE_MOVE_REQUESTED,
+        DESK_ACTIVATION_OBSERVED,
+        TRANSITION_STARTED,
+        TRANSACTION_READY,
+        TRANSITION_FINISHED,
         NATIVE_TRANSFER_ATTEMPT,
         NATIVE_TRANSFER_RESULT,
         TASK_DISPLAY_CHANGED,
-        CONTINUOUS_DRAG_VERIFIED,
-        TRANSFER_SUCCESS,
-        TRANSFER_FAILED
+        TOPOLOGY_CHANGE_OBSERVED,
+        SNAP_RECOVERED
     }
 
     enum TriState { TRUE, FALSE, UNKNOWN }
@@ -176,168 +167,265 @@ final class EdgeSnapDiagnostics {
         void onDragCandidate(EdgeSnapRecoveryStateMachine.PendingDragCandidate candidate);
         void onTaskIdentifiedLate(long sessionId, int taskId, int displayId, int ctrlType, String bounds, String source);
         void onSnapOutcome(long sessionId, int taskId, String outcome, String bounds);
-        void onWmDragEnd(long sessionId, int taskId, int displayId);
+        void onActionCancel(long sessionId, long nowMs);
+        void onWmDragEnd(long sessionId, int taskId, int displayId, long nowMs, boolean snapCommitted);
+        void onNativeTransferCommitted(long sessionId, int taskId, int srcDisp, int dstDisp, int deskId);
     }
 
     record TimelineEvent(
-            long dragSessionId,
-            long normMs,
-            long rawLogMs,
-            long receiptMs,
-            long estDeliveryLagMs,
-            boolean orderingAmbiguous,
-            boolean monotonicConverted,
-            EventType type,
-            int sourceDisplayId,
-            int targetDisplayId,
-            float rawX,
-            float rawY,
-            float dpX,
-            float dpY,
-            int taskId,
-            int transitionId,
-            String detail
+            long dragSessionId, long normMs, long rawLogMs, long receiptMs, long estLagMs, long epochId,
+            EventType type, int sourceDisplayId, int targetDisplayId, int taskId, int trId, String detail
     ) {
         String format() {
             String sid = dragSessionId > 0 ? "s#" + dragSessionId : "s#manual";
             String disp = sourceDisplayId >= 0 ? "d" + sourceDisplayId : "d?";
             if (targetDisplayId >= 0) disp += "->d" + targetDisplayId;
-            String pos = (Float.isFinite(rawX) && Float.isFinite(rawY))
-                    ? String.format(Locale.US, "raw=(%.1f,%.1f)", rawX, rawY) : "raw=unknown";
-            String task = taskId > 0 ? "task=" + taskId : "task=UNKNOWN";
-            String tr = transitionId > 0 ? " tr=" + transitionId : "";
-            String ts;
-            if (monotonicConverted && rawLogMs >= 0) {
-                ts = "norm=" + normMs + "ms (mono=" + rawLogMs + "ms recv=" + receiptMs + "ms lag=" + estDeliveryLagMs + "ms"
-                        + (orderingAmbiguous ? " AMBIG" : "") + ")";
-            } else {
-                ts = "t=" + normMs + "ms" + (receiptMs >= 0 && receiptMs != normMs ? " (recv=" + receiptMs + "ms)" : "");
-            }
-            return "[" + sid + "] " + ts + " " + type.name() + " " + disp + " " + pos + " " + task + tr
+            return "[" + sid + " e" + epochId + "] norm=" + normMs + "ms (mono=" + rawLogMs
+                    + " recv=" + receiptMs + " lag=" + estLagMs + ") " + type.name() + " " + disp
+                    + (taskId > 0 ? " task=" + taskId : " task=UNKNOWN")
+                    + (trId > 0 ? " tr=" + trId : "")
                     + (detail.isEmpty() ? "" : " | " + detail);
         }
     }
 
-    record BufferedLogLine(long dragSessionId, long normMs, long rawLogMs, long receiptMs, long estLagMs, String text) {
+    record BufferedLogLine(long dragSessionId, long normMs, long rawLogMs, long receiptMs, long epochId, String text) {
         String format() {
-            String sid = dragSessionId > 0 ? "s#" + dragSessionId : "s#manual";
-            return "[" + sid + " norm=" + normMs + " mono=" + rawLogMs + " recv=" + receiptMs + " lag=" + estLagMs + "] " + text;
+            return "[" + (dragSessionId > 0 ? "s#" + dragSessionId : "s#manual")
+                    + " e" + epochId + " norm=" + normMs + " recv=" + receiptMs + "] " + text;
         }
     }
 
     record LogEvidence(
-            EventType type,
-            int taskId,
-            int ctrlType,
-            int sourceDisplayId,
-            int targetDisplayId,
-            int transitionId,
-            String bounds,
-            String windowingMode,
-            String line
+            EventType type, int taskId, int ctrlType, int srcDisp, int dstDisp, int deskId, int trId,
+            String bounds, String indicator, String rawCoords, boolean sameDisplayFallback, String line
     ) {}
 
     record OutcomeSummary(
-            long dragSessionId,
-            int identifiedTaskId,
-            String taskIdentificationSource,
-            int sourceDisplayId,
-            int intendedTargetDisplayId,
-            int actualTaskDisplayId,
-            String firstCrossingDirection,
-            int lastPointerDisplay,
-            TriState pointerReturnedToSource,
-            String originalTaskBounds,
-            String restoredTaskBounds,
-            String destinationTaskBounds,
-            TriState resetCommandSent,
-            TriState dragLockReleased,
-            long resetToDragEndMs,
-            TriState pointerDisplayChanged,
-            String snapOutcome,
-            boolean actionCancelObserved,
-            boolean actionUpObserved,
-            boolean boundsRestoreDeferredObserved,
-            String lastMoverState,
-            String transitionIds,
-            String nativeTransferMethod,
-            long commandLatencyMs,
-            long verifyLatencyMs,
-            TriState taskDisplayChanged,
-            String taskMatchStatus,
-            TriState continuousDragVerified,
-            String recoveryVerdict,
-            String abortReason
+            long dragSessionId, int identifiedTaskId, String taskIdentificationSource,
+            int sourceDisplayId, int sourceDeskId, int intendedTargetDisplayId, int resolvedTargetDeskId,
+            int actualTaskDisplayId, int actualTaskDeskId,
+            String firstCrossingDirection, int totalPointerCrossings, String crossingHistory,
+            int lastPointerDisplay, TriState pointerReturnedToSource,
+            TriState nativeDragSurvivedFirstReset, long postResetNativeDragDurationMs,
+            String rawNativeDragEndCoordinates, String nativeDragEndCoordinateSpace, int nativeDragEndDisplayId,
+            boolean sameDisplayFallbackObserved,
+            String originalTaskBounds, String restoredTaskBounds, String destinationTaskBounds, String finalTaskBounds,
+            TriState pointerLockReleased, TriState pointerCrossed,
+            String snapIndicatorBeforeReset, String snapIndicatorAfterReset, String finalSnapIndicator,
+            boolean snapIndicatorCreated, boolean snapRequested, boolean snapCommitted, String sourceSnapOutcome,
+            int boundsRestoreTransitionId, boolean boundsRestoreTransitionFinished, int boundsRestoreDeferredCount,
+            boolean nativeMoveRequested, boolean nativeReparentObserved, int nativeTransferTransitionId, boolean nativeTransitionFinished,
+            boolean actionCancelObserved, boolean actionUpObserved,
+            boolean dev9InterventionExecuted, boolean explicitTransferCommandExecuted,
+            String topologyBeforeDrag, String topologyAfterDrag, String topologyInvalidationReason,
+            String finalVerdict, String failureClassification, String evidenceConfidence, String unresolvedFields
     ) {}
 
     private static final class SessionState {
         final long id;
+        final long startMs;
         int identifiedTaskId = -1;
         String taskIdentificationSource = "UNKNOWN";
-        int ctrlType = -1;
         int sourceDisplayId = -1;
+        int sourceDeskId = -1;
         int intendedTargetDisplayId = -1;
+        int resolvedTargetDeskId = -1;
         int actualTaskDisplayId = -1;
+        int actualTaskDeskId = -1;
         String firstCrossingDirection = "UNKNOWN";
+        int totalPointerCrossings;
+        final List<String> crossingHistory = new ArrayList<>();
         int lastPointerDisplay = -1;
         TriState pointerReturnedToSource = TriState.UNKNOWN;
+        boolean dev2ResetDone;
+        long resetRawMonoMs = -1L;
+        long resetEpochId = -1L;
+        long resetReceiptMs = -1L;
+        long wmDragEndRawMonoMs = -1L;
+        long wmDragEndEpochId = -1L;
+        long wmDragEndReceiptMs = -1L;
+        boolean wmDragEnded;
+        boolean dragEndSeen;
+        boolean pointerMoved;
+        String rawDragEndCoords = "UNKNOWN";
+        String dragEndCoordSpace = "UNKNOWN";
+        int dragEndDisplayId = -1;
+        boolean sameDisplayFallback;
         String originalBounds = "UNKNOWN";
         String restoredBounds = "UNKNOWN";
         String destinationBounds = "UNKNOWN";
-        long resetSentNormMs = -1L;
-        long dragEndNormMs = -1L;
-        boolean resetSent;
-        boolean resetFailed;
-        boolean dragEndSeen;
-        boolean wmDragEnded;
-        boolean pointerMoved;
+        String finalBounds = "UNKNOWN";
+        String snapIndicatorBeforeReset = "UNKNOWN";
+        String snapIndicatorAfterReset = "UNKNOWN";
+        String finalSnapIndicator = "UNKNOWN";
+        boolean snapCreated;
+        boolean snapRequested;
+        boolean snapCommitted;
+        String sourceSnapOutcome = "UNKNOWN";
+        int boundsRestoreTransitionId = -1;
+        boolean boundsRestoreTransitionFinished;
+        int boundsRestoreDeferredCount;
+        long boundsRestoreDeferredFirstMs = -1L;
+        long boundsRestoreDeferredLastMs = -1L;
+        boolean nativeMoveRequested;
+        boolean nativeReparentObserved;
+        int nativeTransferTransitionId = -1;
+        boolean nativeTransitionFinished;
         boolean actionCancelObserved;
         boolean actionUpObserved;
-        boolean boundsRestoreDeferred;
-        String lastMoverState = "UNKNOWN";
-        String snapOutcome = "UNKNOWN";
-        final List<Integer> transitions = new ArrayList<>();
-        String nativeTransferMethod = "NONE";
-        long commandLatencyMs = -1L;
-        long verifyLatencyMs = -1L;
-        boolean taskMovedVerified;
-        String taskMatchStatus = "UNKNOWN";
-        boolean continuousDragVerified;
-        String recoveryVerdict = "UNKNOWN";
-        String abortReason = "";
-        boolean archived;
+        boolean dev9InterventionExecuted;
+        boolean explicitTransferCommandExecuted;
+        String topologyBeforeDrag = "UNKNOWN";
+        String topologyAfterDrag = "UNKNOWN";
+        String topologyInvalidationReason = "NONE";
+        String overrideVerdict = "";
+        boolean completed;
 
-        SessionState(long id, int sourceDisplayId, int targetDisplayId) {
+        SessionState(long id, long startMs, String topoBefore) {
             this.id = id;
-            this.sourceDisplayId = sourceDisplayId;
-            this.intendedTargetDisplayId = targetDisplayId;
+            this.startMs = startMs;
+            this.topologyBeforeDrag = topoBefore == null ? "UNKNOWN" : topoBefore;
+            this.topologyAfterDrag = this.topologyBeforeDrag;
         }
 
-        void addTransition(int trId) {
-            if (trId > 0 && !transitions.contains(trId) && transitions.size() < 8) {
-                transitions.add(trId);
+        int lastCrossingFrom = -1;
+        int lastCrossingTo = -1;
+        long lastCrossingMs = -1L;
+
+        void addCrossing(int from, int to, long atMs) {
+            if (from < 0 || to < 0 || from == to) return;
+            if (from == lastCrossingFrom && to == lastCrossingTo && lastCrossingMs >= 0L
+                    && Math.abs(atMs - lastCrossingMs) <= 250L) {
+                return;
             }
+            lastCrossingFrom = from;
+            lastCrossingTo = to;
+            lastCrossingMs = atMs;
+            totalPointerCrossings++;
+            lastPointerDisplay = to;
+            String hop = "d" + from + "->d" + to;
+            if ("UNKNOWN".equals(firstCrossingDirection)) {
+                firstCrossingDirection = hop;
+                pointerReturnedToSource = TriState.FALSE;
+            } else if (to == sourceDisplayId) {
+                pointerReturnedToSource = TriState.TRUE;
+            }
+            if (crossingHistory.size() < MAX_CROSSING_HISTORY) {
+                crossingHistory.add(hop);
+            }
+            pointerMoved = true;
+        }
+
+        long computePostResetDurationMs() {
+            if (!dev2ResetDone || !wmDragEnded) return -1L;
+            if (resetRawMonoMs >= 0 && wmDragEndRawMonoMs >= 0 && resetEpochId == wmDragEndEpochId) {
+                long d = wmDragEndRawMonoMs - resetRawMonoMs;
+                if (d >= 0L) return d;
+            }
+            if (resetReceiptMs >= 0 && wmDragEndReceiptMs >= 0) {
+                long d = wmDragEndReceiptMs - resetReceiptMs;
+                if (d >= 0L) return d;
+            }
+            return -1L;
+        }
+
+        TriState computeSurvivedFirstReset(long durMs) {
+            if (!dev2ResetDone) return TriState.UNKNOWN;
+            if (nativeReparentObserved || totalPointerCrossings >= 2) return TriState.TRUE;
+            if (snapCommitted || (actionCancelObserved && !actionUpObserved)) return TriState.FALSE;
+            if (wmDragEnded && durMs >= 0L) {
+                if (durMs <= EARLY_TERMINATION_WINDOW_MS && dragEndDisplayId == sourceDisplayId) return TriState.FALSE;
+                return TriState.TRUE;
+            }
+            return TriState.UNKNOWN;
+        }
+
+        String computeVerdict(long durMs) {
+            if (!overrideVerdict.isEmpty()) return overrideVerdict;
+            if (!"NONE".equals(topologyInvalidationReason)) return "TOPOLOGY_INVALIDATED";
+            if (nativeReparentObserved && intendedTargetDisplayId >= 0) {
+                return actualTaskDisplayId == intendedTargetDisplayId
+                        ? "NATIVE_TRANSFER_CONFIRMED"
+                        : "WRONG_DISPLAY_TRANSFER";
+            }
+            if (snapCommitted) return "SOURCE_EDGE_SNAP_COMMITTED";
+            if (actionCancelObserved && dev2ResetDone && durMs >= 0L && durMs <= EARLY_TERMINATION_WINDOW_MS) {
+                return "EARLY_NATIVE_CANCEL_CONFIRMED";
+            }
+            if (wmDragEnded && dev2ResetDone && durMs >= 0L && durMs <= EARLY_TERMINATION_WINDOW_MS
+                    && dragEndDisplayId == sourceDisplayId) {
+                return "EARLY_NATIVE_DRAG_TERMINATION";
+            }
+            if (totalPointerCrossings >= 2 || (dev2ResetDone && durMs > EARLY_TERMINATION_WINDOW_MS)) {
+                return "NATIVE_CONTINUITY_OBSERVED";
+            }
+            if (wmDragEnded && !nativeReparentObserved && dragEndDisplayId == sourceDisplayId) {
+                return "NATIVE_SOURCE_DROP_CONFIRMED";
+            }
+            return "UNVERIFIABLE";
+        }
+
+        String computeFailureClassification(String verdict) {
+            if ("NATIVE_TRANSFER_CONFIRMED".equals(verdict) || "NATIVE_CONTINUITY_OBSERVED".equals(verdict)) {
+                return "NONE";
+            }
+            boolean leftwardAnomaly = firstCrossingDirection.startsWith("d")
+                    && "TO_SPLIT_RIGHT_INDICATOR".equalsIgnoreCase(finalSnapIndicator)
+                    && sameDisplayFallback;
+            if (leftwardAnomaly) {
+                return "HYP_D_SNAP_DECISION_RACE_OR_HYP_C_COORD_MISMATCH";
+            }
+            if (actionCancelObserved && dev2ResetDone) {
+                return "HYP_A_INPUT_CANCEL_RACE_OR_HYP_B_STALE_DISPLAY_ASSOC";
+            }
+            if (boundsRestoreDeferredCount > 0 && snapCommitted) {
+                return "HYP_E_BOUNDS_RESTORE_INTERACTION";
+            }
+            if ("SOURCE_EDGE_SNAP_COMMITTED".equals(verdict) || "EARLY_NATIVE_DRAG_TERMINATION".equals(verdict)) {
+                return "UNRESOLVED_FIRST_EDGE_TERMINATION";
+            }
+            return "NONE";
+        }
+
+        String computeConfidence(String verdict) {
+            if ("NATIVE_TRANSFER_CONFIRMED".equals(verdict) && nativeTransitionFinished) return "HIGH";
+            if ("EARLY_NATIVE_CANCEL_CONFIRMED".equals(verdict) || "SOURCE_EDGE_SNAP_COMMITTED".equals(verdict)) return "HIGH";
+            if ("NATIVE_CONTINUITY_OBSERVED".equals(verdict)) return "MEDIUM";
+            return "LOW";
         }
 
         OutcomeSummary toSummary() {
-            long resetToEnd = (resetSentNormMs >= 0L && dragEndNormMs >= resetSentNormMs)
-                    ? (dragEndNormMs - resetSentNormMs) : -1L;
-            String trStr = transitions.isEmpty() ? "UNKNOWN"
-                    : transitions.stream().map(String::valueOf).reduce((a, b) -> a + "," + b).orElse("UNKNOWN");
+            long durMs = computePostResetDurationMs();
+            TriState survived = computeSurvivedFirstReset(durMs);
+            String verdict = computeVerdict(durMs);
+            String failClass = computeFailureClassification(verdict);
+            String conf = computeConfidence(verdict);
+            List<String> unresolved = new ArrayList<>();
+            unresolved.add("PhysicalButtonState");
+            if (identifiedTaskId <= 0) unresolved.add("IdentifiedTaskId");
+            if ("UNKNOWN".equals(finalSnapIndicator)) unresolved.add("FinalSnapIndicator");
+            if (!nativeReparentObserved && "UNVERIFIABLE".equals(verdict)) unresolved.add("NativeTransferOutcome");
             return new OutcomeSummary(
                     id, identifiedTaskId, taskIdentificationSource,
-                    sourceDisplayId, intendedTargetDisplayId, actualTaskDisplayId,
-                    firstCrossingDirection, lastPointerDisplay, pointerReturnedToSource,
-                    originalBounds, restoredBounds, destinationBounds,
-                    resetSent ? TriState.TRUE : (resetFailed ? TriState.FALSE : TriState.UNKNOWN),
-                    dragEndSeen ? TriState.TRUE : TriState.UNKNOWN, resetToEnd,
+                    sourceDisplayId, sourceDeskId, intendedTargetDisplayId, resolvedTargetDeskId,
+                    actualTaskDisplayId, actualTaskDeskId,
+                    firstCrossingDirection, totalPointerCrossings,
+                    crossingHistory.isEmpty() ? "none" : String.join(",", crossingHistory),
+                    lastPointerDisplay, pointerReturnedToSource,
+                    survived, durMs,
+                    rawDragEndCoords, dragEndCoordSpace, dragEndDisplayId, sameDisplayFallback,
+                    originalBounds, restoredBounds, destinationBounds, finalBounds,
+                    dragEndSeen ? TriState.TRUE : TriState.UNKNOWN,
                     pointerMoved ? TriState.TRUE : TriState.UNKNOWN,
-                    snapOutcome, actionCancelObserved, actionUpObserved,
-                    boundsRestoreDeferred, lastMoverState, trStr,
-                    nativeTransferMethod, commandLatencyMs, verifyLatencyMs,
-                    taskMovedVerified ? TriState.TRUE : TriState.UNKNOWN, taskMatchStatus,
-                    continuousDragVerified ? TriState.TRUE : TriState.UNKNOWN,
-                    recoveryVerdict, abortReason);
+                    snapIndicatorBeforeReset, snapIndicatorAfterReset, finalSnapIndicator,
+                    snapCreated, snapRequested, snapCommitted, sourceSnapOutcome,
+                    boundsRestoreTransitionId, boundsRestoreTransitionFinished, boundsRestoreDeferredCount,
+                    nativeMoveRequested, nativeReparentObserved, nativeTransferTransitionId, nativeTransitionFinished,
+                    actionCancelObserved, actionUpObserved,
+                    dev9InterventionExecuted, explicitTransferCommandExecuted,
+                    topologyBeforeDrag, topologyAfterDrag, topologyInvalidationReason,
+                    verdict, failClass, conf,
+                    unresolved.isEmpty() ? "NONE" : String.join(",", unresolved));
         }
     }
 
@@ -348,234 +436,202 @@ final class EdgeSnapDiagnostics {
     private final AtomicBoolean logRunning = new AtomicBoolean(false);
     private volatile java.lang.Process logProcess;
     private volatile Thread logThread;
-    private volatile String logCollectorStatus = "IDLE";
-    private volatile long totalLinesRead;
-    private volatile long matchedLines;
     private volatile RecoverySignalListener listener;
     private volatile String latestManualTransferSummary = "NONE";
     private volatile String lastDedupeKey = "";
-
     private long nextSessionId = 1L;
     private SessionState currentSession;
     private EdgeSnapRecoveryStateMachine.PendingDragCandidate pendingCandidate;
 
     void setRecoverySignalListener(RecoverySignalListener listener) { this.listener = listener; }
-    ClockDomainSynchronizer clockSync() { return clockSync; }
-
-    void recalibrateClockDirect() {
-        long direct = ClockDomainSynchronizer.sampleDirectOffsetMs();
-        clockSync.recalibrateDirect(direct);
-    }
-
-    synchronized void recordManualTransferSummary(String summary) {
-        latestManualTransferSummary = summary == null ? "NONE" : summary;
-    }
-
+    void recalibrateClockDirect() { clockSync.recalibrateDirect(ClockDomainSynchronizer.sampleDirectOffsetMs()); }
+    synchronized void recordManualTransferSummary(String s) { latestManualTransferSummary = s == null ? "NONE" : s; }
     synchronized String latestManualTransferSummary() { return latestManualTransferSummary; }
     synchronized long currentSessionId() { return currentSession != null ? currentSession.id : 0L; }
+    synchronized boolean hasActiveSession() { return currentSession != null && !currentSession.completed; }
 
     synchronized long beginDragSession(long nowElapsedMs, String detail) {
-        return beginDragSession(nowElapsedMs, nowElapsedMs, -1, -1, detail);
+        return beginDragSession(nowElapsedMs, detail, "UNKNOWN");
     }
 
-    synchronized long beginDragSession(long sourceMs, long readMs, int sourceDisplayId, int targetDisplayId, String detail) {
+    synchronized long beginDragSession(long nowElapsedMs, String detail, String topologySummary) {
         archiveCurrentSessionLocked();
-        SessionState s = new SessionState(nextSessionId++, sourceDisplayId, targetDisplayId);
+        SessionState s = new SessionState(nextSessionId++, nowElapsedMs, topologySummary);
         currentSession = s;
-        recordLocked(s.id, EventType.DRAG_SESSION_START, sourceMs, -1L, readMs, 0L, false, false,
-                sourceDisplayId, targetDisplayId, Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1, -1, detail);
+        recordLocked(s.id, EventType.DRAG_SESSION_START, nowElapsedMs, -1L, nowElapsedMs, 0L, clockSync.epochId(),
+                -1, -1, -1, -1, detail);
 
-        // Correlate using receiptMs (robust against ~7.8s post-suspend monotonic offset jumps!).
-        EdgeSnapRecoveryStateMachine.PendingDragCandidate cand = pendingCandidate;
+        var cand = pendingCandidate;
         if (cand != null && cand.isMoveGesture()) {
-            long leadByReceipt = readMs - cand.receiptMs();
-            if (leadByReceipt >= -250L && leadByReceipt <= PENDING_CANDIDATE_MAX_AGE_MS) {
+            long lead = nowElapsedMs - cand.receiptMs();
+            if (lead >= -250L && lead <= PENDING_CANDIDATE_MAX_AGE_MS) {
                 s.identifiedTaskId = cand.taskId();
                 s.taskIdentificationSource = cand.source();
-                s.ctrlType = cand.ctrlType();
-                if (s.sourceDisplayId < 0 && cand.displayId() >= Display.DEFAULT_DISPLAY) {
-                    s.sourceDisplayId = cand.displayId();
-                }
-                if (!cand.bounds().isEmpty() && !"UNKNOWN".equals(cand.bounds())) {
-                    s.originalBounds = cand.bounds();
-                }
-                recordLocked(s.id, EventType.DRAGGED_TASK_IDENTIFIED, cand.normMs(), -1L, cand.receiptMs(),
-                        leadByReceipt, false, false,
-                        s.sourceDisplayId, s.intendedTargetDisplayId,
-                        Float.NaN, Float.NaN, Float.NaN, Float.NaN, cand.taskId(), -1,
-                        "src=" + cand.source() + " ctrlType=" + cand.ctrlType()
-                                + " bounds=" + cand.bounds() + " receiptLeadMs=" + leadByReceipt);
+                s.sourceDisplayId = cand.displayId();
+                if (!"UNKNOWN".equals(cand.bounds())) s.originalBounds = cand.bounds();
+                recordLocked(s.id, EventType.DRAGGED_TASK_IDENTIFIED, cand.normMs(), -1L, cand.receiptMs(), lead,
+                        clockSync.epochId(), s.sourceDisplayId, -1, cand.taskId(), -1,
+                        "src=" + cand.source() + " receiptLeadMs=" + lead);
                 pendingCandidate = null;
-            } else if (leadByReceipt > PENDING_CANDIDATE_MAX_AGE_MS) {
+            } else if (lead > PENDING_CANDIDATE_MAX_AGE_MS) {
                 pendingCandidate = null;
             }
         }
         return s.id;
     }
 
-    synchronized void identifyDraggedTask(long nowElapsedMs, int taskId, int sourceDisplayId, String detail) {
-        if (taskId <= 0 || currentSession == null) return;
-        currentSession.identifiedTaskId = taskId;
-        currentSession.taskIdentificationSource = "EXPLICIT";
-        if (currentSession.sourceDisplayId < 0 && sourceDisplayId >= Display.DEFAULT_DISPLAY) {
-            currentSession.sourceDisplayId = sourceDisplayId;
-        }
-        recordLocked(currentSession.id, EventType.DRAGGED_TASK_IDENTIFIED, nowElapsedMs, -1L, nowElapsedMs,
-                0L, false, false, currentSession.sourceDisplayId, currentSession.intendedTargetDisplayId,
-                Float.NaN, Float.NaN, Float.NaN, Float.NaN, taskId, -1, detail);
-    }
-
-    synchronized void recordManualOrTransferEvent(
-            boolean isManualTest, EventType type, long nowElapsedMs,
-            int sourceDisplayId, int targetDisplayId, int taskId, String detail
-    ) {
-        long sid = isManualTest ? 0L : (currentSession != null ? currentSession.id : 0L);
-        recordLocked(sid, type, nowElapsedMs, -1L, nowElapsedMs, 0L, false, false,
-                sourceDisplayId, targetDisplayId, Float.NaN, Float.NaN, Float.NaN, Float.NaN, taskId, -1, detail);
-    }
-
-    synchronized void record(EventType type, long sourceMs, long readMs, int sourceDisplayId, int targetDisplayId,
-                             float rawX, float rawY, float dpX, float dpY, int taskId, String detail) {
-        long sid = (type == EventType.NATIVE_TRANSFER_ATTEMPT || type == EventType.NATIVE_TRANSFER_RESULT)
-                ? 0L : (currentSession != null ? currentSession.id : 0L);
-        recordLocked(sid, type, sourceMs, -1L, readMs, 0L, false, false,
-                sourceDisplayId, targetDisplayId, rawX, rawY, dpX, dpY, taskId, -1, detail);
-    }
-
-    private void recordLocked(
-            long sessionId, EventType type, long normMs, long rawLogMs, long receiptMs,
-            long estLagMs, boolean ambiguous, boolean monotonicConverted,
-            int sourceDisplayId, int targetDisplayId, float rawX, float rawY, float dpX, float dpY,
-            int taskId, int transitionId, String detail
-    ) {
-        String safeDetail = detail == null ? "" : detail;
+    synchronized void recordTopologyChange(DisplayTopologyRegistry.TopologyChange change, long nowMs) {
+        if (change == null || !change.signatureChanged()) return;
         SessionState s = currentSession;
-        boolean matchesCurrent = s != null && sessionId == s.id && sessionId > 0L;
-        int effSrc = sourceDisplayId;
-        int effDst = targetDisplayId;
-        if (matchesCurrent) {
-            if (effSrc < 0 && s.sourceDisplayId >= 0) effSrc = s.sourceDisplayId;
-            if (effDst < 0 && s.intendedTargetDisplayId >= 0) effDst = s.intendedTargetDisplayId;
-            s.addTransition(transitionId);
-            switch (type) {
-                case SHARED_EDGE_APPROACH -> {
-                    if (sourceDisplayId >= 0) s.sourceDisplayId = sourceDisplayId;
-                    if (targetDisplayId >= 0) s.intendedTargetDisplayId = targetDisplayId;
-                }
-                case VIRTUAL_MOUSE_RESET -> {
-                    if (safeDetail.contains("result=ok")) {
-                        s.resetSent = true;
-                        s.resetSentNormMs = normMs >= 0L ? normMs : receiptMs;
-                    } else if (safeDetail.contains("result=fail")) {
-                        s.resetFailed = true;
-                    }
-                }
-                case POINTER_CHOREOGRAPHER_DRAG_END -> {
-                    s.dragEndSeen = true;
-                    s.dragEndNormMs = normMs >= 0L ? normMs : receiptMs;
-                }
-                case WM_DRAG_END -> s.wmDragEnded = true;
-                case MULTI_DISPLAY_MOVER_EVENT -> s.lastMoverState = compact(safeDetail, 120);
-                case BOUNDS_RESTORE_DEFERRED -> s.boundsRestoreDeferred = true;
-                case ACTION_CANCEL_OBSERVED -> s.actionCancelObserved = true;
-                case ACTION_UP_OBSERVED -> s.actionUpObserved = true;
-                case EDGE_TILING_COMMITTED -> s.snapOutcome = "SOURCE_OR_EDGE_TILING";
-                case MAXIMIZE_COMMITTED -> s.snapOutcome = "MAXIMIZED";
-                case SNAP_COMMITTED -> {
-                    if ("UNKNOWN".equals(s.snapOutcome)) s.snapOutcome = "SNAP_COMMITTED";
-                }
-                case POINTER_DISPLAY_CHANGED -> {
-                    s.pointerMoved = true;
-                    s.lastPointerDisplay = targetDisplayId;
-                    if ("UNKNOWN".equals(s.firstCrossingDirection) && sourceDisplayId >= 0 && targetDisplayId >= 0 && sourceDisplayId != targetDisplayId) {
-                        s.firstCrossingDirection = "d" + sourceDisplayId + "->d" + targetDisplayId;
-                        s.pointerReturnedToSource = TriState.FALSE;
-                    } else if (!"UNKNOWN".equals(s.firstCrossingDirection) && targetDisplayId == s.sourceDisplayId) {
-                        s.pointerReturnedToSource = TriState.TRUE;
-                    }
-                }
-                case TASK_DISPLAY_CHANGED -> {
-                    boolean verifiedDumpsys = safeDetail.contains("verified_by_dumpsys");
-                    if (verifiedDumpsys && taskId > 0) {
-                        s.taskMovedVerified = true;
-                        s.actualTaskDisplayId = targetDisplayId;
-                        s.taskMatchStatus = "VERIFIED_DUMPSYS";
-                    } else if (s.identifiedTaskId > 0 && taskId == s.identifiedTaskId) {
-                        s.taskMovedVerified = true;
-                        if (targetDisplayId >= 0) s.actualTaskDisplayId = targetDisplayId;
-                        s.taskMatchStatus = "EXACT_MATCH";
-                    } else if (s.identifiedTaskId > 0 && taskId > 0 && !s.taskMovedVerified) {
-                        s.taskMatchStatus = "MISMATCH(expected=" + s.identifiedTaskId + ",saw=" + taskId + ")";
-                    } else if (!s.taskMovedVerified) {
-                        s.taskMatchStatus = "UNVERIFIED(no_identified_task)";
-                    }
-                }
-                case CONTINUOUS_DRAG_VERIFIED -> s.continuousDragVerified = true;
-                default -> {}
+        long sid = (s != null && !s.completed) ? s.id : 0L;
+        if (s != null && !s.completed) {
+            s.topologyAfterDrag = change.nextSummary();
+            if (change.invalidatesActiveDrag()) {
+                s.topologyInvalidationReason = change.reason();
+                s.overrideVerdict = "TOPOLOGY_INVALIDATED";
+                s.completed = true;
             }
         }
-        if (events.size() >= MAX_TIMELINE_EVENTS) events.removeFirst();
-        events.addLast(new TimelineEvent(
-                sessionId, normMs, rawLogMs, receiptMs, estLagMs, ambiguous, monotonicConverted,
-                type, effSrc, effDst, rawX, rawY, dpX, dpY, taskId, transitionId, safeDetail));
+        recordLocked(sid, EventType.TOPOLOGY_CHANGE_OBSERVED, nowMs, -1L, nowMs, 0L, clockSync.epochId(),
+                -1, -1, -1, -1,
+                change.changeType().name() + " invalidates=" + change.invalidatesActiveDrag() + " | " + change.reason());
     }
 
-    synchronized void observePointerDisplay(long nowMs, int displayId,
-                                            float rawX, float rawY, float dpX, float dpY,
-                                            boolean postReset) {
-        if (displayId < Display.DEFAULT_DISPLAY || currentSession == null) return;
+    synchronized void recordManualOrTransferEvent(boolean isManual, EventType type, long nowMs,
+                                                  int srcDisp, int dstDisp, int taskId, String detail) {
+        long sid = isManual ? 0L : currentSessionId();
+        SessionState s = currentSession;
+        if (!isManual && s != null && !s.completed) {
+            s.explicitTransferCommandExecuted = true;
+        }
+        recordLocked(sid, type, nowMs, -1L, nowMs, 0L, clockSync.epochId(), srcDisp, dstDisp, taskId, -1, detail);
+    }
+
+    synchronized void record(EventType type, long sourceMs, long readMs, int srcDisp, int dstDisp,
+                             float rawX, float rawY, float dpX, float dpY, int taskId, String detail) {
+        long sid = (type == EventType.NATIVE_TRANSFER_ATTEMPT || type == EventType.NATIVE_TRANSFER_RESULT)
+                ? 0L : currentSessionId();
+        recordLocked(sid, type, sourceMs, -1L, readMs, 0L, clockSync.epochId(), srcDisp, dstDisp, taskId, -1, detail);
+    }
+
+    synchronized void observePointerDisplay(long nowMs, int displayId, float rawX, float rawY,
+                                            float dpX, float dpY, boolean postReset) {
+        if (displayId < Display.DEFAULT_DISPLAY || currentSession == null || currentSession.completed) return;
         SessionState s = currentSession;
         int prev = s.lastPointerDisplay;
         s.lastPointerDisplay = displayId;
         if (s.sourceDisplayId < 0) s.sourceDisplayId = displayId;
         if (prev >= Display.DEFAULT_DISPLAY && prev != displayId) {
-            long resetDelta = s.resetSentNormMs >= 0L ? Math.max(0L, nowMs - s.resetSentNormMs) : -1L;
-            String note = (postReset ? "post_reset" : "during_drag")
-                    + (resetDelta >= 0L ? " +reset=" + resetDelta + "ms" : "");
-            recordLocked(s.id, EventType.POINTER_DISPLAY_CHANGED, nowMs, -1L, nowMs, 0L, false, false,
-                    prev, displayId, rawX, rawY, dpX, dpY, s.identifiedTaskId, -1, note);
+            recordLocked(s.id, EventType.POINTER_DISPLAY_CHANGED, nowMs, -1L, nowMs, 0L, clockSync.epochId(),
+                    prev, displayId, s.identifiedTaskId, -1, postReset ? "post_reset" : "during_drag");
         }
     }
 
+    /**
+     * DEV9 fix: NEVER forcefully terminate an active native drag session after a fixed 2s window!
+     * Long native drags (like s#18, 45.6s) MUST remain open until real WM_DRAG_END / ACTION_UP /
+     * ACTION_CANCEL / new drag start (or a generous stale guard).
+     */
     synchronized void finishPostResetObservation(long nowMs, long windowMs) {
         SessionState s = currentSession;
-        if (s == null) return;
-        OutcomeSummary o = s.toSummary();
-        String detail = "window=" + windowMs + "ms"
-                + " firstCrossing=" + o.firstCrossingDirection()
-                + " lastPtr=d" + o.lastPointerDisplay()
-                + " returned=" + o.pointerReturnedToSource()
-                + " snap=" + o.snapOutcome()
-                + " taskMoved=" + o.taskDisplayChanged();
-        if (o.pointerDisplayChanged() == TriState.TRUE && o.taskDisplayChanged() == TriState.TRUE) {
-            recordLocked(s.id, EventType.TRANSFER_SUCCESS, nowMs, -1L, nowMs, 0L, false, false,
-                    s.sourceDisplayId, s.intendedTargetDisplayId, Float.NaN, Float.NaN, Float.NaN, Float.NaN,
-                    s.identifiedTaskId, -1, detail);
-        } else if ("SOURCE_OR_EDGE_TILING".equals(o.snapOutcome()) || "MAXIMIZED".equals(o.snapOutcome())) {
-            recordLocked(s.id, EventType.TRANSFER_FAILED, nowMs, -1L, nowMs, 0L, false, false,
-                    s.sourceDisplayId, s.intendedTargetDisplayId, Float.NaN, Float.NaN, Float.NaN, Float.NaN,
-                    s.identifiedTaskId, -1, detail);
+        if (s == null || s.completed) return;
+        boolean nativelyClosed = s.wmDragEnded || s.actionUpObserved || s.actionCancelObserved;
+        boolean timedOut = (nowMs - s.startMs) >= EdgeSnapRecoveryStateMachine.STALE_ACTIVE_DRAG_MS;
+        if (nativelyClosed || timedOut) {
+            archiveCurrentSessionLocked();
         }
-        archiveCurrentSessionLocked();
     }
 
     synchronized void syncFromRecoverySnapshot(EdgeSnapRecoveryStateMachine.Snapshot snap) {
         if (snap == null || currentSession == null || snap.dragSessionId() != currentSession.id) return;
         SessionState s = currentSession;
-        if (!"NONE".equals(snap.nativeTransferMethod())) s.nativeTransferMethod = snap.nativeTransferMethod();
-        if (snap.commandLatencyMs() >= 0L) s.commandLatencyMs = snap.commandLatencyMs();
-        if (snap.totalVerifyLatencyMs() >= 0L) s.verifyLatencyMs = snap.totalVerifyLatencyMs();
+        if (snap.sourceDeskId() > 0) s.sourceDeskId = snap.sourceDeskId();
+        if (snap.resolvedTargetDeskId() > 0) s.resolvedTargetDeskId = snap.resolvedTargetDeskId();
         if (snap.actualTaskDisplayId() >= 0) s.actualTaskDisplayId = snap.actualTaskDisplayId();
-        if (!"UNKNOWN".equals(snap.restoredTaskBounds())) s.restoredBounds = snap.restoredTaskBounds();
-        if (!"UNKNOWN".equals(snap.destinationTaskBounds())) s.destinationBounds = snap.destinationTaskBounds();
-        if (!"UNKNOWN".equals(snap.recoveryVerdict())) s.recoveryVerdict = snap.recoveryVerdict();
-        if (!snap.abortReason().isEmpty()) s.abortReason = snap.abortReason();
+        if (snap.actualTaskDeskId() > 0) s.actualTaskDeskId = snap.actualTaskDeskId();
+        if (!"UNKNOWN".equals(snap.destinationTaskBounds())) {
+            s.destinationBounds = snap.destinationTaskBounds();
+            s.finalBounds = snap.destinationTaskBounds();
+        }
+        if (snap.dev9InterventionExecuted()) s.dev9InterventionExecuted = true;
+        if (snap.explicitTransferCommandExecuted()) s.explicitTransferCommandExecuted = true;
+    }
+
+    private void recordLocked(long sid, EventType type, long normMs, long rawLogMs, long recvMs, long lagMs, long epochId,
+                              int srcDisp, int dstDisp, int taskId, int trId, String detail) {
+        String safe = detail == null ? "" : detail;
+        SessionState s = currentSession;
+        if (s != null && !s.completed && sid == s.id && sid > 0L) {
+            switch (type) {
+                case SHARED_EDGE_APPROACH -> {
+                    if (s.sourceDisplayId < 0 && srcDisp >= 0) s.sourceDisplayId = srcDisp;
+                    if (s.intendedTargetDisplayId < 0 && dstDisp >= 0) s.intendedTargetDisplayId = dstDisp;
+                }
+                case VIRTUAL_MOUSE_RESET -> {
+                    if (safe.contains("result=ok")) {
+                        s.dev2ResetDone = true;
+                        s.resetReceiptMs = recvMs;
+                        s.resetEpochId = epochId;
+                        if (rawLogMs >= 0L) s.resetRawMonoMs = rawLogMs;
+                    }
+                }
+                case POINTER_CHOREOGRAPHER_DRAG_END -> s.dragEndSeen = true;
+                case WM_DRAG_END -> {
+                    s.wmDragEnded = true;
+                    s.wmDragEndReceiptMs = recvMs;
+                    s.wmDragEndEpochId = epochId;
+                    if (rawLogMs >= 0L) s.wmDragEndRawMonoMs = rawLogMs;
+                    if (srcDisp >= 0) s.dragEndDisplayId = srcDisp;
+                }
+                case SNAP_INDICATOR_CREATED -> s.snapCreated = true;
+                case SNAP_REQUESTED -> s.snapRequested = true;
+                case SNAP_COMMITTED -> { s.snapCommitted = true; s.sourceSnapOutcome = "EDGE_TILING_COMMITTED"; }
+                case MAXIMIZE_COMMITTED -> { s.snapCommitted = true; s.sourceSnapOutcome = "MAXIMIZED"; }
+                case ACTION_CANCEL_OBSERVED -> s.actionCancelObserved = true;
+                case ACTION_UP_OBSERVED -> s.actionUpObserved = true;
+                case POINTER_DISPLAY_CHANGED -> s.addCrossing(srcDisp, dstDisp, recvMs);
+                case NATIVE_MOVE_REQUESTED -> s.nativeMoveRequested = true;
+                case DESK_ACTIVATION_OBSERVED -> {
+                    if (taskId > 0 && s.actualTaskDeskId <= 0) s.actualTaskDeskId = taskId;
+                }
+                case TRANSITION_STARTED -> {
+                    if (trId > 0) {
+                        if (s.boundsRestoreTransitionId <= 0 && safe.toLowerCase(Locale.ROOT).contains("restore")) {
+                            s.boundsRestoreTransitionId = trId;
+                        } else if (s.nativeMoveRequested && s.nativeTransferTransitionId <= 0) {
+                            s.nativeTransferTransitionId = trId;
+                        }
+                    }
+                }
+                case TRANSITION_FINISHED -> {
+                    if (trId > 0 && trId == s.boundsRestoreTransitionId) {
+                        s.boundsRestoreTransitionFinished = true;
+                    } else if (trId > 0 && (trId == s.nativeTransferTransitionId || s.nativeReparentObserved)) {
+                        s.nativeTransitionFinished = true;
+                    } else if (safe.toLowerCase(Locale.ROOT).contains("restore")) {
+                        s.boundsRestoreTransitionFinished = true;
+                    }
+                }
+                case TASK_DISPLAY_CHANGED -> {
+                    if (safe.contains("display_move(") || safe.contains("verified_by_hierarchy")) {
+                        if (s.identifiedTaskId <= 0 || taskId <= 0 || taskId == s.identifiedTaskId) {
+                            s.nativeReparentObserved = true;
+                            if (dstDisp >= 0) s.actualTaskDisplayId = dstDisp;
+                            if (trId > 0 && s.nativeTransferTransitionId <= 0) s.nativeTransferTransitionId = trId;
+                        }
+                    }
+                }
+                default -> {}
+            }
+        }
+        if (events.size() >= MAX_TIMELINE_EVENTS) events.removeFirst();
+        events.addLast(new TimelineEvent(sid, normMs, rawLogMs, recvMs, lagMs, epochId, type, srcDisp, dstDisp, taskId, trId, safe));
     }
 
     private void archiveCurrentSessionLocked() {
         SessionState s = currentSession;
-        if (s == null || s.archived) return;
-        s.archived = true;
+        if (s == null) return;
+        s.completed = true;
         if (sessionHistory.size() >= MAX_SESSION_HISTORY) sessionHistory.removeFirst();
         sessionHistory.addLast(s.toSummary());
     }
@@ -583,27 +639,26 @@ final class EdgeSnapDiagnostics {
     synchronized OutcomeSummary outcomeSummary() {
         if (currentSession != null) return currentSession.toSummary();
         if (!sessionHistory.isEmpty()) return sessionHistory.peekLast();
-        return new OutcomeSummary(
-                0L, -1, "UNKNOWN", -1, -1, -1,
-                "UNKNOWN", -1, TriState.UNKNOWN,
+        return new OutcomeSummary(0L, -1, "UNKNOWN", -1, -1, -1, -1, -1, -1,
+                "UNKNOWN", 0, "none", -1, TriState.UNKNOWN, TriState.UNKNOWN, -1L,
+                "UNKNOWN", "UNKNOWN", -1, false,
+                "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN",
+                TriState.UNKNOWN, TriState.UNKNOWN,
                 "UNKNOWN", "UNKNOWN", "UNKNOWN",
-                TriState.UNKNOWN, TriState.UNKNOWN, -1L,
-                TriState.UNKNOWN, "UNKNOWN", false, false, false, "UNKNOWN", "UNKNOWN",
-                "NONE", -1L, -1L, TriState.UNKNOWN, "UNKNOWN", TriState.UNKNOWN, "UNKNOWN", "");
+                false, false, false, "UNKNOWN",
+                -1, false, 0,
+                false, false, -1, false,
+                false, false, false, false,
+                "UNKNOWN", "UNKNOWN", "NONE",
+                "UNVERIFIABLE", "NONE", "LOW", "NoDragSessionRecorded");
     }
 
-    synchronized List<OutcomeSummary> snapshotSessionHistory() {
-        List<OutcomeSummary> out = new ArrayList<>(sessionHistory);
-        if (currentSession != null && !currentSession.archived) out.add(currentSession.toSummary());
-        return out;
-    }
-
+    synchronized List<OutcomeSummary> snapshotSessionHistory() { return new ArrayList<>(sessionHistory); }
     synchronized List<TimelineEvent> snapshotEvents() { return new ArrayList<>(events); }
     synchronized List<BufferedLogLine> snapshotLogs() { return new ArrayList<>(logBuffer); }
 
     void startLogCollector() {
         if (!logRunning.compareAndSet(false, true)) return;
-        logCollectorStatus = "STARTING";
         recalibrateClockDirect();
         Thread t = new Thread(this::runLogCollector, "dex-snap-logcat");
         t.setDaemon(true);
@@ -616,12 +671,8 @@ final class EdgeSnapDiagnostics {
         logRunning.set(false);
         java.lang.Process p = logProcess;
         logProcess = null;
-        if (p != null) {
-            p.destroy();
-            if (p.isAlive()) p.destroyForcibly();
-        }
+        if (p != null) { p.destroy(); if (p.isAlive()) p.destroyForcibly(); }
         logThread = null;
-        if (!"STARTING".equals(logCollectorStatus)) logCollectorStatus = "STOPPED";
     }
 
     private void runLogCollector() {
@@ -629,93 +680,116 @@ final class EdgeSnapDiagnostics {
             java.lang.Process p = new ProcessBuilder("/system/bin/logcat", "-T", "1", "-v", "monotonic")
                     .redirectErrorStream(true).start();
             logProcess = p;
-            logCollectorStatus = "ACTIVE";
             try (var reader = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
                 while (logRunning.get() && (line = reader.readLine()) != null) {
-                    totalLinesRead++;
-                    long receiptMs = SystemClock.elapsedRealtime();
+                    long recvMs = SystemClock.elapsedRealtime();
                     if (!RELEVANT_LOG_LINE.matcher(line).find()) continue;
-                    matchedLines++;
-                    long monoMs = parseMonotonicMs(line);
-                    ingestLogLine(line, monoMs, receiptMs);
+                    ingestLogLine(line, parseMonotonicMs(line), recvMs);
                 }
             }
-            if (logRunning.get()) logCollectorStatus = "EXITED";
-        } catch (Throwable ex) {
-            if (logRunning.get()) {
-                logCollectorStatus = "ERROR:" + ex.getClass().getSimpleName()
-                        + (ex.getMessage() == null ? "" : ":" + compact(ex.getMessage(), 80));
-            }
+        } catch (Throwable ignored) {
         } finally {
             logRunning.set(false);
             java.lang.Process p = logProcess;
             logProcess = null;
-            if (p != null) {
-                p.destroy();
-                if (p.isAlive()) p.destroyForcibly();
-            }
+            if (p != null) { p.destroy(); if (p.isAlive()) p.destroyForcibly(); }
         }
     }
 
-    synchronized void ingestLogLine(String line, long rawMonotonicMs, long receiptElapsedMs) {
+    synchronized void ingestLogLine(String line, long rawMonoMs, long recvMs) {
         if (line == null || line.isBlank()) return;
-        String trimmed = compact(line, 260);
-        // Deduplicate exact identical consecutive log lines.
-        String dedupe = rawMonotonicMs + "|" + trimmed;
-        if (dedupe.equals(lastDedupeKey)) return;
-        lastDedupeKey = dedupe;
+        String trimmed = compact(line, 280);
+        String key = rawMonoMs + "|" + trimmed;
+        if (key.equals(lastDedupeKey)) return;
+        lastDedupeKey = key;
 
-        ClockDomainSynchronizer.NormalizedSample sample = clockSync.normalize(rawMonotonicMs, receiptElapsedMs);
+        var sample = clockSync.normalize(rawMonoMs, recvMs);
         LogEvidence ev = parseLogLineForEvidence(trimmed);
-
-        long sid = (currentSession != null && !currentSession.archived) ? currentSession.id : 0L;
+        // Attach to active native drag session even after PointerChoreographer drag-lock release!
+        long sid = (currentSession != null && !currentSession.completed) ? currentSession.id : 0L;
         RecoverySignalListener cb = listener;
 
-        if (ev != null && ev.type() == EventType.WM_DRAG_START) {
-            boolean belongsToCurrent = currentSession != null && !currentSession.archived
-                    && !currentSession.dragEndSeen && !currentSession.wmDragEnded
+        if (ev != null && ev.type() == EventType.WM_DRAG_START && ev.taskId() > 0 && ev.ctrlType() == 0) {
+            boolean activeSame = currentSession != null && !currentSession.completed
+                    && !currentSession.wmDragEnded
                     && (currentSession.identifiedTaskId <= 0 || currentSession.identifiedTaskId == ev.taskId());
-            if (ev.taskId() > 0 && ev.ctrlType() == 0) {
-                var cand = new EdgeSnapRecoveryStateMachine.PendingDragCandidate(
-                        ev.taskId(), ev.sourceDisplayId(), ev.ctrlType(),
-                        ev.bounds(), ev.windowingMode(), "ResizeTaskPositioner",
-                        sample.normalizedMs(), receiptElapsedMs);
-                if (!belongsToCurrent) {
-                    pendingCandidate = cand;
-                    sid = 0L;
-                    if (cb != null) cb.onDragCandidate(cand);
-                } else {
-                    currentSession.identifiedTaskId = ev.taskId();
-                    currentSession.taskIdentificationSource = "ResizeTaskPositioner";
-                    currentSession.ctrlType = ev.ctrlType();
-                    if (currentSession.sourceDisplayId < 0 && ev.sourceDisplayId() >= 0) {
-                        currentSession.sourceDisplayId = ev.sourceDisplayId();
-                    }
-                    if (!"UNKNOWN".equals(ev.bounds())) currentSession.originalBounds = ev.bounds();
-                    if (cb != null) {
-                        cb.onTaskIdentifiedLate(currentSession.id, ev.taskId(), ev.sourceDisplayId(),
-                                ev.ctrlType(), ev.bounds(), "ResizeTaskPositioner");
-                    }
+            var cand = new EdgeSnapRecoveryStateMachine.PendingDragCandidate(
+                    ev.taskId(), ev.srcDisp(), ev.ctrlType(), ev.bounds(), "freeform",
+                    "ResizeTaskPositioner", sample.normalizedMs(), recvMs);
+            if (!activeSame) {
+                pendingCandidate = cand;
+                sid = 0L;
+                if (cb != null) cb.onDragCandidate(cand);
+            } else {
+                currentSession.identifiedTaskId = ev.taskId();
+                currentSession.taskIdentificationSource = "ResizeTaskPositioner";
+                if (currentSession.sourceDisplayId < 0 && ev.srcDisp() >= 0) currentSession.sourceDisplayId = ev.srcDisp();
+                if ("UNKNOWN".equals(currentSession.originalBounds) && !"UNKNOWN".equals(ev.bounds())) {
+                    currentSession.originalBounds = ev.bounds();
                 }
+                if (cb != null) cb.onTaskIdentifiedLate(sid, ev.taskId(), ev.srcDisp(), ev.ctrlType(), ev.bounds(), "ResizeTaskPositioner");
+            }
+        }
+
+        // Update rich session fields while preserving raw coordinates & indicator transitions.
+        if (ev != null && currentSession != null && !currentSession.completed && sid == currentSession.id && sid > 0L) {
+            SessionState s = currentSession;
+            if (ev.type() == EventType.BOUNDS_RESTORE_DEFERRED) {
+                s.boundsRestoreDeferredCount++;
+                if (s.boundsRestoreDeferredFirstMs < 0) s.boundsRestoreDeferredFirstMs = rawMonoMs;
+                s.boundsRestoreDeferredLastMs = rawMonoMs;
+                if (s.boundsRestoreDeferredCount > 1) {
+                    // Aggregate repetitive lines without polluting timeline spam.
+                    return;
+                }
+            }
+            if (ev.type() == EventType.BOUNDS_RESTORE_REQUEST && !"UNKNOWN".equals(ev.bounds())) {
+                s.restoredBounds = ev.bounds();
+            }
+            if (ev.type() == EventType.WM_DRAG_END) {
+                if (!"UNKNOWN".equals(ev.rawCoords())) {
+                    s.rawDragEndCoords = ev.rawCoords();
+                    s.dragEndCoordSpace = "RAW_WMSHELL_LOG";
+                }
+                if (ev.srcDisp() >= 0) s.dragEndDisplayId = ev.srcDisp();
+            }
+            if (ev.type() == EventType.MULTI_DISPLAY_MOVER_END) {
+                if (ev.sameDisplayFallback()) s.sameDisplayFallback = true;
+                if (!"UNKNOWN".equals(ev.bounds())) s.finalBounds = ev.bounds();
+            }
+            if (!"UNKNOWN".equals(ev.indicator())) {
+                if (!s.dev2ResetDone) {
+                    s.snapIndicatorBeforeReset = ev.indicator();
+                } else {
+                    s.snapIndicatorAfterReset = ev.indicator();
+                }
+                s.finalSnapIndicator = ev.indicator();
+            }
+            if (ev.type() == EventType.DESK_ACTIVATION_OBSERVED && ev.deskId() > 0) {
+                s.actualTaskDeskId = ev.deskId();
             }
         }
 
         if (logBuffer.size() >= MAX_LOG_LINES) logBuffer.removeFirst();
-        logBuffer.addLast(new BufferedLogLine(sid, sample.normalizedMs(), rawMonotonicMs,
-                receiptElapsedMs, sample.estimatedDeliveryLatencyMs(), trimmed));
+        logBuffer.addLast(new BufferedLogLine(sid, sample.normalizedMs(), rawMonoMs, recvMs, sample.calibrationEpochId(), trimmed));
 
         if (ev != null) {
-            recordLocked(sid, ev.type(), sample.normalizedMs(), rawMonotonicMs, receiptElapsedMs,
-                    sample.estimatedDeliveryLatencyMs(), sample.orderingAmbiguous(), rawMonotonicMs >= 0L,
-                    ev.sourceDisplayId(), ev.targetDisplayId(), Float.NaN, Float.NaN, Float.NaN, Float.NaN,
-                    ev.taskId(), ev.transitionId(), ev.line());
+            recordLocked(sid, ev.type(), sample.normalizedMs(), rawMonoMs, recvMs, sample.estimatedDeliveryLatencyMs(),
+                    sample.calibrationEpochId(), ev.srcDisp(), ev.dstDisp(), ev.taskId(), ev.trId(), ev.line());
             if (cb != null && sid > 0L) {
-                if (ev.type() == EventType.EDGE_TILING_COMMITTED || ev.type() == EventType.MAXIMIZE_COMMITTED
-                        || ev.type() == EventType.SNAP_HANDLER_EXECUTED) {
+                if (ev.type() == EventType.SNAP_COMMITTED || ev.type() == EventType.MAXIMIZE_COMMITTED
+                        || ev.type() == EventType.SNAP_REQUESTED) {
                     cb.onSnapOutcome(sid, ev.taskId(), ev.type().name(), ev.bounds());
+                } else if (ev.type() == EventType.ACTION_CANCEL_OBSERVED) {
+                    cb.onActionCancel(sid, recvMs);
                 } else if (ev.type() == EventType.WM_DRAG_END) {
-                    cb.onWmDragEnd(sid, ev.taskId(), ev.sourceDisplayId());
+                    cb.onWmDragEnd(sid, ev.taskId(), ev.srcDisp(), recvMs,
+                            currentSession != null && currentSession.snapCommitted);
+                } else if (ev.type() == EventType.TASK_DISPLAY_CHANGED
+                        && currentSession != null && currentSession.nativeReparentObserved) {
+                    cb.onNativeTransferCommitted(sid, ev.taskId(), ev.srcDisp(), ev.dstDisp(),
+                            currentSession.actualTaskDeskId);
                 }
             }
         }
@@ -726,287 +800,292 @@ final class EdgeSnapDiagnostics {
         Matcher m = MONOTONIC_STAMP.matcher(logcatLine);
         if (!m.find()) return -1L;
         try {
-            double seconds = Double.parseDouble(m.group(1));
-            if (!Double.isFinite(seconds) || seconds < 0.0) return -1L;
-            return Math.round(seconds * 1000.0);
-        } catch (NumberFormatException ignored) {
-            return -1L;
-        }
+            double s = Double.parseDouble(m.group(1));
+            return (Double.isFinite(s) && s >= 0.0) ? Math.round(s * 1000.0) : -1L;
+        } catch (NumberFormatException ignored) { return -1L; }
     }
 
     static LogEvidence parseLogLineForEvidence(String line) {
-        if (line == null || line.isBlank()) return null;
-        if (STACK_TRACE_REJECT_PATTERN.matcher(line).find()) return null;
+        if (line == null || line.isBlank() || STACK_TRACE_REJECT_PATTERN.matcher(line).find()) return null;
 
         int taskId = extractInt(TASK_ID_PATTERN, line, -1);
         int ctrlType = extractInt(CTRL_TYPE_PATTERN, line, -1);
         int srcDisp = extractInt(DISPLAY_ID_PATTERN, line, -1);
-        int dstDisp = extractInt(DISPLAY_CHANGE_TARGET_PATTERN, line, -1);
+        int deskId = extractInt(DESK_ID_PATTERN, line, -1);
         int trId = extractInt(TRANSITION_ID_PATTERN, line, -1);
-        String bounds = extractBounds(line);
-        String mode = extractString(WINDOWING_MODE_PATTERN, line, "unknown");
+        String indicator = extractGroup(INDICATOR_TYPE_PATTERN, line, "UNKNOWN");
+        String restoredBounds = extractRestoredBounds(line);
+        String bounds = !"UNKNOWN".equals(restoredBounds) ? restoredBounds : extractBounds(line);
+        String rawCoords = extractRawCoords(line);
+        boolean sameDisplay = line.toLowerCase(Locale.ROOT).contains("samedisplay=true")
+                || line.toLowerCase(Locale.ROOT).contains("falling back to single-display move");
+        String compactLine = compact(line, 200);
 
+        // 1. Check ACTION_UP & ACTION_CANCEL FIRST so they are NEVER misclassified as WM_DRAG_START!
+        if (ACTION_CANCEL_PATTERN.matcher(line).find()) {
+            return new LogEvidence(EventType.ACTION_CANCEL_OBSERVED, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, sameDisplay, compactLine);
+        }
+        if (ACTION_UP_PATTERN.matcher(line).find()) {
+            return new LogEvidence(EventType.ACTION_UP_OBSERVED, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, sameDisplay, compactLine);
+        }
+
+        // 2. PointerChoreographer cursor display crossing
+        Matcher mc = MOVING_CURSOR_PATTERN.matcher(line);
+        if (mc.find()) {
+            return new LogEvidence(EventType.POINTER_DISPLAY_CHANGED, taskId, ctrlType,
+                    safeParseInt(mc.group(1), srcDisp), safeParseInt(mc.group(2), -1),
+                    deskId, trId, bounds, indicator, rawCoords, false, compactLine);
+        }
+
+        // 3. Verified task reparent pair display_move(tid=..., src->dst)
         Matcher dm = DISPLAY_MOVE_PAIR_PATTERN.matcher(line);
         if (dm.find()) {
             if (taskId <= 0 && dm.group(1) != null) taskId = safeParseInt(dm.group(1), -1);
-            srcDisp = safeParseInt(dm.group(2), srcDisp);
-            dstDisp = safeParseInt(dm.group(3), dstDisp);
-            return new LogEvidence(EventType.TASK_DISPLAY_CHANGED, taskId, ctrlType, srcDisp, dstDisp, trId,
-                    bounds, mode, compact(line, 200));
+            return new LogEvidence(EventType.TASK_DISPLAY_CHANGED, taskId, ctrlType,
+                    safeParseInt(dm.group(2), srcDisp), safeParseInt(dm.group(3), -1),
+                    deskId, trId, bounds, indicator, rawCoords, false, compactLine);
         }
+
+        // 4. Bounds restore (aggregate deferred lines)
         if (BOUNDS_RESTORE_DEFERRED_PATTERN.matcher(line).find()) {
-            return new LogEvidence(EventType.BOUNDS_RESTORE_DEFERRED, taskId, ctrlType, srcDisp, dstDisp, trId,
-                    bounds, mode, compact(line, 200));
+            return new LogEvidence(EventType.BOUNDS_RESTORE_DEFERRED, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
         }
-        if (MULTI_DISPLAY_MOVER_PATTERN.matcher(line).find()) {
-            return new LogEvidence(EventType.MULTI_DISPLAY_MOVER_EVENT, taskId, ctrlType, srcDisp, dstDisp, trId,
-                    bounds, mode, compact(line, 200));
+        if (BOUNDS_RESTORE_START_PATTERN.matcher(line).find()) {
+            return new LogEvidence(EventType.BOUNDS_RESTORE_REQUEST, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
         }
-        if (APP_TILED_PATTERN.matcher(line).find()) {
-            return new LogEvidence(EventType.EDGE_TILING_COMMITTED, taskId, ctrlType, srcDisp, dstDisp, trId,
-                    bounds, mode, compact(line, 200));
+
+        // 5. WMShell move request vs desk activation vs transitions
+        if (ADD_MOVE_REQUEST_PATTERN.matcher(line).find()) {
+            return new LogEvidence(EventType.NATIVE_MOVE_REQUESTED, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
         }
-        if (MAXIMIZE_PATTERN.matcher(line).find()) {
-            return new LogEvidence(EventType.MAXIMIZE_COMMITTED, taskId, ctrlType, srcDisp, dstDisp, trId,
-                    bounds, mode, compact(line, 200));
+        if (ADD_DESK_ACTIVATION_PATTERN.matcher(line).find()) {
+            return new LogEvidence(EventType.DESK_ACTIVATION_OBSERVED, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
         }
+        if (TRANSITION_FINISHED_PATTERN.matcher(line).find()) {
+            return new LogEvidence(EventType.TRANSITION_FINISHED, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
+        }
+        if (TRANSACTION_READY_PATTERN.matcher(line).find()) {
+            return new LogEvidence(EventType.TRANSACTION_READY, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
+        }
+        if (START_TRANSITION_PATTERN.matcher(line).find()) {
+            return new LogEvidence(EventType.TRANSITION_STARTED, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
+        }
+
+        // 6. MultiDisplayTaskMover
+        if (MULTI_DISPLAY_MOVER_END_PATTERN.matcher(line).find()) {
+            return new LogEvidence(EventType.MULTI_DISPLAY_MOVER_END, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, sameDisplay, compactLine);
+        }
+        if (MULTI_DISPLAY_MOVER_UPDATE_PATTERN.matcher(line).find()) {
+            return new LogEvidence(EventType.MULTI_DISPLAY_MOVER_UPDATE, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, sameDisplay, compactLine);
+        }
+
+        // 7. ResizeTaskPositioner / Touch drag start & end
         if (WM_DRAG_START_PATTERN.matcher(line).find()) {
-            return new LogEvidence(EventType.WM_DRAG_START, taskId, ctrlType, srcDisp, -1, trId,
-                    bounds, mode, compact(line, 200));
+            EventType type = ACTION_DOWN_PATTERN.matcher(line).find() && !line.contains("onDragPositioningStart")
+                    ? EventType.ACTION_DOWN_OBSERVED : EventType.WM_DRAG_START;
+            return new LogEvidence(type, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
         }
         if (WM_DRAG_END_PATTERN.matcher(line).find()) {
-            return new LogEvidence(EventType.WM_DRAG_END, taskId, ctrlType, srcDisp, -1, trId,
-                    bounds, mode, compact(line, 200));
+            return new LogEvidence(EventType.WM_DRAG_END, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
         }
-        if (SNAP_HANDLER_PATTERN.matcher(line).find()) {
-            return new LogEvidence(EventType.SNAP_HANDLER_EXECUTED, taskId, ctrlType, srcDisp, dstDisp, trId,
-                    bounds, mode, compact(line, 200));
-        }
+
+        // 8. Visual snap indicator lifecycle
         if (SNAP_INDICATOR_CREATED_PATTERN.matcher(line).find()) {
-            return new LogEvidence(EventType.SNAP_INDICATOR_CREATED, taskId, ctrlType, srcDisp, dstDisp, trId,
-                    bounds, mode, compact(line, 200));
+            return new LogEvidence(EventType.SNAP_INDICATOR_CREATED, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
         }
-        if (SNAP_RELEASED_PATTERN.matcher(line).find()) {
-            return new LogEvidence(EventType.SNAP_INDICATOR_RELEASED, taskId, ctrlType, srcDisp, dstDisp, trId,
-                    bounds, mode, compact(line, 200));
+        if (SNAP_INDICATOR_RELEASED_PATTERN.matcher(line).find()) {
+            return new LogEvidence(EventType.SNAP_INDICATOR_RELEASED, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
+        }
+        if (SNAP_INDICATOR_SET_PATTERN.matcher(line).find()) {
+            return new LogEvidence(EventType.SNAP_INDICATOR_SET, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
+        }
+        if (SNAP_REQUESTED_PATTERN.matcher(line).find()) {
+            return new LogEvidence(EventType.SNAP_REQUESTED, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
+        }
+        if (MAXIMIZE_PATTERN.matcher(line).find()) {
+            return new LogEvidence(EventType.MAXIMIZE_COMMITTED, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
         }
         if (SNAP_COMMITTED_PATTERN.matcher(line).find()) {
-            return new LogEvidence(EventType.SNAP_COMMITTED, taskId, ctrlType, srcDisp, dstDisp, trId,
-                    bounds, mode, compact(line, 200));
+            return new LogEvidence(EventType.SNAP_COMMITTED, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
         }
-        if (SNAP_ACTIVATED_PATTERN.matcher(line).find()) {
-            return new LogEvidence(EventType.SNAP_INDICATOR_ACTIVATED, taskId, ctrlType, srcDisp, dstDisp, trId,
-                    bounds, mode, compact(line, 200));
-        }
-        if (ACTION_CANCEL_PATTERN.matcher(line).find()) {
-            return new LogEvidence(EventType.ACTION_CANCEL_OBSERVED, taskId, ctrlType, srcDisp, dstDisp, trId,
-                    bounds, mode, compact(line, 200));
-        }
-        if (ACTION_UP_PATTERN.matcher(line).find()) {
-            return new LogEvidence(EventType.ACTION_UP_OBSERVED, taskId, ctrlType, srcDisp, dstDisp, trId,
-                    bounds, mode, compact(line, 200));
-        }
-        if (!TASK_DISPLAY_CHANGE_REJECT_PATTERN.matcher(line).find()
-                && TASK_DISPLAY_CHANGE_PATTERN.matcher(line).find()) {
-            return new LogEvidence(EventType.TASK_DISPLAY_CHANGED, taskId, ctrlType, srcDisp, dstDisp, trId,
-                    bounds, mode, compact(line, 200));
-        }
+
+        // 9. PointerChoreographer drag-lock end (NOT equivalent to native drag end!)
         if (CHOREOGRAPHER_DRAG_END_PATTERN.matcher(line).find()) {
-            return new LogEvidence(EventType.POINTER_CHOREOGRAPHER_DRAG_END, taskId, ctrlType, srcDisp, -1, trId,
-                    bounds, mode, compact(line, 200));
+            return new LogEvidence(EventType.POINTER_CHOREOGRAPHER_DRAG_END, taskId, ctrlType, srcDisp, -1, deskId, trId, bounds, indicator, rawCoords, false, compactLine);
+        }
+        if (TASK_DISPLAY_CHANGE_REJECT_PATTERN.matcher(line).find()) {
+            return null;
         }
         return null;
     }
 
     static String renderReport(
-            String timestampIso,
-            String manufacturer,
-            String model,
-            String androidRelease,
-            int androidApi,
-            String oneUiPlatform,
-            int shizukuUid,
-            String dev2SettingsSummary,
-            String clockStatus,
-            long topologyGeneration,
-            String displayIdentitiesSummary,
-            String routeCapabilitiesSummary,
-            String exactTransferSupport,
-            String handoffCapabilityState,
-            String buttonObserverSummary,
-            String manualTransferSummary,
-            OutcomeSummary outcome,
-            List<OutcomeSummary> sessions,
-            List<TimelineEvent> timeline,
-            List<BufferedLogLine> logs,
-            String firmwareContext
+            String dev, String androidVer, String oneUi, int uid,
+            String clockState, long topoGen, String displayDeskMap,
+            String nativeTransferCap, String nativeContinuityCap, String slowFirstEdgeCap,
+            String explicitTransferCap, String observedCrossings, String configuredRoutes,
+            String mouseDev, String btnObs, String dev9Mode, String manualSummary,
+            OutcomeSummary o, List<OutcomeSummary> history,
+            List<TimelineEvent> timeline, List<BufferedLogLine> logs
     ) {
-        StringBuilder sb = new StringBuilder(16_384);
-        sb.append("DexAdvanced MultiMonitor 1.2.1-dev.8 — Exact Task Transfer & Native Drag Handoff Diagnostic\n");
-        sb.append("timestamp=").append(timestampIso).append('\n');
-        sb.append("device=").append(manufacturer).append(' ').append(model)
-                .append(" android=").append(androidRelease).append(" (API ").append(androidApi).append(")")
-                .append(" oneUiPlatform=").append(oneUiPlatform)
-                .append(" shizukuUid=").append(shizukuUid).append('\n');
-        sb.append("DEV2RegressionStatus=UNCHANGED (uinput, REL_X=1, 2dp, 0.5dp, 20ms, 0ms default)\n");
-        sb.append("clockCalibration=").append(clockStatus).append('\n');
-        sb.append("topologyGeneration=").append(topologyGeneration).append('\n');
-        sb.append("stableDisplays:\n").append(displayIdentitiesSummary).append('\n');
-        sb.append("directionalRoutes=").append(routeCapabilitiesSummary).append('\n');
-        sb.append("exactTargetTransferCapability=").append(exactTransferSupport).append('\n');
-        sb.append("nativeDragHandoffCapability=").append(handoffCapabilityState).append('\n');
-        sb.append("physicalButtonObserver=").append(buttonObserverSummary).append('\n');
-        sb.append("latestManualTransfer=").append(manualTransferSummary).append('\n');
-        sb.append("dev2Settings=").append(dev2SettingsSummary).append("\n\n");
+        StringBuilder sb = new StringBuilder(20_480);
+        sb.append("=== DEV9 NATIVE DRAG CONTINUITY REPORT ===\n");
+        sb.append("ModuleVersion=1.2.1-dev.9\n");
+        sb.append("DEV9Mode=").append(dev9Mode).append('\n');
+        sb.append("Device=").append(dev).append('\n');
+        sb.append("AndroidVersion=").append(androidVer).append('\n');
+        sb.append("OneUiPlatform=").append(oneUi).append('\n');
+        sb.append("ShizukuUid=").append(uid).append('\n');
+        sb.append("DEV2RegressionStatus=UNCHANGED\n");
+        sb.append("ClockCalibrationState=").append(clockState).append('\n');
+        sb.append("TopologyGeneration=").append(topoGen).append('\n');
+        sb.append("DisplayDeskMap=").append(displayDeskMap).append('\n');
+        sb.append("NativeDragCapability=").append(nativeTransferCap).append('\n');
+        sb.append("NativeDragContinuityObserved=").append(nativeContinuityCap).append('\n');
+        sb.append("SlowFirstEdgeCrossingStatus=").append(slowFirstEdgeCap).append('\n');
+        sb.append("NativeExactTransferCapability=").append(nativeTransferCap).append('\n');
+        sb.append("ExplicitExactTransferCapability=").append(explicitTransferCap).append('\n');
+        sb.append("ObservedPointerCrossings=").append(observedCrossings).append('\n');
+        sb.append("ConfiguredExplicitRoutes=").append(configuredRoutes).append('\n');
+        sb.append("PhysicalMouseDevice=").append(mouseDev).append('\n');
+        sb.append("PhysicalButtonObserver=").append(btnObs).append('\n');
+        sb.append("PhysicalButtonContinuityVerified=UNAVAILABLE\n");
+        sb.append("LatestManualTransfer=").append(manualSummary).append("\n\n");
 
-        sb.append("=== DEV8 SESSION OUTCOME ===\n");
-        sb.append("DragSessionId=").append(outcome.dragSessionId() > 0 ? "s#" + outcome.dragSessionId() : "NONE").append('\n');
-        sb.append("IdentifiedTaskId=").append(outcome.identifiedTaskId() > 0 ? outcome.identifiedTaskId() : "UNKNOWN").append('\n');
-        sb.append("TaskIdentificationSource=").append(outcome.taskIdentificationSource()).append('\n');
-        sb.append("SourceDisplayId=").append(outcome.sourceDisplayId() >= 0 ? outcome.sourceDisplayId() : "UNKNOWN").append('\n');
-        sb.append("IntendedTargetDisplayId=").append(outcome.intendedTargetDisplayId() >= 0 ? outcome.intendedTargetDisplayId() : "UNKNOWN").append('\n');
-        sb.append("ActualTaskDisplayId=").append(outcome.actualTaskDisplayId() >= 0 ? outcome.actualTaskDisplayId() : "UNKNOWN").append('\n');
-        sb.append("FirstCrossingDirection=").append(outcome.firstCrossingDirection()).append('\n');
-        sb.append("LastPointerDisplay=").append(outcome.lastPointerDisplay() >= 0 ? "d" + outcome.lastPointerDisplay() : "UNKNOWN").append('\n');
-        sb.append("PointerReturnedToSource=").append(outcome.pointerReturnedToSource()).append('\n');
-        sb.append("OriginalTaskBounds=").append(outcome.originalTaskBounds()).append('\n');
-        sb.append("RestoredTaskBounds=").append(outcome.restoredTaskBounds()).append('\n');
-        sb.append("DestinationTaskBounds=").append(outcome.destinationTaskBounds()).append('\n');
-        sb.append("PointerLockReleased=").append(outcome.dragLockReleased())
-                .append(outcome.resetToDragEndMs() >= 0 ? " (+" + outcome.resetToDragEndMs() + "ms norm after reset)" : "").append('\n');
-        sb.append("PointerCrossed=").append(outcome.pointerDisplayChanged()).append('\n');
-        sb.append("SnapOutcome=").append(outcome.snapOutcome()).append('\n');
-        sb.append("ActionCancelObserved=").append(outcome.actionCancelObserved() ? "TRUE" : "UNKNOWN").append('\n');
-        sb.append("ActionUpObserved=").append(outcome.actionUpObserved() ? "TRUE" : "UNKNOWN").append('\n');
-        sb.append("BoundsRestoreDeferred=").append(outcome.boundsRestoreDeferredObserved() ? "TRUE" : "UNKNOWN").append('\n');
-        sb.append("MultiDisplayTaskMoverLast=").append(outcome.lastMoverState()).append('\n');
-        sb.append("TransitionIds=").append(outcome.transitionIds()).append('\n');
-        sb.append("NativeTransferMethod=").append(outcome.nativeTransferMethod()).append('\n');
-        sb.append("CommandLatencyMs=").append(outcome.commandLatencyMs() >= 0 ? outcome.commandLatencyMs() : "UNKNOWN")
-                .append(" VerifyLatencyMs=").append(outcome.verifyLatencyMs() >= 0 ? outcome.verifyLatencyMs() : "UNKNOWN").append('\n');
-        sb.append("TaskTransferVerified=").append(outcome.taskDisplayChanged())
-                .append(" (").append(outcome.taskMatchStatus()).append(")\n");
-        sb.append("ContinuousDragVerified=").append(outcome.continuousDragVerified()).append('\n');
-        sb.append("FinalVerdict=").append(outcome.recoveryVerdict()).append('\n');
-        sb.append("AbortReason=").append(outcome.abortReason().isEmpty() ? "NONE" : outcome.abortReason()).append("\n\n");
+        sb.append("DragSessionId=").append(o.dragSessionId() > 0 ? "s#" + o.dragSessionId() : "NONE").append('\n');
+        sb.append("IdentifiedTaskId=").append(o.identifiedTaskId() > 0 ? o.identifiedTaskId() : "UNKNOWN").append('\n');
+        sb.append("TaskIdentificationSource=").append(o.taskIdentificationSource()).append('\n');
+        sb.append("SourceDisplayId=").append(o.sourceDisplayId() >= 0 ? o.sourceDisplayId() : "UNKNOWN").append('\n');
+        sb.append("SourceDeskId=").append(o.sourceDeskId() > 0 ? o.sourceDeskId() : "UNKNOWN").append('\n');
+        sb.append("IntendedTargetDisplayId=").append(o.intendedTargetDisplayId() >= 0 ? o.intendedTargetDisplayId() : "UNKNOWN").append('\n');
+        sb.append("ResolvedTargetDeskId=").append(o.resolvedTargetDeskId() > 0 ? o.resolvedTargetDeskId() : "UNKNOWN").append('\n');
+        sb.append("ActualTaskDisplayId=").append(o.actualTaskDisplayId() >= 0 ? o.actualTaskDisplayId() : "UNKNOWN").append('\n');
+        sb.append("ActualTaskDeskId=").append(o.actualTaskDeskId() > 0 ? o.actualTaskDeskId() : "UNKNOWN").append('\n');
+        sb.append("PointerLockReleased=").append(o.pointerLockReleased()).append('\n');
+        sb.append("FirstEdgeDirection=").append(o.firstCrossingDirection()).append('\n');
+        sb.append("TotalPointerCrossings=").append(o.totalPointerCrossings()).append('\n');
+        sb.append("CrossingHistory=").append(o.crossingHistory()).append('\n');
+        sb.append("LastPointerDisplay=").append(o.lastPointerDisplay() >= 0 ? "d" + o.lastPointerDisplay() : "UNKNOWN").append('\n');
+        sb.append("PointerReturnedToSource=").append(o.pointerReturnedToSource()).append('\n');
+        sb.append("NativeDragSurvivedFirstReset=").append(o.nativeDragSurvivedFirstReset()).append('\n');
+        sb.append("PostResetNativeDragDuration=").append(o.postResetNativeDragDurationMs() >= 0 ? o.postResetNativeDragDurationMs() + "ms" : "UNKNOWN").append('\n');
+        sb.append("RawNativeDragEndCoordinates=").append(o.rawNativeDragEndCoordinates()).append('\n');
+        sb.append("NativeDragEndCoordinateSpace=").append(o.nativeDragEndCoordinateSpace()).append('\n');
+        sb.append("NativeDragEndDisplayId=").append(o.nativeDragEndDisplayId() >= 0 ? o.nativeDragEndDisplayId() : "UNKNOWN").append('\n');
+        sb.append("SameDisplayFallbackObserved=").append(o.sameDisplayFallbackObserved() ? "TRUE" : "FALSE").append('\n');
+        sb.append("OriginalTaskBounds=").append(o.originalTaskBounds()).append('\n');
+        sb.append("RestoredTaskBounds=").append(o.restoredTaskBounds()).append('\n');
+        sb.append("DestinationTaskBounds=").append(o.destinationTaskBounds()).append('\n');
+        sb.append("FinalTaskBounds=").append(o.finalTaskBounds()).append('\n');
+        sb.append("SnapIndicatorBeforeReset=").append(o.snapIndicatorBeforeReset()).append('\n');
+        sb.append("SnapIndicatorAfterReset=").append(o.snapIndicatorAfterReset()).append('\n');
+        sb.append("FinalSnapIndicator=").append(o.finalSnapIndicator()).append('\n');
+        sb.append("SnapIndicatorCreated=").append(o.snapIndicatorCreated() ? "TRUE" : "UNKNOWN").append('\n');
+        sb.append("SnapRequested=").append(o.snapRequested() ? "TRUE" : "UNKNOWN").append('\n');
+        sb.append("SnapCommitted=").append(o.snapCommitted() ? "TRUE" : "UNKNOWN").append('\n');
+        sb.append("SourceSnapOutcome=").append(o.sourceSnapOutcome()).append('\n');
+        sb.append("BoundsRestoreTransitionId=").append(o.boundsRestoreTransitionId() > 0 ? o.boundsRestoreTransitionId() : "NONE").append('\n');
+        sb.append("BoundsRestoreTransitionFinished=").append(o.boundsRestoreTransitionFinished() ? "TRUE" : "UNKNOWN").append('\n');
+        sb.append("BoundsRestoreDeferredCount=").append(o.boundsRestoreDeferredCount()).append('\n');
+        sb.append("NativeMoveRequested=").append(o.nativeMoveRequested() ? "TRUE" : "FALSE").append('\n');
+        sb.append("NativeReparentObserved=").append(o.nativeReparentObserved() ? "TRUE" : "FALSE").append('\n');
+        sb.append("NativeTransferTransitionId=").append(o.nativeTransferTransitionId() > 0 ? o.nativeTransferTransitionId() : "NONE").append('\n');
+        sb.append("NativeTransitionFinished=").append(o.nativeTransitionFinished() ? "TRUE" : "UNKNOWN").append('\n');
+        sb.append("ActionCancelObserved=").append(o.actionCancelObserved() ? "TRUE" : "FALSE").append('\n');
+        sb.append("ActionUpObserved=").append(o.actionUpObserved() ? "TRUE" : "FALSE").append('\n');
+        sb.append("DEV9InterventionExecuted=").append(o.dev9InterventionExecuted() ? "TRUE" : "FALSE").append('\n');
+        sb.append("ExplicitTransferCommandExecuted=").append(o.explicitTransferCommandExecuted() ? "TRUE" : "FALSE").append('\n');
+        sb.append("TopologyBeforeDrag=").append(o.topologyBeforeDrag()).append('\n');
+        sb.append("TopologyAfterDrag=").append(o.topologyAfterDrag()).append('\n');
+        sb.append("TopologyInvalidationReason=").append(o.topologyInvalidationReason()).append('\n');
+        sb.append("FinalVerdict=").append(o.finalVerdict()).append('\n');
+        sb.append("FailureClassification=").append(o.failureClassification()).append('\n');
+        sb.append("EvidenceConfidence=").append(o.evidenceConfidence()).append('\n');
+        sb.append("UnresolvedFields=").append(o.unresolvedFields()).append("\n\n");
 
-        if (sessions != null && !sessions.isEmpty()) {
-            sb.append("=== SESSION HISTORY (").append(sessions.size()).append(" recent) ===\n");
-            for (OutcomeSummary s : sessions) {
-                sb.append("- s#").append(s.dragSessionId())
-                        .append(" firstCross=").append(s.firstCrossingDirection())
-                        .append(" lastPtr=").append(s.lastPointerDisplay() >= 0 ? "d" + s.lastPointerDisplay() : "?")
-                        .append(" ret=").append(s.pointerReturnedToSource())
-                        .append(" task=").append(s.identifiedTaskId() > 0 ? s.identifiedTaskId() : "UNKNOWN")
-                        .append(" snap=").append(s.snapOutcome())
-                        .append(" tr=").append(s.transitionIds())
-                        .append(" taskMoved=").append(s.taskDisplayChanged()).append('\n');
+        if (!history.isEmpty()) {
+            sb.append("=== SESSION HISTORY (").append(history.size()).append(") ===\n");
+            for (OutcomeSummary h : history) {
+                appendSafe(sb, "- s#" + h.dragSessionId() + " task=" + (h.identifiedTaskId() > 0 ? h.identifiedTaskId() : "UNKNOWN")
+                        + " first=" + h.firstCrossingDirection() + " crossings=" + h.totalPointerCrossings()
+                        + " survived=" + h.nativeDragSurvivedFirstReset()
+                        + " dur=" + (h.postResetNativeDragDurationMs() >= 0 ? h.postResetNativeDragDurationMs() + "ms" : "UNKNOWN")
+                        + " ind=" + h.finalSnapIndicator()
+                        + " verdict=" + h.finalVerdict() + "\n");
             }
             sb.append('\n');
         }
 
-        sb.append("=== NORMALIZED TIMELINE (").append(timeline.size()).append(" events; s#manual=isolated) ===\n");
-        if (timeline.isEmpty()) {
-            sb.append("(no drag events captured yet)\n");
-        } else {
-            for (TimelineEvent ev : timeline) {
-                if (!appendSafe(sb, "- " + ev.format() + "\n")) break;
-            }
+        sb.append("=== TIMELINE (").append(timeline.size()).append(") ===\n");
+        for (TimelineEvent ev : timeline) {
+            if (!appendSafe(sb, "- " + ev.format() + "\n")) break;
         }
-        if (firmwareContext != null && !firmwareContext.isEmpty()) {
-            sb.append("\n=== ONE UI 9 WMSHELL / TASKS (READ-ONLY) ===\n");
-            appendSafe(sb, firmwareContext + "\n");
-        }
-        sb.append("\n=== FILTERED LOGCAT RING BUFFER (").append(logs.size()).append(" lines) ===\n");
-        if (logs.isEmpty()) {
-            sb.append("(no matching lines buffered yet)\n");
-        } else {
-            for (BufferedLogLine line : logs) {
-                if (!appendSafe(sb, line.format() + "\n")) break;
-            }
+        sb.append("\n=== FILTERED LOGCAT (").append(logs.size()).append(") ===\n");
+        for (BufferedLogLine l : logs) {
+            if (!appendSafe(sb, l.format() + "\n")) break;
         }
         return sb.toString();
     }
 
     String buildReport(
-            String dev2SettingsSummary,
             DisplayTopologyRegistry topology,
-            String exactTransferSupport,
-            String handoffCapabilityState,
-            String buttonObserverSummary
+            TargetDeskResolver deskResolver,
+            EdgeSnapRecoveryStateMachine.Snapshot fsmSnap,
+            PhysicalButtonStateObserver btnObs
     ) {
         recalibrateClockDirect();
+        var bs = btnObs.snapshot();
         return renderReport(
-                Instant.now().toString(),
-                safeStr(() -> Build.MANUFACTURER),
-                safeStr(() -> Build.MODEL),
-                safeStr(() -> Build.VERSION.RELEASE),
-                safeInt(() -> Build.VERSION.SDK_INT, -1),
+                safeStr(() -> Build.MANUFACTURER + " " + Build.MODEL),
+                safeStr(() -> Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"),
                 readOneUiPlatform(),
                 safeInt(Process::myUid, -1),
-                dev2SettingsSummary,
                 clockSync.formatStatus(),
                 topology != null ? topology.generation() : 0L,
-                topology != null ? topology.formatDisplaysSummary() : "none",
+                deskResolver != null ? deskResolver.formatDisplayDeskMap() : "none",
+                fsmSnap.nativeTransferCapability().name(),
+                fsmSnap.nativeContinuityCapability().name(),
+                fsmSnap.slowFirstEdgeCapability().name(),
+                fsmSnap.explicitShellTransferCapability().name(),
+                topology != null ? topology.formatObservedCrossingsSummary() : "none",
                 topology != null ? topology.formatRoutesSummary() : "none",
-                exactTransferSupport,
-                handoffCapabilityState,
-                buttonObserverSummary,
+                bs.physicalDeviceSummary(),
+                btnObs.formatSummary(),
+                fsmSnap.mode().name(),
                 latestManualTransferSummary,
                 outcomeSummary(),
                 snapshotSessionHistory(),
                 snapshotEvents(),
-                snapshotLogs(),
-                collectFirmwareSnapContext()
-        );
-    }
-
-    private static String collectFirmwareSnapContext() {
-        java.lang.Process p = null;
-        try {
-            p = new ProcessBuilder("/system/bin/timeout", "-k", "2", "4",
-                    "/system/bin/dumpsys", "activity", "service", "SystemUIService", "WMShell")
-                    .redirectErrorStream(true).start();
-            List<String> matched = new ArrayList<>();
-            int read = 0;
-            try (var reader = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null && ++read <= 4000) {
-                    if (WMSHELL_FILTER.matcher(line).find()) {
-                        matched.add(compact(line, 200));
-                        if (matched.size() >= MAX_WMSHELL_LINES) break;
-                    }
-                }
-            }
-            p.waitFor();
-            return matched.isEmpty() ? "(no matching lines)" : String.join("\n", matched);
-        } catch (Throwable ex) {
-            return "CMD_ERROR: " + ex.getClass().getSimpleName();
-        } finally {
-            if (p != null) {
-                p.destroy();
-                if (p.isAlive()) p.destroyForcibly();
-            }
-        }
+                snapshotLogs());
     }
 
     private static String extractBounds(String line) {
-        if (line == null) return "UNKNOWN";
         Matcher m = RECT_PATTERN.matcher(line);
-        if (!m.find()) return "UNKNOWN";
-        return "Rect(" + m.group(1) + "," + m.group(2) + "-" + m.group(3) + "," + m.group(4) + ")";
+        return m.find() ? "Rect(" + m.group(1) + "," + m.group(2) + "-" + m.group(3) + "," + m.group(4) + ")" : "UNKNOWN";
+    }
+
+    private static String extractRestoredBounds(String line) {
+        Matcher m = RESTORED_BOUNDS_PATTERN.matcher(line);
+        return m.find() ? "Rect(" + m.group(1) + "," + m.group(2) + "-" + m.group(3) + "," + m.group(4) + ")" : "UNKNOWN";
+    }
+
+    private static String extractRawCoords(String line) {
+        Matcher xm = COORD_X_PATTERN.matcher(line);
+        Matcher ym = COORD_Y_PATTERN.matcher(line);
+        if (xm.find() && ym.find()) {
+            return "x=" + xm.group(1) + ", y=" + ym.group(1);
+        }
+        return "UNKNOWN";
+    }
+
+    private static String extractGroup(Pattern p, String line, String fallback) {
+        Matcher m = p.matcher(line);
+        return m.find() ? m.group(1).toUpperCase(Locale.ROOT) : fallback;
     }
 
     private static int extractInt(Pattern p, String line, int fallback) {
-        if (line == null) return fallback;
         Matcher m = p.matcher(line);
         return m.find() ? safeParseInt(m.group(1), fallback) : fallback;
-    }
-
-    private static String extractString(Pattern p, String line, String fallback) {
-        if (line == null) return fallback;
-        Matcher m = p.matcher(line);
-        return m.find() ? m.group(1) : fallback;
     }
 
     private static int safeParseInt(String s, int fallback) {
