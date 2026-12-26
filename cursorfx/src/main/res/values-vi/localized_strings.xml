@@ -1,14 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="cfx_title">Hiệu ứng con trỏ</string>
-    <string name="cfx_poc_subtitle">DEV POC · Thay thế PointerIcon Bitmap hệ thống (không root, không overlay)</string>
 
     <string name="cfx_overview_status">Trạng thái</string>
     <string name="cfx_overview_dex">Màn hình DeX</string>
     <string name="cfx_overview_open">Mở Hiệu ứng con trỏ</string>
 
+    <string name="cfx_tab_cursor">Con trỏ</string>
+    <string name="cfx_tab_effects">Hiệu ứng</string>
+    <string name="cfx_tab_schemes">Bộ giao diện</string>
+    <string name="cfx_tab_advanced">Cài đặt nâng cao</string>
+
     <string name="cfx_status_idle">Con trỏ Samsung mặc định</string>
-    <string name="cfx_status_active">Đang thử con trỏ tùy chỉnh (còn %1$ds)</string>
+    <string name="cfx_status_active">Đang thử 15s (còn %1$ds)</string>
+    <string name="cfx_status_active_persistent">Đang áp dụng con trỏ tùy chỉnh</string>
     <string name="cfx_status_restored">Đã khôi phục con trỏ Samsung</string>
     <string name="cfx_status_blocked">Đã chặn (ứng dụng khác đang dùng con trỏ)</string>
     <string name="cfx_status_error">Lỗi</string>
@@ -17,34 +22,132 @@
     <string name="cfx_dex_connected">Đã kết nối (#%1$d)</string>
     <string name="cfx_dex_disconnected">Chưa kết nối</string>
 
-    <string name="cfx_preview_heading">Xem trước Bitmap</string>
-    <string name="cfx_preview_meta">64 × 64 px · ARGB_8888 · Mũi tên xanh neon viền trắng · Hotspot (%1$d, %2$d) · toolType=3</string>
+    <string name="cfx_preview_heading">Xem trước trực tiếp</string>
+    <string name="cfx_preview_live_meta">%1$d × %2$d px · ARGB_8888 · Hotspot (%3$d, %4$d) · toolType=3</string>
+    <string name="cfx_hotspot_drag_hint">Chạm hoặc kéo trên khung xem trước để chỉnh điểm hotspot.</string>
     <string name="cfx_preview_dark">Nền tối</string>
     <string name="cfx_preview_light">Nền sáng</string>
-    <string name="cfx_preview_cd">Xem trước Bitmap con trỏ mũi tên xanh neon viền trắng</string>
+    <string name="cfx_preview_cd">Xem trước trực tiếp con trỏ tùy chỉnh</string>
 
-    <string name="cfx_btn_test">Thử con trỏ tùy chỉnh</string>
-    <string name="cfx_btn_restore">Khôi phục con trỏ Samsung</string>
-    <string name="cfx_btn_probe">Đọc trạng thái hiện tại</string>
+    <string name="cfx_btn_apply">Áp dụng</string>
+    <string name="cfx_btn_test_15s">Thử 15s</string>
+    <string name="cfx_btn_restore">Khôi phục Samsung</string>
+    <string name="cfx_btn_probe">Đọc trạng thái</string>
+    <string name="cfx_btn_probe_extended">Kiểm tra API Samsung</string>
     <string name="cfx_btn_copy">Sao chép báo cáo</string>
     <string name="cfx_btn_manage_shizuku">Quản lý Shizuku</string>
+    <string name="cfx_btn_import_file">Nhập PNG / CUR / ANI</string>
+    <string name="cfx_btn_import_windows_pack">Nhập bộ Windows (ZIP / INF / THEME)</string>
+    <string name="cfx_btn_grant_overlay">Cấp quyền Overlay</string>
+    <string name="cfx_btn_new_profile">Tạo profile mới</string>
+    <string name="cfx_btn_create">Tạo</string>
+    <string name="cfx_btn_save">Lưu</string>
+    <string name="cfx_btn_cancel">Hủy</string>
+    <string name="cfx_btn_edit">Chỉnh sửa</string>
+    <string name="cfx_btn_rename">Đổi tên</string>
+    <string name="cfx_btn_duplicate">Nhân bản</string>
+    <string name="cfx_btn_delete">Xóa</string>
+    <string name="cfx_btn_set_default">Đặt mặc định</string>
+    <string name="cfx_btn_export_zip">Xuất ZIP</string>
+    <string name="cfx_btn_confirm_import">Xác nhận nhập</string>
+    <string name="cfx_btn_choose">Chọn file</string>
+    <string name="cfx_btn_replace">Đổi file</string>
+    <string name="cfx_btn_hotspot">Hotspot</string>
+    <string name="cfx_btn_clear">Xóa</string>
 
-    <string name="cfx_shizuku_required">Hãy kết nối Shizuku (UID 2000) để thử thay thế con trỏ chuột hệ thống của Samsung DeX.</string>
-    <string name="cfx_dex_hint">Kết nối Samsung DeX (hoặc chuột) để quan sát thay đổi con trỏ hệ thống. Tự động khôi phục sau 15 giây, khi ngắt DeX, khi mất Shizuku hoặc khi gỡ module.</string>
+    <string name="cfx_shizuku_required">Hãy kết nối Shizuku (UID 2000) để áp dụng con trỏ hệ thống tùy chỉnh trên Samsung DeX.</string>
     <string name="cfx_auto_restore_countdown">Tự khôi phục con trỏ Samsung sau %1$ds…</string>
     <string name="cfx_copied">Đã sao chép báo cáo chẩn đoán.</string>
+    <string name="cfx_msg_imported">Đã nhập: %1$s</string>
+    <string name="cfx_msg_exported">Đã xuất bộ giao diện ZIP: %1$s</string>
 
+    <string name="cfx_section_source">Kiểu con trỏ &amp; nhập file</string>
+    <string name="cfx_section_ani">Con trỏ động (.ani)</string>
+    <string name="cfx_section_geometry">Kích thước, tỷ lệ &amp; góc xoay</string>
+    <string name="cfx_section_style">Màu sắc, viền &amp; bóng đổ</string>
+    <string name="cfx_section_effects">Hiệu ứng chuyển động (Overlay trong suốt)</string>
+    <string name="cfx_section_profiles">Quản lý bộ giao diện (Profile)</string>
+    <string name="cfx_section_scheme_slots">Cursor Scheme · %1$s</string>
+    <string name="cfx_section_dex_safety">Tích hợp Samsung DeX &amp; an toàn</string>
     <string name="cfx_section_status">Trạng thái &amp; kiểm chứng</string>
+    <string name="cfx_section_diagnostics">Nghiên cứu API &amp; chẩn đoán</string>
+
+    <string name="cfx_style_neon_arrow">Mũi tên Neon</string>
+    <string name="cfx_style_cyber_arrow">Mũi tên Cyber</string>
+    <string name="cfx_style_minimal">Tối giản</string>
+    <string name="cfx_style_crosshair">Tâm ngắm</string>
+    <string name="cfx_style_ring_dot">Vòng chấm</string>
+    <string name="cfx_style_pixel">Pixel cổ điển</string>
+
+    <string name="cfx_ani_notice">Thử cập nhật từng khung hình lên PointerIcon thật với tần suất giới hạn an toàn. Nếu One UI chưa ổn định với ảnh động, hãy dùng chế độ Khung hình tĩnh (hoặc hệ thống tự chuyển về khung tĩnh khi lỗi).</string>
+    <string name="cfx_ani_mode_animated">Thử con trỏ động thật</string>
+    <string name="cfx_ani_mode_static">Dùng khung hình tĩnh</string>
+    <string name="cfx_ani_max_fps">Tốc độ tối đa: %1$d FPS</string>
+    <string name="cfx_ani_static_frame">Khung hình tĩnh: %1$d / %2$d</string>
+
+    <string name="cfx_label_profile">Profile đang chọn</string>
+    <string name="cfx_label_size_px">Kích thước: %1$d px (tự chỉnh hotspot tương ứng)</string>
+    <string name="cfx_label_keep_aspect">Giữ tỷ lệ khung hình</string>
+    <string name="cfx_label_width_scale">Tỷ lệ rộng: %1$d%%</string>
+    <string name="cfx_label_height_scale">Tỷ lệ cao: %1$d%%</string>
+    <string name="cfx_label_rotation">Góc xoay: %1$d°</string>
+    <string name="cfx_label_tint_imported">Phủ màu lên ảnh đã nhập</string>
+    <string name="cfx_label_fill_color">Màu con trỏ</string>
+    <string name="cfx_label_opacity">Độ trong suốt: %1$d%%</string>
+    <string name="cfx_label_border">Viền ngoài</string>
+    <string name="cfx_label_border_width">Độ dày viền: %1$.1f px</string>
+    <string name="cfx_label_shadow">Bóng đổ</string>
+    <string name="cfx_label_shadow_radius">Độ nhòe bóng: %1$.1f px</string>
+
+    <string name="cfx_effect_none">Tắt</string>
+    <string name="cfx_effect_trail">Đuôi con trỏ</string>
+    <string name="cfx_effect_sparkles">Hạt sao lấp lánh</string>
+    <string name="cfx_effect_neon_glow">Phát sáng neon</string>
+    <string name="cfx_effect_rainbow">Cầu vồng</string>
+    <string name="cfx_effect_bubbles">Bong bóng sáng</string>
+    <string name="cfx_effect_highlight_ring">Vòng highlight</string>
+    <string name="cfx_effect_preview_hint">Xem trước trực tiếp · chạm kéo để thử hiệu ứng</string>
+    <string name="cfx_label_effect_enable">Bật lớp hiệu ứng chuyển động trên DeX</string>
+    <string name="cfx_effect_overlay_running">Overlay hiệu ứng đang chạy trên DeX (không chặn thao tác chuột, đọc tọa độ qua Binder, tự ngủ khi chuột đứng yên).</string>
+    <string name="cfx_effect_overlay_desc">Chỉ vẽ hiệu ứng chuyển động theo tọa độ Binder, không chặn thao tác và không giả lập mũi tên chuột.</string>
+    <string name="cfx_overlay_perm_needed">Quyền Overlay chỉ cần cho hiệu ứng chuyển động; thay con trỏ Bitmap thật không cần quyền này.</string>
+    <string name="cfx_label_effect_color">Màu hiệu ứng</string>
+    <string name="cfx_label_effect_size">Kích thước hiệu ứng: %1$d dp</string>
+    <string name="cfx_label_effect_density">Mật độ hạt: %1$d%%</string>
+    <string name="cfx_label_effect_trail">Độ dài vệt đuôi: %1$d điểm</string>
+    <string name="cfx_label_effect_lifetime">Thời gian tồn tại: %1$d ms</string>
+    <string name="cfx_label_effect_speed">Tốc độ hoạt ảnh: %1$d%%</string>
+    <string name="cfx_label_effect_fps">Tần suất vẽ: %1$d Hz</string>
+
+    <string name="cfx_profile_name_label">Tên bộ giao diện</string>
+    <string name="cfx_profile_slots_count">%1$d trạng thái con trỏ</string>
+    <string name="cfx_dialog_create_profile">Tạo bộ giao diện mới</string>
+    <string name="cfx_dialog_rename_profile">Đổi tên bộ giao diện</string>
+    <string name="cfx_import_review_title">Xem trước nhập bộ con trỏ Windows</string>
+    <string name="cfx_import_review_subtitle">Tìm thấy %1$d file con trỏ. Kiểm tra hoặc sửa ánh xạ trạng thái trước khi lưu.</string>
+    <string name="cfx_import_dex_profile_detected">Phát hiện gói profile DexAdvanced ZIP (%1$d tài nguyên).</string>
+    <string name="cfx_import_skipped_count">Đã bỏ qua %1$d file không hỗ trợ hoặc bị chặn (tuyệt đối không thực thi script/EXE/MSI).</string>
+    <string name="cfx_role_unassigned">Bỏ qua / chưa gán</string>
+    <string name="cfx_role_assign_btn">Trạng thái: %1$s</string>
+    <string name="cfx_pick_role_title">Chọn trạng thái con trỏ</string>
+
+    <string name="cfx_scheme_support_notice">Trạng thái Chọn thông thường đã xác nhận thay được Bitmap thật trên Galaxy S24 Ultra. Các trạng thái ngữ cảnh khác được nhập, lưu và xem trước đầy đủ trong bộ giao diện nhưng giữ nguyên con trỏ gốc của Samsung cho tới khi xác minh được API theo từng loại.</string>
+    <string name="cfx_slot_verified_apply">Đã kiểm chứng · áp dụng lên con trỏ hệ thống thật</string>
+    <string name="cfx_slot_preview_only">Lưu &amp; xem trước · giữ con trỏ ngữ cảnh Samsung</string>
+
+    <string name="cfx_setting_auto_apply_dex">Tự động áp dụng profile mặc định khi kết nối DeX</string>
+    <string name="cfx_setting_restore_disconnect">Tự khôi phục con trỏ Samsung khi ngắt DeX</string>
+    <string name="cfx_safety_note">Tự phát hiện Display ID DeX động, không ghi đè con trỏ của ứng dụng khác, không ghi log tọa độ chuột liên tục và bảo toàn toàn bộ profile cùng ảnh đã nhập khi cập nhật OTA.</string>
+
     <string name="cfx_label_shizuku">Shizuku</string>
     <string name="cfx_label_dex">Màn hình DeX</string>
     <string name="cfx_label_cursor_state">Trạng thái con trỏ</string>
     <string name="cfx_label_api_used">API đã gọi</string>
     <string name="cfx_label_binder">Binder &amp; đọc lại</string>
     <string name="cfx_value_none">Chưa có</string>
+    <string name="cfx_diagnostics_empty">Nhấn "Đọc trạng thái" hoặc "Kiểm tra API Samsung" để xem chữ ký firmware, createDefaultIcon, getPointerIconType và listener.</string>
 
-    <string name="cfx_section_diagnostics">Báo cáo chẩn đoán</string>
-    <string name="cfx_diagnostics_empty">Nhấn "Đọc trạng thái hiện tại" hoặc "Thử con trỏ tùy chỉnh" để kiểm tra API firmware, kết quả Binder và đọc lại PointerIcon.</string>
-
-    <string name="tip_cfx_test">Tạo Bitmap 64×64 ARGB_8888 và PointerIcon.create(bitmap, hotspotX, hotspotY), sau đó gọi semSetDefaultPointerIcon hoặc IInputManager.setDefaultPointerIcon(toolType=3) bằng reflection trong Shizuku UID 2000. Tự động khôi phục sau 15 giây.</string>
-    <string name="tip_cfx_restore">Khôi phục ngay con trỏ mặc định ban đầu của Samsung qua Shizuku UID 2000 và đọc lại để xác nhận.</string>
+    <string name="tip_cfx_apply">Áp dụng trực tiếp Bitmap hoặc .ani lên con trỏ Samsung DeX qua Shizuku UID 2000 cho đến khi tắt hoặc ngắt DeX.</string>
+    <string name="tip_cfx_test">Chạy thử an toàn 15 giây rồi tự động khôi phục con trỏ gốc Samsung.</string>
+    <string name="tip_cfx_restore">Tắt lớp hiệu ứng và khôi phục ngay con trỏ mặc định ban đầu của Samsung.</string>
 </resources>

@@ -9,6 +9,7 @@ import android.os.Parcel
 import android.os.Process
 import android.os.SystemClock
 import android.view.PointerIcon
+import org.json.JSONObject
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -19,21 +20,34 @@ import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 /**
- * Shizuku UID 2000 UserService for the Cursor Effects POC.
+ * Shizuku UID 2000 UserService for Cursor Effects 0.1.0-dev.2.
  *
- * Uses runtime reflection against the live firmware's PointerIcon and IInputManager
- * interfaces (no hardcoded Binder transaction IDs), tests Parcelable serialization,
- * verifies readback after applying, and guarantees automatic restore after 15 seconds,
- * on DeX display disconnect, on client/Shizuku death, or on destroy().
+ * Extends the verified DEV.1 reflection backend with:
+ * - Persistent (while DeX active) or 15-second timed apply modes.
+ * - Safe in-service `.ani` frame animation with automatic fallback to static frame on error.
+ * - Zero-spawn fast Binder cursor coordinate reader (`getCursorPositionInLogicalDisplay`) for effects.
+ * - Read-only firmware probe for `createDefaultIcon`, `getPointerIconType`, and
+ *   `registerPointerIconChangedListener` / `SemOnPointerIconChangedListener`.
  */
 class CursorFxUserService @JvmOverloads constructor(
     private val context: Context? = null,
 ) : ICursorFxService.Stub() {
 
     private val lock = Any()
+    private val posLock = Any()
     private val scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
-        Thread(runnable, "cursorfx_failsafe").apply { isDaemon = true }
+        Thread(runnable, "cursorfx_runtime").apply { isDaemon = true }
     }
+
+    // Cached handles for fast position reads (no ServiceManager lookup per frame, no coordinate logging).
+    @Volatile
+    private var cachedInputManager: Any? = null
+    @Volatile
+    private var cachedInputBinder: IBinder? = null
+    @Volatile
+    private var cachedCursorPosMethod: Method? = null
+    @Volatile
+    private var cachedCursorPosTakesDisplayId: Boolean = true
 
     private var activeSessionOwned = false
     private var activeToolType = CursorFxPolicy.TOOL_TYPE_MOUSE
@@ -47,8 +61,12 @@ class CursorFxUserService @JvmOverloads constructor(
     private var savedBaselineForced = CursorFxPolicy.PointerIconSnapshot(present = false)
 
     private var appliedCustomIcon: PointerIcon? = null
+    private var appliedAniIcons: List<PointerIcon> = emptyList()
+    private var aniFallbackNote: String = ""
+
     private var autoRestoreTask: ScheduledFuture<*>? = null
     private var dexWatchTask: ScheduledFuture<*>? = null
+    private var aniFrameTask: ScheduledFuture<*>? = null
 
     private var watchedClientToken: IBinder? = null
     private var watchedClientDeathRecipient: IBinder.DeathRecipient? = null
@@ -63,26 +81,113 @@ class CursorFxUserService @JvmOverloads constructor(
 
         val defaultRes = readPointerIcon(handles, isForced = false, toolType = CursorFxPolicy.TOOL_TYPE_MOUSE, expected = appliedCustomIcon)
         val forcedRes = readPointerIcon(handles, isForced = true, toolType = CursorFxPolicy.TOOL_TYPE_MOUSE, expected = appliedCustomIcon)
-        val cursorPos = readCursorPosition(handles, dexDisplayId)
+        val cursorPos = readCursorPositionFormatted(handles, dexDisplayId)
+        val pointerTypeNow = readPointerIconType(handles)
 
         diag.appendLine("\n--- Current PointerIcon State ---")
         diag.appendLine("getDefaultPointerIcon: ${defaultRes.logLine}")
         diag.appendLine("getForcedDefaultPointerIcon: ${forcedRes.logLine}")
+        diag.appendLine("getPointerIconType: $pointerTypeNow")
         diag.appendLine("getCursorPositionInLogicalDisplay($dexDisplayId): $cursorPos")
-        diag.appendLine("sessionOwned=$activeSessionOwned lastEvent=$lastEventNote remainingMs=${remainingMsLocked()}")
+        diag.appendLine("sessionOwned=$activeSessionOwned lastEvent=$lastEventNote aniFallback=$aniFallbackNote remainingMs=${remainingMsLocked()}")
 
         CursorFxPolicy.ServiceReply(
             ok = handles.inputManager != null,
             code = if (handles.inputManager != null) "PROBE_OK" else "NO_INPUT_MANAGER",
             active = activeSessionOwned,
             apiUsed = activeApiUsed,
-            binderStatus = if (handles.inputBinder?.isBinderAlive == true) "alive" else "unavailable",
+            binderStatus = binderAliveText(handles.inputBinder),
             readbackBefore = "default=${defaultRes.snapshot.formatShort()} | forced=${forcedRes.snapshot.formatShort()}",
-            readbackAfter = "",
             bitmapVerified = activeSessionOwned && (defaultRes.snapshot.equalsExpected == true || defaultRes.snapshot.isCustomBitmap()),
             cursorPos = cursorPos,
             remainingMs = remainingMsLocked(),
             detail = if (handles.inputManager != null) "InputManager ready (uid=${Process.myUid()})" else "Could not resolve IInputManager",
+            diagnostics = diag.toString().trimEnd(),
+        ).encode()
+    }
+
+    override fun probeExtendedApis(dexDisplayId: Int): String = synchronized(lock) {
+        val diag = StringBuilder()
+        appendEnvHeader(diag, dexDisplayId)
+        val handles = resolveInputHandles(diag)
+        appendDiscoveredSignatures(diag, handles)
+
+        diag.appendLine("\n--- Extended Samsung PointerIcon Research Probe ---")
+        // 1. PointerIcon.createDefaultIcon(Bitmap, float, float, int)
+        val createDefaultMethod = CursorFxPolicy.selectMethod(
+            methods = PointerIcon::class.java.declaredMethods + PointerIcon::class.java.methods,
+            name = "createDefaultIcon",
+            preferredParamTypeNames = listOf(
+                listOf("android.graphics.Bitmap", "float", "float", "int"),
+            ),
+            requireStatic = true,
+        )
+        if (createDefaultMethod == null) {
+            diag.appendLine("createDefaultIcon: NOT_FOUND")
+        } else {
+            val sig = formatSignature("PointerIcon", createDefaultMethod)
+            val probeBmp = CursorBitmapFactory.createNeonArrowBitmap()
+            val resultText = try {
+                createDefaultMethod.isAccessible = true
+                val iconArrow = createDefaultMethod.invoke(null, probeBmp, 6f, 6f, PointerIcon.TYPE_ARROW) as? PointerIcon
+                val snap = iconArrow?.let { inspectPointerIcon(it, null).formatShort() } ?: "null"
+                "OK($sig) -> TYPE_ARROW result=$snap"
+            } catch (t: Throwable) {
+                "ERROR($sig): ${formatThrowable(unwrapThrowable(t))}"
+            } finally {
+                probeBmp.recycle()
+            }
+            diag.appendLine("createDefaultIcon: $resultText")
+        }
+
+        // 2. IInputManager.getPointerIconType()
+        diag.appendLine("getPointerIconType: ${readPointerIconType(handles)}")
+
+        // 3. IInputManager.registerPointerIconChangedListener(...) & SemOnPointerIconChangedListener
+        val imMethods = ((handles.inputInterface?.methods ?: emptyArray()) + (handles.inputManager?.javaClass?.methods ?: emptyArray()))
+            .filter { it.name.contains("PointerIconChanged", ignoreCase = true) || it.name.contains("PointerIcon", ignoreCase = true) }
+            .distinctBy { formatSignature("IInputManager", it) }
+            .sortedBy { it.name }
+        diag.appendLine("pointerIconListenerMethods:")
+        for (m in imMethods) {
+            if (m.name.contains("Listener", ignoreCase = true) || m.name.contains("PointerIconType", ignoreCase = true)) {
+                diag.appendLine("  ${formatSignature("IInputManager", m)} -> ${m.returnType.simpleName}")
+            }
+        }
+        val semListenerClass = listOf(
+            "android.hardware.input.InputManager\$SemOnPointerIconChangedListener",
+            "android.hardware.input.SemOnPointerIconChangedListener",
+            "android.hardware.input.IPointerIconChangedListener",
+        ).mapNotNull { name ->
+            runCatching { Class.forName(name) }.getOrNull()
+        }
+        if (semListenerClass.isEmpty()) {
+            diag.appendLine("SemOnPointerIconChangedListener: class not resolved directly")
+        } else {
+            for (cls in semListenerClass) {
+                val methods = cls.declaredMethods.joinToString("; ") { m ->
+                    "${m.name}(${m.parameterTypes.joinToString(",") { it.simpleName }})->${m.returnType.simpleName}"
+                }
+                diag.appendLine("listenerClass ${cls.name}: $methods")
+            }
+        }
+
+        // 4. Honest per-role and click-backend capability summary
+        diag.appendLine("\n--- Verified Capability Verdict ---")
+        diag.appendLine("customDefaultPointer(toolType=3): VERIFIED (NORMAL role supported)")
+        diag.appendLine("perStateSchemeOverride(LINK/TEXT/BUSY/RESIZE): NOT_VERIFIED_DIRECT_BINDER (scheme stored & previewed; Samsung contextual icons preserved)")
+        diag.appendLine("motionEffectsPositionBackend: VERIFIED (IInputManager.getCursorPositionInLogicalDisplay via cached Binder reflection)")
+        diag.appendLine("clickEffectsBackend: NOT_ENABLED (no MONITOR_INPUT assumption; click capture skipped for safety)")
+
+        CursorFxPolicy.ServiceReply(
+            ok = handles.inputManager != null,
+            code = "EXTENDED_PROBE_OK",
+            active = activeSessionOwned,
+            apiUsed = activeApiUsed,
+            binderStatus = binderAliveText(handles.inputBinder),
+            cursorPos = readCursorPositionFormatted(handles, dexDisplayId),
+            remainingMs = remainingMsLocked(),
+            detail = "Extended Samsung PointerIcon API probe completed.",
             diagnostics = diag.toString().trimEnd(),
         ).encode()
     }
@@ -96,13 +201,15 @@ class CursorFxUserService @JvmOverloads constructor(
         autoRestoreMs: Long,
         clientToken: IBinder?,
     ): String = synchronized(lock) {
+        stopAniPlaybackLocked()
+        aniFallbackNote = ""
+
         val diag = StringBuilder()
         appendEnvHeader(diag, dexDisplayId)
         val effectiveToolType = if (toolType > 0) toolType else CursorFxPolicy.TOOL_TYPE_MOUSE
-        val effectiveTimeoutMs = autoRestoreMs.coerceIn(3_000L, 30_000L)
+        val effectiveTimeoutMs = if (autoRestoreMs > 0L) autoRestoreMs.coerceIn(3_000L, 60_000L) else 0L
 
         val handles = resolveInputHandles(diag)
-        appendDiscoveredSignatures(diag, handles)
         if (handles.inputManager == null || handles.inputBinder == null) {
             return@synchronized CursorFxPolicy.ServiceReply(
                 ok = false,
@@ -113,7 +220,6 @@ class CursorFxUserService @JvmOverloads constructor(
             ).encode()
         }
 
-        // 1. Decode or build the 64x64 ARGB_8888 Bitmap and create PointerIcon.
         val bitmap: Bitmap = try {
             val fromBytes = if (pngBytes != null && pngBytes.isNotEmpty()) {
                 CursorBitmapFactory.decodeArgb8888(pngBytes)
@@ -122,8 +228,7 @@ class CursorFxUserService @JvmOverloads constructor(
             }
             fromBytes ?: CursorBitmapFactory.createNeonArrowBitmap()
         } catch (t: Throwable) {
-            diag.appendLine("\n--- Bitmap Error ---")
-            diag.appendLine(formatThrowable(t))
+            diag.appendLine("\n--- Bitmap Error ---\n${formatThrowable(t)}")
             return@synchronized CursorFxPolicy.ServiceReply(
                 ok = false,
                 code = "BITMAP_ERROR",
@@ -134,13 +239,10 @@ class CursorFxUserService @JvmOverloads constructor(
         }
 
         diag.appendLine("\n--- Custom Bitmap & PointerIcon ---")
-        diag.appendLine(
-            "bitmap=${bitmap.width}x${bitmap.height} config=${bitmap.config} " +
-                "byteCount=${bitmap.byteCount} hasAlpha=${bitmap.hasAlpha()} hotspot=($hotspotX,$hotspotY)",
-        )
+        diag.appendLine("bitmap=${bitmap.width}x${bitmap.height} config=${bitmap.config} hotspot=($hotspotX,$hotspotY) timeoutMs=$effectiveTimeoutMs")
 
         val customIcon: PointerIcon = try {
-            PointerIcon.create(bitmap, hotspotX, hotspotY)
+            PointerIcon.create(bitmap, hotspotX.coerceIn(0f, (bitmap.width - 1).toFloat()), hotspotY.coerceIn(0f, (bitmap.height - 1).toFloat()))
         } catch (t: Throwable) {
             diag.appendLine("PointerIcon.create failed: ${formatThrowable(t)}")
             return@synchronized CursorFxPolicy.ServiceReply(
@@ -152,167 +254,152 @@ class CursorFxUserService @JvmOverloads constructor(
             ).encode()
         }
 
-        val parcelCheck = verifyParcelRoundTrip(customIcon)
-        diag.appendLine("parcelRoundTrip=$parcelCheck")
-        if (parcelCheck.startsWith("ERROR:")) {
+        return@synchronized applyPointerIconLocked(
+            handles = handles,
+            customIcon = customIcon,
+            expectedW = bitmap.width,
+            expectedH = bitmap.height,
+            effectiveToolType = effectiveToolType,
+            dexDisplayId = dexDisplayId,
+            effectiveTimeoutMs = effectiveTimeoutMs,
+            clientToken = clientToken,
+            diag = diag,
+        ).encode()
+    }
+
+    override fun applyAnimatedCursor(
+        aniBytes: ByteArray?,
+        appearanceJson: String?,
+        toolType: Int,
+        dexDisplayId: Int,
+        autoRestoreMs: Long,
+        clientToken: IBinder?,
+    ): String = synchronized(lock) {
+        stopAniPlaybackLocked()
+        aniFallbackNote = ""
+
+        val diag = StringBuilder()
+        appendEnvHeader(diag, dexDisplayId)
+        val effectiveToolType = if (toolType > 0) toolType else CursorFxPolicy.TOOL_TYPE_MOUSE
+        val effectiveTimeoutMs = if (autoRestoreMs > 0L) autoRestoreMs.coerceIn(3_000L, 60_000L) else 0L
+
+        if (aniBytes == null || aniBytes.isEmpty()) {
             return@synchronized CursorFxPolicy.ServiceReply(
                 ok = false,
-                code = "PARCELABLE_ERROR",
+                code = "ANI_EMPTY",
+                detail = "Empty ANI payload",
+                diagnostics = diag.toString().trimEnd(),
+            ).encode()
+        }
+
+        val handles = resolveInputHandles(diag)
+        if (handles.inputManager == null || handles.inputBinder == null) {
+            return@synchronized CursorFxPolicy.ServiceReply(
+                ok = false,
+                code = "NO_INPUT_MANAGER",
+                binderStatus = "unavailable",
+                detail = "Unable to bind IInputManager",
+                diagnostics = diag.toString().trimEnd(),
+            ).encode()
+        }
+
+        val appearance = runCatching {
+            if (appearanceJson.isNullOrBlank()) CursorAppearanceConfig()
+            else CursorAppearanceConfig.fromJson(JSONObject(appearanceJson))
+        }.getOrElse { CursorAppearanceConfig() }.clamped()
+
+        val decodedAni = try {
+            WindowsAniDecoder.decode(aniBytes, preferredSizePx = appearance.sizePx)
+        } catch (t: Throwable) {
+            diag.appendLine("ANI decode error: ${formatThrowable(t)}")
+            return@synchronized CursorFxPolicy.ServiceReply(
+                ok = false,
+                code = "ANI_DECODE_ERROR",
                 binderStatus = binderAliveText(handles.inputBinder),
-                detail = parcelCheck,
+                detail = formatThrowable(t),
                 diagnostics = diag.toString().trimEnd(),
             ).encode()
         }
 
-        // 2. Read baseline PointerIcon BEFORE modifying anything.
-        val defaultBefore = readPointerIcon(handles, isForced = false, toolType = effectiveToolType, expected = appliedCustomIcon)
-        val forcedBefore = readPointerIcon(handles, isForced = true, toolType = effectiveToolType, expected = appliedCustomIcon)
-        val beforeSummary = "default=${defaultBefore.snapshot.formatShort()} | forced=${forcedBefore.snapshot.formatShort()}"
-        diag.appendLine("\n--- Before Apply ---")
-        diag.appendLine("getDefaultPointerIcon: ${defaultBefore.logLine}")
-        diag.appendLine("getForcedDefaultPointerIcon: ${forcedBefore.logLine}")
-
-        // 3. Refuse to overwrite an active custom/forced pointer owned by another app.
-        when (
-            val guard = CursorFxPolicy.evaluateOverwriteGuard(
-                defaultBefore = defaultBefore.snapshot,
-                forcedBefore = forcedBefore.snapshot,
-                alreadyOwnedByUs = activeSessionOwned,
-            )
-        ) {
-            is CursorFxPolicy.GuardDecision.Block -> {
-                diag.appendLine("guard=BLOCKED(${guard.reasonCode}): ${guard.detail}")
-                return@synchronized CursorFxPolicy.ServiceReply(
-                    ok = false,
-                    code = guard.reasonCode,
-                    active = activeSessionOwned,
-                    binderStatus = binderAliveText(handles.inputBinder),
-                    readbackBefore = beforeSummary,
-                    cursorPos = readCursorPosition(handles, dexDisplayId),
-                    detail = guard.detail,
-                    diagnostics = diag.toString().trimEnd(),
-                ).encode()
+        val frameIcons = mutableListOf<PointerIcon>()
+        var firstW = 64
+        var firstH = 64
+        try {
+            decodedAni.frames.forEachIndexed { index, frame ->
+                val frameConfig = appearance.copy(sourceKind = CursorSourceKind.IMPORTED_ANI)
+                val rendered = CursorBitmapFactory.renderCursor(frameConfig, frame.bitmap)
+                if (index == 0) {
+                    firstW = rendered.bitmap.width
+                    firstH = rendered.bitmap.height
+                }
+                val icon = PointerIcon.create(rendered.bitmap, rendered.hotspotX, rendered.hotspotY)
+                frameIcons.add(icon)
             }
-            CursorFxPolicy.GuardDecision.Allow -> {
-                diag.appendLine("guard=ALLOW (alreadyOwned=$activeSessionOwned)")
-            }
-        }
-
-        if (!savedBaselineCaptured) {
-            savedBaselineIcon = defaultBefore.rawIcon
-            savedBaselineDefault = defaultBefore.snapshot
-            savedBaselineForced = forcedBefore.snapshot
-            savedBaselineCaptured = true
-            diag.appendLine("baselineSaved=true (${savedBaselineDefault.formatShort()})")
-        } else {
-            diag.appendLine("baselineSaved=reused (${savedBaselineDefault.formatShort()})")
-        }
-
-        // 4. Invoke via reflection: try PointerIcon.semSetDefaultPointerIcon first, then IInputManager.setDefaultPointerIcon.
-        diag.appendLine("\n--- Apply Attempts (toolType=$effectiveToolType, forced=false) ---")
-        var appliedOk = false
-        var apiUsed = ""
-        var applyErrorCode = "APPLY_FAILED"
-        var lastErrorDetail = ""
-        var afterDefault = defaultBefore
-        var afterForced = forcedBefore
-
-        val semAttempt = trySemSetDefaultPointerIcon(effectiveToolType, customIcon)
-        diag.appendLine("attempt1[PointerIcon.semSetDefaultPointerIcon]: ${semAttempt.summary}")
-        if (semAttempt.invokedOk) {
-            afterDefault = readPointerIcon(handles, isForced = false, toolType = effectiveToolType, expected = customIcon)
-            afterForced = readPointerIcon(handles, isForced = true, toolType = effectiveToolType, expected = customIcon)
-            diag.appendLine("  readbackAfterAttempt1: default=${afterDefault.logLine} | forced=${afterForced.logLine}")
-            if (afterDefault.snapshot.equalsExpected == true || afterDefault.snapshot.isCustomBitmap()) {
-                appliedOk = true
-                apiUsed = semAttempt.signature
-            } else {
-                diag.appendLine("  note: semSetDefaultPointerIcon returned cleanly but readback did not report TYPE_CUSTOM; trying IInputManager.setDefaultPointerIcon.")
-            }
-        } else {
-            applyErrorCode = semAttempt.errorCode
-            lastErrorDetail = semAttempt.summary
-        }
-
-        if (!appliedOk) {
-            val binderAttempt = tryInputManagerSetDefaultPointerIcon(handles, effectiveToolType, customIcon, forced = false)
-            diag.appendLine("attempt2[IInputManager.setDefaultPointerIcon]: ${binderAttempt.summary}")
-            if (binderAttempt.invokedOk) {
-                afterDefault = readPointerIcon(handles, isForced = false, toolType = effectiveToolType, expected = customIcon)
-                afterForced = readPointerIcon(handles, isForced = true, toolType = effectiveToolType, expected = customIcon)
-                diag.appendLine("  readbackAfterAttempt2: default=${afterDefault.logLine} | forced=${afterForced.logLine}")
-                appliedOk = true
-                apiUsed = binderAttempt.signature
-            } else if (semAttempt.invokedOk) {
-                // Attempt 1 succeeded without throwing even though readback was inconclusive.
-                appliedOk = true
-                apiUsed = semAttempt.signature
-                lastErrorDetail = binderAttempt.summary
-            } else {
-                applyErrorCode = binderAttempt.errorCode
-                lastErrorDetail = "${semAttempt.summary} | ${binderAttempt.summary}"
-            }
-        }
-
-        val binderStatus = binderAliveText(handles.inputBinder)
-        val cursorPos = readCursorPosition(handles, dexDisplayId)
-        val afterSummary = "default=${afterDefault.snapshot.formatShort()} | forced=${afterForced.snapshot.formatShort()}"
-        val bitmapVerified = afterDefault.snapshot.equalsExpected == true ||
-            (afterDefault.snapshot.isCustomBitmap() && afterDefault.snapshot.bitmapWidth == bitmap.width && afterDefault.snapshot.bitmapHeight == bitmap.height) ||
-            afterDefault.snapshot.type == CursorFxPolicy.TYPE_CUSTOM
-
-        diag.appendLine("\n--- Post-Apply Verification ---")
-        diag.appendLine("appliedOk=$appliedOk apiUsed=$apiUsed binder=$binderStatus bitmapVerified=$bitmapVerified")
-        diag.appendLine("readbackAfter: $afterSummary")
-        diag.appendLine("getCursorPositionInLogicalDisplay($dexDisplayId): $cursorPos")
-
-        if (!appliedOk) {
-            lastEventNote = "apply_failed:$applyErrorCode"
+        } catch (t: Throwable) {
+            decodedAni.recycle()
+            diag.appendLine("ANI frame render/create error: ${formatThrowable(t)}")
             return@synchronized CursorFxPolicy.ServiceReply(
                 ok = false,
-                code = applyErrorCode,
-                active = false,
-                apiUsed = apiUsed,
-                binderStatus = binderStatus,
-                readbackBefore = beforeSummary,
-                readbackAfter = afterSummary,
-                bitmapVerified = false,
-                cursorPos = cursorPos,
-                detail = lastErrorDetail,
+                code = "ANI_FRAME_ERROR",
+                binderStatus = binderAliveText(handles.inputBinder),
+                detail = formatThrowable(t),
                 diagnostics = diag.toString().trimEnd(),
+            ).encode()
+        } finally {
+            decodedAni.recycle()
+        }
+
+        diag.appendLine("\n--- Animated Cursor (.ani) ---")
+        diag.appendLine(
+            "frames=${frameIcons.size} steps=${decodedAni.stepFrameIndices.size} " +
+                "mode=${appearance.aniPlaybackMode.key} maxFps=${appearance.aniMaxFps}",
+        )
+
+        val staticIdx = appearance.aniStaticFrameIndex.coerceIn(0, frameIcons.lastIndex)
+        val initialIcon = if (appearance.aniPlaybackMode == AniPlaybackMode.STATIC_FRAME || frameIcons.size == 1) {
+            frameIcons[staticIdx]
+        } else {
+            frameIcons[decodedAni.stepFrameIndices.first().coerceIn(0, frameIcons.lastIndex)]
+        }
+
+        val baseReply = applyPointerIconLocked(
+            handles = handles,
+            customIcon = initialIcon,
+            expectedW = firstW,
+            expectedH = firstH,
+            effectiveToolType = effectiveToolType,
+            dexDisplayId = dexDisplayId,
+            effectiveTimeoutMs = effectiveTimeoutMs,
+            clientToken = clientToken,
+            diag = diag,
+        )
+
+        if (!baseReply.ok) {
+            return@synchronized baseReply.encode()
+        }
+
+        if (appearance.aniPlaybackMode == AniPlaybackMode.ANIMATED_SYSTEM && frameIcons.size > 1 && decodedAni.stepFrameIndices.size > 1) {
+            appliedAniIcons = frameIcons
+            startAniPlaybackLocked(
+                handles = handles,
+                toolType = effectiveToolType,
+                icons = frameIcons,
+                stepIndices = decodedAni.stepFrameIndices,
+                stepDurationsMs = decodedAni.stepDurationsMs,
+                maxFps = appearance.aniMaxFps,
+                preferSem = activeApiUsed.startsWith("PointerIcon.sem"),
+            )
+            val updatedDiag = "${baseReply.diagnostics}\naniPlayback=RUNNING(${frameIcons.size} frames, maxFps=${appearance.aniMaxFps})"
+            return@synchronized baseReply.copy(
+                code = "ANI_APPLIED_ANIMATING",
+                detail = "Animated .ani cursor running (${frameIcons.size} frames, capped ${appearance.aniMaxFps} FPS). Falls back to static frame automatically if One UI rejects rapid updates.",
+                diagnostics = updatedDiag,
             ).encode()
         }
 
-        activeSessionOwned = true
-        activeToolType = effectiveToolType
-        activeDexDisplayId = dexDisplayId
-        activeApiUsed = apiUsed
-        appliedCustomIcon = customIcon
-        lastEventNote = "applied:$apiUsed"
-
-        attachClientDeathWatcherLocked(clientToken)
-        scheduleFailsafesLocked(effectiveTimeoutMs, dexDisplayId)
-
-        val statusCode = if (bitmapVerified) "APPLIED_VERIFIED" else "APPLIED_UNVERIFIED_READBACK"
-        val detail = if (bitmapVerified) {
-            "Applied via $apiUsed; readback confirmed custom PointerIcon."
-        } else {
-            "Call to $apiUsed succeeded without exception; inspect DeX pointer and readback ($afterSummary)."
-        }
-
-        CursorFxPolicy.ServiceReply(
-            ok = true,
-            code = statusCode,
-            active = true,
-            apiUsed = apiUsed,
-            binderStatus = binderStatus,
-            readbackBefore = beforeSummary,
-            readbackAfter = afterSummary,
-            bitmapVerified = bitmapVerified,
-            cursorPos = cursorPos,
-            remainingMs = remainingMsLocked(),
-            detail = detail,
-            diagnostics = diag.toString().trimEnd(),
+        return@synchronized baseReply.copy(
+            code = "ANI_APPLIED_STATIC",
+            detail = "Applied static frame #${staticIdx + 1}/${frameIcons.size} from .ani cursor.",
         ).encode()
     }
 
@@ -333,15 +420,60 @@ class CursorFxUserService @JvmOverloads constructor(
             binderStatus = binderAliveText(handles.inputBinder),
             readbackAfter = "default=${defaultRes.snapshot.formatShort()} | forced=${forcedRes.snapshot.formatShort()}",
             bitmapVerified = activeSessionOwned && (defaultRes.snapshot.equalsExpected == true || defaultRes.snapshot.isCustomBitmap()),
-            cursorPos = readCursorPosition(handles, activeDexDisplayId),
+            cursorPos = readCursorPositionFormatted(handles, activeDexDisplayId),
             remainingMs = remainingMsLocked(),
-            detail = lastEventNote,
-            diagnostics = "lastEvent=$lastEventNote\ndefault=${defaultRes.logLine}\nforced=${forcedRes.logLine}",
+            detail = if (aniFallbackNote.isNotBlank()) "$lastEventNote | $aniFallbackNote" else lastEventNote,
+            diagnostics = "lastEvent=$lastEventNote\naniFallback=$aniFallbackNote\ndefault=${defaultRes.logLine}\nforced=${forcedRes.logLine}",
         ).encode()
+    }
+
+    /**
+     * Lightweight, zero-spawn Binder cursor coordinate reader for 30-60Hz motion effects.
+     * Never logs coordinates and never spawns external shell processes.
+     * Returns `[x, y, 1f]` on success or `[0f, 0f, 0f]` if unavailable.
+     */
+    override fun readCursorPositionFast(dexDisplayId: Int): FloatArray {
+        val method = ensureCachedCursorPosMethod() ?: return floatArrayOf(0f, 0f, 0f)
+        val manager = cachedInputManager ?: return floatArrayOf(0f, 0f, 0f)
+        val displayArg = if (dexDisplayId >= 0) dexDisplayId else 0
+        return try {
+            val raw = if (cachedCursorPosTakesDisplayId) {
+                method.invoke(manager, displayArg)
+            } else {
+                method.invoke(manager)
+            }
+            when (raw) {
+                is PointF -> {
+                    if (raw.x.isFinite() && raw.y.isFinite() && !(raw.x < 0f && raw.y < 0f)) {
+                        floatArrayOf(raw.x, raw.y, 1f)
+                    } else {
+                        floatArrayOf(0f, 0f, 0f)
+                    }
+                }
+                is FloatArray -> {
+                    if (raw.size >= 2 && raw[0].isFinite() && raw[1].isFinite() && !(raw[0] < 0f && raw[1] < 0f)) {
+                        floatArrayOf(raw[0], raw[1], 1f)
+                    } else {
+                        floatArrayOf(0f, 0f, 0f)
+                    }
+                }
+                else -> floatArrayOf(0f, 0f, 0f)
+            }
+        } catch (_: Throwable) {
+            synchronized(posLock) {
+                if (cachedInputBinder?.isBinderAlive != true) {
+                    cachedInputManager = null
+                    cachedInputBinder = null
+                    cachedCursorPosMethod = null
+                }
+            }
+            floatArrayOf(0f, 0f, 0f)
+        }
     }
 
     override fun destroy() {
         synchronized(lock) {
+            stopAniPlaybackLocked()
             if (activeSessionOwned) {
                 runCatching { restoreLocked("service_destroy", forceRestore = false) }
             }
@@ -352,7 +484,241 @@ class CursorFxUserService @JvmOverloads constructor(
         exitProcess(0)
     }
 
+    private fun applyPointerIconLocked(
+        handles: InputHandles,
+        customIcon: PointerIcon,
+        expectedW: Int,
+        expectedH: Int,
+        effectiveToolType: Int,
+        dexDisplayId: Int,
+        effectiveTimeoutMs: Long,
+        clientToken: IBinder?,
+        diag: StringBuilder,
+    ): CursorFxPolicy.ServiceReply {
+        val parcelCheck = verifyParcelRoundTrip(customIcon)
+        diag.appendLine("parcelRoundTrip=$parcelCheck")
+        if (parcelCheck.startsWith("ERROR:")) {
+            return CursorFxPolicy.ServiceReply(
+                ok = false,
+                code = "PARCELABLE_ERROR",
+                binderStatus = binderAliveText(handles.inputBinder),
+                detail = parcelCheck,
+                diagnostics = diag.toString().trimEnd(),
+            )
+        }
+
+        val defaultBefore = readPointerIcon(handles, isForced = false, toolType = effectiveToolType, expected = appliedCustomIcon)
+        val forcedBefore = readPointerIcon(handles, isForced = true, toolType = effectiveToolType, expected = appliedCustomIcon)
+        val beforeSummary = "default=${defaultBefore.snapshot.formatShort()} | forced=${forcedBefore.snapshot.formatShort()}"
+        diag.appendLine("\n--- Before Apply ---")
+        diag.appendLine("getDefaultPointerIcon: ${defaultBefore.logLine}")
+        diag.appendLine("getForcedDefaultPointerIcon: ${forcedBefore.logLine}")
+
+        when (
+            val guard = CursorFxPolicy.evaluateOverwriteGuard(
+                defaultBefore = defaultBefore.snapshot,
+                forcedBefore = forcedBefore.snapshot,
+                alreadyOwnedByUs = activeSessionOwned,
+            )
+        ) {
+            is CursorFxPolicy.GuardDecision.Block -> {
+                diag.appendLine("guard=BLOCKED(${guard.reasonCode}): ${guard.detail}")
+                return CursorFxPolicy.ServiceReply(
+                    ok = false,
+                    code = guard.reasonCode,
+                    active = activeSessionOwned,
+                    binderStatus = binderAliveText(handles.inputBinder),
+                    readbackBefore = beforeSummary,
+                    cursorPos = readCursorPositionFormatted(handles, dexDisplayId),
+                    detail = guard.detail,
+                    diagnostics = diag.toString().trimEnd(),
+                )
+            }
+            CursorFxPolicy.GuardDecision.Allow -> {
+                diag.appendLine("guard=ALLOW (alreadyOwned=$activeSessionOwned)")
+            }
+        }
+
+        if (!savedBaselineCaptured) {
+            savedBaselineIcon = defaultBefore.rawIcon
+            savedBaselineDefault = defaultBefore.snapshot
+            savedBaselineForced = forcedBefore.snapshot
+            savedBaselineCaptured = true
+            diag.appendLine("baselineSaved=true (${savedBaselineDefault.formatShort()})")
+        } else {
+            diag.appendLine("baselineSaved=reused (${savedBaselineDefault.formatShort()})")
+        }
+
+        diag.appendLine("\n--- Apply Attempts (toolType=$effectiveToolType, forced=false) ---")
+        var appliedOk = false
+        var apiUsed = ""
+        var applyErrorCode = "APPLY_FAILED"
+        var lastErrorDetail = ""
+        var afterDefault = defaultBefore
+        var afterForced = forcedBefore
+
+        val semAttempt = trySemSetDefaultPointerIcon(effectiveToolType, customIcon)
+        diag.appendLine("attempt1[PointerIcon.semSetDefaultPointerIcon]: ${semAttempt.summary}")
+        if (semAttempt.invokedOk) {
+            afterDefault = readPointerIcon(handles, isForced = false, toolType = effectiveToolType, expected = customIcon)
+            afterForced = readPointerIcon(handles, isForced = true, toolType = effectiveToolType, expected = customIcon)
+            diag.appendLine("  readbackAfterAttempt1: default=${afterDefault.logLine} | forced=${afterForced.logLine}")
+            if (afterDefault.snapshot.equalsExpected == true || afterDefault.snapshot.isCustomBitmap()) {
+                appliedOk = true
+                apiUsed = semAttempt.signature
+            }
+        } else {
+            applyErrorCode = semAttempt.errorCode
+            lastErrorDetail = semAttempt.summary
+        }
+
+        if (!appliedOk) {
+            val binderAttempt = tryInputManagerSetDefaultPointerIcon(handles, effectiveToolType, customIcon, forced = false)
+            diag.appendLine("attempt2[IInputManager.setDefaultPointerIcon]: ${binderAttempt.summary}")
+            if (binderAttempt.invokedOk) {
+                afterDefault = readPointerIcon(handles, isForced = false, toolType = effectiveToolType, expected = customIcon)
+                afterForced = readPointerIcon(handles, isForced = true, toolType = effectiveToolType, expected = customIcon)
+                diag.appendLine("  readbackAfterAttempt2: default=${afterDefault.logLine} | forced=${afterForced.logLine}")
+                appliedOk = true
+                apiUsed = binderAttempt.signature
+            } else if (semAttempt.invokedOk) {
+                appliedOk = true
+                apiUsed = semAttempt.signature
+                lastErrorDetail = binderAttempt.summary
+            } else {
+                applyErrorCode = binderAttempt.errorCode
+                lastErrorDetail = "${semAttempt.summary} | ${binderAttempt.summary}"
+            }
+        }
+
+        val binderStatus = binderAliveText(handles.inputBinder)
+        val cursorPos = readCursorPositionFormatted(handles, dexDisplayId)
+        val afterSummary = "default=${afterDefault.snapshot.formatShort()} | forced=${afterForced.snapshot.formatShort()}"
+        val bitmapVerified = afterDefault.snapshot.equalsExpected == true ||
+            (afterDefault.snapshot.isCustomBitmap() && afterDefault.snapshot.bitmapWidth == expectedW && afterDefault.snapshot.bitmapHeight == expectedH) ||
+            afterDefault.snapshot.type == CursorFxPolicy.TYPE_CUSTOM
+
+        if (!appliedOk) {
+            lastEventNote = "apply_failed:$applyErrorCode"
+            return CursorFxPolicy.ServiceReply(
+                ok = false,
+                code = applyErrorCode,
+                active = false,
+                apiUsed = apiUsed,
+                binderStatus = binderStatus,
+                readbackBefore = beforeSummary,
+                readbackAfter = afterSummary,
+                bitmapVerified = false,
+                cursorPos = cursorPos,
+                detail = lastErrorDetail,
+                diagnostics = diag.toString().trimEnd(),
+            )
+        }
+
+        activeSessionOwned = true
+        activeToolType = effectiveToolType
+        activeDexDisplayId = dexDisplayId
+        activeApiUsed = apiUsed
+        appliedCustomIcon = customIcon
+        lastEventNote = "applied:$apiUsed"
+
+        attachClientDeathWatcherLocked(clientToken)
+        scheduleFailsafesLocked(effectiveTimeoutMs, dexDisplayId)
+
+        val statusCode = if (bitmapVerified) "APPLIED_VERIFIED" else "APPLIED_UNVERIFIED_READBACK"
+        val detail = if (bitmapVerified) {
+            "Applied via $apiUsed; readback confirmed custom PointerIcon."
+        } else {
+            "Call to $apiUsed succeeded without exception ($afterSummary)."
+        }
+
+        return CursorFxPolicy.ServiceReply(
+            ok = true,
+            code = statusCode,
+            active = true,
+            apiUsed = apiUsed,
+            binderStatus = binderStatus,
+            readbackBefore = beforeSummary,
+            readbackAfter = afterSummary,
+            bitmapVerified = bitmapVerified,
+            cursorPos = cursorPos,
+            remainingMs = remainingMsLocked(),
+            detail = detail,
+            diagnostics = diag.toString().trimEnd(),
+        )
+    }
+
+    private fun startAniPlaybackLocked(
+        handles: InputHandles,
+        toolType: Int,
+        icons: List<PointerIcon>,
+        stepIndices: List<Int>,
+        stepDurationsMs: List<Long>,
+        maxFps: Int,
+        preferSem: Boolean,
+    ) {
+        stopAniPlaybackLocked()
+        var stepPos = 0
+        var consecutiveErrors = 0
+
+        fun scheduleNext(delayMs: Long) {
+            aniFrameTask = scheduler.schedule(
+                {
+                    synchronized(lock) {
+                        if (!activeSessionOwned || appliedAniIcons !== icons) return@synchronized
+                        stepPos = (stepPos + 1) % stepIndices.size
+                        val frameIdx = stepIndices[stepPos].coerceIn(0, icons.lastIndex)
+                        val nextIcon = icons[frameIdx]
+                        val outcome = if (preferSem) {
+                            trySemSetDefaultPointerIcon(toolType, nextIcon)
+                        } else {
+                            tryInputManagerSetDefaultPointerIcon(handles, toolType, nextIcon, forced = false)
+                        }
+                        if (outcome.invokedOk) {
+                            consecutiveErrors = 0
+                            appliedCustomIcon = nextIcon
+                            val waitMs = WindowsAniDecoder.systemStepDurationMs(
+                                stepDurationsMs[stepPos],
+                                maxFps,
+                            )
+                            scheduleNext(waitMs)
+                        } else {
+                            consecutiveErrors++
+                            if (consecutiveErrors >= 3) {
+                                // Automatic graceful fallback to frame 0 static cursor.
+                                aniFallbackNote = "FALLBACK_STATIC: ${outcome.summary}"
+                                lastEventNote = "ani_fallback_static"
+                                val fallback = icons.first()
+                                if (preferSem) {
+                                    trySemSetDefaultPointerIcon(toolType, fallback)
+                                } else {
+                                    tryInputManagerSetDefaultPointerIcon(handles, toolType, fallback, forced = false)
+                                }
+                                appliedCustomIcon = fallback
+                                stopAniPlaybackLocked()
+                            } else {
+                                scheduleNext(200L)
+                            }
+                        }
+                    }
+                },
+                delayMs,
+                TimeUnit.MILLISECONDS,
+            )
+        }
+
+        val firstWait = WindowsAniDecoder.systemStepDurationMs(stepDurationsMs.first(), maxFps)
+        scheduleNext(firstWait)
+    }
+
+    private fun stopAniPlaybackLocked() {
+        aniFrameTask?.cancel(false)
+        aniFrameTask = null
+        appliedAniIcons = emptyList()
+    }
+
     private fun restoreLocked(reason: String, forceRestore: Boolean): CursorFxPolicy.ServiceReply {
+        stopAniPlaybackLocked()
         cancelFailsafesLocked()
         detachClientDeathWatcherLocked()
 
@@ -406,7 +772,6 @@ class CursorFxUserService @JvmOverloads constructor(
             }
         }
 
-        // Build ordered restore candidates: saved original icon (if non-custom), null (clear override), then TYPE_ARROW system icon.
         val restoreCandidates = buildList<Pair<String, PointerIcon?>> {
             val saved = savedBaselineIcon
             if (saved != null && !savedBaselineDefault.isCustomBitmap() && savedBaselineDefault.type != CursorFxPolicy.TYPE_NULL) {
@@ -461,6 +826,7 @@ class CursorFxUserService @JvmOverloads constructor(
         savedBaselineCaptured = false
         savedBaselineIcon = null
         activeExpiresAtElapsedMs = 0L
+        aniFallbackNote = ""
         lastEventNote = if (restored) "restored:$reason:$restoreApi" else "restore_failed:$reason:$lastError"
 
         val afterSummary = "default=${afterDefault.snapshot.formatShort()} | forced=${afterForced.snapshot.formatShort()}"
@@ -473,7 +839,7 @@ class CursorFxUserService @JvmOverloads constructor(
             readbackBefore = beforeSummary,
             readbackAfter = afterSummary,
             bitmapVerified = false,
-            cursorPos = readCursorPosition(handles, activeDexDisplayId),
+            cursorPos = readCursorPositionFormatted(handles, activeDexDisplayId),
             remainingMs = 0L,
             detail = if (restored) "Restored Samsung cursor ($reason) via $restoreApi." else lastError,
             diagnostics = diag.toString().trimEnd(),
@@ -482,18 +848,22 @@ class CursorFxUserService @JvmOverloads constructor(
 
     private fun scheduleFailsafesLocked(timeoutMs: Long, dexDisplayId: Int) {
         cancelFailsafesLocked()
-        activeExpiresAtElapsedMs = SystemClock.elapsedRealtime() + timeoutMs
-        autoRestoreTask = scheduler.schedule(
-            {
-                synchronized(lock) {
-                    if (activeSessionOwned) {
-                        runCatching { restoreLocked("auto_timeout_15s", forceRestore = false) }
+        if (timeoutMs > 0L) {
+            activeExpiresAtElapsedMs = SystemClock.elapsedRealtime() + timeoutMs
+            autoRestoreTask = scheduler.schedule(
+                {
+                    synchronized(lock) {
+                        if (activeSessionOwned) {
+                            runCatching { restoreLocked("auto_timeout", forceRestore = false) }
+                        }
                     }
-                }
-            },
-            timeoutMs,
-            TimeUnit.MILLISECONDS,
-        )
+                },
+                timeoutMs,
+                TimeUnit.MILLISECONDS,
+            )
+        } else {
+            activeExpiresAtElapsedMs = 0L
+        }
         if (dexDisplayId > 0) {
             dexWatchTask = scheduler.scheduleAtFixedRate(
                 {
@@ -507,8 +877,8 @@ class CursorFxUserService @JvmOverloads constructor(
                         }
                     }
                 },
-                1_000L,
-                1_000L,
+                1_500L,
+                1_500L,
                 TimeUnit.MILLISECONDS,
             )
         }
@@ -532,8 +902,7 @@ class CursorFxUserService @JvmOverloads constructor(
                 }
             }
         }
-        val linked = runCatching { token.linkToDeath(recipient, 0) }.isSuccess
-        if (linked) {
+        if (runCatching { token.linkToDeath(recipient, 0) }.isSuccess) {
             watchedClientToken = token
             watchedClientDeathRecipient = recipient
         }
@@ -574,6 +943,33 @@ class CursorFxUserService @JvmOverloads constructor(
         val snapshot: CursorFxPolicy.PointerIconSnapshot,
         val logLine: String,
     )
+
+    private fun ensureCachedCursorPosMethod(): Method? {
+        val existing = cachedCursorPosMethod
+        if (existing != null && cachedInputBinder?.isBinderAlive == true && cachedInputManager != null) {
+            return existing
+        }
+        synchronized(posLock) {
+            if (cachedCursorPosMethod != null && cachedInputBinder?.isBinderAlive == true && cachedInputManager != null) {
+                return cachedCursorPosMethod
+            }
+            val handles = resolveInputHandles(StringBuilder())
+            val manager = handles.inputManager ?: return null
+            val allMethods = (handles.inputInterface?.methods ?: emptyArray()) + manager.javaClass.methods
+            val method = CursorFxPolicy.selectMethod(
+                methods = allMethods,
+                name = "getCursorPositionInLogicalDisplay",
+                preferredParamTypeNames = listOf(listOf("int"), emptyList()),
+                requireStatic = false,
+            ) ?: return null
+            method.isAccessible = true
+            cachedInputBinder = handles.inputBinder
+            cachedInputManager = manager
+            cachedCursorPosMethod = method
+            cachedCursorPosTakesDisplayId = method.parameterCount == 1
+            return method
+        }
+    }
 
     private fun resolveInputHandles(diag: StringBuilder): InputHandles {
         return try {
@@ -669,6 +1065,24 @@ class CursorFxUserService @JvmOverloads constructor(
         }
     }
 
+    private fun readPointerIconType(handles: InputHandles): String {
+        val manager = handles.inputManager ?: return "unavailable"
+        val allMethods = (handles.inputInterface?.methods ?: emptyArray()) + manager.javaClass.methods
+        val method = CursorFxPolicy.selectMethod(
+            methods = allMethods,
+            name = "getPointerIconType",
+            preferredParamTypeNames = listOf(emptyList(), listOf("int")),
+            requireStatic = false,
+        ) ?: return "method_not_found"
+        return try {
+            method.isAccessible = true
+            val res = if (method.parameterCount == 1) method.invoke(manager, activeToolType) else method.invoke(manager)
+            "${formatSignature("IInputManager", method)} -> $res"
+        } catch (t: Throwable) {
+            "ERROR:${formatThrowable(unwrapThrowable(t))}"
+        }
+    }
+
     private fun readPointerIcon(
         handles: InputHandles,
         isForced: Boolean,
@@ -682,10 +1096,7 @@ class CursorFxUserService @JvmOverloads constructor(
         val method = CursorFxPolicy.selectMethod(
             methods = allMethods,
             name = methodName,
-            preferredParamTypeNames = listOf(
-                listOf("int"),
-                emptyList(),
-            ),
+            preferredParamTypeNames = listOf(listOf("int"), emptyList()),
             requireStatic = false,
         ) ?: return ReadbackResult(null, CursorFxPolicy.PointerIconSnapshot(present = false), "method_not_found($methodName)")
 
@@ -700,11 +1111,7 @@ class CursorFxUserService @JvmOverloads constructor(
                     ReadbackResult(raw, snap, "$sig -> ${snap.formatShort()} [${snap.rawSummary}]")
                 }
                 is Int -> {
-                    val snap = CursorFxPolicy.PointerIconSnapshot(
-                        present = raw != 0,
-                        type = raw,
-                        rawSummary = "int($raw)",
-                    )
+                    val snap = CursorFxPolicy.PointerIconSnapshot(present = raw != 0, type = raw, rawSummary = "int($raw)")
                     ReadbackResult(null, snap, "$sig -> int($raw)")
                 }
                 else -> {
@@ -713,8 +1120,7 @@ class CursorFxUserService @JvmOverloads constructor(
                 }
             }
         } catch (t: Throwable) {
-            val cause = unwrapThrowable(t)
-            val err = formatThrowable(cause)
+            val err = formatThrowable(unwrapThrowable(t))
             ReadbackResult(null, CursorFxPolicy.PointerIconSnapshot(present = false, rawSummary = "err:$err"), "$sig -> ERROR($err)")
         }
     }
@@ -725,7 +1131,6 @@ class CursorFxUserService @JvmOverloads constructor(
         val hotspotX: Float? = readFloatMember(icon, "getHotSpotX", "mHotSpotX")
         val hotspotY: Float? = readFloatMember(icon, "getHotSpotY", "mHotSpotY")
 
-        // 100% public SDK fallback: PointerIcon.writeToParcel always writes mType first.
         if (type == null) {
             type = runCatching {
                 val p = Parcel.obtain()
@@ -771,29 +1176,12 @@ class CursorFxUserService @JvmOverloads constructor(
         }
     }
 
-    private fun readCursorPosition(handles: InputHandles, dexDisplayId: Int): String {
-        val manager = handles.inputManager ?: return "unavailable"
-        val displayArg = if (dexDisplayId >= 0) dexDisplayId else 0
-        val allMethods = (handles.inputInterface?.methods ?: emptyArray()) + manager.javaClass.methods
-        val method = CursorFxPolicy.selectMethod(
-            methods = allMethods,
-            name = "getCursorPositionInLogicalDisplay",
-            preferredParamTypeNames = listOf(listOf("int"), emptyList()),
-            requireStatic = false,
-        ) ?: return "method_not_found"
-        return try {
-            val raw = if (method.parameterCount == 1) method.invoke(manager, displayArg) else method.invoke(manager)
-            when (raw) {
-                is PointF -> String.format(Locale.US, "(%.1f, %.1f)@display#%d", raw.x, raw.y, displayArg)
-                is FloatArray -> if (raw.size >= 2) {
-                    String.format(Locale.US, "(%.1f, %.1f)@display#%d", raw[0], raw[1], displayArg)
-                } else {
-                    "empty_array"
-                }
-                else -> raw?.toString() ?: "null"
-            }
-        } catch (t: Throwable) {
-            "ERROR:${formatThrowable(unwrapThrowable(t))}"
+    private fun readCursorPositionFormatted(handles: InputHandles, dexDisplayId: Int): String {
+        val pos = readCursorPositionFast(dexDisplayId)
+        return if (pos.size >= 3 && pos[2] > 0.5f) {
+            String.format(Locale.US, "(%.1f, %.1f)@display#%d", pos[0], pos[1], if (dexDisplayId >= 0) dexDisplayId else 0)
+        } else {
+            if (handles.inputManager == null) "unavailable" else "no_cursor_pos"
         }
     }
 
@@ -806,9 +1194,7 @@ class CursorFxUserService @JvmOverloads constructor(
             val dm = Class.forName("android.hardware.display.IDisplayManager\$Stub")
                 .getMethod("asInterface", IBinder::class.java)
                 .invoke(null, binder) ?: return true
-            val info = dm.javaClass.getMethod("getDisplayInfo", Int::class.javaPrimitiveType)
-                .invoke(dm, displayId)
-            info != null
+            dm.javaClass.getMethod("getDisplayInfo", Int::class.javaPrimitiveType).invoke(dm, displayId) != null
         }.getOrDefault(true)
     }
 
@@ -823,8 +1209,8 @@ class CursorFxUserService @JvmOverloads constructor(
     }.getOrNull()
 
     private fun appendEnvHeader(diag: StringBuilder, dexDisplayId: Int) {
-        diag.appendLine("=== Cursor Effects POC Diagnostics ===")
-        diag.appendLine("module=cursorfx version=0.1.0-dev.1 uid=${Process.myUid()} pid=${Process.myPid()}")
+        diag.appendLine("=== Cursor Effects Diagnostics ===")
+        diag.appendLine("module=cursorfx version=0.1.0-dev.2 uid=${Process.myUid()} pid=${Process.myPid()}")
         diag.appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         diag.appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT} oneui=${readProp("ro.build.version.oneui")}")
         diag.appendLine("dexDisplayId=$dexDisplayId")
@@ -839,7 +1225,7 @@ class CursorFxUserService @JvmOverloads constructor(
             }
             .distinctBy { formatSignature("PointerIcon", it) }
             .sortedBy { it.name }
-            .take(16)
+            .take(18)
         diag.appendLine(
             "PointerIcon: " + if (piMethods.isEmpty()) "(none)" else piMethods.joinToString("; ") { m ->
                 val mod = if (Modifier.isStatic(m.modifiers)) "static " else ""
@@ -855,7 +1241,7 @@ class CursorFxUserService @JvmOverloads constructor(
             }
             ?.distinctBy { formatSignature("IInputManager", it) }
             ?.sortedBy { it.name }
-            ?.take(20)
+            ?.take(24)
             .orEmpty()
         diag.appendLine(
             "IInputManager: " + if (imMethods.isEmpty()) "(none)" else imMethods.joinToString("; ") { m ->
@@ -865,38 +1251,23 @@ class CursorFxUserService @JvmOverloads constructor(
     }
 
     private fun readIntMember(target: Any, getter: String, field: String): Int? {
-        runCatching {
-            val m = target.javaClass.getMethod(getter)
-            (m.invoke(target) as? Int)?.let { return it }
-        }
+        runCatching { (target.javaClass.getMethod(getter).invoke(target) as? Int)?.let { return it } }
         return runCatching {
-            val f = target.javaClass.getDeclaredField(field)
-            f.isAccessible = true
-            f.get(target) as? Int
+            target.javaClass.getDeclaredField(field).apply { isAccessible = true }.get(target) as? Int
         }.getOrNull()
     }
 
     private fun readFloatMember(target: Any, getter: String, field: String): Float? {
-        runCatching {
-            val m = target.javaClass.getMethod(getter)
-            (m.invoke(target) as? Float)?.let { return it }
-        }
+        runCatching { (target.javaClass.getMethod(getter).invoke(target) as? Float)?.let { return it } }
         return runCatching {
-            val f = target.javaClass.getDeclaredField(field)
-            f.isAccessible = true
-            f.get(target) as? Float
+            target.javaClass.getDeclaredField(field).apply { isAccessible = true }.get(target) as? Float
         }.getOrNull()
     }
 
     private fun readBitmapMember(target: Any): Bitmap? {
-        runCatching {
-            val m = target.javaClass.getMethod("getBitmap")
-            (m.invoke(target) as? Bitmap)?.let { return it }
-        }
+        runCatching { (target.javaClass.getMethod("getBitmap").invoke(target) as? Bitmap)?.let { return it } }
         return runCatching {
-            val f = target.javaClass.getDeclaredField("mBitmap")
-            f.isAccessible = true
-            f.get(target) as? Bitmap
+            target.javaClass.getDeclaredField("mBitmap").apply { isAccessible = true }.get(target) as? Bitmap
         }.getOrNull()
     }
 

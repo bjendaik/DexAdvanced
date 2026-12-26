@@ -5,33 +5,39 @@
     "en": "Cursor Effects",
     "vi": "Hiệu ứng con trỏ"
   },
-  "version": "0.1.0-dev.1",
+  "version": "0.1.0-dev.2",
   "releaseNotes": {
-    "version": "0.1.0-dev.1",
+    "version": "0.1.0-dev.2",
     "releaseDate": "2026-12-26",
     "translations": {
       "en": {
         "features": [
-          "DEV POC to test replacing the real Samsung DeX mouse pointer with a custom 64x64 ARGB_8888 neon-green arrow Bitmap (white border) without root via Shizuku UID 2000.",
-          "Invokes PointerIcon.semSetDefaultPointerIcon and IInputManager.setDefaultPointerIcon (toolType=3) via firmware reflection without hardcoded Binder transaction IDs.",
-          "Includes a minimal Material 3 screen with Bitmap preview, test and restore buttons, live 15-second auto-restore countdown, and detailed Binder/readback diagnostics."
+          "Redesigned responsive Material 3 UI for phone and Samsung DeX with 4 tabs (Cursor, Effects, Schemes, Advanced) and live previews.",
+          "Added 6 built-in original cursor styles and full real-cursor customization: PNG/WebP import, size (auto-scaled hotspot), aspect ratio lock/unlock, fill/tint color, opacity, border, drop shadow, rotation, and direct drag hotspot positioning.",
+          "Added Windows cursor pack importer (.cur embedded PNG/DIB+AND mask, .ani animated cursor with static fallback, .zip, passive .inf and .theme parser) with ZIP security checks and manual role-mapping review before import.",
+          "Added Windows + Android/Samsung Cursor Scheme editor and persistent profile manager (create, rename, duplicate, delete, default profile, ZIP import/export) preserved across OTA updates.",
+          "Added transparent non-touchable DeX motion effect overlay (Trail, Sparkles, Neon Glow, Rainbow, Bubbles, Highlight Ring) driven by fast Binder cursor polling (30-60 Hz with idle sleep).",
+          "Added extended Samsung API research probe for PointerIcon.createDefaultIcon, IInputManager.getPointerIconType, and pointer icon changed listeners."
         ],
         "fixes": [],
         "improvements": [
-          "Captures the original pointer icon before testing and refuses to overwrite an active custom or forced pointer icon owned by another app.",
-          "Automatically restores the Samsung cursor after 15 seconds, on DeX disconnect, on Shizuku/client loss, or during module removal/update."
+          "Extended Shizuku UID 2000 service (v2) with persistent apply alongside 15-second safe preview, dynamic DeX Display ID detection, auto-apply on DeX connect, and auto-restore on disconnect, Shizuku loss, or removal.",
+          "Kept Base 0.4.36 (120) and Core 1.4.1 (API 2) unchanged for seamless module-only OTA update in Module Center."
         ]
       },
       "vi": {
         "features": [
-          "Bản DEV POC kiểm chứng thay thế hình ảnh con trỏ chuột thật của Samsung DeX bằng Bitmap 64x64 ARGB_8888 hình mũi tên màu xanh neon viền trắng, không root, qua Shizuku UID 2000.",
-          "Gọi PointerIcon.semSetDefaultPointerIcon và IInputManager.setDefaultPointerIcon (toolType=3) bằng reflection theo chữ ký firmware thực tế, không hardcode mã giao dịch Binder.",
-          "Giao diện Material 3 tối giản gồm xem trước Bitmap, nút Thử con trỏ tùy chỉnh, nút Khôi phục con trỏ Samsung, đếm ngược tự khôi phục 15 giây và báo cáo chẩn đoán Binder/đọc lại."
+          "Thiết kế giao diện Material 3 responsive cho điện thoại và Samsung DeX gồm 4 mục (Con trỏ, Hiệu ứng, Bộ giao diện, Cài đặt nâng cao) kèm xem trước trực tiếp.",
+          "Thêm 6 kiểu con trỏ có sẵn do dự án tự thiết kế và tùy chỉnh con trỏ thật đầy đủ: nhập PNG/WebP, kích thước (tự chỉnh hotspot tương ứng), khóa/mở tỷ lệ, màu sắc/phủ màu, độ trong suốt, viền, bóng đổ, góc xoay và kéo trực tiếp điểm hotspot trên ảnh xem trước.",
+          "Hỗ trợ nhập bộ con trỏ Windows (.cur hỗ trợ PNG nhúng & DIB/AND mask, .ani động kèm chế độ khung tĩnh dự phòng, .zip, đọc thụ động .inf và .theme) có bảo vệ ZIP và màn hình xem trước/sửa ánh xạ trước khi nhập.",
+          "Thêm hệ thống Cursor Scheme chuẩn Windows + Android/Samsung và quản lý bộ giao diện (tạo, đổi tên, nhân bản, xóa, đặt mặc định, nhập/xuất ZIP) bảo toàn dữ liệu khi cập nhật OTA.",
+          "Thêm lớp Overlay trong suốt không chặn chuột chỉ vẽ hiệu ứng chuyển động (Đuôi con trỏ, Hạt sao lấp lánh, Phát sáng neon, Cầu vồng, Bong bóng sáng, Vòng highlight) đọc tọa độ qua Binder 30-60 Hz và tự ngủ khi chuột đứng yên.",
+          "Thêm công cụ kiểm tra mở rộng cho PointerIcon.createDefaultIcon, IInputManager.getPointerIconType và listener thay đổi con trỏ Samsung."
         ],
         "fixes": [],
         "improvements": [
-          "Đọc và lưu con trỏ ban đầu trước khi thử; không ghi đè cấu hình con trỏ đang được ứng dụng khác sử dụng.",
-          "Tự động khôi phục con trỏ Samsung sau 15 giây, khi ngắt DeX, khi mất Shizuku/tiến trình hoặc khi gỡ/cập nhật module."
+          "Mở rộng Shizuku UserService (v2) hỗ trợ áp dụng liên tục song song thử nhanh 15 giây, phát hiện Display ID DeX động, tự động áp dụng khi kết nối DeX và tự khôi phục khi ngắt DeX, mất Shizuku hoặc gỡ module.",
+          "Giữ nguyên Base 0.4.36 (120) và Core 1.4.1 (API 2) để cập nhật trực tiếp qua Trung tâm module."
         ]
       }
     }
@@ -40,10 +46,10 @@
   "distributionApproved": true,
   "category": "display",
   "iconName": "ic_cursor_fx",
-  "description": "POC for replacing the real Samsung DeX mouse pointer image with a custom Bitmap via Shizuku UID 2000 (no root, no overlay).",
+  "description": "Customize real Samsung DeX mouse pointers, import Windows CUR/ANI/ZIP cursor schemes, and add transparent motion effects via Shizuku UID 2000.",
   "descriptionTranslations": {
-    "en": "POC for replacing the real Samsung DeX mouse pointer image with a custom Bitmap via Shizuku UID 2000 (no root, no overlay).",
-    "vi": "POC thay thế hình ảnh con trỏ chuột thật của Samsung DeX bằng Bitmap tùy chỉnh qua Shizuku UID 2000 (không root, không overlay)."
+    "en": "Customize real Samsung DeX mouse pointers, import Windows CUR/ANI/ZIP cursor schemes, and add transparent motion effects via Shizuku UID 2000.",
+    "vi": "Tùy chỉnh con trỏ chuột thật trên Samsung DeX, nhập bộ con trỏ Windows CUR/ANI/ZIP và thêm hiệu ứng chuyển động qua Shizuku UID 2000."
   },
   "minSdk": 31,
   "minCoreApiVersion": 2,

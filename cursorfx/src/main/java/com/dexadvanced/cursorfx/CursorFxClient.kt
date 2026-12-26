@@ -24,13 +24,12 @@ import rikka.shizuku.Shizuku
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Serialized, reusable Shizuku UID 2000 UserService client for Cursor Effects.
- * Passes a live [clientToken] Binder so the UserService can auto-restore Samsung's cursor
- * if the host app dies or Shizuku disconnects during an active 15-second test.
+ * Serialized, reusable Shizuku UID 2000 UserService client for Cursor Effects 0.1.0-dev.2.
+ * Uses `SERVICE_VERSION = 2` so OTA updates from DEV.1 cleanly rebind the expanded AIDL contract.
  */
 object CursorFxClient {
     private const val PROCESS_SUFFIX = "cursorfx"
-    private const val SERVICE_VERSION = 1
+    private const val SERVICE_VERSION = 2
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val MAX_BIND_ATTEMPTS = 2
     private const val RETRY_SETTLE_MS = 300L
@@ -64,6 +63,9 @@ object CursorFxClient {
     suspend fun probeStatus(context: Context, dexDisplayId: Int): CursorFxPolicy.ServiceReply =
         callService(context) { it.probeStatus(dexDisplayId) }
 
+    suspend fun probeExtendedApis(context: Context, dexDisplayId: Int): CursorFxPolicy.ServiceReply =
+        callService(context) { it.probeExtendedApis(dexDisplayId) }
+
     suspend fun applyCustomCursor(
         context: Context,
         pngBytes: ByteArray,
@@ -76,6 +78,17 @@ object CursorFxClient {
         it.applyCustomCursor(pngBytes, hotspotX, hotspotY, toolType, dexDisplayId, autoRestoreMs, clientToken)
     }
 
+    suspend fun applyAnimatedCursor(
+        context: Context,
+        aniBytes: ByteArray,
+        appearanceJson: String,
+        toolType: Int,
+        dexDisplayId: Int,
+        autoRestoreMs: Long,
+    ): CursorFxPolicy.ServiceReply = callService(context) {
+        it.applyAnimatedCursor(aniBytes, appearanceJson, toolType, dexDisplayId, autoRestoreMs, clientToken)
+    }
+
     suspend fun restoreOriginalCursor(
         context: Context,
         reason: String,
@@ -86,6 +99,41 @@ object CursorFxClient {
 
     suspend fun readActiveState(context: Context): CursorFxPolicy.ServiceReply =
         callService(context) { it.readActiveState() }
+
+    /**
+     * Lock-free fast path for 30-60Hz overlay position polling using the already-bound UserService.
+     * If not yet bound, binds cleanly once on demand; returns null if Shizuku is unavailable.
+     */
+    suspend fun readCursorPositionFast(context: Context, dexDisplayId: Int): Pair<Float, Float>? {
+        val current = boundService
+        val binder = boundBinder
+        val service = if (current != null && binder != null && binder.isBinderAlive) {
+            current
+        } else {
+            val app = context.applicationContext ?: context
+            val connected = sessionMutex.withLock {
+                if (ShizukuAccess.status() != ShizukuStatus.READY) return@withLock null
+                when (val outcome = ensureConnectedLocked(app)) {
+                    is BindOutcome.Connected -> outcome.service
+                    is BindOutcome.Failed -> null
+                }
+            }
+            connected ?: return null
+        }
+        return try {
+            val arr = service.readCursorPositionFast(dexDisplayId)
+            if (arr != null && arr.size >= 3 && arr[2] > 0.5f) {
+                arr[0] to arr[1]
+            } else {
+                null
+            }
+        } catch (_: DeadObjectException) {
+            clearCachedReferences()
+            null
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     fun invalidateLocalCache() {
         if (sessionMutex.tryLock()) {

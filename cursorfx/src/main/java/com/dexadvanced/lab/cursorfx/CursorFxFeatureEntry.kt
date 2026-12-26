@@ -14,6 +14,7 @@ import com.dexadvanced.bridge.OverviewCardState
 import com.dexadvanced.bridge.OverviewItem
 import com.dexadvanced.cursorfx.CursorFxClient
 import com.dexadvanced.cursorfx.CursorFxController
+import com.dexadvanced.cursorfx.CursorFxEffectOverlay
 import com.dexadvanced.cursorfx.CursorFxPanel
 import com.dexadvanced.cursorfx.CursorFxPhase
 import com.dexadvanced.cursorfx.CursorFxPolicy
@@ -29,6 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 
 class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
     override val id: String = CursorFxPolicy.MODULE_ID
@@ -47,16 +49,21 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
     override fun onHostCreate(host: HostContext, savedInstanceState: Bundle?) {
         CoreServices.recovery().register(this)
         val ctx = host.activity
+        CursorFxController.ensureInitialized(ctx)
         dexDisplayId = CursorFxController.detectActiveDexDisplayId(ctx)
         if (ShizukuAccess.status() == ShizukuStatus.READY) {
             scope().launch {
                 CursorFxController.reconcilePendingRestoreIfNeeded(ctx, "host_create_recovery")
+                if (dexDisplayId > 0) {
+                    CursorFxController.onDexConnected(ctx, dexDisplayId)
+                }
             }
         }
     }
 
     override fun onHostResume(host: HostContext) {
         val ctx = host.activity
+        CursorFxController.ensureInitialized(ctx)
         dexDisplayId = CursorFxController.detectActiveDexDisplayId(ctx)
     }
 
@@ -69,6 +76,9 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         dexDisplayId = CursorFxController.detectActiveDexDisplayId(app)
         scope().launch {
             CursorFxController.reconcilePendingRestoreIfNeeded(app, "shizuku_reconnected")
+            if (dexDisplayId > 0) {
+                CursorFxController.onDexConnected(app, dexDisplayId)
+            }
         }
     }
 
@@ -76,10 +86,14 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         val previous = dexDisplayId
         val current = CursorFxController.detectActiveDexDisplayId(context)
         dexDisplayId = current
+        val app = context.applicationContext ?: context
         if (current <= 0 && previous > 0) {
-            val app = context.applicationContext ?: context
             scope().launch {
                 CursorFxController.onDexDisconnected(app)
+            }
+        } else if (current > 0 && current != previous) {
+            scope().launch {
+                CursorFxController.onDexConnected(app, current)
             }
         }
     }
@@ -87,19 +101,32 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
     override fun onHostDestroy() {
         lifecycleScope?.cancel()
         lifecycleScope = null
+        CursorFxEffectOverlay.stop()
         CursorFxClient.releaseAsync()
     }
 
     override suspend fun prepareForPackageChange(context: Context) {
         lifecycleScope?.cancel()
         lifecycleScope = null
-        CursorFxController.prepareForTeardown(context, reason = "package_change", clearPrefs = false)
+        // Preserve user profiles, schemes, and imported cursor assets across OTA updates.
+        CursorFxController.prepareForTeardown(context, reason = "package_change", clearAllData = false)
+    }
+
+    override fun onPackageChangeFinished(host: HostContext) {
+        val ctx = host.activity
+        CursorFxController.ensureInitialized(ctx)
+        dexDisplayId = CursorFxController.detectActiveDexDisplayId(ctx)
+        if (dexDisplayId > 0 && ShizukuAccess.status() == ShizukuStatus.READY) {
+            scope().launch {
+                CursorFxController.onDexConnected(ctx, dexDisplayId)
+            }
+        }
     }
 
     override suspend fun prepareForRemoval(context: Context) {
         lifecycleScope?.cancel()
         lifecycleScope = null
-        CursorFxController.prepareForTeardown(context, reason = "module_removal", clearPrefs = true)
+        CursorFxController.prepareForTeardown(context, reason = "module_removal", clearAllData = true)
     }
 
     override fun canRecoverOnPackageChange(): Boolean = true
@@ -133,14 +160,21 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         return "${reply.code}: ${reply.detail}"
     }
 
+    override fun exportBackup(context: Context): JSONObject = CursorFxController.exportBackupJson(context)
+
+    override fun prepareRestore(context: Context, data: JSONObject): Runnable = Runnable {
+        CursorFxController.applyBackupJson(context, data)
+    }
+
     override fun collectDiagnostics(context: Context): List<String> {
         val persisted = CursorFxStateStore.load(context)
         val ui = CursorFxController.uiState.value
         val dex = CursorFxController.detectActiveDexDisplayId(context)
         return buildList {
-            add("cursorfx.mode=poc-bitmap-pointer-icon")
-            add("cursorfx.phase=${ui.phase.name}")
-            add("cursorfx.dexDisplayId=$dex")
+            add("cursorfx.version=0.1.0-dev.2")
+            add("cursorfx.phase=${ui.phase.name},timed=${ui.isTimedPreview},overlay=${ui.overlayRunning}")
+            add("cursorfx.profile=${ui.activeProfile.name},slots=${ui.activeProfile.schemeSlots.size},profiles=${ui.store.profiles.size}")
+            add("cursorfx.dexDisplayId=$dex,autoApply=${ui.settings.autoApplyOnDexConnect}")
             add("cursorfx.bind=${CursorFxClient.lastBindDiagnostic()}")
             add("cursorfx.state=owned=${persisted.activeOwned},pendingRestore=${persisted.pendingRestore},reason=${persisted.lastReason}")
             if (ui.apiUsed.isNotBlank()) add("cursorfx.apiUsed=${ui.apiUsed}")
@@ -153,12 +187,15 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
     @Composable
     override fun buildOverviewCard(host: HostContext, shizuku: ShizukuStatus): OverviewCardState {
         val state by CursorFxController.uiState.collectAsStateWithLifecycle()
-        val status = when (state.phase) {
-            CursorFxPhase.ACTIVE -> stringResource(R.string.cfx_status_active, state.remainingSeconds)
-            CursorFxPhase.RESTORED -> stringResource(R.string.cfx_status_restored)
-            CursorFxPhase.BLOCKED -> stringResource(R.string.cfx_status_blocked)
-            CursorFxPhase.ERROR -> stringResource(R.string.cfx_status_error)
-            CursorFxPhase.IDLE -> stringResource(R.string.cfx_status_idle)
+        val status = when {
+            state.phase == CursorFxPhase.ACTIVE && state.isTimedPreview ->
+                stringResource(R.string.cfx_status_active, state.remainingSeconds)
+            state.phase == CursorFxPhase.ACTIVE ->
+                stringResource(R.string.cfx_status_active_persistent)
+            state.phase == CursorFxPhase.RESTORED -> stringResource(R.string.cfx_status_restored)
+            state.phase == CursorFxPhase.BLOCKED -> stringResource(R.string.cfx_status_blocked)
+            state.phase == CursorFxPhase.ERROR -> stringResource(R.string.cfx_status_error)
+            else -> stringResource(R.string.cfx_status_idle)
         }
         val dexText = if (dexDisplayId > 0) {
             stringResource(R.string.cfx_dex_connected, dexDisplayId)

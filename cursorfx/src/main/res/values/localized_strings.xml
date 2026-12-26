@@ -1,14 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="cfx_title">Cursor Effects</string>
-    <string name="cfx_poc_subtitle">DEV POC · Custom system PointerIcon Bitmap (no root, no overlay)</string>
 
     <string name="cfx_overview_status">Status</string>
     <string name="cfx_overview_dex">DeX display</string>
     <string name="cfx_overview_open">Open Cursor Effects</string>
 
+    <string name="cfx_tab_cursor">Cursor</string>
+    <string name="cfx_tab_effects">Effects</string>
+    <string name="cfx_tab_schemes">Schemes</string>
+    <string name="cfx_tab_advanced">Advanced</string>
+
     <string name="cfx_status_idle">Samsung default</string>
-    <string name="cfx_status_active">Custom cursor active (%1$ds left)</string>
+    <string name="cfx_status_active">Timed preview (%1$ds left)</string>
+    <string name="cfx_status_active_persistent">Custom cursor active</string>
     <string name="cfx_status_restored">Samsung cursor restored</string>
     <string name="cfx_status_blocked">Blocked (external cursor active)</string>
     <string name="cfx_status_error">Error</string>
@@ -17,34 +22,132 @@
     <string name="cfx_dex_connected">Connected (#%1$d)</string>
     <string name="cfx_dex_disconnected">Not connected</string>
 
-    <string name="cfx_preview_heading">Bitmap preview</string>
-    <string name="cfx_preview_meta">64 × 64 px · ARGB_8888 · Neon green + white border · Hotspot (%1$d, %2$d) · toolType=3</string>
-    <string name="cfx_preview_dark">Dark bg</string>
-    <string name="cfx_preview_light">Light bg</string>
-    <string name="cfx_preview_cd">Custom neon-green arrow cursor bitmap preview</string>
+    <string name="cfx_preview_heading">Live preview</string>
+    <string name="cfx_preview_live_meta">%1$d × %2$d px · ARGB_8888 · Hotspot (%3$d, %4$d) · toolType=3</string>
+    <string name="cfx_hotspot_drag_hint">Tap or drag on the preview to move the click hotspot.</string>
+    <string name="cfx_preview_dark">Dark</string>
+    <string name="cfx_preview_light">Light</string>
+    <string name="cfx_preview_cd">Live custom cursor preview</string>
 
-    <string name="cfx_btn_test">Test custom cursor</string>
-    <string name="cfx_btn_restore">Restore Samsung cursor</string>
-    <string name="cfx_btn_probe">Read current state</string>
+    <string name="cfx_btn_apply">Apply</string>
+    <string name="cfx_btn_test_15s">Test 15s</string>
+    <string name="cfx_btn_restore">Restore Samsung</string>
+    <string name="cfx_btn_probe">Read status</string>
+    <string name="cfx_btn_probe_extended">Probe Samsung APIs</string>
     <string name="cfx_btn_copy">Copy report</string>
     <string name="cfx_btn_manage_shizuku">Manage Shizuku</string>
+    <string name="cfx_btn_import_file">Import PNG / CUR / ANI</string>
+    <string name="cfx_btn_import_windows_pack">Import Windows pack (ZIP / INF / THEME)</string>
+    <string name="cfx_btn_grant_overlay">Allow overlay permission</string>
+    <string name="cfx_btn_new_profile">New profile</string>
+    <string name="cfx_btn_create">Create</string>
+    <string name="cfx_btn_save">Save</string>
+    <string name="cfx_btn_cancel">Cancel</string>
+    <string name="cfx_btn_edit">Edit</string>
+    <string name="cfx_btn_rename">Rename</string>
+    <string name="cfx_btn_duplicate">Duplicate</string>
+    <string name="cfx_btn_delete">Delete</string>
+    <string name="cfx_btn_set_default">Set default</string>
+    <string name="cfx_btn_export_zip">Export ZIP</string>
+    <string name="cfx_btn_confirm_import">Confirm import</string>
+    <string name="cfx_btn_choose">Choose</string>
+    <string name="cfx_btn_replace">Replace</string>
+    <string name="cfx_btn_hotspot">Hotspot</string>
+    <string name="cfx_btn_clear">Clear</string>
 
-    <string name="cfx_shizuku_required">Connect Shizuku (UID 2000) to test replacing the system DeX mouse pointer.</string>
-    <string name="cfx_dex_hint">Connect Samsung DeX (or a mouse) to observe the system pointer change. Auto-restores after 15 seconds, on DeX disconnect, on Shizuku loss, or when removing this module.</string>
+    <string name="cfx_shizuku_required">Connect Shizuku (UID 2000) to apply custom system pointers on Samsung DeX.</string>
     <string name="cfx_auto_restore_countdown">Auto-restoring Samsung cursor in %1$ds…</string>
     <string name="cfx_copied">Diagnostic report copied.</string>
+    <string name="cfx_msg_imported">Imported: %1$s</string>
+    <string name="cfx_msg_exported">Exported profile ZIP: %1$s</string>
 
+    <string name="cfx_section_source">Cursor style &amp; import</string>
+    <string name="cfx_section_ani">Animated cursor (.ani)</string>
+    <string name="cfx_section_geometry">Size, aspect &amp; rotation</string>
+    <string name="cfx_section_style">Color, border &amp; shadow</string>
+    <string name="cfx_section_effects">Motion effects (transparent overlay)</string>
+    <string name="cfx_section_profiles">Profiles</string>
+    <string name="cfx_section_scheme_slots">Cursor Scheme · %1$s</string>
+    <string name="cfx_section_dex_safety">Samsung DeX &amp; safety</string>
     <string name="cfx_section_status">Status &amp; verification</string>
+    <string name="cfx_section_diagnostics">Firmware research &amp; diagnostics</string>
+
+    <string name="cfx_style_neon_arrow">Neon Arrow</string>
+    <string name="cfx_style_cyber_arrow">Cyber Pointer</string>
+    <string name="cfx_style_minimal">Minimal</string>
+    <string name="cfx_style_crosshair">Crosshair</string>
+    <string name="cfx_style_ring_dot">Ring Dot</string>
+    <string name="cfx_style_pixel">Pixel Retro</string>
+
+    <string name="cfx_ani_notice">Attempts real system PointerIcon frame updates at a capped rate. If One UI does not keep rapid frame updates stable, switch to Static frame mode (or automatic fallback activates).</string>
+    <string name="cfx_ani_mode_animated">Try animated pointer</string>
+    <string name="cfx_ani_mode_static">Static frame mode</string>
+    <string name="cfx_ani_max_fps">Max animation rate: %1$d FPS</string>
+    <string name="cfx_ani_static_frame">Static frame: %1$d / %2$d</string>
+
+    <string name="cfx_label_profile">Active profile</string>
+    <string name="cfx_label_size_px">Size: %1$d px (hotspot scales automatically)</string>
+    <string name="cfx_label_keep_aspect">Lock aspect ratio</string>
+    <string name="cfx_label_width_scale">Width scale: %1$d%%</string>
+    <string name="cfx_label_height_scale">Height scale: %1$d%%</string>
+    <string name="cfx_label_rotation">Rotation: %1$d°</string>
+    <string name="cfx_label_tint_imported">Apply color tint to imported image</string>
+    <string name="cfx_label_fill_color">Cursor color</string>
+    <string name="cfx_label_opacity">Opacity: %1$d%%</string>
+    <string name="cfx_label_border">Outline border</string>
+    <string name="cfx_label_border_width">Border width: %1$.1f px</string>
+    <string name="cfx_label_shadow">Drop shadow</string>
+    <string name="cfx_label_shadow_radius">Shadow blur: %1$.1f px</string>
+
+    <string name="cfx_effect_none">Off</string>
+    <string name="cfx_effect_trail">Cursor Trail</string>
+    <string name="cfx_effect_sparkles">Star Sparkles</string>
+    <string name="cfx_effect_neon_glow">Neon Glow</string>
+    <string name="cfx_effect_rainbow">Rainbow</string>
+    <string name="cfx_effect_bubbles">Light Bubbles</string>
+    <string name="cfx_effect_highlight_ring">Highlight Ring</string>
+    <string name="cfx_effect_preview_hint">Live preview · drag to test motion</string>
+    <string name="cfx_label_effect_enable">Enable motion effect overlay on DeX</string>
+    <string name="cfx_effect_overlay_running">Overlay active on DeX (non-touchable, Binder cursor tracking, idle sleep enabled).</string>
+    <string name="cfx_effect_overlay_desc">Draws visual effects only using Binder cursor coordinates without blocking clicks or faking the pointer arrow.</string>
+    <string name="cfx_overlay_perm_needed">Overlay permission is needed only for motion effects; custom system Bitmap cursors work without it.</string>
+    <string name="cfx_label_effect_color">Effect color</string>
+    <string name="cfx_label_effect_size">Effect size: %1$d dp</string>
+    <string name="cfx_label_effect_density">Particle density: %1$d%%</string>
+    <string name="cfx_label_effect_trail">Trail length: %1$d points</string>
+    <string name="cfx_label_effect_lifetime">Lifetime: %1$d ms</string>
+    <string name="cfx_label_effect_speed">Animation speed: %1$d%%</string>
+    <string name="cfx_label_effect_fps">Refresh rate: %1$d Hz</string>
+
+    <string name="cfx_profile_name_label">Profile name</string>
+    <string name="cfx_profile_slots_count">%1$d scheme slots</string>
+    <string name="cfx_dialog_create_profile">Create new profile</string>
+    <string name="cfx_dialog_rename_profile">Rename profile</string>
+    <string name="cfx_import_review_title">Review Windows cursor import</string>
+    <string name="cfx_import_review_subtitle">Found %1$d cursor assets. Review or adjust role mapping before saving.</string>
+    <string name="cfx_import_dex_profile_detected">DexAdvanced profile ZIP detected (%1$d assets).</string>
+    <string name="cfx_import_skipped_count">Skipped %1$d unsupported or blocked files (scripts/executables are never executed).</string>
+    <string name="cfx_role_unassigned">Skip / unassigned</string>
+    <string name="cfx_role_assign_btn">Role: %1$s</string>
+    <string name="cfx_pick_role_title">Assign cursor state</string>
+
+    <string name="cfx_scheme_support_notice">Normal Select is verified for real system Bitmap replacement on Galaxy S24 Ultra. Other Windows/Android contextual states can be imported, previewed, and saved in your scheme while keeping Samsung native contextual icons until a direct per-state API is verified.</string>
+    <string name="cfx_slot_verified_apply">Verified · applies to real system pointer</string>
+    <string name="cfx_slot_preview_only">Saved &amp; previewed · keeps Samsung native icon</string>
+
+    <string name="cfx_setting_auto_apply_dex">Auto-apply default profile when DeX connects</string>
+    <string name="cfx_setting_restore_disconnect">Restore Samsung cursor when DeX disconnects</string>
+    <string name="cfx_safety_note">Automatically detects the active DeX display ID, refuses to overwrite another app\'s active cursor configuration, never logs continuous cursor coordinates, and preserves all profiles and imported assets across OTA updates.</string>
+
     <string name="cfx_label_shizuku">Shizuku</string>
     <string name="cfx_label_dex">DeX display</string>
     <string name="cfx_label_cursor_state">Pointer state</string>
     <string name="cfx_label_api_used">API used</string>
     <string name="cfx_label_binder">Binder &amp; readback</string>
     <string name="cfx_value_none">None</string>
+    <string name="cfx_diagnostics_empty">Tap "Read status" or "Probe Samsung APIs" to inspect firmware signatures, createDefaultIcon, getPointerIconType, and listener capabilities.</string>
 
-    <string name="cfx_section_diagnostics">Diagnostic report</string>
-    <string name="cfx_diagnostics_empty">Tap "Read current state" or "Test custom cursor" to inspect firmware APIs, Binder results, and PointerIcon readback.</string>
-
-    <string name="tip_cfx_test">Creates a 64×64 ARGB_8888 Bitmap and PointerIcon.create(bitmap, hotspotX, hotspotY), then calls semSetDefaultPointerIcon or IInputManager.setDefaultPointerIcon(toolType=3) via reflection inside Shizuku UID 2000. Automatically restores after 15 seconds.</string>
-    <string name="tip_cfx_restore">Immediately restores the saved original Samsung default pointer icon via Shizuku UID 2000 and verifies readback.</string>
+    <string name="tip_cfx_apply">Applies the customized Bitmap or .ani cursor directly to Samsung DeX via Shizuku UID 2000 until disabled or DeX disconnects.</string>
+    <string name="tip_cfx_test">Runs a safe 15-second timed preview that automatically restores the original Samsung cursor.</string>
+    <string name="tip_cfx_restore">Stops motion effects and immediately restores Samsung\'s original default pointer icon.</string>
 </resources>
