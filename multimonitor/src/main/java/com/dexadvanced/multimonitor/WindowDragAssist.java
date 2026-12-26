@@ -127,9 +127,8 @@ final class WindowDragAssist {
     }
 
     static ResetTarget effectiveResetTarget(Boolean phoneInTopology, ResetTarget configured) {
-        // DEV 12: Always route reset helper to an external display for both Phone Pointer ON and OFF.
-        // Never fall back to Phone / display 0.
-        return ResetTarget.EXTERNAL;
+        // DEV12: Display 0 is the only supported reset destination.
+        return ResetTarget.PHONE;
     }
 
     static boolean isRealExternalDisplay(MiracastPlatform.Screen s) {
@@ -179,22 +178,10 @@ final class WindowDragAssist {
     }
 
     static String resolveTargetUniqueId(List<MiracastPlatform.Screen> current, ResetTarget target) {
-        if (current == null || target != ResetTarget.EXTERNAL) return "";
-        // Prefer a wired independent external display; otherwise any eligible external display.
-        // Never fall back to Phone / display 0, private, virtual, or off displays.
-        var wired = current.stream()
-                .filter(s -> isRealExternalDisplay(s)
-                        && s.type() == MiracastPlatform.TYPE_WIRED
-                        && s.uniqueId() != null && !s.uniqueId().isEmpty())
-                .map(MiracastPlatform.Screen::uniqueId)
-                .findFirst();
-        if (wired.isPresent()) return wired.get();
-        return current.stream()
-                .filter(s -> isRealExternalDisplay(s)
-                        && s.uniqueId() != null && !s.uniqueId().isEmpty())
-                .map(MiracastPlatform.Screen::uniqueId)
-                .findFirst()
-                .orElse("");
+        if (current == null || target != ResetTarget.PHONE) return "";
+        MiracastPlatform.Screen d0 = ResetRoutePolicy.findPhysicalDisplay0(current);
+        if (d0 == null || d0.uniqueId() == null || !d0.uniqueId().startsWith("local:")) return "";
+        return d0.uniqueId();
     }
 
     static String routeTargetLabel(String uniqueId) {
@@ -217,23 +204,19 @@ final class WindowDragAssist {
         return base;
     }
 
-    static final int[] ALLOWED_RESET_DELAYS_MS = {0, 200, 500, 1000};
+    static final int[] ALLOWED_RESET_DELAYS_MS = {0};
 
     static boolean validResetDelayMs(int delayMs) {
-        return delayMs == 0 || delayMs == 200 || delayMs == 500 || delayMs == 1000;
+        return delayMs == 0;
     }
 
     static int effectiveResetDelayMs(Boolean phoneInTopology, int configuredDelayMs) {
-        return effectiveResetDelayMs(phoneInTopology, ResetTarget.AUTO, configuredDelayMs);
+        return 0;
     }
 
     static int effectiveResetDelayMs(Boolean phoneInTopology, ResetTarget configuredTarget, int configuredDelayMs) {
-        // AUTO keeps the verified 0ms behavior unchanged when display 0 is outside the pointer topology.
-        if ((configuredTarget == null || configuredTarget == ResetTarget.AUTO)
-                && Boolean.FALSE.equals(phoneInTopology)) {
-            return 0;
-        }
-        return validResetDelayMs(configuredDelayMs) ? configuredDelayMs : 0;
+        // DEV12 preserves the verified DEV11 Display 0 0ms edge-triggered delay.
+        return 0;
     }
 
     enum DragEventType { NONE, START, END, CANCEL }
@@ -299,31 +282,16 @@ final class WindowDragAssist {
     private volatile boolean pausedForPackageChange;
     private volatile boolean autoStartSuppressed;
     private volatile boolean routeOwned;
-    private boolean virtualDisplayOwned;
-    private volatile String virtualDisplayUniqueId = "";
-    private volatile IsolatedResetDisplay isolatedDisplay;
-    private volatile int isolatedDisplayId = -1;
-    private volatile boolean isolatedDisplayPrivate;
-    private volatile String inputViewportStatus = "not_checked";
-    private volatile String virtualInTopologyStatus = "not_checked";
-    private volatile String mouseActualTarget = "not_checked";
-    private volatile String isolationStatus = "not_checked";
+    private boolean virtualDisplayOwned; // Legacy journal flag cleared on cleanup only; no virtual display is ever created.
     private volatile String cleanupStatus = "idle";
     private volatile String routeTarget = "";
     private volatile Mode mode = Mode.EDGE_TRIGGERED;
-    private volatile ResetTarget resetTarget = ResetTarget.EXTERNAL;
+    private volatile ResetTarget resetTarget = ResetTarget.PHONE;
     private volatile int resetDelayMs;
     private volatile int edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
     private volatile Boolean phoneInTopology;
-    private AtomicFile policyPrefFile;
-    private boolean policyPreferenceLoaded;
-    private volatile ResetRoutePolicy.PolicyConfig policyConfig = ResetRoutePolicy.PolicyConfig.DEFAULT;
     private volatile Boolean phonePointerSettingEnabled;
     private volatile ResetRoutePolicy.RouteDecision lastRouteDecision;
-    private volatile ResetRoutePolicy.IndependentDisplayState independentDisplayState = ResetRoutePolicy.IndependentDisplayState.NOT_NEEDED;
-    private volatile long lastIndependentAttemptTopoGen = Long.MIN_VALUE;
-    private volatile long lastIndependentVerifiedTopoGen = Long.MIN_VALUE;
-    private volatile String lastPhaseADiscoverySummary = "not_checked";
     private volatile int lastKnownPhonePowerState = -1;
     private volatile boolean phoneScreenWakeObserved;
     private volatile String phonePowerBeforeLastReset = "UNKNOWN";
@@ -411,7 +379,7 @@ final class WindowDragAssist {
     }
 
     int isolatedDisplayId() {
-        return isolatedDisplayId;
+        return -1;
     }
 
     static boolean supported() {
@@ -441,7 +409,8 @@ final class WindowDragAssist {
 
     private void activateEdgeAssist() {
         mode = Mode.EDGE_TRIGGERED;
-        resetTarget = ResetTarget.EXTERNAL;
+        resetTarget = ResetTarget.PHONE;
+        resetDelayMs = 0;
         error = "";
         lastLoggedError = "";
         busy = true;
@@ -538,63 +507,25 @@ final class WindowDragAssist {
 
     void setMode(int modeCode) {
         if (closed) throw new IllegalStateException("Window drag service is closed");
-        Mode next = Mode.fromCode(modeCode);
-        Mode prev = mode;
-        mode = next;
-        if (prev == next) return;
-        error = "";
-        lastLoggedError = "";
-        edgeTracker.onDragEnded();
-        if (requested) {
-            var currentSession = session;
-            if (!next.usesReset) {
-                stopInput();
-            } else if (!next.injectsReset && currentSession != null) {
-                currentSession.cancelPendingReset("mode_" + next.label);
-            }
-            if (!next.usesCompat) {
-                lastScan = 0;
-            }
-            busy = true;
-            lastSessionRestart = 0;
-            tracker.onModeChanged(next);
-            worker.execute(this::tick);
-        }
+        Mode.fromCode(modeCode); // Validate code; DEV12 locks edge-triggered mode only.
+        mode = Mode.EDGE_TRIGGERED;
     }
 
     void setResetDelay(int delayMs) {
         if (closed) throw new IllegalStateException("Window drag service is closed");
-        if (!validResetDelayMs(delayMs)) {
-            throw new IllegalArgumentException("Invalid reset delay (allowed: 0, 200, 500, 1000): " + delayMs);
-        }
-        int prev = resetDelayMs;
-        resetDelayMs = delayMs;
-        if (prev != delayMs) {
-            savePreferenceSafe(preferredEnabled, edgeThresholdDp, delayMs);
-            var currentSession = session;
-            if (currentSession != null) {
-                currentSession.cancelPendingReset("delay_changed");
-            }
-            tracker.appendNote("DELAY -> " + delayMs + "ms");
-        }
+        // DEV12 locks the verified DEV11 Display 0 0ms edge-triggered delay.
+        resetDelayMs = 0;
     }
 
     void setResetTarget(int targetCode) {
         if (closed) throw new IllegalStateException("Window drag service is closed");
-        ResetTarget.fromCode(targetCode); // Validate code; DEV 12 keeps target fixed to EXTERNAL.
-        if (resetTarget != ResetTarget.EXTERNAL) {
-            resetTarget = ResetTarget.EXTERNAL;
-            var currentSession = session;
-            if (currentSession != null) {
-                currentSession.cancelPendingReset("target_external");
-            }
-            tracker.appendNote("TARGET -> external (fixed)");
-        }
+        ResetTarget.fromCode(targetCode); // Validate code; DEV12 locks Display 0 target only.
+        resetTarget = ResetTarget.PHONE;
     }
 
     void setEdgeThresholdDp(int thresholdDp) {
         if (closed) throw new IllegalStateException("Window drag service is closed");
-        // Fixed to 2dp (DEV 13 tested baseline).
+        // Fixed to 2dp (verified DEV11 baseline).
         edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
         edgeTracker.setThresholdDp(EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP);
     }
@@ -608,41 +539,43 @@ final class WindowDragAssist {
     boolean quiescent() { return !requested && !pending && !busy && session == null; }
 
     void snapshot(Bundle result, List<MiracastPlatform.Screen> current) {
-        Mode currentMode = mode;
+        Mode currentMode = Mode.EDGE_TRIGGERED;
         Boolean phoneState = phoneInTopology;
-        int participatingCount = participatingDisplayCount(current, phoneState);
-        boolean available = supported() && participatingCount >= 2;
-        ResetTarget configuredTarget = ResetTarget.EXTERNAL;
-        ResetTarget effectiveTarget = effectiveResetTarget(phoneState, configuredTarget);
-        int configuredDelay = resetDelayMs;
-        int effectiveDelay = currentMode.injectsReset ? effectiveResetDelayMs(phoneState, configuredTarget, configuredDelay) : 0;
-        int thresholdDp = edgeThresholdDp;
-        String targetLabel = (isolatedDisplayId > 0 && !virtualDisplayUniqueId.isEmpty() && virtualDisplayUniqueId.equals(routeTarget))
-                ? "d" + isolatedDisplayId + ":virtual:" + routeTargetLabel(routeTarget)
-                : routeTargetLabel(current, routeTarget);
+        int participatingCount = participatingDisplayCount(current, Boolean.FALSE);
+        boolean available = supported() && dualDisplays(current);
+        ResetTarget configuredTarget = ResetTarget.PHONE;
+        ResetTarget effectiveTarget = ResetTarget.PHONE;
+        int thresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
+        String targetLabel = routeTargetLabel(current, routeTarget);
         DragDiagnostics diag = tracker.snapshot();
+        var rDec = ResetRoutePolicy.evaluate(requested, phonePointerSettingEnabled, phoneState, current);
+        boolean effectiveActive = rDec.usesDisplay0() && active;
+        boolean routeVerifiedNow = rDec.usesDisplay0()
+                && routeOwned
+                && boundRouteDisplayId == Display.DEFAULT_DISPLAY
+                && rDec.uniqueId().equals(routeTarget);
         result.putBoolean("dragSupported", supported());
         result.putBoolean("dragAvailable", available);
         result.putInt("dragParticipatingDisplays", participatingCount);
         result.putBoolean("dragEnabled", requested);
-        result.putBoolean("dragActive", active);
+        result.putBoolean("dragActive", effectiveActive);
         result.putBoolean("dragBusy", busy);
         result.putBoolean("dragPending", pending);
         result.putInt("dragMode", currentMode.code);
         result.putInt("dragResetTarget", configuredTarget.code);
         result.putInt("dragEffectiveTarget", effectiveTarget.code);
         result.putString("dragRouteTarget", targetLabel);
-        result.putInt("dragResetDelayMs", configuredDelay);
-        result.putInt("dragEffectiveDelayMs", effectiveDelay);
+        result.putInt("dragResetDelayMs", 0);
+        result.putInt("dragEffectiveDelayMs", 0);
         result.putInt("dragEdgeThresholdDp", thresholdDp);
         result.putInt("dragPhoneInTopology", phoneState == null ? -1 : (phoneState ? 1 : 0));
-        result.putInt("dragVirtualDisplayId", isolatedDisplayId);
-        result.putString("dragVirtualUniqueId", virtualDisplayUniqueId);
-        result.putBoolean("dragVirtualPrivate", isolatedDisplayPrivate);
-        result.putString("dragInputViewport", inputViewportStatus);
-        result.putString("dragVirtualInTopology", virtualInTopologyStatus);
-        result.putString("dragMouseActualTarget", mouseActualTarget);
-        result.putString("dragIsolationStatus", isolationStatus);
+        result.putInt("dragVirtualDisplayId", -1);
+        result.putString("dragVirtualUniqueId", "");
+        result.putBoolean("dragVirtualPrivate", false);
+        result.putString("dragInputViewport", "not_used");
+        result.putString("dragVirtualInTopology", "not_used");
+        result.putString("dragMouseActualTarget", targetLabel);
+        result.putString("dragIsolationStatus", "not_used");
         result.putString("dragCleanupStatus", cleanupStatus);
         result.putString("dragInputMonitorProbe", inputMonitorProbe);
         result.putString("dragCursorApi", cursorApiStatus);
@@ -680,10 +613,10 @@ final class WindowDragAssist {
         result.putLong("dragLastGapMs", diag.lastGapMs());
         result.putString("dragDiagnostics", diag.format(
                 currentMode, routeOwned, targetLabel, owned.size(), applied, existing, failed,
-                phoneState, configuredTarget, effectiveTarget, configuredDelay, effectiveDelay,
-                isolatedDisplayId, virtualDisplayUniqueId, isolatedDisplayPrivate,
-                inputViewportStatus, virtualInTopologyStatus, PORT + " -> " + (routeTarget.isEmpty() ? "none" : routeTarget),
-                mouseActualTarget, isolationStatus, cleanupStatus, inputMonitorProbe,
+                phoneState, configuredTarget, effectiveTarget, 0, 0,
+                -1, "", false,
+                "not_used", "not_used", PORT + " -> " + (routeTarget.isEmpty() ? "none" : routeTarget),
+                targetLabel, "not_used", cleanupStatus, inputMonitorProbe,
                 cursorApiStatus, cursorMethods, cachedSharedEdges.size(), edgeTracker.summary(), thresholdDp));
         var recSnap = recoveryFsm.snapshot();
         var btnSnap = buttonObserver.snapshot();
@@ -704,19 +637,12 @@ final class WindowDragAssist {
         result.putString("dragRecoveryState", recSnap.state().name());
         result.putString("dragRecoveryLastAbort", recSnap.abortReason());
         result.putString("dragLastVerifiedResult", edgeSnapDiag.latestManualTransferSummary());
-        var pCfg = policyConfig;
-        var indState = independentDisplayState;
-        var rDec = lastRouteDecision != null
-                ? lastRouteDecision
-                : ResetRoutePolicy.select(pCfg, phonePointerSettingEnabled, phoneState, current, indState);
-        result.putString("dragEffectiveRoute", rDec.routeKind().label);
-        result.putBoolean("dragRouteVerified", rDec.routeVerified());
+        result.putString("dragEffectiveRoute", ResetRoutePolicy.RESET_TARGET);
+        result.putBoolean("dragEffective", effectiveActive);
+        result.putString("dragBlockedReason", rDec.blockedReason().label);
+        result.putBoolean("dragRouteVerified", routeVerifiedNow);
         result.putString("dragRouteFailure", rDec.failureReason());
-        result.putString("dragIndependentStatus", rDec.independentState().status().label);
-        result.putString("dragIndependentType", rDec.independentState().type().label);
-        result.putInt("dragIndependentDisplayId", rDec.independentState().displayId());
-        result.putBoolean("dragDev2BaselineForced", pCfg.forceDev2Baseline());
-        result.putBoolean("dragRouteDeferred", routeChangeDeferred);
+        result.putBoolean("dragRouteDeferred", routeChangeDeferred || deferredTeardownForActiveDrag);
         result.putBoolean("dragPhoneWakeObserved", phoneScreenWakeObserved);
         result.putString("dragPhonePower", rDec.phonePowerState());
         result.putString("dragError", error);
@@ -735,7 +661,6 @@ final class WindowDragAssist {
         }
         if ((prev == null && enabled != null) || (prev != null && !prev.equals(enabled))) {
             displayRecheck = true;
-            lastIndependentAttemptTopoGen = Long.MIN_VALUE;
             if (!closed) {
                 worker.execute(this::tick);
             }
@@ -777,98 +702,20 @@ final class WindowDragAssist {
         }
     }
 
-    ResetRoutePolicy.PolicyConfig policyConfig() {
-        return policyConfig;
-    }
-
+    /** Retired in DEV12 (no DEV2 runtime mode or fallback). */
     void setForceDev2Baseline(boolean forced) {
         if (closed) throw new IllegalStateException("Window drag service is closed");
-        var next = new ResetRoutePolicy.PolicyConfig(forced);
-        policyConfig = next;
-        saveResetPolicySafe(next);
-        lastIndependentAttemptTopoGen = Long.MIN_VALUE;
-        if (forced) {
-            phoneScreenWakeObserved = false;
-            lastKnownPhonePowerState = -1;
-            phonePowerBeforeLastReset = "UNKNOWN";
-            phonePowerAfterLastReset = "UNKNOWN";
-            lastResetElapsedMs = -1L;
-            phoneWakeTransitionAtMs = -1L;
-            phoneWakeCorrelation = "NONE";
-            phoneWakeCauseConfidence = "NONE";
-        }
-        if (hasActiveNativeDrag()) {
-            routeChangeDeferred = true;
-        } else {
-            routeChangeDeferred = false;
-            mode = Mode.EDGE_TRIGGERED;
-            resetTarget = ResetTarget.EXTERNAL;
-            lastSessionRestart = 0;
-        }
-        tracker.appendNote("DEV2_BASELINE_OVERRIDE -> forced=" + forced
-                + (routeChangeDeferred ? " (deferred_until_drag_end)" : ""));
-        worker.execute(this::tick);
+        tracker.appendNote("DEV2_OVERRIDE_IGNORED -> display0_only_policy");
     }
 
-    /** Compatibility shim for AIDL transaction 32 (retired in DEV12 in favor of automatic routing). */
+    /** Compatibility shim for AIDL transaction 32 (retired in DEV12). */
     void setLegacyResetExperiment(boolean enabled, boolean immediateOnDragStart, int targetCode) {
-        // DEV12 retires manual trigger/target selectors; keep automatic routing safe.
         if (closed) throw new IllegalStateException("Window drag service is closed");
-        tracker.appendNote("LEGACY_SHIM_IGNORED -> automatic_dev12_routing");
-        worker.execute(this::tick);
+        tracker.appendNote("LEGACY_SHIM_IGNORED -> display0_only_policy");
     }
 
     boolean hasActiveNativeDrag() {
         return edgeSnapDiag.hasActiveNativeDrag(SystemClock.elapsedRealtime());
-    }
-
-    private void loadResetPolicy() {
-        if (policyPreferenceLoaded) return;
-        try {
-            File dir = WirelessDisplaySetting.storageDirectory(packageName);
-            if (policyPrefFile == null) {
-                policyPrefFile = new AtomicFile(new File(dir, ResetRoutePolicy.PREF_FILENAME));
-            }
-            if (PointerLayoutStore.atomicFilePresent(policyPrefFile.getBaseFile())) {
-                String raw = new String(policyPrefFile.readFully(), StandardCharsets.UTF_8);
-                policyConfig = ResetRoutePolicy.parseConfig(raw);
-            } else {
-                File legacyFile = new File(dir, ResetRoutePolicy.LEGACY_PREF_FILENAME);
-                if (PointerLayoutStore.atomicFilePresent(legacyFile)) {
-                    String legacyRaw = new String(new AtomicFile(legacyFile).readFully(), StandardCharsets.UTF_8);
-                    policyConfig = ResetRoutePolicy.migrateLegacyConfig(legacyRaw);
-                    saveResetPolicySafe(policyConfig);
-                } else {
-                    policyConfig = ResetRoutePolicy.PolicyConfig.DEFAULT;
-                }
-            }
-        } catch (Exception ex) {
-            Log.w(TAG, "Unable to read reset route policy pref; using DEV12 automatic default", ex);
-            policyConfig = ResetRoutePolicy.PolicyConfig.DEFAULT;
-        }
-        policyPreferenceLoaded = true;
-    }
-
-    private void saveResetPolicySafe(ResetRoutePolicy.PolicyConfig cfg) {
-        try {
-            if (policyPrefFile == null) {
-                policyPrefFile = new AtomicFile(new File(
-                        WirelessDisplaySetting.storageDirectory(packageName),
-                        ResetRoutePolicy.PREF_FILENAME));
-            }
-            byte[] data = cfg.toJson().getBytes(StandardCharsets.UTF_8);
-            var stream = policyPrefFile.startWrite();
-            try {
-                stream.write(data);
-                policyPrefFile.finishWrite(stream);
-            } catch (Exception ex) {
-                policyPrefFile.failWrite(stream);
-                throw ex;
-            }
-            policyPreferenceLoaded = true;
-        } catch (Exception ex) {
-            Log.w(TAG, "Unable to persist reset route policy preference", ex);
-        }
     }
 
     void setRecoveryEnabled(boolean enabled) {
@@ -931,21 +778,16 @@ final class WindowDragAssist {
 
     private EdgeSnapDiagnostics.SessionConfigSnapshot captureSessionConfigSnapshot(int configuredDelayMs) {
         var rDec = lastRouteDecision;
-        var pCfg = policyConfig;
-        String effRoute = rDec != null
-                ? rDec.routeKind().label
-                : (boundRouteDisplayId == Display.DEFAULT_DISPLAY
-                        ? ResetRoutePolicy.RouteKind.DISPLAY_0.label
-                        : ResetRoutePolicy.RouteKind.DEV2_EXTERNAL.label);
-        boolean nonDev2 = !ResetRoutePolicy.RouteKind.DEV2_EXTERNAL.label.equals(effRoute);
         int resetDispId = boundRouteDisplayId >= 0
                 ? boundRouteDisplayId
                 : (rDec != null ? rDec.displayId() : -1);
         String resetUid = (routeTarget != null && !routeTarget.isEmpty())
                 ? routeTarget
                 : (rDec != null && !rDec.uniqueId().isEmpty() ? rDec.uniqueId() : "UNKNOWN");
-        boolean verified = routeOwned && !"UNKNOWN".equals(resetUid)
-                && (rDec == null || rDec.routeVerified());
+        boolean verified = routeOwned
+                && boundRouteDisplayId == Display.DEFAULT_DISPLAY
+                && resetUid.startsWith("local:")
+                && (rDec == null || rDec.usesDisplay0());
         String failReason = (rDec != null && !rDec.failureReason().isEmpty())
                 ? rDec.failureReason()
                 : (lastResetSkipReason.isEmpty() ? "NONE" : lastResetSkipReason);
@@ -954,16 +796,16 @@ final class WindowDragAssist {
         String phoneTopoStr = phoneInTopology == null ? "UNKNOWN"
                 : (phoneInTopology ? "TRUE" : "FALSE");
         String phonePowerStr = lastKnownPhonePowerState >= 0
-                ? LegacyResetExperiment.displayStateName(lastKnownPhonePowerState)
+                ? ResetRoutePolicy.displayStateName(lastKnownPhonePowerState)
                 : (rDec != null ? rDec.phonePowerState() : "UNKNOWN");
         int vMouseId = virtualMouseDeviceId;
         return new EdgeSnapDiagnostics.SessionConfigSnapshot(
                 true,
-                nonDev2 && !pCfg.forceDev2Baseline(),
-                "edge",
-                "edge",
-                pCfg.forceDev2Baseline() ? ResetRoutePolicy.RouteKind.DEV2_EXTERNAL.label : "auto",
-                effRoute,
+                true,
+                ResetRoutePolicy.RESET_TRIGGER_MODE,
+                ResetRoutePolicy.RESET_TRIGGER_MODE,
+                ResetRoutePolicy.RESET_TARGET,
+                ResetRoutePolicy.RESET_TARGET,
                 resetDispId,
                 resetUid,
                 verified,
@@ -981,7 +823,7 @@ final class WindowDragAssist {
                 "dev/multimonitor-1.2.1",
                 vMouseId >= 0,
                 routeOwned && routeTarget != null && !routeTarget.isEmpty(),
-                configuredDelayMs);
+                0);
     }
 
     String buildEdgeSnapDiagnosticReport(List<MiracastPlatform.Screen> current) {
@@ -992,9 +834,7 @@ final class WindowDragAssist {
             buttonObserver.probe();
             syncButtonCapability();
         }
-        var pCfg = policyConfig;
-        var ind = independentDisplayState;
-        var dec = ResetRoutePolicy.select(pCfg, phonePointerSettingEnabled, phoneInTopology, current, ind);
+        var dec = ResetRoutePolicy.evaluate(requested, phonePointerSettingEnabled, phoneInTopology, current);
         String phonePtrStr = phonePointerSettingEnabled == null ? "UNKNOWN"
                 : (phonePointerSettingEnabled ? "ON" : "OFF");
         String phoneTopoStr = phoneInTopology == null ? "UNKNOWN"
@@ -1005,30 +845,23 @@ final class WindowDragAssist {
         String afterPower = "UNKNOWN".equals(phonePowerAfterLastReset)
                 ? dec.phonePowerState()
                 : phonePowerAfterLastReset;
-        var indMeta = new EdgeSnapDiagnostics.Dev12IndependentMeta(
-                dec.routeKind().label,
-                dec.independentState().status().label,
-                dec.independentState().type().label,
-                dec.independentState().displayId(),
-                dec.independentState().uniqueId(),
-                dec.independentState().ownedByModule(),
-                dec.independentState().inPointerTopology(),
-                dec.independentState().associationVerified(),
-                lastPhaseADiscoverySummary,
-                pCfg.forceDev2Baseline());
+        boolean routeVerifiedNow = dec.usesDisplay0()
+                && routeOwned
+                && boundRouteDisplayId == Display.DEFAULT_DISPLAY
+                && dec.uniqueId().equals(routeTarget);
         var d10 = new EdgeSnapDiagnostics.Dev10Meta(
-                !dec.usesDev2External(),
-                "edge",
-                "edge",
-                pCfg.forceDev2Baseline() ? ResetRoutePolicy.RouteKind.DEV2_EXTERNAL.label : "auto",
-                dec.routeKind().label,
-                dec.displayId(),
+                dec.usesDisplay0(),
+                ResetRoutePolicy.RESET_TRIGGER_MODE,
+                ResetRoutePolicy.RESET_TRIGGER_MODE,
+                ResetRoutePolicy.RESET_TARGET,
+                ResetRoutePolicy.RESET_TARGET,
+                dec.usesDisplay0() ? Display.DEFAULT_DISPLAY : -1,
                 dec.uniqueId().isEmpty() ? "UNKNOWN" : dec.uniqueId(),
                 phonePtrStr,
                 phoneTopoStr,
                 dec.phonePowerState(),
                 phoneScreenWakeObserved,
-                dec.routeVerified(),
+                routeVerifiedNow,
                 failReason,
                 virtualMouseDeviceId,
                 buttonObserver.primaryPhysicalDeviceId(),
@@ -1041,8 +874,7 @@ final class WindowDragAssist {
                 phoneWakeTransitionAtMs,
                 phoneWakeCorrelation,
                 phoneWakeCauseConfidence,
-                topologyRegistry.formatHistoricalCrossingsSummary(),
-                indMeta);
+                topologyRegistry.formatHistoricalCrossingsSummary());
         return edgeSnapDiag.buildReport(
                 topologyRegistry,
                 deskResolver,
@@ -1097,28 +929,23 @@ final class WindowDragAssist {
             if (currentSession != null) {
                 currentSession.cancelPendingReset("phone_topology_" + next);
             }
-            boolean refreshed = false;
-            if (mode.edgeTriggered) {
-                refreshEdgeGeometry(current);
-                refreshed = true;
-            }
+            refreshEdgeGeometry(current);
             tracker.appendNote("PHONE_TOPOLOGY -> " + next
-                    + " (effectiveTarget=" + effectiveResetTarget(next, resetTarget).label
-                    + ", effectiveDelay=" + effectiveResetDelayMs(next, resetTarget, resetDelayMs) + "ms)");
+                    + " (target=" + ResetRoutePolicy.RESET_TARGET + ", delay=0ms)");
             Log.i(TAG, "Phone pointer topology changed: " + next);
-            return refreshed;
+            return true;
         }
         return false;
     }
 
     private void refreshEdgeGeometry(List<MiracastPlatform.Screen> current) {
         var tiles = topologyTilesProbe.tiles(current);
-        boolean includePhone = Boolean.TRUE.equals(phoneInTopology);
+        // DEV12 Display 0-only cross-display dragging operates strictly between external displays.
         cachedDexTiles = tiles;
         cachedSharedEdges = EdgeTriggerGeometry.sharedDexEdges(
-                tiles, EdgeTriggerGeometry.EDGE_TOUCH_TOLERANCE_DP, includePhone);
+                tiles, EdgeTriggerGeometry.EDGE_TOUCH_TOLERANCE_DP, false);
         if (cursorReader == null) {
-            int testId = tiles.stream().filter(t -> t.eligibleForEdge(includePhone))
+            int testId = tiles.stream().filter(t -> t.eligibleForEdge(false))
                     .map(EdgeTriggerGeometry.DexTile::id).findFirst().orElse(Display.DEFAULT_DISPLAY);
             var reader = CursorPositionReader.probe(testId);
             cursorReader = reader;
@@ -1130,14 +957,14 @@ final class WindowDragAssist {
     }
 
     private void observePhonePowerStatePassive(List<MiracastPlatform.Screen> current) {
-        var d0 = LegacyResetExperiment.findPhysicalDisplay0(current);
+        var d0 = ResetRoutePolicy.findPhysicalDisplay0(current);
         if (d0 == null) {
             lastKnownPhonePowerState = -1;
             return;
         }
         int prevState = lastKnownPhonePowerState;
         lastKnownPhonePowerState = d0.state();
-        phonePowerAfterLastReset = LegacyResetExperiment.displayStateName(d0.state());
+        phonePowerAfterLastReset = ResetRoutePolicy.displayStateName(d0.state());
         if ((prevState == Display.STATE_OFF || prevState == Display.STATE_DOZE || prevState == Display.STATE_DOZE_SUSPEND)
                 && d0.state() == Display.STATE_ON) {
             long wakeNow = SystemClock.elapsedRealtime();
@@ -1169,7 +996,6 @@ final class WindowDragAssist {
         try {
             loadJournal();
             loadPreference();
-            loadResetPolicy();
             var current = screens.get();
             boolean edgesRefreshed = updatePhoneTopology(current);
             if (Boolean.TRUE.equals(phonePointerSettingEnabled)) {
@@ -1183,7 +1009,7 @@ final class WindowDragAssist {
                     return;
                 }
                 deferredTeardownForActiveDrag = false;
-                if (pending || routeOwned || virtualDisplayOwned || isolatedDisplay != null || !owned.isEmpty()) {
+                if (pending || routeOwned || virtualDisplayOwned || !owned.isEmpty()) {
                     long now = SystemClock.elapsedRealtime();
                     if (cleanupBackoffUntil == 0 || now >= cleanupBackoffUntil) {
                         cleanup();
@@ -1194,11 +1020,14 @@ final class WindowDragAssist {
                     autoStartSuppressed = false;
                     return;
                 }
+                var startupDecision = ResetRoutePolicy.evaluate(
+                        preferredEnabled, phonePointerSettingEnabled, phoneInTopology, current);
+                lastRouteDecision = startupDecision;
+                lastBlockedReason = startupDecision.blockedReason();
                 if (preferredEnabled
                         && !pausedForPackageChange
                         && !autoStartSuppressed
-                        && Boolean.FALSE.equals(phonePointerSettingEnabled)
-                        && Boolean.FALSE.equals(phoneInTopology)) {
+                        && startupDecision.usesDisplay0()) {
                     activateEdgeAssist();
                     requested = true;
                 } else {
@@ -1219,210 +1048,109 @@ final class WindowDragAssist {
                 }
                 return;
             }
-            // DEV12 always uses edge-triggered reset (immediate reset retired).
-            if (mode != Mode.EDGE_TRIGGERED && !hasActiveNativeDrag()) {
-                mode = Mode.EDGE_TRIGGERED;
-                lastScan = 0;
-            }
-            Mode activeMode = mode;
-            if (activeMode.edgeTriggered && !edgesRefreshed) {
+
+            // DEV12 locks the verified DEV11 edge-triggered Display 0 mechanism exclusively.
+            mode = Mode.EDGE_TRIGGERED;
+            resetTarget = ResetTarget.PHONE;
+            resetDelayMs = 0;
+            if (!edgesRefreshed) {
                 refreshEdgeGeometry(current);
             }
-            boolean hasResetTarget = false;
-            if (activeMode.usesReset) {
-                var pCfg = policyConfig;
-                Boolean phonePtr = phonePointerSettingEnabled;
-                long topoGen = topologyRegistry.generation();
-                boolean needIndependent = !pCfg.forceDev2Baseline() && Boolean.TRUE.equals(phonePtr);
 
-                // Validate or acquire Independent Reset Display ONLY when Phone Pointer is ON and no drag is active.
-                if (needIndependent) {
-                    if (independentDisplayState.usable()) {
-                        boolean stillValid = verifyActiveIndependentStillValid(current, topoGen);
-                        if (!stillValid) {
-                            if (hasActiveNativeDrag()) {
-                                routeChangeDeferred = true;
-                            } else {
-                                invalidateIndependentDisplay("topology_or_display_changed");
-                            }
-                        }
-                    }
-                    if (!independentDisplayState.usable() && lastIndependentAttemptTopoGen != topoGen) {
-                        if (hasActiveNativeDrag()) {
-                            routeChangeDeferred = true;
-                        } else {
-                            lastIndependentAttemptTopoGen = topoGen;
-                            independentDisplayState = acquireAndVerifyIndependentResetDisplay(current, topoGen);
-                            if (independentDisplayState.usable()) {
-                                lastIndependentVerifiedTopoGen = topoGen;
-                            }
-                        }
-                    }
-                } else {
-                    // Phone Pointer OFF, unknown, or developer DEV2 override: release dedicated virtual display when idle.
-                    if (isolatedDisplay != null || virtualDisplayOwned || independentDisplayState.usable()) {
-                        if (hasActiveNativeDrag()) {
-                            routeChangeDeferred = true;
-                        } else {
-                            releaseIndependentAndResetState();
-                        }
-                    } else {
-                        independentDisplayState = ResetRoutePolicy.IndependentDisplayState.NOT_NEEDED;
-                    }
+            var decision = ResetRoutePolicy.evaluate(requested, phonePointerSettingEnabled, phoneInTopology, current);
+            lastRouteDecision = decision;
+            lastBlockedReason = decision.blockedReason();
+
+            boolean hasDisplay0Target = false;
+            if (!decision.usesDisplay0()) {
+                lastKnownPhonePowerState = -1;
+                if (decision.blockedReason() == ResetRoutePolicy.BlockedReason.PHONE_POINTER_ENABLED) {
+                    enforcePhonePointerMutualExclusion();
+                    return;
                 }
-
-                var decision = ResetRoutePolicy.select(pCfg, phonePtr, phoneInTopology, current, independentDisplayState);
-                lastRouteDecision = decision;
-
-                if (decision.usesDisplay0() || decision.usesIndependentDisplay()) {
-                    observePhonePowerStatePassive(current);
+                if (hasActiveNativeDrag()) {
+                    routeChangeDeferred = true;
                 } else {
-                    lastKnownPhonePowerState = -1;
-                }
-
-                if (!decision.routeVerified() || decision.uniqueId().isEmpty()) {
-                    if (session != null && !hasActiveNativeDrag()) {
+                    routeChangeDeferred = false;
+                    if (session != null) {
                         stopInput();
                     }
-                    if (routeOwned && !hasActiveNativeDrag()) {
+                    if (routeOwned) {
                         inputAssociation(null);
                         routeOwned = false;
                         routeTarget = "";
                         save();
                     }
-                    lastResetSkipReason = decision.failureReason().isEmpty()
-                            ? "no_valid_reset_display"
-                            : decision.failureReason();
-                    tracker.appendNote("SKIP_RESET -> " + lastResetSkipReason);
-                } else {
-                    hasResetTarget = true;
-                    String desiredUniqueId = decision.uniqueId();
-                    ResetTarget desiredTarget = decision.usesDisplay0()
-                            ? ResetTarget.PHONE
-                            : (decision.usesIndependentDisplay() ? ResetTarget.ISOLATED_VIRTUAL : ResetTarget.EXTERNAL);
-
-                    if (session != null && !desiredUniqueId.equals(routeTarget)) {
-                        if (hasActiveNativeDrag()) {
-                            // Never recreate, reassociate, or destroy reset mouse/display during an active WM Shell drag!
-                            routeChangeDeferred = true;
-                        } else {
-                            routeChangeDeferred = false;
-                            stopInput();
-                            if (routeOwned) {
-                                inputAssociation(null);
-                                routeOwned = false;
-                                routeTarget = "";
-                                save();
-                            }
-                            if (!decision.usesIndependentDisplay() && (isolatedDisplay != null || virtualDisplayOwned)) {
-                                releaseVirtualDisplay();
-                                save();
-                                resetIsolationDiagnostics("not_checked");
-                            }
-                            tracker.appendNote("REBIND_ROUTE -> " + decision.routeKind().label
-                                    + " (" + routeTargetLabel(current, desiredUniqueId) + ")");
-                        }
-                    } else if (!hasActiveNativeDrag()) {
-                        routeChangeDeferred = false;
-                    }
-
-                    if (session != null && !session.alive()) {
-                        long now = SystemClock.elapsedRealtime();
-                        boolean canRestart = session.aliveMouse()
-                                && (lastSessionRestart == 0 || now - lastSessionRestart >= SESSION_RESTART_COOLDOWN_MS);
-                        stopInput();
-                        if (!canRestart) {
-                            throw new IOException("Drag input helper exited");
-                        }
-                        lastSessionRestart = now;
-                        Log.w(TAG, "Drag logcat watcher exited; restarting helper once");
-                    }
-
-                    if (session == null) {
-                        if (activeMode.usesCompat) {
-                            compatState();
-                        }
-                        if (!requested) { cleanup(); return; }
-                        if (mode.usesReset) {
-                            if (decision.usesIndependentDisplay()) {
-                                boolean rebound = restartSessionOnVerifiedIndependent(current, decision.independentState());
-                                if (!rebound) {
-                                    // Independent display lost verification on restart -> fail closed to DEV2 fallback.
-                                    invalidateIndependentDisplay("independent_rebind_failed");
-                                    var fallback = ResetRoutePolicy.select(
-                                            pCfg, phonePtr, phoneInTopology, current, independentDisplayState);
-                                    lastRouteDecision = fallback;
-                                    if (fallback.routeVerified() && !fallback.uniqueId().isEmpty()) {
-                                        startInput(current, ResetTarget.EXTERNAL, fallback.uniqueId());
-                                    }
-                                }
-                            } else {
-                                startInput(current, desiredTarget, desiredUniqueId);
-                            }
-                        }
-                    }
                 }
-            } else {
-                if (session != null) {
-                    stopInput();
-                }
-                if (routeOwned) {
-                    inputAssociation(null);
-                    routeOwned = false;
-                    routeTarget = "";
-                    save();
-                }
-                if (isolatedDisplay != null || virtualDisplayOwned) {
-                    releaseVirtualDisplay();
-                    save();
-                    resetIsolationDiagnostics("not_checked");
-                }
+                lastResetSkipReason = decision.failureReason().isEmpty()
+                        ? decision.blockedReason().label
+                        : decision.failureReason();
+                tracker.appendNote("SUSPEND_RESET -> " + lastResetSkipReason);
+                active = false;
+                busy = false;
+                return;
             }
-            if (!requested) { cleanup(); return; }
-            activeMode = mode;
-            boolean hasExternalTarget = hasResetTarget;
-            if (activeMode.usesCompat) {
-                if (lastScan == 0 || SystemClock.elapsedRealtime() - lastScan >= RESCAN_MS) {
-                    busy = true;
-                    try {
-                        applyCompat();
-                    } finally {
-                        busy = false;
-                    }
-                    if (!requested) { cleanup(); return; }
-                    if (mode.usesCompat) {
-                        lastScan = SystemClock.elapsedRealtime();
-                    }
-                }
-            } else if (!owned.isEmpty() || applied != 0 || existing != 0 || failed != 0) {
-                busy = true;
-                try {
-                    if (!owned.isEmpty()) {
-                        restoreCompat();
+
+            hasDisplay0Target = true;
+            observePhonePowerStatePassive(current);
+            String desiredUniqueId = decision.uniqueId();
+            if (session != null && !desiredUniqueId.equals(routeTarget)) {
+                if (hasActiveNativeDrag()) {
+                    routeChangeDeferred = true;
+                } else {
+                    routeChangeDeferred = false;
+                    stopInput();
+                    if (routeOwned) {
+                        inputAssociation(null);
+                        routeOwned = false;
+                        routeTarget = "";
                         save();
                     }
-                    applied = 0;
-                    existing = 0;
-                    failed = 0;
-                    attempted.clear();
-                    lastScan = 0;
+                    tracker.appendNote("REBIND_DISPLAY_0 -> " + routeTargetLabel(current, desiredUniqueId));
+                }
+            } else if (!hasActiveNativeDrag()) {
+                routeChangeDeferred = false;
+            }
+
+            if (session != null && !session.alive()) {
+                long now = SystemClock.elapsedRealtime();
+                boolean canRestart = session.aliveMouse()
+                        && (lastSessionRestart == 0 || now - lastSessionRestart >= SESSION_RESTART_COOLDOWN_MS);
+                stopInput();
+                if (!canRestart) {
+                    throw new IOException("Drag input helper exited");
+                }
+                lastSessionRestart = now;
+                Log.w(TAG, "Drag logcat watcher exited; restarting helper once");
+            }
+
+            if (session == null) {
+                compatState();
+                if (!requested) { cleanup(); return; }
+                startInput(current, ResetTarget.PHONE, desiredUniqueId);
+            }
+            if (!requested) { cleanup(); return; }
+
+            if (lastScan == 0 || SystemClock.elapsedRealtime() - lastScan >= RESCAN_MS) {
+                busy = true;
+                try {
+                    applyCompat();
                 } finally {
                     busy = false;
                 }
+                if (!requested) { cleanup(); return; }
+                lastScan = SystemClock.elapsedRealtime();
             } else {
                 busy = false;
             }
-            activeMode = mode;
-            boolean resetReady = !activeMode.usesReset || !hasExternalTarget || (session != null && session.alive());
-            boolean compatReady = !activeMode.usesCompat || lastScan > 0;
+
+            boolean resetReady = hasDisplay0Target && session != null && session.alive();
+            boolean compatReady = lastScan > 0;
             active = requested && resetReady && compatReady;
             if (active) {
                 error = "";
                 lastLoggedError = "";
             }
-        } catch (IsolationFailedException iso) {
-            autoStartSuppressed = true;
-            failIsolation(iso.getMessage() == null ? iso.toString() : iso.getMessage());
         } catch (DragCancelledException cancelled) {
             requested = false;
             active = false;
@@ -1475,10 +1203,6 @@ final class WindowDragAssist {
         DragCancelledException(String message) { super(message); }
     }
 
-    private static final class IsolationFailedException extends IOException {
-        IsolationFailedException(String message) { super(message); }
-    }
-
     private void loadJournal() throws Exception {
         if (loaded) return;
         journal = new AtomicFile(new File(WirelessDisplaySetting.storageDirectory(packageName), "window-drag.json"));
@@ -1496,13 +1220,7 @@ final class WindowDragAssist {
             owned.addAll(recovered);
             routeOwned = saved.getBoolean("route");
             virtualDisplayOwned = saved.optBoolean("virtualDisplay", false);
-            virtualDisplayUniqueId = saved.optString("virtualUniqueId", "");
-            if (saved.has("mode") && !saved.isNull("mode")) {
-                int savedMode = saved.getInt("mode");
-                if (savedMode >= MODE_FULL && savedMode <= MODE_EDGE_TRIGGERED) {
-                    mode = Mode.fromCode(savedMode);
-                }
-            }
+            mode = Mode.EDGE_TRIGGERED;
             exists = true;
         } catch (java.io.FileNotFoundException missing) {
             if (exists || PointerLayoutStore.atomicFilePresent(journal.getBaseFile())) throw missing;
@@ -1516,10 +1234,6 @@ final class WindowDragAssist {
         root.put("schema", 1);
         root.put("mode", Mode.EDGE_TRIGGERED.code);
         root.put("route", routeOwned);
-        root.put("virtualDisplay", virtualDisplayOwned);
-        if (!virtualDisplayUniqueId.isEmpty()) {
-            root.put("virtualUniqueId", virtualDisplayUniqueId);
-        }
         root.put("packages", new JSONArray(owned));
         var file = journal.startWrite();
         try {
@@ -1534,8 +1248,6 @@ final class WindowDragAssist {
 
     private static final Pattern PREF_SCHEMA_1 = Pattern.compile("\"schema\"\\s*:\\s*1(?=\\s*[,}])");
     private static final Pattern PREF_ENABLED_FALSE = Pattern.compile("\"enabled\"\\s*:\\s*false(?=\\s*[,}])");
-    private static final Pattern PREF_EDGE_THRESHOLD = Pattern.compile("\"edgeThresholdDp\"\\s*:\\s*(\\d+)(?=\\s*[,}])");
-    private static final Pattern PREF_RESET_DELAY = Pattern.compile("\"resetDelayMs\"\\s*:\\s*(\\d+)(?=\\s*[,}])");
 
     static boolean parsePreference(String raw) {
         if (raw == null || raw.trim().isEmpty()) return true;
@@ -1544,21 +1256,13 @@ final class WindowDragAssist {
     }
 
     static int parseEdgeThresholdDp(String raw) {
-        // Fixed to 2dp (DEV 13 tested baseline).
+        // Fixed to 2dp (verified DEV11 baseline).
         return EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
     }
 
     static int parseResetDelayMs(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return 0;
-        if (!PREF_SCHEMA_1.matcher(raw).find()) return 0;
-        Matcher m = PREF_RESET_DELAY.matcher(raw);
-        if (!m.find()) return 0;
-        try {
-            int val = Integer.parseInt(m.group(1));
-            return validResetDelayMs(val) ? val : 0;
-        } catch (NumberFormatException ignored) {
-            return 0;
-        }
+        // DEV12 locks the verified DEV11 Display 0 0ms delay.
+        return 0;
     }
 
     static String formatPreference(boolean enabled) {
@@ -1570,40 +1274,60 @@ final class WindowDragAssist {
     }
 
     static String formatPreferenceWithDelay(boolean enabled, int delayMs) {
-        int safeDelay = validResetDelayMs(delayMs) ? delayMs : 0;
-        return "{\"schema\":1,\"enabled\":" + enabled + ",\"resetDelayMs\":" + safeDelay + "}";
+        return "{\"schema\":1,\"enabled\":" + enabled + ",\"resetDelayMs\":0}";
     }
 
     private void loadPreference() {
         if (preferenceLoaded) return;
+        File dir = null;
         try {
+            dir = WirelessDisplaySetting.storageDirectory(packageName);
             if (prefFile == null) {
-                prefFile = new AtomicFile(new File(WirelessDisplaySetting.storageDirectory(packageName), "window-drag-pref.json"));
+                prefFile = new AtomicFile(new File(dir, "window-drag-pref.json"));
             }
             boolean exists = PointerLayoutStore.atomicFilePresent(prefFile.getBaseFile());
             if (!exists) {
                 preferredEnabled = true;
-                resetDelayMs = 0;
             } else {
                 String raw = new String(prefFile.readFully(), StandardCharsets.UTF_8);
                 preferredEnabled = parsePreference(raw);
-                resetDelayMs = parseResetDelayMs(raw);
             }
         } catch (java.io.FileNotFoundException missing) {
             preferredEnabled = true;
-            resetDelayMs = 0;
         } catch (Exception ex) {
             Log.w(TAG, "Unable to read window drag preference; defaulting ON", ex);
             preferredEnabled = true;
-            resetDelayMs = 0;
         }
+        // Migrate obsolete DEV10/DEV11/early-DEV12 experimental config files safely so they can never affect runtime.
+        if (dir != null) {
+            deleteObsoletePrefQuietly(new File(dir, ResetRoutePolicy.OBSOLETE_LEGACY_PREF_FILENAME));
+            deleteObsoletePrefQuietly(new File(dir, ResetRoutePolicy.OBSOLETE_POLICY_PREF_FILENAME));
+        }
+        resetDelayMs = 0;
+        mode = Mode.EDGE_TRIGGERED;
+        resetTarget = ResetTarget.PHONE;
         edgeThresholdDp = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP;
         edgeTracker.setThresholdDp(edgeThresholdDp);
+        boolean migrated = ResetRoutePolicy.resolveStartupPreferredEnabled(preferredEnabled, phonePointerSettingEnabled);
+        if (migrated != preferredEnabled) {
+            preferredEnabled = migrated;
+            savePreferenceSafe(false, edgeThresholdDp, 0);
+        }
         preferenceLoaded = true;
     }
 
+    private static void deleteObsoletePrefQuietly(File file) {
+        try {
+            if (PointerLayoutStore.atomicFilePresent(file)) {
+                new AtomicFile(file).delete();
+            }
+        } catch (Exception ignored) {
+            // Best-effort cleanup of retired experimental files only.
+        }
+    }
+
     private void savePreferenceSafe(boolean enabled, int thresholdDp) {
-        savePreferenceSafe(enabled, thresholdDp, resetDelayMs);
+        savePreferenceSafe(enabled, thresholdDp, 0);
     }
 
     private void savePreferenceSafe(boolean enabled, int thresholdDp, int delayMs) {
@@ -1611,7 +1335,7 @@ final class WindowDragAssist {
             if (prefFile == null) {
                 prefFile = new AtomicFile(new File(WirelessDisplaySetting.storageDirectory(packageName), "window-drag-pref.json"));
             }
-            byte[] data = formatPreferenceWithDelay(enabled, delayMs).getBytes(StandardCharsets.UTF_8);
+            byte[] data = formatPreferenceWithDelay(enabled, 0).getBytes(StandardCharsets.UTF_8);
             var stream = prefFile.startWrite();
             try {
                 stream.write(data);
@@ -1641,12 +1365,12 @@ final class WindowDragAssist {
         if (candidates.isEmpty() || candidates.size() > LIMIT) throw new IOException("Invalid application list");
         var before = compatState();
         for (String pkg : candidates) {
-            if (!requested || closed || !mode.usesCompat) break;
+            if (!requested || closed || !Boolean.FALSE.equals(phonePointerSettingEnabled)) break;
             if (displayRecheck) {
                 displayRecheck = false;
                 var currentScreens = screens.get();
                 updatePhoneTopology(currentScreens);
-                if (!hasMultipleParticipatingDisplays(currentScreens, phoneInTopology)) {
+                if (!dualDisplays(currentScreens) || !Boolean.FALSE.equals(phonePointerSettingEnabled)) {
                     requested = false;
                     break;
                 }
@@ -1702,15 +1426,12 @@ final class WindowDragAssist {
                 routeTarget = "";
                 save();
             }
-            if (isolatedDisplay != null || virtualDisplayOwned) {
-                releaseVirtualDisplay();
+            if (virtualDisplayOwned) {
+                virtualDisplayOwned = false;
                 save();
             }
-            independentDisplayState = ResetRoutePolicy.IndependentDisplayState.NOT_NEEDED;
-            lastIndependentAttemptTopoGen = Long.MIN_VALUE;
-            lastIndependentVerifiedTopoGen = Long.MIN_VALUE;
             routeChangeDeferred = false;
-            resetIsolationDiagnostics("not_checked");
+            deferredTeardownForActiveDrag = false;
             if (!owned.isEmpty()) {
                 restoreCompat();
             }
@@ -1734,491 +1455,31 @@ final class WindowDragAssist {
         }
     }
 
-    private void resetIsolationDiagnostics(String status) {
-        isolatedDisplayId = -1;
-        isolatedDisplayPrivate = false;
-        inputViewportStatus = status;
-        virtualInTopologyStatus = status;
-        mouseActualTarget = status;
-        isolationStatus = status;
-    }
-
-    private void releaseVirtualDisplay() {
-        IsolatedResetDisplay old = isolatedDisplay;
-        isolatedDisplay = null;
-        isolatedDisplayId = -1;
-        isolatedDisplayPrivate = false;
-        virtualDisplayOwned = false;
-        virtualDisplayUniqueId = "";
-        if (old != null) {
-            cleanupStatus = old.closeWithStatus();
-        } else {
-            cleanupStatus = "clean";
-        }
-    }
-
-    private boolean verifyActiveIndependentStillValid(List<MiracastPlatform.Screen> current, long topoGen) {
-        var ind = independentDisplayState;
-        if (!ind.usable()) return false;
-        if (ind.type() == ResetRoutePolicy.IndependentDisplayType.DEDICATED_VIRTUAL) {
-            var vd = isolatedDisplay;
-            if (vd == null || vd.isClosed() || vd.displayId() != ind.displayId()) {
-                return false;
-            }
-        }
-        if (topoGen != lastIndependentVerifiedTopoGen) {
-            Boolean inTopo = topologyProbe.inTopology(current, ind.displayId());
-            virtualInTopologyStatus = inTopo == null ? "unknown" : Boolean.toString(inTopo);
-            if (!Boolean.FALSE.equals(inTopo)) {
-                return false;
-            }
-            lastIndependentVerifiedTopoGen = topoGen;
-        }
-        return true;
-    }
-
-    private void invalidateIndependentDisplay(String reason) throws Exception {
-        stopInput();
-        if (routeOwned) {
-            inputAssociation(null);
-            routeOwned = false;
-            routeTarget = "";
-            save();
-        }
-        if (isolatedDisplay != null || virtualDisplayOwned) {
-            releaseVirtualDisplay();
-            save();
-        }
-        independentDisplayState = ResetRoutePolicy.IndependentDisplayState.unavailable(reason);
-        lastIndependentVerifiedTopoGen = Long.MIN_VALUE;
-        resetIsolationDiagnostics("invalidated:" + reason);
-    }
-
-    private void releaseIndependentAndResetState() throws Exception {
-        stopInput();
-        if (routeOwned) {
-            inputAssociation(null);
-            routeOwned = false;
-            routeTarget = "";
-            save();
-        }
-        if (isolatedDisplay != null || virtualDisplayOwned) {
-            releaseVirtualDisplay();
-            save();
-        }
-        independentDisplayState = ResetRoutePolicy.IndependentDisplayState.NOT_NEEDED;
-        lastIndependentAttemptTopoGen = Long.MIN_VALUE;
-        lastIndependentVerifiedTopoGen = Long.MIN_VALUE;
-        resetIsolationDiagnostics("not_checked");
-    }
-
-    private String safeReadCommand(int seconds, String... args) {
-        try {
-            return command(seconds, args);
-        } catch (Exception ex) {
-            return "";
-        }
-    }
-
-    /**
-     * Acquires and independently verifies an Independent Reset Display when Phone Pointer is ON:
-     * Phase A (existing safe non-participating logical display) first, then Phase B (dedicated
-     * 64x64 private {@code DexAdvanced Reset Display}). On any failure, cleans up deterministically
-     * and returns an unavailable/unverified state so {@link ResetRoutePolicy} falls back safely to
-     * the protected DEV2 external route without disabling Window Drag Assist or changing Phone Pointer.
-     */
-    private ResetRoutePolicy.IndependentDisplayState acquireAndVerifyIndependentResetDisplay(
-            List<MiracastPlatform.Screen> current,
-            long topoGen
-    ) throws Exception {
-        if (!requested || closed) throw new DragCancelledException("Drag helper cancelled");
-
-        // Ensure any stale input session or virtual display is cleaned up before acquiring.
-        stopInput();
-        if (routeOwned) {
-            inputAssociation(null);
-            routeOwned = false;
-            routeTarget = "";
-            save();
-        }
-        if (isolatedDisplay != null || virtualDisplayOwned) {
-            releaseVirtualDisplay();
-            save();
-        }
-
-        // Phase A: Read-only discovery of existing non-participating logical displays (never hardcodes IDs).
-        String dumpsysDisplay = safeReadCommand(5, "/system/bin/dumpsys", "display");
-        String dumpsysInputPre = safeReadCommand(5, "/system/bin/dumpsys", "input");
-        String dumpsysWindow = safeReadCommand(4, "/system/bin/dumpsys", "window", "displays");
-        String dumpsysActivity = safeReadCommand(4, "/system/bin/dumpsys", "activity", "displays");
-
-        var logicalDisplays = IndependentResetDisplayResolver.parseDumpsysDisplay(dumpsysDisplay);
-        var windowMeta = IndependentResetDisplayResolver.parseWindowDisplays(dumpsysWindow, dumpsysActivity);
-        var discovery = IndependentResetDisplayResolver.evaluateExistingDisplays(
-                logicalDisplays, current, dumpsysInputPre, windowMeta, topologyProbe, packageName);
-        lastPhaseADiscoverySummary = discovery.summary();
-        tracker.appendNote("PHASE_A_DISCOVERY -> " + compactDetail(lastPhaseADiscoverySummary));
-
-        if (discovery.hasCandidate()) {
-            var cand = discovery.selected();
-            var verifiedA = bindAndVerifyIndependentTarget(
-                    current,
-                    ResetRoutePolicy.IndependentDisplayType.EXISTING_LOGICAL,
-                    cand.displayId(),
-                    cand.uniqueId(),
-                    false,
-                    false,
-                    "VIRTUAL".equalsIgnoreCase(cand.typeName()));
-            if (verifiedA.usable()) {
-                return verifiedA;
-            }
-            tracker.appendNote("PHASE_A_VERIFY_FAILED -> d" + cand.displayId() + " reason=" + verifiedA.failureReason());
-            cleanupFailedIndependentAttempt();
-        }
-
-        // Phase B: Dedicated app/shell-owned minimal private VirtualDisplay ("DexAdvanced Reset Display").
-        if (context == null) {
-            isolationStatus = "UNAVAILABLE:context_unavailable";
-            return ResetRoutePolicy.IndependentDisplayState.unavailable("context_unavailable");
-        }
-        virtualDisplayOwned = true;
-        save();
-        IsolatedResetDisplay created;
-        try {
-            created = new IsolatedResetDisplay(context);
-        } catch (Exception | LinkageError ex) {
-            virtualDisplayOwned = false;
-            save();
-            String reason = "virtual_display_create_failed:" + ex.getClass().getSimpleName()
-                    + (ex.getMessage() != null ? ":" + compactDetail(ex.getMessage()) : "");
-            isolationStatus = "UNAVAILABLE:" + reason;
-            tracker.appendNote("PHASE_B_CREATE_FAILED -> " + reason);
-            return ResetRoutePolicy.IndependentDisplayState.unavailable(reason);
-        }
-        isolatedDisplay = created;
-        var meta = created.metadata();
-        isolatedDisplayId = meta.displayId();
-        isolatedDisplayPrivate = meta.isPrivate();
-        virtualDisplayUniqueId = meta.uniqueId();
-        save();
-        tracker.appendNote("VDISP_CREATED -> id=" + meta.displayId() + " private=" + meta.isPrivate()
-                + " virtual=" + meta.isVirtual() + " uniqueId=" + meta.uniqueId());
-
-        var verifiedB = bindAndVerifyIndependentTarget(
-                current,
-                ResetRoutePolicy.IndependentDisplayType.DEDICATED_VIRTUAL,
-                meta.displayId(),
-                meta.uniqueId(),
-                true,
-                meta.isPrivate(),
-                meta.isVirtual());
-        if (verifiedB.usable()) {
-            return verifiedB;
-        }
-        tracker.appendNote("PHASE_B_VERIFY_FAILED -> " + verifiedB.failureReason());
-        cleanupFailedIndependentAttempt();
-        return verifiedB;
-    }
-
-    private ResetRoutePolicy.IndependentDisplayState bindAndVerifyIndependentTarget(
-            List<MiracastPlatform.Screen> current,
-            ResetRoutePolicy.IndependentDisplayType type,
-            int displayId,
-            String uniqueId,
-            boolean ownedVirtual,
-            boolean isPrivate,
-            boolean isVirtual
-    ) throws Exception {
-        if (displayId <= Display.DEFAULT_DISPLAY || uniqueId == null || uniqueId.isEmpty()) {
-            isolationStatus = "UNVERIFIED:invalid_display_identity";
-            return ResetRoutePolicy.IndependentDisplayState.unverified(
-                    type, displayId, uniqueId, ownedVirtual, null, "invalid_display_identity");
-        }
-        if (ownedVirtual && (!isPrivate || !isVirtual)) {
-            String reason = "virtual_display_not_private_virtual:private=" + isPrivate + ",virtual=" + isVirtual;
-            isolationStatus = "UNVERIFIED:" + reason;
-            return ResetRoutePolicy.IndependentDisplayState.unverified(
-                    type, displayId, uniqueId, true, null, reason);
-        }
-        Boolean inTopo = topologyProbe.inTopology(current, displayId);
-        virtualInTopologyStatus = inTopo == null ? "unknown" : Boolean.toString(inTopo);
-        if (!Boolean.FALSE.equals(inTopo)) {
-            String reason = "independent_display_in_topology:" + virtualInTopologyStatus;
-            isolationStatus = "UNVERIFIED:" + reason;
-            return ResetRoutePolicy.IndependentDisplayState.unverified(
-                    type, displayId, uniqueId, ownedVirtual, inTopo, reason);
-        }
-
-        // Write-ahead journal before binding private uinput port to the independent display.
-        routeOwned = true;
-        routeTarget = uniqueId;
-        boundRouteDisplayId = displayId;
-        save();
-        inputAssociation(uniqueId);
-        tracker.appendNote("START_INPUT -> target=" + type.label + " (d" + displayId + ":" + routeTargetLabel(uniqueId) + ")");
-        var started = new Session();
-        session = started;
-        try {
-            started.start();
-        } catch (Exception ex) {
-            stopInput();
-            String reason = "uinput_start_failed:" + ex.getClass().getSimpleName();
-            isolationStatus = "UNVERIFIED:" + reason;
-            return ResetRoutePolicy.IndependentDisplayState.unverified(
-                    type, displayId, uniqueId, ownedVirtual, inTopo, reason);
-        }
-
-        IsolationVerdict verdict = new IsolationVerdict(false, "unverified");
-        for (int attempt = 0; attempt < 6; attempt++) {
-            if (!requested || closed) throw new DragCancelledException("Drag helper cancelled");
-            String dump;
-            try {
-                dump = command(5, "/system/bin/dumpsys", "input");
-            } catch (Exception ex) {
-                verdict = new IsolationVerdict(false, "dumpsys_input_failed:" + ex.getClass().getSimpleName());
-                break;
-            }
-            ViewportCheck viewport = parseInputViewport(dump, displayId, uniqueId);
-            MouseBindingCheck binding = parseResetMouseBinding(dump, DEVICE, PORT);
-            inputViewportStatus = viewport.found()
-                    ? (viewport.active() ? "true:" + viewport.summary() : "inactive:" + viewport.summary())
-                    : "false";
-            mouseActualTarget = binding.found() ? binding.rawSummary() : "device_not_found";
-            verdict = evaluateIndependentDisplay(
-                    displayId, uniqueId, ownedVirtual, isPrivate, isVirtual, inTopo, viewport, binding);
-            if (verdict.verified()) break;
-            SystemClock.sleep(200);
-        }
-        if (!verdict.verified()) {
-            isolationStatus = "UNVERIFIED:" + verdict.reason();
-            return ResetRoutePolicy.IndependentDisplayState.unverified(
-                    type, displayId, uniqueId, ownedVirtual, inTopo, verdict.reason());
-        }
-        isolationStatus = "VERIFIED";
-        tracker.appendNote("INDEPENDENT_VERIFIED -> type=" + type.label + " d" + displayId + " viewport=" + inputViewportStatus);
-        return ResetRoutePolicy.IndependentDisplayState.verified(type, displayId, uniqueId, ownedVirtual);
-    }
-
-    private boolean restartSessionOnVerifiedIndependent(
-            List<MiracastPlatform.Screen> current,
-            ResetRoutePolicy.IndependentDisplayState ind
-    ) throws Exception {
-        if (ind == null || !ind.usable()) return false;
-        boolean ownedVirtual = ind.type() == ResetRoutePolicy.IndependentDisplayType.DEDICATED_VIRTUAL;
-        if (ownedVirtual && (isolatedDisplay == null || isolatedDisplay.isClosed())) {
-            return false;
-        }
-        var verified = bindAndVerifyIndependentTarget(
-                current, ind.type(), ind.displayId(), ind.uniqueId(),
-                ownedVirtual, ownedVirtual && isolatedDisplayPrivate, ownedVirtual);
-        if (verified.usable()) {
-            independentDisplayState = verified;
-            return true;
-        }
-        cleanupFailedIndependentAttempt();
-        return false;
-    }
-
-    private void cleanupFailedIndependentAttempt() {
-        stopInput();
-        try {
-            if (routeOwned) {
-                inputAssociation(null);
-                routeOwned = false;
-                routeTarget = "";
-                save();
-            }
-        } catch (Exception | LinkageError ex) {
-            Log.w(TAG, "Cleanup after failed independent route attempt", ex);
-        }
-        if (isolatedDisplay != null || virtualDisplayOwned) {
-            releaseVirtualDisplay();
-            try { save(); } catch (Exception | LinkageError ignored) {}
-        }
-    }
-
-    private void failIsolation(String reason) {
-        isolationStatus = "UNVERIFIED:" + reason;
-        cleanupFailedIndependentAttempt();
-        independentDisplayState = ResetRoutePolicy.IndependentDisplayState.unavailable(reason);
-        Log.w(TAG, "Independent reset display fallback to DEV2: " + reason);
-    }
-
-    static ViewportCheck parseInputViewport(String dumpsysInput, int displayId, String uniqueId) {
-        if (dumpsysInput == null || dumpsysInput.isEmpty()) return new ViewportCheck(false, false, "");
-        String displayToken = "displayId=" + displayId;
-        Pattern displayIdPattern = Pattern.compile("\\bdisplayId=" + displayId + "\\b");
-        boolean inViewports = false;
-        for (String raw : dumpsysInput.split("\\R")) {
-            String trimmed = raw.trim();
-            if (!inViewports) {
-                if (trimmed.startsWith("Viewports:")) inViewports = true;
-                continue;
-            }
-            if (!raw.startsWith(" ") && !raw.startsWith("\t") && !trimmed.isEmpty() && trimmed.endsWith(":")) {
-                break;
-            }
-            if (!trimmed.contains("DisplayViewport")) continue;
-            boolean uniqueMatch = uniqueId != null && !uniqueId.isEmpty() && trimmed.contains("uniqueId=" + uniqueId);
-            boolean idMatch = displayId > Display.DEFAULT_DISPLAY && displayIdPattern.matcher(trimmed).find();
-            if (uniqueMatch || idMatch) {
-                boolean active = !trimmed.contains("isActive=false");
-                return new ViewportCheck(true, active, compactDetail(trimmed));
-            }
-        }
-        return new ViewportCheck(false, false, displayToken + "_missing");
-    }
-
-    static MouseBindingCheck parseResetMouseBinding(String dumpsysInput, String deviceName, String port) {
-        if (dumpsysInput == null || dumpsysInput.isEmpty()) {
-            return new MouseBindingCheck(false, "", "", -1, "", "empty_dump");
-        }
-        boolean inDevice = false;
-        String assocPort = "";
-        String assocUnique = "";
-        int boundDisplayId = -1;
-        String boundUnique = "";
-        StringBuilder summary = new StringBuilder();
-        Pattern displayIdPattern = Pattern.compile("\\bdisplayId\\s*[=:]\\s*(-?\\d+)");
-        Pattern uniquePattern = Pattern.compile("uniqueId\\s*[=:]\\s*([^\\s,}]+)");
-        for (String raw : dumpsysInput.split("\\R")) {
-            String trimmed = raw.trim();
-            if (trimmed.startsWith("Device ") && trimmed.contains(":")) {
-                if (inDevice) break;
-                if (trimmed.contains(deviceName)) {
-                    inDevice = true;
-                }
-                continue;
-            }
-            if (!inDevice) continue;
-            if (!raw.startsWith(" ") && !raw.startsWith("\t") && !trimmed.isEmpty()) break;
-            if (trimmed.contains("Location:") && trimmed.contains(port)) {
-                assocPort = port;
-            }
-            if (trimmed.contains("AssociatedDisplayPort") || trimmed.contains("mAssociatedDisplayPort")) {
-                int idx = trimmed.indexOf('=');
-                if (idx < 0) idx = trimmed.indexOf(':');
-                if (idx >= 0) assocPort = trimmed.substring(idx + 1).trim();
-            }
-            if (trimmed.contains("AssociatedDisplayUniqueId") || trimmed.contains("mAssociatedDisplayUniqueId")) {
-                int idx = trimmed.indexOf('=');
-                if (idx < 0) idx = trimmed.indexOf(':');
-                if (idx >= 0) assocUnique = trimmed.substring(idx + 1).trim();
-            }
-            if (trimmed.contains("Viewport") || trimmed.contains("AssociatedDisplay") || trimmed.contains("DisplayId")) {
-                Matcher dm = displayIdPattern.matcher(trimmed);
-                if (dm.find()) {
-                    try { boundDisplayId = Integer.parseInt(dm.group(1)); } catch (NumberFormatException ignored) {}
-                }
-                Matcher um = uniquePattern.matcher(trimmed);
-                if (um.find()) {
-                    boundUnique = um.group(1).trim();
-                }
-                if (summary.length() > 0) summary.append(" | ");
-                summary.append(trimmed);
-            }
-        }
-        if (!inDevice) return new MouseBindingCheck(false, "", "", -1, "", "device_not_found");
-        String out = summary.length() == 0 ? "found_no_viewport_info" : compactDetail(summary.toString());
-        return new MouseBindingCheck(true, assocPort, assocUnique, boundDisplayId, boundUnique, out);
-    }
-
-    static IsolationVerdict evaluateIsolation(
-            int displayId,
-            String uniqueId,
-            boolean isPrivate,
-            boolean isVirtual,
-            Boolean inTopology,
-            ViewportCheck viewport,
-            MouseBindingCheck binding
-    ) {
-        if (displayId <= Display.DEFAULT_DISPLAY || uniqueId == null || uniqueId.isEmpty()) {
-            return new IsolationVerdict(false, "invalid_virtual_display_identity");
-        }
-        if (!isPrivate || !isVirtual) {
-            return new IsolationVerdict(false, "virtual_display_not_private_virtual");
-        }
-        if (!Boolean.FALSE.equals(inTopology)) {
-            return new IsolationVerdict(false, "virtual_display_in_topology:" + (inTopology == null ? "unknown" : inTopology));
-        }
-        if (viewport == null || !viewport.found()) {
-            return new IsolationVerdict(false, "input_viewport_missing");
-        }
-        if (!viewport.active()) {
-            return new IsolationVerdict(false, "input_viewport_inactive");
-        }
-        if (binding == null || !binding.found()) {
-            return new IsolationVerdict(false, "reset_mouse_missing_in_input_reader");
-        }
-        if (!binding.matchesDisplay(displayId, uniqueId)) {
-            return new IsolationVerdict(false, "reset_mouse_target_mismatch:" + binding.rawSummary());
-        }
-        return new IsolationVerdict(true, "ok");
-    }
-
-    static IsolationVerdict evaluateIndependentDisplay(
-            int displayId,
-            String uniqueId,
-            boolean ownedVirtual,
-            boolean isPrivate,
-            boolean isVirtual,
-            Boolean inTopology,
-            ViewportCheck viewport,
-            MouseBindingCheck binding
-    ) {
-        if (ownedVirtual) {
-            return evaluateIsolation(displayId, uniqueId, isPrivate, isVirtual, inTopology, viewport, binding);
-        }
-        if (displayId <= Display.DEFAULT_DISPLAY || uniqueId == null || uniqueId.isEmpty()) {
-            return new IsolationVerdict(false, "invalid_independent_display_identity");
-        }
-        if (!Boolean.FALSE.equals(inTopology)) {
-            return new IsolationVerdict(false, "independent_display_in_topology:" + (inTopology == null ? "unknown" : inTopology));
-        }
-        if (viewport == null || !viewport.found()) {
-            return new IsolationVerdict(false, "input_viewport_missing");
-        }
-        if (!viewport.active()) {
-            return new IsolationVerdict(false, "input_viewport_inactive");
-        }
-        if (binding == null || !binding.found()) {
-            return new IsolationVerdict(false, "reset_mouse_missing_in_input_reader");
-        }
-        if (!binding.matchesDisplay(displayId, uniqueId)) {
-            return new IsolationVerdict(false, "reset_mouse_target_mismatch:" + binding.rawSummary());
-        }
-        return new IsolationVerdict(true, "ok");
-    }
-
     private void startInput(List<MiracastPlatform.Screen> current, ResetTarget target, String targetUniqueId) throws Exception {
         if (!requested || closed) throw new DragCancelledException("Drag helper cancelled");
-        boolean display0Allowed = !policyConfig.forceDev2Baseline()
-                && target == ResetTarget.PHONE
+        // DEV12: Display 0 is the ONLY supported reset destination; no DEV2 external fallback.
+        boolean display0Allowed = target == ResetTarget.PHONE
                 && Boolean.FALSE.equals(phonePointerSettingEnabled)
                 && Boolean.FALSE.equals(phoneInTopology)
                 && targetUniqueId != null && targetUniqueId.startsWith("local:");
-        boolean externalAllowed = target == ResetTarget.EXTERNAL
-                && targetUniqueId != null && !targetUniqueId.isEmpty()
-                && !isDefaultDisplayUniqueId(current, targetUniqueId);
-        if (!display0Allowed && !externalAllowed) {
+        if (!display0Allowed) {
             if (routeOwned) {
                 inputAssociation(null);
                 routeOwned = false;
                 routeTarget = "";
                 save();
             }
-            lastResetSkipReason = target == ResetTarget.PHONE ? "display0_ineligible" : "invalid_or_phone_target";
+            lastResetSkipReason = "display0_ineligible";
             tracker.appendNote("SKIP_RESET -> " + lastResetSkipReason);
             return;
         }
-        // Write-ahead journal before binding the private port to the selected display.
+        // Write-ahead journal before binding the private port to physical Display 0.
         routeOwned = true;
         routeTarget = targetUniqueId;
-        boundRouteDisplayId = LegacyResetExperiment.findDisplayIdByUniqueId(current, targetUniqueId);
+        boundRouteDisplayId = Display.DEFAULT_DISPLAY;
         save();
         inputAssociation(targetUniqueId);
-        tracker.appendNote("START_INPUT -> target=" + target.label + " (" + routeTargetLabel(current, targetUniqueId) + ")"
-                + (display0Allowed ? " [DEV11_DISPLAY_0]" : " [DEV2_EXTERNAL]"));
+        tracker.appendNote("START_INPUT -> target=display0 (" + routeTargetLabel(current, targetUniqueId) + ") [DEV11_DISPLAY_0]");
         var started = new Session();
         session = started;
         try {
@@ -2287,17 +1548,12 @@ final class WindowDragAssist {
     private final class Session implements AutoCloseable {
         private final Object ioLock = new Object();
         private final Object pendingLock = new Object();
-        private final AtomicBoolean resetPending = new AtomicBoolean(false);
-        private final ScheduledExecutorService resetScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "dex-drag-reset"); t.setDaemon(true); return t;
-        });
         private final ScheduledExecutorService edgePollScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "dex-drag-edge"); t.setDaemon(true); return t;
         });
         private final ScheduledExecutorService observerScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "dex-snap-observer"); t.setDaemon(true); return t;
         });
-        private ScheduledFuture<?> pendingFuture;
         private ScheduledFuture<?> edgePollFuture;
         private ScheduledFuture<?> observerFuture;
         private volatile DragEvent activeEdgeEvent;
@@ -2311,7 +1567,7 @@ final class WindowDragAssist {
         void start() throws Exception {
             mouse = new ProcessBuilder("/system/bin/uinput", "-").redirectErrorStream(true)
                     .redirectOutput(new File("/dev/null")).start();
-            if (stopped || !requested || !mode.usesReset) {
+            if (stopped || !requested) {
                 destroyProcess(mouse);
                 throw new DragCancelledException("Drag helper cancelled");
             }
@@ -2320,17 +1576,17 @@ final class WindowDragAssist {
                 commands.write(REGISTER + "\n"); commands.flush();
             }
             long deadline = SystemClock.elapsedRealtime() + 4000;
-            while (!registered() && SystemClock.elapsedRealtime() < deadline && aliveMouse() && requested && !stopped && mode.usesReset) {
+            while (!registered() && SystemClock.elapsedRealtime() < deadline && aliveMouse() && requested && !stopped) {
                 SystemClock.sleep(100);
             }
-            if (stopped || !requested || !mode.usesReset) throw new DragCancelledException("Drag helper cancelled");
+            if (stopped || !requested) throw new DragCancelledException("Drag helper cancelled");
             if (!registered() || !aliveMouse()) throw new IOException("Virtual drag-reset mouse was not registered");
             inputMonitorProbe = probeInputMonitor();
             tracker.appendNote("INPUT_MONITOR_PROBE -> " + inputMonitorProbe);
             long startedAt = System.currentTimeMillis();
             logcat = new ProcessBuilder("/system/bin/logcat", "-T", "1", "-v", "epoch", "-s", "PointerChoreographer:I")
                     .redirectErrorStream(true).start();
-            if (stopped || !requested || !mode.usesReset) {
+            if (stopped || !requested) {
                 destroyProcess(logcat);
                 throw new DragCancelledException("Drag helper cancelled");
             }
@@ -2351,12 +1607,10 @@ final class WindowDragAssist {
         private void watch(long startedAt) {
             try (var reader = new BufferedReader(new InputStreamReader(logcat.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
-                while (!stopped && requested && mode.usesReset && (line = reader.readLine()) != null) {
+                while (!stopped && requested && (line = reader.readLine()) != null) {
                     DragEvent event = classifyDragEvent(line, startedAt, System.currentTimeMillis());
                     if (event.type() == DragEventType.NONE && !event.ignoredStart()) continue;
                     long now = SystemClock.elapsedRealtime();
-                    Mode currentMode = mode;
-                    boolean injects = currentMode.injectsReset;
                     if (event.type() == DragEventType.END || event.type() == DragEventType.CANCEL) {
                         cancelPendingReset("drag_" + event.type().name().toLowerCase(Locale.ROOT));
                         edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.POINTER_CHOREOGRAPHER_DRAG_END, now, now,
@@ -2369,35 +1623,20 @@ final class WindowDragAssist {
                         Log.i(TAG, "Drag event " + event.type() + " -> IDLE | " + event.detail());
                         continue;
                     }
-                    if (currentMode.edgeTriggered) {
-                        if (event.type() == DragEventType.START) {
-                            int delayMs = effectiveResetDelayMs(phoneInTopology, resetTarget, resetDelayMs);
-                            // Never reset on notifyWindowDragStarted in edge-triggered mode; track cursor only.
-                            tracker.appendNote("DRAG_START at=" + System.currentTimeMillis() + " delayMs=" + delayMs + " | " + event.detail());
-                            long sid = edgeSnapDiag.beginDragSession(now, "delayMs=" + delayMs + " | " + event.detail(),
-                                    topologyRegistry.formatInlineSummary(), captureSessionConfigSnapshot(delayMs));
-                            lastObservedPointerDisplay = -1;
-                            recoveryFsm.onDragSessionStart(sid, now, topologyRegistry.generation());
-                            startPostResetObserver(false, 0L);
-                            startEdgePolling(event, now);
-                        } else {
-                            tracker.evaluate(event, now, false, false);
-                        }
-                        continue;
-                    }
-                    DragDecision decision = tracker.evaluate(event, now, injects, resetPending.get());
-                    if (decision == DragDecision.INJECT_RESET) {
-                        int delayMs = effectiveResetDelayMs(phoneInTopology, resetTarget, resetDelayMs);
-                        if (delayMs <= 0) {
-                            writeReset(event, now, 0);
-                        } else {
-                            scheduleReset(event, now, delayMs);
-                        }
-                    } else if (decision != DragDecision.NO_ACTION) {
-                        Log.i(TAG, "Drag event " + event.type() + " -> " + decision + " | " + event.detail());
+                    if (event.type() == DragEventType.START) {
+                        // DEV12 preserves DEV11 edge-triggered Display 0 behavior: never reset on drag start.
+                        tracker.appendNote("DRAG_START at=" + System.currentTimeMillis() + " delayMs=0 | " + event.detail());
+                        long sid = edgeSnapDiag.beginDragSession(now, "delayMs=0 | " + event.detail(),
+                                topologyRegistry.formatInlineSummary(), captureSessionConfigSnapshot(0));
+                        lastObservedPointerDisplay = -1;
+                        recoveryFsm.onDragSessionStart(sid, now, topologyRegistry.generation());
+                        startPostResetObserver(false, 0L);
+                        startEdgePolling(event, now);
+                    } else {
+                        tracker.evaluate(event, now, false, false);
                     }
                 }
-            } catch (Exception ex) { if (!stopped && requested && mode.usesReset) Log.w(TAG, "Drag event reader stopped", ex); }
+            } catch (Exception ex) { if (!stopped && requested) Log.w(TAG, "Drag event reader stopped", ex); }
             finally { close(); }
         }
         private void startEdgePolling(DragEvent event, long nowMs) {
@@ -2638,37 +1877,10 @@ final class WindowDragAssist {
                 }
             }
         }
-        private void scheduleReset(DragEvent event, long scheduledAtMs, int delayMs) {
-            synchronized (pendingLock) {
-                if (stopped || !requested || !mode.injectsReset) return;
-                if (!resetPending.compareAndSet(false, true)) return;
-                tracker.onPendingScheduled(delayMs, event);
-                try {
-                    pendingFuture = resetScheduler.schedule(() -> {
-                        try {
-                            if (stopped || !requested || !mode.injectsReset) {
-                                tracker.onPendingCancelled("stopped_or_mode");
-                                return;
-                            }
-                            writeReset(event, SystemClock.elapsedRealtime(), delayMs);
-                        } finally {
-                            synchronized (pendingLock) {
-                                pendingFuture = null;
-                                resetPending.set(false);
-                            }
-                        }
-                    }, delayMs, TimeUnit.MILLISECONDS);
-                } catch (RuntimeException ex) {
-                    pendingFuture = null;
-                    resetPending.set(false);
-                    tracker.onPendingCancelled("scheduler_rejected");
-                }
-            }
-        }
         private void writeReset(DragEvent event, long elapsedMs, int delayMs) {
-            if (stopped || !requested || !mode.injectsReset) return;
-            int resetFrom = mode.edgeTriggered ? lastEdgeFromId : -1;
-            int resetTo = mode.edgeTriggered ? lastEdgeToId : -1;
+            if (stopped || !requested) return;
+            int resetFrom = lastEdgeFromId;
+            int resetTo = lastEdgeToId;
             if (!ResetRoutePolicy.canAttemptWindowDragReset(
                     phonePointerSettingEnabled, phoneInTopology, routeOwned, routeTarget, boundRouteDisplayId)) {
                 lastResetSkipReason = Boolean.TRUE.equals(phonePointerSettingEnabled)
@@ -2685,7 +1897,7 @@ final class WindowDragAssist {
                 boolean written = false;
                 synchronized (ioLock) {
                     var stream = commands;
-                    if (stream == null || stopped || !requested || !mode.injectsReset
+                    if (stream == null || stopped || !requested
                             || !ResetRoutePolicy.canAttemptWindowDragReset(
                                     phonePointerSettingEnabled, phoneInTopology, routeOwned, routeTarget, boundRouteDisplayId)) {
                         return;
@@ -2698,7 +1910,7 @@ final class WindowDragAssist {
                     lastResetElapsedMs = elapsedMs;
                     int phoneStateNow = lastKnownPhonePowerState;
                     if (phoneStateNow >= 0) {
-                        phonePowerBeforeLastReset = LegacyResetExperiment.displayStateName(phoneStateNow);
+                        phonePowerBeforeLastReset = ResetRoutePolicy.displayStateName(phoneStateNow);
                     }
                     tracker.commitReset(elapsedMs, event, delayMs);
                     edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, elapsedMs, elapsedMs,
@@ -2708,7 +1920,7 @@ final class WindowDragAssist {
                     Log.i(TAG, "Drag event " + event.type() + " -> RESET (delay=" + delayMs + "ms) | " + event.detail());
                 }
             } catch (Exception ex) {
-                if (!stopped && requested && mode.injectsReset) {
+                if (!stopped && requested) {
                     lastResetFailure = ex.toString();
                     lastResetFailureAtMs = System.currentTimeMillis();
                     tracker.recordResetFailure(ex);
@@ -2721,22 +1933,10 @@ final class WindowDragAssist {
             }
         }
         void cancelPendingReset(String reason) {
-            ScheduledFuture<?> old;
-            boolean hadPending;
-            synchronized (pendingLock) {
-                old = pendingFuture;
-                pendingFuture = null;
-                hadPending = resetPending.getAndSet(false);
-            }
-            if (old != null) old.cancel(false);
             var cancelledEdge = edgeTracker.cancelPending(SystemClock.elapsedRealtime(), reason);
             if (cancelledEdge != null) {
                 recordEdgeCancelled(cancelledEdge, System.currentTimeMillis());
                 Log.i(TAG, "Cancelled pending edge trigger: " + reason);
-            }
-            if (hadPending) {
-                tracker.onPendingCancelled(reason);
-                Log.i(TAG, "Cancelled pending drag reset: " + reason);
             }
         }
         boolean aliveMouse() { return mouse != null && mouse.isAlive() && !stopped; }
@@ -2747,7 +1947,6 @@ final class WindowDragAssist {
             stopEdgePolling();
             stopPostResetObserver();
             edgeSnapDiag.stopLogCollector();
-            resetScheduler.shutdownNow();
             edgePollScheduler.shutdownNow();
             observerScheduler.shutdownNow();
             tracker.onSessionStopped();
@@ -3167,9 +2366,5 @@ final class WindowDragAssist {
         recoveryWorker.shutdownNow();
         worker.shutdownNow(); // The persisted journal is restored on the next bind if killed before clean shutdown.
         try { inputAssociation(null); } catch (Exception | LinkageError ex) { Log.w(TAG, "Drag route cleanup deferred", ex); }
-        releaseVirtualDisplay();
-        independentDisplayState = ResetRoutePolicy.IndependentDisplayState.NOT_NEEDED;
-        lastIndependentAttemptTopoGen = Long.MIN_VALUE;
-        lastIndependentVerifiedTopoGen = Long.MIN_VALUE;
     }
 }
