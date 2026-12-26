@@ -200,7 +200,7 @@
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
-      "version": "1.2.1-dev.3",
+      "version": "1.2.1-dev.4",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -228,30 +228,32 @@
       ],
       "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
       "filename": "DexAdvanced-multimonitor.apk",
-      "size": 557350,
-      "sha256": "635667bfbce3b133d754483ea77137052561a9d7b04a5839a7f648b26278bb10",
+      "size": 598310,
+      "sha256": "f104fa20af9255c46b17e47db7e9282610c1bc20589df0dff3dafac32c4399ac",
       "releaseNotes": {
-        "version": "1.2.1-dev.3",
+        "version": "1.2.1-dev.4",
         "releaseDate": "2026-12-26",
         "translations": {
           "en": {
             "features": [
-              "Adds a read-only Samsung Drag API Probe button (via Shizuku UID 2000 reflection) with full report copy to discover Window Drag / PointerChoreographer APIs on real devices."
+              "Upgrades Samsung Drag API Probe to inspect IMultiTaskingBinder via ActivityTaskManager.getService().getMultiTaskingBinder() (no hardcoded transaction IDs), list ALL its methods, and check registerDexSnappingCallback / unregisterDexSnappingCallback / scheduleNotifyDexSnappingCallback / notifyDragTaskToMoveStarted.",
+              "Adds Edge Snap Diagnostic with monotonic timeline (drag, shared edge enter/exit, virtual mouse reset, pointer display changes, and logcat evidence marked UNKNOWN when unobserved), display topology, DEV2 settings, and full report copy."
             ],
             "fixes": [],
             "improvements": [
-              "Keeps all DEV2 edge drag trigger delay options (0/200/500/1000 ms), 2 dp threshold, 0.5 dp MIN_APPROACH_DP, External Reset Target, and Bug Report diagnostics unchanged.",
-              "Does not invoke state-changing APIs, send ACTION_UP/ACTION_CANCEL, or create extra virtual input/displays."
+              "Adds snap/dock/split/edge/boundary/freeform/multitasking/tiling/desktop/reposition/gesture/taskposition keywords to the read-only probe.",
+              "Keeps DEV2 virtual mouse reset, uinput, REL_X, reset target, polling interval, 2 dp threshold, 0.5 dp MIN_APPROACH_DP, and 0/200/500/1000 ms trigger delay unchanged. Edge Snap Guard is not implemented without a verified per-edge API."
             ]
           },
           "vi": {
             "features": [
-              "Thêm nút Samsung Drag API Probe chỉ đọc (dò qua Shizuku UID 2000 bằng reflection) kèm sao chép toàn bộ báo cáo để kiểm tra các API Window Drag / PointerChoreographer trên máy thật."
+              "Nâng cấp Samsung Drag API Probe để truy cập IMultiTaskingBinder qua ActivityTaskManager.getService().getMultiTaskingBinder() (không hardcode transaction ID), liệt kê toàn bộ method và kiểm tra registerDexSnappingCallback / unregisterDexSnappingCallback / scheduleNotifyDexSnappingCallback / notifyDragTaskToMoveStarted.",
+              "Thêm Edge Snap Diagnostic ghi timeline monotonic (kéo, vào/rời mép chung, reset chuột ảo, đổi display con trỏ và bằng chứng logcat — ghi rõ UNKNOWN nếu không quan sát được), display topology, cấu hình DEV2 và nút sao chép toàn bộ báo cáo."
             ],
             "fixes": [],
             "improvements": [
-              "Giữ nguyên toàn bộ cải tiến DEV2 (delay 0/200/500/1000 ms, ngưỡng 2 dp, MIN_APPROACH_DP = 0.5 dp, External Reset Target và log Báo cáo lỗi).",
-              "Không gọi API thay đổi trạng thái, không gửi ACTION_UP/ACTION_CANCEL, không tạo chuột ảo hoặc màn hình ảo mới."
+              "Bổ sung từ khóa snap, snapping, dock, docking, split, edge, boundary, freeform, multitasking, tiling, desktop, reposition, gesture, taskposition vào probe chỉ đọc.",
+              "Giữ nguyên cơ chế reset chuột ảo DEV2, uinput, REL_X, reset target, polling 20 ms, ngưỡng 2 dp, MIN_APPROACH_DP = 0.5 dp và delay 0/200/500/1000 ms. Chưa triển khai Edge Snap Guard giả khi chưa có API bỏ qua theo từng mép được xác minh."
             ]
           }
         }
