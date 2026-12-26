@@ -88,8 +88,11 @@ final class IndependentResetDisplayResolver {
     private static final Pattern DISPLAY_INFO_LINE = Pattern.compile(
             "DisplayInfo\\{\"([^\"]*)\",\\s*displayId\\s+(\\d+).*?uniqueId\\s+\"([^\"]*)\".*?type\\s+([A-Z_]+).*?state\\s+([A-Z_]+)",
             Pattern.CASE_INSENSITIVE);
-    private static final Pattern LAYER_STACK_PATTERN = Pattern.compile("\\blayerStack\\s*=\\s*(-?\\d+)|\\blayerStack\\s+(-?\\d+)");
-    private static final Pattern OWNER_PKG_PATTERN = Pattern.compile("owner(?:PackageName)?\\s*[=:]?\\s*\"?([a-zA-Z0-9._]+)\"?");
+    private static final Pattern LAYER_STACK_PATTERN = Pattern.compile(
+            "\\bm?layerStack\\s*[=:]?\\s*(-?\\d+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern OWNER_PKG_PATTERN = Pattern.compile(
+            "\\b(?:m?ownerPackageName|owner)\\s*[=:]?\\s*\"?([a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z0-9_]+)+|android)\\b\"?",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern FLAGS_TEXT_PATTERN = Pattern.compile("\\bFLAG_([A-Z0-9_]+)\\b");
     private static final Pattern SIZE_PATTERN = Pattern.compile("\\breal\\s+(\\d+)\\s*x\\s*(\\d+)|\\bapp\\s+(\\d+)\\s*x\\s*(\\d+)");
     private static final Pattern VALID_FALSE_PATTERN = Pattern.compile("\\bisValid\\s*=\\s*false|\\bvalid\\s*=\\s*false", Pattern.CASE_INSENSITIVE);
