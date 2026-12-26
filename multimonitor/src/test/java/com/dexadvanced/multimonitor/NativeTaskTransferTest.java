@@ -46,7 +46,7 @@ public class NativeTaskTransferTest {
 
     @Test public void predictsNextExternalDisplayDynamicallyWithoutPhoneOrVirtual() {
         var screens = List.of(
-                screen(0, MiracastPlatform.TYPE_UNKNOWN, 1440, 3120, 480, Display.STATE_ON, 0),
+                screen(0, 1 /* TYPE_INTERNAL */, 1440, 3120, 480, Display.STATE_ON, 0),
                 screen(113, MiracastPlatform.TYPE_WIRED, 1920, 1080, 160, Display.STATE_ON, 0),
                 screen(114, MiracastPlatform.TYPE_WIFI, 1920, 1080, 160, Display.STATE_ON, 0),
                 screen(120, MiracastPlatform.TYPE_VIRTUAL, 1920, 1080, 160, Display.STATE_ON, Display.FLAG_PRIVATE)
