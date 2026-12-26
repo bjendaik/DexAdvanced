@@ -170,7 +170,6 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             MiracastPlatform controller = platform();
             var screens = controller.screens();
             Bundle result = new Bundle();
-            windowDrag.snapshot(result, screens);
             if (!flowPointerObserverRegistered) registerFlowPointerObserver();
             int flowPointerState = -1;
             try {
@@ -188,6 +187,7 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
                 lastFlowPointerOperation = "read";
                 windowDrag.setPhonePointerEnabled(null);
             }
+            windowDrag.snapshot(result, screens);
             result.putString("flowPointerKey", FlowPointerSetting.KEY);
             result.putInt("flowPointerState", flowPointerState);
             result.putString("flowPointerError", flowPointerError);
@@ -946,6 +946,12 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
             }
         }
         registerFlowPointerObserver();
+        try {
+            int state = FlowPointerSetting.read(appContext);
+            windowDrag.setPhonePointerEnabled(state == 0 ? Boolean.FALSE : (state == 1 ? Boolean.TRUE : null));
+        } catch (Exception | LinkageError ignored) {
+            windowDrag.setPhonePointerEnabled(null);
+        }
         schedulePointerSync();
     }
 

@@ -142,4 +142,59 @@ public class EdgeSnapDiagnosticsTest {
         assertEquals(1, diag.snapshotSessionHistory().size());
         assertEquals(sid, diag.snapshotSessionHistory().get(0).dragSessionId());
     }
+
+    @Test public void immediateResetTransferConfirmsWithoutEdgeApproachAndDefersMidDragChanges() {
+        var diag = new EdgeSnapDiagnostics();
+        diag.ingestLogLine(
+                "1.000  1000  1000 D ResizeTaskPositioner: onDragPositioningStart: taskId=54409, ctrlType=0, displayId=131 Rect(100, 100 - 900, 700)",
+                1_000L, 1_000L);
+        diag.beginDragSession(1_010L, "legacy_immediate delayMs=0", "d131(wired), d132(wifi)");
+        diag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, 1_012L, 1_012L, -1, -1,
+                Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1, "result=ok delayMs=0");
+        diag.ingestLogLine("1.015  1000  1000 I PointerChoreographer: Window drag finished", 1_015L, 1_015L);
+
+        // Even past 2s post-reset window, actual native WM drag is still active -> defer config changes & suppress duplicate reset!
+        diag.finishPostResetObservation(4_000L, 2_000L);
+        assertTrue(diag.hasActiveNativeDrag(4_000L));
+        assertTrue(diag.shouldSuppressDuplicateImmediateReset(4_000L));
+
+        diag.ingestLogLine("4.100  1000  1000 I PointerChoreographer: Moving cursor display 131->132", 4_100L, 4_100L);
+        diag.ingestLogLine("4.500  1000  1000 D ResizeTaskPositioner: onDragPositioningEnd: taskId=54409, displayId=132, x=400, y=300", 4_500L, 4_500L);
+        // Once WM_DRAG_END arrives, active native drag ends so deferred config switches can apply cleanly!
+        assertFalse(diag.hasActiveNativeDrag(4_501L));
+        assertFalse(diag.shouldSuppressDuplicateImmediateReset(4_501L));
+
+        diag.ingestLogLine("4.510  1000  1000 I ChangeTransitionController: handleMoveTaskToDisplay display_move(tid=54409, 131->132) Transition 9001", 4_510L, 4_510L);
+        diag.ingestLogLine("4.600  1000  1000 I ChangeTransitionController: Transition 9001 finished", 4_600L, 4_600L);
+
+        var o = diag.outcomeSummary();
+        assertEquals(1, o.resetCountPerGesture());
+        assertEquals(2L, o.dragStartToResetMs());
+        assertEquals("NATIVE_TRANSFER_CONFIRMED", o.finalVerdict());
+        assertEquals(EdgeSnapDiagnostics.TriState.TRUE, o.nativeDragSurvivedFirstReset());
+        assertEquals(EdgeSnapDiagnostics.TriState.TRUE, o.nativeDragSurvivedFirstCrossing());
+    }
+
+    @Test public void pointerCrossingAloneAndSameDisplayDragAreClassifiedHonestly() {
+        // 1. Single pointer crossing alone (no transfer, no drag-end continuity) -> NOT successful native drag!
+        var diag1 = new EdgeSnapDiagnostics();
+        diag1.beginDragSession(1_000L, "legacy_immediate delayMs=0", "d131, d132");
+        diag1.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, 1_005L, 1_005L, -1, -1,
+                Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1, "result=ok delayMs=0");
+        diag1.ingestLogLine("1.100  1000  1000 I PointerChoreographer: Moving cursor display 131->132", 1_100L, 1_100L);
+        var o1 = diag1.outcomeSummary();
+        assertEquals("UNVERIFIABLE", o1.finalVerdict());
+        assertEquals(EdgeSnapDiagnostics.TriState.UNKNOWN, o1.nativeDragSurvivedFirstCrossing());
+
+        // 2. Same-display drag with zero crossings -> survived reset, but crossing survival stays UNKNOWN.
+        var diag2 = new EdgeSnapDiagnostics();
+        diag2.beginDragSession(1_000L, "legacy_immediate delayMs=0", "d131, d132");
+        diag2.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, 1_005L, 1_005L, 131, -1,
+                Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1, "result=ok delayMs=0");
+        diag2.ingestLogLine("4.000  1000  1000 D ResizeTaskPositioner: onDragPositioningEnd: taskId=54409, displayId=131, x=500, y=300", 4_000L, 4_000L);
+        var o2 = diag2.outcomeSummary();
+        assertEquals(0, o2.totalPointerCrossings());
+        assertEquals(EdgeSnapDiagnostics.TriState.TRUE, o2.nativeDragSurvivedFirstReset());
+        assertEquals(EdgeSnapDiagnostics.TriState.UNKNOWN, o2.nativeDragSurvivedFirstCrossing());
+    }
 }

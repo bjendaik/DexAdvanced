@@ -271,7 +271,11 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                 val legacyRouteFail = snapshot.getString("dragLegacyRouteFailure").orEmpty()
                 val legacyDeferred = snapshot.getBoolean("dragLegacyDeferred", false)
                 val legacyPhoneWake = snapshot.getBoolean("dragLegacyPhoneWake", false)
-                val phonePtrOn = snapshot.getInt("flowPointerState", -1) == 1
+                val flowPointerState = snapshot.getInt("flowPointerState", -1)
+                val phonePtrOn = flowPointerState == 1
+                val phonePtrOff = flowPointerState == 0
+                val phoneExcludedFromTopology = snapshot.getInt("dragPhoneInTopology", -1) == 0
+                val display0Eligible = phonePtrOff && phoneExcludedFromTopology
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -339,8 +343,8 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                             label = { Text(stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_target_external)) },
                         )
                         FilterChip(
-                            selected = legacyTarget == LegacyResetExperiment.TARGET_DISPLAY_0 && !phonePtrOn,
-                            enabled = remote != null && !working && !phonePtrOn,
+                            selected = legacyTarget == LegacyResetExperiment.TARGET_DISPLAY_0 && display0Eligible,
+                            enabled = remote != null && !working && display0Eligible,
                             onClick = {
                                 action(resource = null) {
                                     it.setLegacyResetExperiment(true, legacyImmediate, LegacyResetExperiment.TARGET_DISPLAY_0)

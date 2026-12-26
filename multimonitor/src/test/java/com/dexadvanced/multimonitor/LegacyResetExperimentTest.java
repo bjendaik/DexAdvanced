@@ -113,4 +113,65 @@ public class LegacyResetExperimentTest {
         var ext = new LegacyResetExperiment.Config(true, true, LegacyResetExperiment.ResetTargetChoice.EXTERNAL);
         assertEquals(ext, LegacyResetExperiment.parseConfig(ext.toJson()));
     }
+
+    @Test public void dev2ConstantsAndBaselineRemainStrictlyUnchanged() {
+        assertFalse(LegacyResetExperiment.Config.DISABLED.enabled());
+        assertEquals(2, EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP);
+        assertEquals(0.5f, EdgeTriggerGeometry.MIN_APPROACH_DP, 0.0001f);
+        assertEquals(20L, WindowDragAssist.EDGE_POLL_MS);
+        assertTrue(WindowDragAssist.RESET.contains("[2,0,1,0,0,0]"));
+        assertTrue(WindowDragAssist.REGISTER.contains("\"DexAdvanced Drag Reset\""));
+        assertTrue(WindowDragAssist.REGISTER.contains("\"vid\":6353"));
+        assertTrue(WindowDragAssist.REGISTER.contains("\"pid\":57005"));
+        assertTrue(WindowDragAssist.REGISTER.contains("\"port\":\"dexadvanced-window-drag-reset\""));
+        assertEquals(0, WindowDragAssist.parseResetDelayMs("{\"schema\":1,\"enabled\":true}"));
+        assertEquals(WindowDragAssist.ResetTarget.EXTERNAL,
+                WindowDragAssist.effectiveResetTarget(Boolean.FALSE, WindowDragAssist.ResetTarget.PHONE));
+        var res = LegacyResetExperiment.resolve(
+                LegacyResetExperiment.Config.DISABLED, Boolean.FALSE, Boolean.FALSE, screens(Display.STATE_OFF));
+        assertEquals(WindowDragAssist.Mode.EDGE_TRIGGERED,
+                LegacyResetExperiment.effectiveWindowDragMode(LegacyResetExperiment.Config.DISABLED, res));
+    }
+
+    @Test public void immediateAndEdgeModesAreMutuallyExclusiveAndDisablingRestoresExternalRouting() {
+        var s = screens(Display.STATE_OFF);
+        var cfgA = new LegacyResetExperiment.Config(true, false, LegacyResetExperiment.ResetTargetChoice.EXTERNAL);
+        var cfgB = new LegacyResetExperiment.Config(true, true, LegacyResetExperiment.ResetTargetChoice.EXTERNAL);
+        var cfgC = new LegacyResetExperiment.Config(true, false, LegacyResetExperiment.ResetTargetChoice.DISPLAY_0);
+        var cfgD = new LegacyResetExperiment.Config(true, true, LegacyResetExperiment.ResetTargetChoice.DISPLAY_0);
+
+        var resA = LegacyResetExperiment.resolve(cfgA, Boolean.FALSE, Boolean.FALSE, s);
+        var resB = LegacyResetExperiment.resolve(cfgB, Boolean.FALSE, Boolean.FALSE, s);
+        var resC = LegacyResetExperiment.resolve(cfgC, Boolean.FALSE, Boolean.FALSE, s);
+        var resD = LegacyResetExperiment.resolve(cfgD, Boolean.FALSE, Boolean.FALSE, s);
+
+        var modeA = LegacyResetExperiment.effectiveWindowDragMode(cfgA, resA);
+        var modeB = LegacyResetExperiment.effectiveWindowDragMode(cfgB, resB);
+        var modeC = LegacyResetExperiment.effectiveWindowDragMode(cfgC, resC);
+        var modeD = LegacyResetExperiment.effectiveWindowDragMode(cfgD, resD);
+
+        assertEquals(WindowDragAssist.Mode.EDGE_TRIGGERED, modeA);
+        assertTrue(modeA.edgeTriggered);
+        assertEquals(WindowDragAssist.Mode.FULL, modeB);
+        assertFalse(modeB.edgeTriggered);
+        assertEquals(WindowDragAssist.Mode.EDGE_TRIGGERED, modeC);
+        assertTrue(modeC.edgeTriggered);
+        assertEquals(WindowDragAssist.Mode.FULL, modeD);
+        assertFalse(modeD.edgeTriggered);
+
+        // Phone Pointer unknown -> fail closed for Display 0 without substituting external.
+        var unknownPtr = LegacyResetExperiment.resolve(cfgD, null, Boolean.FALSE, s);
+        assertFalse(unknownPtr.routeVerified());
+        assertEquals("phone_pointer_setting_unknown", unknownPtr.failureReason());
+        assertEquals(LegacyResetExperiment.ResetTargetChoice.DISPLAY_0, unknownPtr.effectiveTarget());
+
+        // Disabling experiment from Config D immediately restores DEV2 EDGE_TRIGGERED + EXTERNAL routing.
+        var disabledFromD = new LegacyResetExperiment.Config(false, true, LegacyResetExperiment.ResetTargetChoice.DISPLAY_0);
+        var restored = LegacyResetExperiment.resolve(disabledFromD, Boolean.FALSE, Boolean.FALSE, s);
+        assertEquals(WindowDragAssist.Mode.EDGE_TRIGGERED,
+                LegacyResetExperiment.effectiveWindowDragMode(disabledFromD, restored));
+        assertEquals(LegacyResetExperiment.ResetTargetChoice.EXTERNAL, restored.effectiveTarget());
+        assertEquals("hdmi:wired-a", restored.resolvedUniqueId());
+        assertEquals(131, restored.resolvedDisplayId());
+    }
 }

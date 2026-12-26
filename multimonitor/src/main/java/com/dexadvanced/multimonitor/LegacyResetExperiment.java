@@ -111,6 +111,15 @@ final class LegacyResetExperiment {
         }
     }
 
+    static WindowDragAssist.Mode effectiveWindowDragMode(Config config, Resolution resolution) {
+        if (config == null || !config.enabled() || resolution == null) {
+            return WindowDragAssist.Mode.EDGE_TRIGGERED;
+        }
+        return resolution.usesImmediateReset()
+                ? WindowDragAssist.Mode.FULL
+                : WindowDragAssist.Mode.EDGE_TRIGGERED;
+    }
+
     private LegacyResetExperiment() {}
 
     static Config parseConfig(String raw) {
