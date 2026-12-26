@@ -129,6 +129,78 @@
   "moduleUpdateProtocol": 1,
   "modules": [
     {
+      "id": "cursorfx",
+      "title": "Cursor Effects",
+      "description": "POC for replacing the real Samsung DeX mouse pointer image with a custom Bitmap via Shizuku UID 2000 (no root, no overlay).",
+      "version": "0.1.0-dev.1",
+      "releaseState": "dev",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.management": 1,
+        "display.dex_session": 1,
+        "input.injection": 1,
+        "resources": 2,
+        "diagnostics": 1,
+        "recovery": 2
+      },
+      "resources": [
+        "input.dex.pointer_icon"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)",
+        "INJECT_EVENTS (Shell)"
+      ],
+      "capabilities": [
+        "cursorfx.poc_bitmap_pointer"
+      ],
+      "category": "display",
+      "entryClass": "com.dexadvanced.lab.cursorfx.CursorFxFeatureEntry",
+      "iconName": "ic_cursor_fx",
+      "titleTranslations": {
+        "en": "Cursor Effects",
+        "vi": "Hiệu ứng con trỏ"
+      },
+      "descriptionTranslations": {
+        "en": "POC for replacing the real Samsung DeX mouse pointer image with a custom Bitmap via Shizuku UID 2000 (no root, no overlay).",
+        "vi": "POC thay thế hình ảnh con trỏ chuột thật của Samsung DeX bằng Bitmap tùy chỉnh qua Shizuku UID 2000 (không root, không overlay)."
+      },
+      "filename": "DexAdvanced-cursorfx.apk",
+      "size": 221549,
+      "sha256": "37c0b6a0b145af424f3dcd73470e8fa041b37c4733c026e8f8ebd08382da9cbf",
+      "releaseNotes": {
+        "version": "0.1.0-dev.1",
+        "releaseDate": "2026-12-26",
+        "translations": {
+          "en": {
+            "features": [
+              "DEV POC to test replacing the real Samsung DeX mouse pointer with a custom 64x64 ARGB_8888 neon-green arrow Bitmap (white border) without root via Shizuku UID 2000.",
+              "Invokes PointerIcon.semSetDefaultPointerIcon and IInputManager.setDefaultPointerIcon (toolType=3) via firmware reflection without hardcoded Binder transaction IDs.",
+              "Includes a minimal Material 3 screen with Bitmap preview, test and restore buttons, live 15-second auto-restore countdown, and detailed Binder/readback diagnostics."
+            ],
+            "fixes": [],
+            "improvements": [
+              "Captures the original pointer icon before testing and refuses to overwrite an active custom or forced pointer icon owned by another app.",
+              "Automatically restores the Samsung cursor after 15 seconds, on DeX disconnect, on Shizuku/client loss, or during module removal/update."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Bản DEV POC kiểm chứng thay thế hình ảnh con trỏ chuột thật của Samsung DeX bằng Bitmap 64x64 ARGB_8888 hình mũi tên màu xanh neon viền trắng, không root, qua Shizuku UID 2000.",
+              "Gọi PointerIcon.semSetDefaultPointerIcon và IInputManager.setDefaultPointerIcon (toolType=3) bằng reflection theo chữ ký firmware thực tế, không hardcode mã giao dịch Binder.",
+              "Giao diện Material 3 tối giản gồm xem trước Bitmap, nút Thử con trỏ tùy chỉnh, nút Khôi phục con trỏ Samsung, đếm ngược tự khôi phục 15 giây và báo cáo chẩn đoán Binder/đọc lại."
+            ],
+            "fixes": [],
+            "improvements": [
+              "Đọc và lưu con trỏ ban đầu trước khi thử; không ghi đè cấu hình con trỏ đang được ứng dụng khác sử dụng.",
+              "Tự động khôi phục con trỏ Samsung sau 15 giây, khi ngắt DeX, khi mất Shizuku/tiến trình hoặc khi gỡ/cập nhật module."
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "dexwallpaper",
       "title": "DeX Live Wallpaper",
       "description": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
