@@ -1,7 +1,7 @@
 {
   "id": "multimonitor",
   "title": "Multi Monitor",
-  "version": "1.2.1-dev.4",
+  "version": "1.2.1-dev.5",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage external displays and pointer layout.",
@@ -31,29 +31,31 @@
     "wired_display_recovery"
   ],
   "releaseNotes": {
-    "version": "1.2.1-dev.4",
+    "version": "1.2.1-dev.5",
     "releaseDate": "2026-12-26",
     "translations": {
       "en": {
         "features": [
-          "Upgrades Samsung Drag API Probe to inspect IMultiTaskingBinder via ActivityTaskManager.getService().getMultiTaskingBinder() (no hardcoded transaction IDs), list ALL its methods, and check registerDexSnappingCallback / unregisterDexSnappingCallback / scheduleNotifyDexSnappingCallback / notifyDragTaskToMoveStarted.",
-          "Adds Edge Snap Diagnostic with monotonic timeline (drag, shared edge enter/exit, virtual mouse reset, pointer display changes, and logcat evidence marked UNKNOWN when unobserved), display topology, DEV2 settings, and full report copy."
+          "Adds an independent, strictly read-only 2-second post-reset observer that continues tracking cursor display changes after PointerChoreographer DRAG_END without ever triggering another reset.",
+          "Replaces the one-shot 350-line logcat dump with a continuous bounded monotonic logcat ring buffer (600 lines) distinguishing source timestamp (srcMs) from collector read timestamp (readMs).",
+          "Separates outcomes explicitly (reset sent, drag lock released, pointer display changed, task display changed, button release, snap activated, transfer verdict) and marks unobserved data as UNKNOWN."
         ],
         "fixes": [],
         "improvements": [
-          "Adds snap/dock/split/edge/boundary/freeform/multitasking/tiling/desktop/reposition/gesture/taskposition keywords to the read-only probe.",
-          "Keeps DEV2 virtual mouse reset, uinput, REL_X, reset target, polling interval, 2 dp threshold, 0.5 dp MIN_APPROACH_DP, and 0/200/500/1000 ms trigger delay unchanged. Edge Snap Guard is not implemented without a verified per-edge API."
+          "Adds read-only One UI 9 WMShell, Settings, DeviceConfig, active task, and notifyDragTaskToMoveStarted metadata snapshots when collecting Edge Snap Diagnostic off the polling thread.",
+          "Preserves DEV2 virtual mouse reset, uinput, REL_X, External Reset Target, 2 dp threshold, 0.5 dp MIN_APPROACH_DP, 20 ms polling interval, and 0/200/500/1000 ms trigger delay unchanged."
         ]
       },
       "vi": {
         "features": [
-          "Nâng cấp Samsung Drag API Probe để truy cập IMultiTaskingBinder qua ActivityTaskManager.getService().getMultiTaskingBinder() (không hardcode transaction ID), liệt kê toàn bộ method và kiểm tra registerDexSnappingCallback / unregisterDexSnappingCallback / scheduleNotifyDexSnappingCallback / notifyDragTaskToMoveStarted.",
-          "Thêm Edge Snap Diagnostic ghi timeline monotonic (kéo, vào/rời mép chung, reset chuột ảo, đổi display con trỏ và bằng chứng logcat — ghi rõ UNKNOWN nếu không quan sát được), display topology, cấu hình DEV2 và nút sao chép toàn bộ báo cáo."
+          "Bổ sung luồng quan sát chỉ đọc độc lập tiếp tục theo dõi 2 giây sau DRAG_END (tuyệt đối không kích hoạt thêm reset) để ghi nhận con trỏ và sự kiện chuyển màn hình sau reset.",
+          "Thay thế logcat 350 dòng khi xuất báo cáo bằng bộ đệm logcat liên tục có giới hạn (600 dòng, monotonic), phân biệt rõ thời điểm phát sinh log (srcMs) và thời điểm đọc log (readMs).",
+          "Tách bạch 4 kết quả (gửi lệnh reset, giải phóng Window Drag, con trỏ đổi màn hình, cửa sổ đổi màn hình) cùng trạng thái nút chuột/snap và ghi rõ UNKNOWN khi thiếu bằng chứng."
         ],
         "fixes": [],
         "improvements": [
-          "Bổ sung từ khóa snap, snapping, dock, docking, split, edge, boundary, freeform, multitasking, tiling, desktop, reposition, gesture, taskposition vào probe chỉ đọc.",
-          "Giữ nguyên cơ chế reset chuột ảo DEV2, uinput, REL_X, reset target, polling 20 ms, ngưỡng 2 dp, MIN_APPROACH_DP = 0.5 dp và delay 0/200/500/1000 ms. Chưa triển khai Edge Snap Guard giả khi chưa có API bỏ qua theo từng mép được xác minh."
+          "Bổ sung chụp chỉ đọc WMShell, Settings, DeviceConfig, task đang mở và metadata notifyDragTaskToMoveStarted ngoài vòng polling chuột khi xuất Edge Snap Diagnostic.",
+          "Giữ nguyên cơ chế reset chuột ảo DEV2, uinput, REL_X, External Reset Target, ngưỡng 2 dp, MIN_APPROACH_DP = 0.5 dp, polling 20 ms và delay 0/200/500/1000 ms."
         ]
       }
     }

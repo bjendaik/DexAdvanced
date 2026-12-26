@@ -110,7 +110,7 @@
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_copied">Đã sao chép báo cáo Edge Snap.</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_copy">Sao chép chẩn đoán</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_failed">Thu thập thất bại: %1$s</string>
-    <string name="zzz_mm_drag_zzzzzzzzzz_snap_guard_note">Chưa bật Edge Snap Guard: chưa xác minh được API Samsung cho phép bỏ qua Edge Snap theo từng mép trên One UI 8/9.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzz_snap_guard_note">Chưa triển khai Edge Snap Guard: One UI 9 đã bỏ registerDexSnappingCallback cũ và WM Shell chạy trong SystemUI (chưa có API UID 2000 để chặn theo từng mép). DEV5 bổ sung quan sát chỉ đọc 2 giây sau reset và thu thập log liên tục.</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_running">Đang thu thập…</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_summary">Đã tạo báo cáo chẩn đoán (%1$d ký tự).</string>
 </resources>

@@ -110,7 +110,7 @@
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_copied">Edge Snap diagnostic copied.</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_copy">Copy diagnostic</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_failed">Diagnostic failed: %1$s</string>
-    <string name="zzz_mm_drag_zzzzzzzzzz_snap_guard_note">Edge Snap Guard is not enabled: no verified per-edge Samsung suppression API has been confirmed yet on One UI 8/9.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzz_snap_guard_note">Edge Snap Guard is not implemented: One UI 9 removed legacy registerDexSnappingCallback, and WM Shell runs in SystemUI (no verified UID 2000 per-edge suppression API). DEV5 runs a read-only 2s post-reset observer and continuous log collector.</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_running">Collecting…</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_summary">Diagnostic ready (%1$d chars).</string>
 </resources>
