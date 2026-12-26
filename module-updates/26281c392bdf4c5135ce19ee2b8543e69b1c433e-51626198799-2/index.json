@@ -132,7 +132,7 @@
       "id": "cursorfx",
       "title": "Cursor Effects",
       "description": "Automatic Hybrid Cursor engine for Samsung DeX with Windows CUR/ANI/ZIP themes, system popup coverage, Samsung pointer size sync, and motion effects via Shizuku UID 2000.",
-      "version": "0.1.0-dev.6",
+      "version": "0.1.0-dev.7",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -167,36 +167,34 @@
         "vi": "Hệ thống con trỏ Hybrid tự động cho Samsung DeX với bộ con trỏ Windows CUR/ANI/ZIP, xử lý taskbar/popup hệ thống, đồng bộ kích thước Samsung và hiệu ứng qua Shizuku UID 2000."
       },
       "filename": "DexAdvanced-cursorfx.apk",
-      "size": 938349,
-      "sha256": "892921046122e814569b6c7be743b524903d05bdf7cf214f03e4b3d4879f3c09",
+      "size": 942445,
+      "sha256": "2f4891874cf2e1d93da9f4ddc60c3882307989dc3a264df2f197012892c338fb",
       "releaseNotes": {
-        "version": "0.1.0-dev.6",
+        "version": "0.1.0-dev.7",
         "releaseDate": "2026-12-26",
         "translations": {
           "en": {
             "features": [
-              "Restored full Automatic Hybrid Cursor operation on Samsung DeX: Full Cursor Overlay (contextual cursor roles + automatic ANI animations) stays active across DeX desktop and app windows while switching to the cached theme Native Bitmap cursor over taskbar and genuinely focused system popups."
+              "Compliant Android 12–17 pass-through overlay opacity dynamically computed from InputManager.getMaximumObscuringOpacityForTouch() so left/right clicks, dragging, scrolling, and hover events pass cleanly to all apps and DeX desktop."
             ],
             "fixes": [
-              "Fixed a DEV.5 regression where persistent unfocused Samsung system containers (NotificationShade, NavigationBarPanel, StatusBar) returned by SemWindowManager.getVisibleWindowInfoList() without bounds locked Automatic Hybrid Mode permanently into Native-only.",
-              "Added strict DeX display scoping (topFocusedDisplayId and per-window displayId checks) so phone-screen SystemUI windows and global status bar state never force DeX out of Full Cursor Overlay.",
-              "Fixed stationary static cursors triggering false renderer health/stall recovery when the VSync renderer enters power-saving idle sleep, and added instant overlay redraw on Hybrid region transitions even without mouse movement."
+              "Fixed left/right mouse clicks being blocked and Android displaying 'App is not optimized for the current Android version' when leaving the taskbar in Full Cursor Overlay Mode (WindowManager.LayoutParams.alpha was defaulting to 1.0f, exceeding Android's 0.8f untrusted-touch occlusion limit).",
+              "Fixed contextual cursor states (Text I-beam, Link Hand, Move, Resize, Grab, Crosshair) disappearing after leaving the taskbar by scoping the cached Hybrid Native Bitmap PointerIcon strictly to taskbar/system popup transitions and restoring Samsung's stock default PointerIcon while Full Cursor Overlay is active."
             ],
             "improvements": [
-              "Added pure JVM regression tests covering persistent unfocused Samsung system windows, phone-vs-DeX display scoping, focused taskbar popups, and partial popup bounds."
+              "Added pure JVM unit tests verifying pass-through overlay opacity limits across standard and custom Android maximumObscuringOpacityForTouch thresholds."
             ]
           },
           "vi": {
             "features": [
-              "Khôi phục hoạt động đầy đủ của Automatic Hybrid Cursor trên Samsung DeX: Full Cursor Overlay (đổi con trỏ theo ngữ cảnh + tự chạy hoạt ảnh ANI) luôn hoạt động trên Desktop và cửa sổ ứng dụng DeX, đồng thời tự chuyển mượt sang Native Bitmap đã cache khi đi vào taskbar hoặc popup hệ thống đang mở."
+              "Tự động đặt độ mờ cửa sổ overlay tuân thủ chuẩn pass-through của Android 12–17 theo InputManager.getMaximumObscuringOpacityForTouch() để thao tác chuột trái/phải, kéo thả, cuộn và hover đi xuyên mượt tới mọi ứng dụng và Desktop DeX."
             ],
             "fixes": [
-              "Sửa lỗi DEV.5 khiến các cửa sổ hệ thống nền không focus của Samsung (NotificationShade, NavigationBarPanel, StatusBar) từ SemWindowManager.getVisibleWindowInfoList() không có bounds bị nhận nhầm thành popup toàn màn hình và khóa Hybrid Mode ở chế độ Native-only.",
-              "Bổ sung lọc chính xác theo màn hình DeX (topFocusedDisplayId và displayId từng cửa sổ) để cửa sổ SystemUI trên màn hình điện thoại không làm tắt Full Cursor Overlay trên DeX.",
-              "Sửa lỗi con trỏ tĩnh khi đứng yên bị nhận nhầm thành treo renderer lúc VSync vào chế độ nghỉ tiết kiệm pin, đồng thời vẽ lại ngay lớp overlay khi chuyển trạng thái Hybrid kể cả khi chuột không di chuyển."
+              "Sửa lỗi khi rời khỏi taskbar bị chặn bấm chuột trái/phải và hệ thống hiện thông báo 'Ứng dụng không được tối ưu cho phiên bản Android hiện tại' (do WindowManager.LayoutParams.alpha mặc định là 1.0f, vượt ngưỡng 0.8f chống che khuất untrusted-touch của Android 12–17).",
+              "Sửa lỗi mất toàn bộ con trỏ ngữ cảnh (chữ I, bàn tay, di chuyển, resize, kéo...) khi rời taskbar bằng cách chỉ áp dụng Native Bitmap đã cache khi đang ở vùng taskbar/popup hệ thống và tự trả mặc định IInputManager về gốc trong lúc Full Cursor Overlay hoạt động."
             ],
             "improvements": [
-              "Bổ sung unit test hồi quy cho cửa sổ hệ thống nền của Samsung, cách ly màn hình điện thoại/DeX, popup taskbar đang focus và vùng popup có bounds cục bộ."
+              "Bổ sung unit test kiểm chứng ngưỡng alpha an toàn theo InputManager.getMaximumObscuringOpacityForTouch()."
             ]
           }
         }
