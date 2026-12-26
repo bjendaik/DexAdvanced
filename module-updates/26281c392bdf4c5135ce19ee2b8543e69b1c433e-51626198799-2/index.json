@@ -132,7 +132,7 @@
       "id": "cursorfx",
       "title": "Cursor Effects",
       "description": "Low-latency contextual cursor engine for Samsung DeX with Windows CUR/ANI/ZIP/folder schemes, MultiControl native hide (experimental), and motion effects via Shizuku UID 2000.",
-      "version": "0.1.0-dev.3",
+      "version": "0.1.0-dev.4",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -167,42 +167,42 @@
         "vi": "Hệ thống con trỏ theo ngữ cảnh độ trễ thấp cho Samsung DeX, hỗ trợ bộ con trỏ Windows CUR/ANI/ZIP/thư mục, ẩn native MultiControl (thử nghiệm) và hiệu ứng qua Shizuku UID 2000."
       },
       "filename": "DexAdvanced-cursorfx.apk",
-      "size": 926061,
-      "sha256": "368404329d7056db174a5ae5cf8b50e30d98206f9ad2c1b6a39411b2a8351614",
+      "size": 1077613,
+      "sha256": "85bb9cc9c9a86b36bf2ee3f40ee3d915b40e5cedd252a9163a392a3b5406cf0c",
       "releaseNotes": {
-        "version": "0.1.0-dev.3",
+        "version": "0.1.0-dev.4",
         "releaseDate": "2026-12-26",
         "translations": {
           "en": {
             "features": [
-              "Added Low Latency Contextual Cursor Engine: FLAG_HARDWARE_ACCELERATED overlay window, RenderNode separation for effects vs cursor head, optional off-UI-thread Hardware SurfaceView backend, and a dedicated urgent-display input sampling thread with latest-sample-wins and adaptive Binder RTT backoff.",
-              "Added MultiControl Cursor Visibility Controller via reflection-verified IMultiControlManager.forceHideCursor(boolean) (zero hardcoded transactions) with Full Cursor Overlay Mode (Experimental, off by default) alongside DEV.2 Native Mode.",
-              "Added Contextual Cursor Role Engine supporting Android PointerIcon types 1000-1022, special types (-1, 0, 1, 10119), and Samsung OEM types 10100-10127 via dynamic IPointerIconChangedListener registration plus throttled getPointerIconType fallback and manual OEM overrides.",
-              "Added pre-decoded CursorRenderCache for all 23 roles (including built-in vector role cursors and cached ANI loops) with zero per-frame decoding, plus Windows Cursor Scheme folder import via SAF and multi-role batch assignment.",
-              "Added Shizuku-side 4-second lease watchdog, IBinder.linkToDeath and DeX disconnect auto-recovery, 5-second native hide/show test, interactive Arrow/Text/Hand/Move/Resize hover test pad, live p50/p95 telemetry, and Emergency Restore."
+              "Added Coordinate Calibration & 9-Point Debug Tool: draws a crosshair at the transformed cursor coordinate before hotspot subtraction, outlines the detected taskbar region, reads both logical and physical cursor APIs live, and reports full display/overlay/canvas bounds, scale X/Y, and hotspots.",
+              "Added Auto System Region Native Fallback for Samsung DeX taskbar: dynamically tracks live WindowInsets (supporting auto-hide taskbar with zero hardcoded heights), uses 4px edge hysteresis, and invokes forceHideCursor only on region transitions to avoid flicker, double cursors, or missing cursors over the taskbar or phone screen.",
+              "Added Samsung Compatibility Engine & Safe Backend Selection Engine (Backends A/B/C/D): evaluates real firmware APIs with honest Supported/Partially supported/Unsupported/Not tested/Failed states, caches per Build.FINGERPRINT with auto-invalidation on OS updates, and blocks unsafe manual overrides.",
+              "Added Device Compatibility card with Run Safe Compatibility Test and Copy Diagnostics."
             ],
             "fixes": [
-              "Eliminated DEV.2 full-screen 2560x1440 software Canvas rendering lag by enabling hardware acceleration and decoupling cursor head rendering from particle/trail updates.",
-              "Replaced 120ms idle polling lag with two-stage low-lag idle sampling (30 Hz warm / 15 Hz deep) and LockSupport.parkNanos pacing."
+              "Fixed DEV.3 Bug A (Coordinate Misalignment): removed bogus overlayHeight/logicalHeight coordinate squishing when taskbar insets differed from full display height, switched display bounds to maximumWindowMetrics, precomputed PreparedTransform on layout/display changes only, enforced Bitmap.DENSITY_NONE + explicit pixel RectF drawing to eliminate phone-vs-DeX density scaling drift, fixed shadow dst-rect shrinking on imported cursors, and preserved per-frame ANI hotspots.",
+              "Fixed DEV.3 Bug B (Taskbar Coverage): cleared fitInsetsTypes/fitInsetsSides with LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS for full-display overlay coverage and paired it with Auto System Region Native Fallback where DeX taskbar Z-order sits above TYPE_APPLICATION_OVERLAY.",
+              "Kept Shizuku watchdog lease alive during temporary taskbar native fallback and enforced strict pre-hide readiness gates (layout + transform + valid sample + first frame) before forceHideCursor(true)."
             ],
             "improvements": [
-              "Reorganized responsive Material 3 UI into 5 sections (Cursor Theme, Cursor Roles, Rendering Mode, Cursor Effects, Diagnostics) while keeping Base 0.4.36 (120) and Core 1.4.1 (API 2) untouched."
+              "Added DisplayManager.DisplayListener to adapt seamlessly to DeX display hotplug, resolution, rotation, density, and refresh-rate changes while preserving DEV.3 low-latency performance and keeping Base 0.4.36 (120) / Core 1.4.1 (API 2) untouched."
             ]
           },
           "vi": {
             "features": [
-              "Xây dựng Low Latency Contextual Cursor Engine: bật FLAG_HARDWARE_ACCELERATED cho cửa sổ overlay, tách RenderNode hiệu ứng khỏi đầu con trỏ, thêm tùy chọn Hardware SurfaceView ngoài UI thread và luồng lấy mẫu tọa độ ưu tiên cao (latest-sample-wins, tự thích ứng theo Binder RTT).",
-              "Thêm MultiControl Cursor Visibility Controller gọi IMultiControlManager.forceHideCursor(boolean) qua reflection có xác minh (không hardcode transaction) cho Chế độ Full Cursor Overlay (Thử nghiệm, tắt mặc định) song song Native Mode của DEV.2.",
-              "Thêm Contextual Cursor Role Engine hỗ trợ đầy đủ Pointer Type Android 1000-1022, các mã đặc biệt (-1, 0, 1, 10119) và Samsung OEM 10100-10127 qua IPointerIconChangedListener kết hợp fallback getPointerIconType và gán thủ công mã OEM.",
-              "Thêm bộ đệm giải mã sẵn CursorRenderCache cho cả 23 vai trò (gồm con trỏ vector tích hợp theo vai trò và khung ANI giải mã sẵn), nhập thư mục Windows Cursor Scheme qua SAF và gán nhanh ảnh cho nhiều vai trò.",
-              "Thêm Shizuku lease watchdog 4 giây tự khôi phục khi app chết/ngắt DeX, thử ẩn/hiện native 5 giây, khu vực test hover Arrow/Text/Hand/Move/Resize, bảng đo hiệu năng p50/p95 thời gian thực và nút Khôi phục khẩn cấp."
+              "Thêm công cụ Hiệu chỉnh & chẩn đoán tọa độ 9 điểm: vẽ dấu cộng tại đúng tọa độ đã biến đổi trước khi trừ hotspot, kẻ viền vùng taskbar phát hiện được, đọc đồng thời API tọa độ logical và physical cùng đầy đủ thông số khung màn hình/overlay/canvas, scale X/Y và hotspot.",
+              "Thêm chế độ Tự chuyển Native tại vùng Taskbar (Auto System Region Native Fallback): theo dõi WindowInsets trực tiếp (hỗ trợ taskbar tự ẩn, không hardcode chiều cao), có độ trễ biên 4px chống nhấp nháy và chỉ gọi forceHideCursor khi đổi vùng để không mất con trỏ trên taskbar hoặc màn hình điện thoại.",
+              "Thêm Samsung Compatibility Engine & Bộ chọn Backend an toàn (Backend A/B/C/D): đánh giá API thực tế theo trạng thái Hỗ trợ / Hỗ trợ một phần / Không hỗ trợ / Chưa kiểm tra / Thất bại, lưu cache theo Build.FINGERPRINT tự làm mới khi cập nhật hệ thống và chặn chọn thủ công không an toàn.",
+              "Thêm thẻ Tương thích thiết bị (Device Compatibility) với nút Chạy kiểm tra tương thích an toàn và Sao chép chẩn đoán."
             ],
             "fixes": [
-              "Khắc phục độ trễ dựng hình mềm 2560x1440 của DEV.2 bằng tăng tốc phần cứng và tách vòng vẽ hiệu ứng khỏi đầu con trỏ chính.",
-              "Thay chu kỳ ngủ 120ms của DEV.2 bằng cơ chế tiết kiệm năng lượng hai mức (30 Hz / 15 Hz) và định nhịp LockSupport.parkNanos để giảm trễ khi di chuột lại."
+              "Sửa triệt để lỗi A của DEV.3 (Lệch tọa độ): loại bỏ phép co tọa độ sai theo overlayHeight/logicalHeight khi bị taskbar cắt, dùng maximumWindowMetrics và PreparedTransform tính trước khi đổi bố cục, đặt Bitmap.DENSITY_NONE kết hợp vẽ RectF theo pixel thực để loại bỏ sai lệch mật độ điện thoại/DeX, bỏ co khung do đổ bóng trên ảnh nhập và bảo toàn hotspot riêng từng khung ANI.",
+              "Sửa lỗi B của DEV.3 (Con trỏ biến mất ở Taskbar): đặt fitInsetsTypes=0, fitInsetsSides=0 và LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS để phủ toàn màn hình, kết hợp Auto System Region Native Fallback khi Z-order taskbar Samsung nằm cao hơn TYPE_APPLICATION_OVERLAY.",
+              "Giữ Shizuku lease watchdog hoạt động xuyên suốt trong trạng thái tạm hiện con trỏ native ở taskbar và siết chặt điều kiện sẵn sàng (đã layout + có transform + có mẫu hợp lệ + đã vẽ khung đầu) trước khi gọi forceHideCursor(true)."
             ],
             "improvements": [
-              "Tổ chức lại giao diện Material 3 responsive thành 5 mục (Giao diện con trỏ, Vai trò con trỏ, Chế độ hiển thị, Hiệu ứng, Chẩn đoán), giữ nguyên Base 0.4.36 (120) và Core 1.4.1 (API 2)."
+              "Bổ sung DisplayManager.DisplayListener tự cập nhật khi đổi độ phân giải, xoay màn hình, đổi mật độ điểm ảnh, tần số quét hoặc tháo màn hình DeX, bảo toàn độ trễ thấp DEV.3 và giữ nguyên Base 0.4.36 (120) / Core 1.4.1 (API 2)."
             ]
           }
         }
