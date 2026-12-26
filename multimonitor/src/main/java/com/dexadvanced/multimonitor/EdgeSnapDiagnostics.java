@@ -519,6 +519,13 @@ final class EdgeSnapDiagnostics {
         if (displayId < Display.DEFAULT_DISPLAY || currentSession == null || currentSession.completed) return;
         SessionState s = currentSession;
         int prev = s.lastPointerDisplay;
+        // Guard against stale cursor-poll reads reporting the old source display right after
+        // PointerChoreographer logged Moving cursor display (e.g. 131->132 followed by stale 131).
+        if (prev >= Display.DEFAULT_DISPLAY && prev != displayId
+                && s.lastCrossingFrom == displayId && s.lastCrossingTo == prev
+                && s.lastCrossingMs >= 0L && Math.abs(nowMs - s.lastCrossingMs) <= 250L) {
+            return;
+        }
         s.lastPointerDisplay = displayId;
         if (s.sourceDisplayId < 0) s.sourceDisplayId = displayId;
         if (prev >= Display.DEFAULT_DISPLAY && prev != displayId) {
