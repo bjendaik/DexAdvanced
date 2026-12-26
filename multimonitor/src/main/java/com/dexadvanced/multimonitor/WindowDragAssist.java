@@ -320,6 +320,13 @@ final class WindowDragAssist {
     private volatile LegacyResetExperiment.Resolution lastLegacyResolution;
     private volatile int lastKnownPhonePowerState = -1;
     private volatile boolean phoneScreenWakeObserved;
+    private volatile String phonePowerBeforeLastReset = "UNKNOWN";
+    private volatile String phonePowerAfterLastReset = "UNKNOWN";
+    private volatile long lastResetElapsedMs = -1L;
+    private volatile long phoneWakeTransitionAtMs = -1L;
+    private volatile String phoneWakeCorrelation = "NONE";
+    private volatile String phoneWakeCauseConfidence = "NONE";
+    private volatile int boundRouteDisplayId = -1;
     private volatile int virtualMouseDeviceId = -1;
     private volatile boolean legacyChangeDeferred;
     private volatile boolean legacyOwnedMode;
@@ -706,6 +713,12 @@ final class WindowDragAssist {
         if (!enabled) {
             phoneScreenWakeObserved = false;
             lastKnownPhonePowerState = -1;
+            phonePowerBeforeLastReset = "UNKNOWN";
+            phonePowerAfterLastReset = "UNKNOWN";
+            lastResetElapsedMs = -1L;
+            phoneWakeTransitionAtMs = -1L;
+            phoneWakeCorrelation = "NONE";
+            phoneWakeCauseConfidence = "NONE";
             lastLegacyResolution = null;
             // Revert cleanly to DEV2 baseline between drag sessions (never recreate mid-drag).
             if (!hasActiveNativeDrag()) {
@@ -831,6 +844,66 @@ final class WindowDragAssist {
         }
     }
 
+    private EdgeSnapDiagnostics.SessionConfigSnapshot captureSessionConfigSnapshot(int configuredDelayMs) {
+        var lCfg = legacyConfig;
+        var lRes = lastLegacyResolution;
+        boolean expOn = lCfg.enabled();
+        String reqTrigger = expOn ? lCfg.requestedTriggerMode().label : LegacyResetExperiment.TriggerMode.EDGE_TRIGGERED.label;
+        String effTrigger = mode.edgeTriggered
+                ? LegacyResetExperiment.TriggerMode.EDGE_TRIGGERED.label
+                : LegacyResetExperiment.TriggerMode.IMMEDIATE_ON_DRAG_START.label;
+        String reqTarget = expOn ? lCfg.target().label : LegacyResetExperiment.ResetTargetChoice.EXTERNAL.label;
+        String effTarget = (expOn && lRes != null)
+                ? lRes.effectiveTarget().label
+                : (boundRouteDisplayId == Display.DEFAULT_DISPLAY
+                        ? LegacyResetExperiment.ResetTargetChoice.DISPLAY_0.label
+                        : LegacyResetExperiment.ResetTargetChoice.EXTERNAL.label);
+        int resetDispId = boundRouteDisplayId >= 0
+                ? boundRouteDisplayId
+                : (lRes != null ? lRes.resolvedDisplayId() : -1);
+        String resetUid = (routeTarget != null && !routeTarget.isEmpty())
+                ? routeTarget
+                : (lRes != null && !lRes.resolvedUniqueId().isEmpty() ? lRes.resolvedUniqueId() : "UNKNOWN");
+        boolean verified = routeOwned && !"UNKNOWN".equals(resetUid)
+                && (lRes == null || lRes.routeVerified());
+        String failReason = (lRes != null && !lRes.failureReason().isEmpty())
+                ? lRes.failureReason()
+                : (lastResetSkipReason.isEmpty() ? "NONE" : lastResetSkipReason);
+        String phonePtrStr = phonePointerSettingEnabled == null ? "UNKNOWN"
+                : (phonePointerSettingEnabled ? "ON" : "OFF");
+        String phoneTopoStr = phoneInTopology == null ? "UNKNOWN"
+                : (phoneInTopology ? "TRUE" : "FALSE");
+        String phonePowerStr = lastKnownPhonePowerState >= 0
+                ? LegacyResetExperiment.displayStateName(lastKnownPhonePowerState)
+                : (lRes != null ? lRes.phoneDisplayPowerState() : "UNKNOWN");
+        int vMouseId = virtualMouseDeviceId;
+        return new EdgeSnapDiagnostics.SessionConfigSnapshot(
+                true,
+                expOn,
+                reqTrigger,
+                effTrigger,
+                reqTarget,
+                effTarget,
+                resetDispId,
+                resetUid,
+                verified,
+                failReason,
+                vMouseId,
+                buttonObserver.primaryPhysicalDeviceId(),
+                phonePtrStr,
+                phoneTopoStr,
+                phonePowerStr,
+                topologyRegistry.generation(),
+                -1,
+                "UNKNOWN",
+                edgeSnapDiag.clockEpochId(),
+                EdgeSnapDiagnostics.MODULE_VERSION,
+                "dev/multimonitor-1.2.1",
+                vMouseId >= 0,
+                routeOwned && routeTarget != null && !routeTarget.isEmpty(),
+                configuredDelayMs);
+    }
+
     String buildEdgeSnapDiagnosticReport(List<MiracastPlatform.Screen> current) {
         topologyRegistry.updateWithDiff(current, recoveryFsm.sourceDisplayId(), recoveryFsm.intendedTargetDisplayId());
         NativeTaskTransfer.refreshHierarchyCache(topologyRegistry, deskResolver);
@@ -847,6 +920,9 @@ final class WindowDragAssist {
         String failReason = res.failureReason().isEmpty()
                 ? (lastResetSkipReason.isEmpty() ? "NONE" : lastResetSkipReason)
                 : res.failureReason();
+        String afterPower = "UNKNOWN".equals(phonePowerAfterLastReset)
+                ? res.phoneDisplayPowerState()
+                : phonePowerAfterLastReset;
         var d10 = new EdgeSnapDiagnostics.Dev10Meta(
                 res.experimentEnabled(),
                 res.requestedTrigger().label,
@@ -862,7 +938,17 @@ final class WindowDragAssist {
                 res.routeVerified(),
                 failReason,
                 virtualMouseDeviceId,
-                buttonObserver.primaryPhysicalDeviceId());
+                buttonObserver.primaryPhysicalDeviceId(),
+                "dev/multimonitor-1.2.1",
+                virtualMouseDeviceId >= 0,
+                routeOwned && routeTarget != null && !routeTarget.isEmpty(),
+                phonePowerBeforeLastReset,
+                afterPower,
+                phoneWakeTransitionAtMs >= 0L,
+                phoneWakeTransitionAtMs,
+                phoneWakeCorrelation,
+                phoneWakeCauseConfidence,
+                "none");
         return edgeSnapDiag.buildReport(
                 topologyRegistry,
                 deskResolver,
@@ -998,10 +1084,30 @@ final class WindowDragAssist {
                     if (d0 != null) {
                         int prevState = lastKnownPhonePowerState;
                         lastKnownPhonePowerState = d0.state();
+                        phonePowerAfterLastReset = LegacyResetExperiment.displayStateName(d0.state());
                         if ((prevState == Display.STATE_OFF || prevState == Display.STATE_DOZE || prevState == Display.STATE_DOZE_SUSPEND)
                                 && d0.state() == Display.STATE_ON) {
+                            long wakeNow = SystemClock.elapsedRealtime();
                             phoneScreenWakeObserved = true;
-                            tracker.appendNote("LEGACY_PHONE_WAKE_OBSERVED -> d0 transitioned " + prevState + " -> ON");
+                            phoneWakeTransitionAtMs = wakeNow;
+                            long sinceReset = lastResetElapsedMs > 0L ? (wakeNow - lastResetElapsedMs) : -1L;
+                            if (sinceReset >= 0L && sinceReset <= 3_000L) {
+                                phoneWakeCorrelation = "NEAR_RESET";
+                                phoneWakeCauseConfidence = "MEDIUM";
+                            } else if (sinceReset > 5_000L) {
+                                phoneWakeCorrelation = "UNRELATED_MANUAL_INTERACTION";
+                                phoneWakeCauseConfidence = "LOW";
+                            } else {
+                                phoneWakeCorrelation = "UNKNOWN";
+                                phoneWakeCauseConfidence = "LOW";
+                            }
+                            tracker.appendNote("LEGACY_PHONE_WAKE_OBSERVED -> d0 transitioned " + prevState
+                                    + " -> ON corr=" + phoneWakeCorrelation
+                                    + (sinceReset >= 0L ? " sinceResetMs=" + sinceReset : ""));
+                        } else if (!phoneScreenWakeObserved && d0.state() == Display.STATE_ON
+                                && "ON".equals(phonePowerBeforeLastReset)) {
+                            phoneWakeCorrelation = "ALREADY_AWAKE";
+                            phoneWakeCauseConfidence = "NONE";
                         }
                     }
                 } else {
@@ -1761,6 +1867,7 @@ final class WindowDragAssist {
         // Write-ahead journal before binding the private port to the selected display.
         routeOwned = true;
         routeTarget = targetUniqueId;
+        boundRouteDisplayId = LegacyResetExperiment.findDisplayIdByUniqueId(current, targetUniqueId);
         save();
         inputAssociation(targetUniqueId);
         tracker.appendNote("START_INPUT -> target=" + target.label + " (" + routeTargetLabel(current, targetUniqueId) + ")"
@@ -1778,6 +1885,7 @@ final class WindowDragAssist {
     private void stopInput() {
         active = false;
         virtualMouseDeviceId = -1;
+        boundRouteDisplayId = -1;
         var old = session;
         session = null;
         if (old != null) old.close();
@@ -1919,7 +2027,8 @@ final class WindowDragAssist {
                             int delayMs = effectiveResetDelayMs(phoneInTopology, resetTarget, resetDelayMs);
                             // Never reset on notifyWindowDragStarted in edge-triggered mode; track cursor only.
                             tracker.appendNote("DRAG_START at=" + System.currentTimeMillis() + " delayMs=" + delayMs + " | " + event.detail());
-                            long sid = edgeSnapDiag.beginDragSession(now, "delayMs=" + delayMs + " | " + event.detail(), topologyRegistry.formatInlineSummary());
+                            long sid = edgeSnapDiag.beginDragSession(now, "delayMs=" + delayMs + " | " + event.detail(),
+                                    topologyRegistry.formatInlineSummary(), captureSessionConfigSnapshot(delayMs));
                             lastObservedPointerDisplay = -1;
                             recoveryFsm.onDragSessionStart(sid, now, topologyRegistry.generation());
                             startPostResetObserver(false, 0L);
@@ -1941,7 +2050,8 @@ final class WindowDragAssist {
                             stopEdgePolling();
                             lastEdgeFromId = -1;
                             lastEdgeToId = -1;
-                            long sid = edgeSnapDiag.beginDragSession(now, "legacy_immediate delayMs=0 | " + event.detail(), topologyRegistry.formatInlineSummary());
+                            long sid = edgeSnapDiag.beginDragSession(now, "legacy_immediate delayMs=0 | " + event.detail(),
+                                    topologyRegistry.formatInlineSummary(), captureSessionConfigSnapshot(0));
                             lastObservedPointerDisplay = -1;
                             recoveryFsm.onDragSessionStart(sid, now, topologyRegistry.generation());
                             startPostResetObserver(false, 0L);
@@ -2243,6 +2353,11 @@ final class WindowDragAssist {
                     written = true;
                 }
                 if (written) {
+                    lastResetElapsedMs = elapsedMs;
+                    int phoneStateNow = lastKnownPhonePowerState;
+                    if (phoneStateNow >= 0) {
+                        phonePowerBeforeLastReset = LegacyResetExperiment.displayStateName(phoneStateNow);
+                    }
                     tracker.commitReset(elapsedMs, event, delayMs);
                     edgeSnapDiag.record(EdgeSnapDiagnostics.EventType.VIRTUAL_MOUSE_RESET, elapsedMs, elapsedMs,
                             resetFrom, resetTo, Float.NaN, Float.NaN, Float.NaN, Float.NaN, -1,
