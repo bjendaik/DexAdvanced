@@ -781,6 +781,10 @@ final class WindowDragAssist {
                 && routeOwned
                 && boundRouteDisplayId == Display.DEFAULT_DISPLAY
                 && dec.uniqueId().equals(routeTarget);
+        var assistMeta = new EdgeSnapDiagnostics.Dev12AssistanceMeta(
+                requested,
+                dec.usesDisplay0() && active,
+                dec.blockedReason().label);
         var d10 = new EdgeSnapDiagnostics.Dev10Meta(
                 dec.usesDisplay0(),
                 ResetRoutePolicy.RESET_TRIGGER_MODE,
@@ -806,7 +810,8 @@ final class WindowDragAssist {
                 phoneWakeTransitionAtMs,
                 phoneWakeCorrelation,
                 phoneWakeCauseConfidence,
-                topologyRegistry.formatHistoricalCrossingsSummary());
+                topologyRegistry.formatHistoricalCrossingsSummary(),
+                assistMeta);
         return edgeSnapDiag.buildReport(
                 topologyRegistry,
                 deskResolver,

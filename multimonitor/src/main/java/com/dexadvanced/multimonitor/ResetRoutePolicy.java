@@ -42,33 +42,6 @@ final class ResetRoutePolicy {
         }
     }
 
-    /** Temporary UI compatibility labels retired in the UI simplification step. */
-    enum RouteKind {
-        DISPLAY_0("display0"),
-        INDEPENDENT_DISPLAY("independent_display"),
-        DEV2_EXTERNAL("dev2_external");
-
-        final String label;
-
-        RouteKind(String label) {
-            this.label = label;
-        }
-    }
-
-    /** Temporary UI compatibility labels retired in the UI simplification step. */
-    enum IndependentDisplayStatus {
-        NOT_NEEDED("NOT_NEEDED"),
-        AVAILABLE("AVAILABLE"),
-        UNAVAILABLE("UNAVAILABLE"),
-        UNVERIFIED("UNVERIFIED");
-
-        final String label;
-
-        IndependentDisplayStatus(String label) {
-            this.label = label;
-        }
-    }
-
     record RouteDecision(
             boolean assistanceRequested,
             boolean assistanceEffective,

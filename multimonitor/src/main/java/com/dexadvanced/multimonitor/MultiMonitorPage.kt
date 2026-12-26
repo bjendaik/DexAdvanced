@@ -4,7 +4,6 @@ import com.dexadvanced.bridge.tutorialAnchor
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
@@ -80,9 +79,6 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
     val scope = rememberCoroutineScope()
     val remote by MultiMonitorClient.service.collectAsState()
     val bindingError by MultiMonitorClient.bindingError.collectAsState()
-    val developerMode = remember(context) {
-        context.getSharedPreferences("lab", Context.MODE_PRIVATE).getBoolean("experimental_modules", false)
-    }
     var snapshot by remember { mutableStateOf(Bundle.EMPTY) }
     var operationError by remember { mutableStateOf("") }
     var refreshError by remember { mutableStateOf("") }
@@ -225,6 +221,8 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                 HorizontalDivider()
             }
             if (showDragSwitch) {
+                val phonePointerOn = flowPointerState == 1
+                val dragToggleUnlocked = ResetRoutePolicy.isDragToggleUnlocked(flowPointerState)
                 tooltip(stringResource(R.string.zzz_mm_drag_zzzzzzz_window_drag_tip)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -234,76 +232,18 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Switch(
-                            checked = enabled,
-                            enabled = remote != null && !working && (enabled || (!pendingDrag && !busyDrag)),
+                            checked = !phonePointerOn && enabled,
+                            enabled = remote != null && !working && dragToggleUnlocked && (enabled || (!pendingDrag && !busyDrag)),
                             onCheckedChange = { next -> action(resource = null) { MultiMonitorClient.setDragEnabled(it, next) } },
                         )
                     }
                 }
-                val effRoute = snapshot.getString("dragEffectiveRoute").orEmpty()
-                val indStatus = snapshot.getString("dragIndependentStatus").orEmpty()
-                val routeDeferred = snapshot.getBoolean("dragRouteDeferred", false)
-                val dev2Forced = snapshot.getBoolean("dragDev2BaselineForced", false)
-                val routeLabelRes = when (effRoute) {
-                    ResetRoutePolicy.RouteKind.DISPLAY_0.label -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_display0
-                    ResetRoutePolicy.RouteKind.INDEPENDENT_DISPLAY.label -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_independent
-                    else -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_dev2
-                }
-                Text(
-                    stringResource(
-                        R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_route_status,
-                        stringResource(routeLabelRes),
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                if (indStatus.isNotEmpty() && indStatus != ResetRoutePolicy.IndependentDisplayStatus.NOT_NEEDED.label) {
-                    val indLabelRes = when (indStatus) {
-                        ResetRoutePolicy.IndependentDisplayStatus.AVAILABLE.label -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_available
-                        ResetRoutePolicy.IndependentDisplayStatus.UNVERIFIED.label -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_unverified
-                        else -> R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_unavailable
-                    }
+                if (phonePointerOn) {
                     Text(
-                        stringResource(
-                            R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_ind_status,
-                            stringResource(indLabelRes),
-                        ),
+                        stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzzz_dev12_phone_pointer_lock),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )
-                }
-                if (routeDeferred) {
-                    Text(
-                        stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_deferred),
-                        color = MaterialTheme.colorScheme.secondary,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                if (developerMode) {
-                    HorizontalDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_dev2_override_title),
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                            Text(
-                                stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzz_dev12_dev2_override_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        Switch(
-                            checked = dev2Forced,
-                            enabled = remote != null && !working,
-                            onCheckedChange = { next ->
-                                action(resource = null) { it.setForceDev2Baseline(next) }
-                            },
-                        )
-                    }
                 }
             }
             dragErrorText.takeIf { it.isNotEmpty() }?.let {

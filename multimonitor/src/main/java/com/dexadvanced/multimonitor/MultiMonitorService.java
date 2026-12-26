@@ -555,10 +555,6 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         asShell(() -> null);
     }
 
-    @Override public void setForceDev2Baseline(boolean enabled) {
-        asShell(() -> null);
-    }
-
     @Override public synchronized void restorePointerLayout() {
         asShell(() -> {
             recoverPointerLayout();
