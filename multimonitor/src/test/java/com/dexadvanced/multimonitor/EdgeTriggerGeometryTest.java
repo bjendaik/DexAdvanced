@@ -191,4 +191,78 @@ public class EdgeTriggerGeometryTest {
             // ok
         }
     }
+
+    @Test public void delaysTriggerUntilElapsedWhileHoldingInside2DpAndCancelsOnLeaveOrDragEnd() {
+        var tiles = List.of(
+                dex(2, MiracastPlatform.TYPE_WIRED, 0f, 0f, 1920f, 1080f),
+                dex(3, MiracastPlatform.TYPE_WIFI, 1920f, 0f, 1920f, 1080f));
+        var edges = EdgeTriggerGeometry.sharedDexEdges(tiles);
+        assertEquals(0.5f, EdgeTriggerGeometry.MIN_APPROACH_DP, 0.0001f);
+
+        var tracker = new EdgeTriggerGeometry.Tracker();
+        // 0ms fires immediately (equivalent to Stable 1.2.0).
+        tracker.onDragStarted();
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                tracker.evaluateSampleWithDelay(2, 1915f, 500f, edges, 1000L, 0).action());
+        var immediate = tracker.evaluateSampleWithDelay(2, 1919f, 500f, edges, 1020L, 0);
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.TRIGGERED, immediate.action());
+        assertEquals(0L, immediate.elapsedMs());
+        assertEquals(2, immediate.edge().fromId());
+        assertEquals(3, immediate.edge().toId());
+
+        // 500ms arms on approach, stays armed while holding STILL inside 2dp, fires once at >= 500ms.
+        tracker.onDragStarted();
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                tracker.evaluateSampleWithDelay(2, 1915f, 500f, edges, 2000L, 500).action());
+        var armed = tracker.evaluateSampleWithDelay(2, 1919f, 500f, edges, 2020L, 500);
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.ARMED, armed.action());
+        assertEquals(2020L, armed.enterElapsedMs());
+        assertEquals(500, armed.delayMs());
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                tracker.evaluatePending(2, 1919f, 500f, 2300L).action()); // holding still at 280ms
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                tracker.evaluatePending(2, 1919f, 500f, 2519L).action()); // 499ms
+        var fired = tracker.evaluatePending(2, 1919f, 500f, 2520L); // exactly 500ms
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.TRIGGERED, fired.action());
+        assertEquals(2020L, fired.enterElapsedMs());
+        assertEquals(500L, fired.elapsedMs());
+        assertEquals(2, fired.edge().fromId());
+        assertEquals(3, fired.edge().toId());
+        // Must not re-arm or re-trigger in the same drag session.
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                tracker.evaluateSampleWithDelay(2, 1910f, 500f, edges, 2600L, 500).action());
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                tracker.evaluateSampleWithDelay(2, 1919f, 500f, edges, 2620L, 500).action());
+
+        // Leaving the 2dp zone before delay elapses cancels with left_edge_zone and allows retry.
+        tracker.onDragStarted();
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                tracker.evaluateSampleWithDelay(2, 1915f, 500f, edges, 3000L, 200).action());
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.ARMED,
+                tracker.evaluateSampleWithDelay(2, 1919f, 500f, edges, 3020L, 200).action());
+        var left = tracker.evaluatePending(2, 1917f, 500f, 3100L); // 3dp away > 2dp
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.CANCELLED, left.action());
+        assertEquals("left_edge_zone", left.reason());
+        assertEquals(80L, left.elapsedMs());
+        assertNull(tracker.pendingEdge());
+
+        // Retry after cancellation succeeds at 1000ms.
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.ARMED,
+                tracker.evaluateSampleWithDelay(2, 1919f, 500f, edges, 3120L, 1000).action());
+        var cancelledEnd = tracker.cancelPending(3420L, "drag_end");
+        assertNotNull(cancelledEnd);
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.CANCELLED, cancelledEnd.action());
+        assertEquals("drag_end", cancelledEnd.reason());
+        assertEquals(300L, cancelledEnd.elapsedMs());
+        assertEquals(2, cancelledEnd.edge().fromId());
+        assertEquals(3, cancelledEnd.edge().toId());
+
+        // Outer edge (no adjoining display) never arms.
+        tracker.onDragStarted();
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                tracker.evaluateSampleWithDelay(2, 5f, 500f, edges, 4000L, 200).action());
+        assertEquals(EdgeTriggerGeometry.EdgeEvalAction.NONE,
+                tracker.evaluateSampleWithDelay(2, 1f, 500f, edges, 4020L, 200).action());
+        assertNull(tracker.pendingEdge());
+    }
 }

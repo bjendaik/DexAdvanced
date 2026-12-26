@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -67,6 +66,7 @@ import kotlinx.coroutines.withContext
 
 private typealias MonitorTooltip = @Composable (String, @Composable () -> Unit) -> Unit
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -212,6 +212,8 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                 HorizontalDivider()
             }
             if (showDragSwitch) {
+                val phonePointerOn = flowPointerState == 1
+                val dragToggleUnlocked = ResetRoutePolicy.isDragToggleUnlocked(flowPointerState)
                 tooltip(stringResource(R.string.zzz_mm_drag_zzzzzzz_window_drag_tip)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -221,11 +223,18 @@ fun MultiMonitorPage(shizuku: ShizukuStatus, tooltip: MonitorTooltip, heading: @
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Switch(
-                            checked = enabled,
-                            enabled = remote != null && !working && (enabled || (!pendingDrag && !busyDrag)),
+                            checked = !phonePointerOn && enabled,
+                            enabled = remote != null && !working && dragToggleUnlocked && (enabled || (!pendingDrag && !busyDrag)),
                             onCheckedChange = { next -> action(resource = null) { MultiMonitorClient.setDragEnabled(it, next) } },
                         )
                     }
+                }
+                if (phonePointerOn) {
+                    Text(
+                        stringResource(R.string.zzz_mm_drag_zzzzzzzzzzzzzzzzzzz_dev12_phone_pointer_lock),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
             dragErrorText.takeIf { it.isNotEmpty() }?.let {

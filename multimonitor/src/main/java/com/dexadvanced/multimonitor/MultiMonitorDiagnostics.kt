@@ -29,6 +29,7 @@ data class MultiMonitorDiagSnapshot(
     val dragBusy: Boolean = false,
     val dragPending: Boolean = false,
     val dragEdgeThresholdDp: Int = EdgeTriggerGeometry.DEFAULT_THRESHOLD_DP,
+    val dragResetDelayMs: Int = 0,
     val dragEffectiveTarget: String = "external",
     val dragRouteTarget: String = "none",
     val dragDisplaySummary: String = "",
@@ -44,6 +45,13 @@ data class MultiMonitorDiagSnapshot(
     val dragLastErrorAtMs: Long = 0L,
     val dragLastResetFailure: String = "",
     val dragLastResetFailureAtMs: Long = 0L,
+    val dragLastEdgeFromId: Int = -1,
+    val dragLastEdgeToId: Int = -1,
+    val dragLastEdgeEnterAtMs: Long = 0L,
+    val dragLastEdgeElapsedMs: Long = -1L,
+    val dragLastEdgeCancelAtMs: Long = 0L,
+    val dragLastEdgeCancelReason: String = "",
+    val dragRecentEvents: String = "",
 )
 
 internal data class DiagnosticEntry(val feature: String, val type: String, val detail: String, val identity: String)
@@ -127,13 +135,30 @@ internal object MultiMonitorDiagnostics {
         }
         val displays = s.dragDisplaySummary.ifEmpty { "unknown" }
         val skip = s.dragLastResetSkipReason.ifEmpty { "none" }
+        val edgeLast = if (s.dragLastEdgeFromId >= 0 || s.dragLastEdgeEnterAtMs > 0L || s.dragLastEdgeCancelAtMs > 0L) {
+            val from = if (s.dragLastEdgeFromId >= 0) "d${s.dragLastEdgeFromId}" else "none"
+            val to = if (s.dragLastEdgeToId >= 0) "d${s.dragLastEdgeToId}" else "none"
+            val actual = if (s.dragLastEdgeElapsedMs >= 0L) "${s.dragLastEdgeElapsedMs}ms" else "none"
+            val cancelReason = s.dragLastEdgeCancelReason.ifEmpty { "none" }
+            ", edgeLast=(from=$from, to=$to, enterAtMs=${s.dragLastEdgeEnterAtMs}, actual=$actual, " +
+                "cancelAtMs=${s.dragLastEdgeCancelAtMs}, cancelReason=$cancelReason)"
+        } else {
+            ""
+        }
         return "[DIAGNOSTIC] shizuku=${s.shizukuStatus}, service=${s.serviceAvailable}, displays=($displays), " +
             "flowPointer(${s.flowPointerKey})=$flowText, " +
             "drag(supported=${s.dragSupported}, available=${s.dragAvailable}, enabled=${s.dragEnabled}, " +
             "active=${s.dragActive}, pending=${s.dragPending}, edgeDp=${s.dragEdgeThresholdDp}, " +
+            "triggerDelayMs=${s.dragResetDelayMs}, " +
             "target=${s.dragEffectiveTarget}, route=${s.dragRouteTarget}, " +
             "resetsOk=${s.dragResets}, resetsFail=${s.dragResetFailures}, skip=$skip, " +
-            "compatApplied=${s.dragApplied}, compatFailed=${s.dragFailed}, cursorApi=${s.dragCursorApi})"
+            "compatApplied=${s.dragApplied}, compatFailed=${s.dragFailed}, cursorApi=${s.dragCursorApi}$edgeLast)"
+    }
+
+    fun formatDragTraceObservation(s: MultiMonitorDiagSnapshot): String? {
+        val compact = s.dragRecentEvents.trim()
+        if (compact.isEmpty()) return null
+        return "[DIAGNOSTIC] dragTrace: ${compact.replace('\n', '|')}"
     }
 
     fun formatRecoveredObservation(entry: DiagnosticEntry): String =

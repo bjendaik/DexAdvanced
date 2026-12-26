@@ -16,12 +16,20 @@ class MultiMonitorDiagnosticsTest {
             dragEnabled = true,
             dragActive = true,
             dragEdgeThresholdDp = 2,
+            dragResetDelayMs = 500,
             dragEffectiveTarget = "external",
             dragRouteTarget = "d2:wired:local:1234",
             dragDisplaySummary = "participating=3, wired=1, wifi=1, phoneInTopo=true",
             dragCursorApi = "ok:IInputManager.getCursorPositionInLogicalDisplay(int)",
             dragResets = 5L,
             dragResetFailures = 0L,
+            dragLastEdgeFromId = 2,
+            dragLastEdgeToId = 3,
+            dragLastEdgeEnterAtMs = 1_700_000_100L,
+            dragLastEdgeElapsedMs = 512L,
+            dragLastEdgeCancelAtMs = 1_700_000_050L,
+            dragLastEdgeCancelReason = "left_edge_zone",
+            dragRecentEvents = "DRAG_START at=100 delayMs=500\nEDGE_CANCEL reason=left_edge_zone",
         )
         assertFalse(MultiMonitorDiagnostics.hasActiveDragError(snap))
         assertFalse(MultiMonitorDiagnostics.hasActiveEdgeTriggerError(snap))
@@ -32,12 +40,22 @@ class MultiMonitorDiagnosticsTest {
         val line = MultiMonitorDiagnostics.formatStatusObservation(snap)
         assertTrue(line.startsWith("[DIAGNOSTIC]"))
         assertTrue(line.contains("edgeDp=2"))
+        assertTrue(line.contains("triggerDelayMs=500"))
         assertTrue(line.contains("target=external"))
         assertTrue(line.contains("resetsOk=5"))
         assertTrue(line.contains("resetsFail=0"))
+        assertTrue(line.contains("from=d2, to=d3"))
+        assertTrue(line.contains("enterAtMs=1700000100"))
+        assertTrue(line.contains("actual=512ms"))
+        assertTrue(line.contains("cancelAtMs=1700000050"))
+        assertTrue(line.contains("cancelReason=left_edge_zone"))
         assertTrue(line.contains("include_default_display_in_topology)=on"))
         assertTrue(line.contains("shizuku=READY"))
         assertTrue(line.contains("participating=3, wired=1, wifi=1, phoneInTopo=true"))
+        val trace = MultiMonitorDiagnostics.formatDragTraceObservation(snap)!!
+        assertTrue(trace.startsWith("[DIAGNOSTIC] dragTrace:"))
+        assertTrue(trace.contains("DRAG_START"))
+        assertTrue(trace.contains("EDGE_CANCEL"))
     }
 
     @Test fun reportsDragResetEdgeTriggerFlowPointerAndShizukuErrors() {
