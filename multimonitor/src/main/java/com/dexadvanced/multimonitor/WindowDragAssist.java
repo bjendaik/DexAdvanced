@@ -396,6 +396,9 @@ final class WindowDragAssist {
                 recoveryFsm.onNativeTransferCommitted(sessionId, taskId, srcDisp, dstDisp, deskId);
                 edgeSnapDiag.syncFromRecoverySnapshot(recoveryFsm.snapshot());
             }
+            @Override public void onDeskActivated(int displayId, int deskId) {
+                deskResolver.recordCorrelatedDeskActivation(displayId, deskId, topologyRegistry);
+            }
         });
         worker.scheduleWithFixedDelay(this::tick, 0, 1, TimeUnit.SECONDS);
     }
@@ -948,7 +951,7 @@ final class WindowDragAssist {
                 phoneWakeTransitionAtMs,
                 phoneWakeCorrelation,
                 phoneWakeCauseConfidence,
-                "none");
+                topologyRegistry.formatHistoricalCrossingsSummary());
         return edgeSnapDiag.buildReport(
                 topologyRegistry,
                 deskResolver,

@@ -23,7 +23,11 @@ import java.util.regex.Pattern;
  */
 final class TargetDeskResolver {
     private static final Pattern DISPLAY_HEADER = Pattern.compile("Display #(\\d+)\\b");
+    private static final Pattern NON_HIERARCHY_SECTION = Pattern.compile(
+            "^(?:Resumed activities|Recent tasks|Last reported|VisibleActivityProcess|KeyguardController|LockTaskController|ACTIVITY MANAGER RECENT TASKS|DesktopUserRepositories|RootTaskDesksOrganizer|TaskOrganizer)",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern TASK_HEADER = Pattern.compile("Task\\{[0-9a-fA-F]+\\s+#(\\d+)\\s+(.*)");
+    private static final Pattern TASK_DISPLAY_ID_PATTERN = Pattern.compile("\\bdisplayId\\s*[=:]\\s*(\\d+)\\b");
     private static final Pattern NAME_PATTERN = Pattern.compile("name=([^\\s}]+)");
     private static final Pattern TYPE_PATTERN = Pattern.compile("type=([a-zA-Z0-9_]+)");
     private static final Pattern MODE_PATTERN = Pattern.compile("(?:mode|windowingMode)=([a-zA-Z0-9_]+)");
@@ -77,7 +81,9 @@ final class TargetDeskResolver {
 
     /**
      * Parses desktop Desk containers from {@code dumpsys activity activities}.
-     * Distinguishes real {@code Desk} from {@code MinimizedDesk}, home, launcher, and app tasks.
+     * Distinguishes real {@code Desk} from {@code MinimizedDesk}, home, launcher, and app tasks,
+     * honors explicit {@code displayId=} attributes on tasks, resets display context outside
+     * hierarchy sections, and ignores obsolete/non-desktop displays when topology is supplied.
      */
     static List<DesktopDeskInfo> parseDesks(
             String dumpsysOutput,
@@ -88,6 +94,7 @@ final class TargetDeskResolver {
         Map<Integer, DesktopDeskInfo> byDeskId = new LinkedHashMap<>();
 
         int currentDisplay = -1;
+        int curTaskDisplay = -1;
         int curTaskId = -1;
         int curRootTaskId = -1;
         String curName = "";
@@ -106,23 +113,35 @@ final class TargetDeskResolver {
             String line = raw.trim();
             if (line.isEmpty()) continue;
 
+            if (NON_HIERARCHY_SECTION.matcher(line).find()) {
+                flushDesk(byDeskId, curTaskDisplay >= 0 ? curTaskDisplay : currentDisplay, curTaskId, curRootTaskId,
+                        curName, curType, curMode, curVisible, curVisibleReq, curIsDesk, curMinimizedDesk,
+                        curHasDeskRootFlag, curLeaf, curSize, topology, topologyGeneration);
+                curTaskId = -1;
+                curTaskDisplay = -1;
+                currentDisplay = -1;
+                continue;
+            }
+
             Matcher dm = DISPLAY_HEADER.matcher(line);
             if (dm.find() && line.startsWith("Display #")) {
-                flushDesk(byDeskId, currentDisplay, curTaskId, curRootTaskId, curName, curType, curMode,
-                        curVisible, curVisibleReq, curIsDesk, curMinimizedDesk, curHasDeskRootFlag, curLeaf,
-                        curSize, topology, topologyGeneration);
+                flushDesk(byDeskId, curTaskDisplay >= 0 ? curTaskDisplay : currentDisplay, curTaskId, curRootTaskId,
+                        curName, curType, curMode, curVisible, curVisibleReq, curIsDesk, curMinimizedDesk,
+                        curHasDeskRootFlag, curLeaf, curSize, topology, topologyGeneration);
                 curTaskId = -1;
+                curTaskDisplay = -1;
                 currentDisplay = safeParseInt(dm.group(1), -1);
                 continue;
             }
 
             Matcher tm = TASK_HEADER.matcher(line);
             if (tm.find() && (line.startsWith("* Task{") || line.startsWith("Task{"))) {
-                flushDesk(byDeskId, currentDisplay, curTaskId, curRootTaskId, curName, curType, curMode,
-                        curVisible, curVisibleReq, curIsDesk, curMinimizedDesk, curHasDeskRootFlag, curLeaf,
-                        curSize, topology, topologyGeneration);
+                flushDesk(byDeskId, curTaskDisplay >= 0 ? curTaskDisplay : currentDisplay, curTaskId, curRootTaskId,
+                        curName, curType, curMode, curVisible, curVisibleReq, curIsDesk, curMinimizedDesk,
+                        curHasDeskRootFlag, curLeaf, curSize, topology, topologyGeneration);
                 curTaskId = safeParseInt(tm.group(1), -1);
                 String rest = tm.group(2);
+                curTaskDisplay = extractInt(TASK_DISPLAY_ID_PATTERN, rest, -1);
                 curRootTaskId = curTaskId;
                 curName = extractString(NAME_PATTERN, rest, "");
                 curType = extractString(TYPE_PATTERN, rest, "");
@@ -148,6 +167,10 @@ final class TargetDeskResolver {
             }
 
             if (curTaskId <= 0) continue;
+            if (curTaskDisplay < 0) {
+                int attrDisp = extractInt(TASK_DISPLAY_ID_PATTERN, line, -1);
+                if (attrDisp >= 0) curTaskDisplay = attrDisp;
+            }
             if (!curVisibleSeen) {
                 Matcher vm = VISIBLE_PATTERN.matcher(line);
                 if (vm.find()) { curVisible = Boolean.parseBoolean(vm.group(1)); curVisibleSeen = true; }
@@ -172,9 +195,9 @@ final class TargetDeskResolver {
             if (lowerLine.contains("isdeskroot=true")) curHasDeskRootFlag = true;
             if (lowerLine.contains("minimizeddesk")) { curMinimizedDesk = true; curIsDesk = false; }
         }
-        flushDesk(byDeskId, currentDisplay, curTaskId, curRootTaskId, curName, curType, curMode,
-                curVisible, curVisibleReq, curIsDesk, curMinimizedDesk, curHasDeskRootFlag, curLeaf,
-                curSize, topology, topologyGeneration);
+        flushDesk(byDeskId, curTaskDisplay >= 0 ? curTaskDisplay : currentDisplay, curTaskId, curRootTaskId,
+                curName, curType, curMode, curVisible, curVisibleReq, curIsDesk, curMinimizedDesk,
+                curHasDeskRootFlag, curLeaf, curSize, topology, topologyGeneration);
         return new ArrayList<>(byDeskId.values());
     }
 
@@ -197,8 +220,13 @@ final class TargetDeskResolver {
 
         String stableId = "";
         if (topology != null) {
-            var d = topology.byRuntimeId(displayId);
-            if (d != null) stableId = d.uniqueId();
+            var activeDisplays = topology.snapshotDisplays();
+            if (!activeDisplays.isEmpty()) {
+                var d = topology.byRuntimeId(displayId);
+                // DEV11: Ignore obsolete, removed, private/virtual, or unrelated displays (e.g. stale d21).
+                if (d == null || !d.desktopEligible()) return;
+                stableId = d.uniqueId();
+            }
         }
         DesktopDeskInfo candidate = new DesktopDeskInfo(
                 displayId, taskId, stableId, visible, visibleReq, mode, Math.max(0, size), topoGen);
@@ -223,6 +251,43 @@ final class TargetDeskResolver {
             if (list == null) return true;
             return list.stream().noneMatch(d -> d.deskId() == e.getValue());
         });
+    }
+
+    /**
+     * Observational enrichment from correlated native {@code addDeskActivationChanges} events.
+     * Ignores obsolete/non-desktop displays when topology is populated.
+     */
+    synchronized void recordCorrelatedDeskActivation(int displayId, int deskId, DisplayTopologyRegistry topology) {
+        if (displayId < Display.DEFAULT_DISPLAY || deskId <= 0) return;
+        String stableId = "";
+        long gen = cacheGeneration;
+        if (topology != null) {
+            gen = topology.generation();
+            var activeDisplays = topology.snapshotDisplays();
+            if (!activeDisplays.isEmpty()) {
+                var d = topology.byRuntimeId(displayId);
+                if (d == null || !d.desktopEligible()) return;
+                stableId = d.uniqueId();
+            }
+        }
+        // Remove any stale mapping of this deskId from a different/obsolete display.
+        for (var entry : desksByDisplay.entrySet()) {
+            if (entry.getKey() != displayId) {
+                entry.getValue().removeIf(info -> info.deskId() == deskId);
+            }
+        }
+        desksByDisplay.entrySet().removeIf(e -> e.getValue().isEmpty());
+        List<DesktopDeskInfo> list = desksByDisplay.computeIfAbsent(displayId, k -> new ArrayList<>());
+        for (int i = 0; i < list.size(); i++) {
+            DesktopDeskInfo existing = list.get(i);
+            if (existing.deskId() == deskId) {
+                list.set(i, new DesktopDeskInfo(displayId, deskId,
+                        stableId.isEmpty() ? existing.stableDisplayId() : stableId,
+                        true, true, existing.windowingMode(), existing.childCount(), gen));
+                return;
+            }
+        }
+        list.add(new DesktopDeskInfo(displayId, deskId, stableId, true, true, "freeform", 0, gen));
     }
 
     synchronized void invalidateAll() {

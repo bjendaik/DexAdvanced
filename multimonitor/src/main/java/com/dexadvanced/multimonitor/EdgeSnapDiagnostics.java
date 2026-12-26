@@ -180,6 +180,7 @@ final class EdgeSnapDiagnostics {
         void onActionCancel(long sessionId, long nowMs);
         void onWmDragEnd(long sessionId, int taskId, int displayId, long nowMs, boolean snapCommitted);
         void onNativeTransferCommitted(long sessionId, int taskId, int srcDisp, int dstDisp, int deskId);
+        default void onDeskActivated(int displayId, int deskId) {}
     }
 
     record TimelineEvent(
@@ -1293,6 +1294,10 @@ final class EdgeSnapDiagnostics {
                     cb.onNativeTransferCommitted(sid, ev.taskId(), ev.srcDisp(), ev.dstDisp(),
                             currentSession.actualTaskDeskId);
                 }
+            }
+            if (cb != null && ev.type() == EventType.DESK_ACTIVATION_OBSERVED
+                    && ev.srcDisp() >= 0 && ev.deskId() > 0) {
+                cb.onDeskActivated(ev.srcDisp(), ev.deskId());
             }
         }
     }

@@ -83,10 +83,12 @@ final class DisplayTopologyRegistry {
 
     private long topologyGeneration;
     private String lastSignature = "";
+    private String lastDesktopDisplayIdsSig = "";
     private boolean defaultDisplayDesktopEligible;
     private final Map<Integer, DisplayIdentity> byRuntimeId = new LinkedHashMap<>();
     private final Map<String, RouteCapability> directionalRoutes = new LinkedHashMap<>();
     private final Map<String, Integer> observedPointerCrossings = new LinkedHashMap<>();
+    private final Map<String, Integer> historicalPointerCrossings = new LinkedHashMap<>();
 
     synchronized void setDefaultDisplayDesktopEligible(boolean eligible) {
         defaultDisplayDesktopEligible = eligible;
@@ -113,6 +115,7 @@ final class DisplayTopologyRegistry {
 
         List<DisplayIdentity> list = buildIdentityList(screens);
         String newSig = computeSignature(list);
+        String newDesktopIdsSig = computeDesktopIdsSignature(list);
         boolean changed = !newSig.equals(lastSignature);
 
         byRuntimeId.clear();
@@ -123,6 +126,15 @@ final class DisplayTopologyRegistry {
         if (changed) {
             lastSignature = newSig;
             topologyGeneration++;
+            if (!lastDesktopDisplayIdsSig.isEmpty() && !newDesktopIdsSig.equals(lastDesktopDisplayIdsSig)) {
+                // DEV11: Archive previous-topology crossings so stale IDs (e.g. d137->d138) never pollute active d140/d141!
+                for (var e : observedPointerCrossings.entrySet()) {
+                    String histKey = "g" + prevGen + ":" + e.getKey();
+                    historicalPointerCrossings.put(histKey, historicalPointerCrossings.getOrDefault(histKey, 0) + e.getValue());
+                }
+                observedPointerCrossings.clear();
+            }
+            lastDesktopDisplayIdsSig = newDesktopIdsSig;
             // Evaluate semantic impact against the active drag's participating displays.
             if (activeSourceDisplayId >= 0 || activeTargetDisplayId >= 0) {
                 changeType = classifyForPairLocked(prevMap, byRuntimeId, activeSourceDisplayId, activeTargetDisplayId);
@@ -179,6 +191,15 @@ final class DisplayTopologyRegistry {
             sig.append(d.runtimeId()).append(':').append(d.stableKey())
                     .append(':').append(d.state()).append(':').append(d.width()).append('x').append(d.height())
                     .append('@').append(d.dpi()).append(';');
+        }
+        return sig.toString();
+    }
+
+    private static String computeDesktopIdsSignature(List<DisplayIdentity> list) {
+        StringBuilder sig = new StringBuilder();
+        for (var d : list) {
+            if (!d.desktopEligible()) continue;
+            sig.append(d.runtimeId()).append(':').append(d.stableKey()).append(';');
         }
         return sig.toString();
     }
@@ -249,11 +270,12 @@ final class DisplayTopologyRegistry {
         return new ArrayList<>(byRuntimeId.values());
     }
 
-    /** Records an empirically observed pointer crossing (separate from configured transfer routes). */
+    /** Records an empirically observed pointer crossing scoped to the current topology generation. */
     synchronized void recordObservedPointerCrossing(int srcRuntimeId, int dstRuntimeId) {
         if (srcRuntimeId < 0 || dstRuntimeId < 0 || srcRuntimeId == dstRuntimeId) return;
         DisplayIdentity src = byRuntimeId.get(srcRuntimeId);
         DisplayIdentity dst = byRuntimeId.get(dstRuntimeId);
+        if (!byRuntimeId.isEmpty() && (src == null || dst == null)) return;
         String key = (src != null ? "d" + srcRuntimeId + "(" + src.kind() + ")" : "d" + srcRuntimeId)
                 + "->" + (dst != null ? "d" + dstRuntimeId + "(" + dst.kind() + ")" : "d" + dstRuntimeId);
         observedPointerCrossings.put(key, observedPointerCrossings.getOrDefault(key, 0) + 1);
@@ -263,10 +285,24 @@ final class DisplayTopologyRegistry {
         return Collections.unmodifiableMap(new LinkedHashMap<>(observedPointerCrossings));
     }
 
+    synchronized Map<String, Integer> snapshotHistoricalCrossings() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(historicalPointerCrossings));
+    }
+
     synchronized String formatObservedCrossingsSummary() {
         if (observedPointerCrossings.isEmpty()) return "none";
         StringBuilder sb = new StringBuilder();
         for (var e : observedPointerCrossings.entrySet()) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(e.getKey()).append('x').append(e.getValue());
+        }
+        return sb.toString();
+    }
+
+    synchronized String formatHistoricalCrossingsSummary() {
+        if (historicalPointerCrossings.isEmpty()) return "none";
+        StringBuilder sb = new StringBuilder();
+        for (var e : historicalPointerCrossings.entrySet()) {
             if (sb.length() > 0) sb.append(", ");
             sb.append(e.getKey()).append('x').append(e.getValue());
         }
