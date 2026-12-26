@@ -424,10 +424,9 @@ final class EdgeSnapDiagnostics {
             if ("NATIVE_TRANSFER_CONFIRMED".equals(verdict) || "NATIVE_CONTINUITY_OBSERVED".equals(verdict)) {
                 return "NONE";
             }
-            boolean leftwardAnomaly = firstCrossingDirection.startsWith("d")
-                    && "TO_SPLIT_RIGHT_INDICATOR".equalsIgnoreCase(finalSnapIndicator)
+            boolean snapFallbackAnomaly = "TO_SPLIT_RIGHT_INDICATOR".equalsIgnoreCase(finalSnapIndicator)
                     && sameDisplayFallback;
-            if (leftwardAnomaly) {
+            if (snapFallbackAnomaly) {
                 return "HYP_D_SNAP_DECISION_RACE_OR_HYP_C_COORD_MISMATCH";
             }
             if (actionCancelObserved && dev2ResetDone) {
@@ -632,6 +631,8 @@ final class EdgeSnapDiagnostics {
                     if (s.intendedTargetDisplayId < 0 && dstDisp >= 0) s.intendedTargetDisplayId = dstDisp;
                 }
                 case VIRTUAL_MOUSE_RESET -> {
+                    if (s.sourceDisplayId < 0 && srcDisp >= 0) s.sourceDisplayId = srcDisp;
+                    if (s.intendedTargetDisplayId < 0 && dstDisp >= 0) s.intendedTargetDisplayId = dstDisp;
                     if (safe.contains("result=ok")) {
                         s.dev2ResetDone = true;
                         s.resetCountPerGesture++;
