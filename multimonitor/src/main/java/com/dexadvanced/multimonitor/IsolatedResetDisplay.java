@@ -16,10 +16,11 @@ import android.view.Display;
 
 import com.dexadvanced.shizuku.ShellVirtualDisplays;
 
-/** Manages the single 64x64 private VirtualDisplay used to isolate virtual drag-reset mouse input. */
+/** Manages the single 64x64 private VirtualDisplay used exclusively as an independent reset-mouse destination. */
 @TargetApi(34)
 final class IsolatedResetDisplay implements AutoCloseable {
-    static final String NAME = "DexAdvanced Drag Reset Display";
+    static final String NAME = "DexAdvanced Reset Display";
+    static final String LEGACY_NAME = "DexAdvanced Drag Reset Display";
     static final int WIDTH = 64;
     static final int HEIGHT = 64;
     static final int DPI = 160;
@@ -86,6 +87,10 @@ final class IsolatedResetDisplay implements AutoCloseable {
 
     String uniqueId() {
         return metadata.uniqueId();
+    }
+
+    boolean isClosed() {
+        return closed;
     }
 
     private static Metadata awaitMetadata(int displayId) throws Exception {

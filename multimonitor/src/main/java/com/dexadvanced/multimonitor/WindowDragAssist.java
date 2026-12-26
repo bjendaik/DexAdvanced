@@ -46,7 +46,8 @@ final class WindowDragAssist {
     static final int TARGET_EXTERNAL = 2;
     static final int TARGET_AUTO = 3;
     static final int TARGET_ISOLATED_VIRTUAL = 4;
-    static final String VIRTUAL_DISPLAY_NAME = "DexAdvanced Drag Reset Display";
+    static final String VIRTUAL_DISPLAY_NAME = IsolatedResetDisplay.NAME;
+    static final String LEGACY_VIRTUAL_DISPLAY_NAME = IsolatedResetDisplay.LEGACY_NAME;
     static final long RESET_DEBOUNCE_MS = 100L;
     static final long EDGE_POLL_MS = 20L;
     private static final long EDGE_IDLE_STOP_MS = 10_000L;
@@ -54,7 +55,8 @@ final class WindowDragAssist {
     private static final int MAX_EVENT_DETAIL = 140;
 
     static boolean isIsolatedResetDisplay(String name, int type) {
-        return type == MiracastPlatform.TYPE_VIRTUAL && VIRTUAL_DISPLAY_NAME.equals(name);
+        return type == MiracastPlatform.TYPE_VIRTUAL
+                && (VIRTUAL_DISPLAY_NAME.equals(name) || LEGACY_VIRTUAL_DISPLAY_NAME.equals(name));
     }
 
     private static final String TAG = "DeXWindowDrag";
@@ -1830,6 +1832,40 @@ final class WindowDragAssist {
         }
         if (!Boolean.FALSE.equals(inTopology)) {
             return new IsolationVerdict(false, "virtual_display_in_topology:" + (inTopology == null ? "unknown" : inTopology));
+        }
+        if (viewport == null || !viewport.found()) {
+            return new IsolationVerdict(false, "input_viewport_missing");
+        }
+        if (!viewport.active()) {
+            return new IsolationVerdict(false, "input_viewport_inactive");
+        }
+        if (binding == null || !binding.found()) {
+            return new IsolationVerdict(false, "reset_mouse_missing_in_input_reader");
+        }
+        if (!binding.matchesDisplay(displayId, uniqueId)) {
+            return new IsolationVerdict(false, "reset_mouse_target_mismatch:" + binding.rawSummary());
+        }
+        return new IsolationVerdict(true, "ok");
+    }
+
+    static IsolationVerdict evaluateIndependentDisplay(
+            int displayId,
+            String uniqueId,
+            boolean ownedVirtual,
+            boolean isPrivate,
+            boolean isVirtual,
+            Boolean inTopology,
+            ViewportCheck viewport,
+            MouseBindingCheck binding
+    ) {
+        if (ownedVirtual) {
+            return evaluateIsolation(displayId, uniqueId, isPrivate, isVirtual, inTopology, viewport, binding);
+        }
+        if (displayId <= Display.DEFAULT_DISPLAY || uniqueId == null || uniqueId.isEmpty()) {
+            return new IsolationVerdict(false, "invalid_independent_display_identity");
+        }
+        if (!Boolean.FALSE.equals(inTopology)) {
+            return new IsolationVerdict(false, "independent_display_in_topology:" + (inTopology == null ? "unknown" : inTopology));
         }
         if (viewport == null || !viewport.found()) {
             return new IsolationVerdict(false, "input_viewport_missing");
