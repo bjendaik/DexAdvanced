@@ -537,6 +537,13 @@ public final class MultiMonitorService extends IMultiMonitor.Stub {
         });
     }
 
+    @Override public void setForceDev2Baseline(boolean enabled) {
+        asShell(() -> {
+            windowDrag.setForceDev2Baseline(enabled);
+            return null;
+        });
+    }
+
     @Override public synchronized void restorePointerLayout() {
         asShell(() -> {
             recoverPointerLayout();

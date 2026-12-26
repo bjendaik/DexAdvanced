@@ -211,7 +211,7 @@ final class EdgeSnapDiagnostics {
             String bounds, String indicator, String rawCoords, boolean sameDisplayFallback, String line
     ) {}
 
-    static final String MODULE_VERSION = "1.2.1-dev.11";
+    static final String MODULE_VERSION = "1.2.1-dev.12";
 
     record SessionConfigSnapshot(
             boolean known,
@@ -248,7 +248,9 @@ final class EdgeSnapDiagnostics {
 
         String configGroupKey() {
             if (!known) return "UNKNOWN";
-            if (!legacyExperimentEnabled) return "dev2_baseline(edge_triggered+external)";
+            if (!legacyExperimentEnabled && ("external".equals(effectiveResetTarget) || "dev2_external".equals(effectiveResetTarget))) {
+                return "dev2_baseline(edge_triggered+external)";
+            }
             return effectiveResetTriggerMode + "+" + effectiveResetTarget;
         }
 
@@ -273,6 +275,23 @@ final class EdgeSnapDiagnostics {
                     + " ver=" + moduleVersion
                     + " rev=" + buildRevision;
         }
+    }
+
+    record Dev12IndependentMeta(
+            String effectiveResetRoute,
+            String independentResetDisplayStatus,
+            String independentResetDisplayType,
+            int independentResetDisplayId,
+            String independentResetDisplayUniqueId,
+            boolean independentResetDisplayOwnedByModule,
+            Boolean independentResetDisplayInPointerTopology,
+            boolean independentResetDisplayAssociationVerified,
+            String phaseADiscoveredCandidates,
+            boolean dev2BaselineForced
+    ) {
+        static final Dev12IndependentMeta DEFAULT = new Dev12IndependentMeta(
+                "dev2_external", "NOT_NEEDED", "NONE", -1, "NONE",
+                false, null, false, "not_checked", false);
     }
 
     record Dev10Meta(
@@ -300,8 +319,46 @@ final class EdgeSnapDiagnostics {
             long phoneWakeTransitionTimestampMs,
             String phoneWakeCorrelation,
             String phoneWakeCauseConfidence,
-            String historicalCrossings
+            String historicalCrossings,
+            Dev12IndependentMeta independentMeta
     ) {
+        Dev10Meta(
+                boolean legacyExperimentEnabled,
+                String requestedResetTriggerMode,
+                String effectiveResetTriggerMode,
+                String requestedResetTarget,
+                String effectiveResetTarget,
+                int resetDeviceDisplayId,
+                String resetDeviceDisplayUniqueId,
+                String phonePointerEnabled,
+                String phoneInPointerTopology,
+                String phoneDisplayPowerState,
+                boolean phoneScreenWakeObserved,
+                boolean resetRouteVerified,
+                String resetRouteFailureReason,
+                int virtualMouseDeviceId,
+                int physicalMouseDeviceId,
+                String buildRevision,
+                boolean virtualDeviceRegistered,
+                boolean virtualDeviceAssociated,
+                String phonePowerStateBeforeReset,
+                String phonePowerStateAfterReset,
+                boolean phoneWakeTransitionObserved,
+                long phoneWakeTransitionTimestampMs,
+                String phoneWakeCorrelation,
+                String phoneWakeCauseConfidence,
+                String historicalCrossings
+        ) {
+            this(legacyExperimentEnabled, requestedResetTriggerMode, effectiveResetTriggerMode,
+                    requestedResetTarget, effectiveResetTarget, resetDeviceDisplayId, resetDeviceDisplayUniqueId,
+                    phonePointerEnabled, phoneInPointerTopology, phoneDisplayPowerState, phoneScreenWakeObserved,
+                    resetRouteVerified, resetRouteFailureReason, virtualMouseDeviceId, physicalMouseDeviceId,
+                    buildRevision, virtualDeviceRegistered, virtualDeviceAssociated,
+                    phonePowerStateBeforeReset, phonePowerStateAfterReset, phoneWakeTransitionObserved,
+                    phoneWakeTransitionTimestampMs, phoneWakeCorrelation, phoneWakeCauseConfidence,
+                    historicalCrossings, Dev12IndependentMeta.DEFAULT);
+        }
+
         Dev10Meta(
                 boolean legacyExperimentEnabled,
                 String requestedResetTriggerMode,
@@ -326,11 +383,12 @@ final class EdgeSnapDiagnostics {
                     "UNKNOWN", virtualMouseDeviceId >= 0, resetRouteVerified,
                     "UNKNOWN", phoneDisplayPowerState, phoneScreenWakeObserved, -1L,
                     phoneScreenWakeObserved ? "UNKNOWN" : "NONE",
-                    phoneScreenWakeObserved ? "LOW" : "NONE", "none");
+                    phoneScreenWakeObserved ? "LOW" : "NONE", "none",
+                    Dev12IndependentMeta.DEFAULT);
         }
 
         static final Dev10Meta DEV2_DEFAULT = new Dev10Meta(
-                false, "edge_triggered", "edge_triggered", "external", "external",
+                false, "edge", "edge", "dev2_external", "dev2_external",
                 -1, "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN", false, false, "not_checked", -1, -1);
     }
 
@@ -1504,38 +1562,49 @@ final class EdgeSnapDiagnostics {
             }
         }
 
-        String effCfg = meta.effectiveResetTriggerMode() + "+" + meta.effectiveResetTarget()
+        Dev12IndependentMeta ind = meta.independentMeta() == null ? Dev12IndependentMeta.DEFAULT : meta.independentMeta();
+        String effRoute = (ind.effectiveResetRoute() == null || ind.effectiveResetRoute().isEmpty())
+                ? meta.effectiveResetTarget() : ind.effectiveResetRoute();
+        String effCfg = meta.effectiveResetTriggerMode() + "+" + effRoute
                 + (meta.resetDeviceDisplayId() >= 0 ? "(d" + meta.resetDeviceDisplayId() + ")" : "(dUNKNOWN)");
         String routeEvidence = "verified=" + (meta.resetRouteVerified() ? "TRUE" : "FALSE")
                 + " reg=" + (meta.virtualDeviceRegistered() ? "TRUE" : "FALSE")
                 + " assoc=" + (meta.virtualDeviceAssociated() ? "TRUE" : "FALSE")
                 + " uid=" + meta.resetDeviceDisplayUniqueId()
                 + " fail=" + (meta.resetRouteFailureReason().isEmpty() ? "NONE" : meta.resetRouteFailureReason());
+        String indInTopo = ind.independentResetDisplayInPointerTopology() == null
+                ? "UNKNOWN" : (ind.independentResetDisplayInPointerTopology() ? "TRUE" : "FALSE");
+        String dev2Status = ind.dev2BaselineForced()
+                ? "DEV2_FORCED_UNCHANGED"
+                : ("dev2_external".equals(effRoute) || "external".equals(effRoute)) ? "UNCHANGED" : "PROTECTED_BASELINE_AVAILABLE";
 
         StringBuilder sb = new StringBuilder(24_576);
-        sb.append("=== DEV11 NATIVE DRAG CONTINUITY REPORT ===\n");
+        sb.append("=== DEV12 NATIVE DRAG CONTINUITY REPORT ===\n");
         sb.append("ModuleVersion=").append(MODULE_VERSION).append('\n');
         sb.append("BuildRevision=").append(meta.buildRevision()).append('\n');
-        sb.append("DEV9Mode=").append(dev9Mode).append('\n');
-        sb.append("LegacyExperimentEnabled=").append(meta.legacyExperimentEnabled() ? "TRUE" : "FALSE").append('\n');
-        sb.append("EffectiveDragConfiguration=").append(effCfg).append('\n');
-        sb.append("ProtectedLegacyResetMechanism=uinput_immediate_display0_rel_x_1_0ms\n");
-        sb.append("RequestedResetTriggerMode=").append(meta.requestedResetTriggerMode()).append('\n');
+        sb.append("PhonePointerEnabled=").append(meta.phonePointerEnabled()).append('\n');
+        sb.append("PhoneInPointerTopology=").append(meta.phoneInPointerTopology()).append('\n');
         sb.append("EffectiveResetTriggerMode=").append(meta.effectiveResetTriggerMode()).append('\n');
-        sb.append("RequestedResetTarget=").append(meta.requestedResetTarget()).append('\n');
-        sb.append("EffectiveResetTarget=").append(meta.effectiveResetTarget()).append('\n');
+        sb.append("EffectiveResetRoute=").append(effRoute).append('\n');
+        sb.append("EffectiveDragConfiguration=").append(effCfg).append('\n');
+        sb.append("ProtectedDev11Mechanism=uinput_edge_display0_rel_x_1_0ms\n");
         sb.append("ResetDeviceDisplayId=").append(meta.resetDeviceDisplayId() >= 0 ? meta.resetDeviceDisplayId() : "UNKNOWN").append('\n');
         sb.append("ResetDeviceDisplayUniqueId=").append(meta.resetDeviceDisplayUniqueId()).append('\n');
         sb.append("ResetRouteVerified=").append(meta.resetRouteVerified() ? "TRUE" : "FALSE").append('\n');
         sb.append("ResetRouteFailureReason=").append(meta.resetRouteFailureReason().isEmpty() ? "NONE" : meta.resetRouteFailureReason()).append('\n');
         sb.append("ResetRouteVerificationEvidence=").append(routeEvidence).append('\n');
-        sb.append("PhonePointerEnabled=").append(meta.phonePointerEnabled()).append('\n');
-        sb.append("PhoneInPointerTopology=").append(meta.phoneInPointerTopology()).append('\n');
+        sb.append("IndependentResetDisplayStatus=").append(ind.independentResetDisplayStatus()).append('\n');
+        sb.append("IndependentResetDisplayType=").append(ind.independentResetDisplayType()).append('\n');
+        sb.append("IndependentResetDisplayId=").append(ind.independentResetDisplayId() >= 0 ? ind.independentResetDisplayId() : "NONE").append('\n');
+        sb.append("IndependentResetDisplayUniqueId=").append(ind.independentResetDisplayUniqueId().isEmpty() ? "NONE" : ind.independentResetDisplayUniqueId()).append('\n');
+        sb.append("IndependentResetDisplayOwnedByModule=").append(ind.independentResetDisplayOwnedByModule() ? "TRUE" : "FALSE").append('\n');
+        sb.append("IndependentResetDisplayInPointerTopology=").append(indInTopo).append('\n');
+        sb.append("IndependentResetDisplayAssociationVerified=").append(ind.independentResetDisplayAssociationVerified() ? "TRUE" : "FALSE").append('\n');
+        sb.append("PhaseADiscoveredCandidates=").append(ind.phaseADiscoveredCandidates()).append('\n');
         sb.append("PhoneDisplayPowerState=").append(meta.phoneDisplayPowerState()).append('\n');
         sb.append("PhonePowerStateBeforeReset=").append(meta.phonePowerStateBeforeReset()).append('\n');
         sb.append("PhonePowerStateAfterReset=").append(meta.phonePowerStateAfterReset()).append('\n');
         sb.append("PhoneScreenWakeObserved=").append(meta.phoneScreenWakeObserved() ? "TRUE" : "FALSE").append('\n');
-        sb.append("PhoneWakeObserved=").append(meta.phoneScreenWakeObserved() ? "TRUE" : "FALSE").append('\n');
         sb.append("PhoneWakeTransitionObserved=").append(meta.phoneWakeTransitionObserved() ? "TRUE" : "FALSE").append('\n');
         sb.append("PhoneWakeTransitionTimestamp=").append(meta.phoneWakeTransitionTimestampMs() >= 0 ? meta.phoneWakeTransitionTimestampMs() + "ms" : "NONE").append('\n');
         sb.append("PhoneWakeCorrelation=").append(meta.phoneWakeCorrelation()).append('\n');
@@ -1546,13 +1615,12 @@ final class EdgeSnapDiagnostics {
         sb.append("AndroidVersion=").append(androidVer).append('\n');
         sb.append("OneUiPlatform=").append(oneUi).append('\n');
         sb.append("ShizukuUid=").append(uid).append('\n');
-        sb.append("DEV2RegressionStatus=").append(meta.legacyExperimentEnabled() ? "EXPERIMENT_ACTIVE" : "UNCHANGED").append('\n');
+        sb.append("DEV2RegressionStatus=").append(dev2Status).append('\n');
         sb.append("ClockCalibrationState=").append(clockState).append('\n');
         sb.append("TopologyGeneration=").append(topoGen).append('\n');
         sb.append("DisplayDeskMap=").append(displayDeskMap).append('\n');
         sb.append("NativeDragCapability=").append(nativeTransferCap).append('\n');
         sb.append("NativeDragContinuityObserved=").append(nativeContinuityCap).append('\n');
-        sb.append("UserReportedSlowCrossingResult=USER_CONFIRMED_SM_S928B_DISPLAY_0_PENDING_DEV11_REVALIDATION\n");
         sb.append("LogVerifiedCrossDisplayContinuity=").append(logVerifiedContinuity ? "TRUE" : "UNKNOWN").append('\n');
         sb.append("SlowFirstEdgeCrossingStatus=").append(slowFirstEdgeCap).append('\n');
         sb.append("NativeExactTransferCapability=").append(nativeTransferCap).append('\n');

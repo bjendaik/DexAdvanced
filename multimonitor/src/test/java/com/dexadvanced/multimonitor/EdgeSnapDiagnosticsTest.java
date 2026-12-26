@@ -95,6 +95,10 @@ public class EdgeSnapDiagnosticsTest {
         assertEquals("HYP_D_SNAP_DECISION_RACE_OR_HYP_C_COORD_MISMATCH", o.failureClassification());
         assertEquals(EdgeSnapDiagnostics.TriState.FALSE, o.nativeDragSurvivedFirstReset());
 
+        var indMeta = new EdgeSnapDiagnostics.Dev12IndependentMeta(
+                "independent_display", "AVAILABLE", "DEDICATED_VIRTUAL",
+                25, "virtual:com.android.shell,2000,DexAdvanced Reset Display,0",
+                true, Boolean.FALSE, true, "d21(REJECT:foreign_owner)", false);
         String report = EdgeSnapDiagnostics.renderReport(
                 "samsung SM-S928B", "17 (API 37)", "180000", 2000,
                 "state=CALIBRATED_LOG_WINDOW epoch=1 offsetMs=0 uncertaintyMs=10", 1L, "d131->desk#1",
@@ -103,17 +107,25 @@ public class EdgeSnapDiagnosticsTest {
                 "SIGMACHIP USB Keyboard Mouse", "avail=DEVICE_FOUND_EVENTS_DENIED btnLeft=UNKNOWN",
                 "OBSERVE_ONLY", "NONE",
                 new EdgeSnapDiagnostics.Dev10Meta(
-                        true, "immediate_on_drag_start", "immediate_on_drag_start",
-                        "display0_legacy_phone", "display0_legacy_phone",
-                        0, "local:1234", "OFF", "FALSE", "OFF", false, true, "", 19, 7),
+                        true, "edge", "edge",
+                        "auto", "independent_display",
+                        25, "virtual:com.android.shell,2000,DexAdvanced Reset Display,0",
+                        "ON", "TRUE", "ON", false, true, "", 19, 7,
+                        "dev/multimonitor-1.2.1", true, true,
+                        "ON", "ON", false, -1L, "NONE", "NONE", "none", indMeta),
                 o, diag.snapshotSessionHistory(), diag.snapshotEvents(), diag.snapshotLogs());
-        assertTrue(report.contains("=== DEV11 NATIVE DRAG CONTINUITY REPORT ==="));
-        assertTrue(report.contains("ModuleVersion=1.2.1-dev.11"));
-        assertTrue(report.contains("LegacyExperimentEnabled=TRUE"));
-        assertTrue(report.contains("RequestedResetTriggerMode=immediate_on_drag_start"));
-        assertTrue(report.contains("EffectiveResetTarget=display0_legacy_phone"));
-        assertTrue(report.contains("ResetDeviceDisplayId=0"));
+        assertTrue(report.contains("=== DEV12 NATIVE DRAG CONTINUITY REPORT ==="));
+        assertTrue(report.contains("ModuleVersion=1.2.1-dev.12"));
+        assertTrue(report.contains("EffectiveResetTriggerMode=edge"));
+        assertTrue(report.contains("EffectiveResetRoute=independent_display"));
+        assertTrue(report.contains("ResetDeviceDisplayId=25"));
         assertTrue(report.contains("ResetRouteVerified=TRUE"));
+        assertTrue(report.contains("IndependentResetDisplayStatus=AVAILABLE"));
+        assertTrue(report.contains("IndependentResetDisplayType=DEDICATED_VIRTUAL"));
+        assertTrue(report.contains("IndependentResetDisplayId=25"));
+        assertTrue(report.contains("IndependentResetDisplayOwnedByModule=TRUE"));
+        assertTrue(report.contains("IndependentResetDisplayInPointerTopology=FALSE"));
+        assertTrue(report.contains("IndependentResetDisplayAssociationVerified=TRUE"));
         assertTrue(report.contains("VirtualMouseDeviceId=19"));
         assertTrue(report.contains("PhysicalMouseDeviceId=7"));
         assertTrue(report.contains("ResetCountPerGesture=1"));

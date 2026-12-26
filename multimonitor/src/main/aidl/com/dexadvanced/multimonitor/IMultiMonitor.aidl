@@ -29,5 +29,6 @@ interface IMultiMonitor {
     String probeDragHandoff() = 30;
     String testExactDeskTransfer(int taskId, int targetDisplayId, int targetDeskId) = 31;
     void setLegacyResetExperiment(boolean enabled, boolean immediateOnDragStart, int targetCode) = 32;
+    void setForceDev2Baseline(boolean enabled) = 33;
     void destroy() = 16777114;
 }
