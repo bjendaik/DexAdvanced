@@ -1139,6 +1139,51 @@ class CursorFxUserService @JvmOverloads constructor(
     }
 
     /**
+     * DEV.11 Rework Read-Only DisplayTopology reader via `IDisplayManager.getDisplayTopology()`
+     * (never mutates topology, zero hardcoded display IDs/resolutions/directions).
+     */
+    override fun readDisplayTopology(): String = runCatching {
+        val sm = Class.forName("android.os.ServiceManager")
+        val binder = sm.getMethod("getService", String::class.java).invoke(null, "display") as? IBinder ?: return ""
+        val dm = Class.forName("android.hardware.display.IDisplayManager\$Stub")
+            .getMethod("asInterface", IBinder::class.java).invoke(null, binder) ?: return ""
+        val topology = dm.javaClass.getMethod("getDisplayTopology").invoke(dm) ?: return ""
+        val root = topology.javaClass.getMethod("getRoot").invoke(topology) ?: return ""
+        val out = ArrayList<DisplayTopologyEdgeRegions.TopologyTile>(4)
+        val seen = HashSet<Int>(8)
+
+        fun visit(node: Any, parent: DisplayTopologyEdgeRegions.TopologyTile?) {
+            if (out.size >= 32) return
+            val id = (node.javaClass.getMethod("getDisplayId").invoke(node) as? Int) ?: return
+            if (!seen.add(id)) return
+            val w = (node.javaClass.getMethod("getWidth").invoke(node) as? Number)?.toFloat() ?: return
+            val h = (node.javaClass.getMethod("getHeight").invoke(node) as? Number)?.toFloat() ?: return
+            if (!w.isFinite() || !h.isFinite() || w <= 0f || h <= 0f) return
+            val tile = if (parent == null) {
+                DisplayTopologyEdgeRegions.TopologyTile(id, 0f, 0f, w, h)
+            } else {
+                val offset = (node.javaClass.getMethod("getOffset").invoke(node) as? Number)?.toFloat() ?: 0f
+                val pos = (node.javaClass.getMethod("getPosition").invoke(node) as? Int) ?: 2
+                when (pos) {
+                    0 -> DisplayTopologyEdgeRegions.TopologyTile(id, parent.xDp - w, parent.yDp + offset, w, h)
+                    1 -> DisplayTopologyEdgeRegions.TopologyTile(id, parent.xDp + offset, parent.yDp - h, w, h)
+                    2 -> DisplayTopologyEdgeRegions.TopologyTile(id, parent.rightDp, parent.yDp + offset, w, h)
+                    3 -> DisplayTopologyEdgeRegions.TopologyTile(id, parent.xDp + offset, parent.bottomDp, w, h)
+                    else -> DisplayTopologyEdgeRegions.TopologyTile(id, parent.rightDp, parent.yDp + offset, w, h)
+                }
+            }
+            out.add(tile)
+            val children = node.javaClass.getMethod("getChildren").invoke(node) as? List<*> ?: return
+            for (child in children) {
+                if (child != null) visit(child, tile)
+            }
+        }
+
+        visit(root, null)
+        DisplayTopologyEdgeRegions.encodeTiles(out)
+    }.getOrDefault("")
+
+    /**
      * Single-call ultra-fast frame sample returning `float[9]`:
      * - `[0]` = x, `[1]` = y, `[2]` = 1f if valid position else 0f
      * - `[3]` = current Pointer Type ID (from listener if active, else throttled poll)
@@ -2478,7 +2523,7 @@ class CursorFxUserService @JvmOverloads constructor(
 
     private fun appendEnvHeader(diag: StringBuilder, dexDisplayId: Int) {
         diag.appendLine("=== CursorFX Diagnostics ===")
-        diag.appendLine("module=cursorfx version=0.1.0-dev.10 uid=${Process.myUid()} pid=${Process.myPid()}")
+        diag.appendLine("module=cursorfx version=0.1.0-dev.12 uid=${Process.myUid()} pid=${Process.myPid()}")
         diag.appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         diag.appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT} oneui=${readProp("ro.build.version.oneui")}")
         diag.appendLine("dexDisplayId=$dexDisplayId")

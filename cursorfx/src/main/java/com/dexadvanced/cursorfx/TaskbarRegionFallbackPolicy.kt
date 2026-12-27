@@ -223,3 +223,123 @@ class TaskbarRegionFallbackPolicy(
         val EMPTY_RECT = RectFSimple(0f, 0f, 0f, 0f)
     }
 }
+
+/**
+ * Minimal DEV.11 Rework helper projecting live Samsung `DisplayTopology` shared edges into
+ * display-local [TaskbarRegionFallbackPolicy.RectFSimple] strips so [HybridCursorStateMachine]
+ * reuses DEV.10's proven Taskbar Native Fallback when the cursor approaches a multi-monitor seam.
+ *
+ * Pure JVM-testable, zero hardcoded display IDs, resolutions, or directions, read-only topology.
+ */
+object DisplayTopologyEdgeRegions {
+    const val EDGE_TOUCH_TOLERANCE_DP = 4f
+    const val EDGE_TRIGGER_STRIP_DP = 18f
+    const val MIN_STRIP_PX = 16f
+    const val MAX_STRIP_PX = 48f
+
+    data class TopologyTile(
+        val displayId: Int,
+        val xDp: Float,
+        val yDp: Float,
+        val widthDp: Float,
+        val heightDp: Float,
+    ) {
+        val rightDp: Float get() = xDp + widthDp
+        val bottomDp: Float get() = yDp + heightDp
+    }
+
+    data class TopologyEdgesResult(
+        val totalDisplaysInTopology: Int = 0,
+        val edgeRects: List<TaskbarRegionFallbackPolicy.RectFSimple> = emptyList(),
+    ) {
+        val isMultiDisplay: Boolean get() = totalDisplaysInTopology >= 2
+    }
+
+    fun encodeTiles(tiles: List<TopologyTile>): String {
+        if (tiles.isEmpty()) return ""
+        return tiles.joinToString(";") { t ->
+            String.format(java.util.Locale.US, "%d,%.2f,%.2f,%.2f,%.2f", t.displayId, t.xDp, t.yDp, t.widthDp, t.heightDp)
+        }
+    }
+
+    fun decodeTiles(raw: String?): List<TopologyTile> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val out = ArrayList<TopologyTile>(4)
+        for (token in raw.split(';')) {
+            if (token.isBlank()) continue
+            val p = token.split(',')
+            if (p.size < 5) continue
+            val id = p[0].trim().toIntOrNull() ?: continue
+            val x = p[1].trim().toFloatOrNull() ?: continue
+            val y = p[2].trim().toFloatOrNull() ?: continue
+            val w = p[3].trim().toFloatOrNull() ?: continue
+            val h = p[4].trim().toFloatOrNull() ?: continue
+            if (id >= 0 && w > 0f && h > 0f && x.isFinite() && y.isFinite() && w.isFinite() && h.isFinite()) {
+                out.add(TopologyTile(id, x, y, w, h))
+            }
+        }
+        return out
+    }
+
+    /**
+     * Computes display-local pixel rects along ONLY the edges where [targetDisplayId] adjoins
+     * another display in [tiles]. Returns empty list when fewer than 2 displays exist in topology.
+     */
+    fun computeSharedEdgeRects(
+        tiles: List<TopologyTile>,
+        targetDisplayId: Int,
+        geometry: CursorCoordinateMapper.DisplayGeometry,
+        stripDp: Float = EDGE_TRIGGER_STRIP_DP,
+        touchToleranceDp: Float = EDGE_TOUCH_TOLERANCE_DP,
+    ): TopologyEdgesResult {
+        if (tiles.size < 2) {
+            return TopologyEdgesResult(totalDisplaysInTopology = tiles.size, edgeRects = emptyList())
+        }
+        val self = tiles.firstOrNull { it.displayId == targetDisplayId }
+            ?: return TopologyEdgesResult(totalDisplaysInTopology = tiles.size, edgeRects = emptyList())
+        val logW = geometry.logicalWidth.coerceAtLeast(1).toFloat()
+        val logH = geometry.logicalHeight.coerceAtLeast(1).toFloat()
+        val pxPerDpX = logW / self.widthDp.coerceAtLeast(1f)
+        val pxPerDpY = logH / self.heightDp.coerceAtLeast(1f)
+        val stripW = (stripDp * pxPerDpX).coerceIn(MIN_STRIP_PX, MAX_STRIP_PX.coerceAtMost(logW * 0.25f))
+        val stripH = (stripDp * pxPerDpY).coerceIn(MIN_STRIP_PX, MAX_STRIP_PX.coerceAtMost(logH * 0.25f))
+
+        val rects = ArrayList<TaskbarRegionFallbackPolicy.RectFSimple>(4)
+        for (other in tiles) {
+            if (other.displayId == targetDisplayId) continue
+
+            // Vertical overlap -> RIGHT or LEFT shared edge
+            val ovYStart = maxOf(self.yDp, other.yDp)
+            val ovYEnd = minOf(self.bottomDp, other.bottomDp)
+            if (ovYEnd > ovYStart) {
+                val topPx = ((ovYStart - self.yDp) * pxPerDpY).coerceIn(0f, logH)
+                val botPx = ((ovYEnd - self.yDp) * pxPerDpY).coerceIn(0f, logH)
+                if (botPx > topPx) {
+                    if (kotlin.math.abs(self.rightDp - other.xDp) <= touchToleranceDp) {
+                        rects.add(TaskbarRegionFallbackPolicy.RectFSimple(logW - stripW, topPx, logW, botPx))
+                    }
+                    if (kotlin.math.abs(self.xDp - other.rightDp) <= touchToleranceDp) {
+                        rects.add(TaskbarRegionFallbackPolicy.RectFSimple(0f, topPx, stripW, botPx))
+                    }
+                }
+            }
+
+            // Horizontal overlap -> BOTTOM or TOP shared edge
+            val ovXStart = maxOf(self.xDp, other.xDp)
+            val ovXEnd = minOf(self.rightDp, other.rightDp)
+            if (ovXEnd > ovXStart) {
+                val leftPx = ((ovXStart - self.xDp) * pxPerDpX).coerceIn(0f, logW)
+                val rightPx = ((ovXEnd - self.xDp) * pxPerDpX).coerceIn(0f, logW)
+                if (rightPx > leftPx) {
+                    if (kotlin.math.abs(self.bottomDp - other.yDp) <= touchToleranceDp) {
+                        rects.add(TaskbarRegionFallbackPolicy.RectFSimple(leftPx, logH - stripH, rightPx, logH))
+                    }
+                    if (kotlin.math.abs(self.yDp - other.bottomDp) <= touchToleranceDp) {
+                        rects.add(TaskbarRegionFallbackPolicy.RectFSimple(leftPx, 0f, rightPx, stripH))
+                    }
+                }
+            }
+        }
+        return TopologyEdgesResult(totalDisplaysInTopology = tiles.size, edgeRects = rects)
+    }
+}

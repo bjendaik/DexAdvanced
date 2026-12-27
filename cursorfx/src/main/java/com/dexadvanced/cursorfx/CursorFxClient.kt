@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object CursorFxClient {
     private const val PROCESS_SUFFIX = "cursorfx"
-    private const val SERVICE_VERSION = 6
+    private const val SERVICE_VERSION = 7
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val MAX_BIND_ATTEMPTS = 2
     private const val RETRY_SETTLE_MS = 300L
@@ -265,6 +265,21 @@ object CursorFxClient {
             false
         } catch (_: Throwable) {
             false
+        }
+    }
+
+    /** Off-hot-path read-only Samsung DisplayTopology tile reader (zero hardcoded display IDs). */
+    fun readDisplayTopologyBlocking(): List<DisplayTopologyEdgeRegions.TopologyTile> {
+        val svc = boundService ?: return emptyList()
+        val binder = boundBinder ?: return emptyList()
+        if (!binder.isBinderAlive) return emptyList()
+        return try {
+            DisplayTopologyEdgeRegions.decodeTiles(svc.readDisplayTopology())
+        } catch (_: DeadObjectException) {
+            clearCachedReferences()
+            emptyList()
+        } catch (_: Throwable) {
+            emptyList()
         }
     }
 

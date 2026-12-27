@@ -5,37 +5,33 @@
     "en": "Cursor Effects",
     "vi": "Hiệu ứng con trỏ"
   },
-  "version": "0.1.0-dev.10",
+  "version": "0.1.0-dev.12",
   "releaseNotes": {
-    "version": "0.1.0-dev.10",
+    "version": "0.1.0-dev.12",
     "releaseDate": "2026-12-27",
     "translations": {
       "en": {
         "features": [
-          "CursorFX DEV 10 - Click Highlight & UI Refinement: added the new Mouse Click Highlight effect with expanding soft ripples anchored at the press-time hotspot (default #38A7FF for left click, #FF5265 for right click, ~300ms duration, radius synced with Samsung pointer size) and independent Left/Right Color Pickers with HEX input and live preview.",
-          "Integrated passive zero-blocking mouse button monitoring into the Shizuku UID 2000 backend and piggybacked click counters onto the existing coordinate frame read (zero extra per-frame Binder calls, zero extra overlay windows, zero shell spawning, full DEV.9 background scheduler and Hybrid fallback compatibility)."
+          "DEV11 Rework - Taskbar Fallback Compatibility Fix: extended DEV10's proven Taskbar Native Fallback in HybridCursorStateMachine to live DisplayTopology shared display edges (LEFT, RIGHT, TOP, BOTTOM) using read-only IDisplayManager.getDisplayTopology() with zero hardcoded display IDs, resolutions, or orientations."
         ],
         "fixes": [
-          "Fixed oversized cursor previews by rendering every cursor role (including animated ANI cursors) at its real Samsung DeX size synced with Samsung pointer size and target DeX display density without upscaling or aspect-ratio distortion.",
-          "Fixed dark-only preview and dialog surfaces so CursorFX now automatically follows Samsung system Light/Dark mode across cards, dialogs, pickers, and previews without interrupting background runtime or altering cursor bitmaps."
+          "Fixed CursorFX blocking cross-display pointer movement and cross-display window dragging when Multi Monitor is enabled: approaching any valid shared display edge now triggers the exact DEV10 Taskbar Native Fallback (forceHideCursor(false) + overlay head suppression), allowing Samsung PointerChoreographer and Multi Monitor's untouched 1000ms edge RESET to move pointers and windows freely without going down to the taskbar.",
+          "Fixed CursorFX dropping its session with coordinate_stream_lost after crossing to another monitor: when multiple displays exist in topology and the current display has no active pointer, CursorFX keeps native cursor active safely via outside_dex_display fallback and automatically resumes via DEV10's Frame Readiness Handshake once the pointer returns."
         ],
         "improvements": [
-          "Simplified the interface by removing the redundant Restore Samsung button (toggling the main CursorFX switch off automatically restores the native Samsung cursor while keeping all saved themes and effects) and removing the separate Enable motion effects switch in favor of direct effect selection including No effect, with automatic DEV.9 config migration.",
-          "Preserved all DEV.9 engine advantages untouched: low-latency coordinate sampling, hotspot accuracy, Automatic Hybrid Mode (Samsung Settings, Taskbar, DeX App Drawer, popups, File Picker), Background Frame Scheduler, Foreground Runtime Service, watchdog, and emergency restore."
+          "Minimal CursorFX-only patch rebuilt cleanly from the stable DEV10 baseline with zero changes to Multi Monitor, Base, or Core, adding anti-oscillation edge hysteresis (24px) and exit dwell (220ms) while preserving all DEV10 performance, HardwareNodeCursorView rendering, Mouse Click Highlight, previews, system theme sync, and background runtime."
         ]
       },
       "vi": {
         "features": [
-          "CursorFX DEV 10 - Click Highlight & UI Refinement: bổ sung hiệu ứng Hiệu ứng nhấn chuột (Mouse Click Highlight) với vòng sáng lan nhẹ và mờ dần neo đúng tại tọa độ hotspot lúc nhấn (mặc định #38A7FF cho chuột trái, #FF5265 cho chuột phải, khoảng 300ms, bán kính tự đồng bộ theo kích thước con trỏ Samsung), kèm bảng chọn màu độc lập có nhập mã HEX và xem trước từng nút chuột.",
-          "Tích hợp theo dõi nút chuột thụ động không chặn thao tác vào backend Shizuku UID 2000 và ghép bộ đếm nhấn trực tiếp vào gói đọc tọa độ sẵn có (không thêm Binder call mỗi frame, không tạo overlay thứ hai, không chạy shell, tương thích hoàn toàn bộ lập lịch nền và Hybrid fallback của DEV.9)."
+          "DEV11 Rework - Taskbar Fallback Compatibility Fix: mở rộng trực tiếp cơ chế Taskbar Native Fallback đã ổn định của DEV10 trong HybridCursorStateMachine cho các cạnh nối màn hình thực tế từ DisplayTopology (LEFT, RIGHT, TOP, BOTTOM) bằng API đọc chỉ-đọc IDisplayManager.getDisplayTopology(), không hardcode display ID, độ phân giải hay hướng màn hình."
         ],
         "fixes": [
-          "Tối ưu khung xem trước con trỏ theo đúng kích thước thực tế trên Samsung DeX (đồng bộ kích thước con trỏ Samsung và mật độ màn hình DeX mục tiêu), không phóng to hoặc kéo giãn bitmap, giữ nguyên hotspot và phát đúng tốc độ hoạt ảnh ANI cho mọi loại con trỏ.",
-          "Tự động đồng bộ giao diện sáng/tối theo hệ thống Samsung cho toàn bộ thẻ, hộp thoại, bảng chọn màu và vùng xem trước mà không làm gián đoạn CursorFX chạy nền hay đổi màu bitmap con trỏ."
+          "Khắc phục xung đột giữa CursorFX và Multi Monitor khi di chuyển con trỏ hoặc kéo cửa sổ giữa các màn hình: khi con trỏ tiến sát cạnh chung, CursorFX kích hoạt đúng cơ chế fallback của taskbar (forceHideCursor(false) + tạm ẩn đầu con trỏ overlay) để Samsung PointerChoreographer và cơ chế RESET 1000ms nguyên bản của Multi Monitor chuyển màn hình bình thường mà không cần đi xuống taskbar.",
+          "Sửa lỗi CursorFX bị ngắt phiên (coordinate_stream_lost) khi con trỏ sang màn hình khác: khi topology có từ 2 màn hình trở lên, CursorFX giữ native cursor hoạt động an toàn ở trạng thái outside_dex_display và tự khôi phục bằng Frame Readiness Handshake sẵn có khi con trỏ quay lại."
         ],
         "improvements": [
-          "Tinh giản giao diện bằng cách bỏ nút Khôi phục Samsung (tắt công tắc chính CursorFX sẽ tự động khôi phục hoàn toàn con trỏ Samsung nhưng vẫn giữ nguyên bộ con trỏ và hiệu ứng đã lưu) và bỏ công tắc Bật hiệu ứng chuyển động trên DeX để chọn hiệu ứng trực tiếp gồm cả Không hiệu ứng, tự động chuyển đổi cấu hình từ DEV.9.",
-          "Giữ nguyên toàn bộ nền tảng ổn định của DEV.9: độ trễ và độ chính xác tọa độ/hotspot, cơ chế Hybrid tự động (Cài đặt Samsung, Taskbar, menu Tất cả ứng dụng, popup, cửa sổ chọn tệp), bộ lập lịch khung hình nền, dịch vụ chạy nền, watchdog và cơ chế khôi phục an toàn."
+          "Bản vá tối thiểu xây dựng lại sạch sẽ từ baseline DEV10, tuyệt đối không sửa Multi Monitor, Base hay Core; bổ sung chống dao động gần cạnh (hysteresis 24px + dwell 220ms) và giữ nguyên toàn bộ hiệu năng DEV10, HardwareNodeCursorView, Hiệu ứng nhấn chuột, khung xem trước, sáng/tối tự động và chạy nền."
         ]
       }
     }

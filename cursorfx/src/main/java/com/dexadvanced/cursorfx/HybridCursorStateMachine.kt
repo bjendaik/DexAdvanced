@@ -62,11 +62,13 @@ class HybridCursorStateMachine(
     private var currentState: HybridState = HybridState.FULL_OVERLAY
     private var nativeHiddenConfirmed: Boolean = false
     private var lastEnteredNativeRegionMs: Long = 0L
+    private var lastFallbackReason: String = ""
 
     fun reset(initialState: HybridState = HybridState.FULL_OVERLAY, nativeInitiallyHidden: Boolean = false) {
         currentState = initialState
         nativeHiddenConfirmed = nativeInitiallyHidden
         lastEnteredNativeRegionMs = 0L
+        lastFallbackReason = ""
         taskbarPolicy.reset(nativeInitiallyHidden = nativeInitiallyHidden)
     }
 
@@ -99,12 +101,12 @@ class HybridCursorStateMachine(
 
     /**
      * Evaluates overlay system visibility, renderer health, obstructing popups/protected windows,
-     * and taskbar insets in DEV.8 strict priority order:
+     * taskbar insets, and multi-display shared edges in strict priority order:
      * 1. Overlay hidden by system (`HIDDEN` or prolonged `UNKNOWN`) -> `NATIVE_OVERLAY_HIDDEN` (whole display!).
      * 2. Fault or unhealthy/destroyed renderer/surface -> `RECOVERY`.
      * 3. Firmware lacks Full Overlay prerequisites -> `NATIVE_FALLBACK`.
      * 4. Popup / protected window / App Drawer / File Picker covering overlay -> `NATIVE_PROTECTED_WINDOW`.
-     * 5. Cursor over Taskbar / IME / outside DeX display -> `NATIVE_SYSTEM_REGION`.
+     * 5. Cursor over Taskbar / IME / multi-display shared edge / outside DeX display -> `NATIVE_SYSTEM_REGION`.
      * 6. Desktop & normal app windows (only when overlay confirmed `VISIBLE` & healthy) -> `FULL_OVERLAY`.
      */
     fun evaluate(
@@ -118,6 +120,7 @@ class HybridCursorStateMachine(
         faultActive: Boolean,
         nowMs: Long,
         overlayVisibility: OverlayVisibilityMonitor.OverlayVisibility = popups.overlayVisibility,
+        displayEdgeRegions: List<TaskbarRegionFallbackPolicy.RectFSimple> = emptyList(),
     ): Decision {
         val taskbarRegions = taskbarPolicy.computeObstructedRegions(geometry)
         val popupRegions = popups.popupRects.filter { !it.isEmpty }
@@ -168,14 +171,15 @@ class HybridCursorStateMachine(
             )
         }
 
-        // Priority 3a: Cursor moved off the DeX display (e.g., onto phone screen) -> immediately show native cursor.
+        // Priority 3a: Cursor moved off the DeX display (e.g., onto another monitor or phone screen) ->
+        // immediately show/keep native cursor without dropping the session.
         if (!inDisplayBounds) {
             return commitDecision(
                 nextState = HybridState.NATIVE_SYSTEM_REGION,
                 drawHead = false,
                 desiredHidden = false,
                 regions = regions,
-                reason = "outside_dex_display",
+                reason = REASON_OUTSIDE_DISPLAY,
                 nowMs = nowMs,
             )
         }
@@ -209,7 +213,7 @@ class HybridCursorStateMachine(
             )
         }
 
-        // Priority 4: Cursor over Taskbar / IME / uncovered display edge (with 4px exit hysteresis).
+        // Priority 4a: Cursor over Taskbar / IME / uncovered display edge (with 4px exit hysteresis).
         val inTaskbar = if (currentState == HybridState.NATIVE_SYSTEM_REGION || currentState == HybridState.NATIVE_PROTECTED_WINDOW) {
             taskbarRegions.any { it.contains(displayX, displayY, margin = hysteresisPx) }
         } else {
@@ -226,11 +230,39 @@ class HybridCursorStateMachine(
             )
         }
 
-        // Exit dwell debounce prevents rapid frame-to-frame flicker when leaving taskbar or popup borders.
+        // Priority 4b (DEV.11 Rework): Cursor approaching a multi-display shared edge -> reuse the EXACT
+        // same NATIVE_SYSTEM_REGION fallback so `forceHideCursor(false)` allows Samsung PointerChoreographer
+        // and Multi Monitor (including 1000ms window drag RESET) to cross displays freely!
+        if (displayEdgeRegions.isNotEmpty()) {
+            val edgeMargin = if (currentState == HybridState.NATIVE_SYSTEM_REGION &&
+                (lastFallbackReason == REASON_DISPLAY_EDGE || lastFallbackReason == REASON_OUTSIDE_DISPLAY)
+            ) {
+                EDGE_EXIT_HYSTERESIS_PX
+            } else {
+                0f
+            }
+            if (displayEdgeRegions.any { !it.isEmpty && it.contains(displayX, displayY, margin = edgeMargin) }) {
+                return commitDecision(
+                    nextState = HybridState.NATIVE_SYSTEM_REGION,
+                    drawHead = false,
+                    desiredHidden = false,
+                    regions = regions,
+                    reason = REASON_DISPLAY_EDGE,
+                    nowMs = nowMs,
+                )
+            }
+        }
+
+        // Exit dwell debounce prevents rapid frame-to-frame flicker when leaving taskbar, popup, or shared display edge.
+        val requiredDwellMs = if (lastFallbackReason == REASON_DISPLAY_EDGE || lastFallbackReason == REASON_OUTSIDE_DISPLAY) {
+            maxOf(minReturnDwellMs, EDGE_RETURN_DWELL_MS)
+        } else {
+            minReturnDwellMs
+        }
         if ((currentState == HybridState.NATIVE_SYSTEM_REGION || currentState == HybridState.NATIVE_PROTECTED_WINDOW) &&
-            minReturnDwellMs > 0L &&
+            requiredDwellMs > 0L &&
             lastEnteredNativeRegionMs > 0L &&
-            (nowMs - lastEnteredNativeRegionMs) < minReturnDwellMs
+            (nowMs - lastEnteredNativeRegionMs) < requiredDwellMs
         ) {
             return commitDecision(
                 nextState = currentState,
@@ -267,6 +299,11 @@ class HybridCursorStateMachine(
         ) {
             lastEnteredNativeRegionMs = nowMs
         }
+        if (nextState == HybridState.FULL_OVERLAY) {
+            lastFallbackReason = ""
+        } else if (reason != "exit_dwell_debounce") {
+            lastFallbackReason = reason
+        }
         currentState = nextState
         val binderChange = if (desiredHidden != nativeHiddenConfirmed) desiredHidden else null
         return Decision(
@@ -282,6 +319,10 @@ class HybridCursorStateMachine(
     companion object {
         const val DEFAULT_HYSTERESIS_PX = 4f
         const val DEFAULT_RETURN_DWELL_MS = 60L
+        const val EDGE_EXIT_HYSTERESIS_PX = 24f
+        const val EDGE_RETURN_DWELL_MS = 220L
+        const val REASON_DISPLAY_EDGE = "display_edge_crossing_fallback"
+        const val REASON_OUTSIDE_DISPLAY = "outside_dex_display"
 
         // Android WindowManager.LayoutParams type constants
         const val TYPE_FIRST_SYSTEM_WINDOW = 2000

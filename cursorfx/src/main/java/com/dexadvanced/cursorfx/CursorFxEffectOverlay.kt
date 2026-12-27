@@ -530,6 +530,9 @@ object CursorFxEffectOverlay {
     private val lastDrawCalibrationRef = AtomicReference<CalibrationSnapshot?>(null)
     private val regionPolicy = TaskbarRegionFallbackPolicy()
     private val hybridMachine = HybridCursorStateMachine()
+    private val latestTopologyTiles = AtomicReference<List<DisplayTopologyEdgeRegions.TopologyTile>>(emptyList())
+    private val latestSharedEdgeInfo = AtomicReference(DisplayTopologyEdgeRegions.TopologyEdgesResult())
+    private val topologyRefreshNeeded = AtomicBoolean(true)
     private val visibilityTracker = OverlayVisibilityMonitor.VisibilityHysteresisTracker()
     private data class PendingClick(
         val localX: Float,
@@ -887,6 +890,9 @@ object CursorFxEffectOverlay {
         latestSample.set(null)
         latestDualSample.set(null)
         latestPopups.set(HybridCursorStateMachine.SystemPopupSnapshot())
+        latestTopologyTiles.set(emptyList())
+        latestSharedEdgeInfo.set(DisplayTopologyEdgeRegions.TopologyEdgesResult())
+        topologyRefreshNeeded.set(true)
         lastDrawCalibrationRef.set(null)
         preparedTransformRef.set(null)
         activeTaskbarRect = TaskbarRegionFallbackPolicy.EMPTY_RECT
@@ -962,11 +968,29 @@ object CursorFxEffectOverlay {
         )
     }
 
+    private fun recomputeSharedEdgeRegions(
+        tiles: List<DisplayTopologyEdgeRegions.TopologyTile>,
+        geom: CursorCoordinateMapper.DisplayGeometry?,
+    ) {
+        if (geom == null || tiles.isEmpty()) {
+            latestSharedEdgeInfo.set(DisplayTopologyEdgeRegions.TopologyEdgesResult(totalDisplaysInTopology = tiles.size))
+            return
+        }
+        latestSharedEdgeInfo.set(
+            DisplayTopologyEdgeRegions.computeSharedEdgeRects(
+                tiles = tiles,
+                targetDisplayId = geom.displayId,
+                geometry = geom,
+            ),
+        )
+    }
+
     private fun rebuildPreparedTransform(geom: CursorCoordinateMapper.DisplayGeometry) {
         currentGeometry = geom
         val prepared = CursorCoordinateMapper.prepare(currentCoordSpace, geom)
         preparedTransformRef.set(prepared)
         activeTaskbarRect = regionPolicy.primaryTaskbarRect(geom)
+        recomputeSharedEdgeRegions(latestTopologyTiles.get(), geom)
         activeRenderer?.updateTransform(prepared)
     }
 
@@ -990,6 +1014,9 @@ object CursorFxEffectOverlay {
 
         val mySessionToken = overlaySessionToken.incrementAndGet()
         readinessHandshake.cancel()
+        latestTopologyTiles.set(emptyList())
+        latestSharedEdgeInfo.set(DisplayTopologyEdgeRegions.TopologyEdgesResult())
+        topologyRefreshNeeded.set(true)
         currentEffectConfig = effectConfig.clamped()
         currentCoordSpace = coordSpace
         currentRenderBackend = backend
@@ -1067,19 +1094,29 @@ object CursorFxEffectOverlay {
 
         installInsetsListener(rootView)
 
-        // Track display hotplug, resolution, rotation, density, and refresh-rate changes dynamically.
+        // Track display hotplug, topology changes, resolution, rotation, density, and refresh-rate dynamically.
         val dispListener = object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayAdded(displayId: Int) {
+                topologyRefreshNeeded.set(true)
+                requestImmediateVisibilityCheck()
+            }
 
             override fun onDisplayRemoved(displayId: Int) {
+                topologyRefreshNeeded.set(true)
                 if (displayId == attachedDisplayId) {
                     watchdogStatusText = "display_removed"
                     healthFailureCallback?.invoke("display_removed")
+                } else {
+                    requestImmediateVisibilityCheck()
                 }
             }
 
             override fun onDisplayChanged(displayId: Int) {
-                if (displayId != attachedDisplayId) return
+                topologyRefreshNeeded.set(true)
+                if (displayId != attachedDisplayId) {
+                    requestImmediateVisibilityCheck()
+                    return
+                }
                 val curWm = attachedWindowManager ?: return
                 val curCtx = attachedOverlayContext ?: return
                 val curView = attachedRootView ?: return
@@ -1244,8 +1281,18 @@ object CursorFxEffectOverlay {
         val thread = Thread(
             {
                 runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+                var lastTopoRefreshMs = 0L
                 while (visibilityMonitorActive.get() && attachedDisplayId == dexDisplayId && overlaySessionToken.get() == sessionToken) {
                     val nowMs = SystemClock.elapsedRealtime()
+                    val displayCount = runCatching { attachedDisplayManager?.displays?.size ?: 1 }.getOrDefault(1)
+                    val wantTopoRefresh = topologyRefreshNeeded.getAndSet(false) ||
+                        ((displayCount >= 2 || latestSharedEdgeInfo.get().isMultiDisplay) && (nowMs - lastTopoRefreshMs) >= 3_000L)
+                    if (wantTopoRefresh && fullCursorEnabled && activeLeaseSessionId != null) {
+                        lastTopoRefreshMs = nowMs
+                        val tiles = CursorFxClient.readDisplayTopologyBlocking()
+                        latestTopologyTiles.set(tiles)
+                        recomputeSharedEdgeRegions(tiles, currentGeometry)
+                    }
                     if (fullCursorEnabled && activeLeaseSessionId != null) {
                         val raw = CursorFxClient.readOverlayVisibilityAndPopupsBlocking(dexDisplayId)
                         val reconciled = visibilityTracker.reconcile(raw)
@@ -1301,6 +1348,16 @@ object CursorFxEffectOverlay {
                 var consecutiveNullSamples = 0
                 var pendingDrawSinceMs = 0L
 
+                // One-time read-only topology fetch off UI thread so multi-display edge strips are live immediately.
+                if (fullCursorEnabled) {
+                    val initTiles = CursorFxClient.readDisplayTopologyBlocking()
+                    if (initTiles.isNotEmpty()) {
+                        latestTopologyTiles.set(initTiles)
+                        recomputeSharedEdgeRegions(initTiles, currentGeometry)
+                        topologyRefreshNeeded.set(false)
+                    }
+                }
+
                 while (samplingActive.get() && attachedDisplayId == dexDisplayId && overlaySessionToken.get() == sessionToken) {
                     val renderer = activeRenderer
                     val effCfg = currentEffectConfig
@@ -1318,6 +1375,8 @@ object CursorFxEffectOverlay {
                     val sample = CursorFxClient.readCursorFrameBlocking(dexDisplayId, usePhysical)
                     val nowMs = SystemClock.elapsedRealtime()
                     val nowNs = SystemClock.elapsedRealtimeNanos()
+                    val edgeInfo = latestSharedEdgeInfo.get()
+                    val pointerOnAnotherDisplay = sample != null && !sample.validPos && edgeInfo.isMultiDisplay
 
                     if (sample != null) {
                         metrics.recordSample(sample.binderRttNs, nowNs)
@@ -1371,6 +1430,11 @@ object CursorFxEffectOverlay {
                                     }
                                 }
                             }
+                        } else if (pointerOnAnotherDisplay) {
+                            // Binder is healthy; pointer simply crossed onto another display in topology.
+                            // Keep native cursor visible via Hybrid outside_dex_display fallback (never drop session!).
+                            consecutiveNullSamples = 0
+                            lastValidSampleElapsedMs = nowMs
                         } else {
                             consecutiveNullSamples++
                         }
@@ -1466,16 +1530,16 @@ object CursorFxEffectOverlay {
                         // Evaluate Hybrid State Machine (zero per-frame Binder calls; transition-only!).
                         val transform = preparedTransformRef.get()
                         val geom = currentGeometry
-                        if (sample != null && sample.validPos && transform != null && geom != null) {
-                            val mapped = transform.map(sample.x, sample.y)
+                        if (sample != null && (sample.validPos || pointerOnAnotherDisplay) && transform != null && geom != null) {
+                            val mapped = if (sample.validPos) transform.map(sample.x, sample.y) else null
                             val rendererHealthy = !rendererSwapInProgress &&
                                 overlayLaidOut &&
                                 localSurfaceAlive &&
                                 (suppressOverlayHeadForFallback || rendererSleeping || !activeHeadDrawStalled)
                             val decision = hybridMachine.evaluate(
-                                displayX = mapped.displayX,
-                                displayY = mapped.displayY,
-                                inDisplayBounds = mapped.inDisplayBounds,
+                                displayX = mapped?.displayX ?: -1f,
+                                displayY = mapped?.displayY ?: -1f,
+                                inDisplayBounds = mapped?.inDisplayBounds == true,
                                 geometry = geom,
                                 popups = popSnap,
                                 fullOverlayCapable = true,
@@ -1483,6 +1547,7 @@ object CursorFxEffectOverlay {
                                 faultActive = false,
                                 nowMs = nowMs,
                                 overlayVisibility = effectiveVisibility,
+                                displayEdgeRegions = edgeInfo.edgeRects,
                             )
                             val prevSuppress = suppressOverlayHeadForFallback
                             activeTaskbarRect = decision.obstructedRegions.firstOrNull() ?: TaskbarRegionFallbackPolicy.EMPTY_RECT
