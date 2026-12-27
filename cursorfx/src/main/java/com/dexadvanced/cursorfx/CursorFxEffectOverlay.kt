@@ -574,7 +574,7 @@ object CursorFxEffectOverlay {
     @Volatile private var autoSystemRegionFallbackEnabled: Boolean = true
     @Volatile private var calibrationDebugEnabled: Boolean = false
     @Volatile private var suppressOverlayHeadForFallback: Boolean = false
-    @Volatile private var currentEffectivePointerSizePx: Int = SamsungPointerSizeSync.effectiveSizePxForStep(SamsungPointerSizeSync.DEFAULT_STEP)
+    @Volatile private var currentEffectivePointerSizePx: Int = SamsungPointerSizeSync.independentTargetSizePx()
     @Volatile private var clickMonitorActiveState: Boolean = false
     @Volatile private var activeTaskbarRect: TaskbarRegionFallbackPolicy.RectFSimple = TaskbarRegionFallbackPolicy.EMPTY_RECT
     @Volatile private var regionStateText: String = "idle"
@@ -764,7 +764,14 @@ object CursorFxEffectOverlay {
         }
     }
 
-    /** Syncs effective Samsung cursor size (px) so Click Highlight ripple radius scales automatically. */
+    /**
+     * Re-encodes ONLY the Native Fallback PNG & hotspot for [samsungRawStep] directly from the
+     * live in-memory cache without rebuilding or recycling Full Overlay bitmaps.
+     */
+    fun encodeNativeFallbackForSamsungStep(samsungRawStep: Int): CursorRenderCache.EncodedNativeFallback? =
+        renderCacheRef.get()?.encodeNativeFallbackForSamsungStep(samsungRawStep)
+
+    /** Syncs effective CursorFX size (px). */
     fun updatePointerSizePx(effectiveSizePx: Int) {
         currentEffectivePointerSizePx = effectiveSizePx.coerceIn(32, 128)
     }
@@ -795,6 +802,7 @@ object CursorFxEffectOverlay {
         profile: CursorProfile,
         settings: CursorFxSettings,
         prebuiltCache: CursorRenderCache? = null,
+        samsungRawStep: Int = SamsungPointerSizeSync.DEFAULT_STEP,
         onHealthFailure: (String) -> Unit,
     ): Boolean {
         val app = context.applicationContext ?: context
@@ -803,9 +811,9 @@ object CursorFxEffectOverlay {
         }
         if (!CursorFxClient.ensureConnected(app)) return false
 
-        val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForStep(settings.pointerSizeStep)
+        val effectiveSize = SamsungPointerSizeSync.independentTargetSizePx()
         currentEffectivePointerSizePx = effectiveSize
-        val cache = prebuiltCache ?: CursorRenderCache.build(app, profile, effectiveSize, settings.pointerSizeStep)
+        val cache = prebuiltCache ?: CursorRenderCache.build(app, profile, effectiveSize, samsungRawStep)
         updateRenderCache(cache)
 
         val ready = CompletableDeferred<Boolean>()

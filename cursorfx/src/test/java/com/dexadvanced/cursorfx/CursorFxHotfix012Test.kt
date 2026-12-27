@@ -50,6 +50,46 @@ class CursorFxHotfix012Test {
     }
 
     @Test
+    fun independentCursorSizeStaysFixedAndCompensatesSamsungSteps1To6() {
+        val target = SamsungPointerSizeSync.independentTargetSizePx()
+        assertEquals(43, target)
+
+        // Independent native fallback input shrinks to cancel Samsung's (rawStep + 1) / 2 multiplier.
+        assertEquals(43, SamsungPointerSizeSync.nativeInputSizePxForRawStep(1)) // 1.0x -> 43.0px
+        assertEquals(29, SamsungPointerSizeSync.nativeInputSizePxForRawStep(2)) // 1.5x -> 43.5px
+        assertEquals(22, SamsungPointerSizeSync.nativeInputSizePxForRawStep(3)) // 2.0x -> 44.0px
+        assertEquals(17, SamsungPointerSizeSync.nativeInputSizePxForRawStep(4)) // 2.5x -> 42.5px
+        assertEquals(14, SamsungPointerSizeSync.nativeInputSizePxForRawStep(5)) // 3.0x -> 42.0px
+        assertEquals(12, SamsungPointerSizeSync.nativeInputSizePxForRawStep(6)) // 3.5x -> 42.0px
+
+        for (rawStep in 1..6) {
+            val inputPx = SamsungPointerSizeSync.nativeInputSizePxForRawStep(rawStep)
+            val renderedBySamsung = inputPx * SamsungPointerSizeSync.scaleForRawStep(rawStep)
+            assertEquals(
+                "Rendered size must stay ~43px independent of Samsung rawStep=$rawStep",
+                target.toFloat(),
+                renderedBySamsung,
+                1.5f,
+            )
+        }
+
+        // Aspect ratio + hotspot stay proportional for independent 43x32 target at 200% (step 3).
+        val nw = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(43, 3)
+        val nh = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(32, 3)
+        assertEquals(22, nw)
+        assertEquals(16, nh)
+        assertEquals(6f * (nw / 43f), 3.07f, 0.05f)
+        assertEquals(4f * (nh / 32f), 2.0f, 0.01f)
+    }
+
+    @Test
+    fun twoWaySyncGuardAcceptsRawStepsAboveThree() {
+        val guard = SamsungPointerSizeSync.TwoWaySyncGuard()
+        assertTrue(guard.shouldAcceptExternalChange(observedStep = 4, currentAppStep = 3, nowMs = 1_000L))
+        assertFalse(guard.shouldAcceptExternalChange(observedStep = 4, currentAppStep = 4, nowMs = 1_000L))
+    }
+
+    @Test
     fun passThroughHeadroomCapKeepsCombinedOpacityBelowSystemLimit() {
         val baseSafe = HybridCursorStateMachine.computeSafePassThroughOverlayAlpha(0.8f)
         val capped = minOf(baseSafe, 0.75f)

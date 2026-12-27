@@ -28,8 +28,20 @@ class CursorRenderCache private constructor(
     val nativeFallbackPngBytes: ByteArray?,
     val nativeFallbackHotspotX: Float,
     val nativeFallbackHotspotY: Float,
+    val nativeFallbackWidth: Int,
+    val nativeFallbackHeight: Int,
+    val nativeFallbackSamsungStep: Int,
     private val roles: Map<CursorRole, CachedRoleAsset>,
 ) {
+    data class EncodedNativeFallback(
+        val pngBytes: ByteArray,
+        val hotspotX: Float,
+        val hotspotY: Float,
+        val width: Int,
+        val height: Int,
+        val samsungStep: Int,
+    )
+
     data class CachedFrame(
         val bitmap: Bitmap,
         val hotspotX: Float,
@@ -67,6 +79,17 @@ class CursorRenderCache private constructor(
 
     fun assetFor(role: CursorRole): CachedRoleAsset? = roles[role] ?: roles[CursorRole.NORMAL]
 
+    /**
+     * Re-encodes ONLY the Native Bitmap fallback PNG & hotspot for [samsungRawStep] from the
+     * already-decoded `NORMAL` frame in memory. Never mutates or recycles Full Overlay bitmaps
+     * and performs zero disk I/O or `.ani` re-decoding.
+     */
+    fun encodeNativeFallbackForSamsungStep(samsungRawStep: Int): EncodedNativeFallback? {
+        if (!hasCustomNormalCursor) return null
+        val normalFrame = roles[CursorRole.NORMAL]?.frames?.firstOrNull() ?: return null
+        return encodeNativeFallback(normalFrame, samsungRawStep)
+    }
+
     fun recycleAll() {
         val seen = HashSet<Bitmap>()
         roles.values.forEach { asset ->
@@ -81,10 +104,48 @@ class CursorRenderCache private constructor(
     companion object {
         private const val MAX_CACHED_ANI_FRAMES = 48
 
+        private fun encodeNativeFallback(
+            normalFrame: CachedFrame?,
+            samsungRawStep: Int,
+        ): EncodedNativeFallback? {
+            if (normalFrame == null || normalFrame.bitmap.isRecycled) return null
+            val cleanStep = SamsungPointerSizeSync.clampRawStep(samsungRawStep)
+            val srcBmp = normalFrame.bitmap
+            val nativeW = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(srcBmp.width, cleanStep)
+            val nativeH = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(srcBmp.height, cleanStep)
+            return if (nativeW == srcBmp.width && nativeH == srcBmp.height) {
+                EncodedNativeFallback(
+                    pngBytes = CursorBitmapFactory.encodePng(srcBmp),
+                    hotspotX = normalFrame.hotspotX,
+                    hotspotY = normalFrame.hotspotY,
+                    width = nativeW,
+                    height = nativeH,
+                    samsungStep = cleanStep,
+                )
+            } else {
+                val scaled = Bitmap.createScaledBitmap(srcBmp, nativeW, nativeH, true).apply {
+                    density = Bitmap.DENSITY_NONE
+                }
+                val bytes = try {
+                    CursorBitmapFactory.encodePng(scaled)
+                } finally {
+                    if (scaled !== srcBmp && !scaled.isRecycled) scaled.recycle()
+                }
+                EncodedNativeFallback(
+                    pngBytes = bytes,
+                    hotspotX = normalFrame.hotspotX * (nativeW.toFloat() / srcBmp.width.coerceAtLeast(1)),
+                    hotspotY = normalFrame.hotspotY * (nativeH.toFloat() / srcBmp.height.coerceAtLeast(1)),
+                    width = nativeW,
+                    height = nativeH,
+                    samsungStep = cleanStep,
+                )
+            }
+        }
+
         fun build(
             context: Context,
             profile: CursorProfile,
-            effectiveSizePx: Int = SamsungPointerSizeSync.effectiveSizePxForStep(SamsungPointerSizeSync.DEFAULT_STEP),
+            effectiveSizePx: Int = SamsungPointerSizeSync.independentTargetSizePx(),
             samsungSizeStep: Int = SamsungPointerSizeSync.DEFAULT_STEP,
         ): CursorRenderCache {
             val baseApp = profile.appearance.normalizedForDev5(effectiveSizePx)
@@ -115,46 +176,22 @@ class CursorRenderCache private constructor(
             }
 
             // Pre-encode static frame 0 of NORMAL cursor ONCE for instant Hybrid Native Bitmap fallback.
-            // Compensate Samsung's native PointerIcon multiplier (`scaleForStep`) so Native Fallback
-            // matches Full Overlay size at 100%/150%/200% instead of double-scaling over Taskbar/Settings.
-            val normalFrame = map[CursorRole.NORMAL]?.frames?.firstOrNull()
-            val fallbackPng: ByteArray?
-            val fallbackHx: Float
-            val fallbackHy: Float
-            if (normalFrame != null && !normalFrame.bitmap.isRecycled) {
-                val srcBmp = normalFrame.bitmap
-                val nativeW = SamsungPointerSizeSync.nativeInputSizeForStep(srcBmp.width, samsungSizeStep)
-                val nativeH = SamsungPointerSizeSync.nativeInputSizeForStep(srcBmp.height, samsungSizeStep)
-                if (nativeW == srcBmp.width && nativeH == srcBmp.height) {
-                    fallbackPng = CursorBitmapFactory.encodePng(srcBmp)
-                    fallbackHx = normalFrame.hotspotX
-                    fallbackHy = normalFrame.hotspotY
-                } else {
-                    val scaled = Bitmap.createScaledBitmap(srcBmp, nativeW, nativeH, true).apply {
-                        density = Bitmap.DENSITY_NONE
-                    }
-                    fallbackPng = try {
-                        CursorBitmapFactory.encodePng(scaled)
-                    } finally {
-                        if (scaled !== srcBmp && !scaled.isRecycled) scaled.recycle()
-                    }
-                    fallbackHx = normalFrame.hotspotX * (nativeW.toFloat() / srcBmp.width.coerceAtLeast(1))
-                    fallbackHy = normalFrame.hotspotY * (nativeH.toFloat() / srcBmp.height.coerceAtLeast(1))
-                }
-            } else {
-                fallbackPng = null
-                fallbackHx = 0f
-                fallbackHy = 0f
-            }
+            // Compensate Samsung's native PointerIcon multiplier (`scaleForRawStep`) so Native Fallback
+            // matches independent Full Overlay size (43px / 90%) over Taskbar/Popup/Settings.
+            val cleanStep = SamsungPointerSizeSync.clampRawStep(samsungSizeStep)
+            val encoded = encodeNativeFallback(map[CursorRole.NORMAL]?.frames?.firstOrNull(), cleanStep)
 
             return CursorRenderCache(
                 profileId = profile.id,
                 effectiveSizePx = effectiveSizePx,
                 oemRoleOverrides = profile.oemRoleOverrides,
                 hasCustomNormalCursor = hasCustomNormal,
-                nativeFallbackPngBytes = fallbackPng,
-                nativeFallbackHotspotX = fallbackHx,
-                nativeFallbackHotspotY = fallbackHy,
+                nativeFallbackPngBytes = encoded?.pngBytes,
+                nativeFallbackHotspotX = encoded?.hotspotX ?: 0f,
+                nativeFallbackHotspotY = encoded?.hotspotY ?: 0f,
+                nativeFallbackWidth = encoded?.width ?: 0,
+                nativeFallbackHeight = encoded?.height ?: 0,
+                nativeFallbackSamsungStep = encoded?.samsungStep ?: cleanStep,
                 roles = map,
             )
         }

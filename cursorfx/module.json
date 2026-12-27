@@ -5,31 +5,31 @@
     "en": "Cursor Effects",
     "vi": "Hiệu ứng con trỏ"
   },
-  "version": "0.1.2-dev.1",
+  "version": "0.1.2-dev.2",
   "releaseNotes": {
-    "version": "0.1.2-dev.1",
+    "version": "0.1.2-dev.2",
     "releaseDate": "2026-12-27",
     "translations": {
       "en": {
         "features": [],
         "fixes": [
-          "Fixed abnormal cursor magnification over Taskbar, Popups, and Samsung Settings at 150%/200% pointer size by compensating Samsung One UI's native PointerIcon scaling inside pre-encoded Native Fallback PNG/hotspot and Native Mode (43px input scales to 43/65/86px, matching Full Overlay at 90% of Samsung base).",
-          "Hardened overlay pass-through lifecycle by tracking attached WindowManager views, deterministically removing old views before every addView or SurfaceView promotion, blocking duplicate overlapping overlays, reading maximumObscuringOpacityForTouch from the DeX display context, and capping overlay alpha at 0.75f for headroom against other translucent overlays without disabling Android touch security.",
-          "Fixed premature recovery exhaustion and stale healthy checks by resetting SessionRecoveryPolicy on healthy session start, checking sampler thread and Binder liveness in isRuntimeSessionHealthy(), requiring alive input Binder in probeCapabilities(), preserving verified in-memory capability profiles on transient probe failures, retrying transient IPC failures in Native Mode, and recovering active enabled profiles on Shizuku reconnect without overriding manual disable."
+          "Decoupled CursorFX target size completely from Samsung Settings pointer size: Full Overlay, preview, and target display size now stay fixed at 90% of base (43px) regardless of whether Samsung is set to 100%, 150%, or 200%, without overwriting Samsung Settings.",
+          "Updated Native Bitmap Fallback and Native Mode to compensate Samsung's native PointerIcon scaling relative to the fixed 43px target (43px at 100%, 29px at 150%, 22px at 200%, supporting raw firmware steps 1..6), re-encoding only from the live in-memory NORMAL frame with zero Full Overlay rebuilds or disk I/O.",
+          "Fixed Native Mode clamping (22px/29px previously clamped up to 32px), stopped treating bare TYPE_CUSTOM as verified bitmap size, and added raw Samsung step/accessibility_large_pointer_icon/density diagnostics."
         ],
         "improvements": [
-          "Preserved all Stable 0.1.1 behavior: video auto-hide recovery (TYPE_NULL / 10119), Multi Monitor compatibility, DEV12 edge/taskbar fallbacks, fixed 90% scale, hidden General Settings status rows, Color Picker, Quick Start Guide, tooltips, and retired Mouse Click Highlight."
+          "Preserved all 0.1.2-dev.1 and Stable 0.1.1 fixes: single-overlay pass-through protection, API/recovery fixes, video auto-hide (TYPE_NULL / 10119), Multi Monitor compatibility, DEV12 fallbacks, hidden General Settings status rows, Color Picker, Quick Start Guide, and tooltips."
         ]
       },
       "vi": {
         "features": [],
         "fixes": [
-          "Sửa lỗi con trỏ phóng đại bất thường trên Taskbar, Popup và Cài đặt Samsung ở mức 150%/200% bằng cách bù trừ hệ số scale PointerIcon gốc của Samsung One UI cho Native Fallback PNG/hotspot và Native Mode (đầu vào 43px sau khi Samsung nhân hệ số cho đúng 43/65/86px, khớp 100% với Full Overlay ở tỷ lệ 90%).",
-          "Tăng cường vòng đời overlay click xuyên qua: theo dõi tập trung toàn bộ View đã gắn vào WindowManager, gỡ sạch View cũ trước mọi lệnh addView hoặc nâng cấp SurfaceView, chặn tuyệt đối hai overlay CursorFX chồng nhau, đọc maximumObscuringOpacityForTouch từ context màn hình DeX và giới hạn alpha ở 0.75f để chừa dư địa an toàn khi có overlay khác mà không tắt cơ chế bảo mật chạm của Android.",
-          "Sửa lỗi hết lượt tự phục hồi và nhận diện sai trạng thái khỏe mạnh: reset SessionRecoveryPolicy khi phiên khởi động thành công, kiểm tra sampler và Binder còn sống trong isRuntimeSessionHealthy(), yêu cầu input Binder còn sống trong probeCapabilities(), giữ nguyên capability profile đã xác minh trong bộ nhớ khi probe lỗi tạm thời, retry có giới hạn cho lỗi IPC tạm thời ở Native Mode và khôi phục profile đang bật khi Shizuku kết nối lại (không tự bật lại nếu đã tắt thủ công)."
+          "Tách hoàn toàn kích thước CursorFX khỏi Cài đặt kích thước con trỏ Samsung: Full Overlay, preview và kích thước mục tiêu luôn cố định ở 90% kích thước cơ sở (43px) bất kể Samsung đang ở 100%, 150% hay 200%, và không ghi đè cài đặt Samsung.",
+          "Cập nhật Native Bitmap Fallback và Native Mode bù trừ hệ số scale PointerIcon của Samsung theo mục tiêu cố định 43px (đầu vào 43px ở 100%, 29px ở 150%, 22px ở 200%, hỗ trợ raw step 1..6), chỉ mã hóa lại từ khung NORMAL có sẵn trong RAM mà không dựng lại Full Overlay hay đọc đĩa.",
+          "Sửa lỗi Native Mode bị kẹp kích thước tối thiểu 32px (làm 22px/29px bị phồng), ngừng coi riêng TYPE_CUSTOM là xác minh kích thước bitmap đúng, và bổ sung chẩn đoán raw step/accessibility_large_pointer_icon/density."
         ],
         "improvements": [
-          "Giữ nguyên toàn bộ Stable 0.1.1: bản vá ẩn/hiện con trỏ khi xem video (TYPE_NULL / 10119), tương thích Multi Monitor, fallback cạnh màn hình/taskbar DEV12, hệ số 90%, giao diện Cài đặt chung đã ẩn 2 dòng trạng thái, Color Picker, Hướng dẫn nhanh, tooltip và trạng thái đã bỏ Mouse Click Highlight."
+          "Giữ nguyên toàn bộ bản vá DEV1 và Stable 0.1.1: bảo vệ overlay đơn click xuyên qua, tự phục hồi API/runtime, ẩn/hiện con trỏ khi xem video (TYPE_NULL / 10119), tương thích Multi Monitor, fallback DEV12, giao diện Cài đặt chung đã ẩn 2 dòng trạng thái, Color Picker, Hướng dẫn nhanh và tooltip."
         ]
       }
     }

@@ -834,11 +834,17 @@ class CursorFxUserService @JvmOverloads constructor(
             applyCachedHybridNativeIconIfNeededLocked()
         }
 
+        val sysCtx = resolveSystemContext()
+        val rawStep = sysCtx?.let { SamsungPointerSizeSync.readRawSystemStepString(it) } ?: "null"
+        val largePtr = sysCtx?.let { SamsungPointerSizeSync.readLargePointerIconEnabled(it)?.toString() } ?: "null"
+        val diagSize = "input=${bitmap.width}x${bitmap.height}(d=${bitmap.density}) hs=(${"%.1f".format(Locale.US, hotspotX)},${"%.1f".format(Locale.US, hotspotY)}) samsungRawStep=$rawStep largePtr=$largePtr"
+        lastWatchdogNote = "fb_cached($diagSize)"
+
         return@synchronized CursorFxPolicy.ServiceReply(
             ok = true,
             code = "HYBRID_NATIVE_CACHED",
             active = leaseSessionId != null,
-            detail = "Cached Hybrid native fallback PointerIcon (${bitmap.width}x${bitmap.height}); applied only on system regions.",
+            detail = "Cached Hybrid native fallback PointerIcon ($diagSize); applied only on system regions.",
         ).encode()
     }
 
@@ -861,6 +867,7 @@ class CursorFxUserService @JvmOverloads constructor(
         )
         if (reply.ok) {
             hybridNativeIconCurrentlyApplied = true
+            lastEventNote = "fb_applied(in=${cachedHybridNativeW}x${cachedHybridNativeH},verified=${reply.bitmapVerified},rb=${reply.readbackAfter.take(80)})"
         }
     }
 
@@ -1907,8 +1914,7 @@ class CursorFxUserService @JvmOverloads constructor(
 
         val afterSummary = "default=${afterDefault.snapshot.formatShort()} | forced=${afterForced.snapshot.formatShort()}"
         val bitmapVerified = afterDefault.snapshot.equalsExpected == true ||
-            (afterDefault.snapshot.isCustomBitmap() && afterDefault.snapshot.bitmapWidth == expectedW && afterDefault.snapshot.bitmapHeight == expectedH) ||
-            afterDefault.snapshot.type == CursorFxPolicy.TYPE_CUSTOM
+            (afterDefault.snapshot.isCustomBitmap() && afterDefault.snapshot.bitmapWidth == expectedW && afterDefault.snapshot.bitmapHeight == expectedH)
 
         if (!appliedOk) {
             lastEventNote = "apply_failed:$applyErrorCode"
@@ -2523,7 +2529,7 @@ class CursorFxUserService @JvmOverloads constructor(
 
     private fun appendEnvHeader(diag: StringBuilder, dexDisplayId: Int) {
         diag.appendLine("=== CursorFX Diagnostics ===")
-        diag.appendLine("module=cursorfx version=0.1.2-dev.1 uid=${Process.myUid()} pid=${Process.myPid()}")
+        diag.appendLine("module=cursorfx version=0.1.2-dev.2 uid=${Process.myUid()} pid=${Process.myPid()}")
         diag.appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         diag.appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT} oneui=${readProp("ro.build.version.oneui")}")
         diag.appendLine("dexDisplayId=$dexDisplayId")
