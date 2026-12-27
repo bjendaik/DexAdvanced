@@ -280,7 +280,7 @@
       "id": "displaycontrol",
       "title": "Display Control",
       "description": "Manage display resolution, scaling, refresh rates, and brightness.",
-      "version": "1.2.0-dev.1",
+      "version": "1.2.0-dev.2",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -316,48 +316,46 @@
       "category": "display",
       "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
       "filename": "DexAdvanced-displaycontrol.apk",
-      "size": 5628190,
-      "sha256": "a7f128b7f360ee270cc5b73c80decf4176e64e195bb7122dc2eb75908d9248e5",
+      "size": 5644574,
+      "sha256": "1f1f8f92bad26bf27a764b78c1af00e1e4402fdfc61a3437c17b5eb6b712230c",
       "releaseNotes": {
-        "version": "1.2.0-dev.1",
+        "version": "1.2.0-dev.2",
         "releaseDate": "2026-12-27",
         "translations": {
           "en": {
             "features": [
-              "Added two-way Samsung High Refresh sync with MultiStar 11.2.03 (Settings.Secure multistar_setting_json_repository v1), preserving unrelated JSON keys and secondary repository legacy suffix.",
-              "Added ContentObserver on MultiStar Settings.Secure keys independent of the missing legacy SettingsProvider on One UI 9, plus runtime verification via dumpsys activity.",
-              "Separated Saved Profile, Requested Mode, Qualcomm/SurfaceFlinger signal, Android reported Hz, and Pacing Source in Display Panel telemetry."
+              "Merged Android DisplayManager and Shizuku display inventories so detected displays stay visible read-only even before Shizuku finishes enumeration, with reconnect cache and detection diagnostics.",
+              "Decoupled Samsung Resolution Unlock from Qualcomm HAL with explicit capability states (BINDER_WRITABLE, LEGACY_WRITABLE, LEGACY_READ_ONLY, DENIED, UNAVAILABLE) for Exynos and older One UI compatibility.",
+              "Read MultiStar repositories read-only (including multistar_setting_json_repository, multistar_all_setting_repository, and multistar_master_setting) and tracked MultiStar, runtime, requested, and managed states independently."
             ],
             "fixes": [
-              "Fixed finishTrial() reading phoneTrialExternalMode after settlePhoneTrial() cleared it, preventing external Phone Panel Pacing profiles from saving phone resolution.",
-              "Removed unconditional snapshot-to-profile overwrite in FloatingWidgetService; Saved Profiles are now updated only on explicit verified Keep events (keepEventId) or user restore/import.",
-              "Fixed auto-apply key to use stable display identity instead of logical Display ID so Qualcomm reconnects do not trigger retry loops, and verified real runtime timing instead of cached strings.",
-              "Separated Qualcomm backend verification from DisplayManager metadata so a verified 100/120 Hz Qualcomm + SurfaceFlinger signal succeeds even when Android reports 60 Hz metadata.",
-              "Prevented the watchdog from re-enabling High Refresh after MultiStar is turned OFF, and kept Qualcomm reconnect Binder toggles isolated from MultiStar persistent settings.",
-              "Detected and restored Samsung refresh_rate_mode in its actual firmware namespace (including Settings.Secure on One UI 9) while keeping legacy backups compatible."
+              "Switched MultiStar sync to one-way (MultiStar -> DexAdvanced): DexAdvanced no longer writes back to MultiStar JSON or treats unchanged MultiStar OFF as a reason to undo a DexAdvanced toggle.",
+              "Fixed ShizukuManager.refresh() dropping mid-flight display events by adding coalesced pending refresh, session generation guards, and capped error backoff.",
+              "Isolated per-display and per-field errors in DisplayDetectionManager, rejected transient Display IDs as stable identities, and locked privileged controls on unverified or reconnecting displays.",
+              "Guarded tryModeInternal() and verifiedSamsung() against calling Qualcomm when Qualcomm HAL is unavailable, and stopped substituting Phone Panel Pacing or >60 Hz signal as Samsung Resolution Unlock ON.",
+              "Fixed AutoApplyState so runtime drift triggers reapply even after a prior successful apply, while transient empty snapshots (<3s) do not reset retry counts or trigger reconnect loops."
             ],
             "improvements": [
-              "Added safe ModeSpec.tryParse validation and tolerance matching across profile reads, pickers, and display matching without altering Qualcomm IDisplayConfig or External Pacesetter logic.",
-              "Bumped USER_SERVICE_VERSION to 83 so Shizuku reloads DisplayUserService cleanly after OTA update. Not yet verified on physical hardware (DEV build)."
+              "Separated Physical mode (Qualcomm/SurfaceFlinger) from Android metadata labels and added Android/Shizuku ID, physical ID source, identity verification, snapshot age, and reconnect diagnostics.",
+              "Preserved QualcommModeController, ExternalPacesetter, and VERIFIED_WITH_METADATA_MISMATCH unchanged; bumped USER_SERVICE_VERSION to 84. Not yet verified on physical hardware (DEV build)."
             ]
           },
           "vi": {
             "features": [
-              "Đồng bộ hai chiều công tắc Samsung High Refresh với MultiStar 11.2.03 (Settings.Secure multistar_setting_json_repository v1), bảo toàn các thuộc tính JSON khác và hậu tố cũ của repository phụ.",
-              "Bổ sung ContentObserver cho khóa Settings.Secure của MultiStar độc lập với SettingsProvider cũ bị thiếu trên One UI 9, kèm kiểm tra runtime qua dumpsys activity.",
-              "Phân tách rõ Cấu hình đã lưu, Mode đang yêu cầu, Tín hiệu Qualcomm/SurfaceFlinger, Hz Android báo và Nguồn nhịp trong giao diện Display Panel."
+              "Hợp nhất danh sách màn hình từ Android DisplayManager và Shizuku để màn hình vẫn hiển thị ở chế độ chỉ đọc khi Shizuku chưa dò đủ, kèm cache khi reconnect và thông tin chẩn đoán nhận diện.",
+              "Tách độc lập Samsung Resolution Unlock khỏi Qualcomm HAL với các trạng thái năng lực rõ ràng (BINDER_WRITABLE, LEGACY_WRITABLE, LEGACY_READ_ONLY, DENIED, UNAVAILABLE) để tương thích Exynos và One UI cũ.",
+              "Đọc chỉ-đọc các repository MultiStar (multistar_setting_json_repository, multistar_all_setting_repository, multistar_master_setting) và tách độc lập trạng thái MultiStar, runtime, yêu cầu từ DexAdvanced và phiên quản lý."
             ],
             "fixes": [
-              "Sửa lỗi finishTrial() đọc phoneTrialExternalMode sau khi settlePhoneTrial() đã xóa, tránh lưu nhầm độ phân giải điện thoại cho profile màn hình ngoài.",
-              "Loại bỏ việc ghi đè Saved Profile vô điều kiện từ snapshot trong FloatingWidgetService; chỉ lưu khi người dùng xác nhận Giữ thay đổi thành công (keepEventId) hoặc khôi phục/import.",
-              "Khóa auto-apply theo định danh màn hình ổn định thay vì logical Display ID để tránh vòng lặp khi Qualcomm kết nối lại, và xác minh timing runtime thực tế thay vì chuỗi cached.",
-              "Tách xác minh backend Qualcomm khỏi metadata DisplayManager để tín hiệu Qualcomm + SurfaceFlinger 100/120 Hz hợp lệ không bị đánh lỗi chỉ vì Android báo 60 Hz.",
-              "Ngăn watchdog tự bật lại High Refresh sau khi người dùng tắt MultiStar, và giữ các lần toggle nội bộ của Qualcomm reconnect không ghi vào MultiStar.",
-              "Phát hiện và khôi phục refresh_rate_mode theo đúng namespace của firmware (gồm Settings.Secure trên One UI 9) và tương thích ngược journal cũ."
+              "Chuyển đồng bộ MultiStar sang một chiều (MultiStar -> DexAdvanced): DexAdvanced không còn ghi ngược vào JSON MultiStar và không để giá trị MultiStar OFF cũ hoàn tác thao tác vừa bật trong DexAdvanced.",
+              "Sửa lỗi ShizukuManager.refresh() bỏ lỡ sự kiện màn hình khi đang refresh bằng cơ chế coalescing pending refresh, kiểm tra generation và retry có giới hạn.",
+              "Cô lập lỗi theo từng màn hình và từng trường thông tin trong DisplayDetectionManager, không dùng Display ID tạm làm stable identity và khóa thao tác đặc quyền khi màn hình chưa xác minh hoặc đang reconnect.",
+              "Bổ sung guard cho tryModeInternal() và verifiedSamsung() để không gọi Qualcomm khi thiếu Qualcomm HAL; không dùng Phone Panel Pacing hoặc tín hiệu >60 Hz để suy luận Samsung Resolution Unlock đang ON.",
+              "Sửa AutoApplyState để tự áp lại khi runtime bị lệch dù trước đó từng áp thành công, đồng thời không reset bộ đếm retry khi snapshot rỗng tạm thời (<3 giây) để tránh vòng lặp reconnect."
             ],
             "improvements": [
-              "Bổ sung ModeSpec.tryParse an toàn và so khớp sai số float cho đọc profile, bộ chọn mode và đối chiếu màn hình; giữ nguyên cơ chế Qualcomm IDisplayConfig và External Pacesetter.",
-              "Nâng USER_SERVICE_VERSION lên 83 để Shizuku nạp lại DisplayUserService sau khi cập nhật OTA. Chưa nghiệm thu trên thiết bị thật (bản DEV)."
+              "Phân biệt rõ Mode tín hiệu vật lý (Qualcomm/SurfaceFlinger) với metadata Android; bổ sung chẩn đoán ID Android/Shizuku, Physical ID & nguồn, trạng thái xác minh identity, tuổi snapshot và reconnect.",
+              "Giữ nguyên QualcommModeController, ExternalPacesetter và VERIFIED_WITH_METADATA_MISMATCH; nâng USER_SERVICE_VERSION lên 84. Chưa nghiệm thu trên thiết bị thật (bản DEV)."
             ]
           }
         }
