@@ -268,10 +268,19 @@ class CursorFxDev5Test {
         assertEquals(150, SamsungPointerSizeSync.scalePercentForStep(2))
         assertEquals(200, SamsungPointerSizeSync.scalePercentForStep(3))
 
-        // Unified effective pixel sizes for BOTH Native Bitmap & Full Cursor Overlay (never 0 or negative)
-        assertEquals(48, SamsungPointerSizeSync.effectiveSizePxForStep(1))
-        assertEquals(72, SamsungPointerSizeSync.effectiveSizePxForStep(2))
-        assertEquals(96, SamsungPointerSizeSync.effectiveSizePxForStep(3))
+        // DEV.14: Fixed CursorFX scale multiplier 0.9f applied once relative to Samsung scale
+        assertEquals(0.9f, SamsungPointerSizeSync.CURSORFX_SCALE_FACTOR, 0.0001f)
+        assertEquals(0.9f, SamsungPointerSizeSync.effectiveCursorScaleForStep(1), 0.0001f)
+        assertEquals(1.35f, SamsungPointerSizeSync.effectiveCursorScaleForStep(2), 0.0001f)
+        assertEquals(1.8f, SamsungPointerSizeSync.effectiveCursorScaleForStep(3), 0.0001f)
+        assertEquals(90, SamsungPointerSizeSync.effectiveCursorPercentForStep(1))
+        assertEquals(135, SamsungPointerSizeSync.effectiveCursorPercentForStep(2))
+        assertEquals(180, SamsungPointerSizeSync.effectiveCursorPercentForStep(3))
+
+        // Unified effective pixel sizes for Preview, Custom Bitmap, Full Overlay & Native fallback
+        assertEquals(43, SamsungPointerSizeSync.effectiveSizePxForStep(1))
+        assertEquals(65, SamsungPointerSizeSync.effectiveSizePxForStep(2))
+        assertEquals(86, SamsungPointerSizeSync.effectiveSizePxForStep(3))
         assertEquals(1, SamsungPointerSizeSync.clampUiStep(0))
         assertEquals(1, SamsungPointerSizeSync.clampUiStep(-3))
         assertEquals(3, SamsungPointerSizeSync.clampUiStep(5))
@@ -305,7 +314,7 @@ class CursorFxDev5Test {
             aniPlaybackMode = AniPlaybackMode.STATIC_FRAME,
         )
         val clean = messyLegacy.normalizedForDev5(SamsungPointerSizeSync.effectiveSizePxForStep(2))
-        assertEquals(72, clean.sizePx)
+        assertEquals(65, clean.sizePx)
         assertTrue(clean.keepAspectRatio)
         assertEquals(1.0f, clean.widthScale, 0.0001f)
         assertEquals(1.0f, clean.heightScale, 0.0001f)

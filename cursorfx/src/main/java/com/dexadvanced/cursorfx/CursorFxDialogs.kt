@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -62,7 +63,13 @@ fun PackImportReviewDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.cfx_import_review_title)) },
+        title = {
+            Text(
+                text = stringResource(R.string.cfx_import_review_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -104,6 +111,7 @@ fun PackImportReviewDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
                             .padding(8.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -113,7 +121,7 @@ fun PackImportReviewDialog(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (img != null) {
@@ -121,7 +129,11 @@ fun PackImportReviewDialog(
                             }
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(item.fileName, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = item.fileName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
                             val frameText = if (item.frameCount > 1) " · ${item.frameCount}f" else ""
                             Text(
                                 text = "${item.format.uppercase(Locale.ROOT)} · ${item.width}x${item.height}$frameText (${item.mappingSource})",
@@ -154,7 +166,13 @@ fun PackImportReviewDialog(
     if (activeItemId != null) {
         AlertDialog(
             onDismissRequest = { pickingRoleForItemId = null },
-            title = { Text(stringResource(R.string.cfx_pick_role_title)) },
+            title = {
+                Text(
+                    text = stringResource(R.string.cfx_pick_role_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            },
             text = {
                 Column(
                     modifier = Modifier
@@ -162,17 +180,24 @@ fun PackImportReviewDialog(
                         .heightIn(max = 360.dp)
                         .verticalScroll(rememberScrollState()),
                 ) {
+                    val chipColors = FilterChipDefaults.filterChipColors(
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(
                             selected = overrides[activeItemId] == null,
                             onClick = { overrides[activeItemId] = null; pickingRoleForItemId = null },
                             label = { Text(stringResource(R.string.cfx_role_unassigned)) },
+                            colors = chipColors,
                         )
                         for (role in CursorRole.entries) {
                             FilterChip(
                                 selected = overrides[activeItemId] == role,
                                 onClick = { overrides[activeItemId] = role; pickingRoleForItemId = null },
                                 label = { Text(if (isVi) role.viLabel else role.enLabel) },
+                                colors = chipColors,
                             )
                         }
                     }
@@ -194,7 +219,13 @@ fun ProfileNameDialog(
     var text by remember(initialValue) { mutableStateOf(initialValue) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
         text = {
             OutlinedTextField(
                 value = text,
@@ -236,7 +267,13 @@ fun SlotHotspotEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isVi) slot.role.viLabel else slot.role.enLabel) },
+        title = {
+            Text(
+                text = if (isVi) slot.role.viLabel else slot.role.enLabel,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -275,7 +312,13 @@ fun ApplyToMultipleRolesDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.cfx_dialog_multi_role_title)) },
+        title = {
+            Text(
+                text = stringResource(R.string.cfx_dialog_multi_role_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -289,6 +332,11 @@ fun ApplyToMultipleRolesDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val chipColors = FilterChipDefaults.filterChipColors(
+                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (role in CursorRole.entries) {
                         val isChecked = selected[role] == true
@@ -296,6 +344,7 @@ fun ApplyToMultipleRolesDialog(
                             selected = isChecked,
                             onClick = { selected[role] = !isChecked },
                             label = { Text(if (isVi) role.viLabel else role.enLabel) },
+                            colors = chipColors,
                         )
                     }
                 }

@@ -220,16 +220,16 @@ fun InteractiveCursorPreviewCard(
     val iconWidthPx = with(localDensity) { previewMetrics.cursorWidthDp.dp.toPx() }.coerceAtLeast(1f)
     val iconHeightPx = with(localDensity) { previewMetrics.cursorHeightDp.dp.toPx() }.coerceAtLeast(1f)
 
-    // System Light/Dark adaptive preview surface & checkerboard (zero hardcoded dark lock!).
+    // System Light/Dark adaptive preview surface & checkerboard using DexAdvanced palette tokens.
     val bgColor = if (systemDarkTheme) {
-        MaterialTheme.colorScheme.surfaceContainerLowest
+        MaterialTheme.colorScheme.surface
     } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
+        MaterialTheme.colorScheme.surfaceVariant
     }
     val gridColor = if (systemDarkTheme) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+        MaterialTheme.colorScheme.surfaceContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest
+        MaterialTheme.colorScheme.surfaceContainerHigh
     }
 
     fun mapOffsetToHotspot(offset: Offset): Pair<Float, Float> {
@@ -243,7 +243,8 @@ fun InteractiveCursorPreviewCard(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = stringResource(R.string.cfx_preview_heading),
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
         )
 
         Box(
@@ -326,7 +327,7 @@ fun InteractiveCursorPreviewCard(
         Text(
             text = stringResource(R.string.cfx_hotspot_drag_hint),
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -376,9 +377,9 @@ fun InteractiveEffectPreviewBox(
     }
 
     val surfaceColor = if (systemDarkTheme) {
-        MaterialTheme.colorScheme.surfaceContainerLowest
+        MaterialTheme.colorScheme.surface
     } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
+        MaterialTheme.colorScheme.surfaceVariant
     }
     val hintText = if (previewConfig.type == MotionEffectType.NONE) {
         stringResource(R.string.cfx_effect_none_preview_hint)
@@ -460,7 +461,11 @@ fun CursorFxColorPickerControl(
                         .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
                 )
                 Column {
-                    Text(text = label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                     Text(
                         text = CursorFxColorMath.formatHex(selectedArgb),
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
@@ -537,9 +542,9 @@ fun CursorFxColorPickerDialog(
     }
 
     val previewSurface = if (systemDarkTheme) {
-        MaterialTheme.colorScheme.surfaceContainerLowest
+        MaterialTheme.colorScheme.surface
     } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
+        MaterialTheme.colorScheme.surfaceVariant
     }
 
     AlertDialog(
@@ -547,7 +552,13 @@ fun CursorFxColorPickerDialog(
             if (lastCommittedArgb != originalArgb) onColorChanged(originalArgb)
             onDismiss()
         },
-        title = { Text(title) },
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Current vs Selected comparison
@@ -653,7 +664,10 @@ fun CursorFxColorPickerDialog(
                     supportingText = if (hexError) {
                         { Text(stringResource(R.string.cfx_hex_invalid)) }
                     } else null,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
 
@@ -697,7 +711,7 @@ private fun ColorComparisonTile(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

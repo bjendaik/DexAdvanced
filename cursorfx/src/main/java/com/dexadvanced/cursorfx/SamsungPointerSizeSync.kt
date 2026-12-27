@@ -31,6 +31,9 @@ object SamsungPointerSizeSync {
     const val DEFAULT_STEP = 1
     const val BASE_POINTER_SIZE_PX = 48
 
+    /** Fixed DEV.14 CursorFX scale multiplier applied uniformly relative to Samsung pointer size. */
+    const val CURSORFX_SCALE_FACTOR = 0.9f
+
     /** Verified Samsung formula: `scale = (step + 1) / 2f`. Clamps safely so scale is never <= 0. */
     fun scaleForStep(step: Int): Float {
         val clamped = clampUiStep(step)
@@ -40,15 +43,22 @@ object SamsungPointerSizeSync {
     /** Clamps any step into Samsung Settings UI range (`1..3`); never permits negative or zero step. */
     fun clampUiStep(step: Int): Int = step.coerceIn(MIN_UI_STEP, MAX_UI_STEP)
 
-    /** Percentage display label (`100`, `150`, `200`). */
+    /** Samsung base percentage display label (`100`, `150`, `200`). */
     fun scalePercentForStep(step: Int): Int = (scaleForStep(step) * 100f).roundToInt()
 
+    /** Effective CursorFX scale relative to Samsung pointer size (`samsungCursorScale * 0.9f`). */
+    fun effectiveCursorScaleForStep(step: Int): Float = scaleForStep(step) * CURSORFX_SCALE_FACTOR
+
+    /** Effective CursorFX percentage relative to Samsung base (`90`, `135`, `180`). */
+    fun effectiveCursorPercentForStep(step: Int): Int = (effectiveCursorScaleForStep(step) * 100f).roundToInt()
+
     /**
-     * Single effective pixel size shared by BOTH Native Bitmap and Full Cursor Overlay
-     * (`48px` at Step 1 / 100%, `72px` at Step 2 / 150%, `96px` at Step 3 / 200%).
+     * Single effective pixel size shared by Preview, Custom Bitmap, Full Cursor Overlay,
+     * and Native Bitmap fallback (`BASE_POINTER_SIZE_PX * samsungCursorScale * 0.9f`):
+     * `43px` at Samsung 100% (90%), `65px` at Samsung 150% (135%), `86px` at Samsung 200% (180%).
      */
     fun effectiveSizePxForStep(step: Int): Int =
-        (BASE_POINTER_SIZE_PX * scaleForStep(step)).roundToInt().coerceIn(32, 128)
+        (BASE_POINTER_SIZE_PX * effectiveCursorScaleForStep(step)).roundToInt().coerceIn(32, 128)
 
     /** Maps a legacy DEV.2–DEV.4 `sizePx` value cleanly to the nearest Samsung step `1..3`. */
     fun nearestStepForLegacySizePx(sizePx: Int): Int = when {

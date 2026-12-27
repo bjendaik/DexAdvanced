@@ -32,8 +32,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -42,6 +44,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,13 +88,13 @@ private enum class CursorFxTab {
 }
 
 /**
- * Refined Material 3 user interface for CursorFX 0.1.0-dev.13:
+ * Refined Material 3 user interface for CursorFX 0.1.0-dev.14:
  * - General Settings (Master ON/OFF switch, Auto-apply on Samsung DeX connect, real-size live preview)
  * - Modern browser-style connected horizontal tabs seamlessly joined to the content panel below:
- *   - Cursor Theme (Windows ZIP / folder / file import, preview, theme library)
- *   - Cursor Customization (Samsung-synced pointer size + contextual role images & hotspot editor)
+ *   - Cursor Theme (Windows ZIP / folder / file import, theme library with single Apply action)
+ *   - Cursor Customization (contextual role images & hotspot editor; size auto-synced with Samsung at fixed 90%)
  *   - Effects (reusable HSV Color Picker + palette + HEX, motion effects; Mouse Click Highlight retired)
- * - Adapts automatically to Samsung system Light/Dark theme without interrupting background runtime.
+ * - Unified DexAdvanced typography and Light/Dark color tokens across all tabs, dialogs, and Color Picker.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -188,7 +191,11 @@ fun CursorFxPanel(
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(stringResource(R.string.cfx_section_general), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = stringResource(R.string.cfx_section_general),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
 
                     SwitchRow(
                         label = stringResource(R.string.cfx_setting_enable_cursorfx),
@@ -284,7 +291,6 @@ fun CursorFxPanel(
                     store = state.store,
                     shizukuReady = shizukuReady,
                     busy = state.busy,
-                    onSelectProfile = { id -> CursorFxController.selectProfile(context, id, dexDisplayId) },
                     onApplyProfile = { id -> scope.launch { CursorFxController.applyProfile(context, dexDisplayId, timed15s = false, profileId = id) } },
                     onSetDefault = { id -> CursorFxController.setDefaultProfile(context, id, dexDisplayId) },
                     onRenameProfile = { p -> renameTargetProfile = p },
@@ -305,10 +311,7 @@ fun CursorFxPanel(
                 CursorFxTab.CURSOR -> CursorCustomizationContent(
                     context = context,
                     profile = profile,
-                    pointerSizeStep = settings.pointerSizeStep,
-                    samsungSizeSyncSupported = state.samsungSizeSyncSupported,
                     isVi = isVi,
-                    onSelectSizeStep = { step -> CursorFxController.setPointerSizeStep(context, dexDisplayId, step) },
                     onPickSlotFile = { role ->
                         pendingSingleImportRole = role
                         singleCursorLauncher.launch(arrayOf("*/*"))
@@ -467,7 +470,7 @@ private fun CursorFxBrowserTabContainer(
     val tabs = CursorFxTab.entries
     val activeIndex = tabs.indexOf(activeTab).coerceAtLeast(0)
     val activeBg = if (systemDarkTheme) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+        MaterialTheme.colorScheme.surfaceContainer
     } else {
         MaterialTheme.colorScheme.surface
     }
@@ -646,8 +649,10 @@ private fun CursorFxBrowserTabContainer(
                 }
                 .padding(14.dp),
         ) {
-            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                content()
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    content()
+                }
             }
         }
     }
@@ -659,7 +664,6 @@ private fun ThemesSectionContent(
     store: CursorFxProfileStore.StoreSnapshot,
     shizukuReady: Boolean,
     busy: Boolean,
-    onSelectProfile: (String) -> Unit,
     onApplyProfile: (String) -> Unit,
     onSetDefault: (String) -> Unit,
     onRenameProfile: (CursorProfile) -> Unit,
@@ -674,9 +678,14 @@ private fun ThemesSectionContent(
     val importedProfiles = store.profiles.filter { p ->
         p.schemeSlots.isNotEmpty() || p.appearance.sourceKind != CursorSourceKind.BUILTIN
     }
+    val itemSurface = MaterialTheme.colorScheme.surfaceContainer
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(stringResource(R.string.cfx_section_profiles), style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = stringResource(R.string.cfx_section_profiles),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onImportZip) { Text(stringResource(R.string.cfx_btn_import_windows_pack)) }
             OutlinedButton(onClick = onImportFolder) { Text(stringResource(R.string.cfx_btn_import_folder)) }
@@ -702,12 +711,16 @@ private fun ThemesSectionContent(
                             shape = RoundedCornerShape(12.dp),
                         ),
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    tonalElevation = if (isSelected) 3.dp else 0.dp,
+                    color = itemSurface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(prof.name + if (isDefault) " ★" else "", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = prof.name + if (isDefault) " ★" else "",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
                             Text(
                                 text = stringResource(R.string.cfx_profile_slots_count, prof.schemeSlots.size),
                                 style = MaterialTheme.typography.labelSmall,
@@ -715,7 +728,6 @@ private fun ThemesSectionContent(
                             )
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (!isSelected) OutlinedButton(onClick = { onSelectProfile(prof.id) }) { Text(stringResource(R.string.cfx_btn_edit)) }
                             Button(onClick = { onApplyProfile(prof.id) }, enabled = shizukuReady && !busy) { Text(stringResource(R.string.cfx_btn_apply)) }
                             if (!isDefault) TextButton(onClick = { onSetDefault(prof.id) }) { Text(stringResource(R.string.cfx_btn_set_default)) }
                             TextButton(onClick = { onRenameProfile(prof) }) { Text(stringResource(R.string.cfx_btn_rename)) }
@@ -734,52 +746,23 @@ private fun ThemesSectionContent(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CursorCustomizationContent(
     context: android.content.Context,
     profile: CursorProfile,
-    pointerSizeStep: Int,
-    samsungSizeSyncSupported: Boolean,
     isVi: Boolean,
-    onSelectSizeStep: (Int) -> Unit,
     onPickSlotFile: (CursorRole) -> Unit,
     onEditSlotHotspot: (SchemeSlotEntry) -> Unit,
     onMultiRoleApply: (SchemeSlotEntry) -> Unit,
     onRestoreRoleDefault: (CursorRole) -> Unit,
 ) {
-    // 1. Unified Samsung-Synced Cursor Size
+    // Contextual Cursor Roles (cursor size is auto-synced from Samsung Settings at fixed 90% in DEV.14)
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(stringResource(R.string.cfx_section_size_sync), style = MaterialTheme.typography.titleMedium)
-        val pct = SamsungPointerSizeSync.scalePercentForStep(pointerSizeStep)
         Text(
-            text = stringResource(R.string.cfx_size_sync_value, pct),
-            style = MaterialTheme.typography.bodyMedium,
+            text = stringResource(R.string.cfx_section_scheme_slots, profile.name),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (step in SamsungPointerSizeSync.MIN_UI_STEP..SamsungPointerSizeSync.MAX_UI_STEP) {
-                val labelPct = SamsungPointerSizeSync.scalePercentForStep(step)
-                FilterChip(
-                    selected = pointerSizeStep == step,
-                    onClick = { onSelectSizeStep(step) },
-                    label = { Text("$labelPct%") },
-                )
-            }
-        }
-        Text(
-            text = stringResource(
-                if (samsungSizeSyncSupported) R.string.cfx_size_sync_desc else R.string.cfx_size_local_desc,
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-
-    HorizontalDivider()
-
-    // 2. Contextual Cursor Roles
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(stringResource(R.string.cfx_section_scheme_slots, profile.name), style = MaterialTheme.typography.titleMedium)
 
         for (role in CursorRole.entries) {
             val slot = profile.schemeSlots[role]
@@ -821,7 +804,7 @@ private fun RolePreviewRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -831,7 +814,7 @@ private fun RolePreviewRow(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
                 if (thumbImage != null) {
@@ -851,7 +834,11 @@ private fun RolePreviewRow(
                 }
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(if (isVi) role.viLabel else role.enLabel, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = if (isVi) role.viLabel else role.enLabel,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 if (slot != null) {
                     val fSuffix = if (slot.frameCount > 1) " · ANI" else ""
                     Text(
@@ -890,7 +877,11 @@ private fun EffectsSectionContent(
     onOpenOverlaySettings: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(stringResource(R.string.cfx_section_effects), style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = stringResource(R.string.cfx_section_effects),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
         InteractiveEffectPreviewBox(
             config = effect,
             effectivePointerSizePx = effectivePointerSizePx,
@@ -909,6 +900,11 @@ private fun EffectsSectionContent(
                     selected = effect.type == type,
                     onClick = { onUpdate { it.withSelectedType(type) } },
                     label = { Text(effectTypeLabel(type)) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
                 )
             }
         }
@@ -953,7 +949,11 @@ private fun LabeledSlider(
     onValueChange: (Float) -> Unit,
 ) {
     Column {
-        Text(text = label, style = MaterialTheme.typography.bodySmall)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
         Slider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
@@ -971,7 +971,12 @@ private fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(text = label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+        )
         Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
     }
 }
