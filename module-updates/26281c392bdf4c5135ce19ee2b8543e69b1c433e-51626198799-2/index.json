@@ -132,8 +132,8 @@
       "id": "cursorfx",
       "title": "Cursor Effects",
       "description": "Automatic Hybrid Cursor engine for Samsung DeX with Windows CUR/ANI/ZIP themes, system popup coverage, Samsung pointer size sync, and motion effects via Shizuku UID 2000.",
-      "version": "0.1.1-dev.1",
-      "releaseState": "dev",
+      "version": "0.1.1",
+      "releaseState": "stable",
       "minSdk": 31,
       "minCoreApiVersion": 2,
       "requiredCapabilities": {
@@ -168,31 +168,31 @@
       },
       "filename": "DexAdvanced-cursorfx.apk",
       "size": 1229165,
-      "sha256": "93825b52e3ff851bdab3646a71c9df8272749d243c163dd73872c9a038f0b281",
+      "sha256": "b0e6569b0e68c385f063b72e05ce76182d0b5b622f68b2312ba5dd2002d4999a",
       "releaseNotes": {
-        "version": "0.1.1-dev.1",
+        "version": "0.1.1",
         "releaseDate": "2026-12-27",
         "translations": {
           "en": {
             "features": [],
             "fixes": [
-              "Treat intentional system cursor auto-hide (TYPE_NULL / Samsung transparent 10119 with live InputManager) as a normal hidden state instead of a coordinate stall, draw stall, or API loss; hide both cursor head and motion effects cleanly and sleep idle with zero extra polling or bitmap reloads, then restore CursorFX immediately when the mouse moves again.",
-              "Stop classifying transient capability probe or Binder failures as UNSUPPORTED firmware, and prevent transient probe failures from overwriting a previously verified Build.FINGERPRINT capability cache.",
-              "Reuse bounded SessionRecoveryPolicy backoff when a transient API failure occurs instead of permanently blocking in UNSUPPORTED state, while preserving genuine unsupported-firmware errors and dead-Binder safety checks."
+              "Fixed CursorFX failing to restore after Samsung DeX intentionally auto-hides the cursor (e.g. during browser video playback): TYPE_NULL and Samsung transparent pointer 10119 with live InputManager are now handled as normal hidden states instead of coordinate/draw stalls or API loss.",
+              "Eliminated false UNSUPPORTED firmware errors caused by transient capability probe or Binder failures, protected verified Build.FINGERPRINT capability caches from transient overwrites, and reused bounded SessionRecoveryPolicy retries while preserving dead-Binder safety checks and genuine unsupported-firmware errors."
             ],
             "improvements": [
-              "Keep full parity with Stable 0.1.0: Multi Monitor compatibility, DEV12 fallbacks, DEV14 90% fixed scale, connected 3-tab UI, Color Picker, Quick Start Guide, tooltips, and retired Mouse Click Highlight remain unchanged."
+              "Hid the cursor status (Native mode) and DeX display status rows inside General Settings for a cleaner layout with no extra spacing while preserving all underlying runtime, state, and DeX display management logic.",
+              "Kept full parity with Stable 0.1.0: Multi Monitor compatibility, DEV12 fallbacks, fixed 90% scale, connected 3-tab UI, Color Picker, Quick Start Guide, tooltips, and retired Mouse Click Highlight remain unchanged."
             ]
           },
           "vi": {
             "features": [],
             "fixes": [
-              "Nhận diện đúng trạng thái Samsung chủ động ẩn con trỏ (TYPE_NULL / 10119 trong suốt khi InputManager còn sống) là trạng thái ẩn hợp lệ thay vì lỗi mất tọa độ, kẹt render hay mất API; ẩn cả đầu con trỏ và hiệu ứng chuyển động rồi ngủ idle để tiết kiệm CPU/GPU, và tự động khôi phục ngay khi di chuyển chuột trở lại.",
-              "Ngừng gắn nhãn nhầm UNSUPPORTED cho các lỗi probe/Binder tạm thời và không cho kết quả probe tạm thời ghi đè cache năng lực theo Build.FINGERPRINT đã được xác minh trước đó.",
-              "Tái sử dụng cơ chế retry có giới hạn của SessionRecoveryPolicy khi lỗi API tạm thời xảy ra thay vì khóa vĩnh viễn ở trạng thái UNSUPPORTED, đồng thời giữ nguyên báo lỗi cho firmware thực sự không hỗ trợ và các kiểm tra an toàn khi Binder chết."
+              "Sửa lỗi CursorFX không tự phục hồi sau khi Samsung DeX chủ động ẩn con trỏ (ví dụ khi xem video trên trình duyệt): nhận diện đúng TYPE_NULL và con trỏ trong suốt 10119 (khi InputManager còn sống) là trạng thái ẩn bình thường thay vì lỗi mất tọa độ, kẹt render hay mất API.",
+              "Loại bỏ lỗi đỏ UNSUPPORTED giả do lỗi probe/Binder tạm thời, bảo vệ cache năng lực theo Build.FINGERPRINT đã xác minh khỏi bị ghi đè tạm thời và tái sử dụng cơ chế thử lại có giới hạn của SessionRecoveryPolicy, đồng thời giữ nguyên kiểm tra an toàn khi Binder chết và lỗi cho firmware thực sự không hỗ trợ."
             ],
             "improvements": [
-              "Giữ nguyên toàn bộ Stable 0.1.0: tương thích Multi Monitor, fallback DEV12, hệ số kích thước 90% DEV14, giao diện 3 tab, Color Picker, Hướng dẫn nhanh, tooltip và trạng thái đã bỏ Mouse Click Highlight."
+              "Ẩn hai dòng Trạng thái (chế độ Native) và Màn hình DeX trong phần Cài đặt chung (loại bỏ tiêu đề, thông tin trạng thái và khoảng trống thừa) nhưng giữ nguyên toàn bộ logic nhận diện và quản lý trạng thái/màn hình DeX bên dưới.",
+              "Giữ nguyên toàn bộ Stable 0.1.0: tương thích Multi Monitor, fallback cạnh màn hình/taskbar, hệ số kích thước 90%, giao diện 3 tab, Color Picker, Hướng dẫn nhanh, tooltip và trạng thái đã bỏ Mouse Click Highlight."
             ]
           }
         }
