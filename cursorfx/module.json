@@ -5,36 +5,36 @@
     "en": "Cursor Effects",
     "vi": "Hiệu ứng con trỏ"
   },
-  "version": "0.1.1",
+  "version": "0.1.2-dev.1",
   "releaseNotes": {
-    "version": "0.1.1",
+    "version": "0.1.2-dev.1",
     "releaseDate": "2026-12-27",
     "translations": {
       "en": {
         "features": [],
         "fixes": [
-          "Fixed CursorFX failing to restore after Samsung DeX intentionally auto-hides the cursor (e.g. during browser video playback): TYPE_NULL and Samsung transparent pointer 10119 with live InputManager are now handled as normal hidden states instead of coordinate/draw stalls or API loss.",
-          "Eliminated false UNSUPPORTED firmware errors caused by transient capability probe or Binder failures, protected verified Build.FINGERPRINT capability caches from transient overwrites, and reused bounded SessionRecoveryPolicy retries while preserving dead-Binder safety checks and genuine unsupported-firmware errors."
+          "Fixed abnormal cursor magnification over Taskbar, Popups, and Samsung Settings at 150%/200% pointer size by compensating Samsung One UI's native PointerIcon scaling inside pre-encoded Native Fallback PNG/hotspot and Native Mode (43px input scales to 43/65/86px, matching Full Overlay at 90% of Samsung base).",
+          "Hardened overlay pass-through lifecycle by tracking attached WindowManager views, deterministically removing old views before every addView or SurfaceView promotion, blocking duplicate overlapping overlays, reading maximumObscuringOpacityForTouch from the DeX display context, and capping overlay alpha at 0.75f for headroom against other translucent overlays without disabling Android touch security.",
+          "Fixed premature recovery exhaustion and stale healthy checks by resetting SessionRecoveryPolicy on healthy session start, checking sampler thread and Binder liveness in isRuntimeSessionHealthy(), requiring alive input Binder in probeCapabilities(), preserving verified in-memory capability profiles on transient probe failures, retrying transient IPC failures in Native Mode, and recovering active enabled profiles on Shizuku reconnect without overriding manual disable."
         ],
         "improvements": [
-          "Hid the cursor status (Native mode) and DeX display status rows inside General Settings for a cleaner layout with no extra spacing while preserving all underlying runtime, state, and DeX display management logic.",
-          "Kept full parity with Stable 0.1.0: Multi Monitor compatibility, DEV12 fallbacks, fixed 90% scale, connected 3-tab UI, Color Picker, Quick Start Guide, tooltips, and retired Mouse Click Highlight remain unchanged."
+          "Preserved all Stable 0.1.1 behavior: video auto-hide recovery (TYPE_NULL / 10119), Multi Monitor compatibility, DEV12 edge/taskbar fallbacks, fixed 90% scale, hidden General Settings status rows, Color Picker, Quick Start Guide, tooltips, and retired Mouse Click Highlight."
         ]
       },
       "vi": {
         "features": [],
         "fixes": [
-          "Sửa lỗi CursorFX không tự phục hồi sau khi Samsung DeX chủ động ẩn con trỏ (ví dụ khi xem video trên trình duyệt): nhận diện đúng TYPE_NULL và con trỏ trong suốt 10119 (khi InputManager còn sống) là trạng thái ẩn bình thường thay vì lỗi mất tọa độ, kẹt render hay mất API.",
-          "Loại bỏ lỗi đỏ UNSUPPORTED giả do lỗi probe/Binder tạm thời, bảo vệ cache năng lực theo Build.FINGERPRINT đã xác minh khỏi bị ghi đè tạm thời và tái sử dụng cơ chế thử lại có giới hạn của SessionRecoveryPolicy, đồng thời giữ nguyên kiểm tra an toàn khi Binder chết và lỗi cho firmware thực sự không hỗ trợ."
+          "Sửa lỗi con trỏ phóng đại bất thường trên Taskbar, Popup và Cài đặt Samsung ở mức 150%/200% bằng cách bù trừ hệ số scale PointerIcon gốc của Samsung One UI cho Native Fallback PNG/hotspot và Native Mode (đầu vào 43px sau khi Samsung nhân hệ số cho đúng 43/65/86px, khớp 100% với Full Overlay ở tỷ lệ 90%).",
+          "Tăng cường vòng đời overlay click xuyên qua: theo dõi tập trung toàn bộ View đã gắn vào WindowManager, gỡ sạch View cũ trước mọi lệnh addView hoặc nâng cấp SurfaceView, chặn tuyệt đối hai overlay CursorFX chồng nhau, đọc maximumObscuringOpacityForTouch từ context màn hình DeX và giới hạn alpha ở 0.75f để chừa dư địa an toàn khi có overlay khác mà không tắt cơ chế bảo mật chạm của Android.",
+          "Sửa lỗi hết lượt tự phục hồi và nhận diện sai trạng thái khỏe mạnh: reset SessionRecoveryPolicy khi phiên khởi động thành công, kiểm tra sampler và Binder còn sống trong isRuntimeSessionHealthy(), yêu cầu input Binder còn sống trong probeCapabilities(), giữ nguyên capability profile đã xác minh trong bộ nhớ khi probe lỗi tạm thời, retry có giới hạn cho lỗi IPC tạm thời ở Native Mode và khôi phục profile đang bật khi Shizuku kết nối lại (không tự bật lại nếu đã tắt thủ công)."
         ],
         "improvements": [
-          "Ẩn hai dòng Trạng thái (chế độ Native) và Màn hình DeX trong phần Cài đặt chung (loại bỏ tiêu đề, thông tin trạng thái và khoảng trống thừa) nhưng giữ nguyên toàn bộ logic nhận diện và quản lý trạng thái/màn hình DeX bên dưới.",
-          "Giữ nguyên toàn bộ Stable 0.1.0: tương thích Multi Monitor, fallback cạnh màn hình/taskbar, hệ số kích thước 90%, giao diện 3 tab, Color Picker, Hướng dẫn nhanh, tooltip và trạng thái đã bỏ Mouse Click Highlight."
+          "Giữ nguyên toàn bộ Stable 0.1.1: bản vá ẩn/hiện con trỏ khi xem video (TYPE_NULL / 10119), tương thích Multi Monitor, fallback cạnh màn hình/taskbar DEV12, hệ số 90%, giao diện Cài đặt chung đã ẩn 2 dòng trạng thái, Color Picker, Hướng dẫn nhanh, tooltip và trạng thái đã bỏ Mouse Click Highlight."
         ]
       }
     }
   },
-  "releaseState": "stable",
+  "releaseState": "dev",
   "distributionApproved": true,
   "category": "display",
   "iconName": "ic_cursor_fx",

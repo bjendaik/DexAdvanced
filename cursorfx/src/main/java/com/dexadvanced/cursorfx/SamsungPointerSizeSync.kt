@@ -60,6 +60,22 @@ object SamsungPointerSizeSync {
     fun effectiveSizePxForStep(step: Int): Int =
         (BASE_POINTER_SIZE_PX * effectiveCursorScaleForStep(step)).roundToInt().coerceIn(32, 128)
 
+    /**
+     * Compensates Samsung One UI's native `PointerIcon` scaling (`scale = (step + 1) / 2f`).
+     * Because Samsung scales custom `PointerIcon` bitmaps again by `scaleForStep(step)`,
+     * passing `effectiveSizePx` directly caused double-scaling (`97.5px` at 150%, `172px` at 200%)
+     * inside Taskbar / Popup / Samsung Settings regions. Dividing by `scaleForStep(step)` makes
+     * the displayed native fallback cursor match Full Overlay (`43px / 65px / 86px`, 90% of Samsung base).
+     */
+    fun nativeInputSizeForStep(targetPx: Int, step: Int): Int {
+        val samsungScale = scaleForStep(step)
+        return (targetPx / samsungScale).roundToInt().coerceAtLeast(1)
+    }
+
+    /** Single native `PointerIcon` input pixel size matching [effectiveSizePxForStep] after Samsung scaling. */
+    fun nativeInputSizePxForStep(step: Int): Int =
+        nativeInputSizeForStep(effectiveSizePxForStep(step), step)
+
     /** Maps a legacy DEV.2–DEV.4 `sizePx` value cleanly to the nearest Samsung step `1..3`. */
     fun nearestStepForLegacySizePx(sizePx: Int): Int = when {
         sizePx >= 84 -> 3

@@ -132,7 +132,7 @@ class CursorFxRuntimeService : Service(), DisplayManager.DisplayListener {
         if (!CursorFxController.isRuntimeSessionHealthy()) {
             CursorFxController.reconcilePendingRestoreIfNeeded(app, "runtime_shizuku_reconnected")
             if (dexId > 0) {
-                CursorFxController.onDexConnected(app, dexId)
+                CursorFxController.onShizukuReconnected(app, dexId)
             }
         }
     }

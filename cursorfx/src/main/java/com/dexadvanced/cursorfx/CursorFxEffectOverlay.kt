@@ -615,9 +615,54 @@ object CursorFxEffectOverlay {
         fun updateTransform(transform: CursorCoordinateMapper.PreparedTransform)
     }
 
+    private const val OVERLAY_SAFE_ALPHA_HEADROOM_CAP = 0.75f
+    private val trackedOverlayWindows = ArrayList<Pair<WindowManager, View>>(2)
+    private val trackedOverlayCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+    private fun applySafePassThroughParams(lp: WindowManager.LayoutParams, alphaLimit: Float) {
+        lp.flags = lp.flags or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+        lp.alpha = alphaLimit.coerceIn(0.1f, OVERLAY_SAFE_ALPHA_HEADROOM_CAP)
+    }
+
+    /** Main-thread-only deterministic removal of all tracked CursorFX overlay windows. */
+    private fun removeTrackedOverlaysOnMain(): Boolean {
+        if (trackedOverlayWindows.isEmpty()) return true
+        val snapshot = ArrayList(trackedOverlayWindows)
+        for (entry in snapshot) {
+            val (oldWm, oldView) = entry
+            val removed = runCatching { oldWm.removeViewImmediate(oldView) }.isSuccess ||
+                !oldView.isAttachedToWindow ||
+                runCatching { oldWm.removeView(oldView) }.isSuccess
+            if (removed || !oldView.isAttachedToWindow) {
+                trackedOverlayWindows.remove(entry)
+            }
+        }
+        trackedOverlayCount.set(trackedOverlayWindows.size)
+        return trackedOverlayWindows.isEmpty()
+    }
+
+    private fun recordTrackedOverlayOnMain(wm: WindowManager, view: View) {
+        if (trackedOverlayWindows.none { it.second === view }) {
+            trackedOverlayWindows.add(wm to view)
+            trackedOverlayCount.set(trackedOverlayWindows.size)
+        }
+    }
+
     fun isRunning(): Boolean = attachedRootView != null && attachedDisplayId > 0
 
     fun isFullCursorOverlayActive(): Boolean = isRunning() && fullCursorEnabled
+
+    /** True when the dedicated frame sampler thread is actively running. */
+    fun isSamplerAlive(): Boolean = samplingActive.get() && samplerThread?.isAlive == true
+
+    /** Number of WindowManager overlay views currently tracked by CursorFX (must be <= 1). */
+    fun trackedOverlayViewCount(): Int = trackedOverlayCount.get()
 
     /**
      * Returns true ONLY when Binder & InputManager are genuinely responding (`pointerSource != "unknown"`)
@@ -760,7 +805,7 @@ object CursorFxEffectOverlay {
 
         val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForStep(settings.pointerSizeStep)
         currentEffectivePointerSizePx = effectiveSize
-        val cache = prebuiltCache ?: CursorRenderCache.build(app, profile, effectiveSize)
+        val cache = prebuiltCache ?: CursorRenderCache.build(app, profile, effectiveSize, settings.pointerSizeStep)
         updateRenderCache(cache)
 
         val ready = CompletableDeferred<Boolean>()
@@ -937,10 +982,25 @@ object CursorFxEffectOverlay {
         currentGeometry = null
         watchdogStatusText = "stopped"
 
-        if (view != null && wm != null) {
-            mainHandler.post {
+        if (view != null || wm != null || trackedOverlayCount.get() > 0) {
+            val cleanup = Runnable {
                 renderer?.stopLoop()
-                runCatching { wm.removeViewImmediate(view) }
+                if (view != null && wm != null) {
+                    val removed = runCatching { wm.removeViewImmediate(view) }.isSuccess ||
+                        !view.isAttachedToWindow ||
+                        runCatching { wm.removeView(view) }.isSuccess
+                    if (removed || !view.isAttachedToWindow) {
+                        trackedOverlayWindows.removeAll { it.second === view }
+                    } else if (trackedOverlayWindows.none { it.second === view }) {
+                        trackedOverlayWindows.add(wm to view)
+                    }
+                }
+                removeTrackedOverlaysOnMain()
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                cleanup.run()
+            } else {
+                mainHandler.post(cleanup)
             }
         }
     }
@@ -1063,14 +1123,19 @@ object CursorFxEffectOverlay {
         preparedTransformRef.set(initialTransform)
         activeTaskbarRect = regionPolicy.primaryTaskbarRect(geom)
 
-        // DEV.7 ANDROID 12–17 UNTRUSTED-TOUCH PASS-THROUGH FIX:
+        // DEV.7 / 0.1.2 ANDROID 12–17 UNTRUSTED-TOUCH PASS-THROUGH FIX:
         // Android's InputDispatcher blocks left/right mouse clicks & hover pass-through and displays
-        // "App is not optimized for the current Android version" if a TYPE_APPLICATION_OVERLAY with
-        // FLAG_NOT_TOUCHABLE has LayoutParams.alpha > InputManager.getMaximumObscuringOpacityForTouch() (0.8f).
+        // "App is not optimized for the current Android version" if the combined opacity of non-trusted
+        // TYPE_APPLICATION_OVERLAY windows with FLAG_NOT_TOUCHABLE exceeds maximumObscuringOpacityForTouch (0.8f).
+        // Query from the DeX overlay context (fallback to app) and cap at 0.75f to leave headroom for other overlays.
         val maxTouchOpacity = runCatching {
-            app.getSystemService(InputManager::class.java)?.maximumObscuringOpacityForTouch
+            overlayCtx.getSystemService(InputManager::class.java)?.maximumObscuringOpacityForTouch
+                ?: app.getSystemService(InputManager::class.java)?.maximumObscuringOpacityForTouch
         }.getOrNull()
-        val safeOverlayAlpha = HybridCursorStateMachine.computeSafePassThroughOverlayAlpha(maxTouchOpacity)
+        val safeOverlayAlpha = minOf(
+            HybridCursorStateMachine.computeSafePassThroughOverlayAlpha(maxTouchOpacity),
+            OVERLAY_SAFE_ALPHA_HEADROOM_CAP,
+        )
         currentOverlayAlpha = safeOverlayAlpha
 
         // DEV.4 FULL-DISPLAY COVERAGE FIX:
@@ -1148,6 +1213,7 @@ object CursorFxEffectOverlay {
                     if (lp != null) {
                         lp.width = refreshed.logicalWidth
                         lp.height = refreshed.logicalHeight
+                        applySafePassThroughParams(lp, currentOverlayAlpha)
                         attachedLayoutParams = lp
                         runCatching { curWm.updateViewLayout(curView, lp) }
                     }
@@ -1167,8 +1233,18 @@ object CursorFxEffectOverlay {
 
         mainHandler.post {
             if (attachedRootView !== rootView || overlaySessionToken.get() != mySessionToken) return@post
+            // Never stack two CursorFX overlays on screen (prevents lag + combined alpha > 0.8f touch block!).
+            if (!removeTrackedOverlaysOnMain()) {
+                watchdogStatusText = "duplicate_overlay_blocked"
+                firstFrameReadyDeferred?.complete(false)
+                healthFailureCallback?.invoke("duplicate_overlay_blocked")
+                stop()
+                return@post
+            }
+            applySafePassThroughParams(params, safeOverlayAlpha)
             val added = runCatching {
                 wm.addView(rootView, params)
+                recordTrackedOverlayOnMain(wm, rootView)
                 rootView.requestApplyInsets()
                 renderer.startLoop(CursorFrameScheduler.SchedulerMode.VSYNC_PRIMARY)
             }.isSuccess
@@ -1256,7 +1332,16 @@ object CursorFxEffectOverlay {
             }
             val swapped = runCatching {
                 oldRenderer?.stopLoop()
-                runCatching { wm.removeViewImmediate(oldView) }
+                val oldRemoved = runCatching { wm.removeViewImmediate(oldView) }.isSuccess ||
+                    !oldView.isAttachedToWindow ||
+                    runCatching { wm.removeView(oldView) }.isSuccess
+                if (oldRemoved || !oldView.isAttachedToWindow) {
+                    trackedOverlayWindows.removeAll { it.second === oldView }
+                }
+                if (!removeTrackedOverlaysOnMain()) {
+                    error("duplicate_overlay_still_attached")
+                }
+                applySafePassThroughParams(lp, currentOverlayAlpha)
                 val sv = HardwareSurfaceCursorView(
                     context = overlayCtx,
                     sessionToken = sessionToken,
@@ -1272,6 +1357,7 @@ object CursorFxEffectOverlay {
                 localSurfaceAlive = false
                 overlayLaidOut = false
                 wm.addView(sv, lp)
+                recordTrackedOverlayOnMain(wm, sv)
                 sv.requestApplyInsets()
                 sv.startLoop(CursorFrameScheduler.SchedulerMode.BACKGROUND_FALLBACK)
             }.isSuccess

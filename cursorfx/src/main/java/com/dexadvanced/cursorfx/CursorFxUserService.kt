@@ -222,7 +222,7 @@ class CursorFxUserService @JvmOverloads constructor(
             .toString()
 
         CursorFxPolicy.ServiceReply(
-            ok = input.inputManager != null,
+            ok = input.inputManager != null && input.inputBinder?.isBinderAlive == true,
             code = if (mc.available) "CAPABILITIES_FULL" else "CAPABILITIES_NATIVE_ONLY",
             active = activeSessionOwned || forceHideActive || leaseSessionId != null,
             apiUsed = mc.methodSignature.ifBlank { activeApiUsed },
@@ -2523,7 +2523,7 @@ class CursorFxUserService @JvmOverloads constructor(
 
     private fun appendEnvHeader(diag: StringBuilder, dexDisplayId: Int) {
         diag.appendLine("=== CursorFX Diagnostics ===")
-        diag.appendLine("module=cursorfx version=0.1.1 uid=${Process.myUid()} pid=${Process.myPid()}")
+        diag.appendLine("module=cursorfx version=0.1.2-dev.1 uid=${Process.myUid()} pid=${Process.myPid()}")
         diag.appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         diag.appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT} oneui=${readProp("ro.build.version.oneui")}")
         diag.appendLine("dexDisplayId=$dexDisplayId")

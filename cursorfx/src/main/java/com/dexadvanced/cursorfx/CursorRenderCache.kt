@@ -85,6 +85,7 @@ class CursorRenderCache private constructor(
             context: Context,
             profile: CursorProfile,
             effectiveSizePx: Int = SamsungPointerSizeSync.effectiveSizePxForStep(SamsungPointerSizeSync.DEFAULT_STEP),
+            samsungSizeStep: Int = SamsungPointerSizeSync.DEFAULT_STEP,
         ): CursorRenderCache {
             val baseApp = profile.appearance.normalizedForDev5(effectiveSizePx)
             val map = LinkedHashMap<CursorRole, CachedRoleAsset>(CursorRole.entries.size)
@@ -114,11 +115,36 @@ class CursorRenderCache private constructor(
             }
 
             // Pre-encode static frame 0 of NORMAL cursor ONCE for instant Hybrid Native Bitmap fallback.
+            // Compensate Samsung's native PointerIcon multiplier (`scaleForStep`) so Native Fallback
+            // matches Full Overlay size at 100%/150%/200% instead of double-scaling over Taskbar/Settings.
             val normalFrame = map[CursorRole.NORMAL]?.frames?.firstOrNull()
-            val fallbackPng = if (normalFrame != null && !normalFrame.bitmap.isRecycled) {
-                CursorBitmapFactory.encodePng(normalFrame.bitmap)
+            val fallbackPng: ByteArray?
+            val fallbackHx: Float
+            val fallbackHy: Float
+            if (normalFrame != null && !normalFrame.bitmap.isRecycled) {
+                val srcBmp = normalFrame.bitmap
+                val nativeW = SamsungPointerSizeSync.nativeInputSizeForStep(srcBmp.width, samsungSizeStep)
+                val nativeH = SamsungPointerSizeSync.nativeInputSizeForStep(srcBmp.height, samsungSizeStep)
+                if (nativeW == srcBmp.width && nativeH == srcBmp.height) {
+                    fallbackPng = CursorBitmapFactory.encodePng(srcBmp)
+                    fallbackHx = normalFrame.hotspotX
+                    fallbackHy = normalFrame.hotspotY
+                } else {
+                    val scaled = Bitmap.createScaledBitmap(srcBmp, nativeW, nativeH, true).apply {
+                        density = Bitmap.DENSITY_NONE
+                    }
+                    fallbackPng = try {
+                        CursorBitmapFactory.encodePng(scaled)
+                    } finally {
+                        if (scaled !== srcBmp && !scaled.isRecycled) scaled.recycle()
+                    }
+                    fallbackHx = normalFrame.hotspotX * (nativeW.toFloat() / srcBmp.width.coerceAtLeast(1))
+                    fallbackHy = normalFrame.hotspotY * (nativeH.toFloat() / srcBmp.height.coerceAtLeast(1))
+                }
             } else {
-                null
+                fallbackPng = null
+                fallbackHx = 0f
+                fallbackHy = 0f
             }
 
             return CursorRenderCache(
@@ -127,8 +153,8 @@ class CursorRenderCache private constructor(
                 oemRoleOverrides = profile.oemRoleOverrides,
                 hasCustomNormalCursor = hasCustomNormal,
                 nativeFallbackPngBytes = fallbackPng,
-                nativeFallbackHotspotX = normalFrame?.hotspotX ?: 0f,
-                nativeFallbackHotspotY = normalFrame?.hotspotY ?: 0f,
+                nativeFallbackHotspotX = fallbackHx,
+                nativeFallbackHotspotY = fallbackHy,
                 roles = map,
             )
         }

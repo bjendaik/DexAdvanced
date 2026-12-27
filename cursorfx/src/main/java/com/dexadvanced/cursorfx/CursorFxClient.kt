@@ -352,6 +352,13 @@ object CursorFxClient {
         }
     }
 
+    /** Fast local check whether the cached Shizuku UserService Binder is currently bound and alive (zero RPC). */
+    fun isBinderAlive(): Boolean {
+        if (boundService == null) return false
+        val binder = boundBinder ?: return false
+        return runCatching { binder.isBinderAlive }.getOrDefault(false)
+    }
+
     fun invalidateLocalCache() {
         if (sessionMutex.tryLock()) {
             try {
