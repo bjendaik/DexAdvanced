@@ -280,7 +280,7 @@
       "id": "displaycontrol",
       "title": "Display Control",
       "description": "Manage display resolution, scaling, refresh rates, and brightness.",
-      "version": "1.2.0-dev.2",
+      "version": "1.2.0-dev.3",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -316,46 +316,38 @@
       "category": "display",
       "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
       "filename": "DexAdvanced-displaycontrol.apk",
-      "size": 5644574,
-      "sha256": "1f1f8f92bad26bf27a764b78c1af00e1e4402fdfc61a3437c17b5eb6b712230c",
+      "size": 5665054,
+      "sha256": "cc7b084bd8ef9988b4a0fffbb5e26e50b2c8f89ebe170b9b8a569b37203a047a",
       "releaseNotes": {
-        "version": "1.2.0-dev.2",
+        "version": "1.2.0-dev.3",
         "releaseDate": "2026-12-27",
         "translations": {
           "en": {
             "features": [
-              "Merged Android DisplayManager and Shizuku display inventories so detected displays stay visible read-only even before Shizuku finishes enumeration, with reconnect cache and detection diagnostics.",
-              "Decoupled Samsung Resolution Unlock from Qualcomm HAL with explicit capability states (BINDER_WRITABLE, LEGACY_WRITABLE, LEGACY_READ_ONLY, DENIED, UNAVAILABLE) for Exynos and older One UI compatibility.",
-              "Read MultiStar repositories read-only (including multistar_setting_json_repository, multistar_all_setting_repository, and multistar_master_setting) and tracked MultiStar, runtime, requested, and managed states independently."
+              "Added Automatic DeX Session Recovery (experimental DEV, enabled by default with no extra toggle): monitors wired DeX workspace loss after a concurrent wireless DeX display disconnects using read-only dumpsys inspection and triggers QualcommModeController.reconnectTo() with the current physical timing."
             ],
             "fixes": [
-              "Switched MultiStar sync to one-way (MultiStar -> DexAdvanced): DexAdvanced no longer writes back to MultiStar JSON or treats unchanged MultiStar OFF as a reason to undo a DexAdvanced toggle.",
-              "Fixed ShizukuManager.refresh() dropping mid-flight display events by adding coalesced pending refresh, session generation guards, and capped error backoff.",
-              "Isolated per-display and per-field errors in DisplayDetectionManager, rejected transient Display IDs as stable identities, and locked privileged controls on unverified or reconnecting displays.",
-              "Guarded tryModeInternal() and verifiedSamsung() against calling Qualcomm when Qualcomm HAL is unavailable, and stopped substituting Phone Panel Pacing or >60 Hz signal as Samsung Resolution Unlock ON.",
-              "Fixed AutoApplyState so runtime drift triggers reapply even after a prior successful apply, while transient empty snapshots (<3s) do not reset retry counts or trigger reconnect loops."
+              "Added corroborated multi-signal fault detection (missing/invisible SecondaryLauncher paired with broken/invisible Desk root task, evacuated desktop tasks, or lost focus with zero visible tasks) with a 2.5s debounce, 2s topology-settle gate, and 30s cooldown so focus null or an empty workspace alone never triggers recovery.",
+              "Prevented races between automatic recovery, AutoApplyState, manual mode changes (tryModeInternal/appPacing), pending trials, rollbacks, foreign SurfaceFlinger pacesetters, multiple external displays, and devices without Qualcomm HAL.",
+              "Delivered DisplayListener topology events to the watchdog even when phone panel pacing is inactive so wireless DeX disconnects are detected promptly while keeping idle polling off once the 60s watch window expires."
             ],
             "improvements": [
-              "Separated Physical mode (Qualcomm/SurfaceFlinger) from Android metadata labels and added Android/Shizuku ID, physical ID source, identity verification, snapshot age, and reconnect diagnostics.",
-              "Preserved QualcommModeController, ExternalPacesetter, and VERIFIED_WITH_METADATA_MISMATCH unchanged; bumped USER_SERVICE_VERSION to 84. Not yet verified on physical hardware (DEV build)."
+              "Preserved all DEV 2 features (one-way MultiStar -> DexAdvanced sync, Exynos/legacy support, unified display detection, Saved Profile, Phone Panel Pacing, External Pacesetter, QualcommModeController, and VERIFIED_WITH_METADATA_MISMATCH) without modifying Base, Core, Saved Profiles, or MultiStar settings.",
+              "Exported workspace recovery diagnostics (state, reason, count, last attempt timestamp) in status() and bumped USER_SERVICE_VERSION to 85. Same-timing Qualcomm reconnect is supported in code but remains experimental until verified on SM-S928B hardware."
             ]
           },
           "vi": {
             "features": [
-              "Hợp nhất danh sách màn hình từ Android DisplayManager và Shizuku để màn hình vẫn hiển thị ở chế độ chỉ đọc khi Shizuku chưa dò đủ, kèm cache khi reconnect và thông tin chẩn đoán nhận diện.",
-              "Tách độc lập Samsung Resolution Unlock khỏi Qualcomm HAL với các trạng thái năng lực rõ ràng (BINDER_WRITABLE, LEGACY_WRITABLE, LEGACY_READ_ONLY, DENIED, UNAVAILABLE) để tương thích Exynos và One UI cũ.",
-              "Đọc chỉ-đọc các repository MultiStar (multistar_setting_json_repository, multistar_all_setting_repository, multistar_master_setting) và tách độc lập trạng thái MultiStar, runtime, yêu cầu từ DexAdvanced và phiên quản lý."
+              "Bổ sung Automatic DeX Session Recovery (thử nghiệm DEV, mặc định hoạt động, không thêm công tắc): tự theo dõi lỗi mất workspace DeX có dây sau khi ngắt DeX không dây song song bằng dumpsys chỉ-đọc và gọi QualcommModeController.reconnectTo() với chính timing vật lý hiện tại."
             ],
             "fixes": [
-              "Chuyển đồng bộ MultiStar sang một chiều (MultiStar -> DexAdvanced): DexAdvanced không còn ghi ngược vào JSON MultiStar và không để giá trị MultiStar OFF cũ hoàn tác thao tác vừa bật trong DexAdvanced.",
-              "Sửa lỗi ShizukuManager.refresh() bỏ lỡ sự kiện màn hình khi đang refresh bằng cơ chế coalescing pending refresh, kiểm tra generation và retry có giới hạn.",
-              "Cô lập lỗi theo từng màn hình và từng trường thông tin trong DisplayDetectionManager, không dùng Display ID tạm làm stable identity và khóa thao tác đặc quyền khi màn hình chưa xác minh hoặc đang reconnect.",
-              "Bổ sung guard cho tryModeInternal() và verifiedSamsung() để không gọi Qualcomm khi thiếu Qualcomm HAL; không dùng Phone Panel Pacing hoặc tín hiệu >60 Hz để suy luận Samsung Resolution Unlock đang ON.",
-              "Sửa AutoApplyState để tự áp lại khi runtime bị lệch dù trước đó từng áp thành công, đồng thời không reset bộ đếm retry khi snapshot rỗng tạm thời (<3 giây) để tránh vòng lặp reconnect."
+              "Phát hiện lỗi dựa trên nhiều dấu hiệu kết hợp (thiếu/ẩn SecondaryLauncher đi kèm Desk root task lỗi/ẩn, task desktop bị đẩy về display 0 hoặc mất focus kèm 0 task hiển thị) với debounce 2,5 giây, chờ ổn định topology 2 giây và cooldown 30 giây; không tự phục hồi chỉ vì focus null hoặc workspace trống.",
+              "Ngăn xung đột giữa tự phục hồi với AutoApplyState, thao tác đổi mode thủ công (tryModeInternal/appPacing), phiên trial đang chờ, rollback, nguồn nhịp SurfaceFlinger của ứng dụng khác, nhiều màn hình ngoài và thiết bị không có Qualcomm HAL.",
+              "Chuyển tiếp sự kiện DisplayListener vào watchdog cả khi không dùng phone panel pacing để nhận biết ngắt DeX không dây kịp thời, đồng thời ngừng polling khi hết cửa sổ theo dõi 60 giây."
             ],
             "improvements": [
-              "Phân biệt rõ Mode tín hiệu vật lý (Qualcomm/SurfaceFlinger) với metadata Android; bổ sung chẩn đoán ID Android/Shizuku, Physical ID & nguồn, trạng thái xác minh identity, tuổi snapshot và reconnect.",
-              "Giữ nguyên QualcommModeController, ExternalPacesetter và VERIFIED_WITH_METADATA_MISMATCH; nâng USER_SERVICE_VERSION lên 84. Chưa nghiệm thu trên thiết bị thật (bản DEV)."
+              "Giữ nguyên toàn bộ tính năng DEV 2 (đồng bộ một chiều MultiStar -> DexAdvanced, hỗ trợ Exynos/One UI cũ, hợp nhất nhận diện màn hình, Saved Profile, Phone Panel Pacing, External Pacesetter, QualcommModeController và VERIFIED_WITH_METADATA_MISMATCH); không sửa Base, Core, Saved Profile hay cấu hình MultiStar.",
+              "Bổ sung thông tin chẩn đoán phục hồi workspace (trạng thái, lý do, số lần, thời điểm gần nhất) vào status() và nâng USER_SERVICE_VERSION lên 85. Reconnect Qualcomm cùng timing được hỗ trợ ở tầng mã nguồn nhưng vẫn là tính năng thử nghiệm DEV cho đến khi nghiệm thu trên SM-S928B thật."
             ]
           }
         }
