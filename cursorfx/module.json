@@ -5,32 +5,46 @@
     "en": "Cursor Effects",
     "vi": "Hiệu ứng con trỏ"
   },
-  "version": "0.1.2-dev.7",
+  "version": "0.1.2",
   "releaseNotes": {
-    "version": "0.1.2-dev.7",
+    "version": "0.1.2",
     "releaseDate": "2026-12-27",
     "translations": {
       "en": {
         "features": [
-          "Added two-way cursor size sync between Samsung Settings and CursorFX while CursorFX is ON: Samsung step 1 <-> Normal (NORMAL), Samsung step 2 <-> Large (LARGE), and Samsung steps 3..9 are capped back to 2 (Large) using DEV6's verified Shizuku Shell executor (/system/bin/settings put/get). Turning CursorFX OFF immediately stops syncing and limiting so all 9 Samsung steps remain available."
+          "Added Normal (~43px target) and Large (~86px target) cursor size options with fixed 90% scaling.",
+          "Added two-way cursor size sync between Samsung Settings and CursorFX while CursorFX is ON (step 1 <-> Normal, step 2 <-> Large).",
+          "Added a Shizuku Shell limit capping Samsung pointer size at step 2 while CursorFX is active; all 9 steps work normally again when turned OFF."
         ],
-        "fixes": [],
+        "fixes": [
+          "Fixed cases of lost mouse click responsiveness via single-overlay tracking and safe pass-through opacity headroom.",
+          "Improved transient Cursor API error handling, Binder/sampler health checks, and bounded runtime recovery.",
+          "Improved Native Bitmap sizing consistency and sharpness using the DEV3 single-pass pipeline."
+        ],
         "improvements": [
-          "Moved the Normal / Large \"Cursor size\" selector directly below the Live Preview box in General Settings and removed the duplicate from the Cursor tab while preserving hotspot dragging, animated cursor previews, fixed 0.9f scaling, DEV3 Native Bitmap sharpness, Multi Monitor compatibility, and all DEV6 fixes."
+          "Improved overall CursorFX stability and moved the Normal / Large size selector directly below Live Preview in General Settings.",
+          "Preserved Multi Monitor compatibility, DEV12 fallbacks, browser video auto-hide recovery, Color Picker, tooltips, and existing performance."
         ]
       },
       "vi": {
         "features": [
-          "Bổ sung đồng bộ kích thước con trỏ hai chiều giữa Cài đặt Samsung và CursorFX khi CursorFX đang bật: Samsung mức 1 <-> Bình thường (NORMAL), mức 2 <-> Lớn (LARGE), mức 3–9 tự đưa về mức 2 (Lớn) bằng cơ chế Shell qua Shizuku đã xác minh từ DEV6 (/system/bin/settings put/get). Khi tắt CursorFX, ngừng đồng bộ và giới hạn ngay để chỉnh đủ 9 mức."
+          "Bổ sung hai tùy chọn kích thước Bình thường (~43px) và Lớn (~86px) với hệ số kích thước cố định 90%.",
+          "Đồng bộ kích thước hai chiều với Samsung khi CursorFX đang bật (mức 1 <-> Bình thường, mức 2 <-> Lớn).",
+          "Giới hạn kích thước Samsung tối đa mức 2 qua Shizuku khi CursorFX đang hoạt động; khôi phục đủ 9 mức khi tắt CursorFX."
         ],
-        "fixes": [],
+        "fixes": [
+          "Khắc phục các trường hợp mất phản hồi click chuột nhờ theo dõi overlay đơn và giới hạn độ mờ xuyên click an toàn.",
+          "Cải thiện xử lý lỗi Cursor API tạm thời, kiểm tra sức khỏe Binder/sampler và phục hồi runtime có giới hạn.",
+          "Cải thiện kích thước và độ sắc nét Native Bitmap theo pipeline DEV3."
+        ],
         "improvements": [
-          "Chuyển mục \"Kích thước con trỏ\" (Bình thường / Lớn) xuống ngay bên dưới khung Xem trước trực tiếp trong Cài đặt chung và bỏ mục trùng ở tab Tùy chỉnh con trỏ; giữ nguyên kéo hotspot, preview ANI, hệ số cố định 0.9f, độ nét Native Bitmap DEV3, Multi Monitor và toàn bộ bản vá DEV6."
+          "Cải thiện độ ổn định của CursorFX và chuyển tùy chọn kích thước về ngay dưới mục Xem trước trực tiếp trong Cài đặt chung.",
+          "Duy trì khả năng tương thích Multi Monitor, fallback DEV12, khôi phục con trỏ khi xem video, Color Picker, tooltip và bảo toàn hiệu năng hiện có."
         ]
       }
     }
   },
-  "releaseState": "dev",
+  "releaseState": "stable",
   "distributionApproved": true,
   "category": "display",
   "iconName": "ic_cursor_fx",
