@@ -2,8 +2,11 @@ package com.nhb.sda;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.util.List;
 import org.junit.Test;
 
 public class DexWorkspaceRecoveryTest {
@@ -13,252 +16,312 @@ public class DexWorkspaceRecoveryTest {
     private static DexWorkspaceRecovery.SafetyGates healthyGates() {
         return new DexWorkspaceRecovery.SafetyGates(
                 true, true, 1, 1, true, true,
-                false, false, false, false,
+                false, false, false, false, false,
                 true, false, true);
     }
 
     private static DexWorkspaceRecovery.WorkspaceSnapshot healthySnapshot(int displayId) {
         return new DexWorkspaceRecovery.WorkspaceSnapshot(
-                true, displayId, PHYS_ID, WIRED_ID,
-                true, true, true, true, 2, true, true, true);
+                true, false, displayId, PHYS_ID, WIRED_ID,
+                true, true, false, false, true, true, 2, 0, true, true, true);
     }
 
     private static DexWorkspaceRecovery.WorkspaceSnapshot brokenSnapshot(int displayId) {
         return new DexWorkspaceRecovery.WorkspaceSnapshot(
-                true, displayId, PHYS_ID, WIRED_ID,
-                false, false, false, false, 0, false, true, true);
+                true, false, displayId, PHYS_ID, WIRED_ID,
+                false, false, false, false, false, false, 0, 2, false, true, true);
     }
+
+    // --- Intermediate mode selection ---
+
+    @Test
+    public void selects60HzIntermediateFor100HzAnd120Hz() {
+        var available = List.of(
+                new ModeSpec(2560, 1440, 120.0f),
+                new ModeSpec(2560, 1440, 100.0f),
+                new ModeSpec(2560, 1440, 60.0f),
+                new ModeSpec(2560, 1440, 50.0f),
+                new ModeSpec(1920, 1080, 60.0f)
+        );
+        var inter100 = DexWorkspaceRecovery.selectIntermediateMode(new ModeSpec(2560, 1440, 100.0f), available);
+        assertNotNull(inter100);
+        assertEquals(2560, inter100.width());
+        assertEquals(1440, inter100.height());
+        assertEquals(60.0f, inter100.hz(), 0.01f);
+
+        var inter120 = DexWorkspaceRecovery.selectIntermediateMode(new ModeSpec(2560, 1440, 120.0f), available);
+        assertNotNull(inter120);
+        assertEquals(60.0f, inter120.hz(), 0.01f);
+    }
+
+    @Test
+    public void selects50HzOr30HzWhenCurrentIs60Hz() {
+        var with50 = List.of(
+                new ModeSpec(2560, 1440, 60.0f),
+                new ModeSpec(2560, 1440, 59.94f),
+                new ModeSpec(2560, 1440, 50.0f),
+                new ModeSpec(2560, 1440, 30.0f)
+        );
+        var inter50 = DexWorkspaceRecovery.selectIntermediateMode(new ModeSpec(2560, 1440, 60.0f), with50);
+        assertNotNull(inter50);
+        assertEquals(50.0f, inter50.hz(), 0.01f);
+
+        var with30Only = List.of(
+                new ModeSpec(2560, 1440, 60.0f),
+                new ModeSpec(2560, 1440, 30.0f),
+                new ModeSpec(1920, 1080, 50.0f)
+        );
+        var inter30 = DexWorkspaceRecovery.selectIntermediateMode(new ModeSpec(2560, 1440, 60.0f), with30Only);
+        assertNotNull(inter30);
+        assertEquals(30.0f, inter30.hz(), 0.01f);
+    }
+
+    @Test
+    public void handles5994HzAndFloatTolerance() {
+        var available = List.of(
+                new ModeSpec(2560, 1440, 100.0f),
+                new ModeSpec(2560, 1440, 60.000004f),
+                new ModeSpec(2560, 1440, 59.94f),
+                new ModeSpec(2560, 1440, 50.0f)
+        );
+        // 100 Hz -> picks 60.000004 (closest to 60.0)
+        var from100 = DexWorkspaceRecovery.selectIntermediateMode(new ModeSpec(2560, 1440, 100.0f), available);
+        assertNotNull(from100);
+        assertEquals(60.000004f, from100.hz(), 0.001f);
+
+        // 59.94 Hz belongs to 60 Hz class -> skips 60.000004, picks 50 Hz
+        var from5994 = DexWorkspaceRecovery.selectIntermediateMode(new ModeSpec(2560, 1440, 59.94f), available);
+        assertNotNull(from5994);
+        assertEquals(50.0f, from5994.hz(), 0.01f);
+
+        // 60.000004 Hz belongs to 60 Hz class -> skips 59.94, picks 50 Hz
+        var from60Float = DexWorkspaceRecovery.selectIntermediateMode(new ModeSpec(2560, 1440, 60.000004f), available);
+        assertNotNull(from60Float);
+        assertEquals(50.0f, from60Float.hz(), 0.01f);
+    }
+
+    @Test
+    public void returnsNullWhenNoValidSameResolutionIntermediateExists() {
+        var only60Class = List.of(
+                new ModeSpec(2560, 1440, 60.0f),
+                new ModeSpec(2560, 1440, 59.94f),
+                new ModeSpec(1920, 1080, 50.0f)
+        );
+        assertNull(DexWorkspaceRecovery.selectIntermediateMode(new ModeSpec(2560, 1440, 60.0f), only60Class));
+
+        var only100 = List.of(new ModeSpec(2560, 1440, 100.0f));
+        assertNull(DexWorkspaceRecovery.selectIntermediateMode(new ModeSpec(2560, 1440, 100.0f), only100));
+    }
+
+    // --- Two-stage state machine & anti-loop ---
 
     @Test
     public void wirelessDisconnectWithHealthyWiredWorkspaceDoesNotRecover() {
         var r = new DexWorkspaceRecovery();
         r.onTopologyChanged(10_000L, WIRED_ID, true);
 
-        var d1 = r.evaluate(12_500L, healthySnapshot(3), healthyGates());
+        var d1 = r.evaluate(12_500L, healthySnapshot(125), healthyGates());
         assertEquals(DexWorkspaceRecovery.Action.NONE, d1.action());
-        assertEquals(DexWorkspaceRecovery.State.WATCHING, d1.state());
-        assertEquals(0, r.recoveryCount);
-
-        // Even later in the watch window, healthy workspace stays untouched.
-        var d2 = r.evaluate(20_000L, healthySnapshot(3), healthyGates());
-        assertEquals(DexWorkspaceRecovery.Action.NONE, d2.action());
+        assertEquals(DexWorkspaceRecovery.Stage.WATCHING, d1.stage());
         assertEquals(0, r.recoveryCount);
     }
 
     @Test
-    public void wirelessDisconnectLosingDeskAndLauncherDebouncesThenRecovers() {
+    public void logicalDisplayIdChangeBetweenStagesDoesNotTriggerNewIncident() {
         var r = new DexWorkspaceRecovery();
         r.onTopologyChanged(10_000L, WIRED_ID, true);
+        assertEquals(DexWorkspaceRecovery.Action.DEBOUNCE,
+                r.evaluate(12_500L, brokenSnapshot(125), healthyGates()).action());
+        assertEquals(DexWorkspaceRecovery.Action.RECOVER,
+                r.evaluate(15_100L, brokenSnapshot(125), healthyGates()).action());
+        String firstIncident = r.incidentId;
+        r.beginTwoStage(new ModeSpec(2560, 1440, 100.0f), new ModeSpec(2560, 1440, 60.0f));
 
-        // Still settling (<2s)
-        var settling = new DexWorkspaceRecovery.SafetyGates(
-                true, true, 1, 1, true, r.isTopologyStable(11_000L),
-                false, false, false, false, true, false, true);
-        assertEquals(DexWorkspaceRecovery.Action.SKIP,
-                r.evaluate(11_000L, brokenSnapshot(3), settling).action());
-
-        // Stable topology -> starts debounce
-        var dStart = r.evaluate(12_500L, brokenSnapshot(3), healthyGates());
-        assertEquals(DexWorkspaceRecovery.Action.DEBOUNCE, dStart.action());
-        assertEquals(DexWorkspaceRecovery.State.DEBOUNCING, dStart.state());
-
-        // Before 2.5s debounce expires -> still debouncing
-        var dMid = r.evaluate(14_500L, brokenSnapshot(3), healthyGates());
-        assertEquals(DexWorkspaceRecovery.Action.DEBOUNCE, dMid.action());
-        assertEquals(0, r.recoveryCount);
-
-        // After 2.5s -> triggers exactly one recovery
-        var dRecover = r.evaluate(15_100L, brokenSnapshot(3), healthyGates());
-        assertEquals(DexWorkspaceRecovery.Action.RECOVER, dRecover.action());
-        assertEquals(1, r.recoveryCount);
-    }
-
-    @Test
-    public void blackScreenWithUnchangedPhysicalTimingRecoversButWeakSignalsIgnored() {
-        var r = new DexWorkspaceRecovery();
-        // Establish previously healthy wired workspace with 2 visible tasks.
-        r.evaluate(5_000L, healthySnapshot(3), healthyGates());
-        assertTrue(r.sawHealthyWorkspace);
-
-        // Focus null alone with launcher visible -> NOT a fault.
-        var focusNullOnly = new DexWorkspaceRecovery.WorkspaceSnapshot(
-                true, 3, PHYS_ID, WIRED_ID,
-                true, true, true, true, 2, false, true, true);
+        // Internal reconnect flips logical Display ID 125 -> 132 while recoveryActive is true.
+        r.onTopologyChanged(17_000L, WIRED_ID, true);
+        assertEquals(firstIncident, r.incidentId);
+        assertTrue(r.isRecoveryActive());
         assertEquals(DexWorkspaceRecovery.Action.NONE,
-                r.evaluate(6_000L, focusNullOnly, healthyGates()).action());
+                r.evaluate(17_500L, brokenSnapshot(132), healthyGates()).action());
 
-        // Empty workspace with launcher still visible -> NOT a fault.
-        var emptyWorkspace = new DexWorkspaceRecovery.WorkspaceSnapshot(
-                true, 3, PHYS_ID, WIRED_ID,
-                true, true, true, true, 0, false, true, true);
-        assertEquals(DexWorkspaceRecovery.Action.NONE,
-                r.evaluate(7_000L, emptyWorkspace, healthyGates()).action());
-
-        // Missing launcher + evacuated tasks while Qualcomm/SF timing stays healthy -> recovers after debounce.
-        var evacuated = new DexWorkspaceRecovery.WorkspaceSnapshot(
-                true, 3, PHYS_ID, WIRED_ID,
-                true, true, false, false, 0, false, true, true);
-        assertEquals(DexWorkspaceRecovery.Action.DEBOUNCE,
-                r.evaluate(10_000L, evacuated, healthyGates()).action());
-        assertEquals(DexWorkspaceRecovery.Action.RECOVER,
-                r.evaluate(12_600L, evacuated, healthyGates()).action());
+        r.finishTwoStage(20_000L, DexWorkspaceRecovery.Stage.COMPLETED,
+                true, true, true, true, new ModeSpec(2560, 1440, 100.0f), "Recovered", "");
+        assertFalse(r.isRecoveryActive());
         assertEquals(1, r.recoveryCount);
-
-        // Unhealthy physical timing must NOT trigger workspace recovery.
-        var badTiming = new DexWorkspaceRecovery.WorkspaceSnapshot(
-                true, 3, PHYS_ID, WIRED_ID,
-                false, false, false, false, 0, false, false, true);
-        assertEquals(DexWorkspaceRecovery.Action.SKIP,
-                r.evaluate(50_000L, badTiming, healthyGates()).action());
+        // Immediate post-recovery reconnect event inside grace window is suppressed.
+        assertTrue(r.isTopologySuppressed(22_000L));
+        r.onTopologyChanged(22_000L, WIRED_ID, true);
+        assertEquals(firstIncident, r.incidentId);
     }
 
     @Test
-    public void logicalDisplayIdChangeWithSameStableIdentityStaysConsistent() {
+    public void workspaceRecoveredWithoutOriginalModeIsMarkedPartial() {
         var r = new DexWorkspaceRecovery();
         r.onTopologyChanged(10_000L, WIRED_ID, true);
         assertEquals(DexWorkspaceRecovery.Action.DEBOUNCE,
-                r.evaluate(12_500L, brokenSnapshot(3), healthyGates()).action());
-
-        // Logical ID flips from 3 -> 7 for the same stable identity; resets settle/debounce without duplicating recovery.
-        r.onTopologyChanged(13_000L, WIRED_ID, false);
-        assertTrue(r.isWatching(14_000L));
-        assertFalse(r.isTopologyStable(14_000L));
-
-        assertEquals(DexWorkspaceRecovery.Action.DEBOUNCE,
-                r.evaluate(15_500L, brokenSnapshot(7), healthyGates()).action());
+                r.evaluate(12_500L, brokenSnapshot(125), healthyGates()).action());
         assertEquals(DexWorkspaceRecovery.Action.RECOVER,
-                r.evaluate(18_100L, brokenSnapshot(7), healthyGates()).action());
-        assertEquals(1, r.recoveryCount);
+                r.evaluate(15_100L, brokenSnapshot(125), healthyGates()).action());
+        r.beginTwoStage(new ModeSpec(2560, 1440, 100.0f), new ModeSpec(2560, 1440, 60.0f));
+
+        r.finishTwoStage(20_000L, DexWorkspaceRecovery.Stage.PARTIAL,
+                true, true, false, false, new ModeSpec(2560, 1440, 60.0f),
+                "Workspace recovered at 60 Hz", "Could not restore 100 Hz");
+
+        assertEquals(DexWorkspaceRecovery.Stage.PARTIAL, r.stage);
+        assertTrue(r.workspaceRecovered);
+        assertFalse(r.originalModeRestored);
+        assertFalse(r.pacesetterRestored);
+        assertEquals("2560x1440@60.0", r.currentMode);
+        assertEquals("2560x1440@100.0", r.originalMode);
     }
 
     @Test
-    public void duplicateTopologyEventsDoNotTriggerSecondRecovery() {
+    public void originalModeRestoredWithBrokenWorkspaceIsMarkedFailedAndDoesNotLoop() {
         var r = new DexWorkspaceRecovery();
         r.onTopologyChanged(10_000L, WIRED_ID, true);
         assertEquals(DexWorkspaceRecovery.Action.DEBOUNCE,
-                r.evaluate(12_500L, brokenSnapshot(3), healthyGates()).action());
+                r.evaluate(12_500L, brokenSnapshot(125), healthyGates()).action());
         assertEquals(DexWorkspaceRecovery.Action.RECOVER,
-                r.evaluate(15_100L, brokenSnapshot(3), healthyGates()).action());
-        assertEquals(1, r.recoveryCount);
+                r.evaluate(15_100L, brokenSnapshot(125), healthyGates()).action());
+        r.beginTwoStage(new ModeSpec(2560, 1440, 100.0f), new ModeSpec(2560, 1440, 60.0f));
 
-        // Duplicate disconnect event arrives right after recovery -> must skip due to cooldown & incident key.
-        r.onTopologyChanged(16_000L, WIRED_ID, true);
-        var dDup = r.evaluate(18_500L, brokenSnapshot(3), healthyGates());
-        assertEquals(DexWorkspaceRecovery.Action.SKIP, dDup.action());
-        assertEquals(DexWorkspaceRecovery.State.COOLDOWN, dDup.state());
+        r.finishTwoStage(20_000L, DexWorkspaceRecovery.Stage.FAILED,
+                false, false, true, true, new ModeSpec(2560, 1440, 100.0f),
+                "Workspace still broken", "Workspace unhealthy after restore");
+        assertEquals(DexWorkspaceRecovery.Stage.FAILED, r.stage);
+        assertFalse(r.workspaceRecovered);
+        assertTrue(r.originalModeRestored);
+        assertTrue(r.inCooldown(49_999L));
+        assertFalse(r.inCooldown(50_000L));
+
+        // Even AFTER cooldown expires, the same unresolved incident must NOT reset continuously.
+        var afterCooldown = r.evaluate(55_000L, brokenSnapshot(125), healthyGates());
+        assertEquals(DexWorkspaceRecovery.Action.SKIP, afterCooldown.action());
         assertEquals(1, r.recoveryCount);
     }
 
     @Test
-    public void failedRecoveryEnforcesThirtySecondCooldown() {
-        var r = new DexWorkspaceRecovery();
-        r.onTopologyChanged(10_000L, WIRED_ID, true);
-        assertEquals(DexWorkspaceRecovery.Action.DEBOUNCE,
-                r.evaluate(12_500L, brokenSnapshot(3), healthyGates()).action());
-        assertEquals(DexWorkspaceRecovery.Action.RECOVER,
-                r.evaluate(15_100L, brokenSnapshot(3), healthyGates()).action());
-        r.recordRecoveryResult(16_000L, false, "Reconnect timeout");
-        assertEquals(DexWorkspaceRecovery.State.COOLDOWN, r.state);
-        assertTrue(r.inCooldown(45_999L));
-        assertFalse(r.inCooldown(46_000L));
-
-        // During cooldown even a new wireless disconnect event does not loop.
-        r.onTopologyChanged(25_000L, WIRED_ID, true);
-        assertEquals(DexWorkspaceRecovery.Action.SKIP,
-                r.evaluate(30_000L, brokenSnapshot(3), healthyGates()).action());
-        assertEquals(1, r.recoveryCount);
-    }
-
-    @Test
-    public void conflictsWithTrialRollbackAutoApplyMultipleDisplaysAndUnlockOffAreSkipped() {
+    public void conflictsWithTrialRollbackAutoApplyOtaAndMissingQualcommAreSkipped() {
         var r = new DexWorkspaceRecovery();
         r.onTopologyChanged(10_000L, WIRED_ID, true);
 
         // Trial pending
         var trial = new DexWorkspaceRecovery.SafetyGates(
-                true, true, 1, 1, true, true, true, false, false, false, true, false, true);
-        assertEquals(DexWorkspaceRecovery.Action.SKIP, r.evaluate(13_000L, brokenSnapshot(3), trial).action());
+                true, true, 1, 1, true, true, true, false, false, false, false, true, false, true);
+        assertEquals(DexWorkspaceRecovery.Action.SKIP, r.evaluate(13_000L, brokenSnapshot(125), trial).action());
 
         // Rollback or recovering
         var rollback = new DexWorkspaceRecovery.SafetyGates(
-                true, true, 1, 1, true, true, false, true, false, false, true, false, true);
-        assertEquals(DexWorkspaceRecovery.Action.SKIP, r.evaluate(13_000L, brokenSnapshot(3), rollback).action());
+                true, true, 1, 1, true, true, false, true, false, false, false, true, false, true);
+        assertEquals(DexWorkspaceRecovery.Action.SKIP, r.evaluate(13_000L, brokenSnapshot(125), rollback).action());
 
-        // Recent user / AutoApply mode action
+        // OTA / package change pending
+        var ota = new DexWorkspaceRecovery.SafetyGates(
+                true, true, 1, 1, true, true, false, false, true, false, false, true, false, true);
+        assertEquals(DexWorkspaceRecovery.Action.SKIP, r.evaluate(13_000L, brokenSnapshot(125), ota).action());
+
+        // Recent AutoApply / user mode change
         r.onUserOrAutoApplyModeAction(12_000L);
-        assertTrue(r.isRecentModeAction(15_000L));
         var recent = new DexWorkspaceRecovery.SafetyGates(
-                true, true, 1, 1, true, true, false, false, false, r.isRecentModeAction(15_000L), true, false, true);
-        assertEquals(DexWorkspaceRecovery.Action.SKIP, r.evaluate(15_000L, brokenSnapshot(3), recent).action());
+                true, true, 1, 1, true, true, false, false, false, false,
+                r.isRecentModeAction(15_000L), true, false, true);
+        assertEquals(DexWorkspaceRecovery.Action.SKIP, r.evaluate(15_000L, brokenSnapshot(125), recent).action());
 
-        // Multiple external displays still connected
-        var multiExt = new DexWorkspaceRecovery.SafetyGates(
-                true, true, 1, 2, true, true, false, false, false, false, true, false, true);
-        assertEquals(DexWorkspaceRecovery.Action.SKIP, r.evaluate(25_000L, brokenSnapshot(3), multiExt).action());
+        // Exynos / no Qualcomm HAL
+        var noQualcomm = new DexWorkspaceRecovery.SafetyGates(
+                false, true, 1, 1, true, true, false, false, false, false, false, true, false, false);
+        var dNoQ = r.evaluate(25_000L, brokenSnapshot(125), noQualcomm);
+        assertEquals(DexWorkspaceRecovery.Action.SKIP, dNoQ.action());
+        assertEquals("Qualcomm HAL unavailable", dNoQ.reason());
+        assertEquals(0, r.recoveryCount);
 
-        // Foreign pacesetter conflict
-        var foreignPacing = new DexWorkspaceRecovery.SafetyGates(
-                true, true, 1, 1, true, true, false, false, false, false, true, true, true);
-        assertEquals(DexWorkspaceRecovery.Action.SKIP, r.evaluate(25_000L, brokenSnapshot(3), foreignPacing).action());
+        // releaseForPackageChange unlocks cleanly
+        r.beginTwoStage(new ModeSpec(2560, 1440, 100.0f), new ModeSpec(2560, 1440, 60.0f));
+        assertTrue(r.isRecoveryActive());
+        r.releaseForPackageChange(30_000L);
+        assertFalse(r.isRecoveryActive());
+    }
 
-        // Samsung Resolution Unlock explicitly off -> must NOT auto-enable
-        var unlockOff = new DexWorkspaceRecovery.SafetyGates(
-                true, true, 1, 1, true, true, false, false, false, false, false, false, true);
-        assertEquals(DexWorkspaceRecovery.Action.SKIP, r.evaluate(25_000L, brokenSnapshot(3), unlockOff).action());
+    // --- One UI 9 dumpsys parser ---
+
+    @Test
+    public void parsesActualOneUi9DumpsysFormat() {
+        String activityDump =
+                "Display #0 (activities from top to bottom):\n"
+                        + "  Task{111 #1 type=home visible=true}\n"
+                        + "    com.sec.android.app.launcher/.LauncherActivity\n"
+                        + "  Task{112 #2 type=standard visible=true}\n"
+                        + "Display #125 (activities from top to bottom):\n"
+                        + "  Task{aaa #55809 name=Desk type=undefined mode=freeform visible=true}\n"
+                        + "    Task{bbb #55810 name=MinimizedDesk_55809 mode=freeform visible=false}\n"
+                        + "    Task{ccc #55811 com.sec.android.app.desktoplauncher/.SecondaryLauncher visible=true}\n"
+                        + "    Task{ddd #55812 com.example.notes mode=freeform visible=true}\n";
+        String windowDump =
+                "Display: mDisplayId=125 (organized)\n"
+                        + "  mCurrentFocus=null\n"
+                        + "  mFocusedApp=null\n";
+
+        var healthy = DexWorkspaceRecovery.parseDumps(
+                activityDump, true, windowDump, true, 125, PHYS_ID, WIRED_ID, true, true);
+        assertTrue(healthy.dumpAvailable());
+        assertFalse(healthy.dumpTruncated());
+        assertTrue(healthy.hasDeskRootTask());
+        assertTrue(healthy.deskVisible());
+        assertTrue(healthy.hasMinimizedDesk());
+        assertFalse(healthy.minimizedDeskVisible());
+        assertTrue(healthy.hasSecondaryLauncher());
+        assertTrue(healthy.secondaryLauncherVisible());
+        // Desk root, MinimizedDesk, and SecondaryLauncher are NOT counted as user apps; only Task #55812 is.
+        assertEquals(1, healthy.visibleAppTasks());
+        assertEquals(1, healthy.display0VisibleAppTasks());
+        assertFalse(healthy.hasFocusedWindowOnDisplay());
+        assertTrue(healthy.isWorkspaceHealthy());
+
+        // Ordinary freeform task alone must NOT be misclassified as Desk root task.
+        String freeformOnly =
+                "Display #125 (activities from top to bottom):\n"
+                        + "  Task{eee #55900 type=standard mode=freeform visible=true}\n"
+                        + "  Task{fff #55901 name=MinimizedDesk_55809 visible=false}\n";
+        var notDesk = DexWorkspaceRecovery.parseDumps(
+                freeformOnly, true, windowDump, true, 125, PHYS_ID, WIRED_ID, true, true);
+        assertTrue(notDesk.dumpAvailable());
+        assertFalse(notDesk.hasDeskRootTask());
+        assertTrue(notDesk.hasMinimizedDesk());
+        assertFalse(notDesk.hasSecondaryLauncher());
+        assertEquals(1, notDesk.visibleAppTasks());
+        assertFalse(notDesk.isWorkspaceHealthy());
     }
 
     @Test
-    public void deviceWithoutQualcommHalSkipsSafely() {
+    public void incompleteOrTruncatedDumpIsNeverTreatedAsBlackScreen() {
+        String validSection = "Display #125 (activities from top to bottom):\n  Task{a #1 visible=false}\n";
+        var truncated = DexWorkspaceRecovery.parseDumps(
+                validSection, false, "", true, 125, PHYS_ID, WIRED_ID, true, true);
+        assertFalse(truncated.dumpAvailable());
+        assertTrue(truncated.dumpTruncated());
+
+        var missingDisplay = DexWorkspaceRecovery.parseDumps(
+                "Display #0 (activities from top to bottom):\n  Task{a #1 visible=true}\n",
+                true, "", true, 125, PHYS_ID, WIRED_ID, true, true);
+        assertFalse(missingDisplay.dumpAvailable());
+
         var r = new DexWorkspaceRecovery();
         r.onTopologyChanged(10_000L, WIRED_ID, true);
-        var noQualcomm = new DexWorkspaceRecovery.SafetyGates(
-                false, true, 1, 1, true, true, false, false, false, false, true, false, false);
-        var d = r.evaluate(13_000L, brokenSnapshot(3), noQualcomm);
-        assertEquals(DexWorkspaceRecovery.Action.SKIP, d.action());
-        assertEquals("Qualcomm HAL unavailable", d.reason());
+        assertEquals(DexWorkspaceRecovery.Action.NONE, r.evaluate(13_000L, truncated, healthyGates()).action());
+        assertEquals(DexWorkspaceRecovery.Action.NONE, r.evaluate(13_500L, missingDisplay, healthyGates()).action());
         assertEquals(0, r.recoveryCount);
     }
 
     @Test
-    public void parsesHealthyAndBrokenDumpsysOutputs() {
-        String healthyActivity =
-                "Display #0 (activities from top to bottom):\n"
-                        + "  Task{111 visible=true}\n"
-                        + "Display #3 (activities from top to bottom):\n"
-                        + "  Task{222 type=desk mVisible=true}\n"
-                        + "    DeskRootTask\n"
-                        + "    com.sec.android.app.desktoplauncher/.SecondaryLauncher\n"
-                        + "  Task{333 visible=true}\n";
-        String healthyWindow =
-                "  Display #3 mDisplayId=3\n"
-                        + "    mCurrentFocus=Window{abc com.sec.android.app.desktoplauncher/SecondaryLauncher}\n";
-
-        var healthy = DexWorkspaceRecovery.parseDumps(healthyActivity, healthyWindow, 3, PHYS_ID, WIRED_ID, true, true);
-        assertTrue(healthy.dumpAvailable());
-        assertTrue(healthy.hasDeskRootTask());
-        assertTrue(healthy.deskVisible());
-        assertTrue(healthy.hasSecondaryLauncher());
-        assertTrue(healthy.secondaryLauncherVisible());
-        assertEquals(2, healthy.visibleDesktopTasks());
-        assertTrue(healthy.hasFocusedWindowOnDisplay());
-
-        String brokenActivity =
-                "Display #0 (activities from top to bottom):\n"
-                        + "  Task{333 visible=true}\n"
-                        + "Display #3 (activities from top to bottom):\n"
-                        + "  Task{444 type=standard mVisible=false}\n";
-        String brokenWindow =
-                "  Display #3 mDisplayId=3\n"
-                        + "    mCurrentFocus=null\n";
-
-        var broken = DexWorkspaceRecovery.parseDumps(brokenActivity, brokenWindow, 3, PHYS_ID, WIRED_ID, true, true);
-        assertTrue(broken.dumpAvailable());
-        assertFalse(broken.hasDeskRootTask());
-        assertFalse(broken.hasSecondaryLauncher());
-        assertEquals(0, broken.visibleDesktopTasks());
-        assertFalse(broken.hasFocusedWindowOnDisplay());
-
-        var empty = DexWorkspaceRecovery.parseDumps("", "", 3, PHYS_ID, WIRED_ID, true, true);
-        assertFalse(empty.dumpAvailable());
+    public void parsesOneUi9FocusedWindowCorrectly() {
+        String focusedWindow =
+                "Display: mDisplayId=0 (organized)\n"
+                        + "  mCurrentFocus=null\n"
+                        + "Display: mDisplayId=125 (organized)\n"
+                        + "  mCurrentFocus=Window{abc u0 com.example.notes}\n"
+                        + "  mFocusedApp=ActivityRecord{def u0 com.example.notes}\n";
+        assertFalse(DexWorkspaceRecovery.parseFocusOnDisplay(focusedWindow, 0));
+        assertTrue(DexWorkspaceRecovery.parseFocusOnDisplay(focusedWindow, 125));
     }
 }

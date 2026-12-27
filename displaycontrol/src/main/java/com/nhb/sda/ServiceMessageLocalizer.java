@@ -186,6 +186,33 @@ final class ServiceMessageLocalizer {
                     .replace(") hoặc panel điện thoại không có mức Hz cao hơn 60 Hz",
                             ") and phone panel have no refresh rate above 60 Hz");
         }
+        if (line.startsWith("Không có mode trung gian cùng độ phân giải hợp lệ cho ")) {
+            return "No valid same-resolution intermediate mode for "
+                    + line.substring("Không có mode trung gian cùng độ phân giải hợp lệ cho ".length());
+        }
+        if (line.startsWith("Chưa xác minh được tín hiệu trung gian ")) {
+            return "Could not verify intermediate physical signal "
+                    + line.substring("Chưa xác minh được tín hiệu trung gian ".length());
+        }
+        if (line.startsWith("Workspace chưa phục hồi ở mode trung gian ")) {
+            return line.replace("Workspace chưa phục hồi ở mode trung gian ", "Workspace did not recover at intermediate mode ")
+                    .replace("; đã khôi phục timing gốc ", "; restored original timing ")
+                    .replace("; chưa xác minh lại timing gốc", "; original timing not yet re-verified");
+        }
+        if (line.startsWith("Workspace đã phục hồi ở ")) {
+            return line.replace("Workspace đã phục hồi ở ", "Workspace recovered at ")
+                    .replace(" nhưng chưa khôi phục được timing gốc ", " but failed to restore original timing ");
+        }
+        if (line.equals("Đã khôi phục timing gốc nhưng workspace DeX vẫn chưa ổn định")) {
+            return "Original timing restored, but DeX workspace is still unhealthy";
+        }
+        if (line.equals("Đã phục hồi workspace và timing gốc nhưng chưa khôi phục nguồn nhịp ngoài")) {
+            return "Workspace and original timing restored, but external pacing source could not be restored";
+        }
+        if (line.startsWith("Đã tự động phục hồi phiên DeX có dây (")) {
+            return "Automatically recovered wired DeX session ("
+                    + line.substring("Đã tự động phục hồi phiên DeX có dây (".length());
+        }
         if (line.equals("Chưa xác minh lại timing sau khi phục hồi phiên DeX tự động")) {
             return "Could not re-verify physical timing after automatic DeX recovery";
         }

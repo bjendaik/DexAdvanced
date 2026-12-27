@@ -228,6 +228,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
                 || profileApplying || state.getBoolean("recovering")
                 || state.getBoolean("workspaceRecovering")
                 || "DEBOUNCING".equals(state.getString("workspaceRecoveryState"))
+                || state.getLong("workspaceRecoveryCooldownRemainingMs", 0L) > 0L
                 || com.dexadvanced.sdk.CoreServices.packageChange().isPreparingFor("displaycontrol")
                 || !state.getString("token", "").isEmpty()
                 || "EXTERNAL".equals(state.getString("pacingOwnership"))) return;
