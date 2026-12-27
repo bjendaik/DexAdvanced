@@ -55,6 +55,10 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private SamsungHighRefresh.SystemState lastRuntimeState = SamsungHighRefresh.SystemState.UNKNOWN;
     private boolean multiStarChangedExternally;
     private boolean samsungBinderDenied;
+    private final DexWorkspaceRecovery workspaceRecovery = new DexWorkspaceRecovery();
+    private final HashSet<Integer> prevWirelessIds = new HashSet<>();
+    private String prevTopologySig = "";
+    private volatile boolean userChangingMode;
     private String keepEventId = "";
     private boolean samsungRestore;
     private boolean samsungNeedsApply;
@@ -238,6 +242,43 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     }
                 }
             }
+            var wiredScreens = new ArrayList<DisplayDetectionManager.Screen>();
+            var currentWirelessIds = new HashSet<Integer>();
+            int totalExternal = 0;
+            var sigParts = new ArrayList<String>();
+            for (var screen : screens) {
+                if (!screen.external()) continue;
+                totalExternal++;
+                if (screen.wired()) wiredScreens.add(screen);
+                if (screen.wireless()) currentWirelessIds.add(screen.id);
+                sigParts.add(screen.id + ":" + screen.type + ":" + screen.identity);
+            }
+            java.util.Collections.sort(sigParts);
+            String topologySig = String.join(",", sigParts);
+            boolean topologyChanged = false;
+            boolean wirelessDisconnected = false;
+            if (prevTopologySig.isEmpty() && prevWirelessIds.isEmpty()) {
+                prevTopologySig = topologySig;
+                prevWirelessIds.addAll(currentWirelessIds);
+                topologyChanged = !wiredScreens.isEmpty();
+            } else if (!prevTopologySig.equals(topologySig)) {
+                topologyChanged = true;
+                for (int prevId : prevWirelessIds) {
+                    if (!currentWirelessIds.contains(prevId)) {
+                        wirelessDisconnected = true;
+                        break;
+                    }
+                }
+                prevTopologySig = topologySig;
+                prevWirelessIds.clear();
+                prevWirelessIds.addAll(currentWirelessIds);
+                if (wiredScreens.isEmpty()) {
+                    workspaceRecovery.onWiredDisconnected();
+                } else if (wiredScreens.size() == 1 && wiredScreens.get(0).identityVerified) {
+                    workspaceRecovery.onTopologyChanged(now, wiredScreens.get(0).identity, wirelessDisconnected);
+                }
+            }
+            maybeRecoverWiredWorkspace(screens, totalExternal, wiredScreens, topologyChanged, wirelessDisconnected, now);
         } catch (Exception error) {
             message = describe(error);
         } finally {
@@ -245,14 +286,183 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         }
     }
 
+    private void maybeRecoverWiredWorkspace(java.util.List<DisplayDetectionManager.Screen> screens,
+                                            int totalExternal,
+                                            java.util.List<DisplayDetectionManager.Screen> wiredScreens,
+                                            boolean topologyChanged,
+                                            boolean wirelessDisconnected,
+                                            long now) {
+        if (internalSamsungToggle) return;
+        boolean hasSingleWired = wiredScreens.size() == 1 && totalExternal == 1;
+        boolean shouldInspect = hasSingleWired && (workspaceRecovery.isWatching(now)
+                || wirelessDisconnected
+                || (topologyChanged && !workspaceRecovery.sawHealthyWorkspace));
+        if (!shouldInspect) return;
+
+        var wired = wiredScreens.get(0);
+        boolean qualcommApi = QualcommModeController.available();
+        boolean trialPending = (state != null && state.pending()) || phoneTrial != null;
+        boolean rollbackOrRecovering = (state != null && state.rollback()) || samsungRestore
+                || externalPacingRestore || pacingRestore || phoneDisplayRestore
+                || phoneScaleBackup != null;
+        boolean topologyStable = workspaceRecovery.isTopologyStable(now);
+        boolean recentModeAction = workspaceRecovery.isRecentModeAction(now);
+
+        if (!qualcommApi) {
+            workspaceRecovery.evaluate(now,
+                    new DexWorkspaceRecovery.WorkspaceSnapshot(true, wired.id, wired.physical, wired.identity,
+                            false, false, false, false, 0, false, false, false),
+                    new DexWorkspaceRecovery.SafetyGates(false, true, wiredScreens.size(), totalExternal,
+                            wired.identityVerified, topologyStable, trialPending, rollbackOrRecovering,
+                            userChangingMode, recentModeAction, false, false, false));
+            return;
+        }
+        if (workspaceRecovery.inCooldown(now)) {
+            return;
+        }
+        if (trialPending || rollbackOrRecovering || userChangingMode || recentModeAction
+                || !wired.identityVerified || !topologyStable) {
+            if (!workspaceRecovery.isWatching(now) && !wirelessDisconnected) return;
+            workspaceRecovery.evaluate(now,
+                    new DexWorkspaceRecovery.WorkspaceSnapshot(true, wired.id, wired.physical, wired.identity,
+                            false, false, false, false, 0, false, false, false),
+                    new DexWorkspaceRecovery.SafetyGates(true, true, wiredScreens.size(), totalExternal,
+                            wired.identityVerified, topologyStable, trialPending, rollbackOrRecovering,
+                            userChangingMode, recentModeAction, true, false, false));
+            return;
+        }
+
+        // Check Samsung Resolution Unlock state without modifying MultiStar or auto-enabling if user turned it off.
+        boolean samsungSession = samsung != null && !samsungRestore;
+        var hrInspect = inspectHighRefresh(false);
+        boolean msChanged = observeMultiStarChange(hrInspect.multiStarState());
+        if (hrInspect.runtimeState() != SamsungHighRefresh.SystemState.UNKNOWN) {
+            lastRuntimeState = hrInspect.runtimeState();
+        }
+        SamsungHighRefresh.SystemState runtimeForView = hrInspect.runtimeState() != SamsungHighRefresh.SystemState.UNKNOWN
+                ? hrInspect.runtimeState() : lastRuntimeState;
+        SamsungHighRefresh.SystemState sysState = msChanged
+                ? hrInspect.multiStarState()
+                : SamsungHighRefresh.resolveEffectiveState(
+                        hrInspect.multiStarState(),
+                        lastObservedMultiStar,
+                        runtimeForView,
+                        samsungRequestedState,
+                        samsungSession);
+        boolean samsungUnlockActive = sysState == SamsungHighRefresh.SystemState.ON || samsungSession;
+
+        QualcommModeController composer;
+        ModeSpec currentTiming = null;
+        String signature = "";
+        boolean qualcommHealthy = false;
+        try {
+            composer = QualcommModeController.open();
+            if (composer.connected()) {
+                currentTiming = composer.currentTiming();
+                signature = QualcommModeController.signature(composer.timings());
+                qualcommHealthy = currentTiming != null && !signature.isEmpty();
+            }
+        } catch (Exception ignored) {
+            composer = null;
+        }
+        ModeSpec sfTiming = wired.physical.isEmpty() ? null : surface.activeMode(wired.physical);
+        boolean sfHealthy = sfTiming != null && (currentTiming == null || sfTiming.near(currentTiming));
+
+        var sfPolicy = ExternalPacesetter.state(surface.scheduler());
+        String ownForced = externalPacing != null && !externalPacingRestore ? externalPacing.physical() : "";
+        boolean foreignPacesetter = sfPolicy != null && !sfPolicy.forced().isEmpty()
+                && !sfPolicy.forced().equals(ownForced);
+
+        var gates = new DexWorkspaceRecovery.SafetyGates(
+                true, true, wiredScreens.size(), totalExternal,
+                wired.identityVerified, topologyStable, trialPending, rollbackOrRecovering,
+                userChangingMode, recentModeAction, samsungUnlockActive, foreignPacesetter,
+                qualcommHealthy && composer != null);
+        var snap = DexWorkspaceRecovery.inspectLive(
+                wired.id, wired.physical, wired.identity, qualcommHealthy, sfHealthy);
+        var decision = workspaceRecovery.evaluate(now, snap, gates);
+        if (decision.action() != DexWorkspaceRecovery.Action.RECOVER || currentTiming == null || composer == null) {
+            return;
+        }
+
+        // Preserve pacing ownership info before same-timing reconnect; never alter Saved Profile or MultiStar.
+        var prevPacing = (externalPacing != null && !externalPacingRestore
+                && wired.identity.equals(externalPacing.identity())) ? externalPacing : null;
+        long graceEnd = SystemClock.elapsedRealtime() + 15_000L;
+        samsungReconnectUntil = Math.max(samsungReconnectUntil, graceEnd);
+        samsungApplyGraceUntil = Math.max(samsungApplyGraceUntil, graceEnd);
+        internalSamsungToggle = true;
+        boolean recovered = false;
+        String detail;
+        try {
+            composer.reconnectTo(currentTiming, signature);
+            recovered = waitForWorkspaceRecoveryTiming(wired.identity, currentTiming, 4_000L);
+            if (recovered && prevPacing != null) {
+                var reconnected = unique(displays.list(), wired.identity);
+                if (reconnected != null && !reconnected.physical.isEmpty()) {
+                    var afterPolicy = ExternalPacesetter.state(surface.scheduler());
+                    if (afterPolicy == null || !reconnected.physical.equals(afterPolicy.forced())) {
+                        try {
+                            forceExternalPacing(reconnected, prevPacing.rate());
+                        } catch (Exception pacingError) {
+                            detail = "Đã phục hồi tín hiệu DeX nhưng chưa khôi phục nguồn nhịp: " + describe(pacingError);
+                            workspaceRecovery.recordRecoveryResult(SystemClock.elapsedRealtime(), true, detail);
+                            message = detail;
+                            return;
+                        }
+                    }
+                }
+            }
+            detail = recovered
+                    ? "Đã tự động phục hồi phiên DeX có dây bằng timing hiện tại (" + currentTiming.width() + " × "
+                            + currentTiming.height() + " · " + RefreshRateMonitor.hz(currentTiming.hz()) + " Hz)"
+                    : "Chưa xác minh lại timing sau khi phục hồi phiên DeX tự động";
+        } catch (Exception error) {
+            detail = "Không thể tự động phục hồi phiên DeX · " + describe(error);
+        } finally {
+            internalSamsungToggle = false;
+        }
+        workspaceRecovery.recordRecoveryResult(SystemClock.elapsedRealtime(), recovered, detail);
+        message = detail;
+    }
+
+    private boolean waitForWorkspaceRecoveryTiming(String identity, ModeSpec expected, long timeoutMs) {
+        long end = SystemClock.elapsedRealtime() + timeoutMs;
+        do {
+            var target = unique(displays.list(), identity);
+            if (target != null && !target.physical.isEmpty()) {
+                try {
+                    ModeSpec qTiming = QualcommModeController.open().currentTiming();
+                    ModeSpec sfTiming = surface.activeMode(target.physical);
+                    if (qTiming != null && sfTiming != null && qTiming.near(expected) && sfTiming.near(expected)) {
+                        return true;
+                    }
+                } catch (Exception ignored) { }
+            }
+            SystemClock.sleep(150);
+        } while (SystemClock.elapsedRealtime() < end);
+        return false;
+    }
+
     private void schedule() {
         handler.removeCallbacks(watchdog);
-        if (journal != null && hasOwnedChanges()) {
-            long delay = state != null && state.pending()
-                    ? Math.max(0, Math.min(500, state.deadline() - SystemClock.elapsedRealtime())) : 2000;
-            if (pacing != null && !phonePacing() && !pacingRestore) delay = Math.min(delay, 700);
-            if (phoneTrial != null) delay = Math.min(delay, Math.max(0,
-                    Math.min(500, phoneTrial.deadline() - SystemClock.elapsedRealtime())));
+        if (journal == null) return;
+        long now = SystemClock.elapsedRealtime();
+        boolean owned = hasOwnedChanges();
+        boolean watchWorkspace = workspaceRecovery.isWatching(now);
+        if (owned || watchWorkspace) {
+            long delay = 2000;
+            if (owned) {
+                delay = state != null && state.pending()
+                        ? Math.max(0, Math.min(500, state.deadline() - now)) : 2000;
+                if (pacing != null && !phonePacing() && !pacingRestore) delay = Math.min(delay, 700);
+                if (phoneTrial != null) delay = Math.min(delay, Math.max(0,
+                        Math.min(500, phoneTrial.deadline() - now)));
+            }
+            if (watchWorkspace) {
+                long watchDelay = workspaceRecovery.state == DexWorkspaceRecovery.State.DEBOUNCING ? 500 : 1000;
+                delay = owned ? Math.min(delay, watchDelay) : watchDelay;
+            }
             handler.postDelayed(watchdog, delay);
         }
     }
@@ -676,6 +886,11 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 inventory.add(data);
             }
             out.putParcelableArrayList("displays", inventory);
+            out.putString("workspaceRecoveryState", workspaceRecovery.state.name());
+            out.putString("workspaceRecoveryReason", workspaceRecovery.reason);
+            out.putInt("workspaceRecoveryCount", workspaceRecovery.recoveryCount);
+            out.putLong("workspaceRecoveryLastAtMs", workspaceRecovery.lastRecoveryAtMs);
+            out.putBoolean("workspaceRecovering", workspaceRecovery.state == DexWorkspaceRecovery.State.DEBOUNCING);
             if (phoneTrial != null) {
                 out.remove("confirmed");
                 out.putString("target", phoneTrial.identity());
@@ -709,6 +924,9 @@ public final class DisplayUserService extends IDisplayControl.Stub {
 
     private Bundle tryModeInternal(int id, String identity, int modeId) throws Exception {
             requireJournal();
+            workspaceRecovery.onUserOrAutoApplyModeAction(SystemClock.elapsedRealtime());
+            userChangingMode = true;
+            try {
             if (samsung != null && !ownsSamsungDisplay(identity)) {
                 return response(false, "High Refresh đang khôi phục hoặc thuộc màn hình khác");
             }
@@ -758,6 +976,9 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             out.putString("token", state.token());
             out.putLong("deadline", state.deadline());
             return out;
+            } finally {
+                userChangingMode = false;
+            }
     }
 
     private Bundle beginQualcommTrial(DisplayDetectionManager.Screen screen, ModeSpec requested) throws Exception {
@@ -1263,13 +1484,13 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             if (displayManager == null) return;
             panelWatcher = new android.hardware.display.DisplayManager.DisplayListener() {
                 @Override public void onDisplayAdded(int displayId) {
-                    if (pacing != null && !phonePacing() && !pacingRestore) handler.post(watchdog);
+                    handler.post(watchdog);
                 }
                 @Override public void onDisplayRemoved(int displayId) {
-                    if (pacing != null && !phonePacing() && !pacingRestore) handler.post(watchdog);
+                    handler.post(watchdog);
                 }
                 @Override public void onDisplayChanged(int displayId) {
-                    if (pacing != null && !phonePacing() && !pacingRestore) handler.post(watchdog);
+                    handler.post(watchdog);
                 }
             };
             displayManager.registerDisplayListener(panelWatcher, handler);
@@ -1521,6 +1742,19 @@ public final class DisplayUserService extends IDisplayControl.Stub {
 
     @Override public Bundle appPacing(String identity, String timing, boolean savedProfile, String savedPhoneTiming) {
         return work(() -> {
+            if (timing != null) {
+                workspaceRecovery.onUserOrAutoApplyModeAction(SystemClock.elapsedRealtime());
+                userChangingMode = true;
+            }
+            try {
+                return appPacingBody(identity, timing, savedProfile, savedPhoneTiming);
+            } finally {
+                if (timing != null) userChangingMode = false;
+            }
+        });
+    }
+
+    private Bundle appPacingBody(String identity, String timing, boolean savedProfile, String savedPhoneTiming) throws Exception {
             if (timing != null && phoneScaleBackup != null) {
                 return response(false, "Đang có thay đổi màn hình chưa kết thúc");
             }
@@ -1653,7 +1887,6 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             } else out.putString("message", "SurfaceFlinger lấy nhịp từ màn hình ngoài · " + rate + " Hz");
             out.putString("message", out.getString("message", "") + reapplyPhone(savedPhoneTiming, identity));
             return out;
-        });
     }
 
     private record LegacyContext(DisplayDetectionManager.Screen target, DisplayDetectionManager.Screen panel,

@@ -186,6 +186,21 @@ final class ServiceMessageLocalizer {
                     .replace(") hoặc panel điện thoại không có mức Hz cao hơn 60 Hz",
                             ") and phone panel have no refresh rate above 60 Hz");
         }
+        if (line.equals("Chưa xác minh lại timing sau khi phục hồi phiên DeX tự động")) {
+            return "Could not re-verify physical timing after automatic DeX recovery";
+        }
+        if (line.startsWith("Đã tự động phục hồi phiên DeX có dây bằng timing hiện tại (")) {
+            return "Automatically recovered wired DeX session using current timing ("
+                    + line.substring("Đã tự động phục hồi phiên DeX có dây bằng timing hiện tại (".length());
+        }
+        if (line.startsWith("Đã phục hồi tín hiệu DeX nhưng chưa khôi phục nguồn nhịp: ")) {
+            return "Recovered DeX signal but could not restore pacing source: "
+                    + line.substring("Đã phục hồi tín hiệu DeX nhưng chưa khôi phục nguồn nhịp: ".length());
+        }
+        if (line.startsWith("Không thể tự động phục hồi phiên DeX · ")) {
+            return "Automatic DeX recovery failed · "
+                    + line.substring("Không thể tự động phục hồi phiên DeX · ".length());
+        }
         if (line.startsWith("Chế độ này không dùng cho ")) {
             return "This mode is not available for " + line.substring("Chế độ này không dùng cho ".length());
         }

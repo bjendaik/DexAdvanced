@@ -226,6 +226,8 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         boolean identityVerified = screen.getBoolean("identityVerified", !identity.isEmpty());
         if (!identityVerified || !DisplayProfileManager.isStableIdentity(identity)
                 || profileApplying || state.getBoolean("recovering")
+                || state.getBoolean("workspaceRecovering")
+                || "DEBOUNCING".equals(state.getString("workspaceRecoveryState"))
                 || com.dexadvanced.sdk.CoreServices.packageChange().isPreparingFor("displaycontrol")
                 || !state.getString("token", "").isEmpty()
                 || "EXTERNAL".equals(state.getString("pacingOwnership"))) return;
