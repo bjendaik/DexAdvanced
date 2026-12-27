@@ -132,7 +132,7 @@
       "id": "cursorfx",
       "title": "Cursor Effects",
       "description": "Automatic Hybrid Cursor engine for Samsung DeX with Windows CUR/ANI/ZIP themes, system popup coverage, Samsung pointer size sync, and motion effects via Shizuku UID 2000.",
-      "version": "0.1.2-dev.2",
+      "version": "0.1.2-dev.3",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -167,32 +167,30 @@
         "vi": "Hệ thống con trỏ Hybrid tự động cho Samsung DeX với bộ con trỏ Windows CUR/ANI/ZIP, xử lý taskbar/popup hệ thống, đồng bộ kích thước Samsung và hiệu ứng qua Shizuku UID 2000."
       },
       "filename": "DexAdvanced-cursorfx.apk",
-      "size": 1237357,
-      "sha256": "fdf84917df1d5b1c2e4e760c49d5936e0d3e33cb5ca67c094a884d2ac7335b5e",
+      "size": 1241453,
+      "sha256": "c2a589d06f5b8c1d44a2046918aaee061d74642e54809be087794d6f8eab542e",
       "releaseNotes": {
-        "version": "0.1.2-dev.2",
+        "version": "0.1.2-dev.3",
         "releaseDate": "2026-12-27",
         "translations": {
           "en": {
             "features": [],
             "fixes": [
-              "Decoupled CursorFX target size completely from Samsung Settings pointer size: Full Overlay, preview, and target display size now stay fixed at 90% of base (43px) regardless of whether Samsung is set to 100%, 150%, or 200%, without overwriting Samsung Settings.",
-              "Updated Native Bitmap Fallback and Native Mode to compensate Samsung's native PointerIcon scaling relative to the fixed 43px target (43px at 100%, 29px at 150%, 22px at 200%, supporting raw firmware steps 1..6), re-encoding only from the live in-memory NORMAL frame with zero Full Overlay rebuilds or disk I/O.",
-              "Fixed Native Mode clamping (22px/29px previously clamped up to 32px), stopped treating bare TYPE_CUSTOM as verified bitmap size, and added raw Samsung step/accessibility_large_pointer_icon/density diagnostics."
+              "Restored read-only Samsung pointer size sync with fixed 0.9f scale (CursorFX Size = Samsung Pointer Size x 0.9: 43px at 100%, 65px at 150%, 86px at 200%, supporting raw firmware steps 1..6) via the existing ContentObserver without adding polling or overwriting Samsung Settings.",
+              "Fixed blurry Native Bitmap fallback at 150%/200% by keeping the compensated native input crisp at ~43px across all Samsung sizes (never shrunk to 22px/29px), eliminating the redundant double-resize pass by rendering Native Fallback and Native Mode ONCE directly from the highest-quality original cursor asset (.cur/.ani/.png), and disabling bilinear filtering on exact 1:1 unrotated copies."
             ],
             "improvements": [
-              "Preserved all 0.1.2-dev.1 and Stable 0.1.1 fixes: single-overlay pass-through protection, API/recovery fixes, video auto-hide (TYPE_NULL / 10119), Multi Monitor compatibility, DEV12 fallbacks, hidden General Settings status rows, Color Picker, Quick Start Guide, and tooltips."
+              "Kept Full Overlay and Native Fallback size matched across desktop, apps, Taskbar, popups, Samsung Settings, and edges while preserving all DEV2/DEV1/0.1.1 fixes: single-overlay pass-through, API/recovery, video auto-hide (TYPE_NULL / 10119), Multi Monitor compatibility, DEV12 fallbacks, hidden General Settings status rows, Color Picker, Quick Start Guide, and tooltips."
             ]
           },
           "vi": {
             "features": [],
             "fixes": [
-              "Tách hoàn toàn kích thước CursorFX khỏi Cài đặt kích thước con trỏ Samsung: Full Overlay, preview và kích thước mục tiêu luôn cố định ở 90% kích thước cơ sở (43px) bất kể Samsung đang ở 100%, 150% hay 200%, và không ghi đè cài đặt Samsung.",
-              "Cập nhật Native Bitmap Fallback và Native Mode bù trừ hệ số scale PointerIcon của Samsung theo mục tiêu cố định 43px (đầu vào 43px ở 100%, 29px ở 150%, 22px ở 200%, hỗ trợ raw step 1..6), chỉ mã hóa lại từ khung NORMAL có sẵn trong RAM mà không dựng lại Full Overlay hay đọc đĩa.",
-              "Sửa lỗi Native Mode bị kẹp kích thước tối thiểu 32px (làm 22px/29px bị phồng), ngừng coi riêng TYPE_CUSTOM là xác minh kích thước bitmap đúng, và bổ sung chẩn đoán raw step/accessibility_large_pointer_icon/density."
+              "Khôi phục đồng bộ kích thước con trỏ theo cài đặt Samsung (chỉ đọc qua ContentObserver hiện có, không thêm polling, không ghi đè Samsung Settings) với hệ số cố định 0.9f (43px ở 100%, 65px ở 150%, 86px ở 200%, hỗ trợ raw step 1..6).",
+              "Khắc phục độ mờ Native Bitmap ở mức 150%/200% bằng cách giữ đầu vào bù trừ sắc nét ~43px cho mọi mức Samsung (không còn thu nhỏ xuống 22px/29px), loại bỏ bước resize kép bằng cách render Native Fallback và Native Mode MỘT LẦN trực tiếp từ tài nguyên gốc chất lượng cao nhất (.cur/.ani/.png), và tắt lọc song tuyến cho ảnh sao chép 1:1 không xoay."
             ],
             "improvements": [
-              "Giữ nguyên toàn bộ bản vá DEV1 và Stable 0.1.1: bảo vệ overlay đơn click xuyên qua, tự phục hồi API/runtime, ẩn/hiện con trỏ khi xem video (TYPE_NULL / 10119), tương thích Multi Monitor, fallback DEV12, giao diện Cài đặt chung đã ẩn 2 dòng trạng thái, Color Picker, Hướng dẫn nhanh và tooltip."
+              "Giữ kích thước Full Overlay và Native Fallback đồng nhất trên desktop, ứng dụng, Taskbar, popup, Samsung Settings và mép màn hình; bảo toàn toàn bộ bản vá DEV2/DEV1/0.1.1: bảo vệ overlay đơn click xuyên qua, tự phục hồi API/runtime, ẩn/hiện video (TYPE_NULL / 10119), Multi Monitor, fallback DEV12, giao diện đã ẩn 2 dòng trạng thái, Color Picker, Hướng dẫn nhanh và tooltip."
             ]
           }
         }
