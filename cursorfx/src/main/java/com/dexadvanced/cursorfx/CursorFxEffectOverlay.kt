@@ -464,6 +464,17 @@ class MotionEffectEngine {
  * 5. Optional **Coordinate Calibration & Debug Mode** drawing a crosshair at `(localX, localY)` BEFORE
  *    hotspot subtraction plus live dual logical/physical coordinate telemetry.
  */
+/**
+ * Returns true ONLY when Binder & InputManager are genuinely responding (`pointerSource != "unknown"`)
+ * AND Samsung/app explicitly requested the cursor be hidden (`TYPE_NULL = 0` or `SEM_TYPE_TRANSPARENT = 10119`).
+ * Never masks a dead Binder (`sample == null`) or dead InputManager (`pointerSource == "unknown"`).
+ */
+internal fun isCursorSampleSystemHidden(sample: CursorFxClient.CursorFrameSample?): Boolean {
+    if (sample == null || sample.pointerSource == "unknown") return false
+    return sample.pointerType == CursorRoleRegistry.TYPE_NULL ||
+        sample.pointerType == CursorRoleRegistry.SEM_TYPE_TRANSPARENT
+}
+
 object CursorFxEffectOverlay {
     const val FULL_OVERLAY_LEASE_MS = 4_000L
     private const val LEASE_RENEW_INTERVAL_MS = 1_000L
@@ -607,6 +618,14 @@ object CursorFxEffectOverlay {
     fun isRunning(): Boolean = attachedRootView != null && attachedDisplayId > 0
 
     fun isFullCursorOverlayActive(): Boolean = isRunning() && fullCursorEnabled
+
+    /**
+     * Returns true ONLY when Binder & InputManager are genuinely responding (`pointerSource != "unknown"`)
+     * AND Samsung/app explicitly requested the cursor be hidden (`TYPE_NULL = 0` or `SEM_TYPE_TRANSPARENT = 10119`).
+     * Never masks a dead Binder (`sample == null`) or dead InputManager (`pointerSource == "unknown"`).
+     */
+    internal fun isSampleSystemHidden(sample: CursorFxClient.CursorFrameSample?): Boolean =
+        isCursorSampleSystemHidden(sample)
 
     /** Wakes the isolated visibility monitor immediately (e.g. View/Surface callback or SAF picker launch/return). */
     fun requestImmediateVisibilityCheck() {
@@ -1377,10 +1396,28 @@ object CursorFxEffectOverlay {
                     val nowNs = SystemClock.elapsedRealtimeNanos()
                     val edgeInfo = latestSharedEdgeInfo.get()
                     val pointerOnAnotherDisplay = sample != null && !sample.validPos && edgeInfo.isMultiDisplay
+                    val systemCursorHidden = isSampleSystemHidden(sample)
 
                     if (sample != null) {
                         metrics.recordSample(sample.binderRttNs, nowNs)
-                        if (sample.validPos) {
+                        if (systemCursorHidden) {
+                            // Samsung/browser intentionally hid the cursor (e.g., video playback).
+                            // Keep the healthy session, render cache, profile, and lease untouched.
+                            consecutiveNullSamples = 0
+                            lastValidSampleElapsedMs = nowMs
+                            val prevSnap = latestSample.get()
+                            val stateChanged = prevType != sample.pointerType || prevSnap?.validPos != sample.validPos
+                            if (stateChanged || (sample.validPos && (!prevX.isFinite() || hypot(sample.x - prevX, sample.y - prevY) > 0.25f))) {
+                                if (sample.validPos) {
+                                    prevX = sample.x
+                                    prevY = sample.y
+                                    lastMoveMs = nowMs
+                                }
+                                prevType = sample.pointerType
+                                latestSample.set(sample)
+                                renderer?.wakeIfIdle()
+                            }
+                        } else if (sample.validPos) {
                             consecutiveNullSamples = 0
                             lastValidSampleElapsedMs = nowMs
                             val moved = !prevX.isFinite() ||
@@ -1500,7 +1537,7 @@ object CursorFxEffectOverlay {
                         }
 
                         val sampleStale = (nowMs - lastValidSampleElapsedMs) > COORD_STALE_FAILSAFE_MS
-                        val activeHeadDrawStalled = pendingDrawSinceMs > 0L && (nowMs - pendingDrawSinceMs) > 650L
+                        val activeHeadDrawStalled = !systemCursorHidden && pendingDrawSinceMs > 0L && (nowMs - pendingDrawSinceMs) > 650L
 
                         if (activeHeadDrawStalled && hybridMachine.isNativeHiddenConfirmed()) {
                             // NEVER leave user with invisible cursor: immediately reveal Native FIRST, then recover!
@@ -1528,9 +1565,11 @@ object CursorFxEffectOverlay {
                         }
 
                         // Evaluate Hybrid State Machine (zero per-frame Binder calls; transition-only!).
+                        // When Samsung intentionally hides the cursor on the active DeX display, skip flipping
+                        // FULL_OVERLAY -> NATIVE; still evaluate when pointerOnAnotherDisplay (Multi Monitor!).
                         val transform = preparedTransformRef.get()
                         val geom = currentGeometry
-                        if (sample != null && (sample.validPos || pointerOnAnotherDisplay) && transform != null && geom != null) {
+                        if (sample != null && ((sample.validPos && !systemCursorHidden) || pointerOnAnotherDisplay) && transform != null && geom != null) {
                             val mapped = if (sample.validPos) transform.map(sample.x, sample.y) else null
                             val rendererHealthy = !rendererSwapInProgress &&
                                 overlayLaidOut &&
@@ -1633,6 +1672,8 @@ object CursorFxEffectOverlay {
                                     renderer.wakeIfIdle()
                                 }
                             }
+                        } else if (systemCursorHidden && sample != null) {
+                            regionStateText = "system_hidden:${sample.pointerType}"
                         }
 
                         if (nowMs - lastRenewMs >= LEASE_RENEW_INTERVAL_MS) {
@@ -1644,7 +1685,11 @@ object CursorFxEffectOverlay {
                                 break
                             }
                             val schedMode = renderer.schedulerSnapshot().schedulerMode.key
-                            watchdogStatusText = "healthy(${hybridMachine.currentState().key},$schedMode,lease=4s)"
+                            watchdogStatusText = if (systemCursorHidden) {
+                                "healthy(system_hidden,$schedMode,lease=4s)"
+                            } else {
+                                "healthy(${hybridMachine.currentState().key},$schedMode,lease=4s)"
+                            }
                         }
                     }
 
@@ -1783,6 +1828,7 @@ object CursorFxEffectOverlay {
         private var lastEffectStepMs = 0L
         @Volatile private var lastDrawnSampleNs = 0L
         @Volatile private var lastDrawnSuppressed = false
+        @Volatile private var lastDrawnHidden = false
         @Volatile private var activeVsyncCallback: Choreographer.FrameCallback? = null
         @Volatile private var activeProbeCallback: Choreographer.FrameCallback? = null
         @Volatile private var activeFallbackRunnable: Runnable? = null
@@ -1844,6 +1890,9 @@ object CursorFxEffectOverlay {
 
         override fun hasPendingWorkForSample(sample: CursorFxClient.CursorFrameSample?): Boolean {
             if (pendingForceHandshakeDraw) return true
+            val isSystemHidden = isSampleSystemHidden(sample)
+            if (lastDrawnHidden != isSystemHidden) return true
+            if (isSystemHidden) return false
             if (sample != null && sample.validPos && sample.sampleTimeNs != lastDrawnSampleNs) return true
             if (lastDrawnSuppressed != suppressOverlayHeadForFallback) return true
             if (drawCursorHead && !suppressOverlayHeadForFallback && sample != null) {
@@ -2011,12 +2060,15 @@ object CursorFxEffectOverlay {
 
             val sample = latestSample.get()
             val nowMs = SystemClock.uptimeMillis()
-            val hasNewSample = sample != null && sample.validPos && sample.sampleTimeNs != lastDrawnSampleNs
-            val suppressChanged = lastDrawnSuppressed != suppressOverlayHeadForFallback
+            val isSystemHidden = isSampleSystemHidden(sample)
+            val hiddenChanged = lastDrawnHidden != isSystemHidden
+            val hasNewSample = !isSystemHidden && sample != null && sample.validPos && sample.sampleTimeNs != lastDrawnSampleNs
+            val suppressChanged = !isSystemHidden && lastDrawnSuppressed != suppressOverlayHeadForFallback
             val forceDraw = pendingForceHandshakeDraw
 
-            // ANI animation keeps ticking cleanly even when cursor is stationary and app is in background!
-            val activeAsset = if (drawCursorHead && !suppressOverlayHeadForFallback && sample != null) resolveAsset(sample.pointerType) else null
+            // ANI animation keeps ticking cleanly even when cursor is stationary and app is in background,
+            // but pauses while Samsung intentionally hides the cursor (zero wasted CPU/GPU frames).
+            val activeAsset = if (!isSystemHidden && drawCursorHead && !suppressOverlayHeadForFallback && sample != null) resolveAsset(sample.pointerType) else null
             val aniTicking = activeAsset?.isAnimated == true
 
             val eff = effectConfig
@@ -2024,7 +2076,14 @@ object CursorFxEffectOverlay {
             var effectsActive = false
             var effectClearFlush = false
             var effectSkipped = false
-            if (eff.enabled && eff.type == MotionEffectType.CLICK_HIGHLIGHT) {
+            if (isSystemHidden) {
+                pendingClicks.clear()
+                if (engine.activeParticleCount > 0 || engine.hasActiveClickRipples || effectsNode.hasDisplayList()) {
+                    engine.reset()
+                    effectsNode.discardDisplayList()
+                    effectClearFlush = true
+                }
+            } else if (eff.enabled && eff.type == MotionEffectType.CLICK_HIGHLIGHT) {
                 val hadRipples = engine.hasActiveClickRipples
                 if (suppressOverlayHeadForFallback && fullCursorEnabled) {
                     pendingClicks.clear()
@@ -2062,20 +2121,20 @@ object CursorFxEffectOverlay {
                 effectClearFlush = true
             }
 
-            val needDraw = forceDraw || hasNewSample || suppressChanged || effectsActive || effectClearFlush || aniTicking || calibrationDebugEnabled
+            val needDraw = forceDraw || hiddenChanged || hasNewSample || suppressChanged || effectsActive || effectClearFlush || aniTicking || calibrationDebugEnabled
             if (needDraw) {
                 // Uses View.invalidate() (CALLBACK_TRAVERSAL = 3), NEVER postInvalidateOnAnimation (CALLBACK_ANIMATION = 1)!
                 invalidate()
             }
 
-            if (sample != null && sample.validPos) {
+            if (!isSystemHidden && sample != null && sample.validPos) {
                 lastRenderFrameElapsedMs = nowElapsed
                 val ageNs = (SystemClock.elapsedRealtimeNanos() - sample.sampleTimeNs).coerceAtLeast(0L)
                 metrics.recordRenderFrame(ageNs, dropped, effectSkipped, engine.activeParticleCount, SystemClock.elapsedRealtimeNanos())
             }
 
-            // Only keep scheduler ticking while real work remains (never stay awake when click ripple finished!).
-            val keepTicking = forceDraw || hasNewSample || suppressChanged || effectsActive || aniTicking || calibrationDebugEnabled
+            // Only keep scheduler ticking while real work remains (enter idle sleep while system-hidden!).
+            val keepTicking = !isSystemHidden && (forceDraw || hasNewSample || suppressChanged || effectsActive || aniTicking || calibrationDebugEnabled)
             if (keepTicking) {
                 scheduleNextOnMain(mode, gen, immediate = false)
             } else {
@@ -2100,6 +2159,39 @@ object CursorFxEffectOverlay {
                 rebuildPreparedTransform(g.copy(canvasWidth = canvas.width, canvasHeight = canvas.height))
             }
 
+            val sample = latestSample.get()
+            val isSystemHidden = isSampleSystemHidden(sample)
+            if (isSystemHidden) {
+                lastDrawnHidden = true
+                lastDrawnSuppressed = suppressOverlayHeadForFallback
+                if (sample != null) {
+                    lastDrawnSampleNs = sample.sampleTimeNs
+                }
+                if (drawCursorHead && sample != null && sample.validPos) {
+                    val validHeadDraw = CursorFrameScheduler.isCursorHeadFrameValid(
+                        bitmapPresent = false,
+                        bitmapRecycled = true,
+                        headSuppressed = suppressOverlayHeadForFallback,
+                        hasValidSample = true,
+                        surfaceAvailable = overlayLaidOut && localSurfaceAlive && canvas.width > 0 && canvas.height > 0,
+                        sessionMatches = sessionToken == overlaySessionToken.get(),
+                        isValidTypeNull = true,
+                    )
+                    if (validHeadDraw) {
+                        val doneMs = SystemClock.elapsedRealtime()
+                        pendingForceHandshakeDraw = false
+                        lastActualCursorHeadDrawElapsedMs = doneMs
+                        lastSurfaceSubmissionElapsedMs = doneMs
+                        lastSubmissionSignalKind = "view_on_draw_completed"
+                        lastRenderFrameElapsedMs = doneMs
+                        actualCursorHeadDrawSeq.incrementAndGet()
+                        signalFirstFrameReadyIfGatesMet()
+                        samplerThread?.let { LockSupport.unpark(it) }
+                    }
+                }
+                return
+            }
+
             // 1. Draw isolated effects RenderNode underneath cursor head (paused in suppressed Hybrid regions for Click Highlight).
             val drawEffectsNow = effectConfig.enabled && effectConfig.type != MotionEffectType.NONE &&
                 !(effectConfig.type == MotionEffectType.CLICK_HIGHLIGHT && suppressOverlayHeadForFallback && fullCursorEnabled)
@@ -2109,8 +2201,8 @@ object CursorFxEffectOverlay {
                 engine.draw(canvas, SystemClock.uptimeMillis(), effectConfig, density)
             }
 
-            val sample = latestSample.get() ?: return
-            if (!sample.validPos) return
+            if (sample == null || !sample.validPos) return
+            lastDrawnHidden = false
             lastDrawnSampleNs = sample.sampleTimeNs
             lastDrawnSuppressed = suppressOverlayHeadForFallback
 
@@ -2229,6 +2321,7 @@ object CursorFxEffectOverlay {
         private var lastEffectStepMs = 0L
         @Volatile private var lastDrawnSampleNs = 0L
         @Volatile private var lastDrawnSuppressed = false
+        @Volatile private var lastDrawnHidden = false
         @Volatile private var activeVsyncCallback: Choreographer.FrameCallback? = null
         @Volatile private var activeProbeCallback: Choreographer.FrameCallback? = null
         @Volatile private var activeFallbackRunnable: Runnable? = null
@@ -2299,6 +2392,9 @@ object CursorFxEffectOverlay {
 
         override fun hasPendingWorkForSample(sample: CursorFxClient.CursorFrameSample?): Boolean {
             if (pendingForceHandshakeDraw) return true
+            val isSystemHidden = isSampleSystemHidden(sample)
+            if (lastDrawnHidden != isSystemHidden) return true
+            if (isSystemHidden) return false
             if (sample != null && sample.validPos && sample.sampleTimeNs != lastDrawnSampleNs) return true
             if (lastDrawnSuppressed != suppressOverlayHeadForFallback) return true
             if (drawCursorHead && !suppressOverlayHeadForFallback && sample != null) {
@@ -2483,11 +2579,19 @@ object CursorFxEffectOverlay {
 
             val sample = latestSample.get()
             val nowMs = SystemClock.uptimeMillis()
+            val isSystemHidden = isSampleSystemHidden(sample)
+            val hiddenChanged = lastDrawnHidden != isSystemHidden
             val eff = effectConfig
             var effectsActive = false
             var effectClearFlush = false
             var effectSkipped = false
-            if (eff.enabled && eff.type == MotionEffectType.CLICK_HIGHLIGHT) {
+            if (isSystemHidden) {
+                pendingClicks.clear()
+                if (engine.activeParticleCount > 0 || engine.hasActiveClickRipples) {
+                    engine.reset()
+                    effectClearFlush = true
+                }
+            } else if (eff.enabled && eff.type == MotionEffectType.CLICK_HIGHLIGHT) {
                 val hadRipples = engine.hasActiveClickRipples
                 if (suppressOverlayHeadForFallback && fullCursorEnabled) {
                     pendingClicks.clear()
@@ -2520,17 +2624,17 @@ object CursorFxEffectOverlay {
                 effectClearFlush = true
             }
 
-            val hasNewSample = sample != null && sample.validPos && sample.sampleTimeNs != lastDrawnSampleNs
-            val suppressChanged = lastDrawnSuppressed != suppressOverlayHeadForFallback
+            val hasNewSample = !isSystemHidden && sample != null && sample.validPos && sample.sampleTimeNs != lastDrawnSampleNs
+            val suppressChanged = !isSystemHidden && lastDrawnSuppressed != suppressOverlayHeadForFallback
             val forceDraw = pendingForceHandshakeDraw
             val cache = renderCacheRef.get()
             val roleRes = sample?.let { CursorRoleRegistry.resolve(it.pointerType, cache?.oemRoleOverrides ?: emptyMap()) }
-            val asset = if (drawCursorHead && !suppressOverlayHeadForFallback && roleRes is CursorRoleRegistry.RoleResolution.Mapped) {
+            val asset = if (!isSystemHidden && drawCursorHead && !suppressOverlayHeadForFallback && roleRes is CursorRoleRegistry.RoleResolution.Mapped) {
                 cache?.assetFor(roleRes.role)
             } else null
             val aniTicking = asset?.isAnimated == true
 
-            val needDraw = forceDraw || hasNewSample || suppressChanged || effectsActive || effectClearFlush || aniTicking || calibrationDebugEnabled
+            val needDraw = forceDraw || hiddenChanged || hasNewSample || suppressChanged || effectsActive || effectClearFlush || aniTicking || calibrationDebugEnabled
             if (needDraw) {
                 val canvas = runCatching { holder.lockHardwareCanvas() }.getOrNull()
                 if (canvas != null) {
@@ -2540,51 +2644,61 @@ object CursorFxEffectOverlay {
                     var unlockedOk = false
                     try {
                         lastDrawnSuppressed = suppressOverlayHeadForFallback
+                        lastDrawnHidden = isSystemHidden
                         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-                        val drawEffectsNow = eff.enabled && eff.type != MotionEffectType.NONE &&
-                            !(eff.type == MotionEffectType.CLICK_HIGHLIGHT && suppressOverlayHeadForFallback && fullCursorEnabled)
-                        if (drawEffectsNow) {
-                            engine.draw(canvas, nowMs, eff, density)
-                        }
-                        var activeFrame: CursorRenderCache.CachedFrame? = null
-                        var drawnMapped: CursorCoordinateMapper.MappedPoint? = null
-                        if (drawCursorHead && !suppressOverlayHeadForFallback && sample != null && sample.validPos && asset != null) {
-                            lastDrawnSampleNs = sample.sampleTimeNs
-                            val frame = asset.frameAt(nowMs)
-                            bitmapPresent = true
-                            bitmapRecycled = frame.bitmap.isRecycled
-                            if (!bitmapRecycled) {
-                                activeFrame = frame
-                                val mapped = t.map(sample.x, sample.y, frame.hotspotX, frame.hotspotY)
-                                drawnMapped = mapped
-                                cursorDstRect.set(
-                                    mapped.drawLeft,
-                                    mapped.drawTop,
-                                    mapped.drawLeft + frame.bitmap.width,
-                                    mapped.drawTop + frame.bitmap.height,
+                        if (isSystemHidden) {
+                            if (drawCursorHead && sample != null) {
+                                lastDrawnSampleNs = sample.sampleTimeNs
+                                if (sample.validPos) {
+                                    isValidTypeNull = true
+                                }
+                            }
+                        } else {
+                            val drawEffectsNow = eff.enabled && eff.type != MotionEffectType.NONE &&
+                                !(eff.type == MotionEffectType.CLICK_HIGHLIGHT && suppressOverlayHeadForFallback && fullCursorEnabled)
+                            if (drawEffectsNow) {
+                                engine.draw(canvas, nowMs, eff, density)
+                            }
+                            var activeFrame: CursorRenderCache.CachedFrame? = null
+                            var drawnMapped: CursorCoordinateMapper.MappedPoint? = null
+                            if (drawCursorHead && !suppressOverlayHeadForFallback && sample != null && sample.validPos && asset != null) {
+                                lastDrawnSampleNs = sample.sampleTimeNs
+                                val frame = asset.frameAt(nowMs)
+                                bitmapPresent = true
+                                bitmapRecycled = frame.bitmap.isRecycled
+                                if (!bitmapRecycled) {
+                                    activeFrame = frame
+                                    val mapped = t.map(sample.x, sample.y, frame.hotspotX, frame.hotspotY)
+                                    drawnMapped = mapped
+                                    cursorDstRect.set(
+                                        mapped.drawLeft,
+                                        mapped.drawTop,
+                                        mapped.drawLeft + frame.bitmap.width,
+                                        mapped.drawTop + frame.bitmap.height,
+                                    )
+                                    canvas.drawBitmap(frame.bitmap, null, cursorDstRect, cursorPaint)
+                                }
+                            } else if (drawCursorHead && sample != null && sample.validPos) {
+                                lastDrawnSampleNs = sample.sampleTimeNs
+                                if (!suppressOverlayHeadForFallback && roleRes is CursorRoleRegistry.RoleResolution.Hidden) {
+                                    isValidTypeNull = true
+                                }
+                            }
+                            if (calibrationDebugEnabled && sample != null && sample.validPos) {
+                                val m = drawnMapped ?: t.map(sample.x, sample.y)
+                                val base = buildBaseCalibration(t.geometry, t, sample, latestDualSample.get())
+                                val cal = base.copy(
+                                    localX = m.localX,
+                                    localY = m.localY,
+                                    sourceBitmapDims = activeFrame?.let { "${it.sourceWidth}×${it.sourceHeight}" } ?: "—",
+                                    renderedBitmapDims = activeFrame?.let { "${it.bitmap.width}×${it.bitmap.height}" } ?: "—",
+                                    sourceHotspotText = activeFrame?.let { String.format(Locale.US, "(%.1f, %.1f)", it.sourceHotspotX, it.sourceHotspotY) } ?: "—",
+                                    scaledHotspotText = activeFrame?.let { String.format(Locale.US, "(%.1f, %.1f)", it.hotspotX, it.hotspotY) } ?: "—",
+                                    finalDrawText = String.format(Locale.US, "(%.1f, %.1f)", m.drawLeft, m.drawTop),
                                 )
-                                canvas.drawBitmap(frame.bitmap, null, cursorDstRect, cursorPaint)
+                                lastDrawCalibrationRef.set(cal)
+                                debugPainter.draw(canvas, m, cal, activeTaskbarRect, t.geometry.overlayOriginX, t.geometry.overlayOriginY)
                             }
-                        } else if (drawCursorHead && sample != null && sample.validPos) {
-                            lastDrawnSampleNs = sample.sampleTimeNs
-                            if (!suppressOverlayHeadForFallback && roleRes is CursorRoleRegistry.RoleResolution.Hidden) {
-                                isValidTypeNull = true
-                            }
-                        }
-                        if (calibrationDebugEnabled && sample != null && sample.validPos) {
-                            val m = drawnMapped ?: t.map(sample.x, sample.y)
-                            val base = buildBaseCalibration(t.geometry, t, sample, latestDualSample.get())
-                            val cal = base.copy(
-                                localX = m.localX,
-                                localY = m.localY,
-                                sourceBitmapDims = activeFrame?.let { "${it.sourceWidth}×${it.sourceHeight}" } ?: "—",
-                                renderedBitmapDims = activeFrame?.let { "${it.bitmap.width}×${it.bitmap.height}" } ?: "—",
-                                sourceHotspotText = activeFrame?.let { String.format(Locale.US, "(%.1f, %.1f)", it.sourceHotspotX, it.sourceHotspotY) } ?: "—",
-                                scaledHotspotText = activeFrame?.let { String.format(Locale.US, "(%.1f, %.1f)", it.hotspotX, it.hotspotY) } ?: "—",
-                                finalDrawText = String.format(Locale.US, "(%.1f, %.1f)", m.drawLeft, m.drawTop),
-                            )
-                            lastDrawCalibrationRef.set(cal)
-                            debugPainter.draw(canvas, m, cal, activeTaskbarRect, t.geometry.overlayOriginX, t.geometry.overlayOriginY)
                         }
                     } finally {
                         unlockedOk = runCatching { holder.unlockCanvasAndPost(canvas) }.isSuccess
@@ -2611,12 +2725,12 @@ object CursorFxEffectOverlay {
                         samplerThread?.let { LockSupport.unpark(it) }
                     }
                 }
-                if (sample != null && sample.validPos) {
+                if (!isSystemHidden && sample != null && sample.validPos) {
                     lastRenderFrameElapsedMs = nowElapsed
                     val ageNs = (SystemClock.elapsedRealtimeNanos() - sample.sampleTimeNs).coerceAtLeast(0L)
                     metrics.recordRenderFrame(ageNs, dropped, effectSkipped, engine.activeParticleCount, SystemClock.elapsedRealtimeNanos())
                 }
-                val keepTicking = forceDraw || hasNewSample || suppressChanged || effectsActive || aniTicking || calibrationDebugEnabled
+                val keepTicking = !isSystemHidden && (forceDraw || hasNewSample || suppressChanged || effectsActive || aniTicking || calibrationDebugEnabled)
                 if (keepTicking) {
                     scheduleNextOnRenderThread(mode, gen, immediate = false)
                 } else {

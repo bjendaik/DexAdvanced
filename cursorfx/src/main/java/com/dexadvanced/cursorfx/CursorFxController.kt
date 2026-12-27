@@ -640,7 +640,11 @@ object CursorFxController {
             fallbackSdk = Build.VERSION.SDK_INT,
             fallbackFingerprint = Build.FINGERPRINT,
         )
-        CursorCompatibilityEngine.saveCached(app, profile)
+        val existingCached = CursorCompatibilityEngine.loadCachedIfMatchingFingerprint(app, Build.FINGERPRINT)
+            ?: _uiState.value.capabilityProfile
+        if (CursorCompatibilityEngine.shouldOverwriteCachedProfile(existingCached, profile)) {
+            CursorCompatibilityEngine.saveCached(app, profile)
+        }
         val selection = CursorCompatibilityEngine.selectBackend(profile, _uiState.value.settings.manualBackendPreference)
         val mcOk = profile.forceHideCursor == CursorCompatibilityEngine.CapabilityStatus.SUPPORTED ||
             profile.forceHideCursor == CursorCompatibilityEngine.CapabilityStatus.PARTIALLY_SUPPORTED
@@ -758,7 +762,11 @@ object CursorFxController {
             fallbackSdk = Build.VERSION.SDK_INT,
             fallbackFingerprint = Build.FINGERPRINT,
         )
-        CursorCompatibilityEngine.saveCached(app, capProfile)
+        val existingCached = CursorCompatibilityEngine.loadCachedIfMatchingFingerprint(app, Build.FINGERPRINT)
+            ?: _uiState.value.capabilityProfile
+        if (CursorCompatibilityEngine.shouldOverwriteCachedProfile(existingCached, capProfile)) {
+            CursorCompatibilityEngine.saveCached(app, capProfile)
+        }
         val selection = CursorCompatibilityEngine.selectBackend(capProfile, "auto")
         _uiState.update {
             it.copy(
@@ -796,14 +804,51 @@ object CursorFxController {
                 }
             }
             CursorCompatibilityEngine.CursorBackend.UNSUPPORTED -> {
-                _uiState.update {
-                    it.copy(
-                        busy = false,
-                        phase = CursorFxPhase.BLOCKED,
-                        overlayRunning = false,
-                        lastCode = "UNSUPPORTED",
-                        lastDetail = selection.reason,
+                if (selection.isTransientFailure) {
+                    val failTag = capProfile.failureCode.ifBlank { "transient_probe_failed" }
+                    val backoffMs = recoveryPolicy.consumeNextBackoffDelayMs(
+                        userEnabled = _uiState.value.settings.enabled,
+                        manualStopOrRestore = manualStopInEffect,
+                        teardownOrUpdate = CoreServices.packageChange().isPreparingFor(CursorFxPolicy.MODULE_ID),
+                        dexDisplayId = dexDisplayId,
+                        shizukuReady = shizukuReady,
+                        overlayPermissionGranted = overlayPerm,
+                        faultReason = failTag,
                     )
+                    if (backoffMs != null) {
+                        CursorFxRuntimeService.ensureRunning(app)
+                        scheduleControlledRecoveryLocked(app, failTag, backoffMs, expectedGen = sessionGeneration.get())
+                    }
+                    DiagnosticLog.detail(
+                        app,
+                        CursorFxPolicy.MODULE_ID,
+                        "probe.transient",
+                        failTag,
+                        "nextRecoveryMs=${backoffMs ?: -1} attempt=${recoveryPolicy.consecutiveFailures()}",
+                    )
+                    _uiState.update {
+                        it.copy(
+                            busy = false,
+                            phase = if (backoffMs != null) CursorFxPhase.RESTORED else CursorFxPhase.ERROR,
+                            overlayRunning = false,
+                            lastCode = if (backoffMs != null) "TRANSIENT_API_RETRY" else "TRANSIENT_API_UNAVAILABLE",
+                            lastDetail = if (backoffMs != null) {
+                                "Cursor APIs temporarily unavailable ($failTag); retrying automatically in ${backoffMs}ms."
+                            } else {
+                                selection.reason
+                            },
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            busy = false,
+                            phase = CursorFxPhase.BLOCKED,
+                            overlayRunning = false,
+                            lastCode = "UNSUPPORTED",
+                            lastDetail = selection.reason,
+                        )
+                    }
                 }
             }
         }

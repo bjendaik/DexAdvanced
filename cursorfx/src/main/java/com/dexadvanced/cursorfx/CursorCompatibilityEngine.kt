@@ -70,6 +70,8 @@ object CursorCompatibilityEngine {
         val multiControlConflict: String = "unknown",
         val probedAtMs: Long = 0L,
         val notes: List<String> = emptyList(),
+        val transientFailure: Boolean = false,
+        val failureCode: String = "",
     ) {
         fun toJson(): JSONObject {
             val notesArr = JSONArray()
@@ -146,6 +148,7 @@ object CursorCompatibilityEngine {
         val manualOverrideApplied: Boolean,
         val reason: String,
         val blockedReason: String = "",
+        val isTransientFailure: Boolean = false,
     )
 
     /**
@@ -180,14 +183,19 @@ object CursorCompatibilityEngine {
                 overlayWindow = if (overlayPermissionGranted) CapabilityStatus.SUPPORTED else CapabilityStatus.UNSUPPORTED,
                 probedAtMs = nowMs,
                 notes = notes,
+                transientFailure = true,
+                failureCode = "SHIZUKU_NOT_READY",
             )
         }
 
         val json = runCatching { JSONObject(probeReply.detail) }.getOrNull()
         if (json == null || !probeReply.ok) {
             val isSec = probeReply.code.contains("SECURITY", ignoreCase = true)
-            val failStatus = if (isSec) CapabilityStatus.FAILED else CapabilityStatus.UNSUPPORTED
-            notes.add("Probe failed: ${probeReply.code} (${probeReply.detail.take(120)})")
+            val failCode = probeReply.code.ifBlank { if (json == null) "INVALID_PROBE_JSON" else "TRANSIENT_PROBE_FAILED" }
+            // Never stamp a firmware as UNSUPPORTED when a probe fails transiently (Binder dead/timeout/IPC error).
+            val failStatus = CapabilityStatus.FAILED
+            val isTransient = !isSec
+            notes.add("Probe failed ($failCode, transient=$isTransient): ${probeReply.detail.take(120)}")
             return DeviceCapabilityProfile(
                 manufacturer = fallbackManufacturer,
                 model = fallbackModel,
@@ -209,6 +217,8 @@ object CursorCompatibilityEngine {
                 taskbarCoverage = CapabilityStatus.NOT_TESTED,
                 probedAtMs = nowMs,
                 notes = notes,
+                transientFailure = isTransient,
+                failureCode = failCode,
             )
         }
 
@@ -329,6 +339,8 @@ object CursorCompatibilityEngine {
             multiControlConflict = conflict,
             probedAtMs = nowMs,
             notes = notes,
+            transientFailure = !inputAlive,
+            failureCode = if (!inputAlive) "INPUT_BINDER_NOT_ALIVE" else "",
         )
     }
 
@@ -343,14 +355,26 @@ object CursorCompatibilityEngine {
                     profile.physicalCursorPos == CapabilityStatus.SUPPORTED ||
                     profile.logicalCursorPos == CapabilityStatus.PARTIALLY_SUPPORTED ||
                     profile.physicalCursorPos == CapabilityStatus.PARTIALLY_SUPPORTED
-                if (!posOk) return "Cursor position API (logical/physical) is unsupported on this firmware."
+                if (!posOk) {
+                    return if (profile.transientFailure || profile.logicalCursorPos == CapabilityStatus.FAILED) {
+                        "Cursor position API is temporarily unavailable (${profile.failureCode.ifBlank { "Binder/IPC error" }})."
+                    } else {
+                        "Cursor position API (logical/physical) is unsupported on this firmware."
+                    }
+                }
                 val hideOk = profile.forceHideCursor == CapabilityStatus.SUPPORTED ||
                     profile.forceHideCursor == CapabilityStatus.PARTIALLY_SUPPORTED
                 if (!hideOk) return "MultiControl forceHideCursor(boolean) is unavailable on this firmware."
                 if (profile.watchdog != CapabilityStatus.SUPPORTED) return "Shizuku lease watchdog is unavailable."
                 val ctxOk = profile.contextualPointerType == CapabilityStatus.SUPPORTED ||
                     profile.contextualPointerType == CapabilityStatus.PARTIALLY_SUPPORTED
-                if (!ctxOk) return "Contextual Pointer Type API is unsupported."
+                if (!ctxOk) {
+                    return if (profile.transientFailure || profile.contextualPointerType == CapabilityStatus.FAILED) {
+                        "Contextual Pointer Type API is temporarily unavailable."
+                    } else {
+                        "Contextual Pointer Type API is unsupported."
+                    }
+                }
                 if (profile.multiControlConflict.startsWith("ACTIVE", ignoreCase = true)) {
                     return "Samsung Multi Control is currently active (${profile.multiControlConflict})."
                 }
@@ -360,7 +384,14 @@ object CursorCompatibilityEngine {
                 if (!profile.shizukuAvailable) return "Shizuku UID 2000 is not active."
                 val natOk = profile.nativeBitmap == CapabilityStatus.SUPPORTED ||
                     profile.nativeBitmap == CapabilityStatus.PARTIALLY_SUPPORTED
-                if (!natOk) return "Native Bitmap PointerIcon API is unsupported on this firmware."
+                if (!natOk) {
+                    return if (profile.transientFailure || profile.nativeBitmap == CapabilityStatus.FAILED) {
+                        val reason = profile.failureCode.ifBlank { "Binder/IPC error" }
+                        "Native Bitmap PointerIcon API is temporarily unavailable ($reason)."
+                    } else {
+                        "Native Bitmap PointerIcon API is unsupported on this firmware."
+                    }
+                }
                 null
             }
             CursorBackend.EFFECTS_ONLY -> {
@@ -370,7 +401,13 @@ object CursorCompatibilityEngine {
                 val posOk = profile.logicalCursorPos == CapabilityStatus.SUPPORTED ||
                     profile.physicalCursorPos == CapabilityStatus.SUPPORTED ||
                     profile.logicalCursorPos == CapabilityStatus.PARTIALLY_SUPPORTED
-                if (!posOk) return "Cursor position API is unsupported on this firmware."
+                if (!posOk) {
+                    return if (profile.transientFailure || profile.logicalCursorPos == CapabilityStatus.FAILED) {
+                        "Cursor position API is temporarily unavailable."
+                    } else {
+                        "Cursor position API is unsupported on this firmware."
+                    }
+                }
                 null
             }
             CursorBackend.UNSUPPORTED -> null
@@ -396,11 +433,18 @@ object CursorCompatibilityEngine {
             else -> CursorBackend.UNSUPPORTED
         }
 
+        val isTransient = recommended == CursorBackend.UNSUPPORTED &&
+            (profile.transientFailure || profile.nativeBitmap == CapabilityStatus.FAILED)
+
         val recommendedReason = when (recommended) {
             CursorBackend.FULL_CURSOR_OVERLAY -> "Full Overlay prerequisites satisfied (coordinates + MultiControl forceHideCursor + watchdog + contextual type)."
             CursorBackend.NATIVE_BITMAP_EFFECTS -> "Native Bitmap available; Full Overlay unavailable ($fullBlock)."
             CursorBackend.EFFECTS_ONLY -> "Overlay + coordinates available; native/MultiControl cursor APIs unavailable ($nativeBlock)."
-            CursorBackend.UNSUPPORTED -> "Required cursor APIs unavailable ($nativeBlock)."
+            CursorBackend.UNSUPPORTED -> if (isTransient) {
+                "Cursor APIs are temporarily unavailable ($nativeBlock)."
+            } else {
+                "Required cursor APIs unavailable ($nativeBlock)."
+            }
         }
 
         val requested = if (manualPreferenceKey.equals("auto", ignoreCase = true)) {
@@ -415,6 +459,7 @@ object CursorCompatibilityEngine {
                 recommended = recommended,
                 manualOverrideApplied = false,
                 reason = recommendedReason,
+                isTransientFailure = isTransient,
             )
         }
 
@@ -433,8 +478,28 @@ object CursorCompatibilityEngine {
                 manualOverrideApplied = false,
                 reason = recommendedReason,
                 blockedReason = "Manual override to ${requested.enLabel} blocked: $overrideBlock",
+                isTransientFailure = isTransient,
             )
         }
+    }
+
+    /**
+     * Prevents a transient probe/Binder error from overwriting an already verified compatible
+     * capability profile for the same `Build.FINGERPRINT`.
+     * Never used to bypass safety checks on the live [selectBackend] call.
+     */
+    fun shouldOverwriteCachedProfile(
+        existing: DeviceCapabilityProfile?,
+        candidate: DeviceCapabilityProfile,
+    ): Boolean {
+        if (candidate.buildFingerprint.isBlank()) return false
+        if (existing != null && existing.buildFingerprint == candidate.buildFingerprint) {
+            val existingVerified = existing.nativeBitmap == CapabilityStatus.SUPPORTED ||
+                existing.nativeBitmap == CapabilityStatus.PARTIALLY_SUPPORTED
+            val candidateFailed = candidate.transientFailure || candidate.nativeBitmap == CapabilityStatus.FAILED
+            if (existingVerified && candidateFailed) return false
+        }
+        return true
     }
 
     /**
