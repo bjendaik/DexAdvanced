@@ -260,4 +260,8 @@
     <string name="tip_cfx_apply">Áp dụng bộ giao diện đang chọn theo Chế độ hiển thị (Native hoặc Full Cursor Overlay Thử nghiệm).</string>
     <string name="tip_cfx_test">Chạy thử an toàn 15 giây rồi tự động khôi phục con trỏ gốc Samsung.</string>
     <string name="tip_cfx_restore">Tắt Full Overlay / hiệu ứng và khôi phục ngay con trỏ gốc của Samsung.</string>
+
+    <string name="cfx_runtime_notif_channel">Dịch vụ nền CursorFX</string>
+    <string name="cfx_runtime_notif_title">CursorFX đang hoạt động trên Samsung DeX</string>
+    <string name="cfx_runtime_notif_body">Con trỏ Hybrid tùy chỉnh và hiệu ứng vẫn tiếp tục chạy nền.</string>
 </resources>

@@ -8,11 +8,14 @@ import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.Parcel
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.PointerIcon
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.FileInputStream
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -24,16 +27,17 @@ import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 /**
- * Shizuku UID 2000 UserService for CursorFX 0.1.0-dev.3.
+ * Shizuku UID 2000 UserService for CursorFX 0.1.0-dev.8.
  *
  * Capabilities:
  * - Native Mode (DEV.1/DEV.2): `PointerIcon.semSetDefaultPointerIcon` / `IInputManager.setDefaultPointerIcon`.
  * - MultiControl Cursor Visibility Controller: reflection-verified `IMultiControlManager.forceHideCursor(boolean)`
- *   with zero hardcoded Binder transaction numbers.
+ *   with zero hardcoded Binder transaction numbers and bounded retry on restore (`hide = false`).
  * - Independent Shizuku-side Lease Watchdog (`4s` renewable lease + `IBinder.linkToDeath` + DeX display watch)
  *   guaranteeing `forceHideCursor(false)` recovery even if the UI app crashes or is force-stopped.
- * - Live `IPointerIconChangedListener` registration (reflected Stub transaction ID) + throttled
- *   `getPointerIconType()` fallback polling.
+ * - Authoritative in-process Binder `WindowManagerService` dump (`IBinder.dump`, zero shell spawn)
+ *   detecting `mIsForceHiddenNonSystemOverlayWindow`, `mPolicyVisibility`, `Surface: shown`, and
+ *   Z-order obstructing windows (DeX App Drawer, Taskbar Popups, File Pickers) off the hot path.
  * - Single-call ultra-fast `readCursorFrameFast(displayId, usePhysical)` returning position + pointer type
  *   + hide state with zero shell spawning and zero coordinate logging.
  */
@@ -43,9 +47,14 @@ class CursorFxUserService @JvmOverloads constructor(
 
     private val lock = Any()
     private val fastLock = Any()
+    private val dumpLock = Any()
     private val scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "cursorfx_runtime").apply { isDaemon = true }
     }
+    private val dumpDrainExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "cursorfx_wm_dump_drain").apply { isDaemon = true }
+    }
+    private val tier2VisTracker = OverlayVisibilityMonitor.VisibilityHysteresisTracker()
 
     // Cached handles for low-latency fast path (never spawns shell processes, never logs coordinates).
     @Volatile private var cachedInputBinder: IBinder? = null
@@ -349,6 +358,7 @@ class CursorFxUserService @JvmOverloads constructor(
         }
 
         val now = SystemClock.elapsedRealtime()
+        tier2VisTracker.reset()
         forceHideActive = true
         forceHideRuntimeVerified = true
         leaseSessionId = sid
@@ -398,12 +408,13 @@ class CursorFxUserService @JvmOverloads constructor(
     }
 
     /**
-     * DEV.7 Transition-only Hybrid native cursor visibility & cached Native Bitmap controller:
-     * - Entering Taskbar / System Popup (`hide == false`): applies pre-cached in-memory theme `PointerIcon`
-     *   (zero PNG/Bitmap decoding) BEFORE calling `forceHideCursor(false)` -> instant custom native cursor.
-     * - Leaving Taskbar / System Popup (`hide == true`): calls `forceHideCursor(true)` FIRST (zero stock-arrow
-     *   flash), then restores stock `IInputManager` default `PointerIcon` so contextual `getPointerIconType()`
-     *   and `IPointerIconChangedListener` remain 100% DEV.4-identical during `FULL_OVERLAY`.
+     * DEV.8 Transition-only Hybrid native cursor visibility & cached Native Bitmap controller:
+     * - Entering Taskbar / System Popup / Hidden Overlay (`hide == false`): attempts pre-cached
+     *   in-memory theme `PointerIcon` BEFORE calling `forceHideCursor(false)` with bounded retry;
+     *   if Bitmap apply fails, STILL reveals Samsung's default cursor so cursor NEVER vanishes.
+     * - Leaving Taskbar / System Popup (`hide == true`): calls `forceHideCursor(true)` FIRST
+     *   (zero stock-arrow flash), then restores stock `IInputManager` default `PointerIcon` so
+     *   contextual `getPointerIconType()` and `IPointerIconChangedListener` remain 100% stock.
      */
     override fun setFullOverlayNativeHidden(sessionId: String?, hide: Boolean): Boolean = synchronized(lock) {
         if (sessionId.isNullOrBlank() || leaseSessionId != sessionId) {
@@ -416,11 +427,12 @@ class CursorFxUserService @JvmOverloads constructor(
         if (!mc.available) return@synchronized false
 
         if (!hide) {
-            // Entering Taskbar / System Popup -> apply pre-cached theme PointerIcon BEFORE unhiding native!
-            applyCachedHybridNativeIconIfNeededLocked()
+            // Entering Taskbar / System Popup / Hidden Overlay -> best-effort apply pre-cached Bitmap
+            // BEFORE unhiding native; never let a Bitmap error block forceHideCursor(false)!
+            runCatching { applyCachedHybridNativeIconIfNeededLocked() }
         }
 
-        val err = invokeForceHideCursor(mc, hide = hide)
+        val err = invokeForceHideCursorWithRetry(mc, hide = hide, maxAttempts = if (hide) 1 else 3)
         if (err != null) {
             lastWatchdogNote = "region_toggle_err:$err"
             return@synchronized false
@@ -439,26 +451,53 @@ class CursorFxUserService @JvmOverloads constructor(
     }
 
     /**
-     * DEV.6 System Popup Region Detector (reflection-based, zero dumpsys, zero shell commands,
-     * zero hardcoded popup bounds). Inspects Samsung `SemWindowManager` / `IWindowManager` visible
-     * windows scoped strictly to [dexDisplayId], ignoring persistent unfocused system containers
-     * (`NotificationShade`, `NavigationBarPanel`, `StatusBar`) that previously forced Native-only.
+     * DEV.8 Authoritative Overlay Visibility & Z-Order System Popup Detector (runs off the hot path
+     * on an isolated low-frequency monitor thread — ZERO shell process spawns, ZERO render-loop calls).
      *
-     * Payload format: `"source|fullPopup(0/1)|focusedSysUi(0/1)|l,t,r,b;..."`
+     * Tier 1: In-process Binder `IBinder.dump("windows", "visible")` (plus targeted `"windows", "DexAdvancedCursorFx"`
+     *         when hidden/absent) -> reads real WindowManager `mIsForceHiddenNonSystemOverlayWindow`,
+     *         `mPolicyVisibility`, `Surface: shown`, `isOnScreen`, `isVisible`, AND exact Z-order `frame`
+     *         bounds of every genuinely shown window layered ABOVE `DexAdvancedCursorFx` on [dexDisplayId]
+     *         (DeX App Drawer, Notification/QS/Calendar/Search/Volume popups, Taskbar, File Pickers).
+     * Tier 2: Reflection fallback via `SemWindowManager.getVisibleWindowInfoList()` + `topFocusedDisplayId`
+     *         + `IActivityTaskManager.getFocusedRootTaskInfo()`.
+     *
+     * Payload format: `"v2|vis|reason|source|fullObstruct(0/1)|focusedSysUi(0/1)|l,t,r,b;..."`
      */
     override fun readSystemPopupRegions(dexDisplayId: Int): String {
-        if (dexDisplayId <= 0) return "no_dex|0|0|"
-        val rects = ArrayList<String>(4)
+        val nowMs = SystemClock.elapsedRealtime()
+        if (dexDisplayId <= 0) {
+            return OverlayVisibilityMonitor.encodePayload(
+                OverlayVisibilityMonitor.OverlayVisibilitySnapshot(
+                    visibility = OverlayVisibilityMonitor.OverlayVisibility.UNKNOWN,
+                    reason = "no_dex",
+                    source = "no_dex",
+                    capturedAtMs = nowMs,
+                ),
+            )
+        }
+
+        // Tier 1: Authoritative in-process Binder WindowManager dump (zero shell process spawn, isolated dumpLock).
+        val wmSnapshot = synchronized(dumpLock) {
+            readOverlayVisibilityViaWindowDumpLocked(dexDisplayId, nowMs)
+        }
+        if (wmSnapshot != null) {
+            return OverlayVisibilityMonitor.encodePayload(wmSnapshot)
+        }
+
+        // Tier 2: Reflection fallback if WindowManager IBinder.dump is unavailable on this firmware.
+        val rects = ArrayList<TaskbarRegionFallbackPolicy.RectFSimple>(4)
         var fullPopup = false
         var focusedSysUi = false
         var source = "none"
+        var vis = OverlayVisibilityMonitor.OverlayVisibility.UNKNOWN
+        var visReason = "tier2_reflection"
 
         val topFocusedDisplayId = readTopFocusedDisplayIdReflection()
-
-        // Tier 1: Samsung SemWindowManager / IWindowManager visible window list (strictly display & focus scoped)
         val visibleList = queryVisibleWindowsReflection()
         if (visibleList != null) {
             source = "visible_window_info"
+            var overlayFoundInList = false
             for (win in visibleList) {
                 if (win == null) continue
                 val winDisplayId = readAnyInt(win, "displayId", "getDisplayId")
@@ -466,6 +505,14 @@ class CursorFxUserService @JvmOverloads constructor(
                 val pkg = readAnyString(win, "packageName", "getPackageName")
                 val title = readAnyString(win, "name", "title", "windowName", "getName")
                 val focused = readAnyBoolean(win, "focused", "isFocused") ?: false
+
+                if (title.contains(OverlayVisibilityMonitor.OVERLAY_WINDOW_TITLE, ignoreCase = true) &&
+                    (winDisplayId == null || winDisplayId == dexDisplayId)
+                ) {
+                    overlayFoundInList = true
+                    continue
+                }
+
                 val rawRect = readAnyRect(win, "bounds", "frame", "windowFrame", "getBounds")
                 val simpleBounds = rawRect?.takeIf { !it.isEmpty }?.let {
                     TaskbarRegionFallbackPolicy.RectFSimple(
@@ -489,38 +536,144 @@ class CursorFxUserService @JvmOverloads constructor(
                     )
                 ) {
                     HybridCursorStateMachine.PopupWindowDecision.Ignore -> Unit
-                    is HybridCursorStateMachine.PopupWindowDecision.PartialRect -> {
-                        val r = decision.rect
-                        rects.add("${r.left.toInt()},${r.top.toInt()},${r.right.toInt()},${r.bottom.toInt()}")
-                    }
-                    HybridCursorStateMachine.PopupWindowDecision.FocusedPopup -> {
-                        focusedSysUi = true
-                    }
+                    is HybridCursorStateMachine.PopupWindowDecision.PartialRect -> rects.add(decision.rect)
+                    HybridCursorStateMachine.PopupWindowDecision.FocusedPopup -> focusedSysUi = true
                 }
+            }
+            vis = tier2VisTracker.evaluateVisibleListPresence(
+                listNonEmpty = visibleList.isNotEmpty(),
+                overlayPresentInList = overlayFoundInList,
+            )
+            visReason = when (vis) {
+                OverlayVisibilityMonitor.OverlayVisibility.VISIBLE -> "visible_list_present"
+                OverlayVisibilityMonitor.OverlayVisibility.HIDDEN -> "visible_list_overlay_vanished"
+                OverlayVisibilityMonitor.OverlayVisibility.UNKNOWN -> "visible_list_unconfirmed"
             }
         }
 
-        // Tier 2: IStatusBarService fallback ONLY when Tier 1 is absent AND DeX is the top focused display
-        // (never allow phone-display status bar state to lock DeX into Native-only).
         if (visibleList == null && topFocusedDisplayId == dexDisplayId && isStatusBarPanelExpandedReflection()) {
             source = "statusbar_panel"
             fullPopup = true
         }
 
-        // Tier 3: Focused root task strictly on dexDisplayId (catches Samsung Finder / Search popup)
         if (!focusedSysUi) {
             val focusedPkg = readFocusedPackageOnDisplayReflection(dexDisplayId)
             if (focusedPkg != null && (focusedPkg.contains("systemui", true) ||
                     focusedPkg.contains("desktopmode.uiservice", true) ||
                     focusedPkg.contains("desktopsystemui", true) ||
-                    focusedPkg.contains("galaxyfinder", true))
+                    focusedPkg.contains("galaxyfinder", true) ||
+                    focusedPkg.contains("documentsui", true))
             ) {
                 source = if (source == "none") "focused_task" else "$source+focus"
                 focusedSysUi = true
             }
         }
 
-        return "$source|${if (fullPopup) "1" else "0"}|${if (focusedSysUi) "1" else "0"}|${rects.joinToString(";")}"
+        return OverlayVisibilityMonitor.encodePayload(
+            OverlayVisibilityMonitor.OverlayVisibilitySnapshot(
+                visibility = vis,
+                reason = visReason,
+                obstructingRects = rects,
+                fullDisplayObstructed = fullPopup,
+                focusedSystemUiPopup = focusedSysUi,
+                source = source,
+                capturedAtMs = nowMs,
+            ),
+        )
+    }
+
+    private fun readOverlayVisibilityViaWindowDumpLocked(
+        dexDisplayId: Int,
+        nowMs: Long,
+    ): OverlayVisibilityMonitor.OverlayVisibilitySnapshot? {
+        val windowBinder = resolveWindowServiceBinder() ?: return null
+        val visibleDump = dumpBinderWithPipe(
+            binder = windowBinder,
+            args = arrayOf("windows", "visible"),
+            maxBytes = 262_144,
+            timeoutMs = 450L,
+        ) ?: return null
+
+        // Quick scan: if our overlay is missing from `windows visible` or shows any hidden flag,
+        // perform a tiny (~2KB) targeted `windows DexAdvancedCursorFx` dump for authoritative confirmation!
+        val mentionsOverlay = visibleDump.contains(OverlayVisibilityMonitor.OVERLAY_WINDOW_TITLE, ignoreCase = true)
+        val possibleHidden = !mentionsOverlay ||
+            visibleDump.contains("mIsForceHiddenNonSystemOverlayWindow=true") ||
+            visibleDump.contains("mPolicyVisibility=false") ||
+            visibleDump.contains("shown=false")
+
+        val targetedDump = if (possibleHidden) {
+            dumpBinderWithPipe(
+                binder = windowBinder,
+                args = arrayOf("windows", OverlayVisibilityMonitor.OVERLAY_WINDOW_TITLE),
+                maxBytes = 32_768,
+                timeoutMs = 300L,
+            )
+        } else {
+            null
+        }
+
+        val focusedTitle = readFocusedPackageOnDisplayReflection(dexDisplayId).orEmpty()
+        return OverlayVisibilityMonitor.analyzeWindowDump(
+            visibleWindowsDump = visibleDump,
+            targetOverlayDump = targetedDump,
+            targetDexDisplayId = dexDisplayId,
+            focusedWindowTitle = focusedTitle,
+            nowMs = nowMs,
+        )
+    }
+
+    private fun resolveWindowServiceBinder(): IBinder? = runCatching {
+        val sm = Class.forName("android.os.ServiceManager")
+        val binder = sm.getMethod("getService", String::class.java).invoke(null, "window") as? IBinder
+        if (binder != null && binder.isBinderAlive) binder else null
+    }.getOrNull()
+
+    /**
+     * Performs an in-process `IBinder.dump(fd, args)` using a non-blocking concurrent pipe drainer.
+     * Spawns ZERO shell processes, caps memory at [maxBytes], and guarantees FD cleanup.
+     */
+    private fun dumpBinderWithPipe(
+        binder: IBinder,
+        args: Array<String>,
+        maxBytes: Int,
+        timeoutMs: Long,
+    ): String? {
+        val pipe = runCatching { ParcelFileDescriptor.createPipe() }.getOrNull() ?: return null
+        val readEnd = pipe[0]
+        val writeEnd = pipe[1]
+        val drainFuture = dumpDrainExecutor.submit<String> {
+            val out = ByteArrayOutputStream(minOf(maxBytes, 16_384))
+            val buf = ByteArray(8_192)
+            var total = 0
+            try {
+                FileInputStream(readEnd.fileDescriptor).use { fis ->
+                    while (true) {
+                        val n = fis.read(buf)
+                        if (n <= 0) break
+                        val keep = minOf(n, maxBytes - total)
+                        if (keep > 0) {
+                            out.write(buf, 0, keep)
+                            total += keep
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                runCatching { readEnd.close() }
+            }
+            out.toString("UTF-8")
+        }
+        return try {
+            binder.dump(writeEnd.fileDescriptor, args)
+            runCatching { writeEnd.close() }
+            drainFuture.get(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: Throwable) {
+            runCatching { writeEnd.close() }
+            drainFuture.cancel(true)
+            runCatching { readEnd.close() }
+            null
+        }
     }
 
     /**
@@ -680,9 +833,13 @@ class CursorFxUserService @JvmOverloads constructor(
                 synchronized(lock) {
                     if (leaseSessionId == null && forceHideActive) {
                         val mcRestore = resolveMultiControlHandles(StringBuilder())
-                        invokeForceHideCursor(mcRestore, hide = false)
-                        forceHideActive = false
-                        lastWatchdogNote = "timed_test_restored"
+                        val err = invokeForceHideCursorWithRetry(mcRestore, hide = false, maxAttempts = 3)
+                        if (err == null) {
+                            forceHideActive = false
+                            lastWatchdogNote = "timed_test_restored"
+                        } else {
+                            lastWatchdogNote = "timed_test_restore_failed:$err"
+                        }
                     }
                 }
             },
@@ -717,26 +874,34 @@ class CursorFxUserService @JvmOverloads constructor(
 
         val mc = resolveMultiControlHandles(diag)
         var hideRestoredText = "mc_unavailable"
+        var hideRestoreOk = !forceHideActive
         if (mc.available) {
-            val err = invokeForceHideCursor(mc, hide = false)
-            hideRestoredText = if (err == null) "forceHideCursor(false)=OK" else "ERROR:$err"
+            val err = invokeForceHideCursorWithRetry(mc, hide = false, maxAttempts = 3)
+            if (err == null) {
+                hideRestoredText = "forceHideCursor(false)=OK"
+                hideRestoreOk = true
+                forceHideActive = false
+            } else {
+                hideRestoredText = "ERROR:$err"
+                hideRestoreOk = false
+                // DEV.8: NEVER clear forceHideActive when forceHideCursor(false) failed!
+            }
         }
-        forceHideActive = false
         leaseSessionId = null
         leaseExpiresAtMs = 0L
         leaseHardStopAtMs = 0L
         cachedHybridNativeIcon = null
         hybridNativeIconCurrentlyApplied = false
-        lastWatchdogNote = "emergency_restored:$why"
-        diag.appendLine("multiControlRestore=$hideRestoredText")
+        lastWatchdogNote = if (hideRestoreOk) "emergency_restored:$why" else "emergency_restore_failed:$why:$hideRestoredText"
+        diag.appendLine("multiControlRestore=$hideRestoredText (forceHideActive=$forceHideActive)")
 
         val nativeReply = restoreLocked(why, forceRestore = true)
         diag.appendLine("nativePointerRestore=${nativeReply.code}: ${nativeReply.detail}")
 
         CursorFxPolicy.ServiceReply(
-            ok = !hideRestoredText.startsWith("ERROR:") && nativeReply.ok,
-            code = "EMERGENCY_RESTORED",
-            active = false,
+            ok = hideRestoreOk && nativeReply.ok,
+            code = if (hideRestoreOk && nativeReply.ok) "EMERGENCY_RESTORED" else "EMERGENCY_RESTORE_PARTIAL",
+            active = forceHideActive || activeSessionOwned,
             apiUsed = mc.methodSignature.ifBlank { nativeReply.apiUsed },
             binderStatus = binderAliveText(input.inputBinder),
             readbackAfter = nativeReply.readbackAfter,
@@ -1078,6 +1243,7 @@ class CursorFxUserService @JvmOverloads constructor(
             detachClientDeathWatcherLocked()
         }
         runCatching { scheduler.shutdownNow() }
+        runCatching { dumpDrainExecutor.shutdownNow() }
         exitProcess(0)
     }
 
@@ -1102,16 +1268,22 @@ class CursorFxUserService @JvmOverloads constructor(
 
         val mc = resolveMultiControlHandles(diag)
         var restoreErr: String? = null
-        if (forceHideActive && mc.available) {
-            restoreErr = invokeForceHideCursor(mc, hide = false)
+        if (forceHideActive) {
+            if (mc.available) {
+                restoreErr = invokeForceHideCursorWithRetry(mc, hide = false, maxAttempts = 3)
+                if (restoreErr == null) {
+                    forceHideActive = false
+                }
+            } else {
+                restoreErr = "IMultiControlManager unavailable while forceHideActive=true"
+            }
         }
-        forceHideActive = false
         leaseSessionId = null
         leaseExpiresAtMs = 0L
         leaseHardStopAtMs = 0L
         cachedHybridNativeIcon = null
         hybridNativeIconCurrentlyApplied = false
-        // DEV.5/DEV.7 Hybrid: also restore the cached Native Bitmap PointerIcon baseline if owned by our session.
+        // DEV.5/DEV.8 Hybrid: also restore the cached Native Bitmap PointerIcon baseline if owned by our session.
         if (activeSessionOwned) {
             runCatching { restoreLocked("hybrid_end:$reason", forceRestore = false) }
         }
@@ -1121,7 +1293,7 @@ class CursorFxUserService @JvmOverloads constructor(
         return CursorFxPolicy.ServiceReply(
             ok = restoreErr == null,
             code = if (restoreErr == null) "FULL_OVERLAY_RESTORED" else "FORCE_SHOW_FAILED",
-            active = false,
+            active = forceHideActive || activeSessionOwned,
             apiUsed = mc.methodSignature,
             binderStatus = binderAliveText(mc.binder),
             detail = if (restoreErr == null) "forceHideCursor(false) restored ($reason)." else restoreErr,
@@ -1324,6 +1496,32 @@ class CursorFxUserService @JvmOverloads constructor(
         } catch (t: Throwable) {
             formatThrowable(unwrapThrowable(t))
         }
+    }
+
+    /**
+     * Bounded retry with short backoff for critical native-reveal (`hide = false`) calls so a
+     * transient Binder glitch never leaves the Samsung cursor permanently hidden. Never loops infinitely.
+     */
+    private fun invokeForceHideCursorWithRetry(
+        mc: MultiControlHandles,
+        hide: Boolean,
+        maxAttempts: Int = 3,
+    ): String? {
+        val attempts = maxAttempts.coerceIn(1, 4)
+        var currentHandles = mc
+        var lastErr: String? = null
+        for (i in 0 until attempts) {
+            val err = invokeForceHideCursor(currentHandles, hide)
+            if (err == null) return null
+            lastErr = err
+            if (i + 1 < attempts) {
+                val backoffMs = if (i == 0) 40L else 100L
+                runCatching { Thread.sleep(backoffMs) }
+                currentHandles = resolveMultiControlHandles(StringBuilder())
+                if (!currentHandles.available) break
+            }
+        }
+        return lastErr
     }
 
     private fun inspectMultiControlConflict(mc: MultiControlHandles): String {
@@ -2047,7 +2245,7 @@ class CursorFxUserService @JvmOverloads constructor(
 
     private fun appendEnvHeader(diag: StringBuilder, dexDisplayId: Int) {
         diag.appendLine("=== CursorFX Diagnostics ===")
-        diag.appendLine("module=cursorfx version=0.1.0-dev.7 uid=${Process.myUid()} pid=${Process.myPid()}")
+        diag.appendLine("module=cursorfx version=0.1.0-dev.8 uid=${Process.myUid()} pid=${Process.myPid()}")
         diag.appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         diag.appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT} oneui=${readProp("ro.build.version.oneui")}")
         diag.appendLine("dexDisplayId=$dexDisplayId")

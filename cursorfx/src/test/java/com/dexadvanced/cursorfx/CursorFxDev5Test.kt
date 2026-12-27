@@ -39,19 +39,19 @@ class CursorFxDev5Test {
         val popupSnap = HybridCursorStateMachine.decodePopupPayload("visible_window_info|0|0|1900,500,2540,1360", nowMs = 1100L)
         assertEquals(1, popupSnap.popupRects.size)
         val dInPopup = machine.evaluate(2100f, 900f, true, geom, popupSnap, true, true, false, nowMs = 1100L)
-        assertEquals(HybridCursorStateMachine.HybridState.NATIVE_SYSTEM_REGION, dInPopup.state)
+        assertEquals(HybridCursorStateMachine.HybridState.NATIVE_PROTECTED_WINDOW, dInPopup.state)
         assertFalse(dInPopup.drawOverlayHead)
         assertEquals(false, dInPopup.binderHideChange) // Show cached Native Bitmap cursor ONCE
         machine.commitBinderHideState(false)
 
         // 3. Moving around inside popup -> ZERO further Binder calls
         val dMovePopup = machine.evaluate(2200f, 1000f, true, geom, popupSnap, true, true, false, nowMs = 1130L)
-        assertEquals(HybridCursorStateMachine.HybridState.NATIVE_SYSTEM_REGION, dMovePopup.state)
+        assertEquals(HybridCursorStateMachine.HybridState.NATIVE_PROTECTED_WINDOW, dMovePopup.state)
         assertNull(dMovePopup.binderHideChange)
 
-        // 4. Leaving popup within 4px hysteresis edge (x=1898) -> stays in NATIVE_SYSTEM_REGION (no edge flicker!)
+        // 4. Leaving popup within 4px hysteresis edge (x=1898) -> stays in NATIVE_PROTECTED_WINDOW (no edge flicker!)
         val dEdge = machine.evaluate(1898f, 900f, true, geom, popupSnap, true, true, false, nowMs = 1200L)
-        assertEquals(HybridCursorStateMachine.HybridState.NATIVE_SYSTEM_REGION, dEdge.state)
+        assertEquals(HybridCursorStateMachine.HybridState.NATIVE_PROTECTED_WINDOW, dEdge.state)
         assertNull(dEdge.binderHideChange)
 
         // 5. Clearly back on Desktop after dwell (x=1500, t=1250ms) -> restores FULL_OVERLAY with ONE hide call
@@ -61,10 +61,10 @@ class CursorFxDev5Test {
         assertEquals(true, dBack.binderHideChange)
         machine.commitBinderHideState(true)
 
-        // 6. Full-display popup without partial bounds (e.g. expanded Notification Shade / Quick Settings) -> safe NATIVE_SYSTEM_REGION everywhere!
+        // 6. Full-display popup without partial bounds (e.g. expanded Notification Shade / Quick Settings) -> safe NATIVE_PROTECTED_WINDOW everywhere!
         val fullShade = HybridCursorStateMachine.decodePopupPayload("statusbar_panel|1|0|", nowMs = 1400L)
         val dShade = machine.evaluate(400f, 400f, true, geom, fullShade, true, true, false, nowMs = 1400L)
-        assertEquals(HybridCursorStateMachine.HybridState.NATIVE_SYSTEM_REGION, dShade.state)
+        assertEquals(HybridCursorStateMachine.HybridState.NATIVE_PROTECTED_WINDOW, dShade.state)
         assertFalse(dShade.drawOverlayHead)
         assertEquals(false, dShade.binderHideChange)
         machine.commitBinderHideState(false)

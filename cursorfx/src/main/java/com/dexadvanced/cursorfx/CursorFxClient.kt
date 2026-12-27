@@ -191,21 +191,48 @@ object CursorFxClient {
     }
 
     /**
-     * Low-frequency (~200ms) System Popup region query on the dedicated sampling thread
-     * (never called per-frame, never called on UI thread, zero dumpsys/shell).
+     * Low-frequency off-hot-path Overlay Visibility & System Popup query on the isolated visibility monitor
+     * thread (never called per-frame, never called on UI thread, zero shell process spawning).
      */
-    fun readSystemPopupRegionsBlocking(dexDisplayId: Int): HybridCursorStateMachine.SystemPopupSnapshot {
-        val svc = boundService ?: return HybridCursorStateMachine.SystemPopupSnapshot()
-        val binder = boundBinder ?: return HybridCursorStateMachine.SystemPopupSnapshot()
-        if (!binder.isBinderAlive) return HybridCursorStateMachine.SystemPopupSnapshot()
+    fun readOverlayVisibilityAndPopupsBlocking(dexDisplayId: Int): OverlayVisibilityMonitor.OverlayVisibilitySnapshot {
+        val svc = boundService ?: return OverlayVisibilityMonitor.OverlayVisibilitySnapshot(
+            visibility = OverlayVisibilityMonitor.OverlayVisibility.UNKNOWN,
+            reason = "service_not_bound",
+            source = "client",
+            capturedAtMs = SystemClock.elapsedRealtime(),
+        )
+        val binder = boundBinder ?: return OverlayVisibilityMonitor.OverlayVisibilitySnapshot(
+            visibility = OverlayVisibilityMonitor.OverlayVisibility.UNKNOWN,
+            reason = "binder_null",
+            source = "client",
+            capturedAtMs = SystemClock.elapsedRealtime(),
+        )
+        if (!binder.isBinderAlive) {
+            return OverlayVisibilityMonitor.OverlayVisibilitySnapshot(
+                visibility = OverlayVisibilityMonitor.OverlayVisibility.UNKNOWN,
+                reason = "binder_dead",
+                source = "client",
+                capturedAtMs = SystemClock.elapsedRealtime(),
+            )
+        }
         return try {
             val raw = svc.readSystemPopupRegions(dexDisplayId)
-            HybridCursorStateMachine.decodePopupPayload(raw, SystemClock.elapsedRealtime())
+            OverlayVisibilityMonitor.decodePayload(raw, SystemClock.elapsedRealtime())
         } catch (_: DeadObjectException) {
             clearCachedReferences()
-            HybridCursorStateMachine.SystemPopupSnapshot()
+            OverlayVisibilityMonitor.OverlayVisibilitySnapshot(
+                visibility = OverlayVisibilityMonitor.OverlayVisibility.UNKNOWN,
+                reason = "dead_object",
+                source = "client",
+                capturedAtMs = SystemClock.elapsedRealtime(),
+            )
         } catch (_: Throwable) {
-            HybridCursorStateMachine.SystemPopupSnapshot()
+            OverlayVisibilityMonitor.OverlayVisibilitySnapshot(
+                visibility = OverlayVisibilityMonitor.OverlayVisibility.UNKNOWN,
+                reason = "ipc_exception",
+                source = "client",
+                capturedAtMs = SystemClock.elapsedRealtime(),
+            )
         }
     }
 

@@ -260,4 +260,8 @@
     <string name="tip_cfx_apply">Applies the active theme using the selected Rendering Mode (Native or Full Cursor Overlay Experimental).</string>
     <string name="tip_cfx_test">Runs a safe 15-second timed preview that automatically restores the original Samsung cursor.</string>
     <string name="tip_cfx_restore">Ends Full Overlay / motion effects and immediately restores Samsung\'s original cursor.</string>
+
+    <string name="cfx_runtime_notif_channel">CursorFX background runtime</string>
+    <string name="cfx_runtime_notif_title">CursorFX active on Samsung DeX</string>
+    <string name="cfx_runtime_notif_body">Hybrid custom cursor and effects stay active in the background.</string>
 </resources>

@@ -24,8 +24,12 @@ class HybridCursorStateMachine(
     enum class HybridState(val key: String) {
         FULL_OVERLAY("full_overlay"),
         NATIVE_SYSTEM_REGION("native_system_region"),
+        NATIVE_PROTECTED_WINDOW("native_protected_window"),
+        NATIVE_OVERLAY_HIDDEN("native_overlay_hidden"),
         NATIVE_FALLBACK("native_fallback"),
-        RECOVERY("recovery"),
+        RECOVERY("recovery");
+
+        fun isNativeState(): Boolean = this != FULL_OVERLAY
     }
 
     data class SystemPopupSnapshot(
@@ -35,6 +39,8 @@ class HybridCursorStateMachine(
         val activePopupCount: Int = popupRects.size,
         val source: String = "insets_only",
         val capturedAtMs: Long = 0L,
+        val overlayVisibility: OverlayVisibilityMonitor.OverlayVisibility = OverlayVisibilityMonitor.OverlayVisibility.VISIBLE,
+        val overlayVisibilityReason: String = "",
     )
 
     data class Decision(
@@ -75,7 +81,7 @@ class HybridCursorStateMachine(
 
     /**
      * Combines dynamic WindowInsets regions (taskbar, auto-hide bar, IME, overlay bounds gap)
-     * with live System Popup window rects reported by Shizuku `WindowManager` inspection.
+     * with live System Popup / Z-order window rects reported by Shizuku `WindowManager` inspection.
      */
     fun collectObstructedRegions(
         geometry: CursorCoordinateMapper.DisplayGeometry,
@@ -92,8 +98,14 @@ class HybridCursorStateMachine(
     }
 
     /**
-     * Evaluates cursor display position, live taskbar insets, and open system popups to produce
-     * an atomic, flicker-free Hybrid state decision.
+     * Evaluates overlay system visibility, renderer health, obstructing popups/protected windows,
+     * and taskbar insets in DEV.8 strict priority order:
+     * 1. Overlay hidden by system (`HIDDEN` or prolonged `UNKNOWN`) -> `NATIVE_OVERLAY_HIDDEN` (whole display!).
+     * 2. Fault or unhealthy/destroyed renderer/surface -> `RECOVERY`.
+     * 3. Firmware lacks Full Overlay prerequisites -> `NATIVE_FALLBACK`.
+     * 4. Popup / protected window / App Drawer / File Picker covering overlay -> `NATIVE_PROTECTED_WINDOW`.
+     * 5. Cursor over Taskbar / IME / outside DeX display -> `NATIVE_SYSTEM_REGION`.
+     * 6. Desktop & normal app windows (only when overlay confirmed `VISIBLE` & healthy) -> `FULL_OVERLAY`.
      */
     fun evaluate(
         displayX: Float,
@@ -105,22 +117,46 @@ class HybridCursorStateMachine(
         rendererHealthy: Boolean,
         faultActive: Boolean,
         nowMs: Long,
+        overlayVisibility: OverlayVisibilityMonitor.OverlayVisibility = popups.overlayVisibility,
     ): Decision {
-        val regions = collectObstructedRegions(geometry, popups)
+        val taskbarRegions = taskbarPolicy.computeObstructedRegions(geometry)
+        val popupRegions = popups.popupRects.filter { !it.isEmpty }
+        val regions = if (popupRegions.isEmpty()) taskbarRegions else (taskbarRegions + popupRegions)
 
-        // 1. Fault / Recovery always reveals native cursor immediately.
-        if (faultActive) {
+        // Priority 1: Overlay is hidden by Android/Samsung WindowManager (e.g. mIsForceHiddenNonSystemOverlayWindow,
+        // mPolicyVisibility=false, Surface shown=false) OR visibility stayed UNKNOWN past safety grace ->
+        // WHOLE-DISPLAY Native Bitmap fallback independent of cursor coordinates!
+        if (overlayVisibility == OverlayVisibilityMonitor.OverlayVisibility.HIDDEN ||
+            overlayVisibility == OverlayVisibilityMonitor.OverlayVisibility.UNKNOWN
+        ) {
+            val why = if (overlayVisibility == OverlayVisibilityMonitor.OverlayVisibility.HIDDEN) {
+                popups.overlayVisibilityReason.ifBlank { "overlay_hidden_by_system" }
+            } else {
+                popups.overlayVisibilityReason.ifBlank { "overlay_visibility_unknown_safe_native" }
+            }
+            return commitDecision(
+                nextState = HybridState.NATIVE_OVERLAY_HIDDEN,
+                drawHead = false,
+                desiredHidden = false,
+                regions = regions,
+                reason = why,
+                nowMs = nowMs,
+            )
+        }
+
+        // Priority 2: Fault or unhealthy renderer/Surface -> RECOVERY (immediately show native cursor!).
+        if (faultActive || !rendererHealthy) {
             return commitDecision(
                 nextState = HybridState.RECOVERY,
                 drawHead = false,
                 desiredHidden = false,
                 regions = regions,
-                reason = "recovery_fault",
+                reason = if (faultActive) "recovery_fault" else "renderer_unhealthy",
                 nowMs = nowMs,
             )
         }
 
-        // 2. Firmware lacks Full Overlay prerequisites -> stay safely in Native Fallback.
+        // Priority 2b: Firmware lacks Full Overlay prerequisites -> stay safely in Native Fallback.
         if (!fullOverlayCapable) {
             return commitDecision(
                 nextState = HybridState.NATIVE_FALLBACK,
@@ -132,7 +168,7 @@ class HybridCursorStateMachine(
             )
         }
 
-        // 3. Cursor moved off the DeX display (e.g., onto phone screen) -> immediately show native cursor.
+        // Priority 3a: Cursor moved off the DeX display (e.g., onto phone screen) -> immediately show native cursor.
         if (!inDisplayBounds) {
             return commitDecision(
                 nextState = HybridState.NATIVE_SYSTEM_REGION,
@@ -144,45 +180,60 @@ class HybridCursorStateMachine(
             )
         }
 
-        // 4. Open system popup without exact partial bounds (e.g., expanded Notification Shade /
-        // Quick Settings / Calendar / Search panel) -> prefer Native Bitmap while popup is open.
+        // Priority 3b: Full-display obstructing popup / protected window / App Drawer / File Picker without partial bounds.
         if (popups.fullDisplayPopupActive || popups.focusedSystemUiPopup) {
             return commitDecision(
-                nextState = HybridState.NATIVE_SYSTEM_REGION,
+                nextState = HybridState.NATIVE_PROTECTED_WINDOW,
                 drawHead = false,
                 desiredHidden = false,
                 regions = regions,
-                reason = if (popups.fullDisplayPopupActive) "system_popup_open" else "systemui_focus",
+                reason = if (popups.fullDisplayPopupActive) "protected_or_system_popup_open" else "systemui_focus",
                 nowMs = nowMs,
             )
         }
 
-        // 5. Region hit-test with 4px exit hysteresis across BOTH taskbar insets AND live popup rects.
-        val inObstructed = if (currentState == HybridState.NATIVE_SYSTEM_REGION) {
-            regions.any { it.contains(displayX, displayY, margin = hysteresisPx) }
+        // Priority 3c: Cursor inside a live partial popup / App Drawer / File Picker rect (with 4px exit hysteresis).
+        val inPopupRect = if (currentState == HybridState.NATIVE_PROTECTED_WINDOW || currentState == HybridState.NATIVE_SYSTEM_REGION) {
+            popupRegions.any { it.contains(displayX, displayY, margin = hysteresisPx) }
         } else {
-            regions.any { it.contains(displayX, displayY, margin = 0f) }
+            popupRegions.any { it.contains(displayX, displayY, margin = 0f) }
+        }
+        if (inPopupRect) {
+            return commitDecision(
+                nextState = HybridState.NATIVE_PROTECTED_WINDOW,
+                drawHead = false,
+                desiredHidden = false,
+                regions = regions,
+                reason = "obstructing_popup_region",
+                nowMs = nowMs,
+            )
         }
 
-        if (inObstructed) {
+        // Priority 4: Cursor over Taskbar / IME / uncovered display edge (with 4px exit hysteresis).
+        val inTaskbar = if (currentState == HybridState.NATIVE_SYSTEM_REGION || currentState == HybridState.NATIVE_PROTECTED_WINDOW) {
+            taskbarRegions.any { it.contains(displayX, displayY, margin = hysteresisPx) }
+        } else {
+            taskbarRegions.any { it.contains(displayX, displayY, margin = 0f) }
+        }
+        if (inTaskbar) {
             return commitDecision(
                 nextState = HybridState.NATIVE_SYSTEM_REGION,
                 drawHead = false,
                 desiredHidden = false,
                 regions = regions,
-                reason = "taskbar_or_popup_region",
+                reason = "taskbar_or_insets_region",
                 nowMs = nowMs,
             )
         }
 
-        // 6. Prevent rapid frame-to-frame oscillation when leaving a system region.
-        if (currentState == HybridState.NATIVE_SYSTEM_REGION &&
+        // Exit dwell debounce prevents rapid frame-to-frame flicker when leaving taskbar or popup borders.
+        if ((currentState == HybridState.NATIVE_SYSTEM_REGION || currentState == HybridState.NATIVE_PROTECTED_WINDOW) &&
             minReturnDwellMs > 0L &&
             lastEnteredNativeRegionMs > 0L &&
             (nowMs - lastEnteredNativeRegionMs) < minReturnDwellMs
         ) {
             return commitDecision(
-                nextState = HybridState.NATIVE_SYSTEM_REGION,
+                nextState = currentState,
                 drawHead = false,
                 desiredHidden = false,
                 regions = regions,
@@ -191,18 +242,7 @@ class HybridCursorStateMachine(
             )
         }
 
-        // 7. Return to Full Cursor Overlay ONLY when renderer is confirmed healthy.
-        if (!rendererHealthy) {
-            return commitDecision(
-                nextState = HybridState.RECOVERY,
-                drawHead = false,
-                desiredHidden = false,
-                regions = regions,
-                reason = "renderer_unhealthy",
-                nowMs = nowMs,
-            )
-        }
-
+        // Priority 5: Desktop & normal app windows with overlay confirmed VISIBLE & renderer healthy -> FULL_OVERLAY!
         return commitDecision(
             nextState = HybridState.FULL_OVERLAY,
             drawHead = true,
@@ -221,7 +261,10 @@ class HybridCursorStateMachine(
         reason: String,
         nowMs: Long,
     ): Decision {
-        if (nextState == HybridState.NATIVE_SYSTEM_REGION && currentState != HybridState.NATIVE_SYSTEM_REGION) {
+        if ((nextState == HybridState.NATIVE_SYSTEM_REGION || nextState == HybridState.NATIVE_PROTECTED_WINDOW) &&
+            currentState != HybridState.NATIVE_SYSTEM_REGION &&
+            currentState != HybridState.NATIVE_PROTECTED_WINDOW
+        ) {
             lastEnteredNativeRegionMs = nowMs
         }
         currentState = nextState
@@ -270,6 +313,11 @@ class HybridCursorStateMachine(
             "com.samsung.android.honeyboard",
             "com.samsung.android.app.cocktailbarservice",
             "com.samsung.android.app.smartcapture",
+            "com.sec.android.app.desktoplauncher",
+            "com.sec.android.app.launcher",
+            "com.google.android.documentsui",
+            "com.android.documentsui",
+            "com.sec.android.app.myfiles",
         )
 
         private val IGNORED_BACKGROUND_TITLES = setOf(
@@ -286,7 +334,8 @@ class HybridCursorStateMachine(
         /**
          * Pure JVM-testable classifier determining whether a visible window on the DeX display
          * sits above `TYPE_APPLICATION_OVERLAY` (or is a Samsung DeX taskbar system popup such as
-         * Notification Panel, Calendar Popup, Search Menu, Quick Settings, Volume, or IME).
+         * App Drawer, Notification Panel, Calendar Popup, Search Menu, Quick Settings, Volume, IME,
+         * or SAF File Picker).
          */
         fun isObstructingSystemPopupWindow(
             windowType: Int,
@@ -327,8 +376,8 @@ class HybridCursorStateMachine(
                 return true
             }
 
-            // Samsung DeX system UI popups (Calendar, Search/Finder, Notification/QS sub-panels, Taskbar menus)
-            // may use Samsung-specific system window types >= 2000 (or dedicated DeskPanel / Finder windows).
+            // Samsung DeX system UI popups (App Drawer, Calendar, Search/Finder, Notification/QS,
+            // Wi-Fi/Bluetooth/Volume flyouts, Taskbar menus, SAF File Pickers).
             if (pkg in DEX_SYSTEM_POPUP_PACKAGES) {
                 if (windowType >= TYPE_FIRST_SYSTEM_WINDOW) return true
                 val lowerTitle = title.lowercase()
@@ -340,6 +389,16 @@ class HybridCursorStateMachine(
                     lowerTitle.contains("search") ||
                     lowerTitle.contains("taskbar") ||
                     lowerTitle.contains("deskpanel") ||
+                    lowerTitle.contains("allapps") ||
+                    lowerTitle.contains("appdrawer") ||
+                    lowerTitle.contains("apps_tray") ||
+                    lowerTitle.contains("dexapps") ||
+                    lowerTitle.contains("applist") ||
+                    lowerTitle.contains("volume") ||
+                    lowerTitle.contains("bluetooth") ||
+                    lowerTitle.contains("wifi") ||
+                    lowerTitle.contains("picker") ||
+                    lowerTitle.contains("documentsui") ||
                     lowerTitle.contains("popup")
                 ) {
                     return true
@@ -347,6 +406,19 @@ class HybridCursorStateMachine(
             }
             return false
         }
+
+        /** Converts a reconciled [OverlayVisibilityMonitor.OverlayVisibilitySnapshot] into a [SystemPopupSnapshot]. */
+        fun fromVisibilitySnapshot(snap: OverlayVisibilityMonitor.OverlayVisibilitySnapshot): SystemPopupSnapshot =
+            SystemPopupSnapshot(
+                popupRects = snap.obstructingRects,
+                fullDisplayPopupActive = snap.fullDisplayObstructed,
+                focusedSystemUiPopup = snap.focusedSystemUiPopup,
+                activePopupCount = snap.obstructingRects.size,
+                source = snap.source,
+                capturedAtMs = snap.capturedAtMs,
+                overlayVisibility = snap.visibility,
+                overlayVisibilityReason = snap.reason,
+            )
 
         /**
          * DEV.6 strict visible-window popup classifier for Samsung `SemWindowManager.VisibleWindowInfo`

@@ -412,6 +412,7 @@ object CursorFxEffectOverlay {
     private val lastDrawCalibrationRef = AtomicReference<CalibrationSnapshot?>(null)
     private val regionPolicy = TaskbarRegionFallbackPolicy()
     private val hybridMachine = HybridCursorStateMachine()
+    private val visibilityTracker = OverlayVisibilityMonitor.VisibilityHysteresisTracker()
 
     @Volatile private var attachedDisplayId: Int = -1
     @Volatile private var attachedWindowManager: WindowManager? = null
@@ -422,6 +423,8 @@ object CursorFxEffectOverlay {
     @Volatile private var activeRenderer: RendererHandle? = null
     @Volatile private var samplerThread: Thread? = null
     @Volatile private var samplingActive = AtomicBoolean(false)
+    @Volatile private var visibilityMonitorThread: Thread? = null
+    @Volatile private var visibilityMonitorActive = AtomicBoolean(false)
 
     @Volatile private var fullCursorEnabled: Boolean = false
     @Volatile private var autoSystemRegionFallbackEnabled: Boolean = true
@@ -430,6 +433,9 @@ object CursorFxEffectOverlay {
     @Volatile private var activeTaskbarRect: TaskbarRegionFallbackPolicy.RectFSimple = TaskbarRegionFallbackPolicy.EMPTY_RECT
     @Volatile private var regionStateText: String = "idle"
     @Volatile private var overlayLaidOut: Boolean = false
+    @Volatile private var localViewVisible: Boolean = true
+    @Volatile private var localSurfaceAlive: Boolean = true
+    @Volatile private var lastCursorActivityMs: Long = 0L
     @Volatile private var currentOverlayAlpha: Float = 0.79f
 
     @Volatile private var activeLeaseSessionId: String? = null
@@ -457,6 +463,11 @@ object CursorFxEffectOverlay {
 
     fun isFullCursorOverlayActive(): Boolean = isRunning() && fullCursorEnabled
 
+    /** Wakes the isolated visibility monitor immediately (e.g. View/Surface callback or SAF picker launch/return). */
+    fun requestImmediateVisibilityCheck() {
+        visibilityMonitorThread?.let { LockSupport.unpark(it) }
+    }
+
     fun telemetry(): OverlayTelemetry {
         val g = currentGeometry
         val t = preparedTransformRef.get()
@@ -475,7 +486,7 @@ object CursorFxEffectOverlay {
             else -> "full_overlay_forced (coversFull=${g.coversFullDisplay}, bar=${activeTaskbarRect.formatCompact()})"
         }
         val pop = latestPopups.get()
-        val popupSummary = "${pop.source}(full=${pop.fullDisplayPopupActive},focused=${pop.focusedSystemUiPopup},rects=${pop.popupRects.size})"
+        val popupSummary = "${pop.source}(vis=${pop.overlayVisibility.key}:${pop.overlayVisibilityReason},full=${pop.fullDisplayPopupActive},focused=${pop.focusedSystemUiPopup},rects=${pop.popupRects.size})"
         val cal = lastDrawCalibrationRef.get() ?: buildBaseCalibration(g, t, s, latestDualSample.get())
         return OverlayTelemetry(
             running = isRunning(),
@@ -673,20 +684,30 @@ object CursorFxEffectOverlay {
 
     fun stop() {
         samplingActive.set(false)
+        visibilityMonitorActive.set(false)
         samplerThread?.let { t ->
             t.interrupt()
             LockSupport.unpark(t)
         }
         samplerThread = null
+        visibilityMonitorThread?.let { t ->
+            t.interrupt()
+            LockSupport.unpark(t)
+        }
+        visibilityMonitorThread = null
         activeLeaseSessionId = null
         fullCursorEnabled = false
         suppressOverlayHeadForFallback = false
         overlayLaidOut = false
+        localViewVisible = true
+        localSurfaceAlive = true
+        visibilityTracker.reset()
         healthFailureCallback = null
         firstFrameReadyDeferred?.complete(false)
         firstFrameReadyDeferred = null
         latestSample.set(null)
         latestDualSample.set(null)
+        latestPopups.set(HybridCursorStateMachine.SystemPopupSnapshot())
         lastDrawCalibrationRef.set(null)
         preparedTransformRef.set(null)
         activeTaskbarRect = TaskbarRegionFallbackPolicy.EMPTY_RECT
@@ -948,6 +969,60 @@ object CursorFxEffectOverlay {
         }
 
         startDedicatedSamplerThread(dexDisplayId, renderer)
+        if (fullCursor) {
+            startVisibilityMonitorThread(dexDisplayId)
+        }
+    }
+
+    /**
+     * DEV.8 Isolated Off-Hot-Path Overlay Visibility & Z-Order Monitor Thread.
+     * Never blocks `cursorfx_sampler` or UI/Choreographer rendering; adapts polling interval
+     * between 250ms (active movement / hidden / popup open) and 700ms (idle + stably visible),
+     * and wakes immediately via `requestImmediateVisibilityCheck()` on View/Surface/SAF events.
+     */
+    private fun startVisibilityMonitorThread(dexDisplayId: Int) {
+        visibilityTracker.reset()
+        visibilityMonitorActive.set(true)
+        val thread = Thread(
+            {
+                runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+                while (visibilityMonitorActive.get() && attachedDisplayId == dexDisplayId) {
+                    val nowMs = SystemClock.elapsedRealtime()
+                    if (fullCursorEnabled && activeLeaseSessionId != null && overlayLaidOut) {
+                        val raw = CursorFxClient.readOverlayVisibilityAndPopupsBlocking(dexDisplayId)
+                        val reconciled = visibilityTracker.reconcile(raw)
+                        val nextSnap = HybridCursorStateMachine.fromVisibilitySnapshot(reconciled)
+                        val prevSnap = latestPopups.getAndSet(nextSnap)
+                        if (prevSnap.overlayVisibility != nextSnap.overlayVisibility ||
+                            prevSnap.fullDisplayPopupActive != nextSnap.fullDisplayPopupActive ||
+                            prevSnap.focusedSystemUiPopup != nextSnap.focusedSystemUiPopup ||
+                            prevSnap.popupRects.size != nextSnap.popupRects.size
+                        ) {
+                            // Wake sampler immediately so state transition executes with sub-frame latency!
+                            samplerThread?.let { LockSupport.unpark(it) }
+                        }
+                    }
+
+                    val snap = latestPopups.get()
+                    val recentlyMoved = (nowMs - lastCursorActivityMs) < 2_500L
+                    val inFallback = snap.overlayVisibility != OverlayVisibilityMonitor.OverlayVisibility.VISIBLE ||
+                        snap.fullDisplayPopupActive ||
+                        snap.focusedSystemUiPopup ||
+                        snap.popupRects.isNotEmpty() ||
+                        suppressOverlayHeadForFallback
+                    val sleepMs = when {
+                        inFallback || recentlyMoved -> 250L
+                        else -> 700L
+                    }
+                    LockSupport.parkNanos(sleepMs * 1_000_000L)
+                }
+            },
+            "cursorfx_vis_monitor",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+        visibilityMonitorThread = thread
     }
 
     private fun startDedicatedSamplerThread(dexDisplayId: Int, renderer: RendererHandle) {
@@ -960,7 +1035,6 @@ object CursorFxEffectOverlay {
                 var prevType = Int.MIN_VALUE
                 var lastMoveMs = SystemClock.elapsedRealtime()
                 var lastRenewMs = SystemClock.elapsedRealtime()
-                var lastPopupCheckMs = 0L
                 var lastDualReadMs = 0L
                 var consecutiveNullSamples = 0
 
@@ -984,6 +1058,7 @@ object CursorFxEffectOverlay {
                                 prevY = sample.y
                                 prevType = sample.pointerType
                                 lastMoveMs = nowMs
+                                lastCursorActivityMs = nowMs
                                 renderer.wakeIfIdle()
                             }
                         } else {
@@ -1001,11 +1076,12 @@ object CursorFxEffectOverlay {
                         }
                     }
 
-                    // Automatic Hybrid State Machine: Taskbar + System Popup coverage + Lease Watchdog.
+                    // Automatic Hybrid State Machine: System-hidden Overlay + Protected Popups + Taskbar + Lease Watchdog.
                     val sid = activeLeaseSessionId
                     if (fullCursorEnabled && sid != null) {
                         val rendererSleeping = renderer.isSleepingIdle()
                         val sampleStale = (nowMs - lastValidSampleElapsedMs) > COORD_STALE_FAILSAFE_MS
+                        // When overlay is suppressed/system-hidden, never treat paused drawing as a stall or restart renderer!
                         val renderStale = !suppressOverlayHeadForFallback && !rendererSleeping && (nowMs - lastRenderFrameElapsedMs) > COORD_STALE_FAILSAFE_MS
                         if (sampleStale || renderStale || consecutiveNullSamples >= 40) {
                             val why = when {
@@ -1018,49 +1094,75 @@ object CursorFxEffectOverlay {
                             break
                         }
 
-                        // Low-frequency (~200ms) reflection-based System Popup region check (NEVER per-frame, zero dumpsys).
-                        if (nowMs - lastPopupCheckMs >= 200L) {
-                            lastPopupCheckMs = nowMs
-                            latestPopups.set(CursorFxClient.readSystemPopupRegionsBlocking(dexDisplayId))
+                        // Combine event-driven local View/Surface visibility with off-hot-path WM visibility snapshot.
+                        val popSnap = latestPopups.get()
+                        val effectiveVisibility = when {
+                            !localViewVisible || !localSurfaceAlive -> OverlayVisibilityMonitor.OverlayVisibility.HIDDEN
+                            else -> popSnap.overlayVisibility
                         }
 
-                        // Evaluate Hybrid State Machine (transition-only Binder call!).
+                        // Evaluate Hybrid State Machine (zero per-frame Binder calls; transition-only!).
                         val transform = preparedTransformRef.get()
                         val geom = currentGeometry
                         if (sample != null && sample.validPos && transform != null && geom != null) {
                             val mapped = transform.map(sample.x, sample.y)
-                            val rendererHealthy = overlayLaidOut &&
+                            val rendererHealthy = overlayLaidOut && localSurfaceAlive &&
                                 (suppressOverlayHeadForFallback || rendererSleeping || (nowMs - lastRenderFrameElapsedMs) <= 1_000L)
                             val decision = hybridMachine.evaluate(
                                 displayX = mapped.displayX,
                                 displayY = mapped.displayY,
                                 inDisplayBounds = mapped.inDisplayBounds,
                                 geometry = geom,
-                                popups = latestPopups.get(),
+                                popups = popSnap,
                                 fullOverlayCapable = true,
                                 rendererHealthy = rendererHealthy,
                                 faultActive = false,
                                 nowMs = nowMs,
+                                overlayVisibility = effectiveVisibility,
                             )
                             val prevSuppress = suppressOverlayHeadForFallback
-                            suppressOverlayHeadForFallback = !decision.drawOverlayHead
                             activeTaskbarRect = decision.obstructedRegions.firstOrNull() ?: TaskbarRegionFallbackPolicy.EMPTY_RECT
                             regionStateText = "${decision.state.key}:${decision.reason}"
 
                             val toggleHide = decision.binderHideChange
                             if (toggleHide != null) {
-                                if (toggleHide) {
+                                if (!toggleHide) {
+                                    // Transition -> NATIVE:
+                                    // If overlay is already hidden by system, suppress immediately and reveal native ASAP.
+                                    // If overlay is visible, reveal native FIRST (cached Bitmap + forceHideCursor(false)),
+                                    // then pause overlay cursor head to prevent any missing-cursor gap!
+                                    if (decision.state == HybridCursorStateMachine.HybridState.NATIVE_OVERLAY_HIDDEN) {
+                                        suppressOverlayHeadForFallback = true
+                                    }
+                                    val revealed = CursorFxClient.setFullOverlayNativeHiddenDirect(sid, hide = false)
+                                    if (revealed) {
+                                        hybridMachine.commitBinderHideState(false)
+                                        regionPolicy.commitBinderHideState(false)
+                                        suppressOverlayHeadForFallback = true
+                                    }
+                                    renderer.wakeIfIdle()
+                                } else {
+                                    // Transition -> FULL_OVERLAY (only after visibility == VISIBLE & renderer healthy):
+                                    // 1. Enable overlay head & wake renderer first so cursor frame draws immediately.
+                                    // 2. Call forceHideCursor(true) (which also restores stock PointerIcon for contexts).
+                                    // 3. If forceHideCursor(true) fails, revert safely to Native fallback!
+                                    suppressOverlayHeadForFallback = false
                                     lastRenderFrameElapsedMs = nowMs
                                     renderer.wakeIfIdle()
+                                    val hiddenOk = CursorFxClient.setFullOverlayNativeHiddenDirect(sid, hide = true)
+                                    if (hiddenOk) {
+                                        hybridMachine.commitBinderHideState(true)
+                                        regionPolicy.commitBinderHideState(true)
+                                    } else {
+                                        suppressOverlayHeadForFallback = true
+                                    }
+                                    renderer.wakeIfIdle()
                                 }
-                                val toggled = CursorFxClient.setFullOverlayNativeHiddenDirect(sid, toggleHide)
-                                if (toggled) {
-                                    hybridMachine.commitBinderHideState(toggleHide)
-                                    regionPolicy.commitBinderHideState(toggleHide)
+                            } else {
+                                suppressOverlayHeadForFallback = !decision.drawOverlayHead
+                                if (prevSuppress != suppressOverlayHeadForFallback) {
+                                    renderer.wakeIfIdle()
                                 }
-                                renderer.wakeIfIdle()
-                            } else if (prevSuppress != suppressOverlayHeadForFallback) {
-                                renderer.wakeIfIdle()
                             }
                         }
 
@@ -1072,11 +1174,7 @@ object CursorFxEffectOverlay {
                                 healthFailureCallback?.invoke("lease_expired")
                                 break
                             }
-                            watchdogStatusText = if (suppressOverlayHeadForFallback) {
-                                "healthy(native_system_region,lease=4s)"
-                            } else {
-                                "healthy(full_overlay,lease=4s)"
-                            }
+                            watchdogStatusText = "healthy(${hybridMachine.currentState().key},lease=4s)"
                         }
                     }
 
@@ -1262,6 +1360,20 @@ object CursorFxEffectOverlay {
             } else {
                 postInvalidateOnAnimation()
             }
+        }
+
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(visibility)
+            localViewVisible = visibility == VISIBLE
+            requestImmediateVisibilityCheck()
+            samplerThread?.let { LockSupport.unpark(it) }
+        }
+
+        override fun onVisibilityAggregated(isVisible: Boolean) {
+            super.onVisibilityAggregated(isVisible)
+            localViewVisible = isVisible
+            requestImmediateVisibilityCheck()
+            samplerThread?.let { LockSupport.unpark(it) }
         }
 
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -1518,6 +1630,7 @@ object CursorFxEffectOverlay {
 
         override fun surfaceCreated(holder: SurfaceHolder) {
             surfaceReady = true
+            localSurfaceAlive = true
             overlayLaidOut = width > 0 && height > 0
             getLocationOnScreen(locBuf)
             val base = currentGeometry ?: transform.geometry
@@ -1529,6 +1642,8 @@ object CursorFxEffectOverlay {
                     overlayHeight = height.coerceAtLeast(1),
                 ),
             )
+            requestImmediateVisibilityCheck()
+            samplerThread?.let { LockSupport.unpark(it) }
             wakeIfIdle()
         }
 
@@ -1551,7 +1666,10 @@ object CursorFxEffectOverlay {
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             surfaceReady = false
+            localSurfaceAlive = false
             overlayLaidOut = false
+            requestImmediateVisibilityCheck()
+            samplerThread?.let { LockSupport.unpark(it) }
         }
 
         private fun renderTick(frameTimeNanos: Long) {

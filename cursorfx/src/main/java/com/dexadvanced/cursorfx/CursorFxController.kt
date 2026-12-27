@@ -23,9 +23,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 enum class CursorFxPhase {
     IDLE,
@@ -63,20 +66,52 @@ data class CursorFxUiState(
 }
 
 /**
- * Coordinates CursorFX 0.1.0-dev.5 using **Automatic Hybrid Cursor Mode** as the single default
- * engine, plus two-way Samsung pointer size synchronization (`mouse_pointer_size_step`) and
- * internal capability/watchdog/recovery safety.
+ * Coordinates CursorFX 0.1.0-dev.8 using **Automatic Hybrid Cursor Mode** as the single default
+ * engine, completely decoupled from Activity/Compose UI lifecycle via [CursorFxRuntimeService].
  */
 object CursorFxController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val runtimeMutex = Mutex()
+    private val sessionGeneration = AtomicLong(0L)
     private val _uiState = MutableStateFlow(CursorFxUiState())
     val uiState: StateFlow<CursorFxUiState> = _uiState.asStateFlow()
 
     private val sizeSyncGuard = SamsungPointerSizeSync.TwoWaySyncGuard()
     @Volatile private var countdownJob: Job? = null
     @Volatile private var activeLeaseSessionId: String? = null
+    @Volatile private var activeSessionDisplayId: Int = -1
     @Volatile private var sizeObserver: ContentObserver? = null
     @Volatile private var sizeObserverContext: Context? = null
+
+    /** True when a live CursorFX runtime session (Full Hybrid or Native) is currently active & healthy. */
+    fun isRuntimeSessionHealthy(): Boolean {
+        val phase = _uiState.value.phase
+        return when (phase) {
+            CursorFxPhase.FULL_OVERLAY_ACTIVE -> activeLeaseSessionId != null && CursorFxEffectOverlay.isFullCursorOverlayActive()
+            CursorFxPhase.ACTIVE -> true
+            else -> false
+        }
+    }
+
+    /** True if the active runtime session is already running cleanly for [dexDisplayId] with [profileId]. */
+    fun isSessionAlreadyActiveOn(dexDisplayId: Int, profileId: String? = null): Boolean {
+        if (dexDisplayId <= 0 || !isRuntimeSessionHealthy()) return false
+        if (activeSessionDisplayId != dexDisplayId) return false
+        if (profileId != null && _uiState.value.activeProfile.id != profileId) return false
+        return true
+    }
+
+    /** Pure JVM-testable guard deciding whether an Activity destroy should keep runtime alive. */
+    fun shouldKeepRuntimeAliveOnUiDestroy(runtimeActive: Boolean, runtimeServiceRunning: Boolean): Boolean =
+        runtimeActive || runtimeServiceRunning
+
+    /** Pure JVM-testable guard deciding whether an async fault callback belongs to the current session. */
+    fun isCallbackForCurrentSession(
+        callbackGeneration: Long,
+        currentGeneration: Long,
+        callbackSessionId: String,
+        activeSessionId: String?,
+    ): Boolean = callbackGeneration == currentGeneration && activeSessionId != null && activeSessionId == callbackSessionId
 
     fun ensureInitialized(context: Context) {
         if (_uiState.value.initialized) return
@@ -664,12 +699,19 @@ object CursorFxController {
         dexDisplayId: Int,
         timed15s: Boolean = false,
         profileId: String? = null,
-    ) {
+    ) = runtimeMutex.withLock {
         val app = context.applicationContext ?: context
         ensureInitialized(app)
         if (profileId != null) {
             selectProfile(app, profileId, dexDisplayId)
         }
+        // Idempotency guard: if already healthy on this exact display and profile (e.g. Activity recreated),
+        // avoid rebuilding cache or recreating the renderer!
+        if (!timed15s && isSessionAlreadyActiveOn(dexDisplayId, _uiState.value.activeProfile.id)) {
+            CursorFxRuntimeService.ensureRunning(app)
+            return@withLock
+        }
+
         val settings = _uiState.value.settings
         _uiState.update { it.copy(busy = true) }
 
@@ -705,20 +747,25 @@ object CursorFxController {
 
         when (selection.selected) {
             CursorCompatibilityEngine.CursorBackend.FULL_CURSOR_OVERLAY -> {
-                applyHybridOverlayMode(app, dexDisplayId, timed15s)
+                applyHybridOverlayModeLocked(app, dexDisplayId, timed15s)
             }
             CursorCompatibilityEngine.CursorBackend.NATIVE_BITMAP_EFFECTS -> {
-                applyNativeMode(app, dexDisplayId, timed15s)
+                applyNativeModeLocked(app, dexDisplayId, timed15s)
             }
             CursorCompatibilityEngine.CursorBackend.EFFECTS_ONLY -> {
                 val activeProf = _uiState.value.activeProfile
                 syncEffectOverlay(app, dexDisplayId, activeProf.effect, activeEnabled = true, settings = settings)
+                val running = CursorFxEffectOverlay.isRunning()
+                if (running) {
+                    activeSessionDisplayId = dexDisplayId
+                    CursorFxRuntimeService.ensureRunning(app)
+                }
                 _uiState.update {
                     it.copy(
                         busy = false,
-                        phase = if (CursorFxEffectOverlay.isRunning()) CursorFxPhase.ACTIVE else CursorFxPhase.BLOCKED,
-                        overlayRunning = CursorFxEffectOverlay.isRunning(),
-                        lastCode = if (CursorFxEffectOverlay.isRunning()) "EFFECTS_ONLY_ACTIVE" else "EFFECTS_ONLY_BLOCKED",
+                        phase = if (running) CursorFxPhase.ACTIVE else CursorFxPhase.BLOCKED,
+                        overlayRunning = running,
+                        lastCode = if (running) "EFFECTS_ONLY_ACTIVE" else "EFFECTS_ONLY_BLOCKED",
                         lastDetail = selection.reason,
                     )
                 }
@@ -738,15 +785,15 @@ object CursorFxController {
     }
 
     /**
-     * Strict Automatic Hybrid safety sequence:
-     * 1. Pre-build unified `CursorRenderCache` at Samsung-synced size (`mouse_pointer_size_step`).
-     * 2. Start Low Latency Overlay Engine and await layout + transform + valid sample + first frame.
-     * 3. Apply cached theme NORMAL static `PointerIcon` ONCE for seamless Taskbar / System Popup fallback.
-     * 4. Acquire Shizuku 4s Lease Watchdog and invoke `forceHideCursor(true)`.
-     * 5. Hybrid state machine switches `forceHideCursor(false/true)` ONLY on taskbar/popup/display transitions.
-     * 6. Guarantee BOTH `forceHideCursor(false)` AND baseline `PointerIcon` restoration on end/fault/disconnect.
+     * Strict Automatic Hybrid safety sequence (runs under [runtimeMutex]):
+     * 1. Increment [sessionGeneration] and cleanly stop any previous session before starting new one.
+     * 2. Pre-build unified `CursorRenderCache` at Samsung-synced size (`mouse_pointer_size_step`).
+     * 3. Start Low Latency Overlay Engine and await layout + transform + valid sample + first frame.
+     * 4. Pre-cache theme NORMAL static `PointerIcon` in Shizuku RAM (applied ONLY in system regions!).
+     * 5. Acquire Shizuku 4s Lease Watchdog and invoke `forceHideCursor(true)`.
+     * 6. Start [CursorFxRuntimeService] so runtime survives closing DexAdvanced with X.
      */
-    private suspend fun applyHybridOverlayMode(
+    private suspend fun applyHybridOverlayModeLocked(
         app: Context,
         dexDisplayId: Int,
         timed15s: Boolean,
@@ -764,6 +811,8 @@ object CursorFxController {
             return
         }
 
+        val myGen = sessionGeneration.incrementAndGet()
+
         // End any previous lease cleanly before starting a new session
         activeLeaseSessionId?.let { prev ->
             runCatching { CursorFxClient.endFullOverlayLease(app, prev, "replaced_by_new_session") }
@@ -777,7 +826,7 @@ object CursorFxController {
             CursorRenderCache.build(app, profile, effectiveSize)
         }
 
-        // Step 1-2: Start Overlay Engine & wait until layout + transform + coordinates + first frame are confirmed ready!
+        // Start Overlay Engine & wait until layout + transform + coordinates + first frame are confirmed ready!
         val ready = CursorFxEffectOverlay.startFullOverlayAndAwaitReady(
             context = app,
             dexDisplayId = dexDisplayId,
@@ -786,18 +835,18 @@ object CursorFxController {
             prebuiltCache = cache,
             onHealthFailure = { faultReason ->
                 scope.launch {
-                    handleFullOverlayHealthFault(app, sessionId, faultReason)
+                    handleFullOverlayHealthFault(app, sessionId, myGen, faultReason)
                 }
             },
         )
         if (!ready) {
             CoreServices.resources().release(CursorFxPolicy.MODULE_ID)
             // Safe fallback to Native Mode instead of leaving user without custom cursor
-            applyNativeMode(app, dexDisplayId, timed15s)
+            applyNativeModeLocked(app, dexDisplayId, timed15s)
             return
         }
 
-        // Step 3: Apply cached Native Bitmap fallback icon ONCE (zero re-decode when crossing taskbar/popups!)
+        // Pre-cache theme NORMAL static PointerIcon in Shizuku RAM (zero decode when crossing taskbar/popups!)
         if (cache.hasCustomNormalCursor && cache.nativeFallbackPngBytes != null) {
             runCatching {
                 CursorFxClient.setHybridNativeFallbackIcon(
@@ -811,7 +860,7 @@ object CursorFxController {
             }
         }
 
-        // Step 4: Overlay confirmed live & drawing -> acquire Shizuku lease watchdog & call forceHideCursor(true)!
+        // Overlay confirmed live & drawing -> acquire Shizuku lease watchdog & call forceHideCursor(true)!
         val hardMaxMs = if (timed15s) CursorFxPolicy.AUTO_RESTORE_MS else 0L
         val leaseReply = CursorFxClient.beginFullOverlayLease(
             context = app,
@@ -824,16 +873,18 @@ object CursorFxController {
             CursorFxEffectOverlay.stop()
             CoreServices.resources().release(CursorFxPolicy.MODULE_ID)
             // Fall back safely to Native Mode if MultiControl hide fails at runtime
-            applyNativeMode(app, dexDisplayId, timed15s)
+            applyNativeModeLocked(app, dexDisplayId, timed15s)
             return
         }
 
         activeLeaseSessionId = sessionId
+        activeSessionDisplayId = dexDisplayId
         CursorFxEffectOverlay.bindLeaseSession(sessionId, "healthy(hybrid,lease=4s)")
         CursorFxStateStore.markApplied(app, leaseReply.apiUsed, leaseReply.code)
         if (!timed15s) {
             updateSettings(app, dexDisplayId) { it.copy(enabled = true) }
         }
+        CursorFxRuntimeService.ensureRunning(app)
 
         _uiState.update {
             it.copy(
@@ -855,21 +906,37 @@ object CursorFxController {
         } else {
             cancelCountdown()
         }
-        DiagnosticLog.detail(app, CursorFxPolicy.MODULE_ID, "hybrid.ok", leaseReply.code, "sid=$sessionId size=$effectiveSize")
+        DiagnosticLog.detail(app, CursorFxPolicy.MODULE_ID, "hybrid.ok", leaseReply.code, "sid=$sessionId gen=$myGen size=$effectiveSize")
     }
 
-    private suspend fun handleFullOverlayHealthFault(app: Context, sessionId: String, faultReason: String) {
-        if (activeLeaseSessionId != sessionId) return
+    private suspend fun handleFullOverlayHealthFault(
+        app: Context,
+        sessionId: String,
+        callbackGen: Long,
+        faultReason: String,
+    ) = runtimeMutex.withLock {
+        if (!isCallbackForCurrentSession(callbackGen, sessionGeneration.get(), sessionId, activeLeaseSessionId)) {
+            return@withLock
+        }
         activeLeaseSessionId = null
+        activeSessionDisplayId = -1
         cancelCountdown()
         CursorFxEffectOverlay.stop()
         val reply = CursorFxClient.endFullOverlayLease(app, sessionId, "health_fault:$faultReason")
+        val finalReply = if (reply.ok) reply else CursorFxClient.emergencyRestoreAll(app, "health_fault_fallback:$faultReason")
         CoreServices.resources().release(CursorFxPolicy.MODULE_ID)
-        CursorFxStateStore.markRestored(app, "health_fault:$faultReason", reply.code)
+        if (finalReply.ok) {
+            CursorFxStateStore.markRestored(app, "health_fault:$faultReason", finalReply.code)
+        } else {
+            CursorFxStateStore.markPendingRestore(app, "health_fault_restore_failed:$faultReason")
+        }
+        if (!_uiState.value.settings.autoApplyOnDexConnect) {
+            CursorFxRuntimeService.stop(app)
+        }
         _uiState.update {
             it.copy(
                 busy = false,
-                phase = CursorFxPhase.RESTORED,
+                phase = if (finalReply.ok) CursorFxPhase.RESTORED else CursorFxPhase.ERROR,
                 isTimedPreview = false,
                 remainingSeconds = 0,
                 remainingFraction = 0f,
@@ -878,14 +945,23 @@ object CursorFxController {
                 lastDetail = "CursorFX recovered safely ($faultReason).",
             )
         }
-        DiagnosticLog.detail(app, CursorFxPolicy.MODULE_ID, "hybrid.fault", faultReason, reply.detail)
+        DiagnosticLog.detail(app, CursorFxPolicy.MODULE_ID, "hybrid.fault", faultReason, finalReply.detail)
     }
 
     private suspend fun applyNativeMode(
         app: Context,
         dexDisplayId: Int,
         timed15s: Boolean,
+    ) = runtimeMutex.withLock {
+        applyNativeModeLocked(app, dexDisplayId, timed15s)
+    }
+
+    private suspend fun applyNativeModeLocked(
+        app: Context,
+        dexDisplayId: Int,
+        timed15s: Boolean,
     ) {
+        sessionGeneration.incrementAndGet()
         activeLeaseSessionId?.let { sid ->
             activeLeaseSessionId = null
             CursorFxEffectOverlay.stop()
@@ -929,8 +1005,10 @@ object CursorFxController {
 
         val binderText = formatBinderAndReadback(reply)
         if (reply.ok && reply.active) {
+            activeSessionDisplayId = dexDisplayId
             CursorFxStateStore.markApplied(app, reply.apiUsed, reply.code)
             if (!timed15s) updateSettings(app, dexDisplayId) { it.copy(enabled = true) }
+            CursorFxRuntimeService.ensureRunning(app)
             syncEffectOverlay(app, dexDisplayId, profile.effect, activeEnabled = true, settings = settings)
             val durationMs = if (timed15s) (if (reply.remainingMs > 0L) reply.remainingMs else CursorFxPolicy.AUTO_RESTORE_MS) else 0L
             _uiState.update {
@@ -975,37 +1053,45 @@ object CursorFxController {
         reason: String,
         forceRestore: Boolean,
         disablePersistent: Boolean = forceRestore,
-    ): CursorFxPolicy.ServiceReply {
+    ): CursorFxPolicy.ServiceReply = runtimeMutex.withLock {
         val app = context.applicationContext ?: context
+        sessionGeneration.incrementAndGet()
         cancelCountdown()
         val leaseSid = activeLeaseSessionId
         activeLeaseSessionId = null
+        activeSessionDisplayId = -1
         CursorFxEffectOverlay.stop()
         _uiState.update { it.copy(busy = true, overlayRunning = false) }
 
-        if (leaseSid != null) {
-            runCatching { CursorFxClient.endFullOverlayLease(app, leaseSid, reason) }
+        val leaseReply = if (leaseSid != null) {
+            runCatching { CursorFxClient.endFullOverlayLease(app, leaseSid, reason) }.getOrNull()
+        } else {
+            null
         }
-        val reply = if (forceRestore) {
+        val reply = if (forceRestore || leaseReply?.ok == false) {
             CursorFxClient.emergencyRestoreAll(app, reason)
         } else {
             CursorFxClient.restoreOriginalCursor(app, reason, forceRestore = false)
         }
+        val overallOk = reply.ok && (leaseReply == null || leaseReply.ok || reply.code == "EMERGENCY_RESTORED")
         CoreServices.resources().release(CursorFxPolicy.MODULE_ID)
 
         if (disablePersistent) {
             updateSettings(app, -1) { it.copy(enabled = false) }
+            CursorFxRuntimeService.stop(app)
+            stopSamsungSizeObserver()
         }
-        if (reply.ok) {
+        if (overallOk) {
             CursorFxStateStore.markRestored(app, reason, reply.code)
-        } else if (ShizukuAccess.status() != ShizukuStatus.READY) {
-            CursorFxStateStore.markPendingRestore(app, reason)
+        } else {
+            // DEV.8: NEVER silently ignore failed restore; preserve pending recovery state!
+            CursorFxStateStore.markPendingRestore(app, "$reason:${reply.code}")
         }
 
         _uiState.update { current ->
             current.copy(
                 busy = false,
-                phase = if (reply.ok) CursorFxPhase.RESTORED else CursorFxPhase.ERROR,
+                phase = if (overallOk) CursorFxPhase.RESTORED else CursorFxPhase.ERROR,
                 isTimedPreview = false,
                 remainingSeconds = 0,
                 remainingFraction = 0f,
@@ -1017,7 +1103,7 @@ object CursorFxController {
                 diagnosticReport = reply.diagnostics.ifBlank { reply.detail },
             )
         }
-        return reply
+        reply.copy(ok = overallOk)
     }
 
     fun syncEffectOverlay(
@@ -1043,8 +1129,10 @@ object CursorFxController {
 
     fun onShizukuLost(context: Context) {
         val app = context.applicationContext ?: context
+        sessionGeneration.incrementAndGet()
         cancelCountdown()
         activeLeaseSessionId = null
+        activeSessionDisplayId = -1
         CursorFxEffectOverlay.stop()
         val state = CursorFxStateStore.load(app)
         if (state.activeOwned || _uiState.value.phase == CursorFxPhase.ACTIVE || _uiState.value.phase == CursorFxPhase.FULL_OVERLAY_ACTIVE) {
@@ -1070,6 +1158,11 @@ object CursorFxController {
         val app = context.applicationContext ?: context
         ensureInitialized(app)
         if (dexDisplayId <= 0 || ShizukuAccess.status() != ShizukuStatus.READY) return
+        // Never restart or recreate a healthy runtime session already running on this DeX display!
+        if (isSessionAlreadyActiveOn(dexDisplayId)) {
+            CursorFxRuntimeService.ensureRunning(app)
+            return
+        }
         val settings = _uiState.value.settings
         if (settings.autoApplyOnDexConnect) {
             applyProfile(app, dexDisplayId, timed15s = false, profileId = settings.defaultProfileId)
@@ -1080,6 +1173,8 @@ object CursorFxController {
         val app = context.applicationContext ?: context
         ensureInitialized(app)
         if (ShizukuAccess.status() != ShizukuStatus.READY) return
+        // DEV.8: NEVER tear down a healthy live background runtime when Activity reopens!
+        if (isRuntimeSessionHealthy()) return
         val persisted = CursorFxStateStore.load(app)
         if (!persisted.activeOwned && !persisted.pendingRestore) return
         restoreSamsungCursor(app, reason = reason, forceRestore = true, disablePersistent = false)
@@ -1089,7 +1184,9 @@ object CursorFxController {
         val app = context.applicationContext ?: context
         ensureInitialized(app)
         val leaseSid = activeLeaseSessionId
+        sessionGeneration.incrementAndGet()
         activeLeaseSessionId = null
+        activeSessionDisplayId = -1
         CursorFxEffectOverlay.stop()
         _uiState.update { it.copy(overlayRunning = false) }
         if (leaseSid != null && ShizukuAccess.status() == ShizukuStatus.READY) {
@@ -1107,11 +1204,15 @@ object CursorFxController {
         }
     }
 
-    suspend fun prepareForTeardown(context: Context, reason: String, clearAllData: Boolean) {
+    suspend fun prepareForTeardown(context: Context, reason: String, clearAllData: Boolean) = runtimeMutex.withLock {
         val app = context.applicationContext ?: context
+        sessionGeneration.incrementAndGet()
         cancelCountdown()
+        stopSamsungSizeObserver()
+        CursorFxRuntimeService.stop(app)
         val leaseSid = activeLeaseSessionId
         activeLeaseSessionId = null
+        activeSessionDisplayId = -1
         CursorFxEffectOverlay.stop()
         if (ShizukuAccess.status() == ShizukuStatus.READY) {
             if (leaseSid != null) {
@@ -1136,10 +1237,22 @@ object CursorFxController {
         }
     }
 
-    fun releaseOnHostDestroy() {
+    /**
+     * DEV.8 UI-only detach called when `MainActivity` is closed with X or recreated:
+     * NEVER stops the active CursorFX overlay, sampler, visibility monitor, Shizuku lease,
+     * Samsung size observer, or [CursorFxRuntimeService]! Only releases idle Shizuku binding
+     * if CursorFX is completely inactive.
+     */
+    fun onUiHostDetached() {
+        if (shouldKeepRuntimeAliveOnUiDestroy(
+                runtimeActive = isRuntimeSessionHealthy(),
+                runtimeServiceRunning = CursorFxRuntimeService.isRunning(),
+            )
+        ) {
+            return
+        }
         cancelCountdown()
-        activeLeaseSessionId = null
-        CursorFxEffectOverlay.stop()
+        stopSamsungSizeObserver()
         CursorFxClient.releaseAsync()
     }
 

@@ -113,6 +113,7 @@ fun CursorFxPanel(
     var multiRoleSourceSlot by remember { mutableStateOf<SchemeSlotEntry?>(null) }
 
     val singleCursorLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        CursorFxEffectOverlay.requestImmediateVisibilityCheck()
         if (uri == null) return@rememberLauncherForActivityResult
         val role = pendingSingleImportRole
         scope.launch {
@@ -122,6 +123,7 @@ fun CursorFxPanel(
     }
 
     val packImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        CursorFxEffectOverlay.requestImmediateVisibilityCheck()
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             val res = CursorFxController.stagePackImport(context, uris)
@@ -130,6 +132,7 @@ fun CursorFxPanel(
     }
 
     val folderImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        CursorFxEffectOverlay.requestImmediateVisibilityCheck()
         if (treeUri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val res = CursorFxController.stageFolderImport(context, treeUri)
@@ -138,6 +141,7 @@ fun CursorFxPanel(
     }
 
     val exportProfileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        CursorFxEffectOverlay.requestImmediateVisibilityCheck()
         val targetId = pendingExportProfileId
         pendingExportProfileId = null
         if (uri == null || targetId == null) return@rememberLauncherForActivityResult
