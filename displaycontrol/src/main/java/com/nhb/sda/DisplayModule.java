@@ -231,15 +231,15 @@ public final class DisplayModule {
             if (timing != null) signal = new Signal(screen.getInt("id"), timing.width(), timing.height(), timing.hz());
         }
         String multiStar = snapshot.getString("multiStarState", "UNKNOWN");
-        boolean multiStarKnown = "ON".equals(multiStar) || "OFF".equals(multiStar);
         String hrState = snapshot.getString("highRefreshSystemState", snapshot.getBoolean("samsungSession") ? "ON" : "UNKNOWN");
         String hrOwner = snapshot.getString("highRefreshOwnership", snapshot.getBoolean("samsungSession") ? "MANAGED" : "UNKNOWN");
         String hrBackend = snapshot.getString("highRefreshBackend", "UNKNOWN");
         String hrCap = snapshot.getString("highRefreshCapability", "UNKNOWN");
         boolean hrExternal = snapshot.getBoolean("highRefreshExternal");
-        boolean activeHighRefresh = multiStarKnown
-                ? "ON".equals(multiStar)
-                : (snapshot.getBoolean("highRefreshActive") || "ON".equals(hrState) || snapshot.getBoolean("samsungSession"));
+        boolean activeHighRefresh = isHighRefreshToggleOn(snapshot);
+        if (!"ON".equals(hrState) && !"OFF".equals(hrState) && ("ON".equals(multiStar) || "OFF".equals(multiStar))) {
+            hrState = multiStar;
+        }
         return new State(wiredDisplayConnected, signal, activeHighRefresh,
                 canToggle(quickTarget(snapshot)), app.diagnostics.recentEvents(),
                 snapshot.getString("capability", "UNKNOWN"),
@@ -273,19 +273,37 @@ public final class DisplayModule {
         toggleHighRefresh(host, quickTarget(app.shizuku.snapshot()), callback);
     }
 
-    private static boolean isHighRefreshToggleOn(Bundle snapshot) {
+    static boolean isHighRefreshToggleOn(Bundle snapshot) {
+        if (snapshot == null) return false;
+        if (snapshot.getBoolean("samsungSession")) return true;
+        String effective = snapshot.getString("highRefreshSystemState", "UNKNOWN");
+        if ("ON".equals(effective)) return true;
+        if ("OFF".equals(effective)) return false;
+        String requested = snapshot.getString("samsungRequestedState", "UNKNOWN");
+        if ("ON".equals(requested)) return true;
+        if ("OFF".equals(requested)) return false;
         String multiStar = snapshot.getString("multiStarState", "UNKNOWN");
         if ("ON".equals(multiStar)) return true;
         if ("OFF".equals(multiStar)) return false;
-        return snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession");
+        return snapshot.getBoolean("highRefreshActive");
     }
 
     boolean canToggle(Bundle screen) {
         Bundle snapshot = app.shizuku.snapshot();
         if (changingHighRefresh || !app.shizuku.connected() || !snapshot.getBoolean("journal")
                 || snapshot.getBoolean("recovering") || !snapshot.getString("token", "").isEmpty()) return false;
+        String unlockCap = snapshot.getString("samsungUnlockCapability", "");
+        if (!unlockCap.isEmpty()) {
+            try {
+                var parsed = DisplayCapability.UnlockCapability.valueOf(unlockCap);
+                if (!DisplayCapability.canToggleSamsungUnlock(parsed) && !isHighRefreshToggleOn(snapshot)) {
+                    return false;
+                }
+            } catch (IllegalArgumentException ignored) { }
+        }
         if (isHighRefreshToggleOn(snapshot)) return true;
         return screen != null && screen.getInt("type") == DisplayDetectionManager.EXTERNAL
+                && screen.getBoolean("identityVerified", true)
                 && !screen.getString("identity", "").isEmpty() && app.settings.on(SettingsRepository.WIRED);
     }
 

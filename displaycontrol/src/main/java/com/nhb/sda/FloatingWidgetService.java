@@ -30,8 +30,74 @@ public final class FloatingWidgetService extends Service implements DisplayManag
     private String attemptedMode = "";
     private int applyAttempts;
     private long retryProfileAt;
+    private long disconnectedSinceMs = -1;
     private String profileMessage = "";
     private boolean profileApplying;
+    private static final long DISCONNECT_RESET_MS = 3000L;
+    private static final int MAX_AUTO_APPLY_ATTEMPTS = 2;
+
+    /** Pure decision helper for auto-apply retry & drift handling (unit-testable without Android). */
+    static final class AutoApplyState {
+        String appliedAttempt = "";
+        String attempted = "";
+        int attempts;
+        long retryAtMs;
+        long disconnectedSinceMs = -1;
+
+        void reset() {
+            appliedAttempt = "";
+            attempted = "";
+            attempts = 0;
+            retryAtMs = 0;
+            disconnectedSinceMs = -1;
+        }
+
+        void onDisplayMissing(long nowMs) {
+            if (disconnectedSinceMs < 0) disconnectedSinceMs = nowMs;
+            if (nowMs - disconnectedSinceMs >= DISCONNECT_RESET_MS) {
+                reset();
+            }
+        }
+
+        void onDisplayPresent() {
+            disconnectedSinceMs = -1;
+        }
+
+        boolean shouldApply(String attempt, boolean runtimeMatches, long nowMs) {
+            if (!attempt.equals(attempted)) {
+                attempted = attempt;
+                attempts = 0;
+                retryAtMs = 0;
+                appliedAttempt = "";
+            }
+            if (runtimeMatches) {
+                appliedAttempt = attempt;
+                attempts = 0;
+                retryAtMs = 0;
+                return false;
+            }
+            // Runtime does NOT match saved profile: do NOT trust stale appliedAttempt as proof it is still active.
+            if (attempt.equals(appliedAttempt)) {
+                appliedAttempt = "";
+            }
+            return attempts < MAX_AUTO_APPLY_ATTEMPTS && nowMs >= retryAtMs;
+        }
+
+        void onStarted() {
+            attempts++;
+        }
+
+        void onFinished(String attempt, boolean ok, long nowMs) {
+            if (!attempt.equals(attempted)) return;
+            if (ok) {
+                appliedAttempt = attempt;
+            } else {
+                retryAtMs = nowMs + 2500L;
+            }
+        }
+    }
+
+    private final AutoApplyState autoApplyState = new AutoApplyState();
     private final Runnable onShizuku = this::update;
     private final Runnable refresh = () -> app.shizuku.refresh();
     private final Runnable expireTrial = () -> ActivityNotifications.setNotice(this, Slot.DISPLAY_TRIAL, null);
@@ -131,33 +197,42 @@ public final class FloatingWidgetService extends Service implements DisplayManag
     }
 
     private void reapplySavedProfile(Bundle state) {
+        long now = SystemClock.elapsedRealtime();
         if (!app.settings.autoApply()) {
             profileMessage = "";
-            appliedConnection = "";
-            attemptedMode = "";
-            applyAttempts = 0;
-            retryProfileAt = 0;
+            autoApplyState.reset();
             return;
         }
         var wired = RefreshRateMonitor.screens(state).stream()
                 .filter(screen -> screen.getInt("type") == DisplayDetectionManager.EXTERNAL)
                 .collect(java.util.stream.Collectors.toList());
         if (!app.shizuku.connected() || wired.size() != 1) {
-            appliedConnection = "";
-            attemptedMode = "";
-            applyAttempts = 0;
-            retryProfileAt = 0;
-            profileMessage = "";
+            if (!app.shizuku.connected()) {
+                autoApplyState.onDisplayMissing(now);
+            } else if (wired.isEmpty()) {
+                // Distinguish transient empty snapshot during reconnect from true disconnect (>=3s).
+                autoApplyState.onDisplayMissing(now);
+            } else {
+                autoApplyState.reset();
+            }
+            if (autoApplyState.attempted.isEmpty()) {
+                profileMessage = "";
+            }
             return;
         }
+        autoApplyState.onDisplayPresent();
         var screen = wired.get(0);
         String identity = screen.getString("identity", "");
-        if (!DisplayProfileManager.isStableIdentity(identity) || profileApplying || state.getBoolean("recovering")
+        boolean identityVerified = screen.getBoolean("identityVerified", !identity.isEmpty());
+        if (!identityVerified || !DisplayProfileManager.isStableIdentity(identity)
+                || profileApplying || state.getBoolean("recovering")
                 || com.dexadvanced.sdk.CoreServices.packageChange().isPreparingFor("displaycontrol")
                 || !state.getString("token", "").isEmpty()
                 || "EXTERNAL".equals(state.getString("pacingOwnership"))) return;
         boolean samsungActive = identity.equals(state.getString("samsungTarget", ""));
         boolean externalHighRefresh = state.getBoolean("highRefreshExternal")
+                || "ON".equals(state.getString("highRefreshSystemState"))
+                || "ON".equals(state.getString("samsungRequestedState"))
                 || "ON".equals(state.getString("multiStarState"));
         boolean legacyPhonePacing = state.getBoolean("legacyPacingSupported");
         if (!DisplayCapability.canAutoApplyExternal(
@@ -173,7 +248,6 @@ public final class FloatingWidgetService extends Service implements DisplayManag
                 state.getBoolean("externalPacing"),
                 legacyPhonePacing,
                 externalHighRefresh)) {
-            if (!state.getBoolean("samsungSession") && !externalHighRefresh) appliedConnection = "";
             return;
         }
         ModeSpec kept = app.profiles.mode(identity);
@@ -184,11 +258,6 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         // Key by stable display identity, NOT logical Display ID (which changes during Qualcomm reconnect).
         String connection = identity + ":" + samsungActive + ":" + externalHighRefresh + ":" + legacyPhonePacing;
         String attempt = connection + ":" + kept.encode();
-        if (!attempt.equals(attemptedMode)) {
-            attemptedMode = attempt;
-            applyAttempts = 0;
-            retryProfileAt = 0;
-        }
         ModeSpec composerTiming = ModeSpec.tryParse(screen.getString("composerTiming", ""));
         ModeSpec sfTiming = ModeSpec.tryParse(screen.getString("pacingTiming", ""));
         ModeSpec androidTiming = ModeSpec.of(RefreshRateMonitor.active(screen));
@@ -199,22 +268,18 @@ public final class FloatingWidgetService extends Service implements DisplayManag
                 kept, composerTiming, sfTiming, androidTiming, useQualcomm,
                 requireExtPacing, state.getString("pacingSource", ""),
                 state.getString("pacingForcedId", ""), screen.getString("physical", ""));
-        if (runtimeMatches) {
-            appliedConnection = attempt;
-            profileMessage = "";
+        if (!autoApplyState.shouldApply(attempt, runtimeMatches, now)) {
+            if (runtimeMatches) profileMessage = "";
             return;
         }
-        if (attempt.equals(appliedConnection) || applyAttempts >= 2
-                || SystemClock.elapsedRealtime() < retryProfileAt) return;
         profileMessage = getString(R.string.display_applying_saved_profile);
-        applyAttempts++;
+        autoApplyState.onStarted();
         profileApplying = true;
         String savedPhone = app.profiles.savedPhoneTiming(state);
         app.shizuku.submit(api -> api.appPacing(identity, kept.encode(), true, savedPhone), result -> {
             profileApplying = false;
-            if (attempt.equals(attemptedMode)) {
-                if (result.getBoolean("ok")) appliedConnection = attempt;
-                else retryProfileAt = SystemClock.elapsedRealtime() + 2500;
+            autoApplyState.onFinished(attempt, result.getBoolean("ok"), SystemClock.elapsedRealtime());
+            if (attempt.equals(autoApplyState.attempted)) {
                 profileMessage = result.getString("message", "");
             }
             app.diagnostics.log(result.getString("message"));

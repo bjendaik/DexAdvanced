@@ -222,71 +222,107 @@ public class SamsungHighRefreshTest {
         assertNull(SamsungHighRefresh.updateSecondaryMultiStar("{\"dexHighResolutionExternalDisplay\":false}garbage", true));
     }
 
-    @Test public void syncsToggleVerifiesRuntimeAndRollsBackOnFailures() {
-        String primaryInitial = "{\"version\":1,\"settings\":{\"keep\":123,\"dexHighResolutionExternalDisplay\":false}}";
-        String secondaryInitial = "{\"dexHighResolutionExternalDisplay\":0}#0.3#0/0////0/0//#0#";
-        var store = new java.util.HashMap<String, String>();
-        store.put(SamsungHighRefresh.MULTISTAR_JSON_REPO, primaryInitial);
-        store.put(SamsungHighRefresh.MULTISTAR_ALL_REPO, secondaryInitial);
+    @Test public void syncsToggleOneWayWithoutWritingMultiStarAndHandlesDeniedOrLegacyBackends() {
         var binderState = new boolean[]{false};
-        var allowPut = new boolean[]{true};
-
-        SamsungHighRefresh.SettingsAccess settings = new SamsungHighRefresh.SettingsAccess() {
-            @Override public String getSecure(String key) { return store.get(key); }
-            @Override public boolean putSecure(String key, String value) {
-                if (!allowPut[0]) return false;
-                store.put(key, value);
-                return true;
-            }
+        var binderCalls = new int[]{0};
+        SamsungHighRefresh.BinderAccess binder = enabled -> {
+            binderCalls[0]++;
+            binderState[0] = enabled;
         };
-        SamsungHighRefresh.BinderAccess binder = enabled -> binderState[0] = enabled;
 
-        // Happy path: ON syncs binder + primary + secondary + runtime verified
-        var okOn = SamsungHighRefresh.syncMultiStarToggle(
-                true, binder, settings,
+        // DexAdvanced turns ON while MultiStar remains untouched (one-way policy)
+        var onVerified = SamsungHighRefresh.applyUnlockToggle(
+                true, binder, null,
                 () -> binderState[0] ? SamsungHighRefresh.SystemState.ON : SamsungHighRefresh.SystemState.OFF);
-        assertTrue(okOn.ok());
-        assertTrue(okOn.primarySynced());
-        assertTrue(okOn.secondarySynced());
-        assertEquals(SamsungHighRefresh.SystemState.ON, okOn.runtimeState());
-        assertEquals(SamsungHighRefresh.SystemState.ON, SamsungHighRefresh.parsePrimaryMultiStar(store.get(SamsungHighRefresh.MULTISTAR_JSON_REPO)).state());
-        assertTrue(store.get(SamsungHighRefresh.MULTISTAR_ALL_REPO).endsWith("#0.3#0/0////0/0//#0#"));
-
-        // Binder failure leaves MultiStar untouched
-        var binderFail = SamsungHighRefresh.syncMultiStarToggle(
-                false,
-                ignored -> { throw new SecurityException("denied"); },
-                settings,
-                () -> SamsungHighRefresh.SystemState.ON);
-        assertFalse(binderFail.ok());
-        assertEquals(SamsungHighRefresh.SystemState.ON, SamsungHighRefresh.parsePrimaryMultiStar(store.get(SamsungHighRefresh.MULTISTAR_JSON_REPO)).state());
-
-        // Settings write failure rolls back Binder to ON
-        allowPut[0] = false;
-        var writeFail = SamsungHighRefresh.syncMultiStarToggle(
-                false, binder, settings, () -> SamsungHighRefresh.SystemState.OFF);
-        assertFalse(writeFail.ok());
-        assertTrue(binderState[0]);
-        allowPut[0] = true;
-
-        // Runtime contradiction rolls back both MultiStar and Binder
-        var runtimeFail = SamsungHighRefresh.syncMultiStarToggle(
-                false, binder, settings, () -> SamsungHighRefresh.SystemState.ON);
-        assertFalse(runtimeFail.ok());
-        assertTrue(binderState[0]);
-        assertEquals(SamsungHighRefresh.SystemState.ON, SamsungHighRefresh.parsePrimaryMultiStar(store.get(SamsungHighRefresh.MULTISTAR_JSON_REPO)).state());
-        assertTrue(store.get(SamsungHighRefresh.MULTISTAR_ALL_REPO).contains(":1}"));
+        assertTrue(onVerified.ok());
+        assertFalse(onVerified.primarySynced());
+        assertFalse(onVerified.secondarySynced());
+        assertEquals(SamsungHighRefresh.SystemState.ON, onVerified.runtimeState());
+        assertEquals(SamsungHighRefresh.Backend.SAMSUNG_BINDER, onVerified.usedBackend());
+        assertEquals(1, binderCalls[0]);
 
         // Runtime unreadable still succeeds and accurately reports UNKNOWN runtime
-        var unknownRuntime = SamsungHighRefresh.syncMultiStarToggle(
-                false, binder, settings, () -> SamsungHighRefresh.SystemState.UNKNOWN);
-        assertTrue(unknownRuntime.ok());
-        assertTrue(unknownRuntime.primarySynced());
-        assertEquals(SamsungHighRefresh.SystemState.UNKNOWN, unknownRuntime.runtimeState());
+        var onUnknown = SamsungHighRefresh.applyUnlockToggle(
+                false, binder, null, () -> SamsungHighRefresh.SystemState.UNKNOWN);
+        assertTrue(onUnknown.ok());
+        assertEquals(SamsungHighRefresh.SystemState.UNKNOWN, onUnknown.runtimeState());
+
+        // Runtime contradiction fails without mutating MultiStar
+        var mismatch = SamsungHighRefresh.applyUnlockToggle(
+                false, binder, null, () -> SamsungHighRefresh.SystemState.ON);
+        assertFalse(mismatch.ok());
+        assertEquals(SamsungHighRefresh.SystemState.ON, mismatch.runtimeState());
+
+        // Binder denied falls back to writable Legacy Provider
+        var legacyApplied = new boolean[]{false};
+        var fallbackOk = SamsungHighRefresh.applyUnlockToggle(
+                true,
+                ignored -> { throw new SecurityException("denied"); },
+                enabled -> legacyApplied[0] = enabled,
+                () -> SamsungHighRefresh.SystemState.UNKNOWN);
+        assertTrue(fallbackOk.ok());
+        assertTrue(legacyApplied[0]);
+        assertEquals(SamsungHighRefresh.Backend.LEGACY_PROVIDER, fallbackOk.usedBackend());
+
+        // Binder denied + Legacy read-only reports READ_ONLY cleanly
+        var legacyReadOnly = SamsungHighRefresh.applyUnlockToggle(
+                true,
+                ignored -> { throw new SecurityException("denied"); },
+                ignored -> { throw new SamsungHighRefresh.ReadOnlyBackendException("ro", null); },
+                () -> SamsungHighRefresh.SystemState.UNKNOWN);
+        assertFalse(legacyReadOnly.ok());
+        assertEquals(SamsungHighRefresh.Capability.READ_ONLY, legacyReadOnly.capability());
+
+        // Binder denied + no Legacy Provider reports DENIED cleanly
+        var deniedOnly = SamsungHighRefresh.applyUnlockToggle(
+                true,
+                ignored -> { throw new SecurityException("denied"); },
+                null,
+                () -> SamsungHighRefresh.SystemState.UNKNOWN);
+        assertFalse(deniedOnly.ok());
+        assertEquals(SamsungHighRefresh.Capability.DENIED, deniedOnly.capability());
+
+        // Legacy Provider writable standalone
+        var legacyOnly = SamsungHighRefresh.applyUnlockToggle(
+                true, null, enabled -> legacyApplied[0] = enabled, null);
+        assertTrue(legacyOnly.ok());
+        assertEquals(SamsungHighRefresh.Backend.LEGACY_PROVIDER, legacyOnly.usedBackend());
     }
 
-    @Test public void multiStarOffTakesPrecedenceInInspectionAndNeverGetsReenabledAsManaged() {
-        var multiStarOff = SamsungHighRefresh.assembleInspection(
+    @Test public void multiStarMasterOffAndUninstalledAndOneWayStateResolution() {
+        // MultiStar not installed
+        var missing = SamsungHighRefresh.readMultiStarConfigured(null, null, null);
+        assertFalse(missing.present());
+        assertEquals(SamsungHighRefresh.SystemState.UNKNOWN, missing.state());
+
+        // MultiStar master OFF reports OFF even when repository JSON says true
+        String repoOn = "{\"version\":1,\"settings\":{\"dexHighResolutionExternalDisplay\":true}}";
+        var masterOff = SamsungHighRefresh.readMultiStarConfigured(repoOn, null, "0");
+        assertEquals(SamsungHighRefresh.SystemState.OFF, masterOff.state());
+
+        // Secondary repository fallback read-only when primary absent
+        var fromSecondary = SamsungHighRefresh.readMultiStarConfigured(
+                null, "{\"dexHighResolutionExternalDisplay\":1}#0.3#0/0////0/0//#0#", "1");
+        assertEquals(SamsungHighRefresh.SystemState.ON, fromSecondary.state());
+
+        // Watchdog/UI keeps DexAdvanced ON when MultiStar stays unchanged OFF
+        assertEquals(SamsungHighRefresh.SystemState.ON, SamsungHighRefresh.resolveEffectiveState(
+                SamsungHighRefresh.SystemState.OFF,
+                SamsungHighRefresh.SystemState.OFF,
+                SamsungHighRefresh.SystemState.UNKNOWN,
+                SamsungHighRefresh.SystemState.ON,
+                true));
+
+        // Watchdog/UI flips OFF immediately when MultiStar genuinely changes ON -> OFF externally
+        assertEquals(SamsungHighRefresh.SystemState.OFF, SamsungHighRefresh.resolveEffectiveState(
+                SamsungHighRefresh.SystemState.OFF,
+                SamsungHighRefresh.SystemState.ON,
+                SamsungHighRefresh.SystemState.ON,
+                SamsungHighRefresh.SystemState.ON,
+                true));
+
+        // Live runtime takes precedence in inspect() over stale MultiStar configured value
+        var runtimeWins = SamsungHighRefresh.assembleInspection(
                 true,
                 SamsungHighRefresh.SystemState.UNKNOWN,
                 "IMultiTaskingBinder thiếu getter",
@@ -298,11 +334,21 @@ public class SamsungHighRefreshTest {
                 "",
                 SamsungHighRefresh.SystemState.OFF,
                 "MultiStar JSON v1=false",
+                SamsungHighRefresh.SystemState.ON,
                 SamsungHighRefresh.SystemState.ON);
-        assertEquals(SamsungHighRefresh.SystemState.OFF, multiStarOff.systemState());
-        assertEquals(SamsungHighRefresh.SystemState.OFF, multiStarOff.multiStarState());
-        assertEquals(SamsungHighRefresh.SystemState.ON, multiStarOff.runtimeState());
-        assertEquals(SamsungHighRefresh.Ownership.NONE,
-                SamsungHighRefresh.resolveOwnership(multiStarOff.systemState(), false));
+        assertEquals(SamsungHighRefresh.SystemState.ON, runtimeWins.systemState());
+        assertEquals(SamsungHighRefresh.SystemState.OFF, runtimeWins.multiStarState());
+        assertEquals(SamsungHighRefresh.SystemState.ON, runtimeWins.runtimeState());
+
+        // Exynos without Qualcomm HAL still allows Samsung Resolution Unlock and never selects QUALCOMM mode backend
+        var unlockCap = DisplayCapability.classifyUnlock(
+                SamsungHighRefresh.Backend.SAMSUNG_BINDER, SamsungHighRefresh.Capability.SUPPORTED);
+        assertTrue(DisplayCapability.canToggleSamsungUnlock(unlockCap));
+        assertEquals(DisplayCapability.ModeControlBackend.DMS,
+                DisplayCapability.selectModeBackend(true, false, true));
+        assertEquals(DisplayCapability.ModeControlBackend.NONE,
+                DisplayCapability.selectModeBackend(false, false, true));
+        assertEquals(DisplayCapability.ModeControlBackend.QUALCOMM,
+                DisplayCapability.selectModeBackend(false, true, true));
     }
 }

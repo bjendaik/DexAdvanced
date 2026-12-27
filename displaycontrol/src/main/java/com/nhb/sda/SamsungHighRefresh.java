@@ -26,6 +26,7 @@ final class SamsungHighRefresh {
     static final String KEY_HIGH_RESOLUTIONS = "high_resolutions_for_external";
     static final String MULTISTAR_JSON_REPO = "multistar_setting_json_repository";
     static final String MULTISTAR_ALL_REPO = "multistar_all_setting_repository";
+    static final String MULTISTAR_MASTER_SETTING = "multistar_master_setting";
     static final String MULTISTAR_KEY_DEX_HIGH_RES = "dexHighResolutionExternalDisplay";
     static final String METHOD_GET_SETTINGS = "getSettings";
     static final String METHOD_SET_SETTINGS = "setSettings";
@@ -62,7 +63,7 @@ final class SamsungHighRefresh {
     enum SystemState { ON, OFF, UNKNOWN }
     enum Ownership { MANAGED, EXTERNAL, NONE, UNKNOWN }
     enum Backend { SAMSUNG_BINDER, LEGACY_PROVIDER, UNKNOWN }
-    enum Capability { SUPPORTED, READ_ONLY, UNSUPPORTED, UNKNOWN }
+    enum Capability { SUPPORTED, READ_ONLY, DENIED, UNSUPPORTED, UNKNOWN }
 
     record ProviderReading(boolean available, SystemState state, String rawValue, String error) {}
 
@@ -77,18 +78,35 @@ final class SamsungHighRefresh {
                       String getterResult, String providerValue, String dumpsysValue,
                       String displayPortState, String multiWindowValue, String unverifiableReason,
                       SystemState multiStarState, String multiStarDetail,
-                      SystemState runtimeState) {
+                      SystemState runtimeState, SystemState multiStarMasterState) {
         Inspection(SystemState systemState, Backend backend, Capability capability,
                    String getterResult, String providerValue, String dumpsysValue,
                    String displayPortState, String multiWindowValue, String unverifiableReason) {
             this(systemState, backend, capability, getterResult, providerValue, dumpsysValue,
                     displayPortState, multiWindowValue, unverifiableReason,
-                    SystemState.UNKNOWN, "", SystemState.UNKNOWN);
+                    SystemState.UNKNOWN, "", SystemState.UNKNOWN, SystemState.UNKNOWN);
+        }
+
+        Inspection(SystemState systemState, Backend backend, Capability capability,
+                   String getterResult, String providerValue, String dumpsysValue,
+                   String displayPortState, String multiWindowValue, String unverifiableReason,
+                   SystemState multiStarState, String multiStarDetail,
+                   SystemState runtimeState) {
+            this(systemState, backend, capability, getterResult, providerValue, dumpsysValue,
+                    displayPortState, multiWindowValue, unverifiableReason,
+                    multiStarState, multiStarDetail, runtimeState, SystemState.UNKNOWN);
         }
     }
 
     record SyncResult(boolean ok, boolean primarySynced, boolean secondarySynced,
-                      SystemState runtimeState, String message) {}
+                      SystemState runtimeState, Backend usedBackend, Capability capability,
+                      String message) {
+        SyncResult(boolean ok, boolean primarySynced, boolean secondarySynced,
+                   SystemState runtimeState, String message) {
+            this(ok, primarySynced, secondarySynced, runtimeState, Backend.UNKNOWN,
+                    ok ? Capability.SUPPORTED : Capability.UNKNOWN, message);
+        }
+    }
 
     interface SettingsAccess {
         String getSecure(String key);
@@ -96,6 +114,10 @@ final class SamsungHighRefresh {
     }
 
     interface BinderAccess {
+        void set(boolean enabled) throws Exception;
+    }
+
+    interface ProviderAccess {
         void set(boolean enabled) throws Exception;
     }
 
@@ -174,126 +196,173 @@ final class SamsungHighRefresh {
         };
     }
 
+    /**
+     * One-way MultiStar policy (DEV 2): DexAdvanced toggles the Samsung API / Legacy Provider
+     * runtime without writing back to MultiStar repositories.
+     */
     static SyncResult setAndSync(Context context, Backend backend, boolean enabled) {
+        ProviderAccess legacyProvider = v -> writeProvider(context, v);
         if (backend == Backend.LEGACY_PROVIDER) {
-            try {
-                writeProvider(context, enabled);
-                return new SyncResult(true, false, false, SystemState.UNKNOWN,
-                        "Đã cập nhật Legacy SettingsProvider");
-            } catch (Exception error) {
-                return new SyncResult(false, false, false, SystemState.UNKNOWN, error.getMessage());
-            }
+            return applyUnlockToggle(enabled, null, legacyProvider, () -> readRuntimeState(false));
         }
         if (backend != Backend.SAMSUNG_BINDER) {
             return new SyncResult(false, false, false, SystemState.UNKNOWN,
+                    Backend.UNKNOWN, Capability.UNSUPPORTED,
                     "Firmware không có backend Samsung High Refresh khả dụng");
         }
-        SettingsAccess settings = secureSettingsAccess(context);
-        return syncMultiStarToggle(
-                enabled,
-                SamsungHighRefresh::set,
-                settings,
-                () -> readRuntimeState(true));
+        return applyUnlockToggle(enabled, SamsungHighRefresh::set, legacyProvider, () -> readRuntimeState(true));
+    }
+
+    static SyncResult applyUnlockToggle(boolean enabled, BinderAccess binderAccess,
+                                        ProviderAccess legacyProvider, RuntimeReader runtimeReader) {
+        SystemState expected = enabled ? SystemState.ON : SystemState.OFF;
+        boolean binderAttempted = false;
+        boolean binderDenied = false;
+        Exception binderError = null;
+
+        if (binderAccess != null) {
+            binderAttempted = true;
+            try {
+                binderAccess.set(enabled);
+                SystemState afterRuntime = runtimeReader != null ? runtimeReader.read() : SystemState.UNKNOWN;
+                if (afterRuntime != SystemState.UNKNOWN && afterRuntime != expected) {
+                    return new SyncResult(false, false, false, afterRuntime,
+                            Backend.SAMSUNG_BINDER, Capability.SUPPORTED,
+                            "Trạng thái runtime Samsung không khớp sau khi đổi công tắc");
+                }
+                String msg = afterRuntime == expected
+                        ? (enabled
+                                ? "Đã bật Samsung Resolution Unlock (runtime đã xác minh)"
+                                : "Đã tắt Samsung Resolution Unlock (runtime đã xác minh)")
+                        : (enabled
+                                ? "Đã gửi lệnh bật Samsung Resolution Unlock (chưa đọc được runtime)"
+                                : "Đã gửi lệnh tắt Samsung Resolution Unlock (chưa đọc được runtime)");
+                return new SyncResult(true, false, false, afterRuntime,
+                        Backend.SAMSUNG_BINDER, Capability.SUPPORTED, msg);
+            } catch (SecurityException denied) {
+                binderDenied = true;
+                binderError = denied;
+            } catch (Exception error) {
+                // Only fall back to legacy if the Binder call clearly threw before taking effect.
+                return new SyncResult(false, false, false, SystemState.UNKNOWN,
+                        Backend.SAMSUNG_BINDER, Capability.DENIED,
+                        "Không gọi được IMultiTaskingBinder: " + error.getClass().getSimpleName());
+            }
+        }
+
+        if (legacyProvider != null) {
+            try {
+                legacyProvider.set(enabled);
+                return new SyncResult(true, false, false, expected,
+                        Backend.LEGACY_PROVIDER, Capability.SUPPORTED,
+                        enabled ? "Đã bật High Refresh qua Legacy SettingsProvider"
+                                : "Đã tắt High Refresh qua Legacy SettingsProvider");
+            } catch (ReadOnlyBackendException readOnly) {
+                return new SyncResult(false, false, false, SystemState.UNKNOWN,
+                        Backend.LEGACY_PROVIDER, Capability.READ_ONLY,
+                        "Legacy SettingsProvider chỉ cho phép đọc dưới Shizuku UID 2000; hãy bật trực tiếp trong Good Lock MultiStar");
+            } catch (SecurityException denied) {
+                return new SyncResult(false, false, false, SystemState.UNKNOWN,
+                        Backend.LEGACY_PROVIDER, Capability.READ_ONLY,
+                        "Legacy SettingsProvider chỉ cho phép đọc dưới Shizuku UID 2000; hãy bật trực tiếp trong Good Lock MultiStar");
+            } catch (Exception missing) {
+                if (binderDenied) {
+                    return new SyncResult(false, false, false, SystemState.UNKNOWN,
+                            Backend.SAMSUNG_BINDER, Capability.DENIED,
+                            "IMultiTaskingBinder bị từ chối quyền (" + binderError.getClass().getSimpleName()
+                                    + ") và không có Legacy SettingsProvider");
+                }
+                return new SyncResult(false, false, false, SystemState.UNKNOWN,
+                        Backend.UNKNOWN, Capability.UNSUPPORTED,
+                        "Firmware không có backend Samsung High Refresh khả dụng");
+            }
+        }
+
+        if (binderDenied) {
+            return new SyncResult(false, false, false, SystemState.UNKNOWN,
+                    Backend.SAMSUNG_BINDER, Capability.DENIED,
+                    "IMultiTaskingBinder bị từ chối quyền (" + binderError.getClass().getSimpleName() + ")");
+        }
+        return new SyncResult(false, false, false, SystemState.UNKNOWN,
+                Backend.UNKNOWN, Capability.UNSUPPORTED,
+                binderAttempted ? "Không gọi được IMultiTaskingBinder"
+                        : "Firmware không có backend Samsung High Refresh khả dụng");
+    }
+
+    /**
+     * Resolves the effective High Refresh switch state while keeping MultiStar configured state,
+     * Samsung runtime state, DexAdvanced requested state, and managed session independent.
+     * A stale MultiStar value that did not change externally never overrides DexAdvanced's action.
+     */
+    static SystemState resolveEffectiveState(SystemState multiStarState,
+                                             SystemState lastObservedMultiStar,
+                                             SystemState runtimeState,
+                                             SystemState requestedState,
+                                             boolean hasManagedSession) {
+        boolean multiStarChanged = multiStarState != SystemState.UNKNOWN
+                && lastObservedMultiStar != SystemState.UNKNOWN
+                && multiStarState != lastObservedMultiStar;
+        if (multiStarChanged) {
+            return multiStarState;
+        }
+        if (runtimeState != SystemState.UNKNOWN) {
+            return runtimeState;
+        }
+        if (hasManagedSession) {
+            return SystemState.ON;
+        }
+        if (requestedState == SystemState.ON || requestedState == SystemState.OFF) {
+            return requestedState;
+        }
+        return multiStarState;
+    }
+
+    static SystemState parseMultiStarMaster(String raw) {
+        if (raw == null) return SystemState.UNKNOWN;
+        String trimmed = raw.trim().toLowerCase(Locale.ROOT);
+        if (trimmed.isEmpty() || "null".equals(trimmed)) return SystemState.UNKNOWN;
+        if ("true".equals(trimmed) || "1".equals(trimmed) || "on".equals(trimmed)) return SystemState.ON;
+        if ("false".equals(trimmed) || "0".equals(trimmed) || "off".equals(trimmed)) return SystemState.OFF;
+        return SystemState.UNKNOWN;
+    }
+
+    static SystemState readMultiStarMaster(Context context) {
+        if (context == null) return SystemState.UNKNOWN;
+        try {
+            ContentResolver cr = resolveShellContext(context).getContentResolver();
+            return parseMultiStarMaster(Settings.Secure.getString(cr, MULTISTAR_MASTER_SETTING));
+        } catch (Exception ignored) {
+            return SystemState.UNKNOWN;
+        }
+    }
+
+    /**
+     * Reads MultiStar configured state read-only across primary JSON v1 repository, secondary
+     * all-setting repository (fallback), and master switch. Never modifies any setting.
+     */
+    static MultiStarReading readMultiStarConfigured(String primaryRaw, String secondaryRaw, String masterRaw) {
+        SystemState master = parseMultiStarMaster(masterRaw);
+        MultiStarReading primary = parsePrimaryMultiStar(primaryRaw);
+        MultiStarReading secondary = parseSecondaryMultiStar(secondaryRaw);
+        if (master == SystemState.OFF) {
+            return new MultiStarReading(true, primary.validSchema() || secondary.validSchema(),
+                    SystemState.OFF, primaryRaw, "MultiStar master=OFF");
+        }
+        if (primary.validSchema() && primary.state() != SystemState.UNKNOWN) {
+            return primary;
+        }
+        if (secondary.validSchema() && secondary.state() != SystemState.UNKNOWN) {
+            return secondary;
+        }
+        if (primary.present()) return primary;
+        if (secondary.present()) return secondary;
+        return new MultiStarReading(false, false, SystemState.UNKNOWN, null, "Chưa cài hoặc không có repository MultiStar");
     }
 
     static SyncResult syncMultiStarToggle(boolean enabled, BinderAccess binderAccess,
                                           SettingsAccess settings, RuntimeReader runtimeReader) {
-        String originalPrimary = settings.getSecure(MULTISTAR_JSON_REPO);
-        MultiStarReading beforePrimary = parsePrimaryMultiStar(originalPrimary);
-        String originalSecondary = settings.getSecure(MULTISTAR_ALL_REPO);
-        SystemState beforeRuntime = runtimeReader != null ? runtimeReader.read() : SystemState.UNKNOWN;
-        SystemState expected = enabled ? SystemState.ON : SystemState.OFF;
-        SystemState rollbackState = beforePrimary.validSchema() && beforePrimary.state() != SystemState.UNKNOWN
-                ? beforePrimary.state()
-                : (beforeRuntime != SystemState.UNKNOWN ? beforeRuntime : (enabled ? SystemState.OFF : SystemState.ON));
-
-        try {
-            binderAccess.set(enabled);
-        } catch (Exception error) {
-            return new SyncResult(false, false, false, beforeRuntime,
-                    "Không gọi được IMultiTaskingBinder: " + error.getClass().getSimpleName());
-        }
-
-        boolean primarySynced = false;
-        boolean primaryModified = false;
-        boolean secondarySynced = false;
-        boolean secondaryModified = false;
-
-        if (beforePrimary.validSchema()) {
-            String updatedPrimary = updatePrimaryMultiStar(originalPrimary, enabled);
-            if (updatedPrimary == null) {
-                rollbackBinder(binderAccess, rollbackState);
-                return new SyncResult(false, false, false, SystemState.UNKNOWN,
-                        "Không thể cập nhật an toàn multistar_setting_json_repository");
-            }
-            if (!updatedPrimary.equals(originalPrimary)) {
-                if (!settings.putSecure(MULTISTAR_JSON_REPO, updatedPrimary)) {
-                    rollbackBinder(binderAccess, rollbackState);
-                    return new SyncResult(false, false, false, SystemState.UNKNOWN,
-                            "Không ghi được cấu hình MultiStar (Settings.Secure)");
-                }
-                primaryModified = true;
-            }
-            MultiStarReading verifyPrimary = parsePrimaryMultiStar(settings.getSecure(MULTISTAR_JSON_REPO));
-            if (!verifyPrimary.validSchema() || verifyPrimary.state() != expected) {
-                if (primaryModified) settings.putSecure(MULTISTAR_JSON_REPO, originalPrimary);
-                rollbackBinder(binderAccess, rollbackState);
-                return new SyncResult(false, false, false, SystemState.UNKNOWN,
-                        "MultiStar không xác nhận giá trị đã lưu sau khi cập nhật");
-            }
-            primarySynced = true;
-        }
-
-        if (originalSecondary != null && !originalSecondary.isEmpty()) {
-            String updatedSecondary = updateSecondaryMultiStar(originalSecondary, enabled);
-            if (updatedSecondary != null) {
-                if (!updatedSecondary.equals(originalSecondary)) {
-                    if (settings.putSecure(MULTISTAR_ALL_REPO, updatedSecondary)) {
-                        secondaryModified = true;
-                        String verifySecRaw = settings.getSecure(MULTISTAR_ALL_REPO);
-                        MultiStarReading verifySec = parseSecondaryMultiStar(verifySecRaw);
-                        if (verifySec.validSchema() && verifySec.state() == expected
-                                && suffixEquals(originalSecondary, verifySecRaw)) {
-                            secondarySynced = true;
-                        } else {
-                            settings.putSecure(MULTISTAR_ALL_REPO, originalSecondary);
-                            secondaryModified = false;
-                        }
-                    }
-                } else {
-                    secondarySynced = true;
-                }
-            }
-        }
-
-        SystemState afterRuntime = runtimeReader != null ? runtimeReader.read() : SystemState.UNKNOWN;
-        if (afterRuntime != SystemState.UNKNOWN && afterRuntime != expected) {
-            if (secondaryModified) settings.putSecure(MULTISTAR_ALL_REPO, originalSecondary);
-            if (primaryModified) settings.putSecure(MULTISTAR_JSON_REPO, originalPrimary);
-            rollbackBinder(binderAccess, rollbackState);
-            return new SyncResult(false, false, false, afterRuntime,
-                    "Trạng thái runtime Samsung không khớp sau khi đổi công tắc; đã hoàn tác");
-        }
-
-        String summary;
-        if (primarySynced && afterRuntime == expected) {
-            summary = enabled
-                    ? "Đã bật Samsung High Refresh và đồng bộ MultiStar"
-                    : "Đã tắt Samsung High Refresh và đồng bộ MultiStar";
-        } else if (primarySynced) {
-            summary = enabled
-                    ? "Đã bật Samsung High Refresh và lưu MultiStar (chưa đọc được runtime)"
-                    : "Đã tắt Samsung High Refresh và lưu MultiStar (chưa đọc được runtime)";
-        } else if (afterRuntime == expected) {
-            summary = enabled
-                    ? "Đã bật Samsung High Refresh runtime (chưa có repository MultiStar hợp lệ)"
-                    : "Đã tắt Samsung High Refresh runtime (chưa có repository MultiStar hợp lệ)";
-        } else {
-            summary = enabled
-                    ? "Đã gửi lệnh bật Samsung High Refresh (chưa xác minh được MultiStar và runtime)"
-                    : "Đã gửi lệnh tắt Samsung High Refresh (chưa xác minh được MultiStar và runtime)";
-        }
-        return new SyncResult(true, primarySynced, secondarySynced, afterRuntime, summary);
+        // DEV 2 one-way policy: keep signature compatible while never mutating MultiStar settings.
+        return applyUnlockToggle(enabled, binderAccess, null, runtimeReader);
     }
 
     private static void rollbackBinder(BinderAccess binderAccess, SystemState rollbackState) {
@@ -842,7 +911,17 @@ final class SamsungHighRefresh {
             binderState = probeOtherManagerGetter();
         }
 
-        MultiStarReading multiStar = readPrimaryMultiStar(context);
+        String msPrimary = null, msSecondary = null, msMaster = null;
+        if (context != null) {
+            try {
+                ContentResolver cr = resolveShellContext(context).getContentResolver();
+                msPrimary = Settings.Secure.getString(cr, MULTISTAR_JSON_REPO);
+                msSecondary = Settings.Secure.getString(cr, MULTISTAR_ALL_REPO);
+                msMaster = Settings.Secure.getString(cr, MULTISTAR_MASTER_SETTING);
+            } catch (Exception ignored) { }
+        }
+        SystemState multiStarMaster = parseMultiStarMaster(msMaster);
+        MultiStarReading multiStar = readMultiStarConfigured(msPrimary, msSecondary, msMaster);
         ProviderReading provider = readProvider(context);
         String[] settingsFound = readAndroidSettings(context);
         SystemState settingsState = SystemState.valueOf(settingsFound[0]);
@@ -870,7 +949,7 @@ final class SamsungHighRefresh {
         return assembleInspection(
                 binderWriteAvailable, binderState, getterSummary,
                 provider, dumpsysDesktop, dumpsysMw, dpState, settingsState, settingsMatch,
-                multiStar.state(), multiStar.detail(), activityRuntime);
+                multiStar.state(), multiStar.detail(), activityRuntime, multiStarMaster);
     }
 
     private static SystemState probeOtherManagerGetter() {
@@ -896,7 +975,7 @@ final class SamsungHighRefresh {
                                            SystemState dumpsysMw, String displayPortState) {
         return assembleInspection(binderWriteAvailable, binderState, getterSummary,
                 provider, dumpsysDesktop, dumpsysMw, displayPortState, SystemState.UNKNOWN, "",
-                SystemState.UNKNOWN, "", binderState);
+                SystemState.UNKNOWN, "", binderState, SystemState.UNKNOWN);
     }
 
     static Inspection assembleInspection(boolean binderWriteAvailable, SystemState binderState, String getterSummary,
@@ -905,7 +984,7 @@ final class SamsungHighRefresh {
                                            SystemState settingsState, String settingsMatch) {
         return assembleInspection(binderWriteAvailable, binderState, getterSummary,
                 provider, dumpsysDesktop, dumpsysMw, displayPortState, settingsState, settingsMatch,
-                SystemState.UNKNOWN, "", binderState);
+                SystemState.UNKNOWN, "", binderState, SystemState.UNKNOWN);
     }
 
     static Inspection assembleInspection(boolean binderWriteAvailable, SystemState binderState, String getterSummary,
@@ -914,13 +993,24 @@ final class SamsungHighRefresh {
                                            SystemState settingsState, String settingsMatch,
                                            SystemState multiStarState, String multiStarDetail,
                                            SystemState runtimeState) {
+        return assembleInspection(binderWriteAvailable, binderState, getterSummary,
+                provider, dumpsysDesktop, dumpsysMw, displayPortState, settingsState, settingsMatch,
+                multiStarState, multiStarDetail, runtimeState, SystemState.UNKNOWN);
+    }
+
+    static Inspection assembleInspection(boolean binderWriteAvailable, SystemState binderState, String getterSummary,
+                                           ProviderReading provider, SystemState dumpsysDesktop,
+                                           SystemState dumpsysMw, String displayPortState,
+                                           SystemState settingsState, String settingsMatch,
+                                           SystemState multiStarState, String multiStarDetail,
+                                           SystemState runtimeState, SystemState multiStarMasterState) {
         SystemState resolvedState = SystemState.UNKNOWN;
-        // Authoritative MultiStar JSON v1 switch state takes precedence for the toggle UI.
-        if (multiStarState != SystemState.UNKNOWN) resolvedState = multiStarState;
-        else if (binderState != SystemState.UNKNOWN) resolvedState = binderState;
+        // Prefer live runtime state when readable; otherwise fall back to MultiStar configured state and legacy sources.
+        if (binderState != SystemState.UNKNOWN) resolvedState = binderState;
+        else if (runtimeState != SystemState.UNKNOWN) resolvedState = runtimeState;
+        else if (multiStarState != SystemState.UNKNOWN) resolvedState = multiStarState;
         else if (provider.state() != SystemState.UNKNOWN) resolvedState = provider.state();
         else if (settingsState != SystemState.UNKNOWN) resolvedState = settingsState;
-        else if (runtimeState != SystemState.UNKNOWN) resolvedState = runtimeState;
         else if (dumpsysDesktop != SystemState.UNKNOWN) resolvedState = dumpsysDesktop;
         else if (dumpsysMw != SystemState.UNKNOWN) resolvedState = dumpsysMw;
 
@@ -960,6 +1050,7 @@ final class SamsungHighRefresh {
         }
         String providerVal = multiStarState != SystemState.UNKNOWN
                 ? "Secure:" + MULTISTAR_JSON_REPO + "=" + (multiStarState == SystemState.ON)
+                        + (multiStarMasterState == SystemState.OFF ? " (master=OFF)" : "")
                 : !settingsMatch.isEmpty()
                         ? settingsMatch
                         : provider.available()
@@ -977,7 +1068,8 @@ final class SamsungHighRefresh {
                 String.join("; ", reasons),
                 multiStarState,
                 multiStarDetail == null ? "" : multiStarDetail,
-                runtimeState);
+                runtimeState,
+                multiStarMasterState);
     }
 
     static Ownership resolveOwnership(SystemState systemState, boolean hasManagedSession) {

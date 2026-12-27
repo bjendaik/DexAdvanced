@@ -452,17 +452,51 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         if (!labels.isEmpty()) spinner.setSelection(Math.max(0, Math.min(index, labels.size() - 1)));
     }
 
+    private List<Bundle> lastNonEmptyAvailable = new ArrayList<>();
+    private boolean displayReconnecting;
+    private ArrayList<Integer> lastAndroidIds = new ArrayList<>();
+
     private void render() {
         if (host.isFinishing() || host.isDestroyed() || connection == null) return;
         Bundle state = app.shizuku.snapshot();
         connection.setText(FloatingWidgetService.running ? host.getString(R.string.display_background_running) : host.getString(R.string.display_background_stopped));
         autoApply.setChecked(module.autoApply());
         refreshDexScreenOff();
-        available = new ArrayList<>();
-        for (Bundle screen : RefreshRateMonitor.screens(state)) {
-            if (RefreshRateMonitor.external(screen)) available.add(screen);
+
+        Display[] androidDisplays;
+        try {
+            androidDisplays = host.getSystemService(DisplayManager.class).getDisplays();
+        } catch (Exception ignored) {
+            androidDisplays = new Display[0];
         }
-        for (Bundle screen : RefreshRateMonitor.screens(state)) {
+        var shizukuScreens = RefreshRateMonitor.screens(state);
+        var shizukuIdsSeen = new java.util.HashSet<Integer>();
+        var androidIdList = new ArrayList<Integer>();
+        if (androidDisplays != null) {
+            for (Display d : androidDisplays) {
+                if (d != null && d.isValid()) androidIdList.add(d.getDisplayId());
+            }
+        }
+        lastAndroidIds = androidIdList;
+
+        available = new ArrayList<>();
+        for (Bundle screen : shizukuScreens) {
+            int sid = screen.getInt("id", -1);
+            shizukuIdsSeen.add(sid);
+            if (RefreshRateMonitor.external(screen) || screen.getInt("type") == DisplayDetectionManager.VIRTUAL) {
+                available.add(screen);
+            }
+        }
+        // Include displays reported by Android DisplayManager that Shizuku has not enumerated yet (read-only).
+        if (androidDisplays != null) {
+            for (Display d : androidDisplays) {
+                if (d == null || !d.isValid() || d.getDisplayId() == Display.DEFAULT_DISPLAY) continue;
+                if (!shizukuIdsSeen.contains(d.getDisplayId())) {
+                    available.add(RefreshRateMonitor.androidReadOnlyBundle(d));
+                }
+            }
+        }
+        for (Bundle screen : shizukuScreens) {
             String physical = screen.getString("physical", "");
             if (screen.getInt("id") == Display.DEFAULT_DISPLAY
                     && screen.getInt("type") == DisplayDetectionManager.INTERNAL && !physical.isEmpty()) {
@@ -478,31 +512,44 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             virtual.putString("name", virtualDisplayName);
             available.add(virtual);
         }
-        int index = 0;
-        for (int i = 0; i < available.size(); i++) {
-            if (displayPreference.equals(displayIdentity(available.get(i)))) {
-                index = i;
-                break;
-            }
+        boolean inventoryTransientEmpty = available.isEmpty() && !lastNonEmptyAvailable.isEmpty()
+                && app.shizuku.connected();
+        displayReconnecting = inventoryTransientEmpty || state.getBoolean("recovering");
+        if (inventoryTransientEmpty) {
+            available = new ArrayList<>(lastNonEmptyAvailable);
+        } else if (!available.isEmpty()) {
+            lastNonEmptyAvailable = new ArrayList<>(available);
         }
+        var keys = new ArrayList<String>(available.size());
+        for (Bundle b : available) keys.add(displayIdentity(b));
+        int index = Math.max(0, RefreshRateMonitor.resolvePreferredIndex(keys, displayPreference));
         String newFingerprint = available.stream()
-                .map(b -> b.getString("identity") + "/" + b.getInt("id") + "/" + b.getString("name"))
+                .map(b -> displayIdentity(b) + "/" + b.getInt("id") + "/" + b.getString("name") + "/" + b.getString("source", ""))
                 .collect(java.util.stream.Collectors.joining(";"));
         showDisplay(available.isEmpty() ? null : available.get(index));
         if (!fingerprint.equals(newFingerprint) || displays.getAdapter() == null) {
             fingerprint = newFingerprint;
             syncing = true;
-            data(displays, available.stream().map(b -> b.getString("name")).collect(java.util.stream.Collectors.toList()), index);
+            data(displays, available.stream().map(b -> {
+                String n = b.getString("name", "");
+                if ("ANDROID_READONLY".equals(b.getString("source"))) {
+                    return n + (isVietnameseUi() ? " (chỉ đọc)" : " (read-only)");
+                }
+                return n;
+            }).collect(java.util.stream.Collectors.toList()), index);
             syncing = false;
         }
         renderExternal();
         var rates = new ArrayList<String>();
-        for (Display display : host.getSystemService(DisplayManager.class).getDisplays()) {
-            float rate = RefreshRateMonitor.reported(display);
-            if (Float.isFinite(rate)) {
-                String name = display.getDisplayId() == Display.DEFAULT_DISPLAY
-                        ? host.getString(R.string.display_phone) : display.getName();
-                rates.add(name + " · #" + display.getDisplayId() + " · " + RefreshRateMonitor.hz(rate) + " Hz");
+        if (androidDisplays != null) {
+            for (Display display : androidDisplays) {
+                if (display == null || !display.isValid()) continue;
+                float rate = RefreshRateMonitor.reported(display);
+                if (Float.isFinite(rate)) {
+                    String name = display.getDisplayId() == Display.DEFAULT_DISPLAY
+                            ? host.getString(R.string.display_phone) : display.getName();
+                    rates.add(name + " · #" + display.getDisplayId() + " · " + RefreshRateMonitor.hz(rate) + " Hz");
+                }
             }
         }
         androidRates.setText(String.join("\n", rates));
@@ -595,8 +642,29 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                     ? "\nSurfaceFlinger · " + sfTiming.width() + " × " + sfTiming.height()
                             + " @ " + RefreshRateMonitor.hz(sfTiming.hz()) + " Hz"
                     : "";
+            String msState = state.getString("multiStarState", "UNKNOWN");
+            String msMaster = state.getString("multiStarMasterState", "UNKNOWN");
+            String rtState = state.getString("highRefreshRuntimeState", "UNKNOWN");
+            String reqState = state.getString("samsungRequestedState", "UNKNOWN");
+            String syncDetail = (!"UNKNOWN".equals(msState) || !"UNKNOWN".equals(rtState) || !"UNKNOWN".equals(reqState))
+                    ? "\nMultiStar · " + msState + ("OFF".equals(msMaster) ? " (master=OFF)" : "")
+                            + " · Runtime · " + rtState
+                            + (!"UNKNOWN".equals(reqState) ? " · Requested · " + reqState : "")
+                    : "";
+            String modeLabel = wireless
+                    ? (host.getString(R.string.display_virtual_mode) + " ")
+                    : (physicalSignal != null
+                            ? (isVietnameseUi() ? "Mode tín hiệu vật lý · " : "Physical mode · ")
+                            : (isVietnameseUi() ? "Mode Android · " : "Android mode · "));
+            String activeModeText = physicalSignal != null
+                    ? physicalSignal.width() + " × " + physicalSignal.height() + " @ " + RefreshRateMonitor.hz(physicalSignal.hz()) + " Hz"
+                    : RefreshRateMonitor.resolution(RefreshRateMonitor.active(selected));
+            String readOnlyReason = !selected.getBoolean("identityVerified", true)
+                    ? "\n" + (isVietnameseUi() ? "Chế độ chỉ đọc · " : "Read-only · ")
+                            + selected.getString("identityReason", "Unverified identity")
+                    : "";
             externalInfo.setText(localizedTransport(selected) + "\n"
-                    + (wireless ? (host.getString(R.string.display_virtual_mode) + " ") : (host.getString(R.string.display_physical_mode) + " ")) + RefreshRateMonitor.resolution(RefreshRateMonitor.active(selected))
+                    + modeLabel + activeModeText
                     + host.getString(R.string.display_logical_prefix) + selected.getInt("width") + " × " + selected.getInt("height")
                     + (host.getString(R.string.display_max_at_resolution) + " ") + RefreshRateMonitor.hz((float) max) + " Hz"
                     + savedLine
@@ -606,6 +674,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                                     + " @ " + RefreshRateMonitor.hz(composer.hz()) + " Hz"
                                     + sfLine
                                     + (host.getString(R.string.display_android_reported) + " ") + androidHz + mismatchLine)
+                    + syncDetail
+                    + readOnlyReason
                     + (Float.isFinite(phoneHz) ? host.getString(R.string.display_phone_rate_prefix) + RefreshRateMonitor.hz(phoneHz) + " Hz" : ""));
         }
         if (selected != null || virtualSelected) {
@@ -626,16 +696,9 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             capabilityInfo.setVisibility(View.GONE);
             pacingSourceInfo.setVisibility(View.GONE);
         }
-        String multiStarState = state.getString("multiStarState", "UNKNOWN");
-        boolean multiStarKnown = "ON".equals(multiStarState) || "OFF".equals(multiStarState);
-        boolean activeHighRefresh = multiStarKnown
-                ? "ON".equals(multiStarState)
-                : (state.getBoolean("highRefreshActive")
-                        || "ON".equals(state.getString("highRefreshSystemState"))
-                        || state.getBoolean("samsungSession"));
+        boolean activeHighRefresh = DisplayModule.isHighRefreshToggleOn(state);
         boolean externalOwned = "EXTERNAL".equals(state.getString("highRefreshOwnership"));
-        boolean legacyButton = !multiStarKnown
-                && !state.getBoolean("samsungApiSupported")
+        boolean legacyButton = !state.getBoolean("samsungApiSupported")
                 && !"SAMSUNG_BINDER".equals(state.getString("highRefreshBackend"))
                 && !"LEGACY_PROVIDER".equals(state.getString("highRefreshBackend"));
         samsungRefresh.setText(activeHighRefresh && externalOwned
@@ -643,7 +706,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 : legacyButton
                         ? host.getString(activeHighRefresh ? R.string.display_high_refresh_legacy_off : R.string.display_high_refresh_legacy_on)
                         : host.getString(activeHighRefresh ? R.string.display_high_refresh_off : R.string.display_high_refresh_on));
-        samsungRefresh.setEnabled(module.canToggle(selected));
+        samsungRefresh.setEnabled(!displayReconnecting && module.canToggle(selected));
         int candidate = selected == null ? -1 : selected.getInt("id");
         Display current = host.getDisplay();
         int local = current != null && current.getDisplayId() == candidate && visible ? candidate : -1;
@@ -654,8 +717,28 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         }
         frameProbe.setRunning(local >= 0);
         renderMeasuredRate();
-        hardwareInfo.setText(localizedHardwareInfo(state));
+        hardwareInfo.setText(localizedHardwareInfo(state) + formatDisplayDiagnostics(state));
         renderPacing(state);
+    }
+
+    private String formatDisplayDiagnostics(Bundle state) {
+        var shizukuIds = state.getIntegerArrayList("shizukuDisplayIds");
+        String selId = selected == null ? "—" : "#" + selected.getInt("id");
+        String selType = selected == null ? "—" : selected.getString("typeName", "UNKNOWN");
+        String phys = selected == null ? "" : selected.getString("physical", "");
+        String physSrc = selected == null ? "" : selected.getString("physicalSource", "");
+        String ident = selected == null ? "" : selected.getString("identity", "");
+        String identShort = ident.length() > 10 ? ident.substring(0, 10) + "…" : (ident.isEmpty() ? "—" : ident);
+        boolean verified = selected != null && selected.getBoolean("identityVerified", false);
+        long ageMs = app.shizuku.snapshotAgeMs();
+        String ageText = ageMs < 0 ? "—" : ageMs + " ms";
+        String err = app.shizuku.lastRefreshError();
+        return "\nID Android: " + lastAndroidIds + " · Shizuku: " + (shizukuIds == null ? "[]" : shizukuIds)
+                + "\nSel: " + selId + " (" + selType + ") · Phys: " + (phys.isEmpty() ? "—" : phys)
+                + (physSrc.isEmpty() ? "" : " [" + physSrc + "]")
+                + "\nIdentity: " + identShort + " · Verified: " + verified
+                + " · Age: " + ageText + (displayReconnecting ? " · RECONNECTING" : "")
+                + (err.isEmpty() ? "" : " · Err: " + err);
     }
 
     private boolean isVietnameseUi() {
@@ -677,13 +760,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private void samsungHighRefresh() {
         Bundle state = app.shizuku.snapshot();
-        String multiStarState = state.getString("multiStarState", "UNKNOWN");
-        boolean multiStarKnown = "ON".equals(multiStarState) || "OFF".equals(multiStarState);
-        boolean activeHighRefresh = multiStarKnown
-                ? "ON".equals(multiStarState)
-                : (state.getBoolean("highRefreshActive")
-                        || "ON".equals(state.getString("highRefreshSystemState"))
-                        || state.getBoolean("samsungSession"));
+        boolean activeHighRefresh = DisplayModule.isHighRefreshToggleOn(state);
         boolean externalOwned = "EXTERNAL".equals(state.getString("highRefreshOwnership"));
         if (activeHighRefresh && externalOwned) {
             String backendName = localizedBackendName(state.getString("highRefreshBackend", "UNKNOWN"));
@@ -725,12 +802,17 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         }
         boolean phone = phoneSelected();
         phoneSizeBox.setVisibility(phone ? View.VISIBLE : View.GONE);
-        boolean supported = selected != null && app.shizuku.connected() && state.getBoolean("journal")
+        boolean verifiedExternal = selected != null && (phone
+                || (selected.getBoolean("identityVerified", true)
+                && !selected.getBoolean("isVirtual", false)
+                && !"ANDROID_READONLY".equals(selected.getString("source"))));
+        boolean supported = selected != null && !displayReconnecting && verifiedExternal
+                && app.shizuku.connected() && state.getBoolean("journal")
                 && (phone || selected.getInt("type") == DisplayDetectionManager.EXTERNAL
                 && (state.getBoolean("dex")
                 || selected.getString("identity", "").equals(state.getString("samsungTarget", ""))
                 || state.getBoolean("highRefreshExternal")
-                || state.getBoolean("highRefreshActive")
+                || DisplayModule.isHighRefreshToggleOn(state)
                 || state.getBoolean("legacyPacingSupported")));
         if (!supported) {
             pacingKey = null;
@@ -1000,7 +1082,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void setPacingEnabled(Bundle state) {
-        boolean ready = !pacingBusy && !windowChanging(state);
+        boolean ready = !pacingBusy && !windowChanging(state) && !displayReconnecting;
+        boolean verifiedExternal = selected != null
+                && selected.getBoolean("identityVerified", true)
+                && !selected.getBoolean("isVirtual", false)
+                && !"ANDROID_READONLY".equals(selected.getString("source"));
         boolean idle = ready && pacingKey != null;
         boolean phone = phoneSelected();
         pacingSize.setEnabled(phone && idle && pacingSizes.size() > 1);
@@ -1011,7 +1097,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 && state.getBoolean("externalPacing");
         updateExternalPacingStatus(state, foreignPacing);
         DexScaleController.Info scale = currentExternalScaleInfo();
-        boolean externalScaleAvailable = !phone && scale != null && app.shizuku.connected();
+        boolean externalScaleAvailable = !phone && verifiedExternal && scale != null && app.shizuku.connected();
         if (pacingApply != null) {
             pacingApply.setEnabled((idle && selectedPacing() != null) || (ready && externalScaleAvailable));
         }

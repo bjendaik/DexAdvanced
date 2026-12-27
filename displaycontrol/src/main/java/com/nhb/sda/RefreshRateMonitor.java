@@ -58,4 +58,64 @@ final class RefreshRateMonitor {
         return external(screen) && settings.on(screen.getInt("type") == DisplayDetectionManager.WIFI
                 ? SettingsRepository.WIRELESS : SettingsRepository.WIRED);
     }
+
+    /**
+     * Merges Android DisplayManager IDs with Shizuku inventory IDs without dropping any display.
+     * Displays seen only by Android remain strictly read-only.
+     */
+    static ArrayList<Integer> mergeDisplayIds(java.util.List<Integer> shizukuIds,
+                                              java.util.List<Integer> androidIds) {
+        var merged = new ArrayList<Integer>();
+        if (shizukuIds != null) {
+            for (Integer id : shizukuIds) {
+                if (id != null && !merged.contains(id)) merged.add(id);
+            }
+        }
+        if (androidIds != null) {
+            for (Integer id : androidIds) {
+                if (id != null && !merged.contains(id)) merged.add(id);
+            }
+        }
+        return merged;
+    }
+
+    static Bundle androidReadOnlyBundle(Display display) {
+        Bundle b = new Bundle();
+        int id = display.getDisplayId();
+        b.putInt("id", id);
+        String name = display.getName();
+        b.putString("name", name == null || name.isEmpty() ? "Display #" + id : name);
+        int type = id == Display.DEFAULT_DISPLAY ? DisplayDetectionManager.INTERNAL
+                : (name != null && name.toLowerCase(Locale.ROOT).contains("virtual")
+                        ? DisplayDetectionManager.VIRTUAL : DisplayDetectionManager.EXTERNAL);
+        b.putInt("type", type);
+        b.putString("typeName", DisplayDetectionManager.fallbackDisplayTypeName(id, name, type));
+        b.putString("identity", "");
+        b.putBoolean("identityVerified", false);
+        b.putString("identityReason", "Android DisplayManager only (waiting for Shizuku)");
+        b.putBoolean("isVirtual", type == DisplayDetectionManager.VIRTUAL);
+        b.putString("source", "ANDROID_READONLY");
+        b.putBoolean("controlEligible", false);
+        b.putFloat("reported", reported(display));
+        b.putInt("displayState", display.getState());
+        Display.Mode active = display.getMode();
+        b.putParcelable("active", active);
+        b.putParcelableArray("modes", display.getSupportedModes());
+        if (active != null) {
+            b.putInt("width", active.getPhysicalWidth());
+            b.putInt("height", active.getPhysicalHeight());
+        }
+        return b;
+    }
+
+    /** Matches preferred stable identity across logical Display ID changes during reconnect. */
+    static int resolvePreferredIndex(java.util.List<String> keys, String preferredKey) {
+        if (keys == null || keys.isEmpty()) return -1;
+        if (preferredKey != null && !preferredKey.isEmpty()) {
+            for (int i = 0; i < keys.size(); i++) {
+                if (preferredKey.equals(keys.get(i))) return i;
+            }
+        }
+        return 0;
+    }
 }

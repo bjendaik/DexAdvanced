@@ -50,6 +50,11 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private long samsungReconnectUntil;
     private long samsungApplyGraceUntil;
     private volatile boolean internalSamsungToggle;
+    private SamsungHighRefresh.SystemState lastObservedMultiStar = SamsungHighRefresh.SystemState.UNKNOWN;
+    private SamsungHighRefresh.SystemState samsungRequestedState = SamsungHighRefresh.SystemState.UNKNOWN;
+    private SamsungHighRefresh.SystemState lastRuntimeState = SamsungHighRefresh.SystemState.UNKNOWN;
+    private boolean multiStarChangedExternally;
+    private boolean samsungBinderDenied;
     private String keepEventId = "";
     private boolean samsungRestore;
     private boolean samsungNeedsApply;
@@ -181,13 +186,15 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     disableSamsung();
                 } else if (!internalSamsungToggle) {
                     var hrInspect = inspectHighRefresh(false);
-                    boolean authoritativeOff = hrInspect.systemState() == SamsungHighRefresh.SystemState.OFF;
-                    if (authoritativeOff && now >= samsungApplyGraceUntil) {
+                    boolean msChanged = observeMultiStarChange(hrInspect.multiStarState());
+                    boolean externalOff = (msChanged && hrInspect.multiStarState() == SamsungHighRefresh.SystemState.OFF)
+                            || (hrInspect.runtimeState() == SamsungHighRefresh.SystemState.OFF
+                                    && now >= samsungApplyGraceUntil);
+                    if (externalOff && now >= samsungApplyGraceUntil) {
                         clearStaleManagedSamsungSession();
                     } else if (target == null && !confirmedReconnecting && now >= samsungReconnectUntil) {
                         samsungNeedsApply = true;
                     } else if (target != null && samsungNeedsApply && !confirmedReconnecting
-                            && hrInspect.multiStarState() != SamsungHighRefresh.SystemState.OFF
                             && screens.stream().filter(DisplayDetectionManager.Screen::external).count() == 1) {
                         if (!verifiedSamsung(target)) {
                             var backend = activeSamsungBackend != SamsungHighRefresh.Backend.UNKNOWN
@@ -488,26 +495,33 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 }
             }
             boolean samsungSession = samsung != null && !samsungRestore;
-            var hrInspect = inspectHighRefresh(diagnostics || (external.size() == 1 && !pendingModeSwitch));
+            var hrInspect = inspectHighRefresh(diagnostics);
+            boolean msChanged = observeMultiStarChange(hrInspect.multiStarState());
+            if (hrInspect.runtimeState() != SamsungHighRefresh.SystemState.UNKNOWN) {
+                lastRuntimeState = hrInspect.runtimeState();
+            }
             if (samsungSession && !internalSamsungToggle
-                    && hrInspect.systemState() == SamsungHighRefresh.SystemState.OFF
-                    && SystemClock.elapsedRealtime() >= samsungApplyGraceUntil) {
+                    && SystemClock.elapsedRealtime() >= samsungApplyGraceUntil
+                    && ((msChanged && hrInspect.multiStarState() == SamsungHighRefresh.SystemState.OFF)
+                            || hrInspect.runtimeState() == SamsungHighRefresh.SystemState.OFF)) {
                 clearStaleManagedSamsungSession();
                 samsungSession = false;
             }
-            SamsungHighRefresh.SystemState sysState = hrInspect.systemState();
-            if (sysState == SamsungHighRefresh.SystemState.UNKNOWN
-                    && ((samsungSession && !samsungNeedsApply) || legacyHighRefresh)) {
-                sysState = SamsungHighRefresh.SystemState.ON;
-            }
-            var hrOwnership = SamsungHighRefresh.resolveOwnership(sysState,
-                    samsungSession || (legacyHighRefresh && hrInspect.multiStarState() == SamsungHighRefresh.SystemState.UNKNOWN));
+            SamsungHighRefresh.SystemState runtimeForView = hrInspect.runtimeState() != SamsungHighRefresh.SystemState.UNKNOWN
+                    ? hrInspect.runtimeState() : lastRuntimeState;
+            SamsungHighRefresh.SystemState sysState = msChanged
+                    ? hrInspect.multiStarState()
+                    : SamsungHighRefresh.resolveEffectiveState(
+                            hrInspect.multiStarState(),
+                            lastObservedMultiStar,
+                            runtimeForView,
+                            samsungRequestedState,
+                            samsungSession);
+            var hrOwnership = SamsungHighRefresh.resolveOwnership(sysState, samsungSession);
             boolean externalHighRefresh = hrOwnership == SamsungHighRefresh.Ownership.EXTERNAL
                     && sysState == SamsungHighRefresh.SystemState.ON;
-            boolean multiStarKnown = hrInspect.multiStarState() != SamsungHighRefresh.SystemState.UNKNOWN;
-            boolean highRefreshActive = multiStarKnown
-                    ? hrInspect.multiStarState() == SamsungHighRefresh.SystemState.ON
-                    : (samsungSession || externalHighRefresh || legacyHighRefresh);
+            boolean highRefreshActive = sysState == SamsungHighRefresh.SystemState.ON || samsungSession;
+            var unlockCap = DisplayCapability.classifyUnlock(hrInspect.backend(), hrInspect.capability());
 
             out.putInt("pacingRate", syncedPacingRate);
             out.putBoolean("externalPacing", pacingCodes != null);
@@ -517,13 +531,18 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             out.putString("pacingActiveSourceId", sfStatus.sourceDisplayId());
             out.putBoolean("samsungApiSupported", samsungApiAvailable);
             out.putBoolean("qualcommApiSupported", qualcommApi);
+            out.putBoolean("dmsApiSupported", modeUnavailable.isEmpty());
             out.putBoolean("legacyPacingSupported", legacyPacingSupported);
             out.putBoolean("legacyHighRefresh", legacyHighRefresh);
             out.putBoolean("highRefreshExternal", externalHighRefresh);
             out.putBoolean("highRefreshActive", highRefreshActive);
             out.putString("highRefreshSystemState", sysState.name());
             out.putString("multiStarState", hrInspect.multiStarState().name());
-            out.putString("highRefreshRuntimeState", hrInspect.runtimeState().name());
+            out.putString("multiStarMasterState", hrInspect.multiStarMasterState().name());
+            out.putBoolean("multiStarChangedExternally", multiStarChangedExternally);
+            out.putString("samsungRequestedState", samsungRequestedState.name());
+            out.putString("highRefreshRuntimeState", runtimeForView.name());
+            out.putString("samsungUnlockCapability", unlockCap.name());
             out.putString("highRefreshOwnership", hrOwnership.name());
             out.putString("highRefreshBackend", hrInspect.backend().name());
             out.putString("highRefreshCapability", hrInspect.capability().name());
@@ -703,8 +722,15 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             if (DisplayDetectionManager.same(screen.active, desired)) return response(true, "Mode đã hoạt động");
             if (phoneTrial != null) return response(false, "Đang chờ xác nhận mode điện thoại");
             if (!phonePacing()) releasePacing();
-            if (!modeUnavailable.isEmpty() && ownsSamsungDisplay(identity) && screen.wired()) {
-                return beginQualcommTrial(screen, ModeSpec.of(desired));
+            if (!modeUnavailable.isEmpty()) {
+                var modeBackend = DisplayCapability.selectModeBackend(
+                        false, QualcommModeController.available(), ownsSamsungDisplay(identity));
+                if (modeBackend == DisplayCapability.ModeControlBackend.QUALCOMM && screen.wired()) {
+                    return beginQualcommTrial(screen, ModeSpec.of(desired));
+                }
+                if (!QualcommModeController.available()) {
+                    return response(false, "Thiết bị không có Qualcomm HAL và firmware chưa cấp quyền DMS đổi mode");
+                }
             }
             resetExternalPacing();
             if (state == null) mode.preflight(screen, ownsSamsungDisplay(identity));
@@ -813,23 +839,12 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 return response(false, "High Refresh đang được quản lý cho màn hình khác");
             }
             var hrInspect = inspectHighRefresh(true);
-            ModeSpec activeSignal = !target.physical.isEmpty() ? surface.activeMode(target.physical) : null;
-            if (activeSignal == null) activeSignal = ModeSpec.of(target.active);
-            boolean externalUnlocked = hrInspect.systemState() == SamsungHighRefresh.SystemState.ON
-                    || (activeSignal != null && activeSignal.hz() > 60.1f
-                    && hrInspect.systemState() != SamsungHighRefresh.SystemState.OFF);
-            if (externalUnlocked) {
-                if (surface.ownership(externalPacing != null ? externalPacing.physical() : "")
-                        == SurfaceFlingerController.PacesetterOwnership.CONFLICT) {
-                    return response(false, "SurfaceFlinger đang bị phiên hoặc ứng dụng khác điều khiển nguồn nhịp");
-                }
-                if (pacingCodes == null) {
-                    return enableLegacyHighRefresh(screens, target, identity);
-                }
-                String hzLabel = activeSignal == null ? "" : " (" + RefreshRateMonitor.hz(activeSignal.hz()) + " Hz)";
-                String note = hrInspect.systemState() == SamsungHighRefresh.SystemState.ON
-                        ? "High Refresh đã được bật từ bên ngoài" + hzLabel + ". Bạn có thể chọn trực tiếp độ phân giải và tần số bên dưới."
-                        : "Màn hình ngoài đang chạy sẵn trên 60 Hz" + hzLabel + ". Có thể chọn trực tiếp tần số bên dưới mà không cần bật lại API Samsung.";
+            if (hrInspect.runtimeState() == SamsungHighRefresh.SystemState.ON) {
+                samsungRequestedState = SamsungHighRefresh.SystemState.ON;
+                lastRuntimeState = SamsungHighRefresh.SystemState.ON;
+                lastObservedMultiStar = hrInspect.multiStarState();
+                multiStarChangedExternally = false;
+                String note = "Samsung Resolution Unlock đang bật sẵn. Bạn có thể chọn trực tiếp độ phân giải và tần số bên dưới.";
                 message = note;
                 var out = response(true, note);
                 out.putBoolean("externalUnlocked", true);
@@ -837,36 +852,26 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             }
             if (hrInspect.backend() == SamsungHighRefresh.Backend.UNKNOWN
                     || hrInspect.capability() == SamsungHighRefresh.Capability.READ_ONLY
+                    || hrInspect.capability() == SamsungHighRefresh.Capability.DENIED
                     || hrInspect.capability() == SamsungHighRefresh.Capability.UNSUPPORTED) {
                 if (hrInspect.capability() == SamsungHighRefresh.Capability.READ_ONLY) {
                     return response(false, "Legacy SettingsProvider chỉ cho phép đọc dưới Shizuku UID 2000; hãy bật trực tiếp trong Good Lock MultiStar");
                 }
-                if (pacingCodes != null && !target.physical.isEmpty() && modeUnavailable.isEmpty()
-                        && surface.idleForModeChange()) {
-                    ModeSpec baseExt = activeSignal != null ? activeSignal : ModeSpec.of(target.active);
-                    ModeSpec highestExt = null;
-                    if (baseExt != null && target.modes != null) {
-                        for (Display.Mode candidateMode : target.modes) {
-                            ModeSpec spec = ModeSpec.of(candidateMode);
-                            if (spec != null && spec.width() == baseExt.width() && spec.height() == baseExt.height()
-                                    && spec.hz() > Math.max(60.5f, baseExt.hz() + 0.5f)
-                                    && (highestExt == null || spec.hz() > highestExt.hz())) {
-                                highestExt = spec;
-                            }
-                        }
-                    }
-                    if (highestExt != null) {
-                        return appPacing(identity, highestExt.encode(), false, "");
-                    }
+                if (hrInspect.capability() == SamsungHighRefresh.Capability.DENIED) {
+                    return response(false, "Samsung Resolution Unlock API bị từ chối quyền trên firmware này; hãy bật trực tiếp trong Good Lock MultiStar");
                 }
-                return enableLegacyHighRefresh(screens, target, identity);
+                return response(false, "Firmware không có backend Samsung Resolution Unlock khả dụng");
             }
             if (target.physical.isEmpty()) {
                 return response(false, "Cần đúng một màn hình ngoài có dây đã xác minh");
             }
             ModeSpec baseline = ModeSpec.of(target.active);
-            if (baseline == null || !mode.verified(target, baseline) || !surface.idleForModeChange()) {
-                return response(false, "Cần mode DeX chuẩn đã xác minh và SurfaceFlinger không bị ứng dụng khác điều khiển");
+            if (baseline == null) {
+                return response(false, "Chưa đọc được mode DeX hiện tại để đảm bảo an toàn khôi phục");
+            }
+            if (surface.ownership(externalPacing != null ? externalPacing.physical() : "")
+                    == SurfaceFlingerController.PacesetterOwnership.CONFLICT) {
+                return response(false, "SurfaceFlinger đang bị phiên hoặc ứng dụng khác điều khiển nguồn nhịp");
             }
             var session = new SamsungHighRefresh.Session(identity, baseline);
             activeSamsungBackend = hrInspect.backend();
@@ -882,26 +887,36 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                 internalSamsungToggle = false;
             }
             if (!sync.ok()) {
-                var failedBackend = activeSamsungBackend;
                 samsung = null;
                 activeSamsungBackend = SamsungHighRefresh.Backend.UNKNOWN;
                 samsungApplyGraceUntil = 0;
                 journal.saveSamsung(null, false);
-                if (failedBackend == SamsungHighRefresh.Backend.LEGACY_PROVIDER) {
+                if (sync.capability() == SamsungHighRefresh.Capability.READ_ONLY) {
                     legacyProviderReadOnly = true;
+                } else if (sync.capability() == SamsungHighRefresh.Capability.DENIED) {
+                    samsungBinderDenied = true;
                 }
                 message = sync.message();
                 Bundle fail = response(false, message);
-                fail.putBoolean("primarySynced", sync.primarySynced());
-                fail.putBoolean("secondarySynced", sync.secondarySynced());
                 fail.putString("runtimeState", sync.runtimeState().name());
+                fail.putString("unlockCapability", DisplayCapability.classifyUnlock(sync.usedBackend(), sync.capability()).name());
                 return fail;
+            }
+            if (sync.usedBackend() != SamsungHighRefresh.Backend.UNKNOWN) {
+                activeSamsungBackend = sync.usedBackend();
+            }
+            // Keep MultiStar configured state independent: do NOT write back and do NOT let stale OFF undo this action.
+            lastObservedMultiStar = hrInspect.multiStarState();
+            multiStarChangedExternally = false;
+            samsungRequestedState = SamsungHighRefresh.SystemState.ON;
+            if (sync.runtimeState() != SamsungHighRefresh.SystemState.UNKNOWN) {
+                lastRuntimeState = sync.runtimeState();
             }
             message = sync.message();
             Bundle ok = response(true, message);
-            ok.putBoolean("primarySynced", sync.primarySynced());
-            ok.putBoolean("secondarySynced", sync.secondarySynced());
             ok.putString("runtimeState", sync.runtimeState().name());
+            ok.putString("unlockBackend", activeSamsungBackend.name());
+            ok.putString("unlockCapability", DisplayCapability.classifyUnlock(activeSamsungBackend, sync.capability()).name());
             return ok;
         });
     }
@@ -925,14 +940,31 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     }
 
     private boolean verifiedSamsung(DisplayDetectionManager.Screen target) {
-        if (target == null || !target.wired()) return false;
-        ModeSpec active = !modeUnavailable.isEmpty() && !target.physical.isEmpty()
+        if (target == null || !target.wired() || samsung == null) return false;
+        boolean useQualcomm = !modeUnavailable.isEmpty() && QualcommModeController.available()
+                && !target.physical.isEmpty();
+        ModeSpec active = useQualcomm
                 ? surface.activeMode(target.physical) : ModeSpec.of(target.active);
         if (active == null) active = ModeSpec.of(target.active);
         if (!samsung.improved(active)) return false;
-        return !modeUnavailable.isEmpty()
+        return useQualcomm
                 ? verifyBackend(target, active, true, false).ok()
                 : mode.verified(target, active);
+    }
+
+    private boolean observeMultiStarChange(SamsungHighRefresh.SystemState currentMultiStar) {
+        if (currentMultiStar == SamsungHighRefresh.SystemState.UNKNOWN) return false;
+        if (lastObservedMultiStar == SamsungHighRefresh.SystemState.UNKNOWN) {
+            lastObservedMultiStar = currentMultiStar;
+            return false;
+        }
+        if (currentMultiStar != lastObservedMultiStar) {
+            lastObservedMultiStar = currentMultiStar;
+            multiStarChangedExternally = true;
+            samsungRequestedState = SamsungHighRefresh.SystemState.UNKNOWN;
+            return true;
+        }
+        return false;
     }
 
     @Override public Bundle disableSamsungHighRefresh() {
@@ -940,21 +972,17 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             requireJournal();
             if (samsung == null) {
                 var hrInspect = inspectHighRefresh(true);
-                boolean multiStarOn = hrInspect.multiStarState() == SamsungHighRefresh.SystemState.ON;
-                if (!multiStarOn && pacing != null && !phonePacing()) {
-                    phoneTrial = null;
-                    phoneBeforeTrial = null;
-                    phoneTrialExternalMode = null;
-                    releasePacing();
-                    return response(true, "Đã tắt Phone Panel Pacing và khôi phục panel điện thoại");
-                }
-                if (hrInspect.systemState() != SamsungHighRefresh.SystemState.ON) {
-                    return response(true, "High Refresh đã tắt");
+                boolean unlockMightBeOn = hrInspect.runtimeState() == SamsungHighRefresh.SystemState.ON
+                        || hrInspect.multiStarState() == SamsungHighRefresh.SystemState.ON
+                        || samsungRequestedState == SamsungHighRefresh.SystemState.ON;
+                if (!unlockMightBeOn) {
+                    return response(true, "Samsung Resolution Unlock đã tắt");
                 }
                 if (hrInspect.backend() == SamsungHighRefresh.Backend.UNKNOWN
                         || hrInspect.capability() == SamsungHighRefresh.Capability.READ_ONLY
+                        || hrInspect.capability() == SamsungHighRefresh.Capability.DENIED
                         || hrInspect.capability() == SamsungHighRefresh.Capability.UNSUPPORTED) {
-                    return response(false, "Không thể tắt High Refresh được bật từ bên ngoài: backend chỉ đọc hoặc chưa được xác minh dưới Shizuku UID 2000");
+                    return response(false, "Không thể tắt High Refresh được bật từ bên ngoài: backend chỉ đọc hoặc bị từ chối quyền dưới Shizuku UID 2000");
                 }
                 resetExternalPacing();
                 mode.clear();
@@ -967,20 +995,24 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     internalSamsungToggle = false;
                 }
                 if (!sync.ok()) {
-                    if (hrInspect.backend() == SamsungHighRefresh.Backend.LEGACY_PROVIDER) {
+                    if (sync.capability() == SamsungHighRefresh.Capability.READ_ONLY) {
                         legacyProviderReadOnly = true;
+                    } else if (sync.capability() == SamsungHighRefresh.Capability.DENIED) {
+                        samsungBinderDenied = true;
                     }
                     message = sync.message();
                     Bundle fail = response(false, message);
-                    fail.putBoolean("primarySynced", sync.primarySynced());
-                    fail.putBoolean("secondarySynced", sync.secondarySynced());
                     fail.putString("runtimeState", sync.runtimeState().name());
                     return fail;
                 }
+                lastObservedMultiStar = hrInspect.multiStarState();
+                multiStarChangedExternally = false;
+                samsungRequestedState = SamsungHighRefresh.SystemState.OFF;
+                if (sync.runtimeState() != SamsungHighRefresh.SystemState.UNKNOWN) {
+                    lastRuntimeState = sync.runtimeState();
+                }
                 message = sync.message();
                 Bundle ok = response(true, message);
-                ok.putBoolean("primarySynced", sync.primarySynced());
-                ok.putBoolean("secondarySynced", sync.secondarySynced());
                 ok.putString("runtimeState", sync.runtimeState().name());
                 return ok;
             }
@@ -1003,6 +1035,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         var backend = activeSamsungBackend != SamsungHighRefresh.Backend.UNKNOWN
                 ? activeSamsungBackend
                 : (samsungApiAvailable ? SamsungHighRefresh.Backend.SAMSUNG_BINDER : SamsungHighRefresh.Backend.LEGACY_PROVIDER);
+        var beforeMultiStar = inspectHighRefresh(false).multiStarState();
         SamsungHighRefresh.SyncResult sync;
         internalSamsungToggle = true;
         try {
@@ -1021,6 +1054,12 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         samsungRestore = false;
         samsungNeedsApply = false;
         samsungApplyGraceUntil = 0;
+        lastObservedMultiStar = beforeMultiStar;
+        multiStarChangedExternally = false;
+        samsungRequestedState = SamsungHighRefresh.SystemState.OFF;
+        if (sync.runtimeState() != SamsungHighRefresh.SystemState.UNKNOWN) {
+            lastRuntimeState = sync.runtimeState();
+        }
         message = sync.message();
     }
 
@@ -1033,6 +1072,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         samsungRestore = false;
         samsungNeedsApply = false;
         samsungApplyGraceUntil = 0;
+        samsungRequestedState = SamsungHighRefresh.SystemState.OFF;
         message = "High Refresh đã được tắt từ bên ngoài";
     }
 
@@ -1043,7 +1083,15 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     ins.systemState(), ins.backend(), SamsungHighRefresh.Capability.READ_ONLY,
                     ins.getterResult(), ins.providerValue(), ins.dumpsysValue(),
                     ins.displayPortState(), ins.multiWindowValue(), ins.unverifiableReason(),
-                    ins.multiStarState(), ins.multiStarDetail(), ins.runtimeState());
+                    ins.multiStarState(), ins.multiStarDetail(), ins.runtimeState(),
+                    ins.multiStarMasterState());
+        } else if (samsungBinderDenied && ins.backend() == SamsungHighRefresh.Backend.SAMSUNG_BINDER) {
+            ins = new SamsungHighRefresh.Inspection(
+                    ins.systemState(), ins.backend(), SamsungHighRefresh.Capability.DENIED,
+                    ins.getterResult(), ins.providerValue(), ins.dumpsysValue(),
+                    ins.displayPortState(), ins.multiWindowValue(), ins.unverifiableReason(),
+                    ins.multiStarState(), ins.multiStarDetail(), ins.runtimeState(),
+                    ins.multiStarMasterState());
         }
         lastSamsungInspection = ins;
         return ins;
@@ -1071,6 +1119,9 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     false, samsungSettingsObserver);
             resolver.registerContentObserver(
                     android.provider.Settings.Secure.getUriFor(SamsungHighRefresh.MULTISTAR_ALL_REPO),
+                    false, samsungSettingsObserver);
+            resolver.registerContentObserver(
+                    android.provider.Settings.Secure.getUriFor(SamsungHighRefresh.MULTISTAR_MASTER_SETTING),
                     false, samsungSettingsObserver);
         } catch (Exception ignored) { }
         try {
@@ -1502,11 +1553,21 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             var candidates = new ArrayList<ModeSpec>();
             candidates.add(link);
             var appHrInspect = inspectHighRefresh(false);
-            boolean externalUnlocked = appHrInspect.systemState() == SamsungHighRefresh.SystemState.ON
-                    || (link.hz() > 60.1f && appHrInspect.systemState() != SamsungHighRefresh.SystemState.OFF);
+            boolean msChangedHere = observeMultiStarChange(appHrInspect.multiStarState());
+            var effectiveHrState = msChangedHere
+                    ? appHrInspect.multiStarState()
+                    : SamsungHighRefresh.resolveEffectiveState(
+                            appHrInspect.multiStarState(),
+                            lastObservedMultiStar,
+                            appHrInspect.runtimeState() != SamsungHighRefresh.SystemState.UNKNOWN
+                                    ? appHrInspect.runtimeState() : lastRuntimeState,
+                            samsungRequestedState,
+                            ownsSamsungDisplay(identity));
+            boolean externalUnlocked = effectiveHrState == SamsungHighRefresh.SystemState.ON;
             boolean qualcommApi = QualcommModeController.available();
-            boolean useQualcomm = !modeUnavailable.isEmpty() && qualcommApi
-                    && (ownsSamsungDisplay(identity) || externalUnlocked);
+            boolean useQualcomm = DisplayCapability.selectModeBackend(
+                    modeUnavailable.isEmpty(), qualcommApi, ownsSamsungDisplay(identity) || externalUnlocked)
+                    == DisplayCapability.ModeControlBackend.QUALCOMM;
             if (useQualcomm) {
                 try {
                     for (var candidate : QualcommModeController.open().timings()) candidates.add(candidate.mode());

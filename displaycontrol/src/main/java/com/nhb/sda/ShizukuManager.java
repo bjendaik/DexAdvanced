@@ -29,7 +29,49 @@ final class ShizukuManager {
     private volatile Bundle snapshot = new Bundle();
     private boolean binding;
     private boolean refreshing;
+    private boolean refreshPending;
+    private long sessionGeneration;
+    private long lastSnapshotAtMs;
+    private boolean snapshotReady;
+    private String lastRefreshError = "";
+    private int consecutiveErrors;
     private final Runnable reconnect = this::connect;
+    private final Runnable retryRefresh = this::refresh;
+
+    static boolean shouldAcceptResult(long requestGen, long currentGen, boolean sameService) {
+        return requestGen == currentGen && sameService;
+    }
+
+    static final class RefreshCoalescer {
+        boolean inFlight;
+        boolean pending;
+
+        boolean begin() {
+            if (inFlight) {
+                pending = true;
+                return false;
+            }
+            inFlight = true;
+            pending = false;
+            return true;
+        }
+
+        boolean finish() {
+            inFlight = false;
+            if (pending) {
+                pending = false;
+                return true;
+            }
+            return false;
+        }
+
+        void reset() {
+            inFlight = false;
+            pending = false;
+        }
+    }
+
+    private final RefreshCoalescer refreshCoalescer = new RefreshCoalescer();
 
     ShizukuManager(Context context) {
         this.context = context.getApplicationContext();
@@ -45,18 +87,29 @@ final class ShizukuManager {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             service = IDisplayControl.Stub.asInterface(binder);
             binding = false;
+            sessionGeneration++;
+            refreshCoalescer.reset();
+            refreshing = false;
+            refreshPending = false;
+            consecutiveErrors = 0;
+            lastRefreshError = "";
+            snapshotReady = false;
             main.removeCallbacks(bindTimeout);
+            main.removeCallbacks(retryRefresh);
             if (!ready()) { disconnected(); return; }
             try { binder.linkToDeath(() -> main.post(() -> {
                 if (service != null && service.asBinder() == binder) disconnected();
             }), 0); }
             catch (Exception e) { disconnected(); return; }
+            final long gen = sessionGeneration;
+            final IDisplayControl expected = service;
             IBinder remote = ShizukuAccess.INSTANCE.binder();
             submitForCleanup(api -> {
                 api.watchShizuku(remote);
                 return api.status(false);
             }, result -> {
-                snapshot = service == null ? new Bundle() : result;
+                if (!shouldAcceptResult(gen, sessionGeneration, service == expected)) return;
+                applySnapshotResult(result);
                 changed();
             });
         }
@@ -66,11 +119,41 @@ final class ShizukuManager {
     private void disconnected() {
         service = null;
         binding = false;
+        sessionGeneration++;
+        refreshCoalescer.reset();
+        refreshing = false;
+        refreshPending = false;
+        snapshotReady = false;
+        consecutiveErrors = 0;
+        lastSnapshotAtMs = 0;
         main.removeCallbacks(bindTimeout);
+        main.removeCallbacks(retryRefresh);
         snapshot = new Bundle();
         changed();
         if (ready() && !CoreServices.packageChange().isPreparingFor("displaycontrol")) {
             main.postDelayed(reconnect, 1800);
+        }
+    }
+
+    private void applySnapshotResult(Bundle result) {
+        if (result == null) {
+            lastRefreshError = "Null snapshot";
+            consecutiveErrors++;
+            return;
+        }
+        if (result.getBoolean("ok")) {
+            snapshot = result;
+            snapshotReady = true;
+            lastSnapshotAtMs = android.os.SystemClock.elapsedRealtime();
+            lastRefreshError = "";
+            consecutiveErrors = 0;
+        } else {
+            lastRefreshError = result.getString("message", "Snapshot error");
+            consecutiveErrors++;
+            // Do not overwrite the last valid inventory with a transient error snapshot.
+            if (!snapshotReady) {
+                snapshot = result;
+            }
         }
     }
 
@@ -83,6 +166,15 @@ final class ShizukuManager {
     boolean connected() { return service != null && service.asBinder().isBinderAlive(); }
 
     boolean isBinding() { return binding; }
+
+    boolean snapshotReady() { return snapshotReady; }
+
+    long snapshotAgeMs() {
+        return lastSnapshotAtMs <= 0 ? -1L
+                : Math.max(0L, android.os.SystemClock.elapsedRealtime() - lastSnapshotAtMs);
+    }
+
+    String lastRefreshError() { return lastRefreshError; }
 
     String label() {
         var status = ShizukuAccess.INSTANCE.status();
@@ -117,14 +209,27 @@ final class ShizukuManager {
     Bundle snapshot() { return snapshot; }
 
     void refresh() {
-        if (!connected() || refreshing) return;
+        if (!connected()) return;
+        if (!refreshCoalescer.begin()) {
+            refreshPending = true;
+            return;
+        }
         refreshing = true;
-        IDisplayControl expected = service;
+        final long gen = sessionGeneration;
+        final IDisplayControl expected = service;
         submitForCleanup(api -> api.status(false), result -> {
+            if (!shouldAcceptResult(gen, sessionGeneration, service == expected)) return;
+            applySnapshotResult(result);
+            changed();
+            boolean followUp = refreshCoalescer.finish();
             refreshing = false;
-            if (service == expected) {
-                snapshot = result;
-                changed();
+            refreshPending = false;
+            if (followUp) {
+                main.post(retryRefresh);
+            } else if (result != null && !result.getBoolean("ok") && consecutiveErrors <= 3) {
+                long backoffMs = 800L * consecutiveErrors;
+                main.removeCallbacks(retryRefresh);
+                main.postDelayed(retryRefresh, backoffMs);
             }
         });
     }

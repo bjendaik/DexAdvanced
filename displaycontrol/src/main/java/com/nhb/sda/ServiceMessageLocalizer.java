@@ -99,6 +99,29 @@ final class ServiceMessageLocalizer {
                     "MultiStar did not confirm the saved value after updating";
             case "Trạng thái runtime Samsung không khớp sau khi đổi công tắc; đã hoàn tác" ->
                     "Samsung runtime state did not match after toggling; rolled back";
+            case "Trạng thái runtime Samsung không khớp sau khi đổi công tắc" ->
+                    "Samsung runtime state did not match after toggling";
+            case "Đã bật Samsung Resolution Unlock (runtime đã xác minh)" ->
+                    "Samsung Resolution Unlock enabled (runtime verified)";
+            case "Đã tắt Samsung Resolution Unlock (runtime đã xác minh)" ->
+                    "Samsung Resolution Unlock disabled (runtime verified)";
+            case "Đã gửi lệnh bật Samsung Resolution Unlock (chưa đọc được runtime)" ->
+                    "Sent Samsung Resolution Unlock enable command (runtime unreadable)";
+            case "Đã gửi lệnh tắt Samsung Resolution Unlock (chưa đọc được runtime)" ->
+                    "Sent Samsung Resolution Unlock disable command (runtime unreadable)";
+            case "Samsung Resolution Unlock đang bật sẵn. Bạn có thể chọn trực tiếp độ phân giải và tần số bên dưới." ->
+                    "Samsung Resolution Unlock is already enabled. Select resolution and refresh rate directly below.";
+            case "Samsung Resolution Unlock đã tắt" -> "Samsung Resolution Unlock is off";
+            case "Samsung Resolution Unlock API bị từ chối quyền trên firmware này; hãy bật trực tiếp trong Good Lock MultiStar" ->
+                    "Samsung Resolution Unlock API permission denied on this firmware; enable it directly in Good Lock MultiStar";
+            case "Firmware không có backend Samsung Resolution Unlock khả dụng" ->
+                    "No Samsung Resolution Unlock backend is available on this firmware";
+            case "Thiết bị không có Qualcomm HAL và firmware chưa cấp quyền DMS đổi mode" ->
+                    "Qualcomm HAL is unavailable and DMS mode-control permission is not granted";
+            case "Chưa đọc được mode DeX hiện tại để đảm bảo an toàn khôi phục" ->
+                    "Could not read the current DeX mode for safe rollback";
+            case "Không thể tắt High Refresh được bật từ bên ngoài: backend chỉ đọc hoặc bị từ chối quyền dưới Shizuku UID 2000" ->
+                    "Cannot disable externally enabled High Refresh: backend is read-only or denied under Shizuku UID 2000";
             case "Mode xác nhận không hợp lệ" -> "Confirmed display mode is invalid";
             default -> translateParameterized(line);
         };

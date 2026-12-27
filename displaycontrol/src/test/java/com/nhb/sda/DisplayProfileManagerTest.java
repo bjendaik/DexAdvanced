@@ -111,4 +111,77 @@ public class DisplayProfileManagerTest {
                 List.of(QHD_60, QHD_100), new ModeSpec(2560, 1440, 100.005f), QHD_60, false));
         assertFalse(new ModeSpec(2560, 1440, 59.94f).near(QHD_60));
     }
+
+    @Test public void mergesAndroidAndShizukuDisplayIdsAndPreservesSelectionAcrossIdChange() {
+        assertEquals(List.of(0, 5, 7), RefreshRateMonitor.mergeDisplayIds(List.of(0, 5), List.of(0, 5, 7)));
+        assertEquals(List.of(0, 7), RefreshRateMonitor.mergeDisplayIds(List.of(0), List.of(0, 7)));
+
+        // Reconnect changes logical Display ID while stable identity key stays identical
+        assertEquals(1, RefreshRateMonitor.resolvePreferredIndex(
+                List.of("phone:1", "stable-monitor-a"), "stable-monitor-a"));
+        assertEquals(0, RefreshRateMonitor.resolvePreferredIndex(
+                List.of("phone:1"), "stable-monitor-missing"));
+        assertEquals(-1, RefreshRateMonitor.resolvePreferredIndex(List.of(), "stable-monitor-a"));
+
+        // Identity verification rejects virtual displays and wired displays missing EDID/PNP/Product
+        assertFalse(DisplayDetectionManager.shouldMarkIdentityVerified(
+                DisplayDetectionManager.VIRTUAL, "virtual:dexweb", "AOC", "Q27"));
+        assertFalse(DisplayDetectionManager.shouldMarkIdentityVerified(
+                DisplayDetectionManager.EXTERNAL, "local:461", "", ""));
+        assertTrue(DisplayDetectionManager.shouldMarkIdentityVerified(
+                DisplayDetectionManager.EXTERNAL, "local:461", "AOC", "Q27"));
+        assertEquals("VIRTUAL", DisplayDetectionManager.fallbackDisplayTypeName(9, "Virtual Screen", 0));
+        assertEquals("INTERNAL", DisplayDetectionManager.fallbackDisplayTypeName(0, "", 0));
+    }
+
+    @Test public void coalescesMidFlightRefreshAndRejectsStaleGenerationResults() {
+        var coalescer = new ShizukuManager.RefreshCoalescer();
+        assertTrue(coalescer.begin());
+        assertFalse(coalescer.begin()); // mid-flight event marked pending, not dropped
+        assertFalse(coalescer.begin()); // multiple events coalesce into one follow-up
+        assertTrue(coalescer.finish()); // follow-up needed
+        assertTrue(coalescer.begin());
+        assertFalse(coalescer.finish()); // no extra refresh once drained
+
+        assertTrue(ShizukuManager.shouldAcceptResult(2, 2, true));
+        assertFalse(ShizukuManager.shouldAcceptResult(1, 2, true)); // stale generation after reconnect
+        assertFalse(ShizukuManager.shouldAcceptResult(2, 2, false)); // different service instance
+    }
+
+    @Test public void autoApplyDetectsRuntimeDriftAndKeepsRetryCountAcrossTransientEmptySnapshots() {
+        var tracker = new FloatingWidgetService.AutoApplyState();
+        String attempt = "monitor-a:false:true:false:2560x1440@100.0";
+
+        // First apply succeeds
+        assertTrue(tracker.shouldApply(attempt, false, 1000));
+        tracker.onStarted();
+        tracker.onFinished(attempt, true, 1200);
+        assertFalse(tracker.shouldApply(attempt, true, 2000));
+
+        // Later runtime drifts back to 60 Hz -> must reapply even though previously applied!
+        assertTrue(tracker.shouldApply(attempt, false, 5000));
+        tracker.onStarted();
+        tracker.onFinished(attempt, false, 5200);
+
+        // Backoff blocks immediate retry
+        assertFalse(tracker.shouldApply(attempt, false, 6000));
+
+        // Transient empty snapshot (<3s) must NOT reset retry count
+        tracker.onDisplayMissing(6500);
+        tracker.onDisplayMissing(8000);
+        tracker.onDisplayPresent();
+        assertEquals(1, tracker.attempts);
+
+        // Second attempt after backoff allowed; third attempt capped (no infinite reconnect loop)
+        assertTrue(tracker.shouldApply(attempt, false, 8100));
+        tracker.onStarted();
+        tracker.onFinished(attempt, false, 8300);
+        assertFalse(tracker.shouldApply(attempt, false, 20_000));
+
+        // True disconnect (>=3s) cleanly resets tracker
+        tracker.onDisplayMissing(20_000);
+        tracker.onDisplayMissing(23_000);
+        assertEquals(0, tracker.attempts);
+        assertTrue(tracker.shouldApply(attempt, false, 23_100));
+    }
 }
