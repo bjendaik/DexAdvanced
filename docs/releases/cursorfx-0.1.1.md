@@ -8,7 +8,7 @@ Phạm vi: **Module-only OTA (`add-module`)** (`cursorfx`) — giữ nguyên Bas
 - **Thiết bị nghiệm thu:** Samsung Galaxy S24 Ultra (`SM-S928B`), Android 17 / One UI 9 (`platform 180000`), Samsung DeX và Shizuku UID 2000 (không root).
 - **Người nghiệm thu:** Chủ dự án Hữu Biên (`bjendaik`), đã kiểm thử và xác nhận bản **CursorFX `0.1.1-dev.1`** sửa thành công lỗi phục hồi con trỏ khi xem video trên thiết bị thật ngày `2026-12-27`.
 - **Snapshot DEV1 đã nghiệm thu:** commit `0d19bb47a793c1af0b1e0bb967e1782172436c3b` (GitHub Actions Run `52070281956`, catalog `e1d74165f1bbd6b7b2c6f874d09de3aaec24b78d`, APK SHA-256 `93825b52e3ff851bdab3646a71c9df8272749d243c163dd73872c9a038f0b281`, `1,229,165` bytes).
-- **Thay đổi cuối cùng so với DEV1:** ẩn dòng trạng thái **Màn hình DeX** (`StatusRow(R.string.cfx_label_dex, dexText)`) trong phần **Cài đặt chung** (`CursorFxPanel.kt`) để giao diện gọn hơn và không để khoảng trống thừa. **Giữ nguyên 100%** logic nhận diện và quản lý màn hình DeX bên dưới, cơ chế phục hồi DEV1, Multi Monitor, fallback, renderer, bitmap cache, hệ số kích thước `0.9f`, tooltip và hiệu năng.
+- **Thay đổi cuối cùng so với DEV1:** ẩn hai dòng **Trạng thái** (`Đang bật chế độ Native`) và **Màn hình DeX** trong phần **Cài đặt chung** (`CursorFxPanel.kt`) để giao diện gọn hơn và không để khoảng trống thừa. **Giữ nguyên 100%** logic nhận diện và quản lý trạng thái/màn hình DeX bên dưới, cơ chế phục hồi DEV1, Multi Monitor, fallback, renderer, bitmap cache, hệ số kích thước `0.9f`, tooltip và hiệu năng.
 
 ## Nguyên nhân gốc đã sửa trong `0.1.1`
 
@@ -25,13 +25,13 @@ Phạm vi: **Module-only OTA (`add-module`)** (`cursorfx`) — giữ nguyên Bas
 ### Tiếng Việt
 - Sửa lỗi CursorFX không tự phục hồi sau khi Samsung DeX chủ động ẩn con trỏ (ví dụ khi xem video trên trình duyệt): nhận diện đúng `TYPE_NULL` và con trỏ trong suốt `10119` (khi `InputManager` còn sống) là trạng thái ẩn bình thường thay vì lỗi mất tọa độ, kẹt render hay mất API.
 - Loại bỏ lỗi đỏ `UNSUPPORTED` giả do lỗi probe/Binder tạm thời, bảo vệ cache năng lực theo `Build.FINGERPRINT` đã xác minh khỏi bị ghi đè tạm thời và tái sử dụng cơ chế thử lại có giới hạn của `SessionRecoveryPolicy`, đồng thời giữ nguyên kiểm tra an toàn khi Binder chết và lỗi cho firmware thực sự không hỗ trợ.
-- Ẩn mục Trạng thái màn hình DeX trong phần **Cài đặt chung** (loại bỏ tiêu đề, thông tin trạng thái và khoảng trống thừa) nhưng giữ nguyên toàn bộ logic nhận diện và quản lý màn hình DeX bên dưới.
+- Ẩn hai dòng **Trạng thái** (chế độ Native) và **Màn hình DeX** trong phần **Cài đặt chung** (loại bỏ tiêu đề, thông tin trạng thái và khoảng trống thừa) nhưng giữ nguyên toàn bộ logic nhận diện và quản lý trạng thái/màn hình DeX bên dưới.
 - Giữ nguyên toàn bộ Stable `0.1.0`: tương thích Multi Monitor, fallback cạnh màn hình/taskbar, hệ số kích thước `90%`, giao diện 3 tab, Color Picker, Hướng dẫn nhanh, tooltip và trạng thái đã bỏ Mouse Click Highlight.
 
 ### English
 - Fixed CursorFX failing to restore after Samsung DeX intentionally auto-hides the cursor (e.g. during browser video playback): `TYPE_NULL` and Samsung transparent pointer `10119` with live `InputManager` are now handled as normal hidden states instead of coordinate/draw stalls or API loss.
 - Eliminated false `UNSUPPORTED` firmware errors caused by transient capability probe or Binder failures, protected verified `Build.FINGERPRINT` capability caches from transient overwrites, and reused bounded `SessionRecoveryPolicy` retries while preserving dead-Binder safety checks and genuine unsupported-firmware errors.
-- Hid the DeX display status row inside **General Settings** for a cleaner layout with no extra spacing while preserving all underlying DeX display detection and management logic.
+- Hid the cursor status (Native mode) and DeX display status rows inside **General Settings** for a cleaner layout with no extra spacing while preserving all underlying runtime, state, and DeX display management logic.
 - Kept full parity with Stable `0.1.0`: Multi Monitor compatibility, DEV12 fallbacks, fixed `90%` scale, connected 3-tab UI, Color Picker, Quick Start Guide, tooltips, and retired Mouse Click Highlight remain unchanged.
 
 ## Tham chiếu Base đích & Rollback

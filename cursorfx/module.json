@@ -17,7 +17,7 @@
           "Eliminated false UNSUPPORTED firmware errors caused by transient capability probe or Binder failures, protected verified Build.FINGERPRINT capability caches from transient overwrites, and reused bounded SessionRecoveryPolicy retries while preserving dead-Binder safety checks and genuine unsupported-firmware errors."
         ],
         "improvements": [
-          "Hid the DeX display status row inside General Settings for a cleaner layout with no extra spacing while preserving all underlying DeX display detection and management logic.",
+          "Hid the cursor status (Native mode) and DeX display status rows inside General Settings for a cleaner layout with no extra spacing while preserving all underlying runtime, state, and DeX display management logic.",
           "Kept full parity with Stable 0.1.0: Multi Monitor compatibility, DEV12 fallbacks, fixed 90% scale, connected 3-tab UI, Color Picker, Quick Start Guide, tooltips, and retired Mouse Click Highlight remain unchanged."
         ]
       },
@@ -28,7 +28,7 @@
           "Loại bỏ lỗi đỏ UNSUPPORTED giả do lỗi probe/Binder tạm thời, bảo vệ cache năng lực theo Build.FINGERPRINT đã xác minh khỏi bị ghi đè tạm thời và tái sử dụng cơ chế thử lại có giới hạn của SessionRecoveryPolicy, đồng thời giữ nguyên kiểm tra an toàn khi Binder chết và lỗi cho firmware thực sự không hỗ trợ."
         ],
         "improvements": [
-          "Ẩn mục Trạng thái màn hình DeX trong phần Cài đặt chung (loại bỏ tiêu đề, thông tin trạng thái và khoảng trống thừa) nhưng giữ nguyên toàn bộ logic nhận diện và quản lý màn hình DeX bên dưới.",
+          "Ẩn hai dòng Trạng thái (chế độ Native) và Màn hình DeX trong phần Cài đặt chung (loại bỏ tiêu đề, thông tin trạng thái và khoảng trống thừa) nhưng giữ nguyên toàn bộ logic nhận diện và quản lý trạng thái/màn hình DeX bên dưới.",
           "Giữ nguyên toàn bộ Stable 0.1.0: tương thích Multi Monitor, fallback cạnh màn hình/taskbar, hệ số kích thước 90%, giao diện 3 tab, Color Picker, Hướng dẫn nhanh, tooltip và trạng thái đã bỏ Mouse Click Highlight."
         ]
       }

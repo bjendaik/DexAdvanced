@@ -198,15 +198,6 @@ fun CursorFxPanel(
         }
     }
 
-    val statusText = when {
-        state.busy -> stringResource(R.string.cfx_status_working)
-        state.isActive -> stringResource(R.string.cfx_status_active_persistent)
-        state.phase == CursorFxPhase.RESTORED -> stringResource(R.string.cfx_status_restored)
-        state.phase == CursorFxPhase.BLOCKED -> stringResource(R.string.cfx_status_blocked)
-        state.phase == CursorFxPhase.ERROR -> stringResource(R.string.cfx_status_error)
-        else -> stringResource(R.string.cfx_status_idle)
-    }
-
     @Composable
     fun GeneralSettingsPane(modifier: Modifier = Modifier) {
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -273,7 +264,6 @@ fun CursorFxPanel(
                     }
 
                     StatusRow(stringResource(R.string.cfx_label_profile), profile.name)
-                    StatusRow(stringResource(R.string.cfx_label_cursor_state), statusText)
 
                     if (!shizukuReady) {
                         Text(
