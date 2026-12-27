@@ -130,6 +130,7 @@ enum class AniPlaybackMode(val key: String) {
 
 enum class MotionEffectType(val key: String) {
     NONE("none"),
+    CLICK_HIGHLIGHT("click_highlight"),
     TRAIL("trail"),
     SPARKLES("sparkles"),
     NEON_GLOW("neon_glow"),
@@ -304,8 +305,10 @@ data class SchemeSlotEntry(
 
 data class MotionEffectConfig(
     val enabled: Boolean = false,
-    val type: MotionEffectType = MotionEffectType.TRAIL,
+    val type: MotionEffectType = MotionEffectType.NONE,
     val colorArgb: Int = 0xFF39FF14.toInt(),
+    val leftClickColorArgb: Int = CursorClickHighlight.DEFAULT_LEFT_CLICK_COLOR,
+    val rightClickColorArgb: Int = CursorClickHighlight.DEFAULT_RIGHT_CLICK_COLOR,
     val particleDensity: Float = 1.0f,
     val sizeDp: Float = 14f,
     val trailLength: Int = 18,
@@ -315,7 +318,14 @@ data class MotionEffectConfig(
     val targetFps: Int = 60,
     val quality: EffectQualityMode = EffectQualityMode.BALANCED,
 ) {
+    val isActive: Boolean get() = type != MotionEffectType.NONE && enabled
+
+    /** Direct DEV.10 selection helper: selecting any non-NONE effect enables it immediately; NONE disables cleanly. */
+    fun withSelectedType(selected: MotionEffectType): MotionEffectConfig =
+        copy(type = selected, enabled = selected != MotionEffectType.NONE).clamped()
+
     fun clamped(): MotionEffectConfig = copy(
+        enabled = type != MotionEffectType.NONE,
         particleDensity = particleDensity.coerceIn(0.2f, 2.0f),
         sizeDp = sizeDp.coerceIn(6f, 48f),
         trailLength = trailLength.coerceIn(6, 40),
@@ -326,9 +336,12 @@ data class MotionEffectConfig(
     )
 
     fun toJson(): JSONObject = JSONObject()
-        .put("enabled", enabled)
+        .put("directEffectSelection", true)
+        .put("enabled", type != MotionEffectType.NONE)
         .put("type", type.key)
         .put("colorArgb", colorArgb)
+        .put("leftClickColorArgb", leftClickColorArgb)
+        .put("rightClickColorArgb", rightClickColorArgb)
         .put("particleDensity", particleDensity.toDouble())
         .put("sizeDp", sizeDp.toDouble())
         .put("trailLength", trailLength)
@@ -341,10 +354,22 @@ data class MotionEffectConfig(
     companion object {
         fun fromJson(obj: JSONObject?): MotionEffectConfig {
             if (obj == null) return MotionEffectConfig()
+            val directMode = obj.optBoolean("directEffectSelection", false)
+            val legacyEnabled = obj.optBoolean("enabled", false)
+            val parsedType = MotionEffectType.fromKey(obj.optString("type"))
+            // DEV.9 -> DEV.10 migration: legacy configs with enabled=false migrate to NONE cleanly
+            // without losing saved colors or parameters.
+            val effectiveType = if (!directMode && !legacyEnabled) {
+                MotionEffectType.NONE
+            } else {
+                parsedType
+            }
             return MotionEffectConfig(
-                enabled = obj.optBoolean("enabled", false),
-                type = MotionEffectType.fromKey(obj.optString("type")),
+                enabled = effectiveType != MotionEffectType.NONE,
+                type = effectiveType,
                 colorArgb = obj.optInt("colorArgb", 0xFF39FF14.toInt()),
+                leftClickColorArgb = obj.optInt("leftClickColorArgb", CursorClickHighlight.DEFAULT_LEFT_CLICK_COLOR),
+                rightClickColorArgb = obj.optInt("rightClickColorArgb", CursorClickHighlight.DEFAULT_RIGHT_CLICK_COLOR),
                 particleDensity = obj.optDouble("particleDensity", 1.0).toFloat(),
                 sizeDp = obj.optDouble("sizeDp", 14.0).toFloat(),
                 trailLength = obj.optInt("trailLength", 18),

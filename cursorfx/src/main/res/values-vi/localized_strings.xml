@@ -124,7 +124,8 @@
     <string name="cfx_label_shadow">Bóng đổ</string>
     <string name="cfx_label_shadow_radius">Độ nhòe bóng: %1$.1f px</string>
 
-    <string name="cfx_effect_none">Tắt</string>
+    <string name="cfx_effect_none">Không hiệu ứng</string>
+    <string name="cfx_effect_click_highlight">Hiệu ứng nhấn chuột</string>
     <string name="cfx_effect_trail">Đuôi con trỏ</string>
     <string name="cfx_effect_sparkles">Hạt sao lấp lánh</string>
     <string name="cfx_effect_neon_glow">Phát sáng neon</string>
@@ -132,6 +133,16 @@
     <string name="cfx_effect_bubbles">Bong bóng sáng</string>
     <string name="cfx_effect_highlight_ring">Vòng highlight</string>
     <string name="cfx_effect_preview_hint">Xem trước trực tiếp · chạm kéo để thử hiệu ứng</string>
+    <string name="cfx_click_preview_hint">Chạm vào khung hoặc bấm nút bên dưới để thử hiệu ứng nhấn chuột</string>
+    <string name="cfx_effect_none_preview_hint">Đang tắt hiệu ứng · con trỏ tùy chỉnh vẫn hoạt động</string>
+    <string name="cfx_label_left_click_color">Màu chuột trái</string>
+    <string name="cfx_label_right_click_color">Màu chuột phải</string>
+    <string name="cfx_btn_test_left_click">Thử chuột trái</string>
+    <string name="cfx_btn_test_right_click">Thử chuột phải</string>
+    <string name="cfx_btn_pick_color">Bảng chọn màu</string>
+    <string name="cfx_dialog_pick_color_title">Chọn màu</string>
+    <string name="cfx_label_hex_color">Mã màu HEX</string>
+    <string name="cfx_hex_invalid">Nhập mã HEX 6 ký tự hợp lệ (ví dụ #38A7FF)</string>
     <string name="cfx_label_effect_enable">Bật hiệu ứng chuyển động trên DeX</string>
     <string name="cfx_effect_overlay_running">Overlay tăng tốc phần cứng đang chạy trên DeX (không chặn chuột, đọc Binder, tự giảm hiệu ứng khi quá tải).</string>
     <string name="cfx_effect_overlay_desc">Vẽ hiệu ứng tách khỏi ưu tiên đầu con trỏ, không chặn thao tác click hay kéo thả.</string>

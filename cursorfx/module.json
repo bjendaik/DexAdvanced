@@ -5,35 +5,37 @@
     "en": "Cursor Effects",
     "vi": "Hiệu ứng con trỏ"
   },
-  "version": "0.1.0-dev.9",
+  "version": "0.1.0-dev.10",
   "releaseNotes": {
-    "version": "0.1.0-dev.9",
+    "version": "0.1.0-dev.10",
     "releaseDate": "2026-12-27",
     "translations": {
       "en": {
         "features": [
-          "Background Frame Recovery & DeX App Drawer Fix: introduced an automatic dual-mode Background Frame Scheduler (VSYNC_PRIMARY + monotonic-clock BACKGROUND_FALLBACK paced to the real DeX display refresh rate) that detects Samsung CoreRune.SYSPERF_ACTIVE_APP_BBA_ENABLE Choreographer background callback suppression without touching hidden framework fields and automatically returns to VSYNC_PRIMARY once VSync probes stabilize.",
-          "Added a strict pre-hide Frame Readiness Handshake and separated sample/schedule/callback/cursor-head-draw/submission timestamps so forceHideCursor(true) is never called until a real post-handshake cursor-head frame has completed drawing."
+          "CursorFX DEV 10 - Click Highlight & UI Refinement: added the new Mouse Click Highlight effect with expanding soft ripples anchored at the press-time hotspot (default #38A7FF for left click, #FF5265 for right click, ~300ms duration, radius synced with Samsung pointer size) and independent Left/Right Color Pickers with HEX input and live preview.",
+          "Integrated passive zero-blocking mouse button monitoring into the Shizuku UID 2000 backend and piggybacked click counters onto the existing coordinate frame read (zero extra per-frame Binder calls, zero extra overlay windows, zero shell spawning, full DEV.9 background scheduler and Hybrid fallback compatibility)."
         ],
         "fixes": [
-          "Fixed custom cursor disappearing in background (especially after closing Samsung Settings while DexAdvanced stays closed) by keeping the native cursor visible during transition, switching automatically to BACKGROUND_FALLBACK (View.invalidate traversal or in-place HardwareSurfaceCursorView promotion), and adding bounded Activity-independent session recovery.",
-          "Fixed missing cursor over Samsung DeX All Apps (App Drawer) by parsing WindowManager touchability flags, SkRegion touchable regions, content/visible insets, surface alpha, and real SemWindowManager focus so full-screen touchable scrim drawers and expanding Taskbar overlays above DexAdvancedCursorFx trigger Native Bitmap fallback cleanly while normal Desktop Launcher remains in Full Overlay."
+          "Fixed oversized cursor previews by rendering every cursor role (including animated ANI cursors) at its real Samsung DeX size synced with Samsung pointer size and target DeX display density without upscaling or aspect-ratio distortion.",
+          "Fixed dark-only preview and dialog surfaces so CursorFX now automatically follows Samsung system Light/Dark mode across cards, dialogs, pickers, and previews without interrupting background runtime or altering cursor bitmaps."
         ],
         "improvements": [
-          "Preserved DEV.8 low-latency coordinate sampling, hotspot accuracy, safe pass-through overlay alpha, ANI animations, motion effects, background runtime service, and simplified UI while adding DEV.9 regression tests."
+          "Simplified the interface by removing the redundant Restore Samsung button (toggling the main CursorFX switch off automatically restores the native Samsung cursor while keeping all saved themes and effects) and removing the separate Enable motion effects switch in favor of direct effect selection including No effect, with automatic DEV.9 config migration.",
+          "Preserved all DEV.9 engine advantages untouched: low-latency coordinate sampling, hotspot accuracy, Automatic Hybrid Mode (Samsung Settings, Taskbar, DeX App Drawer, popups, File Picker), Background Frame Scheduler, Foreground Runtime Service, watchdog, and emergency restore."
         ]
       },
       "vi": {
         "features": [
-          "Background Frame Recovery & DeX App Drawer Fix: bổ sung bộ lập lịch khung hình tự động hai chế độ (VSYNC_PRIMARY + BACKGROUND_FALLBACK theo đồng hồ đơn điệu và tần số quét thực tế của màn hình DeX), tự phát hiện khi Samsung CoreRune.SYSPERF_ACTIVE_APP_BBA_ENABLE tạm dừng callback Choreographer ở chế độ nền mà không can thiệp hidden field framework, và tự chuyển lại VSYNC_PRIMARY khi VSync ổn định.",
-          "Bổ sung bắt tay xác nhận sẵn sàng khung hình trước khi ẩn con trỏ gốc (Frame Readiness Handshake) cùng bộ timestamp tách biệt giữa mẫu tọa độ, lịch vẽ, callback, vẽ đầu con trỏ thật và đẩy Surface buffer."
+          "CursorFX DEV 10 - Click Highlight & UI Refinement: bổ sung hiệu ứng Hiệu ứng nhấn chuột (Mouse Click Highlight) với vòng sáng lan nhẹ và mờ dần neo đúng tại tọa độ hotspot lúc nhấn (mặc định #38A7FF cho chuột trái, #FF5265 cho chuột phải, khoảng 300ms, bán kính tự đồng bộ theo kích thước con trỏ Samsung), kèm bảng chọn màu độc lập có nhập mã HEX và xem trước từng nút chuột.",
+          "Tích hợp theo dõi nút chuột thụ động không chặn thao tác vào backend Shizuku UID 2000 và ghép bộ đếm nhấn trực tiếp vào gói đọc tọa độ sẵn có (không thêm Binder call mỗi frame, không tạo overlay thứ hai, không chạy shell, tương thích hoàn toàn bộ lập lịch nền và Hybrid fallback của DEV.9)."
         ],
         "fixes": [
-          "Sửa lỗi con trỏ biến mất hoàn toàn khi chạy nền (đặc biệt sau khi đóng Cài đặt Samsung mà không mở lại DexAdvanced): giữ con trỏ gốc hiển thị cho tới khi đầu con trỏ tùy chỉnh thực sự vẽ xong, tự chuyển sang BACKGROUND_FALLBACK (View.invalidate hoặc nâng cấp tại chỗ sang HardwareSurfaceCursorView), kèm tự phục hồi phiên có giới hạn độc lập với Activity.",
-          "Sửa lỗi mất con trỏ trên menu Tất cả ứng dụng (App Drawer) của Samsung DeX bằng cách phân tích cờ touchable, vùng SkRegion, content/visible insets, alpha Surface và cửa sổ focus thực tế từ SemWindowManager, nhận diện chính xác cả khung nền App Drawer toàn màn hình lẫn Taskbar mở rộng mà không nhận nhầm Desktop Launcher hay màn hình điện thoại."
+          "Tối ưu khung xem trước con trỏ theo đúng kích thước thực tế trên Samsung DeX (đồng bộ kích thước con trỏ Samsung và mật độ màn hình DeX mục tiêu), không phóng to hoặc kéo giãn bitmap, giữ nguyên hotspot và phát đúng tốc độ hoạt ảnh ANI cho mọi loại con trỏ.",
+          "Tự động đồng bộ giao diện sáng/tối theo hệ thống Samsung cho toàn bộ thẻ, hộp thoại, bảng chọn màu và vùng xem trước mà không làm gián đoạn CursorFX chạy nền hay đổi màu bitmap con trỏ."
         ],
         "improvements": [
-          "Giữ nguyên độ trễ, độ chính xác tọa độ/hotspot, ngưỡng alpha pass-through an toàn, hoạt ảnh ANI, hiệu ứng chuyển động, dịch vụ chạy nền và giao diện tinh giản của DEV.8, đồng thời bổ sung bộ unit test hồi quy cho DEV.9."
+          "Tinh giản giao diện bằng cách bỏ nút Khôi phục Samsung (tắt công tắc chính CursorFX sẽ tự động khôi phục hoàn toàn con trỏ Samsung nhưng vẫn giữ nguyên bộ con trỏ và hiệu ứng đã lưu) và bỏ công tắc Bật hiệu ứng chuyển động trên DeX để chọn hiệu ứng trực tiếp gồm cả Không hiệu ứng, tự động chuyển đổi cấu hình từ DEV.9.",
+          "Giữ nguyên toàn bộ nền tảng ổn định của DEV.9: độ trễ và độ chính xác tọa độ/hotspot, cơ chế Hybrid tự động (Cài đặt Samsung, Taskbar, menu Tất cả ứng dụng, popup, cửa sổ chọn tệp), bộ lập lịch khung hình nền, dịch vụ chạy nền, watchdog và cơ chế khôi phục an toàn."
         ]
       }
     }

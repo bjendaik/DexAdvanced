@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -47,9 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,16 +67,14 @@ private enum class CursorFxTab {
 }
 
 /**
- * Simplified Material 3 user interface for CursorFX 0.1.0-dev.5:
- * - General Settings (Master ON/OFF switch + Auto-apply on Samsung DeX connect)
+ * Refined Material 3 user interface for CursorFX 0.1.0-dev.10:
+ * - General Settings (Master ON/OFF switch that auto-restores Samsung cursor when turned OFF,
+ *   Auto-apply on Samsung DeX connect, and real-size live preview)
  * - Cursor Themes (Windows ZIP / folder / file import, preview, theme library)
- * - Cursor Customization (Samsung-synced pointer size + contextual role images & hotspot)
- * - Motion Effects (Trail, Sparkles, Neon Glow, Rainbow, Bubbles, Highlight Ring)
- *
- * All technical options (Diagnostics, Rendering Mode, backend selection, FPS/latency,
- * built-in cursor presets, color/border/shadow/rotation/aspect distortion, and animation toggles)
- * are intentionally removed from the user UI while Automatic Hybrid Engine, capability detection,
- * watchdog, and recovery remain active automatically underneath.
+ * - Cursor Customization (Samsung-synced pointer size + contextual role images & real-size hotspot editor)
+ * - Cursor Effects (direct selection with No Effect, Mouse Click Highlight with Left/Right Color Picker
+ *   + HEX input, and existing motion effects — zero redundant master effect toggle)
+ * - Automatically adapts to Samsung system Light/Dark theme without interrupting background runtime.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,6 +82,7 @@ fun CursorFxPanel(
     host: HostContext,
     shizuku: ShizukuStatus,
     dexDisplayId: Int,
+    systemDarkTheme: Boolean = isSystemInDarkTheme(),
     tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     heading: @Composable () -> Unit,
 ) {
@@ -97,6 +97,9 @@ fun CursorFxPanel(
     val profile = state.activeProfile
     val settings = state.settings
     val effectiveSizePx = SamsungPointerSizeSync.effectiveSizePxForStep(settings.pointerSizeStep)
+    val targetDexDensityDpi = remember(context, dexDisplayId) {
+        CursorFxController.detectDexDisplayDensityDpi(context, dexDisplayId)
+    }
     val cleanAppearance = remember(profile.appearance, effectiveSizePx) {
         profile.appearance.normalizedForDev5(effectiveSizePx)
     }
@@ -191,6 +194,8 @@ fun CursorFxPanel(
                         InteractiveCursorPreviewCard(
                             context = context,
                             appearance = cleanAppearance,
+                            targetDisplayDensityDpi = targetDexDensityDpi,
+                            systemDarkTheme = systemDarkTheme,
                             onHotspotChanged = { nx, ny ->
                                 CursorFxController.updateActiveProfile(context, dexDisplayId) { p ->
                                     val nextApp = p.appearance.copy(hotspotNormX = nx, hotspotNormY = ny)
@@ -233,19 +238,6 @@ fun CursorFxPanel(
                                 }
                             },
                         ) { Text(stringResource(R.string.cfx_btn_grant_overlay)) }
-                    }
-
-                    if (state.isActive) {
-                        tooltip(stringResource(R.string.tip_cfx_restore)) {
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        CursorFxController.restoreSamsungCursor(context, reason = "manual_restore", forceRestore = true, disablePersistent = true)
-                                    }
-                                },
-                                enabled = shizukuReady && !state.busy,
-                            ) { Text(stringResource(R.string.cfx_btn_restore)) }
-                        }
                     }
 
                     if (state.busy) {
@@ -308,11 +300,6 @@ fun CursorFxPanel(
                     pendingSingleImportRole = CursorRole.NORMAL
                     singleCursorLauncher.launch(arrayOf("*/*"))
                 },
-                onRestoreSamsungDefault = {
-                    scope.launch {
-                        CursorFxController.restoreSamsungCursor(context, reason = "theme_restore_default", forceRestore = true, disablePersistent = true)
-                    }
-                },
             )
             CursorFxTab.CURSOR -> CursorCustomizationContent(
                 context = context,
@@ -336,7 +323,9 @@ fun CursorFxPanel(
             )
             CursorFxTab.EFFECTS -> EffectsSectionContent(
                 effect = effect,
+                effectivePointerSizePx = effectiveSizePx,
                 overlayAllowed = overlayAllowed,
+                systemDarkTheme = systemDarkTheme,
                 onUpdate = { transform ->
                     CursorFxController.updateActiveProfile(context, dexDisplayId) { p ->
                         p.copy(effect = transform(p.effect).clamped())
@@ -428,6 +417,8 @@ fun CursorFxPanel(
             context = context,
             slot = slot,
             effectiveSizePx = effectiveSizePx,
+            targetDisplayDensityDpi = targetDexDensityDpi,
+            systemDarkTheme = systemDarkTheme,
             onDismiss = { editHotspotSlot = null },
             onSave = { hx, hy ->
                 editHotspotSlot = null
@@ -473,7 +464,6 @@ private fun ThemesSectionContent(
     onImportZip: () -> Unit,
     onImportFolder: () -> Unit,
     onImportSingle: () -> Unit,
-    onRestoreSamsungDefault: () -> Unit,
 ) {
     val active = store.activeProfile()
     val importedProfiles = store.profiles.filter { p ->
@@ -529,11 +519,6 @@ private fun ThemesSectionContent(
                         }
                     }
                 }
-            }
-
-            HorizontalDivider()
-            OutlinedButton(onClick = onRestoreSamsungDefault, enabled = shizukuReady && !busy) {
-                Text(stringResource(R.string.cfx_btn_restore))
             }
         }
     }
@@ -637,16 +622,22 @@ private fun RolePreviewRow(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF161C26)),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center,
             ) {
                 if (thumbImage != null) {
-                    Image(bitmap = thumbImage, contentDescription = role.enLabel, filterQuality = FilterQuality.None, modifier = Modifier.size(36.dp))
+                    Image(
+                        bitmap = thumbImage,
+                        contentDescription = role.enLabel,
+                        filterQuality = FilterQuality.Low,
+                        contentScale = ContentScale.Inside,
+                        modifier = Modifier.size(34.dp),
+                    )
                 } else {
                     Text(
                         text = "—",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF94A3B8),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -683,36 +674,55 @@ private fun RolePreviewRow(
 @Composable
 private fun EffectsSectionContent(
     effect: MotionEffectConfig,
+    effectivePointerSizePx: Int,
     overlayAllowed: Boolean,
+    systemDarkTheme: Boolean,
     onUpdate: ((MotionEffectConfig) -> MotionEffectConfig) -> Unit,
     onOpenOverlaySettings: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.cfx_section_effects), style = MaterialTheme.typography.titleMedium)
-            InteractiveEffectPreviewBox(config = effect)
-
-            SwitchRow(stringResource(R.string.cfx_label_effect_enable), effect.enabled) { en ->
-                onUpdate { it.copy(enabled = en) }
-            }
+            InteractiveEffectPreviewBox(
+                config = effect,
+                effectivePointerSizePx = effectivePointerSizePx,
+                systemDarkTheme = systemDarkTheme,
+            )
 
             if (!overlayAllowed) {
                 Text(stringResource(R.string.cfx_overlay_perm_needed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 OutlinedButton(onClick = onOpenOverlaySettings) { Text(stringResource(R.string.cfx_btn_grant_overlay)) }
             }
 
+            // Direct effect selection (DEV.10): selecting any effect applies immediately; NONE turns off effects cleanly.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (type in MotionEffectType.entries) {
-                    FilterChip(selected = effect.type == type, onClick = { onUpdate { it.copy(type = type) } }, label = { Text(effectTypeLabel(type)) })
+                    FilterChip(
+                        selected = effect.type == type,
+                        onClick = { onUpdate { it.withSelectedType(type) } },
+                        label = { Text(effectTypeLabel(type)) },
+                    )
                 }
             }
 
-            if (effect.type != MotionEffectType.NONE && effect.type != MotionEffectType.RAINBOW) {
-                Text(stringResource(R.string.cfx_label_effect_color), style = MaterialTheme.typography.labelMedium)
-                ColorSwatchRow(selectedArgb = effect.colorArgb, onSelect = { c -> onUpdate { it.copy(colorArgb = c) } })
-            }
-
-            if (effect.type != MotionEffectType.NONE) {
+            if (effect.type == MotionEffectType.CLICK_HIGHLIGHT) {
+                HorizontalDivider()
+                ClickColorControlRow(
+                    label = stringResource(R.string.cfx_label_left_click_color),
+                    selectedArgb = effect.leftClickColorArgb,
+                    onSelect = { c -> onUpdate { it.copy(leftClickColorArgb = c).withSelectedType(MotionEffectType.CLICK_HIGHLIGHT) } },
+                )
+                HorizontalDivider()
+                ClickColorControlRow(
+                    label = stringResource(R.string.cfx_label_right_click_color),
+                    selectedArgb = effect.rightClickColorArgb,
+                    onSelect = { c -> onUpdate { it.copy(rightClickColorArgb = c).withSelectedType(MotionEffectType.CLICK_HIGHLIGHT) } },
+                )
+            } else if (effect.type != MotionEffectType.NONE) {
+                if (effect.type != MotionEffectType.RAINBOW) {
+                    Text(stringResource(R.string.cfx_label_effect_color), style = MaterialTheme.typography.labelMedium)
+                    ColorSwatchRow(selectedArgb = effect.colorArgb, onSelect = { c -> onUpdate { it.copy(colorArgb = c) } })
+                }
                 LabeledSlider(stringResource(R.string.cfx_label_effect_size, effect.sizeDp.roundToInt()), effect.sizeDp, 6f..48f) { v -> onUpdate { it.copy(sizeDp = v) } }
                 LabeledSlider(stringResource(R.string.cfx_label_effect_density, (effect.particleDensity * 100f).roundToInt()), effect.particleDensity, 0.2f..2.0f) { v -> onUpdate { it.copy(particleDensity = v) } }
                 LabeledSlider(stringResource(R.string.cfx_label_effect_trail, effect.trailLength), effect.trailLength.toFloat(), 6f..40f) { v -> onUpdate { it.copy(trailLength = v.roundToInt()) } }
@@ -727,6 +737,7 @@ private fun EffectsSectionContent(
 @Composable
 private fun effectTypeLabel(type: MotionEffectType): String = when (type) {
     MotionEffectType.NONE -> stringResource(R.string.cfx_effect_none)
+    MotionEffectType.CLICK_HIGHLIGHT -> stringResource(R.string.cfx_effect_click_highlight)
     MotionEffectType.TRAIL -> stringResource(R.string.cfx_effect_trail)
     MotionEffectType.SPARKLES -> stringResource(R.string.cfx_effect_sparkles)
     MotionEffectType.NEON_GLOW -> stringResource(R.string.cfx_effect_neon_glow)

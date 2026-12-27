@@ -205,6 +205,8 @@ object CursorFxController {
         CursorFxProfileStore.save(app, nextStore)
         _uiState.update { it.copy(store = nextStore) }
 
+        CursorFxEffectOverlay.updatePointerSizePx(effectiveSize)
+
         scope.launch {
             if (writeBackToSamsung && ShizukuAccess.status() == ShizukuStatus.READY) {
                 CursorFxClient.setSamsungPointerSizeStep(app, step)
@@ -227,6 +229,17 @@ object CursorFxController {
                 applyNativeMode(app, dexDisplayId, timed15s = false)
             }
         }
+    }
+
+    /** Reads target DeX display densityDpi (falls back to 160 dpi if disconnected) for 1:1 real-size preview. */
+    fun detectDexDisplayDensityDpi(context: Context, dexDisplayId: Int): Int {
+        if (dexDisplayId <= 0) return 160
+        val dm = context.getSystemService(DisplayManager::class.java) ?: return 160
+        val d = dm.getDisplay(dexDisplayId) ?: return 160
+        return runCatching {
+            val ctx = context.createDisplayContext(d)
+            ctx.resources.displayMetrics.densityDpi.takeIf { it in 72..640 } ?: 160
+        }.getOrDefault(160)
     }
 
     /** Master ON/OFF toggle for Automatic Hybrid CursorFX (never resets Samsung pointer size). */
@@ -305,6 +318,7 @@ object CursorFxController {
                     samplingTargetHz = nextStore.settings.samplingTargetHz,
                     autoSystemRegionFallback = true,
                     calibrationDebug = false,
+                    effectivePointerSizePx = effectiveSize,
                 )
             }
         } else {
@@ -346,6 +360,7 @@ object CursorFxController {
                 samplingTargetHz = nextSettings.samplingTargetHz,
                 autoSystemRegionFallback = true,
                 calibrationDebug = false,
+                effectivePointerSizePx = SamsungPointerSizeSync.effectiveSizePxForStep(nextSettings.pointerSizeStep),
             )
         }
     }
@@ -1190,6 +1205,7 @@ object CursorFxController {
             samplingTargetHz = settings.samplingTargetHz,
             autoSystemRegionFallback = settings.autoSystemRegionFallback,
             calibrationDebug = settings.calibrationDebugEnabled,
+            effectivePointerSizePx = SamsungPointerSizeSync.effectiveSizePxForStep(settings.pointerSizeStep),
         )
         _uiState.update { it.copy(overlayRunning = CursorFxEffectOverlay.isRunning()) }
     }

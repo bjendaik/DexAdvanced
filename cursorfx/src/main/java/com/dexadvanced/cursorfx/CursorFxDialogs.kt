@@ -113,7 +113,7 @@ fun PackImportReviewDialog(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF18202A)),
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (img != null) {
@@ -216,6 +216,8 @@ fun SlotHotspotEditDialog(
     context: android.content.Context,
     slot: SchemeSlotEntry,
     effectiveSizePx: Int,
+    targetDisplayDensityDpi: Int = 160,
+    systemDarkTheme: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (hx: Float, hy: Float) -> Unit,
 ) {
@@ -243,6 +245,8 @@ fun SlotHotspotEditDialog(
                 InteractiveCursorPreviewCard(
                     context = context,
                     appearance = previewAppearance,
+                    targetDisplayDensityDpi = targetDisplayDensityDpi,
+                    systemDarkTheme = systemDarkTheme,
                     onHotspotChanged = { nx, ny -> hx = nx; hy = ny },
                 )
                 Text(

@@ -71,8 +71,20 @@ class MotionEffectEngine {
         val isRing: Boolean,
     )
 
+    private class ClickRipple {
+        var active: Boolean = false
+        var x: Float = 0f
+        var y: Float = 0f
+        var bornMs: Long = 0L
+        var durationMs: Long = CursorClickHighlight.DEFAULT_DURATION_MS
+        var maxRadiusPx: Float = 38f
+        var colorArgb: Int = CursorClickHighlight.DEFAULT_LEFT_CLICK_COLOR
+    }
+
     private val trail = ArrayDeque<TrailPoint>(48)
     private val particles = ArrayList<Particle>(104)
+    private val clickRipples = Array(CursorClickHighlight.MAX_ACTIVE_RIPPLES) { ClickRipple() }
+    private var nextRippleSlot = 0
     private val rng = Random(42)
 
     private var hasCursor = false
@@ -86,11 +98,51 @@ class MotionEffectEngine {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val starPath = Path()
 
-    val activeParticleCount: Int get() = particles.size + trail.size
+    val activeParticleCount: Int
+        get() {
+            var ripples = 0
+            for (r in clickRipples) if (r.active) ripples++
+            return particles.size + trail.size + ripples
+        }
+
+    val hasActiveClickRipples: Boolean
+        get() {
+            for (r in clickRipples) if (r.active) return true
+            return false
+        }
+
+    fun emitClickHighlight(
+        x: Float,
+        y: Float,
+        nowMs: Long,
+        colorArgb: Int,
+        maxRadiusPx: Float,
+        durationMs: Long = CursorClickHighlight.DEFAULT_DURATION_MS,
+    ) {
+        if (!x.isFinite() || !y.isFinite()) return
+        // Prefer an inactive slot; if all 12 slots are busy, recycle in ring order (zero allocation).
+        var slot = clickRipples.firstOrNull { !it.active }
+        if (slot == null) {
+            slot = clickRipples[nextRippleSlot]
+            nextRippleSlot = (nextRippleSlot + 1) % clickRipples.size
+        }
+        slot.active = true
+        slot.x = x
+        slot.y = y
+        slot.bornMs = nowMs
+        slot.durationMs = durationMs.coerceIn(150L, 600L)
+        slot.maxRadiusPx = maxRadiusPx.coerceIn(18f, 110f)
+        slot.colorArgb = colorArgb
+    }
+
+    fun clearClickRipples() {
+        for (r in clickRipples) r.active = false
+    }
 
     fun reset() {
         trail.clear()
         particles.clear()
+        clearClickRipples()
         hasCursor = false
         spawnCarry = 0f
     }
@@ -108,8 +160,28 @@ class MotionEffectEngine {
                 trail.clear()
                 particles.clear()
             }
+            if (hasActiveClickRipples) clearClickRipples()
             return false
         }
+
+        if (c.type == MotionEffectType.CLICK_HIGHLIGHT) {
+            if (trail.isNotEmpty() || particles.isNotEmpty()) {
+                trail.clear()
+                particles.clear()
+            }
+            var anyActive = false
+            for (r in clickRipples) {
+                if (!r.active) continue
+                if (nowMs - r.bornMs >= r.durationMs) {
+                    r.active = false
+                } else {
+                    anyActive = true
+                }
+            }
+            return anyActive
+        }
+
+        if (hasActiveClickRipples) clearClickRipples()
 
         val dtSec = if (lastUpdateMs == 0L) 0.016f else ((nowMs - lastUpdateMs).coerceIn(1L, 100L)) / 1000f
         lastUpdateMs = nowMs
@@ -213,6 +285,7 @@ class MotionEffectEngine {
         val maxAlpha = (c.opacity * 255f).roundToInt().coerceIn(0, 255)
 
         when (c.type) {
+            MotionEffectType.CLICK_HIGHLIGHT -> drawClickRipples(canvas, nowMs)
             MotionEffectType.TRAIL -> drawTrail(canvas, nowMs, c, sizePx, maxAlpha, rainbow = false)
             MotionEffectType.RAINBOW -> {
                 drawTrail(canvas, nowMs, c, sizePx, maxAlpha, rainbow = true)
@@ -223,6 +296,50 @@ class MotionEffectEngine {
             MotionEffectType.NEON_GLOW -> if (hasCursor) drawNeonGlow(canvas, nowMs, c, sizePx, maxAlpha)
             MotionEffectType.HIGHLIGHT_RING -> if (hasCursor) drawHighlightRing(canvas, nowMs, c, sizePx, maxAlpha)
             MotionEffectType.NONE -> Unit
+        }
+    }
+
+    private fun drawClickRipples(canvas: Canvas, nowMs: Long) {
+        paint.shader = null
+        for (r in clickRipples) {
+            if (!r.active) continue
+            val elapsed = (nowMs - r.bornMs).coerceAtLeast(0L)
+            if (elapsed >= r.durationMs) {
+                r.active = false
+                continue
+            }
+            val t = elapsed.toFloat() / r.durationMs.toFloat()
+            val inv = 1f - t
+            val easeOut = 1f - inv * inv * inv
+            val radius = r.maxRadiusPx * (0.24f + 0.76f * easeOut)
+
+            paint.color = r.colorArgb
+
+            // 1. Subtle soft inner glow fill
+            val fillAlpha = (inv * inv * 56f).roundToInt().coerceIn(0, 255)
+            if (fillAlpha > 1) {
+                paint.style = Paint.Style.FILL
+                paint.alpha = fillAlpha
+                canvas.drawCircle(r.x, r.y, radius * 0.92f, paint)
+            }
+
+            // 2. Soft outer halo ring
+            val haloAlpha = (inv * inv * 72f).roundToInt().coerceIn(0, 255)
+            if (haloAlpha > 1) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = (r.maxRadiusPx * 0.16f).coerceIn(3f, 8f)
+                paint.alpha = haloAlpha
+                canvas.drawCircle(r.x, r.y, radius, paint)
+            }
+
+            // 3. Crisp expanding primary highlight ring
+            val ringAlpha = (inv * 224f).roundToInt().coerceIn(0, 255)
+            if (ringAlpha > 2) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = (r.maxRadiusPx * (0.095f - 0.045f * t)).coerceIn(2f, 5.5f)
+                paint.alpha = ringAlpha
+                canvas.drawCircle(r.x, r.y, radius, paint)
+            }
         }
     }
 
@@ -414,9 +531,17 @@ object CursorFxEffectOverlay {
     private val regionPolicy = TaskbarRegionFallbackPolicy()
     private val hybridMachine = HybridCursorStateMachine()
     private val visibilityTracker = OverlayVisibilityMonitor.VisibilityHysteresisTracker()
+    private data class PendingClick(
+        val localX: Float,
+        val localY: Float,
+        val colorArgb: Int,
+        val maxRadiusPx: Float,
+    )
+
     private val readinessHandshake = CursorFrameScheduler.FrameReadinessHandshake()
     private val overlaySessionToken = java.util.concurrent.atomic.AtomicLong(0L)
     private val actualCursorHeadDrawSeq = java.util.concurrent.atomic.AtomicLong(0L)
+    private val pendingClicks = java.util.concurrent.ConcurrentLinkedQueue<PendingClick>()
 
     @Volatile private var attachedDisplayId: Int = -1
     @Volatile private var attachedWindowManager: WindowManager? = null
@@ -435,6 +560,8 @@ object CursorFxEffectOverlay {
     @Volatile private var autoSystemRegionFallbackEnabled: Boolean = true
     @Volatile private var calibrationDebugEnabled: Boolean = false
     @Volatile private var suppressOverlayHeadForFallback: Boolean = false
+    @Volatile private var currentEffectivePointerSizePx: Int = SamsungPointerSizeSync.effectiveSizePxForStep(SamsungPointerSizeSync.DEFAULT_STEP)
+    @Volatile private var clickMonitorActiveState: Boolean = false
     @Volatile private var activeTaskbarRect: TaskbarRegionFallbackPolicy.RectFSimple = TaskbarRegionFallbackPolicy.EMPTY_RECT
     @Volatile private var regionStateText: String = "idle"
     @Volatile private var overlayLaidOut: Boolean = false
@@ -570,6 +697,11 @@ object CursorFxEffectOverlay {
         }
     }
 
+    /** Syncs effective Samsung cursor size (px) so Click Highlight ripple radius scales automatically. */
+    fun updatePointerSizePx(effectiveSizePx: Int) {
+        currentEffectivePointerSizePx = effectiveSizePx.coerceIn(32, 128)
+    }
+
     fun bindLeaseSession(sessionId: String?, statusNote: String) {
         activeLeaseSessionId = sessionId
         watchdogStatusText = statusNote
@@ -605,6 +737,7 @@ object CursorFxEffectOverlay {
         if (!CursorFxClient.ensureConnected(app)) return false
 
         val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForStep(settings.pointerSizeStep)
+        currentEffectivePointerSizePx = effectiveSize
         val cache = prebuiltCache ?: CursorRenderCache.build(app, profile, effectiveSize)
         updateRenderCache(cache)
 
@@ -650,16 +783,21 @@ object CursorFxEffectOverlay {
         samplingTargetHz: Int = 0,
         autoSystemRegionFallback: Boolean = true,
         calibrationDebug: Boolean = false,
+        effectivePointerSizePx: Int = currentEffectivePointerSizePx,
     ) {
         val app = context.applicationContext ?: context
         val spaceChanged = currentCoordSpace != coordSpace
         currentEffectConfig = effectConfig.clamped()
+        currentEffectivePointerSizePx = effectivePointerSizePx.coerceIn(32, 128)
         currentCoordSpace = coordSpace
         currentSamplingTargetHz = samplingTargetHz
         autoSystemRegionFallbackEnabled = autoSystemRegionFallback
         calibrationDebugEnabled = calibrationDebug
         if (!calibrationDebug) {
             latestDualSample.set(null)
+        }
+        if (currentEffectConfig.type != MotionEffectType.CLICK_HIGHLIGHT) {
+            pendingClicks.clear()
         }
 
         if (spaceChanged) {
@@ -669,6 +807,7 @@ object CursorFxEffectOverlay {
         if (fullCursorEnabled && isRunning()) {
             if (attachedDisplayId == dexDisplayId && currentRenderBackend == backend) {
                 activeRenderer?.updateConfig(currentEffectConfig, fullCursor = true)
+                samplerThread?.let { LockSupport.unpark(it) }
                 return
             }
             // Display or backend changed in Full Overlay Mode -> controller handles safe restart/restore.
@@ -688,6 +827,7 @@ object CursorFxEffectOverlay {
 
         if (isRunning() && attachedDisplayId == dexDisplayId && currentRenderBackend == backend) {
             activeRenderer?.updateConfig(currentEffectConfig, fullCursor = false)
+            samplerThread?.let { LockSupport.unpark(it) }
             return
         }
 
@@ -708,6 +848,7 @@ object CursorFxEffectOverlay {
     fun stop() {
         overlaySessionToken.incrementAndGet()
         readinessHandshake.cancel()
+        pendingClicks.clear()
         samplingActive.set(false)
         visibilityMonitorActive.set(false)
         samplerThread?.let { t ->
@@ -720,6 +861,14 @@ object CursorFxEffectOverlay {
             LockSupport.unpark(t)
         }
         visibilityMonitorThread = null
+        if (clickMonitorActiveState) {
+            clickMonitorActiveState = false
+            // Disable passive evdev monitor off UI thread so FDs close promptly.
+            Thread(
+                { runCatching { CursorFxClient.setClickMonitorEnabledDirect(false, -1) } },
+                "cursorfx_click_stop",
+            ).apply { isDaemon = true; start() }
+        }
         activeLeaseSessionId = null
         fullCursorEnabled = false
         suppressOverlayHeadForFallback = false
@@ -1143,6 +1292,9 @@ object CursorFxEffectOverlay {
                 var prevX = Float.NaN
                 var prevY = Float.NaN
                 var prevType = Int.MIN_VALUE
+                var prevLeftClicks = -1
+                var prevRightClicks = -1
+                var syncedClickMonitorOn = false
                 var lastMoveMs = SystemClock.elapsedRealtime()
                 var lastRenewMs = SystemClock.elapsedRealtime()
                 var lastDualReadMs = 0L
@@ -1151,6 +1303,17 @@ object CursorFxEffectOverlay {
 
                 while (samplingActive.get() && attachedDisplayId == dexDisplayId && overlaySessionToken.get() == sessionToken) {
                     val renderer = activeRenderer
+                    val effCfg = currentEffectConfig
+                    val wantClickMonitor = effCfg.isActive && effCfg.type == MotionEffectType.CLICK_HIGHLIGHT
+                    if (wantClickMonitor != syncedClickMonitorOn) {
+                        CursorFxClient.setClickMonitorEnabledDirect(wantClickMonitor, dexDisplayId)
+                        syncedClickMonitorOn = wantClickMonitor
+                        clickMonitorActiveState = wantClickMonitor
+                        prevLeftClicks = -1
+                        prevRightClicks = -1
+                        if (!wantClickMonitor) pendingClicks.clear()
+                    }
+
                     val usePhysical = currentCoordSpace == CursorCoordinateMapper.CoordinateSpace.PHYSICAL
                     val sample = CursorFxClient.readCursorFrameBlocking(dexDisplayId, usePhysical)
                     val nowMs = SystemClock.elapsedRealtime()
@@ -1172,6 +1335,41 @@ object CursorFxEffectOverlay {
                                 lastMoveMs = nowMs
                                 lastCursorActivityMs = nowMs
                                 renderer?.wakeIfIdle()
+                            }
+
+                            // DEV.10 Mouse Click Highlight: piggybacked on existing frame sample (ZERO extra Binder calls!)
+                            if (wantClickMonitor) {
+                                if (prevLeftClicks < 0 || prevRightClicks < 0) {
+                                    prevLeftClicks = sample.leftClickCount
+                                    prevRightClicks = sample.rightClickCount
+                                } else {
+                                    val dLeft = CursorClickHighlight.counterDelta(sample.leftClickCount, prevLeftClicks)
+                                    val dRight = CursorClickHighlight.counterDelta(sample.rightClickCount, prevRightClicks)
+                                    prevLeftClicks = sample.leftClickCount
+                                    prevRightClicks = sample.rightClickCount
+                                    if (dLeft > 0 || dRight > 0) {
+                                        val popNow = latestPopups.get()
+                                        val overlayAllowedToDraw = localViewVisible &&
+                                            localSurfaceAlive &&
+                                            !rendererSwapInProgress &&
+                                            (!fullCursorEnabled || (!suppressOverlayHeadForFallback && popNow.overlayVisibility == OverlayVisibilityMonitor.OverlayVisibility.VISIBLE))
+                                        val transform = preparedTransformRef.get()
+                                        if (overlayAllowedToDraw && transform != null) {
+                                            val mappedClick = transform.map(sample.x, sample.y)
+                                            if (mappedClick.inDisplayBounds) {
+                                                val maxR = CursorClickHighlight.rippleMaxRadiusPx(currentEffectivePointerSizePx)
+                                                repeat(dLeft) {
+                                                    pendingClicks.offer(PendingClick(mappedClick.localX, mappedClick.localY, effCfg.leftClickColorArgb, maxR))
+                                                }
+                                                repeat(dRight) {
+                                                    pendingClicks.offer(PendingClick(mappedClick.localX, mappedClick.localY, effCfg.rightClickColorArgb, maxR))
+                                                }
+                                                lastMoveMs = nowMs
+                                                renderer?.wakeIfIdle()
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         } else {
                             consecutiveNullSamples++
@@ -1589,6 +1787,9 @@ object CursorFxEffectOverlay {
             }
             val eff = effectConfig
             if (eff.enabled && eff.type != MotionEffectType.NONE) {
+                if (eff.type == MotionEffectType.CLICK_HIGHLIGHT) {
+                    return !pendingClicks.isEmpty() || engine.hasActiveClickRipples
+                }
                 if (engine.activeParticleCount > 0 || eff.type == MotionEffectType.NEON_GLOW || eff.type == MotionEffectType.HIGHLIGHT_RING) {
                     return true
                 }
@@ -1756,8 +1957,29 @@ object CursorFxEffectOverlay {
             val eff = effectConfig
             val effMinIntervalMs = (1000L / minOf(eff.targetFps, eff.quality.fpsCap).coerceIn(15, 60)).coerceAtLeast(16L)
             var effectsActive = false
+            var effectClearFlush = false
             var effectSkipped = false
-            if (eff.enabled && eff.type != MotionEffectType.NONE) {
+            if (eff.enabled && eff.type == MotionEffectType.CLICK_HIGHLIGHT) {
+                val hadRipples = engine.hasActiveClickRipples
+                if (suppressOverlayHeadForFallback && fullCursorEnabled) {
+                    pendingClicks.clear()
+                    if (hadRipples) {
+                        engine.clearClickRipples()
+                        recordEffectsRenderNode(nowMs, eff)
+                        effectClearFlush = true
+                    }
+                } else {
+                    while (true) {
+                        val c = pendingClicks.poll() ?: break
+                        engine.emitClickHighlight(c.localX, c.localY, nowMs, c.colorArgb, c.maxRadiusPx)
+                    }
+                    effectsActive = engine.step(nowMs, null, null, eff, density)
+                    if (effectsActive || hadRipples) {
+                        recordEffectsRenderNode(nowMs, eff)
+                        if (!effectsActive) effectClearFlush = true
+                    }
+                }
+            } else if (eff.enabled && eff.type != MotionEffectType.NONE) {
                 if (dropped) {
                     effectSkipped = true
                     effectsActive = engine.activeParticleCount > 0 || eff.type == MotionEffectType.NEON_GLOW || eff.type == MotionEffectType.HIGHLIGHT_RING
@@ -1769,9 +1991,13 @@ object CursorFxEffectOverlay {
                 } else {
                     effectsActive = engine.activeParticleCount > 0 || eff.type == MotionEffectType.NEON_GLOW || eff.type == MotionEffectType.HIGHLIGHT_RING
                 }
+            } else if (engine.activeParticleCount > 0 || effectsNode.hasDisplayList()) {
+                engine.reset()
+                effectsNode.discardDisplayList()
+                effectClearFlush = true
             }
 
-            val needDraw = forceDraw || hasNewSample || suppressChanged || effectsActive || aniTicking || calibrationDebugEnabled
+            val needDraw = forceDraw || hasNewSample || suppressChanged || effectsActive || effectClearFlush || aniTicking || calibrationDebugEnabled
             if (needDraw) {
                 // Uses View.invalidate() (CALLBACK_TRAVERSAL = 3), NEVER postInvalidateOnAnimation (CALLBACK_ANIMATION = 1)!
                 invalidate()
@@ -1783,7 +2009,9 @@ object CursorFxEffectOverlay {
                 metrics.recordRenderFrame(ageNs, dropped, effectSkipped, engine.activeParticleCount, SystemClock.elapsedRealtimeNanos())
             }
 
-            if (needDraw) {
+            // Only keep scheduler ticking while real work remains (never stay awake when click ripple finished!).
+            val keepTicking = forceDraw || hasNewSample || suppressChanged || effectsActive || aniTicking || calibrationDebugEnabled
+            if (keepTicking) {
                 scheduleNextOnMain(mode, gen, immediate = false)
             } else {
                 scheduler.enterIdleSleep()
@@ -1807,10 +2035,12 @@ object CursorFxEffectOverlay {
                 rebuildPreparedTransform(g.copy(canvasWidth = canvas.width, canvasHeight = canvas.height))
             }
 
-            // 1. Draw isolated effects RenderNode underneath cursor head.
-            if (effectConfig.enabled && effectConfig.type != MotionEffectType.NONE && effectsNode.hasDisplayList() && canvas.isHardwareAccelerated) {
+            // 1. Draw isolated effects RenderNode underneath cursor head (paused in suppressed Hybrid regions for Click Highlight).
+            val drawEffectsNow = effectConfig.enabled && effectConfig.type != MotionEffectType.NONE &&
+                !(effectConfig.type == MotionEffectType.CLICK_HIGHLIGHT && suppressOverlayHeadForFallback && fullCursorEnabled)
+            if (drawEffectsNow && effectsNode.hasDisplayList() && canvas.isHardwareAccelerated) {
                 canvas.drawRenderNode(effectsNode)
-            } else if (effectConfig.enabled && effectConfig.type != MotionEffectType.NONE) {
+            } else if (drawEffectsNow) {
                 engine.draw(canvas, SystemClock.uptimeMillis(), effectConfig, density)
             }
 
@@ -2013,6 +2243,9 @@ object CursorFxEffectOverlay {
             }
             val eff = effectConfig
             if (eff.enabled && eff.type != MotionEffectType.NONE) {
+                if (eff.type == MotionEffectType.CLICK_HIGHLIGHT) {
+                    return !pendingClicks.isEmpty() || engine.hasActiveClickRipples
+                }
                 if (engine.activeParticleCount > 0 || eff.type == MotionEffectType.NEON_GLOW || eff.type == MotionEffectType.HIGHLIGHT_RING) {
                     return true
                 }
@@ -2187,8 +2420,25 @@ object CursorFxEffectOverlay {
             val nowMs = SystemClock.uptimeMillis()
             val eff = effectConfig
             var effectsActive = false
+            var effectClearFlush = false
             var effectSkipped = false
-            if (eff.enabled && eff.type != MotionEffectType.NONE) {
+            if (eff.enabled && eff.type == MotionEffectType.CLICK_HIGHLIGHT) {
+                val hadRipples = engine.hasActiveClickRipples
+                if (suppressOverlayHeadForFallback && fullCursorEnabled) {
+                    pendingClicks.clear()
+                    if (hadRipples) {
+                        engine.clearClickRipples()
+                        effectClearFlush = true
+                    }
+                } else {
+                    while (true) {
+                        val c = pendingClicks.poll() ?: break
+                        engine.emitClickHighlight(c.localX, c.localY, nowMs, c.colorArgb, c.maxRadiusPx)
+                    }
+                    effectsActive = engine.step(nowMs, null, null, eff, density)
+                    if (hadRipples && !effectsActive) effectClearFlush = true
+                }
+            } else if (eff.enabled && eff.type != MotionEffectType.NONE) {
                 val effMinMs = (1000L / minOf(eff.targetFps, eff.quality.fpsCap).coerceIn(15, 60)).coerceAtLeast(16L)
                 if (dropped) {
                     effectSkipped = true
@@ -2200,6 +2450,9 @@ object CursorFxEffectOverlay {
                 } else {
                     effectsActive = engine.activeParticleCount > 0 || eff.type == MotionEffectType.NEON_GLOW || eff.type == MotionEffectType.HIGHLIGHT_RING
                 }
+            } else if (engine.activeParticleCount > 0) {
+                engine.reset()
+                effectClearFlush = true
             }
 
             val hasNewSample = sample != null && sample.validPos && sample.sampleTimeNs != lastDrawnSampleNs
@@ -2212,7 +2465,8 @@ object CursorFxEffectOverlay {
             } else null
             val aniTicking = asset?.isAnimated == true
 
-            if (forceDraw || hasNewSample || suppressChanged || effectsActive || aniTicking || calibrationDebugEnabled) {
+            val needDraw = forceDraw || hasNewSample || suppressChanged || effectsActive || effectClearFlush || aniTicking || calibrationDebugEnabled
+            if (needDraw) {
                 val canvas = runCatching { holder.lockHardwareCanvas() }.getOrNull()
                 if (canvas != null) {
                     var bitmapPresent = false
@@ -2222,7 +2476,9 @@ object CursorFxEffectOverlay {
                     try {
                         lastDrawnSuppressed = suppressOverlayHeadForFallback
                         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-                        if (eff.enabled && eff.type != MotionEffectType.NONE) {
+                        val drawEffectsNow = eff.enabled && eff.type != MotionEffectType.NONE &&
+                            !(eff.type == MotionEffectType.CLICK_HIGHLIGHT && suppressOverlayHeadForFallback && fullCursorEnabled)
+                        if (drawEffectsNow) {
                             engine.draw(canvas, nowMs, eff, density)
                         }
                         var activeFrame: CursorRenderCache.CachedFrame? = null
@@ -2295,7 +2551,12 @@ object CursorFxEffectOverlay {
                     val ageNs = (SystemClock.elapsedRealtimeNanos() - sample.sampleTimeNs).coerceAtLeast(0L)
                     metrics.recordRenderFrame(ageNs, dropped, effectSkipped, engine.activeParticleCount, SystemClock.elapsedRealtimeNanos())
                 }
-                scheduleNextOnRenderThread(mode, gen, immediate = false)
+                val keepTicking = forceDraw || hasNewSample || suppressChanged || effectsActive || aniTicking || calibrationDebugEnabled
+                if (keepTicking) {
+                    scheduleNextOnRenderThread(mode, gen, immediate = false)
+                } else {
+                    scheduler.enterIdleSleep()
+                }
             } else {
                 scheduler.enterIdleSleep()
             }

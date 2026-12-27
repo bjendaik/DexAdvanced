@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object CursorFxClient {
     private const val PROCESS_SUFFIX = "cursorfx"
-    private const val SERVICE_VERSION = 5
+    private const val SERVICE_VERSION = 6
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val MAX_BIND_ATTEMPTS = 2
     private const val RETRY_SETTLE_MS = 300L
@@ -43,6 +43,9 @@ object CursorFxClient {
         val pointerType: Int,
         val pointerSource: String,
         val forceHideActive: Boolean,
+        val leftClickCount: Int = 0,
+        val rightClickCount: Int = 0,
+        val clickMonitorActive: Boolean = false,
         val sampleTimeNs: Long,
         val binderRttNs: Long,
     )
@@ -250,6 +253,21 @@ object CursorFxClient {
     suspend fun emergencyRestoreAll(context: Context, reason: String): CursorFxPolicy.ServiceReply =
         callService(context) { it.emergencyRestoreAll(reason) }
 
+    /** Enables or disables the passive Shizuku mouse click monitor (only active when Click Highlight is chosen). */
+    fun setClickMonitorEnabledDirect(enabled: Boolean, dexDisplayId: Int): Boolean {
+        val svc = boundService ?: return false
+        val binder = boundBinder ?: return false
+        if (!binder.isBinderAlive) return false
+        return try {
+            svc.setClickMonitorEnabled(enabled, dexDisplayId)
+        } catch (_: DeadObjectException) {
+            clearCachedReferences()
+            false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     /**
      * Dedicated-thread synchronous Binder read (never call on UI thread!).
      * At most one request in flight; attaches monotonic nanosecond timestamp & exact Binder RTT.
@@ -268,6 +286,9 @@ object CursorFxClient {
                 arr[4] > 0.5f -> "poll"
                 else -> "unknown"
             }
+            val leftClicks = if (arr.size >= 7) arr[6].toInt() else 0
+            val rightClicks = if (arr.size >= 8) arr[7].toInt() else 0
+            val clickMonActive = arr.size >= 9 && arr[8] > 0.5f
             CursorFrameSample(
                 x = arr[0],
                 y = arr[1],
@@ -275,6 +296,9 @@ object CursorFxClient {
                 pointerType = arr[3].toInt(),
                 pointerSource = src,
                 forceHideActive = arr[5] > 0.5f,
+                leftClickCount = leftClicks,
+                rightClickCount = rightClicks,
+                clickMonitorActive = clickMonActive,
                 sampleTimeNs = t1,
                 binderRttNs = (t1 - t0).coerceAtLeast(0L),
             )

@@ -124,7 +124,8 @@
     <string name="cfx_label_shadow">Drop shadow</string>
     <string name="cfx_label_shadow_radius">Shadow blur: %1$.1f px</string>
 
-    <string name="cfx_effect_none">Off</string>
+    <string name="cfx_effect_none">No effect</string>
+    <string name="cfx_effect_click_highlight">Mouse Click Highlight</string>
     <string name="cfx_effect_trail">Cursor Trail</string>
     <string name="cfx_effect_sparkles">Star Sparkles</string>
     <string name="cfx_effect_neon_glow">Neon Glow</string>
@@ -132,6 +133,16 @@
     <string name="cfx_effect_bubbles">Light Bubbles</string>
     <string name="cfx_effect_highlight_ring">Highlight Ring</string>
     <string name="cfx_effect_preview_hint">Live preview · drag to test motion</string>
+    <string name="cfx_click_preview_hint">Tap preview or use buttons below to test click highlight</string>
+    <string name="cfx_effect_none_preview_hint">No effect active · custom cursor stays enabled</string>
+    <string name="cfx_label_left_click_color">Left click color</string>
+    <string name="cfx_label_right_click_color">Right click color</string>
+    <string name="cfx_btn_test_left_click">Test left click</string>
+    <string name="cfx_btn_test_right_click">Test right click</string>
+    <string name="cfx_btn_pick_color">Color picker</string>
+    <string name="cfx_dialog_pick_color_title">Choose color</string>
+    <string name="cfx_label_hex_color">HEX color</string>
+    <string name="cfx_hex_invalid">Enter a valid 6-digit HEX code (e.g. #38A7FF)</string>
     <string name="cfx_label_effect_enable">Enable motion effects on DeX</string>
     <string name="cfx_effect_overlay_running">Hardware-accelerated overlay active on DeX (non-touchable, Binder tracking, overload effect skip).</string>
     <string name="cfx_effect_overlay_desc">Renders effects independently from cursor head priority without blocking clicks or touch.</string>

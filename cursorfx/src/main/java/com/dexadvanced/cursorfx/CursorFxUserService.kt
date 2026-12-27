@@ -15,19 +15,23 @@ import android.provider.Settings
 import android.view.PointerIcon
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.FileInputStream
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.lang.reflect.Proxy
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.system.exitProcess
 
 /**
- * Shizuku UID 2000 UserService for CursorFX 0.1.0-dev.8.
+ * Shizuku UID 2000 UserService for CursorFX 0.1.0-dev.10.
  *
  * Capabilities:
  * - Native Mode (DEV.1/DEV.2): `PointerIcon.semSetDefaultPointerIcon` / `IInputManager.setDefaultPointerIcon`.
@@ -38,8 +42,8 @@ import kotlin.system.exitProcess
  * - Authoritative in-process Binder `WindowManagerService` dump (`IBinder.dump`, zero shell spawn)
  *   detecting `mIsForceHiddenNonSystemOverlayWindow`, `mPolicyVisibility`, `Surface: shown`, and
  *   Z-order obstructing windows (DeX App Drawer, Taskbar Popups, File Pickers) off the hot path.
- * - Single-call ultra-fast `readCursorFrameFast(displayId, usePhysical)` returning position + pointer type
- *   + hide state with zero shell spawning and zero coordinate logging.
+ * - Passive read-only `/dev/input/event*` mouse button monitor (DEV.10) piggybacked onto
+ *   `readCursorFrameFast` with zero extra per-frame Binder calls, zero shell spawns, and zero event blocking.
  */
 class CursorFxUserService @JvmOverloads constructor(
     private val context: Context? = null,
@@ -48,6 +52,7 @@ class CursorFxUserService @JvmOverloads constructor(
     private val lock = Any()
     private val fastLock = Any()
     private val dumpLock = Any()
+    private val clickLock = Any()
     private val scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "cursorfx_runtime").apply { isDaemon = true }
     }
@@ -55,6 +60,14 @@ class CursorFxUserService @JvmOverloads constructor(
         Thread(runnable, "cursorfx_wm_dump_drain").apply { isDaemon = true }
     }
     private val tier2VisTracker = OverlayVisibilityMonitor.VisibilityHysteresisTracker()
+
+    // DEV.10 Passive mouse click monitor state (read-only /dev/input/event*, zero event blocking, zero shell spawn).
+    private val clickMonitorEnabled = AtomicBoolean(false)
+    private val leftClickCounter = AtomicInteger(0)
+    private val rightClickCounter = AtomicInteger(0)
+    private val activeEvdevStreams = ConcurrentHashMap<String, FileInputStream>()
+    private val activeEvdevThreads = ConcurrentHashMap<String, Thread>()
+    @Volatile private var clickRescanTask: ScheduledFuture<*>? = null
 
     // Cached handles for low-latency fast path (never spawns shell processes, never logs coordinates).
     @Volatile private var cachedInputBinder: IBinder? = null
@@ -1006,9 +1019,141 @@ class CursorFxUserService @JvmOverloads constructor(
      * - `[4]` = pointer source (`2f`=listener, `1f`=poll, `0f`=unknown)
      * - `[5]` = 1f if `forceHideActive`, else 0f
      */
+    /**
+     * DEV.10 Passive Mouse Click Monitor (Shizuku UID 2000, group `input`):
+     * - Opens ONLY `/dev/input/event*` nodes that advertise `BTN_LEFT (272)` or `BTN_RIGHT (273)` in
+     *   `/sys/class/input/eventN/device/capabilities/key` with read-only `FileInputStream`.
+     * - 100% passive: NEVER intercepts, delays, filters, consumes, or re-injects mouse events.
+     * - Zero shell spawning (`getevent` is never executed), zero `dumpsys`, zero extra per-frame Binder calls.
+     * - Automatically stops and closes all FDs when Click Highlight is deselected or service stops.
+     */
+    override fun setClickMonitorEnabled(enabled: Boolean, dexDisplayId: Int): Boolean = synchronized(clickLock) {
+        if (!enabled) {
+            stopClickMonitorLocked()
+            return@synchronized true
+        }
+        val wasEnabled = clickMonitorEnabled.getAndSet(true)
+        scanAndAttachMouseEvdevDevicesLocked()
+        if (!wasEnabled && clickRescanTask == null) {
+            // Lightweight 4s hotplug check (pure filename listing, zero Binder/shell calls) to pick up
+            // Bluetooth/USB mice connected after Click Highlight was enabled.
+            clickRescanTask = scheduler.scheduleAtFixedRate(
+                {
+                    if (clickMonitorEnabled.get()) {
+                        synchronized(clickLock) {
+                            if (clickMonitorEnabled.get()) {
+                                scanAndAttachMouseEvdevDevicesLocked()
+                            }
+                        }
+                    }
+                },
+                4_000L,
+                4_000L,
+                TimeUnit.MILLISECONDS,
+            )
+        }
+        activeEvdevStreams.isNotEmpty()
+    }
+
+    private fun stopClickMonitorLocked() {
+        clickMonitorEnabled.set(false)
+        clickRescanTask?.cancel(false)
+        clickRescanTask = null
+        for ((_, stream) in activeEvdevStreams) {
+            runCatching { stream.close() }
+        }
+        activeEvdevStreams.clear()
+        for ((_, thread) in activeEvdevThreads) {
+            runCatching { thread.interrupt() }
+        }
+        activeEvdevThreads.clear()
+    }
+
+    private fun scanAndAttachMouseEvdevDevicesLocked() {
+        val sysInputDir = File("/sys/class/input")
+        val nodes = runCatching { sysInputDir.listFiles() }.getOrNull() ?: return
+        val is64Bit = Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()
+        val wordBits = if (is64Bit) 64 else 32
+        val structSize = if (is64Bit) 24 else 16
+
+        for (node in nodes) {
+            val name = node.name
+            if (!name.startsWith("event")) continue
+            val devPath = "/dev/input/$name"
+            if (activeEvdevStreams.containsKey(devPath)) continue
+
+            val capsFile = File(node, "device/capabilities/key")
+            val capsHex = runCatching { capsFile.readText() }.getOrNull() ?: continue
+            if (!CursorClickHighlight.EvdevMouseParser.hasMouseButtonsCapability(capsHex, wordBits)) continue
+
+            val stream = runCatching { FileInputStream(File(devPath)) }.getOrNull() ?: continue
+            activeEvdevStreams[devPath] = stream
+            val readerThread = Thread(
+                {
+                    runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+                    val buf = ByteArray(structSize * 8)
+                    var carry = 0
+                    try {
+                        while (clickMonitorEnabled.get() && !Thread.currentThread().isInterrupted) {
+                            val n = stream.read(buf, carry, buf.size - carry)
+                            if (n <= 0) break
+                            val total = carry + n
+                            var pos = 0
+                            while (pos + structSize <= total) {
+                                val btn = if (is64Bit) {
+                                    CursorClickHighlight.EvdevMouseParser.parseInputEvent64(buf, pos)
+                                } else {
+                                    CursorClickHighlight.EvdevMouseParser.parseInputEvent32(buf, pos)
+                                }
+                                when (btn) {
+                                    CursorClickHighlight.ClickButton.LEFT -> {
+                                        leftClickCounter.updateAndGet { (it + 1) % CursorClickHighlight.COUNTER_WRAP_MODULO }
+                                    }
+                                    CursorClickHighlight.ClickButton.RIGHT -> {
+                                        rightClickCounter.updateAndGet { (it + 1) % CursorClickHighlight.COUNTER_WRAP_MODULO }
+                                    }
+                                    null -> Unit
+                                }
+                                pos += structSize
+                            }
+                            carry = total - pos
+                            if (carry > 0 && pos > 0) {
+                                System.arraycopy(buf, pos, buf, 0, carry)
+                            }
+                        }
+                    } catch (_: Throwable) {
+                        // Device unplugged or closed on stopClickMonitorLocked()
+                    } finally {
+                        runCatching { stream.close() }
+                        activeEvdevStreams.remove(devPath, stream)
+                        activeEvdevThreads.remove(devPath)
+                    }
+                },
+                "cursorfx_evdev_$name",
+            ).apply {
+                isDaemon = true
+                start()
+            }
+            activeEvdevThreads[devPath] = readerThread
+        }
+    }
+
+    /**
+     * Single-call ultra-fast frame sample returning `float[9]`:
+     * - `[0]` = x, `[1]` = y, `[2]` = 1f if valid position else 0f
+     * - `[3]` = current Pointer Type ID (from listener if active, else throttled poll)
+     * - `[4]` = pointer source (`2f`=listener, `1f`=poll, `0f`=unknown)
+     * - `[5]` = 1f if `forceHideActive`, else 0f
+     * - `[6]` = passive left-click wrapping counter (DEV.10, zero extra Binder calls)
+     * - `[7]` = passive right-click wrapping counter (DEV.10, zero extra Binder calls)
+     * - `[8]` = 1f if passive click monitor is actively reading mouse device(s), else 0f
+     */
     override fun readCursorFrameFast(dexDisplayId: Int, usePhysical: Boolean): FloatArray {
         ensureFastInputHandles()
-        val manager = cachedInputManager ?: return floatArrayOf(0f, 0f, 0f, 1000f, 0f, if (forceHideActive) 1f else 0f)
+        val leftClicks = leftClickCounter.get().toFloat()
+        val rightClicks = rightClickCounter.get().toFloat()
+        val clickMon = if (clickMonitorEnabled.get() && activeEvdevStreams.isNotEmpty()) 1f else 0f
+        val manager = cachedInputManager ?: return floatArrayOf(0f, 0f, 0f, 1000f, 0f, if (forceHideActive) 1f else 0f, leftClicks, rightClicks, clickMon)
         val displayArg = if (dexDisplayId >= 0) dexDisplayId else 0
 
         val posMethod = if (usePhysical && cachedPhysicalPosMethod != null) cachedPhysicalPosMethod else cachedLogicalPosMethod
@@ -1064,7 +1209,7 @@ class CursorFxUserService @JvmOverloads constructor(
             ptrSource = 1f
         }
 
-        return floatArrayOf(x, y, valid, ptrType.toFloat(), ptrSource, if (forceHideActive) 1f else 0f)
+        return floatArrayOf(x, y, valid, ptrType.toFloat(), ptrSource, if (forceHideActive) 1f else 0f, leftClicks, rightClicks, clickMon)
     }
 
     override fun readCursorPositionFast(dexDisplayId: Int): FloatArray {
@@ -1315,6 +1460,9 @@ class CursorFxUserService @JvmOverloads constructor(
     }
 
     override fun destroy() {
+        synchronized(clickLock) {
+            stopClickMonitorLocked()
+        }
         synchronized(lock) {
             cancelTimedHideTestLocked()
             stopAniPlaybackLocked()
@@ -2330,7 +2478,7 @@ class CursorFxUserService @JvmOverloads constructor(
 
     private fun appendEnvHeader(diag: StringBuilder, dexDisplayId: Int) {
         diag.appendLine("=== CursorFX Diagnostics ===")
-        diag.appendLine("module=cursorfx version=0.1.0-dev.9 uid=${Process.myUid()} pid=${Process.myPid()}")
+        diag.appendLine("module=cursorfx version=0.1.0-dev.10 uid=${Process.myUid()} pid=${Process.myPid()}")
         diag.appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         diag.appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT} oneui=${readProp("ro.build.version.oneui")}")
         diag.appendLine("dexDisplayId=$dexDisplayId")
