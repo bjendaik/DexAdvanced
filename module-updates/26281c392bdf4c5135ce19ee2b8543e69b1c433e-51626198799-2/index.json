@@ -132,7 +132,7 @@
       "id": "cursorfx",
       "title": "Cursor Effects",
       "description": "Automatic Hybrid Cursor engine for Samsung DeX with Windows CUR/ANI/ZIP themes, system popup coverage, Samsung pointer size sync, and motion effects via Shizuku UID 2000.",
-      "version": "0.1.0-dev.13",
+      "version": "0.1.0-dev.14",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -168,33 +168,33 @@
       },
       "filename": "DexAdvanced-cursorfx.apk",
       "size": 1163629,
-      "sha256": "7288f23d1237342c76c02a918d5c867a62b144c66f6dd04eaae7764eed45ffc8",
+      "sha256": "cde61c1ec457255a697c3fdc566d94ca8870064e36f31569bc3fa88642b2bdb3",
       "releaseNotes": {
-        "version": "0.1.0-dev.13",
+        "version": "0.1.0-dev.14",
         "releaseDate": "2026-12-27",
         "translations": {
           "en": {
             "features": [
-              "Redesigned Cursor Theme, Cursor Customization, and Effects into a modern connected horizontal browser-style tab bar seamlessly joined to the content panel below, with soft rounded corners, neutral inactive tabs, and automatic Light/Dark theme adaptation.",
-              "Added a reusable interactive HSV Color Picker for CursorFX effect colors featuring a 2D saturation/brightness pad, Hue spectrum slider, popular quick presets, validated HEX input, current vs. selected comparison, and a lightweight static live preview."
+              "Fixed CursorFX's scale multiplier at 90% (0.9f) relative to Samsung's synced pointer size (100% -> 90%, 150% -> 135%, 200% -> 180%) in a single canonical place so preview, custom bitmaps, overlay, and native fallback stay consistent with zero double scaling."
             ],
             "fixes": [
-              "Retired Mouse Click Highlight from the Effects UI (removed selector chip, left/right click color options, and dedicated click preview) and prevented it from activating even when legacy configurations previously had it enabled."
+              "Unified text colors, typography weights, and DexAdvanced palette surface tokens across all three tabs, dialogs, and Color Picker in both Light and Dark themes (eliminating Material 3 fallback tints and LocalContentColor mismatches)."
             ],
             "improvements": [
-              "UI-only patch built cleanly on the stable DEV12 baseline: preserves HardwareNodeCursorView, low-latency rendering, Choreographer scheduling, Frame Readiness Handshake, Screen Edge/Taskbar/App Drawer/protected window fallbacks, background runtime, and full Multi Monitor compatibility."
+              "Removed the redundant Edit button in Cursor Theme (keeping only Apply) and hid the separate cursor size section in Cursor Customization since sizing now follows Samsung Settings automatically at a fixed 90% factor.",
+              "Zero changes to Multi Monitor, WindowDragAssist, Base, Core, HardwareNodeCursorView, rendering pipeline, or DEV12/DEV13 fallback behavior."
             ]
           },
           "vi": {
             "features": [
-              "Thiết kế lại ba mục Giao diện con trỏ, Tùy chỉnh con trỏ và Hiệu ứng thành thanh tab ngang kiểu trình duyệt hiện đại nối liền trực tiếp với khung nội dung bên dưới, bo góc mềm mại, tab chưa chọn nền trung tính và tự đồng bộ giao diện sáng/tối theo hệ thống.",
-              "Bổ sung bảng chọn màu HSV trực quan có thể tái sử dụng cho màu hiệu ứng CursorFX với vùng chọn độ bão hòa/độ sáng 2D, thanh sắc màu (Hue), bảng màu phổ biến, nhập mã HEX, so sánh màu hiện tại/đang chọn và xem trước trực tiếp nhẹ nhàng."
+              "Cố định hệ số kích thước CursorFX ở 90% (0.9f) so với kích thước đồng bộ từ Samsung Settings (100% -> 90%, 150% -> 135%, 200% -> 180%) tại một điểm duy nhất để preview, bitmap, overlay và native fallback luôn đồng nhất, không cộng dồn scale."
             ],
             "fixes": [
-              "Gỡ bỏ Mouse Click Highlight khỏi giao diện Hiệu ứng (ẩn lựa chọn, màu chuột trái/phải và preview riêng) đồng thời bảo đảm tính năng không còn được kích hoạt kể cả với cấu hình cũ từng bật."
+              "Đồng bộ màu chữ, font weight và các surface token theo đúng bảng màu DexAdvanced trên cả ba tab, hộp thoại và Color Picker ở cả chế độ sáng/tối (loại bỏ màu fallback lệch tone và lệch LocalContentColor)."
             ],
             "improvements": [
-              "Bản vá thuần giao diện trên baseline DEV12 ổn định: giữ nguyên hoàn toàn HardwareNodeCursorView, pipeline độ trễ thấp, Choreographer, Frame Readiness Handshake, fallback cạnh màn hình/Taskbar/App Drawer/cửa sổ hệ thống, chạy nền và tương thích Multi Monitor."
+              "Loại bỏ nút Chỉnh sửa trùng lặp ở tab Giao diện con trỏ (chỉ giữ nút Áp dụng) và ẩn mục chỉnh kích thước con trỏ riêng vì CursorFX đã tự đồng bộ theo Samsung Settings với hệ số cố định 90%.",
+              "Không thay đổi Multi Monitor, WindowDragAssist, Base, Core, HardwareNodeCursorView, pipeline dựng hình hay cơ chế fallback của DEV12/DEV13."
             ]
           }
         }
