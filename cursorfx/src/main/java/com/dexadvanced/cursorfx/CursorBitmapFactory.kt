@@ -435,7 +435,13 @@ object CursorBitmapFactory {
             }
         }
 
-        val mainPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        val exactOneToOne = targetW == source.width && targetH == source.height && c.rotationDegrees == 0f
+        val mainFlags = if (exactOneToOne) {
+            Paint.ANTI_ALIAS_FLAG
+        } else {
+            Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG
+        }
+        val mainPaint = Paint(mainFlags).apply {
             alpha = alphaInt
             if (c.tintImported) {
                 colorFilter = PorterDuffColorFilter(c.fillColorArgb, PorterDuff.Mode.SRC_ATOP)

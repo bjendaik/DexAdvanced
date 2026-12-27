@@ -130,7 +130,7 @@ fun CursorFxPanel(
     val state by CursorFxController.uiState.collectAsStateWithLifecycle()
     val profile = state.activeProfile
     val settings = state.settings
-    val effectiveSizePx = SamsungPointerSizeSync.independentTargetSizePx()
+    val effectiveSizePx = SamsungPointerSizeSync.effectiveSizePxForRawStep(state.observedSamsungRawStep)
     val targetDexDensityDpi = remember(context, dexDisplayId) {
         CursorFxController.detectDexDisplayDensityDpi(context, dexDisplayId)
     }

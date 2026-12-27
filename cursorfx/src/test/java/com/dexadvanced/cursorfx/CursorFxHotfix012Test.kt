@@ -50,36 +50,37 @@ class CursorFxHotfix012Test {
     }
 
     @Test
-    fun independentCursorSizeStaysFixedAndCompensatesSamsungSteps1To6() {
-        val target = SamsungPointerSizeSync.independentTargetSizePx()
-        assertEquals(43, target)
+    fun syncedSizeFollowsSamsungAndKeepsNativeInputSharpAt43Px() {
+        assertEquals(43, SamsungPointerSizeSync.effectiveSizePxForRawStep(1))  // 100% -> 90% (43px)
+        assertEquals(65, SamsungPointerSizeSync.effectiveSizePxForRawStep(2))  // 150% -> 135% (65px)
+        assertEquals(86, SamsungPointerSizeSync.effectiveSizePxForRawStep(3))  // 200% -> 180% (86px)
+        assertEquals(108, SamsungPointerSizeSync.effectiveSizePxForRawStep(4)) // 250% -> 225% (108px)
+        assertEquals(130, SamsungPointerSizeSync.effectiveSizePxForRawStep(5)) // 300% -> 270% (130px)
+        assertEquals(151, SamsungPointerSizeSync.effectiveSizePxForRawStep(6)) // 350% -> 315% (151px)
 
-        // Independent native fallback input shrinks to cancel Samsung's (rawStep + 1) / 2 multiplier.
-        assertEquals(43, SamsungPointerSizeSync.nativeInputSizePxForRawStep(1)) // 1.0x -> 43.0px
-        assertEquals(29, SamsungPointerSizeSync.nativeInputSizePxForRawStep(2)) // 1.5x -> 43.5px
-        assertEquals(22, SamsungPointerSizeSync.nativeInputSizePxForRawStep(3)) // 2.0x -> 44.0px
-        assertEquals(17, SamsungPointerSizeSync.nativeInputSizePxForRawStep(4)) // 2.5x -> 42.5px
-        assertEquals(14, SamsungPointerSizeSync.nativeInputSizePxForRawStep(5)) // 3.0x -> 42.0px
-        assertEquals(12, SamsungPointerSizeSync.nativeInputSizePxForRawStep(6)) // 3.5x -> 42.0px
-
+        // Native input stays crisp at 43px across ALL Samsung steps (never shrunk to blurry 22px/29px!).
         for (rawStep in 1..6) {
+            val targetPx = SamsungPointerSizeSync.effectiveSizePxForRawStep(rawStep)
             val inputPx = SamsungPointerSizeSync.nativeInputSizePxForRawStep(rawStep)
             val renderedBySamsung = inputPx * SamsungPointerSizeSync.scaleForRawStep(rawStep)
+            assertEquals("Native input must stay crisp at 43px for rawStep=$rawStep", 43, inputPx)
             assertEquals(
-                "Rendered size must stay ~43px independent of Samsung rawStep=$rawStep",
-                target.toFloat(),
+                "Rendered native fallback must match synced Full Overlay within 2px at rawStep=$rawStep",
+                targetPx.toFloat(),
                 renderedBySamsung,
-                1.5f,
+                2.0f,
             )
         }
 
-        // Aspect ratio + hotspot stay proportional for independent 43x32 target at 200% (step 3).
-        val nw = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(43, 3)
-        val nh = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(32, 3)
-        assertEquals(22, nw)
-        assertEquals(16, nh)
-        assertEquals(6f * (nw / 43f), 3.07f, 0.05f)
-        assertEquals(4f * (nh / 32f), 2.0f, 0.01f)
+        // Aspect ratio + hotspot stay proportional when targeting 43x32 directly from source at 200% (step 3).
+        val fullW = 86
+        val fullH = 64
+        val nw = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(fullW, 3)
+        val nh = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(fullH, 3)
+        assertEquals(43, nw)
+        assertEquals(32, nh)
+        assertEquals(6f, 12f * (nw.toFloat() / fullW), 0.01f)
+        assertEquals(4f, 8f * (nh.toFloat() / fullH), 0.01f)
     }
 
     @Test

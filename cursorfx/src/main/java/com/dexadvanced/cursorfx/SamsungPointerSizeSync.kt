@@ -75,16 +75,23 @@ object SamsungPointerSizeSync {
     fun effectiveCursorPercentForStep(step: Int): Int = (effectiveCursorScaleForStep(step) * 100f).roundToInt()
 
     /**
-     * Legacy coupled pixel size (`BASE_POINTER_SIZE_PX * samsungCursorScale * 0.9f`):
+     * Samsung-synced target pixel size (`BASE_POINTER_SIZE_PX * scaleForRawStep * 0.9f`):
+     * `43px` at Samsung 100% (90%), `65px` at Samsung 150% (135%), `86px` at Samsung 200% (180%),
+     * `108px` at 250%, `130px` at 300%, `151px` at 350% (clamped to `32..160`).
+     */
+    fun effectiveSizePxForRawStep(rawStep: Int): Int =
+        (BASE_POINTER_SIZE_PX * scaleForRawStep(rawStep) * CURSORFX_SCALE_FACTOR).roundToInt().coerceIn(32, 160)
+
+    /**
+     * Samsung-synced pixel size (`BASE_POINTER_SIZE_PX * samsungCursorScale * 0.9f`):
      * `43px` at Samsung 100% (90%), `65px` at Samsung 150% (135%), `86px` at Samsung 200% (180%).
-     * Retained for reference/tests; 0.1.2-dev.2 uses [independentTargetSizePx] for display.
      */
     fun effectiveSizePxForStep(step: Int): Int =
-        (BASE_POINTER_SIZE_PX * effectiveCursorScaleForStep(step)).roundToInt().coerceIn(32, 128)
+        effectiveSizePxForRawStep(clampUiStep(step))
 
     /**
      * Compensates Samsung One UI's native `PointerIcon` scaling (`scale = (rawStep + 1) / 2f`)
-     * for any desired rendered [targetPx] without changing CursorFX's own target size.
+     * for any desired rendered [targetPx].
      */
     fun nativeInputSizeForTargetAndRawStep(targetPx: Int, rawSamsungStep: Int): Int {
         val samsungScale = scaleForRawStep(rawSamsungStep)
@@ -99,11 +106,11 @@ object SamsungPointerSizeSync {
         nativeInputSizeForTargetAndRawStep(targetPx, step)
 
     /**
-     * Independent native `PointerIcon` input pixel size whose rendered size after Samsung scaling
-     * matches [independentTargetSizePx] (`43px` at 100%, `29px` at 150%, `22px` at 200%).
+     * Native `PointerIcon` input pixel size whose rendered size after Samsung scaling matches
+     * [effectiveSizePxForRawStep] (`43px` across steps 1..6 — never downsampled to blurry 22px/29px!).
      */
     fun nativeInputSizePxForRawStep(rawSamsungStep: Int): Int =
-        nativeInputSizeForTargetAndRawStep(independentTargetSizePx(), rawSamsungStep)
+        nativeInputSizeForTargetAndRawStep(effectiveSizePxForRawStep(rawSamsungStep), rawSamsungStep)
 
     /** Single native `PointerIcon` input pixel size matching [effectiveSizePxForStep] after Samsung scaling. */
     fun nativeInputSizePxForStep(step: Int): Int =

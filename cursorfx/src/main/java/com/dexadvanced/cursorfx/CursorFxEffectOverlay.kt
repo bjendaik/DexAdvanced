@@ -811,7 +811,7 @@ object CursorFxEffectOverlay {
         }
         if (!CursorFxClient.ensureConnected(app)) return false
 
-        val effectiveSize = SamsungPointerSizeSync.independentTargetSizePx()
+        val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForRawStep(samsungRawStep)
         currentEffectivePointerSizePx = effectiveSize
         val cache = prebuiltCache ?: CursorRenderCache.build(app, profile, effectiveSize, samsungRawStep)
         updateRenderCache(cache)

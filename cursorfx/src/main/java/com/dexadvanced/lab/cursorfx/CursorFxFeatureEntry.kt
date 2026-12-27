@@ -188,9 +188,9 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         return buildList {
             val rawStep = com.dexadvanced.cursorfx.SamsungPointerSizeSync.readRawSystemStepString(context) ?: "null"
             val largePtr = com.dexadvanced.cursorfx.SamsungPointerSizeSync.readLargePointerIconEnabled(context)?.toString() ?: "null"
-            val indepSize = com.dexadvanced.cursorfx.SamsungPointerSizeSync.independentTargetSizePx()
-            add("cursorfx.version=0.1.2-dev.2")
-            add("cursorfx.engine=automatic_hybrid,bgService=${com.dexadvanced.cursorfx.CursorFxRuntimeService.isRunning()},backend=${tel.renderBackend.key},indepSize=${indepSize}px,samsungRawStep=$rawStep,largePtr=$largePtr")
+            val targetSize = com.dexadvanced.cursorfx.SamsungPointerSizeSync.effectiveSizePxForRawStep(ui.observedSamsungRawStep)
+            add("cursorfx.version=0.1.2-dev.3")
+            add("cursorfx.engine=automatic_hybrid,bgService=${com.dexadvanced.cursorfx.CursorFxRuntimeService.isRunning()},backend=${tel.renderBackend.key},targetSize=${targetSize}px,samsungRawStep=$rawStep,largePtr=$largePtr")
             add("cursorfx.scheduler=mode=${ts.schedulerMode.key},gen=${ts.schedulerGeneration},stall=${ts.stallReason},fbSwitches=${ts.fallbackSwitchCount},priRecov=${ts.primaryRecoveryCount},headDrawSeq=${ts.cursorHeadDrawSeq},sig=${ts.submissionSignalKind}")
             add("cursorfx.phase=${ui.phase.name},overlay=${tel.running},alpha=${tel.overlayAlpha},forceHide=${tel.forceHideActive},region=${tel.regionState},popup=${tel.popupSummary}")
             add("cursorfx.perf=${tel.perf.formatCompact()}")

@@ -142,10 +142,93 @@ class CursorRenderCache private constructor(
             }
         }
 
+        private fun encodeRenderedNativeFallback(
+            rendered: CursorBitmapFactory.RenderedCursor,
+            cleanStep: Int,
+        ): EncodedNativeFallback = EncodedNativeFallback(
+            pngBytes = CursorBitmapFactory.encodePng(rendered.bitmap),
+            hotspotX = rendered.hotspotX,
+            hotspotY = rendered.hotspotY,
+            width = rendered.bitmap.width,
+            height = rendered.bitmap.height,
+            samsungStep = cleanStep,
+        )
+
+        /**
+         * Single-pass Native Bitmap Fallback builder directly from the original highest-quality
+         * cursor asset (`.cur`/`.ani`/`.png`) at [nativeTargetSizePx] (~43px across Samsung 100%-200%).
+         * Eliminates the DEV1/DEV2 double-resize pass (`source -> 86px -> 43px`) that softened edges
+         * and blurred borders when Samsung scaled the native `PointerIcon` back up on the taskbar.
+         */
+        private fun buildNativeFallbackFromSource(
+            context: Context,
+            profile: CursorProfile,
+            normalBaseApp: CursorAppearanceConfig,
+            nativeTargetSizePx: Int,
+            cleanStep: Int,
+        ): EncodedNativeFallback? {
+            val normalSlot = profile.schemeSlots[CursorRole.NORMAL]
+            val useBaseAsset = normalBaseApp.sourceKind != CursorSourceKind.BUILTIN && !normalBaseApp.assetFile.isNullOrBlank()
+            val assetFile = when {
+                useBaseAsset -> normalBaseApp.assetFile
+                normalSlot != null -> normalSlot.assetFile
+                else -> return null
+            } ?: return null
+
+            val isAni = (useBaseAsset && normalBaseApp.sourceKind == CursorSourceKind.IMPORTED_ANI) ||
+                (!useBaseAsset && normalSlot?.format == "ani") ||
+                assetFile.endsWith(".ani", ignoreCase = true)
+
+            val nativeApp = if (useBaseAsset) {
+                normalBaseApp.copy(sizePx = nativeTargetSizePx).normalizedForDev5(nativeTargetSizePx)
+            } else {
+                val slot = normalSlot ?: return null
+                normalBaseApp.copy(
+                    sourceKind = if (isAni) CursorSourceKind.IMPORTED_ANI else CursorSourceKind.IMPORTED_STATIC,
+                    assetFile = slot.assetFile,
+                    sizePx = nativeTargetSizePx,
+                    hotspotNormX = slot.hotspotNormX,
+                    hotspotNormY = slot.hotspotNormY,
+                ).normalizedForDev5(nativeTargetSizePx)
+            }
+
+            if (isAni) {
+                val ani = CursorFxProfileStore.decodeAssetAni(context, assetFile, nativeTargetSizePx) ?: return null
+                return try {
+                    val f0 = ani.frames.firstOrNull() ?: return null
+                    val f0NativeNormX = f0.hotspotX / (f0.bitmap.width - 1).coerceAtLeast(1)
+                    val f0NativeNormY = f0.hotspotY / (f0.bitmap.height - 1).coerceAtLeast(1)
+                    val userOverrodeHotspot = abs(nativeApp.hotspotNormX - f0NativeNormX) > 0.03f ||
+                        abs(nativeApp.hotspotNormY - f0NativeNormY) > 0.03f
+                    val exactHs = if (!userOverrodeHotspot) f0.hotspotX to f0.hotspotY else null
+                    val rendered = CursorBitmapFactory.renderCursor(nativeApp, f0.bitmap, exactSourceHotspot = exactHs)
+                    try {
+                        encodeRenderedNativeFallback(rendered, cleanStep)
+                    } finally {
+                        if (!rendered.bitmap.isRecycled) rendered.bitmap.recycle()
+                    }
+                } finally {
+                    ani.recycle()
+                }
+            }
+
+            val staticBmp = CursorFxProfileStore.decodeAssetStaticBitmap(context, assetFile, nativeTargetSizePx) ?: return null
+            return try {
+                val rendered = CursorBitmapFactory.renderCursor(nativeApp, staticBmp)
+                try {
+                    encodeRenderedNativeFallback(rendered, cleanStep)
+                } finally {
+                    if (!rendered.bitmap.isRecycled) rendered.bitmap.recycle()
+                }
+            } finally {
+                if (!staticBmp.isRecycled) staticBmp.recycle()
+            }
+        }
+
         fun build(
             context: Context,
             profile: CursorProfile,
-            effectiveSizePx: Int = SamsungPointerSizeSync.independentTargetSizePx(),
+            effectiveSizePx: Int = SamsungPointerSizeSync.effectiveSizePxForStep(SamsungPointerSizeSync.DEFAULT_STEP),
             samsungSizeStep: Int = SamsungPointerSizeSync.DEFAULT_STEP,
         ): CursorRenderCache {
             val baseApp = profile.appearance.normalizedForDev5(effectiveSizePx)
@@ -176,10 +259,17 @@ class CursorRenderCache private constructor(
             }
 
             // Pre-encode static frame 0 of NORMAL cursor ONCE for instant Hybrid Native Bitmap fallback.
-            // Compensate Samsung's native PointerIcon multiplier (`scaleForRawStep`) so Native Fallback
-            // matches independent Full Overlay size (43px / 90%) over Taskbar/Popup/Settings.
+            // Prefer direct single-pass render from the highest-quality original source at
+            // `nativeInputSize` (~43px across Samsung 100%-200%) to avoid double-resizing blur.
             val cleanStep = SamsungPointerSizeSync.clampRawStep(samsungSizeStep)
-            val encoded = encodeNativeFallback(map[CursorRole.NORMAL]?.frames?.firstOrNull(), cleanStep)
+            val nativeTargetSize = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(baseApp.sizePx, cleanStep)
+            val normalFrame = map[CursorRole.NORMAL]?.frames?.firstOrNull()
+            val encoded = when {
+                !hasCustomNormal -> null
+                nativeTargetSize == baseApp.sizePx -> encodeNativeFallback(normalFrame, cleanStep)
+                else -> buildNativeFallbackFromSource(context, profile, baseApp, nativeTargetSize, cleanStep)
+                    ?: encodeNativeFallback(normalFrame, cleanStep)
+            }
 
             return CursorRenderCache(
                 profileId = profile.id,

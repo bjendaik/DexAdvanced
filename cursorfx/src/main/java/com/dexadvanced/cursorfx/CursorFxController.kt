@@ -50,6 +50,7 @@ data class CursorFxUiState(
     val overlayRunning: Boolean = false,
     val multiControlAvailable: Boolean? = null,
     val samsungSizeSyncSupported: Boolean = false,
+    val observedSamsungRawStep: Int = SamsungPointerSizeSync.DEFAULT_STEP,
     val capabilitySummary: String = "",
     val capabilityProfile: CursorCompatibilityEngine.DeviceCapabilityProfile? = null,
     val backendSelection: CursorCompatibilityEngine.BackendSelection? = null,
@@ -163,6 +164,7 @@ object CursorFxController {
                 initialized = true,
                 store = loaded,
                 samsungSizeSyncSupported = sysSupported,
+                observedSamsungRawStep = observedSamsungRawStep,
                 capabilityProfile = cachedCap,
                 backendSelection = selection,
                 multiControlAvailable = cachedCap?.let { p ->
@@ -201,8 +203,8 @@ object CursorFxController {
     }
 
     /**
-     * Retained for API compatibility: never overrides Samsung's pointer size setting or changes
-     * CursorFX's independent fixed 90% (43px) size. Refreshes Native Fallback compensation only.
+     * Retained for API compatibility: never overwrites Samsung's pointer size setting.
+     * Refreshes CursorFX's read-only synced size (`samsungScale * 0.9f`) and single-pass Native Fallback.
      */
     fun setPointerSizeStep(context: Context, dexDisplayId: Int, step: Int) {
         val app = context.applicationContext ?: context
@@ -211,9 +213,11 @@ object CursorFxController {
     }
 
     /**
-     * Updates ONLY the Native Bitmap Fallback compensation when Samsung Settings changes pointer size.
-     * Full Overlay size (43px / 90%), preview size, saved user profile, and Samsung Settings itself
-     * remain 100% untouched. Zero disk I/O and zero Full Overlay bitmap rebuilds.
+     * Reacts to Samsung Settings `mouse_pointer_size_step` via zero-polling `ContentObserver`:
+     * - Updates Full Overlay target size to `samsungScale * 0.9f` (`43 / 65 / 86 px`).
+     * - Rebuilds `CursorRenderCache` ONCE off-UI-thread (Full Overlay + single-pass Native Fallback
+     *   directly from original source at ~`43px` so edges stay sharp without double-resizing).
+     * - Never writes back to Samsung Settings.
      */
     private fun onSamsungPointerSizeChanged(
         app: Context,
@@ -222,18 +226,21 @@ object CursorFxController {
     ) {
         val cleanRaw = SamsungPointerSizeSync.clampRawStep(rawSamsungStep)
         observedSamsungRawStep = cleanRaw
-        val targetSize = SamsungPointerSizeSync.independentTargetSizePx()
-        CursorFxEffectOverlay.updatePointerSizePx(targetSize)
+        val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForRawStep(cleanRaw)
+        _uiState.update { it.copy(observedSamsungRawStep = cleanRaw) }
+        CursorFxEffectOverlay.updatePointerSizePx(effectiveSize)
 
         scope.launch {
             if (CursorFxEffectOverlay.isFullCursorOverlayActive()) {
-                val encoded = CursorFxEffectOverlay.encodeNativeFallbackForSamsungStep(cleanRaw)
-                if (encoded != null && ShizukuAccess.status() == ShizukuStatus.READY) {
+                val activeProf = _uiState.value.activeProfile
+                val rebuilt = CursorRenderCache.build(app, activeProf, effectiveSize, cleanRaw)
+                CursorFxEffectOverlay.updateRenderCache(rebuilt)
+                if (rebuilt.hasCustomNormalCursor && ShizukuAccess.status() == ShizukuStatus.READY) {
                     CursorFxClient.setHybridNativeFallbackIcon(
                         context = app,
-                        pngBytes = encoded.pngBytes,
-                        hotspotX = encoded.hotspotX,
-                        hotspotY = encoded.hotspotY,
+                        pngBytes = rebuilt.nativeFallbackPngBytes,
+                        hotspotX = rebuilt.nativeFallbackHotspotX,
+                        hotspotY = rebuilt.nativeFallbackHotspotY,
                         toolType = CursorFxPolicy.TOOL_TYPE_MOUSE,
                         dexDisplayId = dexDisplayId,
                     )
@@ -311,8 +318,8 @@ object CursorFxController {
         if (CursorFxEffectOverlay.isFullCursorOverlayActive()) {
             // Hot-swap pre-decoded Bitmap/ANI cache + cached Native fallback icon without recreating overlay!
             scope.launch {
-                val effectiveSize = SamsungPointerSizeSync.independentTargetSizePx()
                 val rawStep = currentObservedSamsungRawStep(app)
+                val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForRawStep(rawStep)
                 val rebuilt = CursorRenderCache.build(app, updated, effectiveSize, rawStep)
                 CursorFxEffectOverlay.updateRenderCache(rebuilt)
                 if (rebuilt.hasCustomNormalCursor && ShizukuAccess.status() == ShizukuStatus.READY) {
@@ -377,7 +384,7 @@ object CursorFxController {
                 samplingTargetHz = nextSettings.samplingTargetHz,
                 autoSystemRegionFallback = true,
                 calibrationDebug = false,
-                effectivePointerSizePx = SamsungPointerSizeSync.independentTargetSizePx(),
+                effectivePointerSizePx = SamsungPointerSizeSync.effectiveSizePxForRawStep(currentObservedSamsungRawStep(app)),
             )
         }
     }
@@ -387,9 +394,9 @@ object CursorFxController {
         if (CursorFxEffectOverlay.isFullCursorOverlayActive()) {
             val app = context.applicationContext ?: context
             val prof = _uiState.value.activeProfile
-            val effectiveSize = SamsungPointerSizeSync.independentTargetSizePx()
             scope.launch {
                 val rawStep = currentObservedSamsungRawStep(app)
+                val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForRawStep(rawStep)
                 val rebuilt = CursorRenderCache.build(app, prof, effectiveSize, rawStep)
                 CursorFxEffectOverlay.updateRenderCache(rebuilt)
                 if (rebuilt.hasCustomNormalCursor && ShizukuAccess.status() == ShizukuStatus.READY) {
@@ -590,8 +597,8 @@ object CursorFxController {
             pending.recyclePreviews()
             _uiState.update { it.copy(store = nextStore, pendingImport = null) }
             if (CursorFxEffectOverlay.isFullCursorOverlayActive()) {
-                val effectiveSize = SamsungPointerSizeSync.independentTargetSizePx()
                 val rawStep = currentObservedSamsungRawStep(app)
+                val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForRawStep(rawStep)
                 val rebuilt = CursorRenderCache.build(app, created, effectiveSize, rawStep)
                 CursorFxEffectOverlay.updateRenderCache(rebuilt)
                 if (rebuilt.hasCustomNormalCursor && ShizukuAccess.status() == ShizukuStatus.READY) {
@@ -915,8 +922,8 @@ object CursorFxController {
         CursorFxEffectOverlay.stop()
 
         val sessionId = "cfx_${UUID.randomUUID().toString().take(8)}"
-        val effectiveSize = SamsungPointerSizeSync.independentTargetSizePx()
         val rawSamsungStep = currentObservedSamsungRawStep(app)
+        val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForRawStep(rawSamsungStep)
         val cache = withContext(Dispatchers.IO) {
             CursorRenderCache.build(app, profile, effectiveSize, rawSamsungStep)
         }
@@ -1135,9 +1142,10 @@ object CursorFxController {
 
         val profile = _uiState.value.activeProfile
         val settings = _uiState.value.settings
-        val targetSize = SamsungPointerSizeSync.independentTargetSizePx()
         val rawSamsungStep = currentObservedSamsungRawStep(app)
-        val appearance = profile.appearance.normalizedForDev5(targetSize)
+        val fullOverlayTarget = SamsungPointerSizeSync.effectiveSizePxForRawStep(rawSamsungStep).coerceIn(32, 128)
+        val nativeInputSize = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(fullOverlayTarget, rawSamsungStep)
+        val appearance = profile.appearance.normalizedForDev5(nativeInputSize)
         _uiState.update { it.copy(busy = true) }
 
         val leaseConflict = CoreServices.resources().acquire(
@@ -1152,7 +1160,7 @@ object CursorFxController {
         val timeoutMs = if (timed15s) CursorFxPolicy.AUTO_RESTORE_MS else 0L
         val reply: CursorFxPolicy.ServiceReply = withContext(Dispatchers.IO) {
             val importedBmp = if (appearance.sourceKind != CursorSourceKind.BUILTIN && !appearance.assetFile.isNullOrBlank()) {
-                CursorFxProfileStore.decodeAssetStaticBitmap(app, appearance.assetFile, targetSize)
+                CursorFxProfileStore.decodeAssetStaticBitmap(app, appearance.assetFile, nativeInputSize)
             } else {
                 null
             }
@@ -1161,32 +1169,12 @@ object CursorFxController {
             } finally {
                 importedBmp?.let { if (!it.isRecycled) it.recycle() }
             }
-            val srcBmp = rendered.bitmap
-            val nativeW = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(srcBmp.width, rawSamsungStep)
-            val nativeH = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(srcBmp.height, rawSamsungStep)
-            val sendHx: Float
-            val sendHy: Float
             val pngBytes = try {
-                if (nativeW == srcBmp.width && nativeH == srcBmp.height) {
-                    sendHx = rendered.hotspotX
-                    sendHy = rendered.hotspotY
-                    CursorBitmapFactory.encodePng(srcBmp)
-                } else {
-                    val scaled = android.graphics.Bitmap.createScaledBitmap(srcBmp, nativeW, nativeH, true).apply {
-                        density = android.graphics.Bitmap.DENSITY_NONE
-                    }
-                    sendHx = rendered.hotspotX * (nativeW.toFloat() / srcBmp.width.coerceAtLeast(1))
-                    sendHy = rendered.hotspotY * (nativeH.toFloat() / srcBmp.height.coerceAtLeast(1))
-                    try {
-                        CursorBitmapFactory.encodePng(scaled)
-                    } finally {
-                        if (scaled !== srcBmp && !scaled.isRecycled) scaled.recycle()
-                    }
-                }
+                CursorBitmapFactory.encodePng(rendered.bitmap)
             } finally {
-                if (!srcBmp.isRecycled) srcBmp.recycle()
+                if (!rendered.bitmap.isRecycled) rendered.bitmap.recycle()
             }
-            CursorFxClient.applyCustomCursor(app, pngBytes, sendHx, sendHy, CursorFxPolicy.TOOL_TYPE_MOUSE, dexDisplayId, timeoutMs)
+            CursorFxClient.applyCustomCursor(app, pngBytes, rendered.hotspotX, rendered.hotspotY, CursorFxPolicy.TOOL_TYPE_MOUSE, dexDisplayId, timeoutMs)
         }
 
         val binderText = formatBinderAndReadback(reply)
@@ -1341,7 +1329,7 @@ object CursorFxController {
             samplingTargetHz = settings.samplingTargetHz,
             autoSystemRegionFallback = settings.autoSystemRegionFallback,
             calibrationDebug = settings.calibrationDebugEnabled,
-            effectivePointerSizePx = SamsungPointerSizeSync.independentTargetSizePx(),
+            effectivePointerSizePx = SamsungPointerSizeSync.effectiveSizePxForRawStep(currentObservedSamsungRawStep(context.applicationContext ?: context)),
         )
         _uiState.update { it.copy(overlayRunning = CursorFxEffectOverlay.isRunning()) }
     }
