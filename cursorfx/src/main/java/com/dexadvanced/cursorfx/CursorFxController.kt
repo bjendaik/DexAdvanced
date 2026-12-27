@@ -1143,9 +1143,8 @@ object CursorFxController {
         val profile = _uiState.value.activeProfile
         val settings = _uiState.value.settings
         val rawSamsungStep = currentObservedSamsungRawStep(app)
-        val fullOverlayTarget = SamsungPointerSizeSync.effectiveSizePxForRawStep(rawSamsungStep).coerceIn(32, 128)
-        val nativeInputSize = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(fullOverlayTarget, rawSamsungStep)
-        val appearance = profile.appearance.normalizedForDev5(nativeInputSize)
+        val fullOverlayTarget = SamsungPointerSizeSync.effectiveSizePxForRawStep(rawSamsungStep)
+        val appearance = profile.appearance.normalizedForDev5(fullOverlayTarget)
         _uiState.update { it.copy(busy = true) }
 
         val leaseConflict = CoreServices.resources().acquire(
@@ -1159,13 +1158,51 @@ object CursorFxController {
 
         val timeoutMs = if (timed15s) CursorFxPolicy.AUTO_RESTORE_MS else 0L
         val reply: CursorFxPolicy.ServiceReply = withContext(Dispatchers.IO) {
-            val importedBmp = if (appearance.sourceKind != CursorSourceKind.BUILTIN && !appearance.assetFile.isNullOrBlank()) {
-                CursorFxProfileStore.decodeAssetStaticBitmap(app, appearance.assetFile, nativeInputSize)
+            val isImported = appearance.sourceKind != CursorSourceKind.BUILTIN && !appearance.assetFile.isNullOrBlank()
+            val preferredDecodePx = if (rawSamsungStep <= 1) {
+                fullOverlayTarget
+            } else {
+                maxOf(fullOverlayTarget, SamsungPointerSizeSync.nativeBufferSizePxForRawStep(rawSamsungStep))
+            }
+            val importedBmp = if (isImported) {
+                CursorFxProfileStore.decodeAssetStaticBitmap(app, appearance.assetFile, preferredDecodePx)
             } else {
                 null
             }
             val rendered = try {
-                CursorBitmapFactory.renderCursor(appearance, importedBmp)
+                if (rawSamsungStep <= 1) {
+                    CursorBitmapFactory.renderCursor(appearance, importedBmp)
+                } else {
+                    val fullRef = CursorBitmapFactory.renderCursor(appearance, importedBmp)
+                    try {
+                        val refVis = CursorBitmapFactory.computeAlphaBoundsPair(fullRef.bitmap).first
+                        if (importedBmp != null && !importedBmp.isRecycled) {
+                            val srcHx = appearance.hotspotNormX * (importedBmp.width - 1).coerceAtLeast(1)
+                            val srcHy = appearance.hotspotNormY * (importedBmp.height - 1).coerceAtLeast(1)
+                            CursorBitmapFactory.renderPaddedNativeBitmap(
+                                source = importedBmp,
+                                sourceHotspotX = srcHx,
+                                sourceHotspotY = srcHy,
+                                targetCanvasWidth = fullRef.bitmap.width,
+                                targetCanvasHeight = fullRef.bitmap.height,
+                                targetVisibleBounds = refVis,
+                                samsungRawStep = rawSamsungStep,
+                            )
+                        } else {
+                            CursorBitmapFactory.renderPaddedNativeBitmap(
+                                source = fullRef.bitmap,
+                                sourceHotspotX = fullRef.hotspotX,
+                                sourceHotspotY = fullRef.hotspotY,
+                                targetCanvasWidth = fullRef.bitmap.width,
+                                targetCanvasHeight = fullRef.bitmap.height,
+                                targetVisibleBounds = refVis,
+                                samsungRawStep = rawSamsungStep,
+                            )
+                        }
+                    } finally {
+                        if (!fullRef.bitmap.isRecycled) fullRef.bitmap.recycle()
+                    }
+                }
             } finally {
                 importedBmp?.let { if (!it.isRecycled) it.recycle() }
             }

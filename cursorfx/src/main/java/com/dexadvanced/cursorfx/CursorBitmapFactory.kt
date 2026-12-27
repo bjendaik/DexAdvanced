@@ -28,6 +28,32 @@ object CursorBitmapFactory {
     const val BORDER_WHITE_ARGB: Int = 0xFFFFFFFF.toInt()
     const val BORDER_STROKE_WIDTH_PX: Float = 7f
 
+    const val DEFAULT_ALPHA_BOUNDS_THRESHOLD = 16
+
+    data class AlphaBounds(
+        val left: Int,
+        val top: Int,
+        val right: Int,
+        val bottom: Int,
+    ) {
+        val width: Int get() = (right - left).coerceAtLeast(0)
+        val height: Int get() = (bottom - top).coerceAtLeast(0)
+        val isEmpty: Boolean get() = width <= 0 || height <= 0
+    }
+
+    data class PaddedNativeLayout(
+        val canvasWidth: Int,
+        val canvasHeight: Int,
+        val drawLeft: Float,
+        val drawTop: Float,
+        val drawWidth: Float,
+        val drawHeight: Float,
+        val scale: Float,
+        val hotspotX: Float,
+        val hotspotY: Float,
+        val appliedPadding: Boolean,
+    )
+
     data class RenderedCursor(
         val bitmap: Bitmap,
         val hotspotX: Float,
@@ -37,6 +63,258 @@ object CursorBitmapFactory {
         val sourceHotspotX: Float = hotspotX,
         val sourceHotspotY: Float = hotspotY,
     )
+
+    /**
+     * Pure JVM-testable Alpha Bounds scanner (called ONLY during cache build, never per frame).
+     * Measures tight bounding box for pixels with `alpha >= alphaThreshold`; if all visible pixels
+     * are fainter than the threshold, falls back to `alpha > 0` so faint cursors stay accurate.
+     */
+    fun computeAlphaBoundsFromPixels(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        alphaThreshold: Int = DEFAULT_ALPHA_BOUNDS_THRESHOLD,
+    ): AlphaBounds? {
+        if (width <= 0 || height <= 0 || pixels.size < width * height) return null
+        val thr = alphaThreshold.coerceIn(1, 255)
+        var minX = width
+        var minY = height
+        var maxX = -1
+        var maxY = -1
+        var anyMinX = width
+        var anyMinY = height
+        var anyMaxX = -1
+        var anyMaxY = -1
+
+        var idx = 0
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val a = (pixels[idx++] ushr 24) and 0xFF
+                if (a > 0) {
+                    if (x < anyMinX) anyMinX = x
+                    if (y < anyMinY) anyMinY = y
+                    if (x > anyMaxX) anyMaxX = x
+                    if (y > anyMaxY) anyMaxY = y
+                    if (a >= thr) {
+                        if (x < minX) minX = x
+                        if (y < minY) minY = y
+                        if (x > maxX) maxX = x
+                        if (y > maxY) maxY = y
+                    }
+                }
+            }
+        }
+        return when {
+            maxX >= minX && maxY >= minY -> AlphaBounds(minX, minY, maxX + 1, maxY + 1)
+            anyMaxX >= anyMinX && anyMaxY >= anyMinY -> AlphaBounds(anyMinX, anyMinY, anyMaxX + 1, anyMaxY + 1)
+            else -> null
+        }
+    }
+
+    /** Measures both visible (`alpha >= threshold`) and full (`alpha > 0`) bounds in one `getPixels` pass. */
+    fun computeAlphaBoundsPair(
+        bitmap: Bitmap,
+        alphaThreshold: Int = DEFAULT_ALPHA_BOUNDS_THRESHOLD,
+    ): Pair<AlphaBounds?, AlphaBounds?> {
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null to null
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        val visible = computeAlphaBoundsFromPixels(pixels, w, h, alphaThreshold)
+        val full = computeAlphaBoundsFromPixels(pixels, w, h, 1)
+        return visible to full
+    }
+
+    /**
+     * Pure JVM-testable Transparent Padding layout calculator aligning Native Bitmap visible
+     * Alpha Bounds with Full Overlay inside Samsung's verified sprite buffer (`32 + (step - 1) * 16`).
+     *
+     * Guarantees:
+     * - Step 1: no extra padding (`appliedPadding = false`), matching DEV3 baseline exactly.
+     * - Steps 2..9: square canvas == Samsung native sprite buffer (`48..160px`) so SurfaceFlinger
+     *   stays 1:1 without upscaling blur or aspect-ratio distortion.
+     * - Preserves ALL `alpha > 0` pixels (including semi-transparent borders and shadows).
+     * - Preserves aspect ratio and anchors near Full Overlay's own visible origin (never blindly
+     *   centers arrow cursors in a way that breaks visual tip alignment), recalculating hotspot
+     *   from the exact final scale and offset.
+     */
+    fun computePaddedNativeLayout(
+        sourceWidth: Int,
+        sourceHeight: Int,
+        sourceVisibleBounds: AlphaBounds?,
+        sourceFullBounds: AlphaBounds?,
+        sourceHotspotX: Float,
+        sourceHotspotY: Float,
+        targetCanvasWidth: Int,
+        targetCanvasHeight: Int,
+        targetVisibleBounds: AlphaBounds?,
+        samsungRawStep: Int,
+    ): PaddedNativeLayout {
+        val cleanStep = SamsungPointerSizeSync.clampRawStep(samsungRawStep)
+        val srcW = sourceWidth.coerceAtLeast(1)
+        val srcH = sourceHeight.coerceAtLeast(1)
+        val dstW = targetCanvasWidth.coerceAtLeast(1)
+        val dstH = targetCanvasHeight.coerceAtLeast(1)
+
+        if (cleanStep <= 1) {
+            val scale = minOf(dstW.toFloat() / srcW.toFloat(), dstH.toFloat() / srcH.toFloat())
+            val drawW = srcW * scale
+            val drawH = srcH * scale
+            val hx = (sourceHotspotX * scale).coerceIn(0f, (dstW - 1).toFloat())
+            val hy = (sourceHotspotY * scale).coerceIn(0f, (dstH - 1).toFloat())
+            return PaddedNativeLayout(
+                canvasWidth = dstW,
+                canvasHeight = dstH,
+                drawLeft = 0f,
+                drawTop = 0f,
+                drawWidth = drawW,
+                drawHeight = drawH,
+                scale = scale,
+                hotspotX = hx,
+                hotspotY = hy,
+                appliedPadding = false,
+            )
+        }
+
+        val bufferPx = SamsungPointerSizeSync.nativeBufferSizePxForRawStep(cleanStep)
+        val srcVis = sourceVisibleBounds?.takeIf { !it.isEmpty } ?: AlphaBounds(0, 0, srcW, srcH)
+        val srcFull = sourceFullBounds?.takeIf { !it.isEmpty } ?: srcVis
+        val tgtVis = targetVisibleBounds?.takeIf { !it.isEmpty } ?: AlphaBounds(0, 0, dstW, dstH)
+
+        // When Samsung buffer >= Full Overlay canvas (steps 7..9: 128/144/160 vs 128), match exact
+        // visible pixels inside transparent padding. For steps 2..6 (48..112 vs 65..128), preserve
+        // Full Overlay's exact visible fill ratio inside Samsung's fixed buffer.
+        val targetMaxEdge = maxOf(dstW, dstH).toFloat().coerceAtLeast(1f)
+        val denom = maxOf(bufferPx.toFloat(), targetMaxEdge)
+        val anchorRatio = bufferPx.toFloat() / denom
+
+        val desiredVisW = tgtVis.width.toFloat() * anchorRatio
+        val desiredVisH = tgtVis.height.toFloat() * anchorRatio
+        var scale = minOf(
+            desiredVisW / srcVis.width.toFloat().coerceAtLeast(1f),
+            desiredVisH / srcVis.height.toFloat().coerceAtLeast(1f),
+        ).coerceAtLeast(0.01f)
+
+        // Prevent clipping ANY semi-transparent (alpha > 0) edge or shadow pixel.
+        val fullW = srcFull.width.toFloat().coerceAtLeast(1f)
+        val fullH = srcFull.height.toFloat().coerceAtLeast(1f)
+        val maxScaleToFit = minOf(bufferPx.toFloat() / fullW, bufferPx.toFloat() / fullH)
+        if (scale > maxScaleToFit) {
+            scale = maxScaleToFit
+        }
+
+        // Anchor visible bounds proportionally to Full Overlay's own visible origin so arrows stay
+        // anchored at top-left while crosshairs/rings stay naturally centered.
+        val preferredDrawLeft = (tgtVis.left.toFloat() * anchorRatio) - (srcVis.left.toFloat() * scale)
+        val preferredDrawTop = (tgtVis.top.toFloat() * anchorRatio) - (srcVis.top.toFloat() * scale)
+
+        val minDrawLeft = -srcFull.left.toFloat() * scale
+        val maxDrawLeft = bufferPx.toFloat() - srcFull.right.toFloat() * scale
+        val rawLeft = if (minDrawLeft <= maxDrawLeft) {
+            preferredDrawLeft.coerceIn(minDrawLeft, maxDrawLeft)
+        } else {
+            (bufferPx.toFloat() - srcW * scale) * 0.5f
+        }
+
+        val minDrawTop = -srcFull.top.toFloat() * scale
+        val maxDrawTop = bufferPx.toFloat() - srcFull.bottom.toFloat() * scale
+        val rawTop = if (minDrawTop <= maxDrawTop) {
+            preferredDrawTop.coerceIn(minDrawTop, maxDrawTop)
+        } else {
+            (bufferPx.toFloat() - srcH * scale) * 0.5f
+        }
+
+        // Snap near-integer positions only when full alpha bounds stay completely inside canvas.
+        val snappedLeft = if (minDrawLeft <= maxDrawLeft) {
+            rawLeft.roundToInt().toFloat().coerceIn(minDrawLeft, maxDrawLeft)
+        } else {
+            rawLeft
+        }
+        val snappedTop = if (minDrawTop <= maxDrawTop) {
+            rawTop.roundToInt().toFloat().coerceIn(minDrawTop, maxDrawTop)
+        } else {
+            rawTop
+        }
+
+        val hotspotX = (snappedLeft + sourceHotspotX * scale).coerceIn(0f, (bufferPx - 1).toFloat())
+        val hotspotY = (snappedTop + sourceHotspotY * scale).coerceIn(0f, (bufferPx - 1).toFloat())
+
+        return PaddedNativeLayout(
+            canvasWidth = bufferPx,
+            canvasHeight = bufferPx,
+            drawLeft = snappedLeft,
+            drawTop = snappedTop,
+            drawWidth = srcW * scale,
+            drawHeight = srcH * scale,
+            scale = scale,
+            hotspotX = hotspotX,
+            hotspotY = hotspotY,
+            appliedPadding = true,
+        )
+    }
+
+    /**
+     * Single-pass render from highest-quality [source] onto a transparent Samsung-buffer-aligned
+     * canvas using [computePaddedNativeLayout]. Zero intermediate downscale/upscale passes; disables
+     * bilinear filtering on exact 1:1 pixel-aligned copies for crisp borders.
+     */
+    fun renderPaddedNativeBitmap(
+        source: Bitmap,
+        sourceHotspotX: Float,
+        sourceHotspotY: Float,
+        targetCanvasWidth: Int,
+        targetCanvasHeight: Int,
+        targetVisibleBounds: AlphaBounds?,
+        samsungRawStep: Int,
+        opacity: Float = 1.0f,
+    ): RenderedCursor {
+        val (srcVis, srcFull) = computeAlphaBoundsPair(source)
+        val layout = computePaddedNativeLayout(
+            sourceWidth = source.width,
+            sourceHeight = source.height,
+            sourceVisibleBounds = srcVis,
+            sourceFullBounds = srcFull,
+            sourceHotspotX = sourceHotspotX,
+            sourceHotspotY = sourceHotspotY,
+            targetCanvasWidth = targetCanvasWidth,
+            targetCanvasHeight = targetCanvasHeight,
+            targetVisibleBounds = targetVisibleBounds,
+            samsungRawStep = samsungRawStep,
+        )
+        val out = Bitmap.createBitmap(layout.canvasWidth, layout.canvasHeight, Bitmap.Config.ARGB_8888).apply {
+            density = Bitmap.DENSITY_NONE
+        }
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        val exactOneToOne = kotlin.math.abs(layout.scale - 1.0f) < 0.005f &&
+            kotlin.math.abs(layout.drawLeft - layout.drawLeft.roundToInt()) < 0.01f &&
+            kotlin.math.abs(layout.drawTop - layout.drawTop.roundToInt()) < 0.01f
+        val flags = if (exactOneToOne) {
+            Paint.ANTI_ALIAS_FLAG
+        } else {
+            Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG
+        }
+        val paint = Paint(flags).apply {
+            alpha = (opacity.coerceIn(0.15f, 1.0f) * 255f).roundToInt().coerceIn(1, 255)
+        }
+        val dst = RectF(
+            layout.drawLeft,
+            layout.drawTop,
+            layout.drawLeft + layout.drawWidth,
+            layout.drawTop + layout.drawHeight,
+        )
+        canvas.drawBitmap(source, null, dst, paint)
+        return RenderedCursor(
+            bitmap = out,
+            hotspotX = layout.hotspotX,
+            hotspotY = layout.hotspotY,
+            sourceWidth = source.width,
+            sourceHeight = source.height,
+            sourceHotspotX = sourceHotspotX,
+            sourceHotspotY = sourceHotspotY,
+        )
+    }
 
     fun arrowVertices(): List<Pair<Float, Float>> = listOf(
         HOTSPOT_X to HOTSPOT_Y,
