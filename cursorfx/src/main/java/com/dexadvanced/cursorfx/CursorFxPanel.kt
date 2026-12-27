@@ -207,9 +207,6 @@ fun CursorFxPanel(
         else -> stringResource(R.string.cfx_status_idle)
     }
 
-    val dexText = if (dexDisplayId > 0) stringResource(R.string.cfx_dex_connected, dexDisplayId)
-    else stringResource(R.string.cfx_dex_disconnected)
-
     @Composable
     fun GeneralSettingsPane(modifier: Modifier = Modifier) {
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -277,7 +274,6 @@ fun CursorFxPanel(
 
                     StatusRow(stringResource(R.string.cfx_label_profile), profile.name)
                     StatusRow(stringResource(R.string.cfx_label_cursor_state), statusText)
-                    StatusRow(stringResource(R.string.cfx_label_dex), dexText)
 
                     if (!shizukuReady) {
                         Text(
