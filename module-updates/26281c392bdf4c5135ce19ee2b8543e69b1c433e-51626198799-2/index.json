@@ -132,7 +132,7 @@
       "id": "cursorfx",
       "title": "Cursor Effects",
       "description": "Automatic Hybrid Cursor engine for Samsung DeX with Windows CUR/ANI/ZIP themes, system popup coverage, Samsung pointer size sync, and motion effects via Shizuku UID 2000.",
-      "version": "0.1.2-dev.6",
+      "version": "0.1.2-dev.7",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -167,34 +167,28 @@
         "vi": "Hệ thống con trỏ Hybrid tự động cho Samsung DeX với bộ con trỏ Windows CUR/ANI/ZIP, xử lý taskbar/popup hệ thống, đồng bộ kích thước Samsung và hiệu ứng qua Shizuku UID 2000."
       },
       "filename": "DexAdvanced-cursorfx.apk",
-      "size": 1278317,
-      "sha256": "338753857589bf6f2dd1ab84dee75b9b9b72d42eac647b9a9122997803f80fc5",
+      "size": 1286509,
+      "sha256": "6d0c55b91aa016a7a1f58c2a2d26c6a92f2babef00be3f2ad51a8299cc6488eb",
       "releaseNotes": {
-        "version": "0.1.2-dev.6",
+        "version": "0.1.2-dev.7",
         "releaseDate": "2026-12-27",
         "translations": {
           "en": {
             "features": [
-              "Added an independent \"Cursor size\" selector in the Cursor tab with two rounded preview options: Normal (~43px target, 1.0x * 0.9f) and Large (~86px target, 2.0x * 0.9f). Saved automatically, applied immediately, and completely decoupled from Samsung Settings."
+              "Added two-way cursor size sync between Samsung Settings and CursorFX while CursorFX is ON: Samsung step 1 <-> Normal (NORMAL), Samsung step 2 <-> Large (LARGE), and Samsung steps 3..9 are capped back to 2 (Large) using DEV6's verified Shizuku Shell executor (/system/bin/settings put/get). Turning CursorFX OFF immediately stops syncing and limiting so all 9 Samsung steps remain available."
             ],
-            "fixes": [
-              "Replaced Settings.System.putInt() with Shizuku UID 2000 Shell execution (/system/bin/settings put/get system mouse_pointer_size_step) with timeout, user verification, stdout/stderr checks, coalescing, bounded retries, and readback verification so Samsung pointer size is genuinely capped at step 2 while CursorFX is ON (steps 1..2 allowed; steps 3..9 clamped back to 2; turning CursorFX OFF restores all 9 steps).",
-              "Separated overlaySizePreset, samsungRawStep (1..9), and samsungMaxStep (2) so changing Samsung size never alters Overlay preset, and changing Overlay preset never modifies Samsung Settings or DEV3 Native Bitmap sizing."
-            ],
+            "fixes": [],
             "improvements": [
-              "Added CursorFxSizeLimit diagnostic logging and preserved the exact DEV3 Native Bitmap pipeline, fixed 0.9f factor, Full Overlay quality, Multi Monitor compatibility, click pass-through, video auto-hide (TYPE_NULL / 10119), API/session recovery, Color Picker, Quick Start Guide, and tooltips."
+              "Moved the Normal / Large \"Cursor size\" selector directly below the Live Preview box in General Settings and removed the duplicate from the Cursor tab while preserving hotspot dragging, animated cursor previews, fixed 0.9f scaling, DEV3 Native Bitmap sharpness, Multi Monitor compatibility, and all DEV6 fixes."
             ]
           },
           "vi": {
             "features": [
-              "Thêm mục \"Kích thước con trỏ\" độc lập trong tab Tùy chỉnh con trỏ với hai lựa chọn preview bo góc: Bình thường (~43px, 1.0x * 0.9f) và Lớn (~86px, 2.0x * 0.9f). Tự lưu, áp dụng ngay và tách biệt hoàn toàn với Cài đặt Samsung."
+              "Bổ sung đồng bộ kích thước con trỏ hai chiều giữa Cài đặt Samsung và CursorFX khi CursorFX đang bật: Samsung mức 1 <-> Bình thường (NORMAL), mức 2 <-> Lớn (LARGE), mức 3–9 tự đưa về mức 2 (Lớn) bằng cơ chế Shell qua Shizuku đã xác minh từ DEV6 (/system/bin/settings put/get). Khi tắt CursorFX, ngừng đồng bộ và giới hạn ngay để chỉnh đủ 9 mức."
             ],
-            "fixes": [
-              "Thay Settings.System.putInt() bằng thực thi Shell qua Shizuku UID 2000 (/system/bin/settings put/get system mouse_pointer_size_step) kèm timeout, xác minh user, kiểm tra exit code/stdout/stderr, gộp sự kiện, retry giới hạn và xác minh readback để giới hạn thật Samsung tối đa mức 2 khi CursorFX bật (giữ nguyên mức 1–2; mức 3–9 tự về mức 2; tắt CursorFX chỉnh lại đủ 9 mức).",
-              "Tách riêng overlaySizePreset, samsungRawStep (1–9) và samsungMaxStep (2): chỉnh Samsung không làm đổi preset Overlay, và đổi preset Overlay không làm đổi Samsung Settings hay kích thước Native Bitmap DEV3."
-            ],
+            "fixes": [],
             "improvements": [
-              "Bổ sung log chẩn đoán CursorFxSizeLimit; giữ nguyên pipeline Native Bitmap DEV3, hệ số 0.9f, Full Overlay, Multi Monitor, click xuyên qua, tự ẩn/hiện video (TYPE_NULL / 10119), tự phục hồi API/runtime, Color Picker, Hướng dẫn nhanh và tooltip."
+              "Chuyển mục \"Kích thước con trỏ\" (Bình thường / Lớn) xuống ngay bên dưới khung Xem trước trực tiếp trong Cài đặt chung và bỏ mục trùng ở tab Tùy chỉnh con trỏ; giữ nguyên kéo hotspot, preview ANI, hệ số cố định 0.9f, độ nét Native Bitmap DEV3, Multi Monitor và toàn bộ bản vá DEV6."
             ]
           }
         }
