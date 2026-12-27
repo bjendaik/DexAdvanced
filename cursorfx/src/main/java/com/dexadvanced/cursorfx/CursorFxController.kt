@@ -174,7 +174,7 @@ object CursorFxController {
                 return@withLock raw
             }
 
-            var currentActual = actual
+            var currentActual: Int = actual!!
             var lastWriteOk = false
             var verified: Int? = null
             val totalAttempts = 1 + maxSizeLimitRetries
