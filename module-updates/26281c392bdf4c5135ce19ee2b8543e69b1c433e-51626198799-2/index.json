@@ -277,6 +277,93 @@
       }
     },
     {
+      "id": "displaycontrol",
+      "title": "Display Control",
+      "description": "Manage display resolution, scaling, refresh rates, and brightness.",
+      "version": "1.2.0-dev.1",
+      "releaseState": "dev",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.management": 1,
+        "display.dex_session": 1,
+        "display.power": 1,
+        "resources": 2,
+        "recovery": 2,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.external.mode",
+        "display.external.scale",
+        "display.external.pacing",
+        "display.external.brightness",
+        "display.phone.refresh",
+        "display.phone.scale"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [
+        "display.mode",
+        "display.scale",
+        "display.refresh",
+        "display.ddc",
+        "display.high_refresh"
+      ],
+      "category": "display",
+      "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
+      "filename": "DexAdvanced-displaycontrol.apk",
+      "size": 5628190,
+      "sha256": "a7f128b7f360ee270cc5b73c80decf4176e64e195bb7122dc2eb75908d9248e5",
+      "releaseNotes": {
+        "version": "1.2.0-dev.1",
+        "releaseDate": "2026-12-27",
+        "translations": {
+          "en": {
+            "features": [
+              "Added two-way Samsung High Refresh sync with MultiStar 11.2.03 (Settings.Secure multistar_setting_json_repository v1), preserving unrelated JSON keys and secondary repository legacy suffix.",
+              "Added ContentObserver on MultiStar Settings.Secure keys independent of the missing legacy SettingsProvider on One UI 9, plus runtime verification via dumpsys activity.",
+              "Separated Saved Profile, Requested Mode, Qualcomm/SurfaceFlinger signal, Android reported Hz, and Pacing Source in Display Panel telemetry."
+            ],
+            "fixes": [
+              "Fixed finishTrial() reading phoneTrialExternalMode after settlePhoneTrial() cleared it, preventing external Phone Panel Pacing profiles from saving phone resolution.",
+              "Removed unconditional snapshot-to-profile overwrite in FloatingWidgetService; Saved Profiles are now updated only on explicit verified Keep events (keepEventId) or user restore/import.",
+              "Fixed auto-apply key to use stable display identity instead of logical Display ID so Qualcomm reconnects do not trigger retry loops, and verified real runtime timing instead of cached strings.",
+              "Separated Qualcomm backend verification from DisplayManager metadata so a verified 100/120 Hz Qualcomm + SurfaceFlinger signal succeeds even when Android reports 60 Hz metadata.",
+              "Prevented the watchdog from re-enabling High Refresh after MultiStar is turned OFF, and kept Qualcomm reconnect Binder toggles isolated from MultiStar persistent settings.",
+              "Detected and restored Samsung refresh_rate_mode in its actual firmware namespace (including Settings.Secure on One UI 9) while keeping legacy backups compatible."
+            ],
+            "improvements": [
+              "Added safe ModeSpec.tryParse validation and tolerance matching across profile reads, pickers, and display matching without altering Qualcomm IDisplayConfig or External Pacesetter logic.",
+              "Bumped USER_SERVICE_VERSION to 83 so Shizuku reloads DisplayUserService cleanly after OTA update. Not yet verified on physical hardware (DEV build)."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Đồng bộ hai chiều công tắc Samsung High Refresh với MultiStar 11.2.03 (Settings.Secure multistar_setting_json_repository v1), bảo toàn các thuộc tính JSON khác và hậu tố cũ của repository phụ.",
+              "Bổ sung ContentObserver cho khóa Settings.Secure của MultiStar độc lập với SettingsProvider cũ bị thiếu trên One UI 9, kèm kiểm tra runtime qua dumpsys activity.",
+              "Phân tách rõ Cấu hình đã lưu, Mode đang yêu cầu, Tín hiệu Qualcomm/SurfaceFlinger, Hz Android báo và Nguồn nhịp trong giao diện Display Panel."
+            ],
+            "fixes": [
+              "Sửa lỗi finishTrial() đọc phoneTrialExternalMode sau khi settlePhoneTrial() đã xóa, tránh lưu nhầm độ phân giải điện thoại cho profile màn hình ngoài.",
+              "Loại bỏ việc ghi đè Saved Profile vô điều kiện từ snapshot trong FloatingWidgetService; chỉ lưu khi người dùng xác nhận Giữ thay đổi thành công (keepEventId) hoặc khôi phục/import.",
+              "Khóa auto-apply theo định danh màn hình ổn định thay vì logical Display ID để tránh vòng lặp khi Qualcomm kết nối lại, và xác minh timing runtime thực tế thay vì chuỗi cached.",
+              "Tách xác minh backend Qualcomm khỏi metadata DisplayManager để tín hiệu Qualcomm + SurfaceFlinger 100/120 Hz hợp lệ không bị đánh lỗi chỉ vì Android báo 60 Hz.",
+              "Ngăn watchdog tự bật lại High Refresh sau khi người dùng tắt MultiStar, và giữ các lần toggle nội bộ của Qualcomm reconnect không ghi vào MultiStar.",
+              "Phát hiện và khôi phục refresh_rate_mode theo đúng namespace của firmware (gồm Settings.Secure trên One UI 9) và tương thích ngược journal cũ."
+            ],
+            "improvements": [
+              "Bổ sung ModeSpec.tryParse an toàn và so khớp sai số float cho đọc profile, bộ chọn mode và đối chiếu màn hình; giữ nguyên cơ chế Qualcomm IDisplayConfig và External Pacesetter.",
+              "Nâng USER_SERVICE_VERSION lên 83 để Shizuku nạp lại DisplayUserService sau khi cập nhật OTA. Chưa nghiệm thu trên thiết bị thật (bản DEV)."
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "multimonitor",
       "title": "Multi Monitor",
       "description": "Manage external displays and pointer layout.",
