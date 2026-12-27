@@ -132,7 +132,7 @@
       "id": "cursorfx",
       "title": "Cursor Effects",
       "description": "Automatic Hybrid Cursor engine for Samsung DeX with Windows CUR/ANI/ZIP themes, system popup coverage, Samsung pointer size sync, and motion effects via Shizuku UID 2000.",
-      "version": "0.1.0-dev.12",
+      "version": "0.1.0-dev.13",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -167,34 +167,34 @@
         "vi": "Hệ thống con trỏ Hybrid tự động cho Samsung DeX với bộ con trỏ Windows CUR/ANI/ZIP, xử lý taskbar/popup hệ thống, đồng bộ kích thước Samsung và hiệu ứng qua Shizuku UID 2000."
       },
       "filename": "DexAdvanced-cursorfx.apk",
-      "size": 1134957,
-      "sha256": "1b99c55d448d02d6263627f0393716516dcd17ed79bf972feecd2aaf339d3c98",
+      "size": 1163629,
+      "sha256": "7288f23d1237342c76c02a918d5c867a62b144c66f6dd04eaae7764eed45ffc8",
       "releaseNotes": {
-        "version": "0.1.0-dev.12",
+        "version": "0.1.0-dev.13",
         "releaseDate": "2026-12-27",
         "translations": {
           "en": {
             "features": [
-              "DEV11 Rework - Taskbar Fallback Compatibility Fix: extended DEV10's proven Taskbar Native Fallback in HybridCursorStateMachine to live DisplayTopology shared display edges (LEFT, RIGHT, TOP, BOTTOM) using read-only IDisplayManager.getDisplayTopology() with zero hardcoded display IDs, resolutions, or orientations."
+              "Redesigned Cursor Theme, Cursor Customization, and Effects into a modern connected horizontal browser-style tab bar seamlessly joined to the content panel below, with soft rounded corners, neutral inactive tabs, and automatic Light/Dark theme adaptation.",
+              "Added a reusable interactive HSV Color Picker for CursorFX effect colors featuring a 2D saturation/brightness pad, Hue spectrum slider, popular quick presets, validated HEX input, current vs. selected comparison, and a lightweight static live preview."
             ],
             "fixes": [
-              "Fixed CursorFX blocking cross-display pointer movement and cross-display window dragging when Multi Monitor is enabled: approaching any valid shared display edge now triggers the exact DEV10 Taskbar Native Fallback (forceHideCursor(false) + overlay head suppression), allowing Samsung PointerChoreographer and Multi Monitor's untouched 1000ms edge RESET to move pointers and windows freely without going down to the taskbar.",
-              "Fixed CursorFX dropping its session with coordinate_stream_lost after crossing to another monitor: when multiple displays exist in topology and the current display has no active pointer, CursorFX keeps native cursor active safely via outside_dex_display fallback and automatically resumes via DEV10's Frame Readiness Handshake once the pointer returns."
+              "Retired Mouse Click Highlight from the Effects UI (removed selector chip, left/right click color options, and dedicated click preview) and prevented it from activating even when legacy configurations previously had it enabled."
             ],
             "improvements": [
-              "Minimal CursorFX-only patch rebuilt cleanly from the stable DEV10 baseline with zero changes to Multi Monitor, Base, or Core, adding anti-oscillation edge hysteresis (24px) and exit dwell (220ms) while preserving all DEV10 performance, HardwareNodeCursorView rendering, Mouse Click Highlight, previews, system theme sync, and background runtime."
+              "UI-only patch built cleanly on the stable DEV12 baseline: preserves HardwareNodeCursorView, low-latency rendering, Choreographer scheduling, Frame Readiness Handshake, Screen Edge/Taskbar/App Drawer/protected window fallbacks, background runtime, and full Multi Monitor compatibility."
             ]
           },
           "vi": {
             "features": [
-              "DEV11 Rework - Taskbar Fallback Compatibility Fix: mở rộng trực tiếp cơ chế Taskbar Native Fallback đã ổn định của DEV10 trong HybridCursorStateMachine cho các cạnh nối màn hình thực tế từ DisplayTopology (LEFT, RIGHT, TOP, BOTTOM) bằng API đọc chỉ-đọc IDisplayManager.getDisplayTopology(), không hardcode display ID, độ phân giải hay hướng màn hình."
+              "Thiết kế lại ba mục Giao diện con trỏ, Tùy chỉnh con trỏ và Hiệu ứng thành thanh tab ngang kiểu trình duyệt hiện đại nối liền trực tiếp với khung nội dung bên dưới, bo góc mềm mại, tab chưa chọn nền trung tính và tự đồng bộ giao diện sáng/tối theo hệ thống.",
+              "Bổ sung bảng chọn màu HSV trực quan có thể tái sử dụng cho màu hiệu ứng CursorFX với vùng chọn độ bão hòa/độ sáng 2D, thanh sắc màu (Hue), bảng màu phổ biến, nhập mã HEX, so sánh màu hiện tại/đang chọn và xem trước trực tiếp nhẹ nhàng."
             ],
             "fixes": [
-              "Khắc phục xung đột giữa CursorFX và Multi Monitor khi di chuyển con trỏ hoặc kéo cửa sổ giữa các màn hình: khi con trỏ tiến sát cạnh chung, CursorFX kích hoạt đúng cơ chế fallback của taskbar (forceHideCursor(false) + tạm ẩn đầu con trỏ overlay) để Samsung PointerChoreographer và cơ chế RESET 1000ms nguyên bản của Multi Monitor chuyển màn hình bình thường mà không cần đi xuống taskbar.",
-              "Sửa lỗi CursorFX bị ngắt phiên (coordinate_stream_lost) khi con trỏ sang màn hình khác: khi topology có từ 2 màn hình trở lên, CursorFX giữ native cursor hoạt động an toàn ở trạng thái outside_dex_display và tự khôi phục bằng Frame Readiness Handshake sẵn có khi con trỏ quay lại."
+              "Gỡ bỏ Mouse Click Highlight khỏi giao diện Hiệu ứng (ẩn lựa chọn, màu chuột trái/phải và preview riêng) đồng thời bảo đảm tính năng không còn được kích hoạt kể cả với cấu hình cũ từng bật."
             ],
             "improvements": [
-              "Bản vá tối thiểu xây dựng lại sạch sẽ từ baseline DEV10, tuyệt đối không sửa Multi Monitor, Base hay Core; bổ sung chống dao động gần cạnh (hysteresis 24px + dwell 220ms) và giữ nguyên toàn bộ hiệu năng DEV10, HardwareNodeCursorView, Hiệu ứng nhấn chuột, khung xem trước, sáng/tối tự động và chạy nền."
+              "Bản vá thuần giao diện trên baseline DEV12 ổn định: giữ nguyên hoàn toàn HardwareNodeCursorView, pipeline độ trễ thấp, Choreographer, Frame Readiness Handshake, fallback cạnh màn hình/Taskbar/App Drawer/cửa sổ hệ thống, chạy nền và tương thích Multi Monitor."
             ]
           }
         }
