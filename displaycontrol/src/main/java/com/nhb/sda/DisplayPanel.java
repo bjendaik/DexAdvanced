@@ -560,9 +560,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             externalInfo.setText(host.getString(R.string.display_external_missing));
         } else if (selected != null) {
             String androidHz = RefreshRateMonitor.hz(selected.getFloat("reported")) + " Hz";
-            ModeSpec composer = ModeSpec.parse(selected.getString("composerTiming", ""));
-            signalHz.setText((host.getString(R.string.display_signal_prefix) + " ") + (composer == null
-                    ? androidHz : RefreshRateMonitor.hz(composer.hz()) + " Hz"));
+            ModeSpec composer = ModeSpec.tryParse(selected.getString("composerTiming", ""));
+            ModeSpec sfTiming = ModeSpec.tryParse(selected.getString("pacingTiming", ""));
+            ModeSpec physicalSignal = composer != null ? composer : sfTiming;
+            signalHz.setText((host.getString(R.string.display_signal_prefix) + " ") + (physicalSignal == null
+                    ? androidHz : RefreshRateMonitor.hz(physicalSignal.hz()) + " Hz"));
             var active = RefreshRateMonitor.active(selected);
             double max = active == null ? 0 : Arrays.stream(RefreshRateMonitor.modes(selected))
                     .filter(m -> m.getPhysicalWidth() == active.getPhysicalWidth() && m.getPhysicalHeight() == active.getPhysicalHeight())
@@ -572,13 +574,38 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             if (!Float.isFinite(phoneHz)) {
                 phoneHz = RefreshRateMonitor.reported(RefreshRateMonitor.display(host, Display.DEFAULT_DISPLAY));
             }
+            String selectedId = selected.getString("identity", "");
+            ModeSpec savedProfile = DisplayProfileManager.isStableIdentity(selectedId)
+                    ? app.profiles.mode(selectedId) : null;
+            ModeSpec requestedMode = selectedId.equals(state.getString("target", ""))
+                    && !state.getString("token", "").isEmpty()
+                    ? ModeSpec.tryParse(state.getString("requested", "")) : null;
+            String savedLine = savedProfile == null ? ""
+                    : "\n" + (isVietnameseUi() ? "Cấu hình đã lưu · " : "Saved profile · ")
+                            + savedProfile.width() + " × " + savedProfile.height()
+                            + " @ " + RefreshRateMonitor.hz(savedProfile.hz()) + " Hz";
+            String requestedLine = requestedMode == null ? ""
+                    : "\n" + (isVietnameseUi() ? "Đang yêu cầu · " : "Requested · ")
+                            + requestedMode.width() + " × " + requestedMode.height()
+                            + " @ " + RefreshRateMonitor.hz(requestedMode.hz()) + " Hz";
+            String mismatchLine = state.getBoolean("androidMetadataMismatch")
+                    ? " (" + (isVietnameseUi() ? "metadata khác tín hiệu vật lý" : "metadata differs from physical signal") + ")"
+                    : "";
+            String sfLine = !wireless && sfTiming != null && composer != null && !sfTiming.near(composer)
+                    ? "\nSurfaceFlinger · " + sfTiming.width() + " × " + sfTiming.height()
+                            + " @ " + RefreshRateMonitor.hz(sfTiming.hz()) + " Hz"
+                    : "";
             externalInfo.setText(localizedTransport(selected) + "\n"
                     + (wireless ? (host.getString(R.string.display_virtual_mode) + " ") : (host.getString(R.string.display_physical_mode) + " ")) + RefreshRateMonitor.resolution(RefreshRateMonitor.active(selected))
                     + host.getString(R.string.display_logical_prefix) + selected.getInt("width") + " × " + selected.getInt("height")
                     + (host.getString(R.string.display_max_at_resolution) + " ") + RefreshRateMonitor.hz((float) max) + " Hz"
+                    + savedLine
+                    + requestedLine
                     + (wireless ? host.getString(R.string.display_wireless_limit) : composer == null ? host.getString(R.string.display_android_source)
                             : "\nQualcomm · " + composer.width() + " × " + composer.height()
-                                    + (host.getString(R.string.display_android_reported) + " ") + androidHz)
+                                    + " @ " + RefreshRateMonitor.hz(composer.hz()) + " Hz"
+                                    + sfLine
+                                    + (host.getString(R.string.display_android_reported) + " ") + androidHz + mismatchLine)
                     + (Float.isFinite(phoneHz) ? host.getString(R.string.display_phone_rate_prefix) + RefreshRateMonitor.hz(phoneHz) + " Hz" : ""));
         }
         if (selected != null || virtualSelected) {
@@ -599,11 +626,16 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             capabilityInfo.setVisibility(View.GONE);
             pacingSourceInfo.setVisibility(View.GONE);
         }
-        boolean activeHighRefresh = state.getBoolean("highRefreshActive")
-                || "ON".equals(state.getString("highRefreshSystemState"))
-                || state.getBoolean("samsungSession");
+        String multiStarState = state.getString("multiStarState", "UNKNOWN");
+        boolean multiStarKnown = "ON".equals(multiStarState) || "OFF".equals(multiStarState);
+        boolean activeHighRefresh = multiStarKnown
+                ? "ON".equals(multiStarState)
+                : (state.getBoolean("highRefreshActive")
+                        || "ON".equals(state.getString("highRefreshSystemState"))
+                        || state.getBoolean("samsungSession"));
         boolean externalOwned = "EXTERNAL".equals(state.getString("highRefreshOwnership"));
-        boolean legacyButton = !state.getBoolean("samsungApiSupported")
+        boolean legacyButton = !multiStarKnown
+                && !state.getBoolean("samsungApiSupported")
                 && !"SAMSUNG_BINDER".equals(state.getString("highRefreshBackend"))
                 && !"LEGACY_PROVIDER".equals(state.getString("highRefreshBackend"));
         samsungRefresh.setText(activeHighRefresh && externalOwned
@@ -626,6 +658,12 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         renderPacing(state);
     }
 
+    private boolean isVietnameseUi() {
+        var locale = com.dexadvanced.notifications.AppLocales.localizedContext(host)
+                .getResources().getConfiguration().getLocales().get(0);
+        return locale != null && "vi".equalsIgnoreCase(locale.getLanguage());
+    }
+
     private void renderMeasuredRate() {
         handler.removeCallbacks(readFrameRate);
         if (virtualSelected) return;
@@ -639,9 +677,13 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private void samsungHighRefresh() {
         Bundle state = app.shizuku.snapshot();
-        boolean activeHighRefresh = state.getBoolean("highRefreshActive")
-                || "ON".equals(state.getString("highRefreshSystemState"))
-                || state.getBoolean("samsungSession");
+        String multiStarState = state.getString("multiStarState", "UNKNOWN");
+        boolean multiStarKnown = "ON".equals(multiStarState) || "OFF".equals(multiStarState);
+        boolean activeHighRefresh = multiStarKnown
+                ? "ON".equals(multiStarState)
+                : (state.getBoolean("highRefreshActive")
+                        || "ON".equals(state.getString("highRefreshSystemState"))
+                        || state.getBoolean("samsungSession"));
         boolean externalOwned = "EXTERNAL".equals(state.getString("highRefreshOwnership"));
         if (activeHighRefresh && externalOwned) {
             String backendName = localizedBackendName(state.getString("highRefreshBackend", "UNKNOWN"));
@@ -1262,12 +1304,13 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             }
             pacingStatus.setText(ServiceMessageLocalizer.localize(host, result.getString("message", "")));
             var values = result.getStringArrayList("choices");
-            List<ModeSpec> choices = values == null ? List.of() : values.stream().map(ModeSpec::parse)
+            List<ModeSpec> choices = values == null ? List.of() : values.stream()
+                    .map(ModeSpec::tryParse).filter(java.util.Objects::nonNull)
                     .collect(java.util.stream.Collectors.toList());
             ModeSpec draft = key.equals(draftKey) ? draftMode : null;
             draftMode = null;
             draftKey = null;
-            setPacingChoices(choices, ModeSpec.parse(result.getString("activeTiming")), draft);
+            setPacingChoices(choices, ModeSpec.tryParse(result.getString("activeTiming")), draft);
             updateExternalPacingStatus(state, "EXTERNAL".equals(state.getString("pacingOwnership")));
         });
     }

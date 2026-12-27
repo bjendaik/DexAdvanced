@@ -193,8 +193,9 @@ final class DisplayDetectionManager {
         }
 
         Display.Mode match(ModeSpec spec) {
-            if (spec == null) return null;
+            if (spec == null || modes == null) return null;
             for (Display.Mode mode : modes) if (Objects.equals(spec, ModeSpec.of(mode))) return mode;
+            for (Display.Mode mode : modes) if (spec.near(ModeSpec.of(mode))) return mode;
             return null;
         }
     }

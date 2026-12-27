@@ -30,7 +30,7 @@ public final class TelemetryWidget extends AppWidgetProvider {
         var displays = RefreshRateMonitor.screens(snapshot).stream().filter(RefreshRateMonitor::external)
                 .collect(java.util.stream.Collectors.toList());
         Bundle screen = displays.size() == 1 ? displays.get(0) : null;
-        ModeSpec timing = screen == null ? null : ModeSpec.parse(screen.getString("composerTiming", ""));
+        ModeSpec timing = screen == null ? null : ModeSpec.tryParse(screen.getString("composerTiming", ""));
         String source = "Qualcomm";
         if (timing == null && screen != null) {
             timing = ModeSpec.of(RefreshRateMonitor.active(screen));

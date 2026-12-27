@@ -85,15 +85,19 @@ final class DisplayOptions {
     }
 
     static ModeSpec pickerMode(List<ModeSpec> available, ModeSpec active, ModeSpec draft) {
-        if (draft != null && available.contains(draft)) return draft;
+        if (draft != null) {
+            if (available.contains(draft)) return draft;
+            ModeSpec nearDraft = available.stream().filter(draft::near).findFirst().orElse(null);
+            if (nearDraft != null) return nearDraft;
+        }
         if (active == null) return null;
         if (available.contains(active)) return active;
         return available.stream().filter(active::near).findFirst().orElse(null);
     }
 
     static int ratePickerIndex(List<ModeSpec> rates, ModeSpec preferred, ModeSpec active, boolean phone) {
-        int index = preferred == null ? -1 : rates.indexOf(preferred);
-        if (index < 0 && active != null) index = rates.indexOf(active);
+        int index = findModeIndex(rates, preferred);
+        if (index < 0 && active != null) index = findModeIndex(rates, active);
         if (index >= 0 || !phone || rates.isEmpty()) return index;
 
         float hz = preferred != null ? preferred.hz() : active != null ? active.hz() : 60;
@@ -102,5 +106,15 @@ final class DisplayOptions {
             if (Math.abs(rates.get(i).hz() - hz) < Math.abs(rates.get(nearest).hz() - hz)) nearest = i;
         }
         return nearest;
+    }
+
+    private static int findModeIndex(List<ModeSpec> rates, ModeSpec target) {
+        if (target == null || rates == null) return -1;
+        int exact = rates.indexOf(target);
+        if (exact >= 0) return exact;
+        for (int i = 0; i < rates.size(); i++) {
+            if (target.near(rates.get(i))) return i;
+        }
+        return -1;
     }
 }

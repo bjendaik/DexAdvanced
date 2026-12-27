@@ -66,4 +66,23 @@ final class DisplayCapability {
         }
         return dexActive && (modeUnavailable == null || modeUnavailable.isEmpty());
     }
+
+    static boolean runtimeMatchesProfile(ModeSpec saved, ModeSpec composerTiming, ModeSpec sfTiming,
+                                         ModeSpec androidTiming, boolean useQualcomm,
+                                         boolean requireExternalPacing, String pacingSource,
+                                         String pacingForcedId, String physicalId) {
+        if (saved == null || !saved.isValid()) return false;
+        boolean pacingOk = !requireExternalPacing
+                || (PacingSource.EXTERNAL_MONITOR.name().equals(pacingSource)
+                && physicalId != null && !physicalId.isEmpty()
+                && physicalId.equals(pacingForcedId));
+        if (!pacingOk) return false;
+        if (useQualcomm) {
+            return saved.near(composerTiming) && saved.near(sfTiming);
+        }
+        if (sfTiming != null) {
+            return saved.near(sfTiming) && (androidTiming == null || saved.near(androidTiming));
+        }
+        return saved.near(androidTiming);
+    }
 }

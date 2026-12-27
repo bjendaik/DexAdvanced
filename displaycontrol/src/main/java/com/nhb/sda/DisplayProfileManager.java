@@ -7,16 +7,23 @@ import org.json.JSONObject;
 
 final class DisplayProfileManager {
     private static final String LAST_DISPLAY = "last_saved_display";
+    private static final String LAST_CONFIRMED_EVENT = "last_confirmed_event_id";
     private final SharedPreferences prefs;
+    private final SharedPreferences eventPrefs;
 
     record Prepared(String identity, String name, ModeSpec mode) {}
     DisplayProfileManager(Context context) {
         prefs = context.getSharedPreferences("display_profiles", Context.MODE_PRIVATE);
+        eventPrefs = context.getSharedPreferences("display_profile_events", Context.MODE_PRIVATE);
     }
 
-    private static boolean valid(String identity) { return identity != null && !identity.isEmpty(); }
+    static boolean isStableIdentity(String identity) {
+        return identity != null && !identity.isEmpty() && !identity.startsWith("#");
+    }
+
+    private static boolean valid(String identity) { return isStableIdentity(identity); }
     ModeSpec mode(String identity) {
-        return valid(identity) ? ModeSpec.parse(prefs.getString(identity + ".mode", "")) : null;
+        return valid(identity) ? ModeSpec.tryParse(prefs.getString(identity + ".mode", "")) : null;
     }
 
     String savedPhoneTiming(android.os.Bundle snapshot) {
@@ -32,7 +39,7 @@ final class DisplayProfileManager {
     }
 
     void forgetPhoneMode(String identity) {
-        if (identity.startsWith("phone:")) prefs.edit().remove(identity + ".mode").apply();
+        if (identity != null && identity.startsWith("phone:")) prefs.edit().remove(identity + ".mode").apply();
     }
 
     Prepared prepared() {
@@ -56,10 +63,30 @@ final class DisplayProfileManager {
     }
 
     void saveMode(String identity, String name, ModeSpec mode) {
-        if (!valid(identity)) return;
-        var edit = prefs.edit().putString(identity + ".name", name).putString(identity + ".mode", mode.encode());
+        if (!valid(identity) || mode == null || !mode.isValid()) return;
+        String safeName = name == null || name.isEmpty() ? (identity.startsWith("phone:") ? "Màn hình điện thoại" : "Màn hình ngoài") : name;
+        var edit = prefs.edit().putString(identity + ".name", safeName).putString(identity + ".mode", mode.encode());
         if (!identity.startsWith("phone:")) edit.putString(LAST_DISPLAY, identity);
         edit.apply();
+    }
+
+    String lastConfirmedEventId() {
+        return eventPrefs.getString(LAST_CONFIRMED_EVENT, "");
+    }
+
+    boolean saveConfirmedEvent(String eventId, String identity, String name, ModeSpec mode) {
+        if (eventId == null || eventId.isEmpty() || !valid(identity) || mode == null || !mode.isValid()) {
+            return false;
+        }
+        if (eventId.equals(lastConfirmedEventId())) return false;
+        saveMode(identity, name, mode);
+        eventPrefs.edit().putString(LAST_CONFIRMED_EVENT, eventId).apply();
+        return true;
+    }
+
+    static boolean shouldAcceptConfirmedEvent(String eventId, String lastEventId, String identity, ModeSpec mode) {
+        return eventId != null && !eventId.isEmpty() && !eventId.equals(lastEventId)
+                && isStableIdentity(identity) && mode != null && mode.isValid();
     }
 
     void saveBrightness(String identity, String name, int percent) {
@@ -95,9 +122,8 @@ final class DisplayProfileManager {
     }
 
     private static boolean validStoredMode(String value) {
-        var mode = ModeSpec.parse(value);
-        return mode != null && mode.width() > 0 && mode.height() > 0
-                && Float.isFinite(mode.hz()) && mode.hz() > 0;
+        var mode = ModeSpec.tryParse(value);
+        return mode != null && mode.isValid();
     }
 
     void clear() { prefs.edit().clear().apply(); }

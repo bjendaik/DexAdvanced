@@ -105,11 +105,15 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         if (!token.isEmpty() || state.getBoolean("recovering")) {
             handler.postDelayed(refresh, token.isEmpty() ? 2200 : 500);
         }
-        String confirmed = state.getString("confirmed", "");
-        if (app.shizuku.connected() && !confirmed.isEmpty()) {
-            String target = state.getString("target");
-            ModeSpec saved = ModeSpec.parse(confirmed);
-            if (!saved.equals(app.profiles.mode(target))) app.profiles.saveMode(target, state.getString("name"), saved);
+        String keepEventId = state.getString("keepEventId", "");
+        if (app.shizuku.connected() && !keepEventId.isEmpty() && token.isEmpty()
+                && !state.getBoolean("recovering") && state.getBoolean("managed")) {
+            String keepIdentity = state.getString("keepIdentity", "");
+            ModeSpec keepMode = ModeSpec.tryParse(state.getString("keepMode", ""));
+            if (DisplayProfileManager.shouldAcceptConfirmedEvent(
+                    keepEventId, app.profiles.lastConfirmedEventId(), keepIdentity, keepMode)) {
+                app.profiles.saveConfirmedEvent(keepEventId, keepIdentity, state.getString("keepName", ""), keepMode);
+            }
         }
         reapplySavedProfile(state);
         boolean hasScreen = RefreshRateMonitor.screens(state).stream().anyMatch(RefreshRateMonitor::external);
@@ -148,12 +152,13 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         }
         var screen = wired.get(0);
         String identity = screen.getString("identity", "");
-        if (identity.isEmpty() || profileApplying || state.getBoolean("recovering")
+        if (!DisplayProfileManager.isStableIdentity(identity) || profileApplying || state.getBoolean("recovering")
                 || com.dexadvanced.sdk.CoreServices.packageChange().isPreparingFor("displaycontrol")
                 || !state.getString("token", "").isEmpty()
                 || "EXTERNAL".equals(state.getString("pacingOwnership"))) return;
         boolean samsungActive = identity.equals(state.getString("samsungTarget", ""));
-        boolean externalHighRefresh = state.getBoolean("highRefreshExternal");
+        boolean externalHighRefresh = state.getBoolean("highRefreshExternal")
+                || "ON".equals(state.getString("multiStarState"));
         boolean legacyPhonePacing = state.getBoolean("legacyPacingSupported");
         if (!DisplayCapability.canAutoApplyExternal(
                 app.settings.autoApply(),
@@ -172,24 +177,35 @@ public final class FloatingWidgetService extends Service implements DisplayManag
             return;
         }
         ModeSpec kept = app.profiles.mode(identity);
-        if (kept == null) {
+        if (kept == null || !kept.isValid()) {
             profileMessage = "";
             return;
         }
-        String connection = screen.getInt("id") + ":" + identity + ":" + samsungActive + ":" + externalHighRefresh + ":" + legacyPhonePacing;
+        // Key by stable display identity, NOT logical Display ID (which changes during Qualcomm reconnect).
+        String connection = identity + ":" + samsungActive + ":" + externalHighRefresh + ":" + legacyPhonePacing;
         String attempt = connection + ":" + kept.encode();
         if (!attempt.equals(attemptedMode)) {
             attemptedMode = attempt;
             applyAttempts = 0;
             retryProfileAt = 0;
         }
-        if (attempt.equals(appliedConnection) || applyAttempts >= 2
-                || SystemClock.elapsedRealtime() < retryProfileAt) return;
-        if (state.getInt("pacingRate") > 0 && kept.encode().equals(state.getString("confirmed", ""))) {
+        ModeSpec composerTiming = ModeSpec.tryParse(screen.getString("composerTiming", ""));
+        ModeSpec sfTiming = ModeSpec.tryParse(screen.getString("pacingTiming", ""));
+        ModeSpec androidTiming = ModeSpec.of(RefreshRateMonitor.active(screen));
+        boolean useQualcomm = !state.getString("modeUnavailable", "").isEmpty()
+                && state.getBoolean("qualcommApiSupported");
+        boolean requireExtPacing = state.getBoolean("externalPacing") && !legacyPhonePacing;
+        boolean runtimeMatches = DisplayCapability.runtimeMatchesProfile(
+                kept, composerTiming, sfTiming, androidTiming, useQualcomm,
+                requireExtPacing, state.getString("pacingSource", ""),
+                state.getString("pacingForcedId", ""), screen.getString("physical", ""));
+        if (runtimeMatches) {
             appliedConnection = attempt;
             profileMessage = "";
             return;
         }
+        if (attempt.equals(appliedConnection) || applyAttempts >= 2
+                || SystemClock.elapsedRealtime() < retryProfileAt) return;
         profileMessage = getString(R.string.display_applying_saved_profile);
         applyAttempts++;
         profileApplying = true;
@@ -198,7 +214,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
             profileApplying = false;
             if (attempt.equals(attemptedMode)) {
                 if (result.getBoolean("ok")) appliedConnection = attempt;
-                else retryProfileAt = SystemClock.elapsedRealtime() + 1500;
+                else retryProfileAt = SystemClock.elapsedRealtime() + 2500;
                 profileMessage = result.getString("message", "");
             }
             app.diagnostics.log(result.getString("message"));

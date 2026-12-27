@@ -227,15 +227,19 @@ public final class DisplayModule {
             }
             if (screen.getInt("id") <= 0 || screen.getInt("type") != DisplayDetectionManager.EXTERNAL) continue;
             wiredDisplayConnected = true;
-            ModeSpec timing = ModeSpec.parse(screen.getString("composerTiming", ""));
+            ModeSpec timing = ModeSpec.tryParse(screen.getString("composerTiming", ""));
             if (timing != null) signal = new Signal(screen.getInt("id"), timing.width(), timing.height(), timing.hz());
         }
+        String multiStar = snapshot.getString("multiStarState", "UNKNOWN");
+        boolean multiStarKnown = "ON".equals(multiStar) || "OFF".equals(multiStar);
         String hrState = snapshot.getString("highRefreshSystemState", snapshot.getBoolean("samsungSession") ? "ON" : "UNKNOWN");
         String hrOwner = snapshot.getString("highRefreshOwnership", snapshot.getBoolean("samsungSession") ? "MANAGED" : "UNKNOWN");
         String hrBackend = snapshot.getString("highRefreshBackend", "UNKNOWN");
         String hrCap = snapshot.getString("highRefreshCapability", "UNKNOWN");
         boolean hrExternal = snapshot.getBoolean("highRefreshExternal");
-        boolean activeHighRefresh = snapshot.getBoolean("highRefreshActive") || "ON".equals(hrState) || snapshot.getBoolean("samsungSession");
+        boolean activeHighRefresh = multiStarKnown
+                ? "ON".equals(multiStar)
+                : (snapshot.getBoolean("highRefreshActive") || "ON".equals(hrState) || snapshot.getBoolean("samsungSession"));
         return new State(wiredDisplayConnected, signal, activeHighRefresh,
                 canToggle(quickTarget(snapshot)), app.diagnostics.recentEvents(),
                 snapshot.getString("capability", "UNKNOWN"),
@@ -269,11 +273,18 @@ public final class DisplayModule {
         toggleHighRefresh(host, quickTarget(app.shizuku.snapshot()), callback);
     }
 
+    private static boolean isHighRefreshToggleOn(Bundle snapshot) {
+        String multiStar = snapshot.getString("multiStarState", "UNKNOWN");
+        if ("ON".equals(multiStar)) return true;
+        if ("OFF".equals(multiStar)) return false;
+        return snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession");
+    }
+
     boolean canToggle(Bundle screen) {
         Bundle snapshot = app.shizuku.snapshot();
         if (changingHighRefresh || !app.shizuku.connected() || !snapshot.getBoolean("journal")
                 || snapshot.getBoolean("recovering") || !snapshot.getString("token", "").isEmpty()) return false;
-        if (snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession")) return true;
+        if (isHighRefreshToggleOn(snapshot)) return true;
         return screen != null && screen.getInt("type") == DisplayDetectionManager.EXTERNAL
                 && !screen.getString("identity", "").isEmpty() && app.settings.on(SettingsRepository.WIRED);
     }
@@ -283,7 +294,7 @@ public final class DisplayModule {
         var snapshot = app.shizuku.snapshot();
         changingHighRefresh = true;
         app.shizuku.changed();
-        if (snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession")) {
+        if (isHighRefreshToggleOn(snapshot)) {
             app.shizuku.submit(IDisplayControl::disableSamsungHighRefresh, result -> finishToggle(result, callback));
         } else {
             FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
@@ -307,8 +318,17 @@ public final class DisplayModule {
             if (result.getBoolean("ok")) {
                 answeredToken = token;
                 if (keep && result.containsKey("saved")) {
-                    var saved = ModeSpec.parse(result.getString("saved"));
-                    if (saved != null) app.profiles.saveMode(result.getString("identity"), result.getString("name"), saved);
+                    var saved = ModeSpec.tryParse(result.getString("saved"));
+                    String eventId = result.getString("keepEventId", "");
+                    String identity = result.getString("identity", "");
+                    String name = result.getString("name", "");
+                    if (saved != null) {
+                        if (!eventId.isEmpty()) {
+                            app.profiles.saveConfirmedEvent(eventId, identity, name, saved);
+                        } else {
+                            app.profiles.saveMode(identity, name, saved);
+                        }
+                    }
                 }
             }
             answeringTrial = false;

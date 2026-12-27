@@ -24,6 +24,9 @@ final class SamsungHighRefresh {
         return Uri.parse("content://" + SETTINGS_AUTHORITY + "/settings");
     }
     static final String KEY_HIGH_RESOLUTIONS = "high_resolutions_for_external";
+    static final String MULTISTAR_JSON_REPO = "multistar_setting_json_repository";
+    static final String MULTISTAR_ALL_REPO = "multistar_all_setting_repository";
+    static final String MULTISTAR_KEY_DEX_HIGH_RES = "dexHighResolutionExternalDisplay";
     static final String METHOD_GET_SETTINGS = "getSettings";
     static final String METHOD_SET_SETTINGS = "setSettings";
 
@@ -47,6 +50,8 @@ final class SamsungHighRefresh {
 
     private static final Pattern DESKTOP_FLAG = Pattern.compile(
             "(?i)(?:high_resolutions_for_external(?:_desktop)?|m?enableHighResolutions?ForExternal(?:Desktop)?)\\s*[:=]\\s*(true|false|1|0)");
+    private static final Pattern ACTIVITY_HR_FLAG = Pattern.compile(
+            "(?i)mHighResolutionsForExternalDesktopEnabled\\s*[:=]\\s*(true|false|1|0)");
     private static final Pattern MULTIWINDOW_FLAG = Pattern.compile(
             "(?i)(?:m?(?:enable|allow|is)?HighResolutions?(?:For)?External(?:Desktop)?(?:Enabled)?|high_resolutions_for_external(?:_desktop)?|highResolutionsForExternalDesktop)\\s*[:=]\\s*(true|false|1|0)");
     private static final Pattern DISPLAYPORT_LINE = Pattern.compile(
@@ -61,9 +66,42 @@ final class SamsungHighRefresh {
 
     record ProviderReading(boolean available, SystemState state, String rawValue, String error) {}
 
+    record MultiStarReading(boolean present, boolean validSchema, SystemState state,
+                            String raw, String detail) {}
+
+    record SplitRepo(String json, String suffix) {}
+
+    record JsonEntry(String key, int valueStart, int valueEnd, char firstChar) {}
+
     record Inspection(SystemState systemState, Backend backend, Capability capability,
                       String getterResult, String providerValue, String dumpsysValue,
-                      String displayPortState, String multiWindowValue, String unverifiableReason) {}
+                      String displayPortState, String multiWindowValue, String unverifiableReason,
+                      SystemState multiStarState, String multiStarDetail,
+                      SystemState runtimeState) {
+        Inspection(SystemState systemState, Backend backend, Capability capability,
+                   String getterResult, String providerValue, String dumpsysValue,
+                   String displayPortState, String multiWindowValue, String unverifiableReason) {
+            this(systemState, backend, capability, getterResult, providerValue, dumpsysValue,
+                    displayPortState, multiWindowValue, unverifiableReason,
+                    SystemState.UNKNOWN, "", SystemState.UNKNOWN);
+        }
+    }
+
+    record SyncResult(boolean ok, boolean primarySynced, boolean secondarySynced,
+                      SystemState runtimeState, String message) {}
+
+    interface SettingsAccess {
+        String getSecure(String key);
+        boolean putSecure(String key, String value);
+    }
+
+    interface BinderAccess {
+        void set(boolean enabled) throws Exception;
+    }
+
+    interface RuntimeReader {
+        SystemState read();
+    }
 
     static final class ReadOnlyBackendException extends IllegalStateException {
         ReadOnlyBackendException(String message, Throwable cause) { super(message, cause); }
@@ -100,6 +138,7 @@ final class SamsungHighRefresh {
         }
     }
 
+    /** Internal Binder-only toggle (used by QualcommModeController.reconnectTo() without touching MultiStar). */
     static void set(boolean enabled) throws Exception {
         set(binder(), enabled);
     }
@@ -119,6 +158,490 @@ final class SamsungHighRefresh {
             return true;
         }
         throw new IllegalStateException("Firmware không có backend Samsung High Refresh khả dụng");
+    }
+
+    static SettingsAccess secureSettingsAccess(Context context) {
+        ContentResolver cr = resolveShellContext(context).getContentResolver();
+        return new SettingsAccess() {
+            @Override public String getSecure(String key) {
+                try { return Settings.Secure.getString(cr, key); }
+                catch (Exception ignored) { return null; }
+            }
+            @Override public boolean putSecure(String key, String value) {
+                try { return Settings.Secure.putString(cr, key, value); }
+                catch (Exception ignored) { return false; }
+            }
+        };
+    }
+
+    static SyncResult setAndSync(Context context, Backend backend, boolean enabled) {
+        if (backend == Backend.LEGACY_PROVIDER) {
+            try {
+                writeProvider(context, enabled);
+                return new SyncResult(true, false, false, SystemState.UNKNOWN,
+                        "Đã cập nhật Legacy SettingsProvider");
+            } catch (Exception error) {
+                return new SyncResult(false, false, false, SystemState.UNKNOWN, error.getMessage());
+            }
+        }
+        if (backend != Backend.SAMSUNG_BINDER) {
+            return new SyncResult(false, false, false, SystemState.UNKNOWN,
+                    "Firmware không có backend Samsung High Refresh khả dụng");
+        }
+        SettingsAccess settings = secureSettingsAccess(context);
+        return syncMultiStarToggle(
+                enabled,
+                SamsungHighRefresh::set,
+                settings,
+                () -> readRuntimeState(true));
+    }
+
+    static SyncResult syncMultiStarToggle(boolean enabled, BinderAccess binderAccess,
+                                          SettingsAccess settings, RuntimeReader runtimeReader) {
+        String originalPrimary = settings.getSecure(MULTISTAR_JSON_REPO);
+        MultiStarReading beforePrimary = parsePrimaryMultiStar(originalPrimary);
+        String originalSecondary = settings.getSecure(MULTISTAR_ALL_REPO);
+        SystemState beforeRuntime = runtimeReader != null ? runtimeReader.read() : SystemState.UNKNOWN;
+        SystemState expected = enabled ? SystemState.ON : SystemState.OFF;
+        SystemState rollbackState = beforePrimary.validSchema() && beforePrimary.state() != SystemState.UNKNOWN
+                ? beforePrimary.state()
+                : (beforeRuntime != SystemState.UNKNOWN ? beforeRuntime : (enabled ? SystemState.OFF : SystemState.ON));
+
+        try {
+            binderAccess.set(enabled);
+        } catch (Exception error) {
+            return new SyncResult(false, false, false, beforeRuntime,
+                    "Không gọi được IMultiTaskingBinder: " + error.getClass().getSimpleName());
+        }
+
+        boolean primarySynced = false;
+        boolean primaryModified = false;
+        boolean secondarySynced = false;
+        boolean secondaryModified = false;
+
+        if (beforePrimary.validSchema()) {
+            String updatedPrimary = updatePrimaryMultiStar(originalPrimary, enabled);
+            if (updatedPrimary == null) {
+                rollbackBinder(binderAccess, rollbackState);
+                return new SyncResult(false, false, false, SystemState.UNKNOWN,
+                        "Không thể cập nhật an toàn multistar_setting_json_repository");
+            }
+            if (!updatedPrimary.equals(originalPrimary)) {
+                if (!settings.putSecure(MULTISTAR_JSON_REPO, updatedPrimary)) {
+                    rollbackBinder(binderAccess, rollbackState);
+                    return new SyncResult(false, false, false, SystemState.UNKNOWN,
+                            "Không ghi được cấu hình MultiStar (Settings.Secure)");
+                }
+                primaryModified = true;
+            }
+            MultiStarReading verifyPrimary = parsePrimaryMultiStar(settings.getSecure(MULTISTAR_JSON_REPO));
+            if (!verifyPrimary.validSchema() || verifyPrimary.state() != expected) {
+                if (primaryModified) settings.putSecure(MULTISTAR_JSON_REPO, originalPrimary);
+                rollbackBinder(binderAccess, rollbackState);
+                return new SyncResult(false, false, false, SystemState.UNKNOWN,
+                        "MultiStar không xác nhận giá trị đã lưu sau khi cập nhật");
+            }
+            primarySynced = true;
+        }
+
+        if (originalSecondary != null && !originalSecondary.isEmpty()) {
+            String updatedSecondary = updateSecondaryMultiStar(originalSecondary, enabled);
+            if (updatedSecondary != null) {
+                if (!updatedSecondary.equals(originalSecondary)) {
+                    if (settings.putSecure(MULTISTAR_ALL_REPO, updatedSecondary)) {
+                        secondaryModified = true;
+                        String verifySecRaw = settings.getSecure(MULTISTAR_ALL_REPO);
+                        MultiStarReading verifySec = parseSecondaryMultiStar(verifySecRaw);
+                        if (verifySec.validSchema() && verifySec.state() == expected
+                                && suffixEquals(originalSecondary, verifySecRaw)) {
+                            secondarySynced = true;
+                        } else {
+                            settings.putSecure(MULTISTAR_ALL_REPO, originalSecondary);
+                            secondaryModified = false;
+                        }
+                    }
+                } else {
+                    secondarySynced = true;
+                }
+            }
+        }
+
+        SystemState afterRuntime = runtimeReader != null ? runtimeReader.read() : SystemState.UNKNOWN;
+        if (afterRuntime != SystemState.UNKNOWN && afterRuntime != expected) {
+            if (secondaryModified) settings.putSecure(MULTISTAR_ALL_REPO, originalSecondary);
+            if (primaryModified) settings.putSecure(MULTISTAR_JSON_REPO, originalPrimary);
+            rollbackBinder(binderAccess, rollbackState);
+            return new SyncResult(false, false, false, afterRuntime,
+                    "Trạng thái runtime Samsung không khớp sau khi đổi công tắc; đã hoàn tác");
+        }
+
+        String summary;
+        if (primarySynced && afterRuntime == expected) {
+            summary = enabled
+                    ? "Đã bật Samsung High Refresh và đồng bộ MultiStar"
+                    : "Đã tắt Samsung High Refresh và đồng bộ MultiStar";
+        } else if (primarySynced) {
+            summary = enabled
+                    ? "Đã bật Samsung High Refresh và lưu MultiStar (chưa đọc được runtime)"
+                    : "Đã tắt Samsung High Refresh và lưu MultiStar (chưa đọc được runtime)";
+        } else if (afterRuntime == expected) {
+            summary = enabled
+                    ? "Đã bật Samsung High Refresh runtime (chưa có repository MultiStar hợp lệ)"
+                    : "Đã tắt Samsung High Refresh runtime (chưa có repository MultiStar hợp lệ)";
+        } else {
+            summary = enabled
+                    ? "Đã gửi lệnh bật Samsung High Refresh (chưa xác minh được MultiStar và runtime)"
+                    : "Đã gửi lệnh tắt Samsung High Refresh (chưa xác minh được MultiStar và runtime)";
+        }
+        return new SyncResult(true, primarySynced, secondarySynced, afterRuntime, summary);
+    }
+
+    private static void rollbackBinder(BinderAccess binderAccess, SystemState rollbackState) {
+        if (rollbackState == SystemState.UNKNOWN) return;
+        try {
+            binderAccess.set(rollbackState == SystemState.ON);
+        } catch (Exception ignored) { }
+    }
+
+    private static boolean suffixEquals(String a, String b) {
+        SplitRepo sa = splitJsonAndSuffix(a);
+        SplitRepo sb = splitJsonAndSuffix(b);
+        return sa != null && sb != null && sa.suffix().equals(sb.suffix());
+    }
+
+    static MultiStarReading readPrimaryMultiStar(Context context) {
+        if (context == null) return new MultiStarReading(false, false, SystemState.UNKNOWN, null, "Thiếu Context");
+        try {
+            ContentResolver cr = resolveShellContext(context).getContentResolver();
+            return parsePrimaryMultiStar(Settings.Secure.getString(cr, MULTISTAR_JSON_REPO));
+        } catch (Exception e) {
+            return new MultiStarReading(false, false, SystemState.UNKNOWN, null, e.getClass().getSimpleName());
+        }
+    }
+
+    static MultiStarReading parsePrimaryMultiStar(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return new MultiStarReading(false, false, SystemState.UNKNOWN, raw, "Không có repository MultiStar");
+        }
+        SplitRepo split = splitJsonAndSuffix(raw);
+        if (split == null || !split.suffix().trim().isEmpty()) {
+            return new MultiStarReading(true, false, SystemState.UNKNOWN, raw, "JSON MultiStar không hợp lệ");
+        }
+        String json = split.json();
+        JsonEntry versionEntry = findTopLevelEntry(json, "version");
+        if (versionEntry == null || !isIntegerLiteral(json, versionEntry, 1)) {
+            return new MultiStarReading(true, false, SystemState.UNKNOWN, raw, "Schema MultiStar chưa hỗ trợ");
+        }
+        JsonEntry settingsEntry = findTopLevelEntry(json, "settings");
+        if (settingsEntry == null || settingsEntry.firstChar() != '{') {
+            return new MultiStarReading(true, false, SystemState.UNKNOWN, raw, "Thiếu object settings");
+        }
+        String settingsJson = json.substring(settingsEntry.valueStart(), settingsEntry.valueEnd());
+        JsonEntry flag = findTopLevelEntry(settingsJson, MULTISTAR_KEY_DEX_HIGH_RES);
+        if (flag == null) {
+            return new MultiStarReading(true, true, SystemState.UNKNOWN, raw, "Thiếu khóa dexHighResolutionExternalDisplay");
+        }
+        String token = settingsJson.substring(flag.valueStart(), flag.valueEnd()).trim();
+        if ("true".equals(token)) return new MultiStarReading(true, true, SystemState.ON, raw, "MultiStar JSON v1=true");
+        if ("false".equals(token)) return new MultiStarReading(true, true, SystemState.OFF, raw, "MultiStar JSON v1=false");
+        return new MultiStarReading(true, false, SystemState.UNKNOWN, raw, "Kiểu dữ liệu dexHighResolutionExternalDisplay không hợp lệ");
+    }
+
+    static String updatePrimaryMultiStar(String raw, boolean enabled) {
+        if (raw == null || raw.isEmpty()) return null;
+        SplitRepo split = splitJsonAndSuffix(raw);
+        if (split == null || !split.suffix().trim().isEmpty()) return null;
+        String json = split.json();
+        JsonEntry versionEntry = findTopLevelEntry(json, "version");
+        if (versionEntry == null || !isIntegerLiteral(json, versionEntry, 1)) return null;
+        JsonEntry settingsEntry = findTopLevelEntry(json, "settings");
+        if (settingsEntry == null || settingsEntry.firstChar() != '{') return null;
+        String settingsJson = json.substring(settingsEntry.valueStart(), settingsEntry.valueEnd());
+        String updatedSettings;
+        JsonEntry flag = findTopLevelEntry(settingsJson, MULTISTAR_KEY_DEX_HIGH_RES);
+        String newValue = enabled ? "true" : "false";
+        if (flag != null) {
+            String token = settingsJson.substring(flag.valueStart(), flag.valueEnd()).trim();
+            if (!"true".equals(token) && !"false".equals(token)) return null;
+            updatedSettings = settingsJson.substring(0, flag.valueStart()) + newValue + settingsJson.substring(flag.valueEnd());
+        } else {
+            updatedSettings = insertBooleanInObject(settingsJson, MULTISTAR_KEY_DEX_HIGH_RES, enabled);
+            if (updatedSettings == null) return null;
+        }
+        int leadingLen = raw.indexOf(json);
+        return raw.substring(0, leadingLen) + json.substring(0, settingsEntry.valueStart())
+                + updatedSettings + json.substring(settingsEntry.valueEnd())
+                + raw.substring(leadingLen + json.length());
+    }
+
+    static MultiStarReading parseSecondaryMultiStar(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return new MultiStarReading(false, false, SystemState.UNKNOWN, raw, "Không có repository phụ");
+        }
+        SplitRepo split = splitJsonAndSuffix(raw);
+        if (split == null || (!split.suffix().isEmpty() && !split.suffix().startsWith("#"))) {
+            return new MultiStarReading(true, false, SystemState.UNKNOWN, raw, "Định dạng repository phụ không hợp lệ");
+        }
+        String json = split.json();
+        JsonEntry flag = findTopLevelEntry(json, MULTISTAR_KEY_DEX_HIGH_RES);
+        String owner = json;
+        if (flag == null) {
+            JsonEntry settingsEntry = findTopLevelEntry(json, "settings");
+            if (settingsEntry != null && settingsEntry.firstChar() == '{') {
+                owner = json.substring(settingsEntry.valueStart(), settingsEntry.valueEnd());
+                flag = findTopLevelEntry(owner, MULTISTAR_KEY_DEX_HIGH_RES);
+            }
+        }
+        if (flag == null) {
+            return new MultiStarReading(true, false, SystemState.UNKNOWN, raw, "Không có khóa tương ứng");
+        }
+        SystemState parsed = parseJsonFlagToken(owner.substring(flag.valueStart(), flag.valueEnd()));
+        return new MultiStarReading(true, parsed != SystemState.UNKNOWN, parsed, raw, "MultiStar all repo");
+    }
+
+    static String updateSecondaryMultiStar(String raw, boolean enabled) {
+        if (raw == null || raw.isEmpty()) return null;
+        SplitRepo split = splitJsonAndSuffix(raw);
+        if (split == null || (!split.suffix().isEmpty() && !split.suffix().startsWith("#"))) return null;
+        String json = split.json();
+        int baseOffset = 0;
+        String owner = json;
+        JsonEntry flag = findTopLevelEntry(json, MULTISTAR_KEY_DEX_HIGH_RES);
+        if (flag == null) {
+            JsonEntry settingsEntry = findTopLevelEntry(json, "settings");
+            if (settingsEntry == null || settingsEntry.firstChar() != '{') return null;
+            baseOffset = settingsEntry.valueStart();
+            owner = json.substring(settingsEntry.valueStart(), settingsEntry.valueEnd());
+            flag = findTopLevelEntry(owner, MULTISTAR_KEY_DEX_HIGH_RES);
+        }
+        if (flag == null) return null;
+        String token = owner.substring(flag.valueStart(), flag.valueEnd());
+        String replacement = formatPreservingType(token, enabled);
+        if (replacement == null) return null;
+        int start = baseOffset + flag.valueStart();
+        int end = baseOffset + flag.valueEnd();
+        int leadingLen = raw.indexOf(json);
+        return raw.substring(0, leadingLen) + json.substring(0, start) + replacement
+                + json.substring(end) + split.suffix();
+    }
+
+    private static SystemState parseJsonFlagToken(String token) {
+        String trimmed = token.trim();
+        if ("true".equals(trimmed) || "1".equals(trimmed)
+                || "\"true\"".equalsIgnoreCase(trimmed) || "\"1\"".equals(trimmed)) return SystemState.ON;
+        if ("false".equals(trimmed) || "0".equals(trimmed)
+                || "\"false\"".equalsIgnoreCase(trimmed) || "\"0\"".equals(trimmed)) return SystemState.OFF;
+        return SystemState.UNKNOWN;
+    }
+
+    private static String formatPreservingType(String token, boolean enabled) {
+        String trimmed = token.trim();
+        if ("true".equals(trimmed) || "false".equals(trimmed)) return enabled ? "true" : "false";
+        if ("1".equals(trimmed) || "0".equals(trimmed)) return enabled ? "1" : "0";
+        if ("\"true\"".equalsIgnoreCase(trimmed) || "\"false\"".equalsIgnoreCase(trimmed)) {
+            return enabled ? "\"true\"" : "\"false\"";
+        }
+        if ("\"1\"".equals(trimmed) || "\"0\"".equals(trimmed)) return enabled ? "\"1\"" : "\"0\"";
+        return null;
+    }
+
+    private static String insertBooleanInObject(String objectJson, String key, boolean enabled) {
+        if (objectJson.length() < 2 || objectJson.charAt(0) != '{'
+                || objectJson.charAt(objectJson.length() - 1) != '}') return null;
+        String body = objectJson.substring(1, objectJson.length() - 1).trim();
+        String pair = "\"" + key + "\":" + (enabled ? "true" : "false");
+        if (body.isEmpty()) return "{" + pair + "}";
+        return "{" + pair + "," + objectJson.substring(1);
+    }
+
+    private static boolean isIntegerLiteral(String json, JsonEntry entry, int expected) {
+        String token = json.substring(entry.valueStart(), entry.valueEnd()).trim();
+        return Integer.toString(expected).equals(token);
+    }
+
+    static SplitRepo splitJsonAndSuffix(String raw) {
+        if (raw == null) return null;
+        int start = skipWhitespace(raw, 0, raw.length());
+        if (start >= raw.length() || raw.charAt(start) != '{') return null;
+        int end = scanJsonValue(raw, start, raw.length());
+        if (end < 0) return null;
+        return new SplitRepo(raw.substring(start, end), raw.substring(end));
+    }
+
+    private static JsonEntry findTopLevelEntry(String objectJson, String targetKey) {
+        if (objectJson == null) return null;
+        int n = objectJson.length();
+        int i = skipWhitespace(objectJson, 0, n);
+        if (i >= n || objectJson.charAt(i) != '{') return null;
+        i = skipWhitespace(objectJson, i + 1, n);
+        if (i < n && objectJson.charAt(i) == '}') return null;
+        while (i < n) {
+            if (objectJson.charAt(i) != '"') return null;
+            int keyEnd = scanJsonString(objectJson, i, n);
+            if (keyEnd < 0) return null;
+            String key = unescapeJsonString(objectJson.substring(i + 1, keyEnd - 1));
+            i = skipWhitespace(objectJson, keyEnd, n);
+            if (i >= n || objectJson.charAt(i) != ':') return null;
+            int valStart = skipWhitespace(objectJson, i + 1, n);
+            int valEnd = scanJsonValue(objectJson, valStart, n);
+            if (valEnd < 0) return null;
+            if (targetKey.equals(key)) {
+                return new JsonEntry(key, valStart, valEnd, objectJson.charAt(valStart));
+            }
+            i = skipWhitespace(objectJson, valEnd, n);
+            if (i >= n) return null;
+            if (objectJson.charAt(i) == '}') return null;
+            if (objectJson.charAt(i) != ',') return null;
+            i = skipWhitespace(objectJson, i + 1, n);
+        }
+        return null;
+    }
+
+    private static int skipWhitespace(String s, int i, int n) {
+        while (i < n) {
+            char c = s.charAt(i);
+            if (c != ' ' && c != '\t' && c != '\r' && c != '\n') break;
+            i++;
+        }
+        return i;
+    }
+
+    private static int scanJsonString(String s, int start, int n) {
+        if (start >= n || s.charAt(start) != '"') return -1;
+        int i = start + 1;
+        while (i < n) {
+            char c = s.charAt(i);
+            if (c == '\\') {
+                if (i + 1 >= n) return -1;
+                char esc = s.charAt(i + 1);
+                if (esc == 'u') {
+                    if (i + 6 > n) return -1;
+                    i += 6;
+                } else {
+                    i += 2;
+                }
+            } else if (c == '"') {
+                return i + 1;
+            } else if (c < 0x20) {
+                return -1;
+            } else {
+                i++;
+            }
+        }
+        return -1;
+    }
+
+    private static int scanJsonValue(String s, int start, int n) {
+        if (start >= n) return -1;
+        char c = s.charAt(start);
+        if (c == '"') return scanJsonString(s, start, n);
+        if (c == '{') {
+            int i = skipWhitespace(s, start + 1, n);
+            if (i < n && s.charAt(i) == '}') return i + 1;
+            while (i < n) {
+                int keyEnd = scanJsonString(s, i, n);
+                if (keyEnd < 0) return -1;
+                i = skipWhitespace(s, keyEnd, n);
+                if (i >= n || s.charAt(i) != ':') return -1;
+                i = skipWhitespace(s, i + 1, n);
+                int valEnd = scanJsonValue(s, i, n);
+                if (valEnd < 0) return -1;
+                i = skipWhitespace(s, valEnd, n);
+                if (i >= n) return -1;
+                if (s.charAt(i) == '}') return i + 1;
+                if (s.charAt(i) != ',') return -1;
+                i = skipWhitespace(s, i + 1, n);
+            }
+            return -1;
+        }
+        if (c == '[') {
+            int i = skipWhitespace(s, start + 1, n);
+            if (i < n && s.charAt(i) == ']') return i + 1;
+            while (i < n) {
+                int valEnd = scanJsonValue(s, i, n);
+                if (valEnd < 0) return -1;
+                i = skipWhitespace(s, valEnd, n);
+                if (i >= n) return -1;
+                if (s.charAt(i) == ']') return i + 1;
+                if (s.charAt(i) != ',') return -1;
+                i = skipWhitespace(s, i + 1, n);
+            }
+            return -1;
+        }
+        if (s.startsWith("true", start)) return start + 4;
+        if (s.startsWith("false", start)) return start + 5;
+        if (s.startsWith("null", start)) return start + 4;
+        if (c == '-' || (c >= '0' && c <= '9')) {
+            int i = start;
+            if (s.charAt(i) == '-') i++;
+            int digitsStart = i;
+            while (i < n && s.charAt(i) >= '0' && s.charAt(i) <= '9') i++;
+            if (i == digitsStart) return -1;
+            if (i < n && s.charAt(i) == '.') {
+                i++;
+                int fracStart = i;
+                while (i < n && s.charAt(i) >= '0' && s.charAt(i) <= '9') i++;
+                if (i == fracStart) return -1;
+            }
+            if (i < n && (s.charAt(i) == 'e' || s.charAt(i) == 'E')) {
+                i++;
+                if (i < n && (s.charAt(i) == '+' || s.charAt(i) == '-')) i++;
+                int expStart = i;
+                while (i < n && s.charAt(i) >= '0' && s.charAt(i) <= '9') i++;
+                if (i == expStart) return -1;
+            }
+            return i;
+        }
+        return -1;
+    }
+
+    private static String unescapeJsonString(String raw) {
+        if (raw.indexOf('\\') < 0) return raw;
+        StringBuilder out = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '\\' && i + 1 < raw.length()) {
+                char next = raw.charAt(++i);
+                switch (next) {
+                    case '"' -> out.append('"');
+                    case '\\' -> out.append('\\');
+                    case '/' -> out.append('/');
+                    case 'b' -> out.append('\b');
+                    case 'f' -> out.append('\f');
+                    case 'n' -> out.append('\n');
+                    case 'r' -> out.append('\r');
+                    case 't' -> out.append('\t');
+                    case 'u' -> {
+                        if (i + 4 < raw.length()) {
+                            try {
+                                out.append((char) Integer.parseInt(raw.substring(i + 1, i + 5), 16));
+                                i += 4;
+                            } catch (NumberFormatException ignored) {
+                                out.append('u');
+                            }
+                        }
+                    }
+                    default -> out.append(next);
+                }
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    static SystemState readRuntimeState(boolean includeDumps) {
+        try {
+            Object b = binder();
+            Method getter = findBinderGetter(Class.forName(MULTITASKING));
+            if (getter == null) getter = findBinderGetter(b.getClass());
+            if (getter != null) {
+                SystemState state = parseGetterResult(getter.invoke(b));
+                if (state != SystemState.UNKNOWN) return state;
+            }
+        } catch (Exception ignored) { }
+        if (!includeDumps) return SystemState.UNKNOWN;
+        return parseFlag(dumpsys("activity", ACTIVITY_HR_FLAG), ACTIVITY_HR_FLAG);
     }
 
     static Method findBinderGetter(Class<?> binderClass) {
@@ -319,28 +842,35 @@ final class SamsungHighRefresh {
             binderState = probeOtherManagerGetter();
         }
 
+        MultiStarReading multiStar = readPrimaryMultiStar(context);
         ProviderReading provider = readProvider(context);
         String[] settingsFound = readAndroidSettings(context);
         SystemState settingsState = SystemState.valueOf(settingsFound[0]);
         String settingsMatch = settingsFound[1];
 
-        String desktopDump = includeDumps ? dumpsys("desktopmode") : "";
-        String multiWindowDump = includeDumps ? dumpsys("multiwindow") : "";
+        SystemState activityRuntime = binderState != SystemState.UNKNOWN
+                ? binderState
+                : (includeDumps ? parseFlag(dumpsys("activity", ACTIVITY_HR_FLAG), ACTIVITY_HR_FLAG) : SystemState.UNKNOWN);
+
+        String desktopDump = includeDumps ? dumpsys("desktopmode", DUMP_INTERESTING_LINE) : "";
+        String multiWindowDump = includeDumps ? dumpsys("multiwindow", DUMP_INTERESTING_LINE) : "";
         SystemState dumpsysDesktop = parseFlag(desktopDump, DESKTOP_FLAG);
         SystemState dumpsysMw = parseFlag(multiWindowDump, MULTIWINDOW_FLAG);
         if (includeDumps && dumpsysDesktop == SystemState.UNKNOWN && dumpsysMw == SystemState.UNKNOWN
                 && binderState == SystemState.UNKNOWN && provider.state() == SystemState.UNKNOWN
-                && settingsState == SystemState.UNKNOWN) {
-            String windowDump = dumpsys("window");
+                && settingsState == SystemState.UNKNOWN && !multiStar.validSchema()
+                && activityRuntime == SystemState.UNKNOWN) {
+            String windowDump = dumpsys("window", DUMP_INTERESTING_LINE);
             dumpsysMw = parseFlag(windowDump, MULTIWINDOW_FLAG);
             if (dumpsysMw == SystemState.UNKNOWN) {
-                dumpsysMw = parseFlag(dumpsys("display"), MULTIWINDOW_FLAG);
+                dumpsysMw = parseFlag(dumpsys("display", DUMP_INTERESTING_LINE), MULTIWINDOW_FLAG);
             }
         }
         String dpState = extractDisplayPortState(desktopDump);
         return assembleInspection(
                 binderWriteAvailable, binderState, getterSummary,
-                provider, dumpsysDesktop, dumpsysMw, dpState, settingsState, settingsMatch);
+                provider, dumpsysDesktop, dumpsysMw, dpState, settingsState, settingsMatch,
+                multiStar.state(), multiStar.detail(), activityRuntime);
     }
 
     private static SystemState probeOtherManagerGetter() {
@@ -365,17 +895,32 @@ final class SamsungHighRefresh {
                                            ProviderReading provider, SystemState dumpsysDesktop,
                                            SystemState dumpsysMw, String displayPortState) {
         return assembleInspection(binderWriteAvailable, binderState, getterSummary,
-                provider, dumpsysDesktop, dumpsysMw, displayPortState, SystemState.UNKNOWN, "");
+                provider, dumpsysDesktop, dumpsysMw, displayPortState, SystemState.UNKNOWN, "",
+                SystemState.UNKNOWN, "", binderState);
     }
 
     static Inspection assembleInspection(boolean binderWriteAvailable, SystemState binderState, String getterSummary,
                                            ProviderReading provider, SystemState dumpsysDesktop,
                                            SystemState dumpsysMw, String displayPortState,
                                            SystemState settingsState, String settingsMatch) {
+        return assembleInspection(binderWriteAvailable, binderState, getterSummary,
+                provider, dumpsysDesktop, dumpsysMw, displayPortState, settingsState, settingsMatch,
+                SystemState.UNKNOWN, "", binderState);
+    }
+
+    static Inspection assembleInspection(boolean binderWriteAvailable, SystemState binderState, String getterSummary,
+                                           ProviderReading provider, SystemState dumpsysDesktop,
+                                           SystemState dumpsysMw, String displayPortState,
+                                           SystemState settingsState, String settingsMatch,
+                                           SystemState multiStarState, String multiStarDetail,
+                                           SystemState runtimeState) {
         SystemState resolvedState = SystemState.UNKNOWN;
-        if (binderState != SystemState.UNKNOWN) resolvedState = binderState;
+        // Authoritative MultiStar JSON v1 switch state takes precedence for the toggle UI.
+        if (multiStarState != SystemState.UNKNOWN) resolvedState = multiStarState;
+        else if (binderState != SystemState.UNKNOWN) resolvedState = binderState;
         else if (provider.state() != SystemState.UNKNOWN) resolvedState = provider.state();
         else if (settingsState != SystemState.UNKNOWN) resolvedState = settingsState;
+        else if (runtimeState != SystemState.UNKNOWN) resolvedState = runtimeState;
         else if (dumpsysDesktop != SystemState.UNKNOWN) resolvedState = dumpsysDesktop;
         else if (dumpsysMw != SystemState.UNKNOWN) resolvedState = dumpsysMw;
 
@@ -393,6 +938,9 @@ final class SamsungHighRefresh {
 
         var reasons = new ArrayList<String>();
         if (resolvedState == SystemState.UNKNOWN) {
+            if (multiStarDetail != null && !multiStarDetail.isEmpty()) {
+                reasons.add(multiStarDetail);
+            }
             if (binderWriteAvailable && binderState == SystemState.UNKNOWN) {
                 reasons.add("IMultiTaskingBinder không cung cấp getter đọc trạng thái");
             } else if (!binderWriteAvailable) {
@@ -406,15 +954,17 @@ final class SamsungHighRefresh {
             if (settingsState == SystemState.UNKNOWN) {
                 reasons.add("Settings Global/Secure/System không có cờ High Refresh");
             }
-            if (dumpsysDesktop == SystemState.UNKNOWN && dumpsysMw == SystemState.UNKNOWN) {
+            if (runtimeState == SystemState.UNKNOWN && dumpsysDesktop == SystemState.UNKNOWN && dumpsysMw == SystemState.UNKNOWN) {
                 reasons.add("dumpsys không công khai cờ high_resolutions_for_external");
             }
         }
-        String providerVal = !settingsMatch.isEmpty()
-                ? settingsMatch
-                : provider.available()
-                        ? (provider.rawValue().isEmpty() ? provider.error() : provider.rawValue())
-                        : (provider.error().isEmpty() ? "Không tồn tại" : provider.error());
+        String providerVal = multiStarState != SystemState.UNKNOWN
+                ? "Secure:" + MULTISTAR_JSON_REPO + "=" + (multiStarState == SystemState.ON)
+                : !settingsMatch.isEmpty()
+                        ? settingsMatch
+                        : provider.available()
+                                ? (provider.rawValue().isEmpty() ? provider.error() : provider.rawValue())
+                                : (provider.error().isEmpty() ? "Không tồn tại" : provider.error());
         return new Inspection(
                 resolvedState,
                 backend,
@@ -424,7 +974,10 @@ final class SamsungHighRefresh {
                 dumpsysDesktop.name(),
                 displayPortState,
                 dumpsysMw.name(),
-                String.join("; ", reasons));
+                String.join("; ", reasons),
+                multiStarState,
+                multiStarDetail == null ? "" : multiStarDetail,
+                runtimeState);
     }
 
     static Ownership resolveOwnership(SystemState systemState, boolean hasManagedSession) {
@@ -446,7 +999,7 @@ final class SamsungHighRefresh {
         }
     }
 
-    private static String dumpsys(String service) {
+    private static String dumpsys(String service, Pattern filter) {
         try {
             Process process = new ProcessBuilder("/system/bin/dumpsys", "-t", "2", service)
                     .directory(new File("/data/local/tmp")).redirectErrorStream(true).start();
@@ -454,7 +1007,7 @@ final class SamsungHighRefresh {
                 StringBuilder out = new StringBuilder();
                 try (var in = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
                     for (String line; (line = in.readLine()) != null;) {
-                        if (out.length() < 8192 && DUMP_INTERESTING_LINE.matcher(line).find()) {
+                        if (out.length() < 8192 && filter.matcher(line).find()) {
                             out.append(line).append('\n');
                         }
                     }

@@ -77,6 +77,29 @@ final class ServiceMessageLocalizer {
                     "Profile reapply timed out. Restore requested.";
             case "Đã trả mode điện thoại về Android" -> "Restored Android defaults for the phone display";
             case "Đã khôi phục cài đặt màn hình điện thoại" -> "Restored the previous phone display settings";
+            case "Đã bật Samsung High Refresh và đồng bộ MultiStar" -> "Enabled Samsung High Refresh and synced MultiStar";
+            case "Đã tắt Samsung High Refresh và đồng bộ MultiStar" -> "Disabled Samsung High Refresh and synced MultiStar";
+            case "Đã bật Samsung High Refresh và lưu MultiStar (chưa đọc được runtime)" ->
+                    "Enabled Samsung High Refresh and saved MultiStar (runtime unreadable)";
+            case "Đã tắt Samsung High Refresh và lưu MultiStar (chưa đọc được runtime)" ->
+                    "Disabled Samsung High Refresh and saved MultiStar (runtime unreadable)";
+            case "Đã bật Samsung High Refresh runtime (chưa có repository MultiStar hợp lệ)" ->
+                    "Enabled Samsung High Refresh runtime (no valid MultiStar repository)";
+            case "Đã tắt Samsung High Refresh runtime (chưa có repository MultiStar hợp lệ)" ->
+                    "Disabled Samsung High Refresh runtime (no valid MultiStar repository)";
+            case "Đã gửi lệnh bật Samsung High Refresh (chưa xác minh được MultiStar và runtime)" ->
+                    "Sent Samsung High Refresh enable command (MultiStar and runtime unverified)";
+            case "Đã gửi lệnh tắt Samsung High Refresh (chưa xác minh được MultiStar và runtime)" ->
+                    "Sent Samsung High Refresh disable command (MultiStar and runtime unverified)";
+            case "Không thể cập nhật an toàn multistar_setting_json_repository" ->
+                    "Could not safely update multistar_setting_json_repository";
+            case "Không ghi được cấu hình MultiStar (Settings.Secure)" ->
+                    "Could not write MultiStar setting (Settings.Secure)";
+            case "MultiStar không xác nhận giá trị đã lưu sau khi cập nhật" ->
+                    "MultiStar did not confirm the saved value after updating";
+            case "Trạng thái runtime Samsung không khớp sau khi đổi công tắc; đã hoàn tác" ->
+                    "Samsung runtime state did not match after toggling; rolled back";
+            case "Mode xác nhận không hợp lệ" -> "Confirmed display mode is invalid";
             default -> translateParameterized(line);
         };
     }
