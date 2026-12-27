@@ -88,6 +88,16 @@ object CursorFxController {
     @Volatile private var sizeObserver: ContentObserver? = null
     @Volatile private var sizeObserverContext: Context? = null
 
+    private val TRANSIENT_IPC_CODES = setOf(
+        "BINDER_DEAD",
+        "BIND_DEAD",
+        "BIND_DISCONNECTED",
+        "BIND_TIMEOUT",
+        "IPC_ERROR",
+        "NO_INPUT_MANAGER",
+        "SHIZUKU_NOT_READY",
+    )
+
     /** True when a live CursorFX runtime session (Full Hybrid or Native) is currently active & healthy. */
     fun isRuntimeSessionHealthy(): Boolean {
         val phase = _uiState.value.phase
