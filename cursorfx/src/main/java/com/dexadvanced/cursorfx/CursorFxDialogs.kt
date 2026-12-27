@@ -361,3 +361,92 @@ fun ApplyToMultipleRolesDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cfx_btn_cancel)) } },
     )
 }
+
+/**
+ * First-launch & reopenable Quick Start Guide dialog for CursorFX 0.1.0 Stable.
+ * Purely informational: never interrupts runtime or alters any user setting automatically.
+ */
+@Composable
+fun CursorFxQuickStartDialog(
+    onDismiss: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val steps = listOf(
+        R.string.cfx_guide_step1_title to R.string.cfx_guide_step1_desc,
+        R.string.cfx_guide_step2_title to R.string.cfx_guide_step2_desc,
+        R.string.cfx_guide_step3_title to R.string.cfx_guide_step3_desc,
+        R.string.cfx_guide_step4_title to R.string.cfx_guide_step4_desc,
+        R.string.cfx_guide_step5_title to R.string.cfx_guide_step5_desc,
+        R.string.cfx_guide_step6_title to R.string.cfx_guide_step6_desc,
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.cfx_guide_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.cfx_guide_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HorizontalDivider()
+                steps.forEachIndexed { index, (titleRes, descRes) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "${index + 1}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(titleRes),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(descRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDone) {
+                Text(stringResource(R.string.cfx_guide_done))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cfx_guide_skip))
+            }
+        },
+    )
+}

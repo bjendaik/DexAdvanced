@@ -1,5 +1,6 @@
 package com.dexadvanced.cursorfx
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -26,11 +27,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -43,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -64,6 +68,10 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -74,12 +82,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dexadvanced.bridge.HostContext
 import com.dexadvanced.shizuku.ShizukuStatus
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private const val UI_PREFS_NAME = "cursorfx_ui_prefs"
+private const val KEY_QUICK_START_SHOWN = "quick_start_shown"
 
 private enum class CursorFxTab {
     THEMES,
@@ -88,13 +102,13 @@ private enum class CursorFxTab {
 }
 
 /**
- * Refined Material 3 user interface for CursorFX 0.1.0-dev.14:
- * - General Settings (Master ON/OFF switch, Auto-apply on Samsung DeX connect, real-size live preview)
+ * CursorFX 0.1.0 Stable Material 3 interface:
+ * - General Settings (Enable CursorFX, Auto-apply on DeX connect, Quick Start Guide button, real-size preview)
  * - Modern browser-style connected horizontal tabs seamlessly joined to the content panel below:
- *   - Cursor Theme (Windows ZIP / folder / file import, theme library with single Apply action)
+ *   - Cursor Theme (Windows ZIP / folder / file import, theme library with Apply action)
  *   - Cursor Customization (contextual role images & hotspot editor; size auto-synced with Samsung at fixed 90%)
- *   - Effects (reusable HSV Color Picker + palette + HEX, motion effects; Mouse Click Highlight retired)
- * - Unified DexAdvanced typography and Light/Dark color tokens across all tabs, dialogs, and Color Picker.
+ *   - Effects (reusable HSV Color Picker + palette + HEX, motion effects)
+ * - Bilingual hover + long-press tooltips reusing DexAdvanced's HoverTooltip and Light/Dark theme tokens.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -127,6 +141,16 @@ fun CursorFxPanel(
     val shizukuReady = shizuku == ShizukuStatus.READY
     val overlayAllowed = Settings.canDrawOverlays(context)
     val isVi = Locale.getDefault().language.equals("vi", ignoreCase = true)
+
+    val uiPrefs = remember(context) { context.applicationContext.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE) }
+    var showQuickStart by remember(context) { mutableStateOf(!uiPrefs.getBoolean(KEY_QUICK_START_SHOWN, false)) }
+    val dismissQuickStart: () -> Unit = {
+        showQuickStart = false
+        uiPrefs.edit().putBoolean(KEY_QUICK_START_SHOWN, true).apply()
+    }
+    val smartTooltip: @Composable (String, @Composable () -> Unit) -> Unit = { text, content ->
+        CursorFxTooltip(tip = text, hoverTooltip = tooltip, content = content)
+    }
 
     var activeTab by remember { mutableStateOf(CursorFxTab.THEMES) }
     var pendingSingleImportRole by remember { mutableStateOf(CursorRole.NORMAL) }
@@ -191,25 +215,40 @@ fun CursorFxPanel(
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = stringResource(R.string.cfx_section_general),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-
-                    SwitchRow(
-                        label = stringResource(R.string.cfx_setting_enable_cursorfx),
-                        checked = state.isActive || settings.enabled,
-                        enabled = shizukuReady && !state.busy,
-                    ) { turnOn ->
-                        scope.launch { CursorFxController.setCursorFxEnabled(context, dexDisplayId, turnOn) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.cfx_section_general),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        smartTooltip(stringResource(R.string.cfx_tip_quick_guide)) {
+                            TextButton(onClick = { showQuickStart = true }) {
+                                Text(stringResource(R.string.cfx_btn_quick_guide))
+                            }
+                        }
                     }
 
-                    SwitchRow(
-                        label = stringResource(R.string.cfx_setting_auto_apply_dex),
-                        checked = settings.autoApplyOnDexConnect,
-                    ) { auto ->
-                        CursorFxController.updateSettings(context, dexDisplayId) { it.copy(autoApplyOnDexConnect = auto) }
+                    smartTooltip(stringResource(R.string.cfx_tip_enable_cursorfx)) {
+                        SwitchRow(
+                            label = stringResource(R.string.cfx_setting_enable_cursorfx),
+                            checked = state.isActive || settings.enabled,
+                            enabled = shizukuReady && !state.busy,
+                        ) { turnOn ->
+                            scope.launch { CursorFxController.setCursorFxEnabled(context, dexDisplayId, turnOn) }
+                        }
+                    }
+
+                    smartTooltip(stringResource(R.string.cfx_tip_auto_apply_dex)) {
+                        SwitchRow(
+                            label = stringResource(R.string.cfx_setting_auto_apply_dex),
+                            checked = settings.autoApplyOnDexConnect,
+                        ) { auto ->
+                            CursorFxController.updateSettings(context, dexDisplayId) { it.copy(autoApplyOnDexConnect = auto) }
+                        }
                     }
 
                     HorizontalDivider()
@@ -284,6 +323,7 @@ fun CursorFxPanel(
         CursorFxBrowserTabContainer(
             activeTab = activeTab,
             systemDarkTheme = systemDarkTheme,
+            tooltip = smartTooltip,
             onSelectTab = { activeTab = it },
         ) {
             when (activeTab) {
@@ -291,6 +331,7 @@ fun CursorFxPanel(
                     store = state.store,
                     shizukuReady = shizukuReady,
                     busy = state.busy,
+                    tooltip = smartTooltip,
                     onApplyProfile = { id -> scope.launch { CursorFxController.applyProfile(context, dexDisplayId, timed15s = false, profileId = id) } },
                     onSetDefault = { id -> CursorFxController.setDefaultProfile(context, id, dexDisplayId) },
                     onRenameProfile = { p -> renameTargetProfile = p },
@@ -312,6 +353,7 @@ fun CursorFxPanel(
                     context = context,
                     profile = profile,
                     isVi = isVi,
+                    tooltip = smartTooltip,
                     onPickSlotFile = { role ->
                         pendingSingleImportRole = role
                         singleCursorLauncher.launch(arrayOf("*/*"))
@@ -330,6 +372,7 @@ fun CursorFxPanel(
                     effectivePointerSizePx = effectiveSizePx,
                     overlayAllowed = overlayAllowed,
                     systemDarkTheme = systemDarkTheme,
+                    tooltip = smartTooltip,
                     onUpdate = { transform ->
                         CursorFxController.updateActiveProfile(context, dexDisplayId) { p ->
                             p.copy(effect = transform(p.effect).clamped())
@@ -449,6 +492,13 @@ fun CursorFxPanel(
             },
         )
     }
+
+    if (showQuickStart) {
+        CursorFxQuickStartDialog(
+            onDismiss = dismissQuickStart,
+            onDone = dismissQuickStart,
+        )
+    }
 }
 
 /**
@@ -460,10 +510,108 @@ fun CursorFxPanel(
  * - No close/new-tab buttons, no detached pills/cards, no underline-only indicator.
  * - Automatically adapts to system Light/Dark theme.
  */
+/**
+ * Reusable tooltip wrapper for CursorFX 0.1.0 Stable:
+ * - Reuses DexAdvanced's existing HoverTooltip lambda for mouse hover (respecting app settings,
+ *   hover delay, auto-dismiss, focusable=false, and Light/Dark theme tokens).
+ * - Adds lightweight, non-consuming touchscreen long-press support (never intercepts clicks or
+ *   starts overlays/services/polling).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CursorFxTooltip(
+    tip: String,
+    hoverTooltip: @Composable (String, @Composable () -> Unit) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (tip.isBlank()) {
+        content()
+        return
+    }
+    var touchPressing by remember { mutableStateOf(false) }
+    var showTouchTip by remember { mutableStateOf(false) }
+    val longPressMs = androidx.compose.ui.platform.LocalViewConfiguration.current.longPressTimeoutMillis
+
+    LaunchedEffect(touchPressing, tip) {
+        if (touchPressing) {
+            delay(longPressMs)
+            showTouchTip = true
+        } else if (showTouchTip) {
+            delay(1_800L)
+            showTouchTip = false
+        }
+    }
+
+    val positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider()
+    hoverTooltip(tip) {
+        Box(
+            modifier = Modifier.pointerInput(tip) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val isTouch = event.changes.any { it.type == PointerType.Touch }
+                        when (event.type) {
+                            PointerEventType.Press -> if (isTouch) {
+                                touchPressing = true
+                            } else {
+                                touchPressing = false
+                                showTouchTip = false
+                            }
+                            PointerEventType.Release, PointerEventType.Exit -> {
+                                touchPressing = false
+                            }
+                            PointerEventType.Move -> if (isTouch && event.changes.any {
+                                val dx = it.position.x - it.previousPosition.x
+                                val dy = it.position.y - it.previousPosition.y
+                                (dx * dx + dy * dy) > 100f
+                            }) {
+                                touchPressing = false
+                                showTouchTip = false
+                            }
+                        }
+                    }
+                }
+            },
+            propagateMinConstraints = true,
+        ) {
+            content()
+            if (showTouchTip) {
+                Popup(
+                    popupPositionProvider = positionProvider,
+                    properties = PopupProperties(
+                        focusable = false,
+                        dismissOnBackPress = false,
+                        dismissOnClickOutside = true,
+                    ),
+                    onDismissRequest = {
+                        touchPressing = false
+                        showTouchTip = false
+                    },
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.inverseSurface,
+                        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.widthIn(max = 260.dp),
+                    ) {
+                        Text(
+                            text = tip,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun CursorFxBrowserTabContainer(
     activeTab: CursorFxTab,
     systemDarkTheme: Boolean,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onSelectTab: (CursorFxTab) -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -501,6 +649,11 @@ private fun CursorFxBrowserTabContainer(
                     CursorFxTab.CURSOR -> stringResource(R.string.cfx_tab_cursor)
                     CursorFxTab.EFFECTS -> stringResource(R.string.cfx_tab_effects)
                 }
+                val tabTip = when (tab) {
+                    CursorFxTab.THEMES -> stringResource(R.string.cfx_tip_tab_theme)
+                    CursorFxTab.CURSOR -> stringResource(R.string.cfx_tip_tab_cursor)
+                    CursorFxTab.EFFECTS -> stringResource(R.string.cfx_tip_tab_effects)
+                }
                 val shape = RoundedCornerShape(
                     topStart = tabTopRadius,
                     topEnd = tabTopRadius,
@@ -511,53 +664,60 @@ private fun CursorFxBrowserTabContainer(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .padding(top = if (isSelected) 0.dp else 4.dp)
-                        .defaultMinSize(minHeight = if (isSelected) 46.dp else 42.dp)
-                        .clip(shape)
-                        .background(if (isSelected) activeBg else inactiveBg)
-                        .drawWithContent {
-                            drawContent()
-                            val strokePx = strokeWidth.toPx()
-                            val half = strokePx * 0.5f
-                            val r = tabTopRadius.toPx().coerceAtMost(size.width * 0.4f).coerceAtMost(size.height * 0.8f)
-                            val strokeColor = if (isSelected) borderColor else borderColor.copy(alpha = 0.55f)
-                            val path = Path().apply {
-                                moveTo(half, size.height)
-                                lineTo(half, r + half)
-                                arcTo(
-                                    rect = Rect(half, half, half + r * 2f, half + r * 2f),
-                                    startAngleDegrees = 180f,
-                                    sweepAngleDegrees = 90f,
-                                    forceMoveTo = false,
-                                )
-                                lineTo(size.width - r - half, half)
-                                arcTo(
-                                    rect = Rect(size.width - r * 2f - half, half, size.width - half, half + r * 2f),
-                                    startAngleDegrees = 270f,
-                                    sweepAngleDegrees = 90f,
-                                    forceMoveTo = false,
-                                )
-                                lineTo(size.width - half, size.height)
-                            }
-                            drawPath(path = path, color = strokeColor, style = Stroke(width = strokePx))
-                        }
-                        .semantics { selected = isSelected }
-                        .clickable(role = Role.Tab) { onSelectTab(tab) }
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
+                        .padding(top = if (isSelected) 0.dp else 4.dp),
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 12.5.sp,
-                            lineHeight = 15.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        ),
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    tooltip(tabTip) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .defaultMinSize(minHeight = if (isSelected) 46.dp else 42.dp)
+                                .clip(shape)
+                                .background(if (isSelected) activeBg else inactiveBg)
+                                .drawWithContent {
+                                    drawContent()
+                                    val strokePx = strokeWidth.toPx()
+                                    val half = strokePx * 0.5f
+                                    val r = tabTopRadius.toPx().coerceAtMost(size.width * 0.4f).coerceAtMost(size.height * 0.8f)
+                                    val strokeColor = if (isSelected) borderColor else borderColor.copy(alpha = 0.55f)
+                                    val path = Path().apply {
+                                        moveTo(half, size.height)
+                                        lineTo(half, r + half)
+                                        arcTo(
+                                            rect = Rect(half, half, half + r * 2f, half + r * 2f),
+                                            startAngleDegrees = 180f,
+                                            sweepAngleDegrees = 90f,
+                                            forceMoveTo = false,
+                                        )
+                                        lineTo(size.width - r - half, half)
+                                        arcTo(
+                                            rect = Rect(size.width - r * 2f - half, half, size.width - half, half + r * 2f),
+                                            startAngleDegrees = 270f,
+                                            sweepAngleDegrees = 90f,
+                                            forceMoveTo = false,
+                                        )
+                                        lineTo(size.width - half, size.height)
+                                    }
+                                    drawPath(path = path, color = strokeColor, style = Stroke(width = strokePx))
+                                }
+                                .semantics { selected = isSelected }
+                                .clickable(role = Role.Tab) { onSelectTab(tab) }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 15.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                ),
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -664,6 +824,7 @@ private fun ThemesSectionContent(
     store: CursorFxProfileStore.StoreSnapshot,
     shizukuReady: Boolean,
     busy: Boolean,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onApplyProfile: (String) -> Unit,
     onSetDefault: (String) -> Unit,
     onRenameProfile: (CursorProfile) -> Unit,
@@ -687,9 +848,15 @@ private fun ThemesSectionContent(
             color = MaterialTheme.colorScheme.onSurface,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onImportZip) { Text(stringResource(R.string.cfx_btn_import_windows_pack)) }
-            OutlinedButton(onClick = onImportFolder) { Text(stringResource(R.string.cfx_btn_import_folder)) }
-            OutlinedButton(onClick = onImportSingle) { Text(stringResource(R.string.cfx_btn_import_file)) }
+            tooltip(stringResource(R.string.cfx_tip_import_zip)) {
+                Button(onClick = onImportZip) { Text(stringResource(R.string.cfx_btn_import_windows_pack)) }
+            }
+            tooltip(stringResource(R.string.cfx_tip_import_folder)) {
+                OutlinedButton(onClick = onImportFolder) { Text(stringResource(R.string.cfx_btn_import_folder)) }
+            }
+            tooltip(stringResource(R.string.cfx_tip_import_file)) {
+                OutlinedButton(onClick = onImportSingle) { Text(stringResource(R.string.cfx_btn_import_file)) }
+            }
         }
 
         if (importedProfiles.isEmpty()) {
@@ -728,14 +895,28 @@ private fun ThemesSectionContent(
                             )
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Button(onClick = { onApplyProfile(prof.id) }, enabled = shizukuReady && !busy) { Text(stringResource(R.string.cfx_btn_apply)) }
-                            if (!isDefault) TextButton(onClick = { onSetDefault(prof.id) }) { Text(stringResource(R.string.cfx_btn_set_default)) }
-                            TextButton(onClick = { onRenameProfile(prof) }) { Text(stringResource(R.string.cfx_btn_rename)) }
-                            TextButton(onClick = { onDuplicateProfile(prof.id) }) { Text(stringResource(R.string.cfx_btn_duplicate)) }
-                            TextButton(onClick = { onExportProfile(prof) }) { Text(stringResource(R.string.cfx_btn_export_zip)) }
+                            tooltip(stringResource(R.string.cfx_tip_apply)) {
+                                Button(onClick = { onApplyProfile(prof.id) }, enabled = shizukuReady && !busy) { Text(stringResource(R.string.cfx_btn_apply)) }
+                            }
+                            if (!isDefault) {
+                                tooltip(stringResource(R.string.cfx_tip_set_default)) {
+                                    TextButton(onClick = { onSetDefault(prof.id) }) { Text(stringResource(R.string.cfx_btn_set_default)) }
+                                }
+                            }
+                            tooltip(stringResource(R.string.cfx_tip_rename)) {
+                                TextButton(onClick = { onRenameProfile(prof) }) { Text(stringResource(R.string.cfx_btn_rename)) }
+                            }
+                            tooltip(stringResource(R.string.cfx_tip_duplicate)) {
+                                TextButton(onClick = { onDuplicateProfile(prof.id) }) { Text(stringResource(R.string.cfx_btn_duplicate)) }
+                            }
+                            tooltip(stringResource(R.string.cfx_tip_export_zip)) {
+                                TextButton(onClick = { onExportProfile(prof) }) { Text(stringResource(R.string.cfx_btn_export_zip)) }
+                            }
                             if (store.profiles.size > 1) {
-                                TextButton(onClick = { onDeleteProfile(prof.id) }) {
-                                    Text(stringResource(R.string.cfx_btn_delete), color = MaterialTheme.colorScheme.error)
+                                tooltip(stringResource(R.string.cfx_tip_delete)) {
+                                    TextButton(onClick = { onDeleteProfile(prof.id) }) {
+                                        Text(stringResource(R.string.cfx_btn_delete), color = MaterialTheme.colorScheme.error)
+                                    }
                                 }
                             }
                         }
@@ -751,12 +932,13 @@ private fun CursorCustomizationContent(
     context: android.content.Context,
     profile: CursorProfile,
     isVi: Boolean,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onPickSlotFile: (CursorRole) -> Unit,
     onEditSlotHotspot: (SchemeSlotEntry) -> Unit,
     onMultiRoleApply: (SchemeSlotEntry) -> Unit,
     onRestoreRoleDefault: (CursorRole) -> Unit,
 ) {
-    // Contextual Cursor Roles (cursor size is auto-synced from Samsung Settings at fixed 90% in DEV.14)
+    // Contextual Cursor Roles (cursor size is auto-synced from Samsung Settings at fixed 90%)
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             text = stringResource(R.string.cfx_section_scheme_slots, profile.name),
@@ -771,6 +953,7 @@ private fun CursorCustomizationContent(
                 role = role,
                 slot = slot,
                 isVi = isVi,
+                tooltip = tooltip,
                 onPick = { onPickSlotFile(role) },
                 onEditHotspot = { slot?.let(onEditSlotHotspot) },
                 onMultiApply = { slot?.let(onMultiRoleApply) },
@@ -787,6 +970,7 @@ private fun RolePreviewRow(
     role: CursorRole,
     slot: SchemeSlotEntry?,
     isVi: Boolean,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onPick: () -> Unit,
     onEditHotspot: () -> Unit,
     onMultiApply: () -> Unit,
@@ -856,11 +1040,19 @@ private fun RolePreviewRow(
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = onPick) { Text(stringResource(if (slot == null) R.string.cfx_btn_choose else R.string.cfx_btn_replace)) }
+            tooltip(stringResource(R.string.cfx_tip_pick_role_file)) {
+                TextButton(onClick = onPick) { Text(stringResource(if (slot == null) R.string.cfx_btn_choose else R.string.cfx_btn_replace)) }
+            }
             if (slot != null) {
-                TextButton(onClick = onEditHotspot) { Text(stringResource(R.string.cfx_btn_hotspot)) }
-                TextButton(onClick = onMultiApply) { Text(stringResource(R.string.cfx_btn_apply_multi)) }
-                TextButton(onClick = onRestoreDefault) { Text(stringResource(R.string.cfx_btn_restore_role)) }
+                tooltip(stringResource(R.string.cfx_tip_hotspot)) {
+                    TextButton(onClick = onEditHotspot) { Text(stringResource(R.string.cfx_btn_hotspot)) }
+                }
+                tooltip(stringResource(R.string.cfx_tip_apply_multi)) {
+                    TextButton(onClick = onMultiApply) { Text(stringResource(R.string.cfx_btn_apply_multi)) }
+                }
+                tooltip(stringResource(R.string.cfx_tip_restore_role)) {
+                    TextButton(onClick = onRestoreDefault) { Text(stringResource(R.string.cfx_btn_restore_role)) }
+                }
             }
         }
     }
@@ -873,6 +1065,7 @@ private fun EffectsSectionContent(
     effectivePointerSizePx: Int,
     overlayAllowed: Boolean,
     systemDarkTheme: Boolean,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onUpdate: ((MotionEffectConfig) -> MotionEffectConfig) -> Unit,
     onOpenOverlaySettings: () -> Unit,
 ) {
@@ -916,6 +1109,7 @@ private fun EffectsSectionContent(
                     label = stringResource(R.string.cfx_label_effect_color),
                     selectedArgb = effect.colorArgb,
                     systemDarkTheme = systemDarkTheme,
+                    tooltip = tooltip,
                     onSelect = { c -> onUpdate { it.copy(colorArgb = c) } },
                 )
                 HorizontalDivider()

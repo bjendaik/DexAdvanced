@@ -436,6 +436,7 @@ fun CursorFxColorPickerControl(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     systemDarkTheme: Boolean = isSystemInDarkTheme(),
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
 ) {
     var showPicker by remember { mutableStateOf(false) }
 
@@ -473,8 +474,10 @@ fun CursorFxColorPickerControl(
                     )
                 }
             }
-            OutlinedButton(onClick = { showPicker = true }) {
-                Text(stringResource(R.string.cfx_btn_pick_color))
+            tooltip(stringResource(R.string.cfx_tip_color_picker)) {
+                OutlinedButton(onClick = { showPicker = true }) {
+                    Text(stringResource(R.string.cfx_btn_pick_color))
+                }
             }
         }
         ColorSwatchRow(selectedArgb = selectedArgb, onSelect = onSelect)

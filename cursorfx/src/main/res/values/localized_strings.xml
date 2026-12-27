@@ -81,10 +81,10 @@
     <string name="cfx_section_diagnostics">Firmware probes &amp; raw diagnostics</string>
 
     <string name="cfx_mode_native">Native Mode (Default)</string>
-    <string name="cfx_mode_full_overlay">Full Cursor Overlay (Experimental)</string>
+    <string name="cfx_mode_full_overlay">Full Cursor Overlay</string>
     <string name="cfx_mode_native_short">Native</string>
-    <string name="cfx_mode_full_overlay_short">Full Overlay (Exp)</string>
-    <string name="cfx_mode_native_desc">Uses real system PointerIcon Bitmap (DEV.2) plus optional hardware-accelerated motion effects. Keeps Samsung contextual icons.</string>
+    <string name="cfx_mode_full_overlay_short">Full Overlay</string>
+    <string name="cfx_mode_native_desc">Uses real system PointerIcon Bitmap plus optional hardware-accelerated motion effects. Keeps Samsung contextual icons.</string>
     <string name="cfx_mode_full_overlay_desc">Hides native Samsung cursor via IMultiControlManager.forceHideCursor(true) ONLY after the low-latency overlay confirms coordinates and first frame, rendering contextual roles (Arrow, Text, Hand, Resize, Move, ANI) with a 4s Shizuku lease watchdog.</string>
 
     <string name="cfx_label_render_mode">Render mode</string>
@@ -214,7 +214,7 @@
     <string name="cfx_diagnostics_empty">Tap "Probe capabilities" or "Read status" to inspect MultiControl, InputManager, listener, and watchdog diagnostics.</string>
 
     <string name="cfx_mode_auto_region_fallback">Full Overlay + Auto Taskbar Fallback</string>
-    <string name="cfx_mode_auto_region_fallback_desc">Recommended experimental mode: renders custom contextual cursors over desktop and apps, and automatically reveals Samsung\'s native cursor over the DeX taskbar or off-display regions using transition-only visibility calls.</string>
+    <string name="cfx_mode_auto_region_fallback_desc">Renders custom contextual cursors over desktop and apps, and automatically reveals Samsung\'s native cursor over the DeX taskbar or off-display regions using transition-only visibility calls.</string>
     <string name="cfx_ani_native_limit_notice">Note: Native Mode updates default static/rate-limited PointerIcon frames only; switch to Full Overlay Mode for smooth stationary + moving .ani animation with per-frame hotspots.</string>
     <string name="cfx_coord_logical">Logical (1:1 px)</string>
     <string name="cfx_coord_physical">Physical (Panel px)</string>
@@ -272,11 +272,52 @@
     <string name="cfx_size_local_desc">Applies uniformly to your active cursor theme.</string>
     <string name="cfx_role_samsung_fallback">Samsung default</string>
 
-    <string name="tip_cfx_apply">Applies the active theme using the selected Rendering Mode (Native or Full Cursor Overlay Experimental).</string>
+    <string name="tip_cfx_apply">Applies the active theme on Samsung DeX using your current settings.</string>
     <string name="tip_cfx_test">Runs a safe 15-second timed preview that automatically restores the original Samsung cursor.</string>
     <string name="tip_cfx_restore">Ends Full Overlay / motion effects and immediately restores Samsung\'s original cursor.</string>
 
     <string name="cfx_runtime_notif_channel">CursorFX background runtime</string>
     <string name="cfx_runtime_notif_title">CursorFX active on Samsung DeX</string>
     <string name="cfx_runtime_notif_body">Hybrid custom cursor and effects stay active in the background.</string>
+
+    <!-- Quick Start Guide -->
+    <string name="cfx_btn_quick_guide">Guide</string>
+    <string name="cfx_guide_title">CursorFX Quick Start</string>
+    <string name="cfx_guide_subtitle">Follow these quick steps to set up your custom cursor on Samsung DeX. No settings are changed automatically.</string>
+    <string name="cfx_guide_skip">Skip</string>
+    <string name="cfx_guide_done">Got it</string>
+    <string name="cfx_guide_step1_title">Enable CursorFX</string>
+    <string name="cfx_guide_step1_desc">Turn on Enable CursorFX in General Settings (requires Shizuku connected).</string>
+    <string name="cfx_guide_step2_title">Choose or import a cursor theme</string>
+    <string name="cfx_guide_step2_desc">In Cursor Theme, import a Windows .zip, folder, .cur, or .ani cursor set.</string>
+    <string name="cfx_guide_step3_title">Apply the theme</string>
+    <string name="cfx_guide_step3_desc">Tap Apply on a theme to activate it immediately on Samsung DeX.</string>
+    <string name="cfx_guide_step4_title">Customize cursor roles</string>
+    <string name="cfx_guide_step4_desc">Open Cursor to replace individual role images, adjust hotspots, or apply one cursor to multiple roles.</string>
+    <string name="cfx_guide_step5_title">Choose effects and colors</string>
+    <string name="cfx_guide_step5_desc">Open Effects and use the HSV Color Picker to choose quick presets or fine-tune custom colors.</string>
+    <string name="cfx_guide_step6_title">Adjust cursor size in Samsung Settings</string>
+    <string name="cfx_guide_step6_desc">Change pointer size in Samsung Settings; CursorFX automatically syncs at a fixed 90% factor.</string>
+
+    <!-- Tooltips -->
+    <string name="cfx_tip_tab_theme">Import, manage, and apply cursor themes.</string>
+    <string name="cfx_tip_tab_cursor">Customize cursor images and hotspots for each role.</string>
+    <string name="cfx_tip_tab_effects">Enable motion effects and customize their color.</string>
+    <string name="cfx_tip_enable_cursorfx">Turn CursorFX on or off (auto-restores Samsung cursor when off).</string>
+    <string name="cfx_tip_auto_apply_dex">Automatically apply the default theme when Samsung DeX connects.</string>
+    <string name="cfx_tip_quick_guide">Open the CursorFX quick start guide again.</string>
+    <string name="cfx_tip_import_zip">Import a Windows cursor theme package (.zip, .inf, or .theme).</string>
+    <string name="cfx_tip_import_folder">Import cursor files from a local folder.</string>
+    <string name="cfx_tip_import_file">Import a single .png, .cur, or .ani cursor file.</string>
+    <string name="cfx_tip_apply">Apply this cursor theme immediately on Samsung DeX.</string>
+    <string name="cfx_tip_set_default">Set this theme as the default when DeX connects.</string>
+    <string name="cfx_tip_rename">Rename this cursor theme.</string>
+    <string name="cfx_tip_duplicate">Create a copy of this cursor theme.</string>
+    <string name="cfx_tip_export_zip">Export this cursor theme as a portable .zip archive.</string>
+    <string name="cfx_tip_delete">Delete this cursor theme from your library.</string>
+    <string name="cfx_tip_pick_role_file">Choose or replace the cursor image for this role.</string>
+    <string name="cfx_tip_hotspot">Adjust the click hotspot position for this role.</string>
+    <string name="cfx_tip_apply_multi">Apply this cursor image to multiple roles at once.</string>
+    <string name="cfx_tip_restore_role">Restore the default Samsung cursor for this role.</string>
+    <string name="cfx_tip_color_picker">Open the full HSV Color Picker with presets and HEX input.</string>
 </resources>
