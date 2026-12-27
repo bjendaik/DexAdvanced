@@ -147,6 +147,35 @@ class CursorFxHotfix012Test {
     }
 
     @Test
+    fun twoWaySizeSyncMapsSamsungAndPresetsAndGuardsWrites() {
+        // Samsung -> CursorFX preset mapping.
+        assertEquals(OverlaySizePreset.NORMAL, SamsungPointerSizeSync.presetForSamsungStep(1))
+        assertEquals(OverlaySizePreset.LARGE, SamsungPointerSizeSync.presetForSamsungStep(2))
+        for (step in 3..9) {
+            assertEquals(OverlaySizePreset.LARGE, SamsungPointerSizeSync.presetForSamsungStep(step))
+        }
+
+        // CursorFX preset -> Samsung step mapping.
+        assertEquals(1, SamsungPointerSizeSync.samsungStepForPreset(OverlaySizePreset.NORMAL))
+        assertEquals(2, SamsungPointerSizeSync.samsungStepForPreset(OverlaySizePreset.LARGE))
+
+        // Write guard skips redundant Shell calls when already synced or when OFF/manual-stop.
+        assertFalse(SamsungPointerSizeSync.shouldWriteSamsungStep(cursorFxEnabled = true, manualStopInEffect = false, currentActualStep = 1, desiredStep = 1))
+        assertFalse(SamsungPointerSizeSync.shouldWriteSamsungStep(cursorFxEnabled = true, manualStopInEffect = false, currentActualStep = 2, desiredStep = 2))
+        assertTrue(SamsungPointerSizeSync.shouldWriteSamsungStep(cursorFxEnabled = true, manualStopInEffect = false, currentActualStep = 1, desiredStep = 2))
+        assertTrue(SamsungPointerSizeSync.shouldWriteSamsungStep(cursorFxEnabled = true, manualStopInEffect = false, currentActualStep = 2, desiredStep = 1))
+        assertFalse(SamsungPointerSizeSync.shouldWriteSamsungStep(cursorFxEnabled = false, manualStopInEffect = false, currentActualStep = 9, desiredStep = 2))
+        assertFalse(SamsungPointerSizeSync.shouldWriteSamsungStep(cursorFxEnabled = true, manualStopInEffect = true, currentActualStep = 1, desiredStep = 2))
+
+        // Echo suppression: local write of step 1 suppresses echo 1, but still accepts real user change to 2 or 9.
+        val guard = SamsungPointerSizeSync.TwoWaySyncGuard(echoWindowMs = 2_000L)
+        guard.recordLocalWrite(1, nowMs = 5_000L)
+        assertFalse(guard.shouldAcceptExternalChange(observedStep = 1, currentAppStep = 2, nowMs = 5_300L))
+        assertTrue(guard.shouldAcceptExternalChange(observedStep = 2, currentAppStep = 1, nowMs = 5_400L))
+        assertTrue(guard.shouldAcceptExternalChange(observedStep = 9, currentAppStep = 1, nowMs = 5_500L))
+    }
+
+    @Test
     fun passThroughHeadroomCapKeepsCombinedOpacityBelowSystemLimit() {
         val baseSafe = HybridCursorStateMachine.computeSafePassThroughOverlayAlpha(0.8f)
         val capped = minOf(baseSafe, 0.75f)

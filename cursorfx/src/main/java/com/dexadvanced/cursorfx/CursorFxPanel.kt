@@ -260,8 +260,16 @@ fun CursorFxPanel(
                                 }
                             },
                         )
-                        HorizontalDivider()
                     }
+
+                    OverlaySizeSelectorSection(
+                        selected = settings.overlaySizePreset,
+                        tooltip = smartTooltip,
+                        onSelect = { preset ->
+                            CursorFxController.setOverlaySizePreset(context, dexDisplayId, preset)
+                        },
+                    )
+                    HorizontalDivider()
 
                     StatusRow(stringResource(R.string.cfx_label_profile), profile.name)
 
@@ -338,12 +346,8 @@ fun CursorFxPanel(
                 CursorFxTab.CURSOR -> CursorCustomizationContent(
                     context = context,
                     profile = profile,
-                    selectedOverlaySizePreset = settings.overlaySizePreset,
                     isVi = isVi,
                     tooltip = smartTooltip,
-                    onSelectOverlaySizePreset = { preset ->
-                        CursorFxController.setOverlaySizePreset(context, dexDisplayId, preset)
-                    },
                     onPickSlotFile = { role ->
                         pendingSingleImportRole = role
                         singleCursorLauncher.launch(arrayOf("*/*"))
@@ -921,25 +925,14 @@ private fun ThemesSectionContent(
 private fun CursorCustomizationContent(
     context: android.content.Context,
     profile: CursorProfile,
-    selectedOverlaySizePreset: OverlaySizePreset,
     isVi: Boolean,
     tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
-    onSelectOverlaySizePreset: (OverlaySizePreset) -> Unit,
     onPickSlotFile: (CursorRole) -> Unit,
     onEditSlotHotspot: (SchemeSlotEntry) -> Unit,
     onMultiRoleApply: (SchemeSlotEntry) -> Unit,
     onRestoreRoleDefault: (CursorRole) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // DEV.6 Independent Overlay Cursor Size (Normal / Large only — zero slider, zero manual input)
-        OverlaySizeSelectorSection(
-            selected = selectedOverlaySizePreset,
-            tooltip = tooltip,
-            onSelect = onSelectOverlaySizePreset,
-        )
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             text = stringResource(R.string.cfx_section_scheme_slots, profile.name),
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),

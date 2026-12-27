@@ -174,6 +174,24 @@ object SamsungPointerSizeSync {
         systemStep: Int?,
     ): Boolean = cursorFxEnabled && !manualStopInEffect && systemStep != null && systemStep > MAX_SAMSUNG_STEP_WHILE_ACTIVE
 
+    /** DEV.7 two-way mapping: Samsung step `1` -> `NORMAL`, step `2` (or `3..9` before clamp) -> `LARGE`. */
+    fun presetForSamsungStep(rawStep: Int): OverlaySizePreset =
+        if (rawStep <= MIN_RAW_STEP) OverlaySizePreset.NORMAL else OverlaySizePreset.LARGE
+
+    /** DEV.7 two-way mapping: `NORMAL` -> Samsung step `1`, `LARGE` -> Samsung step `2`. */
+    fun samsungStepForPreset(preset: OverlaySizePreset): Int = when (preset) {
+        OverlaySizePreset.NORMAL -> MIN_RAW_STEP
+        OverlaySizePreset.LARGE -> MAX_SAMSUNG_STEP_WHILE_ACTIVE
+    }
+
+    /** True only when CursorFX is active, not manually stopped, and Samsung differs from [desiredStep]. */
+    fun shouldWriteSamsungStep(
+        cursorFxEnabled: Boolean,
+        manualStopInEffect: Boolean,
+        currentActualStep: Int?,
+        desiredStep: Int,
+    ): Boolean = cursorFxEnabled && !manualStopInEffect && currentActualStep != desiredStep
+
     /** Parses stdout from `/system/bin/settings get system mouse_pointer_size_step`. */
     fun parseSettingsGetOutput(stdout: String?): Int? {
         val raw = stdout?.trim().orEmpty()
