@@ -878,18 +878,108 @@ class CursorFxUserService @JvmOverloads constructor(
         }
     }
 
+    private data class ShellCommandResult(
+        val exitCode: Int,
+        val stdout: String,
+        val stderr: String,
+        val timedOut: Boolean = false,
+        val error: String = "",
+    )
+
+    private fun runBoundedShellCommand(args: List<String>, timeoutMs: Long = 4_000L): ShellCommandResult {
+        var process: java.lang.Process? = null
+        return try {
+            process = ProcessBuilder(args).start()
+            val outBuf = StringBuilder()
+            val errBuf = StringBuilder()
+            val outReader = Thread({
+                runCatching {
+                    process!!.inputStream.bufferedReader().use { br ->
+                        val chunk = CharArray(1024)
+                        while (true) {
+                            val n = br.read(chunk)
+                            if (n < 0) break
+                            val rem = (4_096 - outBuf.length).coerceAtLeast(0)
+                            if (rem > 0) outBuf.append(chunk, 0, n.coerceAtMost(rem))
+                        }
+                    }
+                }
+            }, "cfx-sh-out").apply { isDaemon = true; start() }
+            val errReader = Thread({
+                runCatching {
+                    process!!.errorStream.bufferedReader().use { br ->
+                        val chunk = CharArray(1024)
+                        while (true) {
+                            val n = br.read(chunk)
+                            if (n < 0) break
+                            val rem = (4_096 - errBuf.length).coerceAtLeast(0)
+                            if (rem > 0) errBuf.append(chunk, 0, n.coerceAtMost(rem))
+                        }
+                    }
+                }
+            }, "cfx-sh-err").apply { isDaemon = true; start() }
+
+            val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+            }
+            outReader.join(500)
+            errReader.join(500)
+            ShellCommandResult(
+                exitCode = if (finished) process.exitValue() else -1,
+                stdout = outBuf.toString().trim(),
+                stderr = errBuf.toString().trim(),
+                timedOut = !finished,
+            )
+        } catch (t: Throwable) {
+            runCatching { process?.destroyForcibly() }
+            ShellCommandResult(exitCode = -1, stdout = "", stderr = "", error = formatThrowable(t))
+        }
+    }
+
+    private fun resolveCurrentAndroidUserId(): Int {
+        val res = runBoundedShellCommand(listOf("/system/bin/cmd", "activity", "get-current-user"), timeoutMs = 2_000L)
+        if (res.exitCode == 0) {
+            res.stdout.lineSequence().firstOrNull()?.trim()?.toIntOrNull()?.let { if (it >= 0) return it }
+        }
+        return runCatching { Process.myUid() / 100_000 }.getOrDefault(0)
+    }
+
     /**
-     * DEV.5 Two-way Samsung Pointer Size Sync: writes `Settings.System.mouse_pointer_size_step`
-     * directly from Shizuku UID 2000 (no shell process spawn) and verifies readback.
+     * DEV.6 Samsung Pointer Size Limit: writes `Settings.System.mouse_pointer_size_step` (max `2`)
+     * via `/system/bin/settings put system` inside Shizuku UID 2000 and strictly verifies readback
+     * using `/system/bin/settings get system`.
      */
     override fun setSamsungPointerSizeStep(step: Int): Boolean = synchronized(lock) {
-        val clamped = SamsungPointerSizeSync.clampUiStep(step)
-        val ctx = resolveSystemContext() ?: return@synchronized false
-        return@synchronized runCatching {
-            val wrote = Settings.System.putInt(ctx.contentResolver, SamsungPointerSizeSync.SETTING_KEY, clamped)
-            val verified = Settings.System.getInt(ctx.contentResolver, SamsungPointerSizeSync.SETTING_KEY, -1)
-            wrote && verified == clamped
-        }.getOrDefault(false)
+        val clamped = SamsungPointerSizeSync.clampSamsungLimitStep(step)
+        val uid = Process.myUid()
+        val userId = resolveCurrentAndroidUserId()
+        val putCmd = if (userId > 0) {
+            listOf("/system/bin/settings", "put", "--user", userId.toString(), "system", SamsungPointerSizeSync.SETTING_KEY, clamped.toString())
+        } else {
+            listOf("/system/bin/settings", "put", "system", SamsungPointerSizeSync.SETTING_KEY, clamped.toString())
+        }
+        val getCmd = if (userId > 0) {
+            listOf("/system/bin/settings", "get", "--user", userId.toString(), "system", SamsungPointerSizeSync.SETTING_KEY)
+        } else {
+            listOf("/system/bin/settings", "get", "system", SamsungPointerSizeSync.SETTING_KEY)
+        }
+
+        val putRes = runBoundedShellCommand(putCmd, timeoutMs = 4_000L)
+        val getRes = runBoundedShellCommand(getCmd, timeoutMs = 4_000L)
+        val verified = if (getRes.exitCode == 0) SamsungPointerSizeSync.parseSettingsGetOutput(getRes.stdout) else null
+        val ok = putRes.exitCode == 0 && getRes.exitCode == 0 && verified == clamped
+        val msg = "uid=$uid user=$userId targetStep=$clamped shellExit=${putRes.exitCode} getExit=${getRes.exitCode} " +
+            "verifiedStep=${verified ?: "null"} timedOut=${putRes.timedOut || getRes.timedOut} " +
+            "stdout='${putRes.stdout.take(80)}' stderr='${putRes.stderr.take(120)}' getErr='${getRes.stderr.take(120)}' " +
+            "err='${putRes.error.ifBlank { getRes.error }}' success=$ok"
+        if (ok) {
+            android.util.Log.i(SamsungPointerSizeSync.SIZE_LIMIT_LOG_TAG, msg)
+        } else {
+            android.util.Log.w(SamsungPointerSizeSync.SIZE_LIMIT_LOG_TAG, msg)
+        }
+        lastWatchdogNote = if (ok) "size_limit_ok($clamped)" else "size_limit_fail(exit=${putRes.exitCode},v=${verified ?: -1})"
+        ok
     }
 
     override fun endFullOverlayLease(sessionId: String?, reason: String?): String = synchronized(lock) {
@@ -2529,7 +2619,7 @@ class CursorFxUserService @JvmOverloads constructor(
 
     private fun appendEnvHeader(diag: StringBuilder, dexDisplayId: Int) {
         diag.appendLine("=== CursorFX Diagnostics ===")
-        diag.appendLine("module=cursorfx version=0.1.2-dev.5 uid=${Process.myUid()} pid=${Process.myPid()}")
+        diag.appendLine("module=cursorfx version=0.1.2-dev.6 uid=${Process.myUid()} pid=${Process.myPid()}")
         diag.appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         diag.appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT} oneui=${readProp("ro.build.version.oneui")}")
         diag.appendLine("dexDisplayId=$dexDisplayId")

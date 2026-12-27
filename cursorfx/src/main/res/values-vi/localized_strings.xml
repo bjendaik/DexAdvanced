@@ -320,4 +320,9 @@
     <string name="cfx_tip_apply_multi">Áp dụng ảnh con trỏ này cho nhiều vai trò cùng lúc.</string>
     <string name="cfx_tip_restore_role">Khôi phục con trỏ Samsung mặc định cho vai trò này.</string>
     <string name="cfx_tip_color_picker">Mở bảng chọn màu HSV đầy đủ với màu phổ biến và mã HEX.</string>
+    <string name="cfx_overlay_size_title">Kích thước con trỏ</string>
+    <string name="cfx_overlay_size_normal">Bình thường</string>
+    <string name="cfx_overlay_size_large">Lớn</string>
+    <string name="cfx_tip_overlay_size_normal">Dùng kích thước Overlay bình thường (mục tiêu ~43px).</string>
+    <string name="cfx_tip_overlay_size_large">Dùng kích thước Overlay lớn (mục tiêu ~86px).</string>
 </resources>

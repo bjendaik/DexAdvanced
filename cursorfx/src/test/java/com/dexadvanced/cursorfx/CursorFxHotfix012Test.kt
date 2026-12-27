@@ -91,15 +91,37 @@ class CursorFxHotfix012Test {
     }
 
     @Test
-    fun samsungThreeStepLimitEnforcesOnlyWhenActiveAndSuppressesEcho() {
-        // Steps 1..3 remain untouched.
-        for (step in 1..3) {
+    fun overlaySizePresetsAndPersistenceAreIndependent() {
+        assertEquals(OverlaySizePreset.NORMAL, OverlaySizePreset.fromKey(null))
+        assertEquals(OverlaySizePreset.NORMAL, OverlaySizePreset.fromKey("unknown"))
+        assertEquals(OverlaySizePreset.LARGE, OverlaySizePreset.fromKey("large"))
+        assertEquals(43, OverlaySizePreset.NORMAL.targetSizePx()) // 48 * 1.0 * 0.9 = 43.2 -> 43
+        assertEquals(86, OverlaySizePreset.LARGE.targetSizePx())  // 48 * 2.0 * 0.9 = 86.4 -> 86
+        assertEquals(1.0f, OverlaySizePreset.NORMAL.presetScale, 0.0001f)
+        assertEquals(2.0f, OverlaySizePreset.LARGE.presetScale, 0.0001f)
+
+        // Default persisted settings select NORMAL.
+        val defaultSettings = CursorFxSettings.fromJson(JSONObject())
+        assertEquals(OverlaySizePreset.NORMAL, defaultSettings.overlaySizePreset)
+
+        // Round-trip persistence preserves LARGE.
+        val savedJson = defaultSettings.copy(overlaySizePreset = OverlaySizePreset.LARGE).toJson()
+        val restored = CursorFxSettings.fromJson(savedJson)
+        assertEquals(OverlaySizePreset.LARGE, restored.overlaySizePreset)
+        assertEquals(86, restored.overlaySizePreset.targetSizePx())
+    }
+
+    @Test
+    fun samsungTwoStepLimitEnforcesOnlyWhenActiveAndSuppressesEcho() {
+        assertEquals(2, SamsungPointerSizeSync.MAX_SAMSUNG_STEP_WHILE_ACTIVE)
+        // Steps 1..2 remain untouched.
+        for (step in 1..2) {
             assertNull(SamsungPointerSizeSync.clampTargetIfExceedsUiMax(step))
             assertFalse(SamsungPointerSizeSync.shouldEnforceUiMax(cursorFxEnabled = true, manualStopInEffect = false, systemStep = step))
         }
-        // Steps 4..9 clamp back to step 3 when CursorFX is active.
-        for (step in 4..9) {
-            assertEquals(3, SamsungPointerSizeSync.clampTargetIfExceedsUiMax(step))
+        // Steps 3..9 clamp back to step 2 when CursorFX is active.
+        for (step in 3..9) {
+            assertEquals(2, SamsungPointerSizeSync.clampTargetIfExceedsUiMax(step))
             assertTrue(SamsungPointerSizeSync.shouldEnforceUiMax(cursorFxEnabled = true, manualStopInEffect = false, systemStep = step))
             // Disabled or manually stopped CursorFX must NEVER enforce the limit.
             assertFalse(SamsungPointerSizeSync.shouldEnforceUiMax(cursorFxEnabled = false, manualStopInEffect = false, systemStep = step))
@@ -107,14 +129,21 @@ class CursorFxHotfix012Test {
         }
         assertFalse(SamsungPointerSizeSync.shouldEnforceUiMax(cursorFxEnabled = true, manualStopInEffect = false, systemStep = null))
 
-        // Echo suppression: writing step 3 suppresses the immediate ContentObserver callback for step 3.
-        val guard = SamsungPointerSizeSync.TwoWaySyncGuard(echoWindowMs = 1_500L)
-        guard.recordLocalWrite(3, nowMs = 2_000L)
-        assertFalse(guard.shouldAcceptExternalChange(observedStep = 3, currentAppStep = 6, nowMs = 2_200L))
-        // Genuine external change to step 9 after write is accepted (triggers clamp back to 3).
-        assertTrue(guard.shouldAcceptExternalChange(observedStep = 9, currentAppStep = 3, nowMs = 2_300L))
-        // Genuine external change to step 2 after echo window expires is accepted.
-        assertTrue(guard.shouldAcceptExternalChange(observedStep = 2, currentAppStep = 3, nowMs = 4_000L))
+        // Settings shell stdout parser.
+        assertEquals(2, SamsungPointerSizeSync.parseSettingsGetOutput("2\n"))
+        assertEquals(9, SamsungPointerSizeSync.parseSettingsGetOutput("  9  "))
+        assertNull(SamsungPointerSizeSync.parseSettingsGetOutput("null"))
+        assertNull(SamsungPointerSizeSync.parseSettingsGetOutput(""))
+        assertNull(SamsungPointerSizeSync.parseSettingsGetOutput("error"))
+
+        // Echo suppression: writing step 2 suppresses the immediate ContentObserver callback for step 2.
+        val guard = SamsungPointerSizeSync.TwoWaySyncGuard(echoWindowMs = 2_000L)
+        guard.recordLocalWrite(2, nowMs = 2_000L)
+        assertFalse(guard.shouldAcceptExternalChange(observedStep = 2, currentAppStep = 9, nowMs = 2_300L))
+        // Genuine external change to step 9 after write is accepted (triggers clamp back to 2).
+        assertTrue(guard.shouldAcceptExternalChange(observedStep = 9, currentAppStep = 2, nowMs = 2_400L))
+        // Genuine external change to step 1 after echo window expires is accepted.
+        assertTrue(guard.shouldAcceptExternalChange(observedStep = 1, currentAppStep = 2, nowMs = 4_500L))
     }
 
     @Test

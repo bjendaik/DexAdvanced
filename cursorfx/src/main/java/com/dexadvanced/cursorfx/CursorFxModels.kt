@@ -459,6 +459,26 @@ data class CursorProfile(
     }
 }
 
+/**
+ * Independent Full Cursor Overlay size preset (DEV.6).
+ * Decoupled completely from Samsung Settings `mouse_pointer_size_step`.
+ */
+enum class OverlaySizePreset(
+    val key: String,
+    val presetScale: Float,
+) {
+    NORMAL("normal", SamsungPointerSizeSync.NORMAL_PRESET_SCALE),
+    LARGE("large", SamsungPointerSizeSync.LARGE_PRESET_SCALE);
+
+    /** Target overlay render size in px: `BASE_POINTER_SIZE_PX * presetScale * CURSORFX_SCALE_FACTOR` (43px / 86px). */
+    fun targetSizePx(): Int = SamsungPointerSizeSync.overlayTargetSizePx(this)
+
+    companion object {
+        fun fromKey(key: String?): OverlaySizePreset =
+            entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: NORMAL
+    }
+}
+
 data class CursorFxSettings(
     val enabled: Boolean = false,
     val autoApplyOnDexConnect: Boolean = false,
@@ -473,7 +493,8 @@ data class CursorFxSettings(
     val autoSystemRegionFallback: Boolean = true, // DEV.4: Auto show native cursor over DeX taskbar / obstructed system bar
     val calibrationDebugEnabled: Boolean = false, // DEV.4 internal (hidden from user UI in DEV.5)
     val manualBackendPreference: String = "auto", // DEV.4 internal ("auto" always used in DEV.5)
-    val pointerSizeStep: Int = SamsungPointerSizeSync.DEFAULT_STEP, // DEV.5: Synced 1..3 with Samsung mouse_pointer_size_step
+    val pointerSizeStep: Int = SamsungPointerSizeSync.DEFAULT_STEP, // Legacy field retained for backup compatibility
+    val overlaySizePreset: OverlaySizePreset = OverlaySizePreset.NORMAL, // DEV.6: Independent Full Overlay preset
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("enabled", enabled)
@@ -490,6 +511,7 @@ data class CursorFxSettings(
         .put("calibrationDebugEnabled", calibrationDebugEnabled)
         .put("manualBackendPreference", manualBackendPreference)
         .put("pointerSizeStep", SamsungPointerSizeSync.clampUiStep(pointerSizeStep))
+        .put("overlaySizePreset", overlaySizePreset.key)
 
     companion object {
         const val DEFAULT_PROFILE_ID = "default_neon"
@@ -513,6 +535,7 @@ data class CursorFxSettings(
                 pointerSizeStep = SamsungPointerSizeSync.clampUiStep(
                     obj.optInt("pointerSizeStep", SamsungPointerSizeSync.DEFAULT_STEP),
                 ),
+                overlaySizePreset = OverlaySizePreset.fromKey(obj.optString("overlaySizePreset")),
             )
         }
     }

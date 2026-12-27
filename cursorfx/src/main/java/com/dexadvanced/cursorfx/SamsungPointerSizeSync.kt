@@ -27,22 +27,30 @@ import kotlin.math.roundToInt
 object SamsungPointerSizeSync {
     const val SETTING_KEY = "mouse_pointer_size_step"
     const val LARGE_POINTER_SECURE_KEY = "accessibility_large_pointer_icon"
+    const val SIZE_LIMIT_LOG_TAG = "CursorFxSizeLimit"
     const val MIN_UI_STEP = 1
     const val MAX_UI_STEP = 3
+    const val MAX_SAMSUNG_STEP_WHILE_ACTIVE = 2
     const val MIN_RAW_STEP = 1
-    const val MAX_RAW_STEP = 6
+    const val MAX_RAW_STEP = 9
     const val DEFAULT_STEP = 1
     const val BASE_POINTER_SIZE_PX = 48
 
-    /** Fixed DEV.14 CursorFX scale multiplier applied uniformly relative to base pointer size. */
+    /** Fixed DEV.14 CursorFX scale multiplier applied uniformly (never twice). */
     const val CURSORFX_SCALE_FACTOR = 0.9f
+    const val NORMAL_PRESET_SCALE = 1.0f
+    const val LARGE_PRESET_SCALE = 2.0f
+
+    /** Independent Full Overlay target size in px (`BASE_POINTER_SIZE_PX * presetScale * 0.9f`: 43px / 86px). */
+    fun overlayTargetSizePx(preset: OverlaySizePreset): Int =
+        (BASE_POINTER_SIZE_PX * preset.presetScale * CURSORFX_SCALE_FACTOR).roundToInt().coerceIn(32, 128)
 
     /**
      * Independent fixed CursorFX target size (0.1.2-dev.2): always 90% of [BASE_POINTER_SIZE_PX]
-     * (`43px`), completely decoupled from Samsung Settings `mouse_pointer_size_step`.
+     * (`43px`), equivalent to [OverlaySizePreset.NORMAL].
      */
     fun independentTargetSizePx(): Int =
-        (BASE_POINTER_SIZE_PX * CURSORFX_SCALE_FACTOR).roundToInt().coerceIn(32, 128)
+        overlayTargetSizePx(OverlaySizePreset.NORMAL)
 
     /** Verified Samsung formula: `scale = (step + 1) / 2f`. Clamps safely so scale is never <= 0. */
     fun scaleForStep(step: Int): Float {
@@ -51,8 +59,8 @@ object SamsungPointerSizeSync {
     }
 
     /**
-     * Raw Samsung step scale factor (`1..6`, never `<= 0`) used strictly to compensate Samsung's
-     * native `PointerIcon` scaling without under-compensating firmware steps > 3.
+     * Raw Samsung step scale factor (`1..9`, never `<= 0`) used strictly to compensate Samsung's
+     * native `PointerIcon` scaling.
      */
     fun scaleForRawStep(rawStep: Int): Float {
         val clamped = clampRawStep(rawStep)
@@ -62,7 +70,10 @@ object SamsungPointerSizeSync {
     /** Clamps any step into Samsung Settings UI range (`1..3`); never permits negative or zero step. */
     fun clampUiStep(step: Int): Int = step.coerceIn(MIN_UI_STEP, MAX_UI_STEP)
 
-    /** Clamps raw system step safely into `1..6`. */
+    /** Clamps Samsung limit target while CursorFX is active (`1..2`). */
+    fun clampSamsungLimitStep(step: Int): Int = step.coerceIn(MIN_RAW_STEP, MAX_SAMSUNG_STEP_WHILE_ACTIVE)
+
+    /** Clamps raw system step safely into `1..9`. */
     fun clampRawStep(rawStep: Int): Int = rawStep.coerceIn(MIN_RAW_STEP, MAX_RAW_STEP)
 
     /** Samsung base percentage display label (`100`, `150`, `200`). */
@@ -75,15 +86,14 @@ object SamsungPointerSizeSync {
     fun effectiveCursorPercentForStep(step: Int): Int = (effectiveCursorScaleForStep(step) * 100f).roundToInt()
 
     /**
-     * Samsung-synced target pixel size (`BASE_POINTER_SIZE_PX * scaleForRawStep * 0.9f`):
-     * `43px` at Samsung 100% (90%), `65px` at Samsung 150% (135%), `86px` at Samsung 200% (180%),
-     * `108px` at 250%, `130px` at 300%, `151px` at 350% (clamped to `32..160`).
+     * DEV.3 Samsung-synced pixel size formula (`BASE_POINTER_SIZE_PX * scaleForRawStep * 0.9f`),
+     * retained strictly for the DEV.3 Native Bitmap pipeline (never used for Full Overlay in DEV.6).
      */
     fun effectiveSizePxForRawStep(rawStep: Int): Int =
         (BASE_POINTER_SIZE_PX * scaleForRawStep(rawStep) * CURSORFX_SCALE_FACTOR).roundToInt().coerceIn(32, 160)
 
     /**
-     * Samsung-synced pixel size (`BASE_POINTER_SIZE_PX * samsungCursorScale * 0.9f`):
+     * DEV.3 Samsung-synced pixel size (`BASE_POINTER_SIZE_PX * samsungCursorScale * 0.9f`):
      * `43px` at Samsung 100% (90%), `65px` at Samsung 150% (135%), `86px` at Samsung 200% (180%).
      */
     fun effectiveSizePxForStep(step: Int): Int =
@@ -125,23 +135,23 @@ object SamsungPointerSizeSync {
 
     /**
      * Pure JVM-testable anti-loop guard preventing two-way update echoes between
-     * CursorFX UI writes and Samsung Settings `ContentObserver` notifications.
+     * CursorFX Shell writes and Samsung Settings `ContentObserver` notifications.
      */
     class TwoWaySyncGuard(
-        private val echoWindowMs: Long = 1_500L,
+        private val echoWindowMs: Long = 2_000L,
     ) {
         private var lastLocalWriteStep: Int = -1
         private var lastLocalWriteAtMs: Long = 0L
 
-        /** Call right before writing [step] to Samsung Settings from CursorFX UI. */
+        /** Call right before writing [step] to Samsung Settings from CursorFX. */
         fun recordLocalWrite(step: Int, nowMs: Long) {
-            lastLocalWriteStep = clampUiStep(step)
+            lastLocalWriteStep = clampSamsungLimitStep(step)
             lastLocalWriteAtMs = nowMs
         }
 
         /**
          * Returns `true` if an incoming `ContentObserver` notification for [observedStep]
-         * represents a genuine external change (from Samsung Settings) and should update compensation.
+         * represents a genuine external change (from Samsung Settings).
          * Returns `false` if it is merely the echo of our own write.
          */
         fun shouldAcceptExternalChange(observedStep: Int, currentAppStep: Int, nowMs: Long): Boolean {
@@ -153,23 +163,30 @@ object SamsungPointerSizeSync {
         }
     }
 
-    /** Returns `MAX_UI_STEP` (3) when [systemStep] exceeds 3, or `null` if already within `1..3`. */
+    /** Returns `MAX_SAMSUNG_STEP_WHILE_ACTIVE` (2) when [systemStep] exceeds 2, or `null` if in `1..2`. */
     fun clampTargetIfExceedsUiMax(systemStep: Int): Int? =
-        if (systemStep > MAX_UI_STEP) MAX_UI_STEP else null
+        if (systemStep > MAX_SAMSUNG_STEP_WHILE_ACTIVE) MAX_SAMSUNG_STEP_WHILE_ACTIVE else null
 
-    /** True only when CursorFX is active/enabled, not manually stopped, and [systemStep] exceeds `3`. */
+    /** True only when CursorFX is active/enabled, not manually stopped, and [systemStep] exceeds `2`. */
     fun shouldEnforceUiMax(
         cursorFxEnabled: Boolean,
         manualStopInEffect: Boolean,
         systemStep: Int?,
-    ): Boolean = cursorFxEnabled && !manualStopInEffect && systemStep != null && systemStep > MAX_UI_STEP
+    ): Boolean = cursorFxEnabled && !manualStopInEffect && systemStep != null && systemStep > MAX_SAMSUNG_STEP_WHILE_ACTIVE
+
+    /** Parses stdout from `/system/bin/settings get system mouse_pointer_size_step`. */
+    fun parseSettingsGetOutput(stdout: String?): Int? {
+        val raw = stdout?.trim().orEmpty()
+        if (raw.isEmpty() || raw.equals("null", ignoreCase = true)) return null
+        return raw.lineSequence().firstOrNull()?.trim()?.toIntOrNull()
+    }
 
     /** Reads the true unclamped `Settings.System.mouse_pointer_size_step` (null if missing). */
     fun readUnclampedSystemStepOrNull(context: Context): Int? = runCatching {
         Settings.System.getInt(context.contentResolver, SETTING_KEY)
     }.getOrNull()
 
-    /** Reads raw `Settings.System.mouse_pointer_size_step` (clamped only to `1..6`) without WRITE_SETTINGS. */
+    /** Reads raw `Settings.System.mouse_pointer_size_step` (clamped safely to `1..9`) without WRITE_SETTINGS. */
     fun readRawSystemStepOrNull(context: Context): Int? = runCatching {
         val raw = Settings.System.getInt(context.contentResolver, SETTING_KEY)
         if (raw >= MIN_RAW_STEP) clampRawStep(raw) else MIN_RAW_STEP
@@ -193,7 +210,7 @@ object SamsungPointerSizeSync {
         Settings.System.getString(context.contentResolver, SETTING_KEY) != null
     }.getOrDefault(false)
 
-    /** Registers a zero-polling `ContentObserver` for live raw step changes made in Samsung Settings. */
+    /** Registers a zero-polling `ContentObserver` for live raw step changes (`1..9`) in Samsung Settings. */
     fun registerObserver(
         context: Context,
         onExternalStepChanged: (Int) -> Unit,
@@ -202,7 +219,7 @@ object SamsungPointerSizeSync {
         val uri = Settings.System.getUriFor(SETTING_KEY) ?: return null
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
-                val step = readRawSystemStepOrNull(app) ?: return
+                val step = readUnclampedSystemStepOrNull(app) ?: return
                 onExternalStepChanged(step)
             }
         }

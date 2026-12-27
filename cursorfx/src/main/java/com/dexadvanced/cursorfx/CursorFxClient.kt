@@ -131,12 +131,23 @@ object CursorFxClient {
     }
 
     suspend fun setSamsungPointerSizeStep(context: Context, step: Int): Boolean = sessionMutex.withLock {
-        if (ShizukuAccess.status() != ShizukuStatus.READY) return@withLock false
+        if (ShizukuAccess.status() != ShizukuStatus.READY) {
+            android.util.Log.w(SamsungPointerSizeSync.SIZE_LIMIT_LOG_TAG, "client_skip shizuku=${ShizukuAccess.status()} targetStep=$step")
+            return@withLock false
+        }
         val app = context.applicationContext ?: context
-        val connected = ensureConnectedLocked(app) as? BindOutcome.Connected ?: return@withLock false
-        runCatching {
-            withContext(Dispatchers.IO) { connected.service.setSamsungPointerSizeStep(step) }
-        }.getOrDefault(false)
+        val connected = ensureConnectedLocked(app) as? BindOutcome.Connected ?: run {
+            android.util.Log.w(SamsungPointerSizeSync.SIZE_LIMIT_LOG_TAG, "client_bind_failed targetStep=$step")
+            return@withLock false
+        }
+        try {
+            val ok = withContext(Dispatchers.IO) { connected.service.setSamsungPointerSizeStep(step) }
+            android.util.Log.i(SamsungPointerSizeSync.SIZE_LIMIT_LOG_TAG, "client_call targetStep=$step success=$ok")
+            ok
+        } catch (t: Throwable) {
+            android.util.Log.w(SamsungPointerSizeSync.SIZE_LIMIT_LOG_TAG, "client_error targetStep=$step err=${t.javaClass.simpleName}:${t.message}")
+            false
+        }
     }
 
     suspend fun restoreOriginalCursor(

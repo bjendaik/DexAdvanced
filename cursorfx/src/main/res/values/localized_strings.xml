@@ -320,4 +320,9 @@
     <string name="cfx_tip_apply_multi">Apply this cursor image to multiple roles at once.</string>
     <string name="cfx_tip_restore_role">Restore the default Samsung cursor for this role.</string>
     <string name="cfx_tip_color_picker">Open the full HSV Color Picker with presets and HEX input.</string>
+    <string name="cfx_overlay_size_title">Cursor size</string>
+    <string name="cfx_overlay_size_normal">Normal</string>
+    <string name="cfx_overlay_size_large">Large</string>
+    <string name="cfx_tip_overlay_size_normal">Use normal CursorFX overlay size (~43px target).</string>
+    <string name="cfx_tip_overlay_size_large">Use large CursorFX overlay size (~86px target).</string>
 </resources>

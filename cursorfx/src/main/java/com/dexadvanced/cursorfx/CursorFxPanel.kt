@@ -130,7 +130,7 @@ fun CursorFxPanel(
     val state by CursorFxController.uiState.collectAsStateWithLifecycle()
     val profile = state.activeProfile
     val settings = state.settings
-    val effectiveSizePx = SamsungPointerSizeSync.effectiveSizePxForRawStep(state.observedSamsungRawStep)
+    val effectiveSizePx = settings.overlaySizePreset.targetSizePx()
     val targetDexDensityDpi = remember(context, dexDisplayId) {
         CursorFxController.detectDexDisplayDensityDpi(context, dexDisplayId)
     }
@@ -338,8 +338,12 @@ fun CursorFxPanel(
                 CursorFxTab.CURSOR -> CursorCustomizationContent(
                     context = context,
                     profile = profile,
+                    selectedOverlaySizePreset = settings.overlaySizePreset,
                     isVi = isVi,
                     tooltip = smartTooltip,
+                    onSelectOverlaySizePreset = { preset ->
+                        CursorFxController.setOverlaySizePreset(context, dexDisplayId, preset)
+                    },
                     onPickSlotFile = { role ->
                         pendingSingleImportRole = role
                         singleCursorLauncher.launch(arrayOf("*/*"))
@@ -917,15 +921,25 @@ private fun ThemesSectionContent(
 private fun CursorCustomizationContent(
     context: android.content.Context,
     profile: CursorProfile,
+    selectedOverlaySizePreset: OverlaySizePreset,
     isVi: Boolean,
     tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
+    onSelectOverlaySizePreset: (OverlaySizePreset) -> Unit,
     onPickSlotFile: (CursorRole) -> Unit,
     onEditSlotHotspot: (SchemeSlotEntry) -> Unit,
     onMultiRoleApply: (SchemeSlotEntry) -> Unit,
     onRestoreRoleDefault: (CursorRole) -> Unit,
 ) {
-    // Contextual Cursor Roles (cursor size is auto-synced from Samsung Settings at fixed 90%)
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // DEV.6 Independent Overlay Cursor Size (Normal / Large only — zero slider, zero manual input)
+        OverlaySizeSelectorSection(
+            selected = selectedOverlaySizePreset,
+            tooltip = tooltip,
+            onSelect = onSelectOverlaySizePreset,
+        )
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
         Text(
             text = stringResource(R.string.cfx_section_scheme_slots, profile.name),
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -945,6 +959,117 @@ private fun CursorCustomizationContent(
                 onMultiApply = { slot?.let(onMultiRoleApply) },
                 onRestoreDefault = { onRestoreRoleDefault(role) },
             )
+        }
+    }
+}
+
+@Composable
+private fun OverlaySizeSelectorSection(
+    selected: OverlaySizePreset,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit,
+    onSelect: (OverlaySizePreset) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(R.string.cfx_overlay_size_title),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val options = listOf(
+                Triple(OverlaySizePreset.NORMAL, R.string.cfx_overlay_size_normal, R.string.cfx_tip_overlay_size_normal),
+                Triple(OverlaySizePreset.LARGE, R.string.cfx_overlay_size_large, R.string.cfx_tip_overlay_size_large),
+            )
+            for ((preset, labelRes, tipRes) in options) {
+                val isSelected = selected == preset
+                val containerColor = if (isSelected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                }
+                val borderColor = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                }
+                val contentColor = if (isSelected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
+                val arrowFill = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val arrowOutline = MaterialTheme.colorScheme.surface
+                val arrowBoxSize = if (preset == OverlaySizePreset.LARGE) 30.dp else 18.dp
+                Box(modifier = Modifier.weight(1f)) {
+                    tooltip(stringResource(tipRes)) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = borderColor,
+                                    shape = RoundedCornerShape(14.dp),
+                                )
+                                .clickable(role = Role.RadioButton) { onSelect(preset) }
+                                .semantics { this.selected = isSelected },
+                            shape = RoundedCornerShape(14.dp),
+                            color = containerColor,
+                            contentColor = contentColor,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp, horizontal = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(36.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(arrowBoxSize)
+                                            .drawBehind {
+                                                val sx = size.width / 24f
+                                                val sy = size.height / 24f
+                                                val path = Path().apply {
+                                                    moveTo(4f * sx, 2f * sy)
+                                                    lineTo(4f * sx, 19f * sy)
+                                                    lineTo(9f * sx, 14.5f * sy)
+                                                    lineTo(12.8f * sx, 22f * sy)
+                                                    lineTo(15.6f * sx, 20.6f * sy)
+                                                    lineTo(11.9f * sx, 13.4f * sy)
+                                                    lineTo(18.5f * sx, 13.4f * sy)
+                                                    close()
+                                                }
+                                                drawPath(path, color = arrowOutline, style = Stroke(width = 2.6f * sx))
+                                                drawPath(path, color = arrowFill)
+                                            },
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(labelRes),
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    ),
+                                    color = contentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

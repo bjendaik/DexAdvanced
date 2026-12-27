@@ -802,6 +802,7 @@ object CursorFxEffectOverlay {
         profile: CursorProfile,
         settings: CursorFxSettings,
         prebuiltCache: CursorRenderCache? = null,
+        overlaySizePx: Int = settings.overlaySizePreset.targetSizePx(),
         samsungRawStep: Int = SamsungPointerSizeSync.DEFAULT_STEP,
         onHealthFailure: (String) -> Unit,
     ): Boolean {
@@ -811,7 +812,7 @@ object CursorFxEffectOverlay {
         }
         if (!CursorFxClient.ensureConnected(app)) return false
 
-        val effectiveSize = SamsungPointerSizeSync.effectiveSizePxForRawStep(samsungRawStep)
+        val effectiveSize = overlaySizePx.coerceIn(32, 128)
         currentEffectivePointerSizePx = effectiveSize
         val cache = prebuiltCache ?: CursorRenderCache.build(app, profile, effectiveSize, samsungRawStep)
         updateRenderCache(cache)

@@ -3,6 +3,7 @@ package com.dexadvanced.cursorfx
 import android.content.Context
 import android.graphics.Bitmap
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Immutable, pre-decoded Bitmap & ANI frame cache for all [CursorRole]s in a [CursorProfile].
@@ -111,8 +112,13 @@ class CursorRenderCache private constructor(
             if (normalFrame == null || normalFrame.bitmap.isRecycled) return null
             val cleanStep = SamsungPointerSizeSync.clampRawStep(samsungRawStep)
             val srcBmp = normalFrame.bitmap
-            val nativeW = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(srcBmp.width, cleanStep)
-            val nativeH = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(srcBmp.height, cleanStep)
+            // DEV.6: Derive Native Bitmap size STRICTLY from samsungRawStep (never from Overlay preset!).
+            val samsungTargetPx = SamsungPointerSizeSync.effectiveSizePxForRawStep(cleanStep).coerceIn(32, 128)
+            val nativeTarget = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(samsungTargetPx, cleanStep)
+            val maxSrc = maxOf(srcBmp.width, srcBmp.height).coerceAtLeast(1)
+            val scale = nativeTarget.toFloat() / maxSrc.toFloat()
+            val nativeW = (srcBmp.width * scale).roundToInt().coerceAtLeast(1)
+            val nativeH = (srcBmp.height * scale).roundToInt().coerceAtLeast(1)
             return if (nativeW == srcBmp.width && nativeH == srcBmp.height) {
                 EncodedNativeFallback(
                     pngBytes = CursorBitmapFactory.encodePng(srcBmp),
@@ -156,9 +162,8 @@ class CursorRenderCache private constructor(
 
         /**
          * Single-pass Native Bitmap Fallback builder directly from the original highest-quality
-         * cursor asset (`.cur`/`.ani`/`.png`) at [nativeTargetSizePx] (~43px across Samsung 100%-200%).
-         * Eliminates the DEV1/DEV2 double-resize pass (`source -> 86px -> 43px`) that softened edges
-         * and blurred borders when Samsung scaled the native `PointerIcon` back up on the taskbar.
+         * cursor asset (`.cur`/`.ani`/`.png`) at [nativeTargetSizePx] (~43px across Samsung 1..2).
+         * Preserves the exact DEV.3 pipeline and NEVER receives Overlay preset size.
          */
         private fun buildNativeFallbackFromSource(
             context: Context,
@@ -228,7 +233,7 @@ class CursorRenderCache private constructor(
         fun build(
             context: Context,
             profile: CursorProfile,
-            effectiveSizePx: Int = SamsungPointerSizeSync.effectiveSizePxForStep(SamsungPointerSizeSync.DEFAULT_STEP),
+            effectiveSizePx: Int = OverlaySizePreset.NORMAL.targetSizePx(),
             samsungSizeStep: Int = SamsungPointerSizeSync.DEFAULT_STEP,
         ): CursorRenderCache {
             val baseApp = profile.appearance.normalizedForDev5(effectiveSizePx)
@@ -258,15 +263,16 @@ class CursorRenderCache private constructor(
                 map[role] = asset ?: buildBuiltInAsset(role, baseApp)
             }
 
-            // Pre-encode static frame 0 of NORMAL cursor ONCE for instant Hybrid Native Bitmap fallback.
-            // Prefer direct single-pass render from the highest-quality original source at
-            // `nativeInputSize` (~43px across Samsung 100%-200%) to avoid double-resizing blur.
+            // DEV.6: Native Fallback size is derived STRICTLY from `samsungSizeStep` using DEV.3 formula,
+            // NEVER from Overlay preset (`effectiveSizePx` / `baseApp.sizePx`).
             val cleanStep = SamsungPointerSizeSync.clampRawStep(samsungSizeStep)
-            val nativeTargetSize = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(baseApp.sizePx, cleanStep)
+            val samsungTargetPx = SamsungPointerSizeSync.effectiveSizePxForRawStep(cleanStep).coerceIn(32, 128)
+            val nativeTargetSize = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(samsungTargetPx, cleanStep)
             val normalFrame = map[CursorRole.NORMAL]?.frames?.firstOrNull()
             val encoded = when {
                 !hasCustomNormal -> null
-                nativeTargetSize == baseApp.sizePx -> encodeNativeFallback(normalFrame, cleanStep)
+                normalFrame != null && maxOf(normalFrame.bitmap.width, normalFrame.bitmap.height) == nativeTargetSize ->
+                    encodeNativeFallback(normalFrame, cleanStep)
                 else -> buildNativeFallbackFromSource(context, profile, baseApp, nativeTargetSize, cleanStep)
                     ?: encodeNativeFallback(normalFrame, cleanStep)
             }
