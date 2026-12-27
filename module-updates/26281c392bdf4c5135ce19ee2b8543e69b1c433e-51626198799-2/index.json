@@ -132,8 +132,8 @@
       "id": "cursorfx",
       "title": "Cursor Effects",
       "description": "Automatic Hybrid Cursor engine for Samsung DeX with Windows CUR/ANI/ZIP themes, system popup coverage, Samsung pointer size sync, and motion effects via Shizuku UID 2000.",
-      "version": "0.1.0",
-      "releaseState": "stable",
+      "version": "0.1.1-dev.1",
+      "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
       "requiredCapabilities": {
@@ -167,38 +167,32 @@
         "vi": "Hệ thống con trỏ Hybrid tự động cho Samsung DeX với bộ con trỏ Windows CUR/ANI/ZIP, xử lý taskbar/popup hệ thống, đồng bộ kích thước Samsung và hiệu ứng qua Shizuku UID 2000."
       },
       "filename": "DexAdvanced-cursorfx.apk",
-      "size": 1225069,
-      "sha256": "e82714eb7556dec41ea80be6eba86f0576da4f7f994afca20356a5001cf8ef17",
+      "size": 1229165,
+      "sha256": "93825b52e3ff851bdab3646a71c9df8272749d243c163dd73872c9a038f0b281",
       "releaseNotes": {
-        "version": "0.1.0",
+        "version": "0.1.1-dev.1",
         "releaseDate": "2026-12-27",
         "translations": {
           "en": {
-            "features": [
-              "Automatic Hybrid Cursor engine for Samsung DeX supporting custom Windows .cur/.ani/.zip themes, contextual cursor roles, hotspot editing, motion effects, and background runtime via Shizuku UID 2000.",
-              "Modern connected browser-style tabs (Cursor Theme, Cursor Customization, Effects) with unified DexAdvanced Light/Dark theme tokens and a reusable HSV Color Picker (2D SV pad, Hue bar, presets, HEX input, and live preview).",
-              "Added a first-launch and reopenable Quick Start Guide plus bilingual hover and touch long-press tooltips across tabs, theme actions, role controls, Color Picker, and DeX settings."
-            ],
+            "features": [],
             "fixes": [
-              "Full Multi Monitor compatibility with DisplayTopology shared-edge native fallback, anti-oscillation hysteresis, Taskbar/App Drawer/protected window fallbacks, and seamless cross-display pointer and window dragging.",
-              "Retired Mouse Click Highlight safely (including legacy configurations) and fixed CursorFX scale at 90% (0.9f) relative to Samsung's synced pointer size (100% -> 90%, 150% -> 135%, 200% -> 180%)."
+              "Treat intentional system cursor auto-hide (TYPE_NULL / Samsung transparent 10119 with live InputManager) as a normal hidden state instead of a coordinate stall, draw stall, or API loss; hide both cursor head and motion effects cleanly and sleep idle with zero extra polling or bitmap reloads, then restore CursorFX immediately when the mouse moves again.",
+              "Stop classifying transient capability probe or Binder failures as UNSUPPORTED firmware, and prevent transient probe failures from overwriting a previously verified Build.FINGERPRINT capability cache.",
+              "Reuse bounded SessionRecoveryPolicy backoff when a transient API failure occurs instead of permanently blocking in UNSUPPORTED state, while preserving genuine unsupported-firmware errors and dead-Binder safety checks."
             ],
             "improvements": [
-              "Streamlined Stable interface by removing redundant Edit and separate cursor size controls, cleaning up DEV/experimental labels, and preserving full diagnostics, data integrity, and DEV14 behavior."
+              "Keep full parity with Stable 0.1.0: Multi Monitor compatibility, DEV12 fallbacks, DEV14 90% fixed scale, connected 3-tab UI, Color Picker, Quick Start Guide, tooltips, and retired Mouse Click Highlight remain unchanged."
             ]
           },
           "vi": {
-            "features": [
-              "Hệ thống con trỏ Hybrid tự động cho Samsung DeX hỗ trợ bộ con trỏ Windows .cur/.ani/.zip, vai trò ngữ cảnh, chỉnh hotspot, hiệu ứng chuyển động và chạy nền qua Shizuku UID 2000.",
-              "Thanh tab ngang kiểu trình duyệt hiện đại nối liền khung nội dung (Giao diện con trỏ, Tùy chỉnh con trỏ, Hiệu ứng) đồng bộ bảng màu sáng/tối DexAdvanced và Bảng chọn màu HSV tái sử dụng (SV pad 2D, thanh Hue, màu phổ biến, nhập HEX, xem trước trực tiếp).",
-              "Bổ sung Hướng dẫn nhanh khi mở lần đầu (có thể mở lại bất cứ lúc nào) cùng tooltip song ngữ khi di chuột hoặc nhấn giữ cảm ứng trên các tab, nút thao tác, vai trò, Color Picker và cài đặt DeX."
-            ],
+            "features": [],
             "fixes": [
-              "Tương thích ổn định với Multi Monitor nhờ cơ chế fallback cạnh nối từ DisplayTopology, chống dao động, fallback Taskbar/App Drawer/cửa sổ hệ thống và di chuyển con trỏ/kéo cửa sổ xuyên màn hình mượt mà.",
-              "Gỡ bỏ an toàn Mouse Click Highlight (kể cả cấu hình cũ) và cố định hệ số kích thước CursorFX ở 90% (0.9f) so với kích thước đồng bộ từ Cài đặt Samsung (100% -> 90%, 150% -> 135%, 200% -> 180%)."
+              "Nhận diện đúng trạng thái Samsung chủ động ẩn con trỏ (TYPE_NULL / 10119 trong suốt khi InputManager còn sống) là trạng thái ẩn hợp lệ thay vì lỗi mất tọa độ, kẹt render hay mất API; ẩn cả đầu con trỏ và hiệu ứng chuyển động rồi ngủ idle để tiết kiệm CPU/GPU, và tự động khôi phục ngay khi di chuyển chuột trở lại.",
+              "Ngừng gắn nhãn nhầm UNSUPPORTED cho các lỗi probe/Binder tạm thời và không cho kết quả probe tạm thời ghi đè cache năng lực theo Build.FINGERPRINT đã được xác minh trước đó.",
+              "Tái sử dụng cơ chế retry có giới hạn của SessionRecoveryPolicy khi lỗi API tạm thời xảy ra thay vì khóa vĩnh viễn ở trạng thái UNSUPPORTED, đồng thời giữ nguyên báo lỗi cho firmware thực sự không hỗ trợ và các kiểm tra an toàn khi Binder chết."
             ],
             "improvements": [
-              "Tinh gọn giao diện Stable: bỏ nút Chỉnh sửa và mục chỉnh cỡ riêng, gỡ nhãn DEV/thử nghiệm không cần thiết, giữ nguyên hệ thống chẩn đoán, dữ liệu người dùng và toàn bộ độ ổn định của DEV14."
+              "Giữ nguyên toàn bộ Stable 0.1.0: tương thích Multi Monitor, fallback DEV12, hệ số kích thước 90% DEV14, giao diện 3 tab, Color Picker, Hướng dẫn nhanh, tooltip và trạng thái đã bỏ Mouse Click Highlight."
             ]
           }
         }
