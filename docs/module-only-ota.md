@@ -4,7 +4,9 @@
 
 Tuân thủ mục **Quy định bắt buộc: phát hành DEV và nghiệm thu trên máy thật** trong [AGENTS.md](../AGENTS.md). Chủ dự án thử trực tiếp trên Galaxy S24 Ultra SM-S928B (Android 17 / One UI platform 180000) bằng bản DEV được phát hành từ GitHub Actions; không dùng emulator, không yêu cầu USB/ADB từ máy tính. Unit test, Robolectric, lint và kiểm tra artifact/OTA trên CI vẫn được phép nhưng không thay nghiệm thu. Chỉ công bố Stable khi chủ dự án xác nhận trên máy thật và đồng ý phát hành.
 
-Bản thử nghiệm module phải có đường cập nhật trực tiếp trong Trung tâm module trên Base tương thích, chỉ hiện với Developer Mode; không thay Base/Core nếu không cần. Artifact review (`publishModule=false`) chưa phải OTA. Phải xác minh kênh thử nghiệm an toàn trước khi dùng `publishModule=true`, kiểm tra catalog/index đã cập nhật và không ghi đè bản Stable. Với Base thử nghiệm, dùng Acceptance/DEV và đường cài/cập nhật chính thức trên điện thoại; nếu chưa có đường cài an toàn, báo blocker thay vì dùng ADB/USB hoặc thay `latest.json` Stable.
+Bất kỳ yêu cầu tạo/build Module DEV (DEV1, DEV2, ...) mặc định bao gồm phát hành qua Trung tâm module trên Base tương thích, chỉ hiện với Developer Mode; không thay Base/Core nếu không cần. Không cần chủ dự án nhắc hoặc xác nhận lại để chạy catalog DEV. Sau khi xác minh Base đích và kênh thử nghiệm không ghi đè Stable, chọn `publishModule=true` cho lần build chính thức đầu tiên. Artifact review (`publishModule=false`) chưa phải OTA: chỉ dùng nếu được yêu cầu rõ hoặc cần kiểm tra trước; nếu chỉ là bước kiểm tra, tự tiếp tục phát hành khi đạt điều kiện. Không build lặp không cần thiết. Theo dõi job catalog/index và xác minh index của đúng Base Build ID chứa đúng module, phiên bản DEV, kênh, URL APK truy cập được và SHA-256 khớp. Chỉ báo Module DEV sẵn sàng cài khi các điều kiện phát hành này đạt; vẫn cần chủ dự án nghiệm thu trên điện thoại thật.
+
+Với Base DEV, dùng Acceptance/DEV và đường cài/cập nhật Base chính thức riêng trên điện thoại. Không thay luồng cài Base bằng Module-only OTA. Nếu chưa có đích thử nghiệm an toàn hoặc kiểm tra tương thích thất bại, báo blocker cụ thể và cách xử lý; không ghi đè Stable, không bỏ qua kiểm tra tương thích, không dùng ADB/USB hoặc thay `latest.json` Stable để phát hành DEV.
 
 
 ## Base 0.4.34 (109)
@@ -84,10 +86,10 @@ nhật. Giữ `hostVersionCode` và Core như bộ đích.
 ```sh
 gh workflow run modular-build.yml --ref main \
   -f mode=module-only -f moduleId=displaycontrol \
-  -f targetBaseBuildId="$BASE_BUILD_ID" -f publishModule=false
+  -f targetBaseBuildId="$BASE_BUILD_ID" -f publishModule=true
 ```
 
-Sau khi kiểm tra artifact, chạy với `publishModule=true` để chủ dự án có thể thử bản DEV qua OTA trên đích thử nghiệm an toàn. Nếu chỉ có một entry cho module và việc phát hành sẽ ghi đè bản Stable, dùng Base thử nghiệm `catalog-only` có đường cài tương thích trực tiếp trên điện thoại hoặc báo blocker. Chỉ phát hành Stable sau khi chủ dự án nghiệm thu máy thật và đồng ý. Không thay `latest.json` cho module-only. Workflow kiểm tra chữ ký, nội dung Base được dựng lại, manifest
+Ví dụ trên dùng `main`; khi phát hành từ nhánh khác, chọn đúng ref chứa thay đổi DEV cần thử. Xác minh đích thử nghiệm an toàn trước khi chạy. Với Module DEV, dùng `publishModule=true` ngay khi build chính thức; không dừng ở `publishModule=false` rồi chờ yêu cầu phát hành lần nữa. Kiểm tra job catalog/index thành công, đọc lại index đúng Base Build ID và xác minh phiên bản, kênh, URL APK, SHA-256 trước khi báo chủ dự án cập nhật trực tiếp trong Trung tâm module. Nếu chỉ có một entry cho module và việc phát hành sẽ ghi đè bản Stable, dùng Base thử nghiệm `catalog-only` có đường cài tương thích trực tiếp trên điện thoại hoặc báo blocker. Chỉ phát hành Stable sau khi chủ dự án nghiệm thu máy thật và đồng ý. Không thay `latest.json` cho module-only. Workflow kiểm tra chữ ký, nội dung Base được dựng lại, manifest
 của split và các ID tài nguyên Android hiện có. Nếu thay đổi cần Base mới
 hoặc đổi hợp đồng module, dùng luồng build Base. Kiểm tra package, split ID,
 `versionCode`, chữ ký, SHA-256, SDK tối thiểu, Core API, capability và ID tài
