@@ -321,17 +321,20 @@ final class DexWorkspaceRecovery {
         boolean currentIsLauncher = false;
         boolean currentIsTask = false;
         boolean currentTaskCounted = false;
+        boolean currentTaskVisible = false;
         for (String line : section.split("\\r?\\n")) {
             String trimmed = line.trim();
             if (trimmed.isEmpty()) continue;
             if (TASK_LINE.matcher(trimmed).find()) {
                 currentIsTask = true;
                 currentTaskCounted = false;
+                currentTaskVisible = false;
                 currentIsDesk = DESK_MARKER.matcher(trimmed).find();
                 currentIsLauncher = SECONDARY_LAUNCHER.matcher(trimmed).find();
                 if (currentIsDesk) hasDesk = true;
                 if (currentIsLauncher) hasLauncher = true;
                 if (VISIBLE_TRUE.matcher(trimmed).find()) {
+                    currentTaskVisible = true;
                     visibleTasks++;
                     currentTaskCounted = true;
                     if (currentIsDesk) deskVisible = true;
@@ -342,14 +345,15 @@ final class DexWorkspaceRecovery {
             if (DESK_MARKER.matcher(trimmed).find()) {
                 hasDesk = true;
                 currentIsDesk = true;
-                if (VISIBLE_TRUE.matcher(trimmed).find()) deskVisible = true;
+                if (currentTaskVisible || VISIBLE_TRUE.matcher(trimmed).find()) deskVisible = true;
             }
             if (SECONDARY_LAUNCHER.matcher(trimmed).find()) {
                 hasLauncher = true;
                 currentIsLauncher = true;
-                if (VISIBLE_TRUE.matcher(trimmed).find()) launcherVisible = true;
+                if (currentTaskVisible || VISIBLE_TRUE.matcher(trimmed).find()) launcherVisible = true;
             }
             if (VISIBLE_TRUE.matcher(trimmed).find()) {
+                if (currentIsTask) currentTaskVisible = true;
                 if (currentIsDesk) deskVisible = true;
                 if (currentIsLauncher) launcherVisible = true;
                 if (currentIsTask && !currentTaskCounted) {
