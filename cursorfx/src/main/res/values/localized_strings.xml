@@ -141,6 +141,10 @@
     <string name="cfx_btn_test_right_click">Test right click</string>
     <string name="cfx_btn_pick_color">Color picker</string>
     <string name="cfx_dialog_pick_color_title">Choose color</string>
+    <string name="cfx_color_current">Current</string>
+    <string name="cfx_color_selected">Selected</string>
+    <string name="cfx_color_live_preview">Live preview</string>
+    <string name="cfx_color_quick_presets">Popular colors</string>
     <string name="cfx_label_hex_color">HEX color</string>
     <string name="cfx_hex_invalid">Enter a valid 6-digit HEX code (e.g. #38A7FF)</string>
     <string name="cfx_label_effect_enable">Enable motion effects on DeX</string>

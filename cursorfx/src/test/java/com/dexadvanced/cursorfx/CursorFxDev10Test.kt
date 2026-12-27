@@ -295,26 +295,58 @@ class CursorFxDev10Test {
         assertEquals(MotionEffectType.SPARKLES, migratedOn.type)
         assertTrue(migratedOn.isActive)
 
-        // Direct DEV.10 selection of CLICK_HIGHLIGHT with custom colors round-trips cleanly
-        val customClick = MotionEffectConfig()
+        // DEV.13: CLICK_HIGHLIGHT is retired and never appears in selectableEntries or activates
+        assertFalse(MotionEffectType.selectableEntries.contains(MotionEffectType.CLICK_HIGHLIGHT))
+        val selectedClick = MotionEffectConfig()
             .withSelectedType(MotionEffectType.CLICK_HIGHLIGHT)
             .copy(
                 leftClickColorArgb = 0xFF00E5FF.toInt(),
                 rightClickColorArgb = 0xFFFFAA00.toInt(),
             )
-        assertTrue(customClick.isActive)
-        val roundTripped = MotionEffectConfig.fromJson(customClick.toJson())
-        assertEquals(MotionEffectType.CLICK_HIGHLIGHT, roundTripped.type)
-        assertTrue(roundTripped.isActive)
-        assertEquals(0xFF00E5FF.toInt(), roundTripped.leftClickColorArgb)
-        assertEquals(0xFFFFAA00.toInt(), roundTripped.rightClickColorArgb)
+        assertEquals(MotionEffectType.NONE, selectedClick.type)
+        assertFalse(selectedClick.isActive)
 
-        // Switching to NONE disables effect while keeping custom click colors intact
-        val turnedOff = roundTripped.withSelectedType(MotionEffectType.NONE)
-        assertEquals(MotionEffectType.NONE, turnedOff.type)
-        assertFalse(turnedOff.isActive)
-        assertEquals(0xFF00E5FF.toInt(), turnedOff.leftClickColorArgb)
-        assertEquals(0xFFFFAA00.toInt(), turnedOff.rightClickColorArgb)
+        // Legacy saved config that previously had CLICK_HIGHLIGHT enabled migrates safely to NONE
+        val legacyClickEnabled = JSONObject()
+            .put("directEffectSelection", true)
+            .put("enabled", true)
+            .put("type", "click_highlight")
+            .put("leftClickColorArgb", 0xFF00E5FF.toInt())
+            .put("rightClickColorArgb", 0xFFFFAA00.toInt())
+        val migratedLegacyClick = MotionEffectConfig.fromJson(legacyClickEnabled)
+        assertEquals(MotionEffectType.NONE, migratedLegacyClick.type)
+        assertFalse(migratedLegacyClick.isActive)
+        // Stored color fields remain harmlessly preserved without corrupting user data
+        assertEquals(0xFF00E5FF.toInt(), migratedLegacyClick.leftClickColorArgb)
+        assertEquals(0xFFFFAA00.toInt(), migratedLegacyClick.rightClickColorArgb)
+
+        // Even forcing type = CLICK_HIGHLIGHT directly is neutralized by clamped() / isActive
+        val forcedClick = MotionEffectConfig(enabled = true, type = MotionEffectType.CLICK_HIGHLIGHT)
+        assertFalse(forcedClick.isActive)
+        assertEquals(MotionEffectType.NONE, forcedClick.clamped().type)
+        assertFalse(forcedClick.clamped().isActive)
+    }
+
+    @Test
+    fun cursorFxColorMath_roundTripsHsvAndArgbAccurately() {
+        val samples = listOf(
+            0xFF39FF14.toInt(),
+            0xFF00E5FF.toInt(),
+            0xFF38A7FF.toInt(),
+            0xFFFF3D71.toInt(),
+            0xFFFFD600.toInt(),
+            0xFFB388FF.toInt(),
+            0xFFFFFFFF.toInt(),
+            0xFF000000.toInt(),
+            0xFF111827.toInt(),
+        )
+        for (color in samples) {
+            val hsv = CursorFxColorMath.argbToHsv(color)
+            val roundTrip = CursorFxColorMath.hsvToArgb(hsv.hue, hsv.saturation, hsv.value)
+            assertEquals("Round-trip mismatch for ${CursorFxColorMath.formatHex(color)}", color, roundTrip)
+        }
+        assertEquals("#38A7FF", CursorFxColorMath.formatHex(0xFF38A7FF.toInt()))
+        assertEquals(0xFF38A7FF.toInt(), CursorFxColorMath.parseHex("#38a7ff"))
     }
 
     @Test

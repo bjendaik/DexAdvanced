@@ -139,6 +139,9 @@ enum class MotionEffectType(val key: String) {
     HIGHLIGHT_RING("highlight_ring");
 
     companion object {
+        val selectableEntries: List<MotionEffectType>
+            get() = entries.filter { it != CLICK_HIGHLIGHT }
+
         fun fromKey(key: String?): MotionEffectType =
             entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: NONE
     }
@@ -318,38 +321,47 @@ data class MotionEffectConfig(
     val targetFps: Int = 60,
     val quality: EffectQualityMode = EffectQualityMode.BALANCED,
 ) {
-    val isActive: Boolean get() = type != MotionEffectType.NONE && enabled
+    val isActive: Boolean get() = type != MotionEffectType.NONE && type != MotionEffectType.CLICK_HIGHLIGHT && enabled
 
-    /** Direct DEV.10 selection helper: selecting any non-NONE effect enables it immediately; NONE disables cleanly. */
-    fun withSelectedType(selected: MotionEffectType): MotionEffectConfig =
-        copy(type = selected, enabled = selected != MotionEffectType.NONE).clamped()
+    /** Direct selection helper: selecting any supported non-NONE effect enables it; CLICK_HIGHLIGHT stays disabled. */
+    fun withSelectedType(selected: MotionEffectType): MotionEffectConfig {
+        val normalized = if (selected == MotionEffectType.CLICK_HIGHLIGHT) MotionEffectType.NONE else selected
+        return copy(type = normalized, enabled = normalized != MotionEffectType.NONE).clamped()
+    }
 
-    fun clamped(): MotionEffectConfig = copy(
-        enabled = type != MotionEffectType.NONE,
-        particleDensity = particleDensity.coerceIn(0.2f, 2.0f),
-        sizeDp = sizeDp.coerceIn(6f, 48f),
-        trailLength = trailLength.coerceIn(6, 40),
-        lifetimeMs = lifetimeMs.coerceIn(200, 1500),
-        opacity = opacity.coerceIn(0.15f, 1.0f),
-        animationSpeed = animationSpeed.coerceIn(0.4f, 2.0f),
-        targetFps = targetFps.coerceIn(30, 60),
-    )
+    fun clamped(): MotionEffectConfig {
+        val normalizedType = if (type == MotionEffectType.CLICK_HIGHLIGHT) MotionEffectType.NONE else type
+        return copy(
+            type = normalizedType,
+            enabled = normalizedType != MotionEffectType.NONE,
+            particleDensity = particleDensity.coerceIn(0.2f, 2.0f),
+            sizeDp = sizeDp.coerceIn(6f, 48f),
+            trailLength = trailLength.coerceIn(6, 40),
+            lifetimeMs = lifetimeMs.coerceIn(200, 1500),
+            opacity = opacity.coerceIn(0.15f, 1.0f),
+            animationSpeed = animationSpeed.coerceIn(0.4f, 2.0f),
+            targetFps = targetFps.coerceIn(30, 60),
+        )
+    }
 
-    fun toJson(): JSONObject = JSONObject()
-        .put("directEffectSelection", true)
-        .put("enabled", type != MotionEffectType.NONE)
-        .put("type", type.key)
-        .put("colorArgb", colorArgb)
-        .put("leftClickColorArgb", leftClickColorArgb)
-        .put("rightClickColorArgb", rightClickColorArgb)
-        .put("particleDensity", particleDensity.toDouble())
-        .put("sizeDp", sizeDp.toDouble())
-        .put("trailLength", trailLength)
-        .put("lifetimeMs", lifetimeMs)
-        .put("opacity", opacity.toDouble())
-        .put("animationSpeed", animationSpeed.toDouble())
-        .put("targetFps", targetFps)
-        .put("quality", quality.key)
+    fun toJson(): JSONObject {
+        val normalized = clamped()
+        return JSONObject()
+            .put("directEffectSelection", true)
+            .put("enabled", normalized.type != MotionEffectType.NONE)
+            .put("type", normalized.type.key)
+            .put("colorArgb", normalized.colorArgb)
+            .put("leftClickColorArgb", normalized.leftClickColorArgb)
+            .put("rightClickColorArgb", normalized.rightClickColorArgb)
+            .put("particleDensity", normalized.particleDensity.toDouble())
+            .put("sizeDp", normalized.sizeDp.toDouble())
+            .put("trailLength", normalized.trailLength)
+            .put("lifetimeMs", normalized.lifetimeMs)
+            .put("opacity", normalized.opacity.toDouble())
+            .put("animationSpeed", normalized.animationSpeed.toDouble())
+            .put("targetFps", normalized.targetFps)
+            .put("quality", normalized.quality.key)
+    }
 
     companion object {
         fun fromJson(obj: JSONObject?): MotionEffectConfig {
@@ -357,12 +369,11 @@ data class MotionEffectConfig(
             val directMode = obj.optBoolean("directEffectSelection", false)
             val legacyEnabled = obj.optBoolean("enabled", false)
             val parsedType = MotionEffectType.fromKey(obj.optString("type"))
-            // DEV.9 -> DEV.10 migration: legacy configs with enabled=false migrate to NONE cleanly
-            // without losing saved colors or parameters.
-            val effectiveType = if (!directMode && !legacyEnabled) {
-                MotionEffectType.NONE
-            } else {
-                parsedType
+            // DEV.13: Mouse Click Highlight is permanently retired; legacy configs migrate safely to NONE.
+            val effectiveType = when {
+                !directMode && !legacyEnabled -> MotionEffectType.NONE
+                parsedType == MotionEffectType.CLICK_HIGHLIGHT -> MotionEffectType.NONE
+                else -> parsedType
             }
             return MotionEffectConfig(
                 enabled = effectiveType != MotionEffectType.NONE,

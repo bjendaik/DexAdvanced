@@ -29,7 +29,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,10 +44,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
@@ -56,26 +60,83 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 internal val CURSORFX_COLOR_PALETTE: List<Int> = listOf(
-    CursorClickHighlight.DEFAULT_LEFT_CLICK_COLOR,  // #38A7FF Sky Blue
-    CursorClickHighlight.DEFAULT_RIGHT_CLICK_COLOR, // #FF5265 Coral Red
     0xFF39FF14.toInt(), // Neon Green
     0xFF00E5FF.toInt(), // Electric Cyan
-    0xFFFF3D71.toInt(), // Neon Pink
-    0xFFFFD600.toInt(), // Amber Yellow
-    0xFFB388FF.toInt(), // Electric Violet
+    0xFF38A7FF.toInt(), // Sky Blue
     0xFF2979FF.toInt(), // Cobalt Blue
+    0xFFB388FF.toInt(), // Electric Violet
+    0xFFFF3D71.toInt(), // Neon Pink
+    0xFFFF5265.toInt(), // Coral Red
     0xFFFF6D00.toInt(), // Bright Orange
+    0xFFFFD600.toInt(), // Amber Yellow
+    0xFF10B981.toInt(), // Emerald Green
     0xFFFFFFFF.toInt(), // Pure White
     0xFF111827.toInt(), // Deep Black
 )
+
+/**
+ * Pure JVM-testable HSV <-> ARGB conversion math used by the reusable CursorFX Color Picker.
+ */
+object CursorFxColorMath {
+    data class Hsv(val hue: Float, val saturation: Float, val value: Float)
+
+    fun argbToHsv(argb: Int): Hsv {
+        val r = ((argb shr 16) and 0xFF) / 255f
+        val g = ((argb shr 8) and 0xFF) / 255f
+        val b = (argb and 0xFF) / 255f
+        val maxC = max(r, max(g, b))
+        val minC = min(r, min(g, b))
+        val delta = maxC - minC
+
+        val h = when {
+            delta <= 1e-6f -> 0f
+            maxC == r -> 60f * (((g - b) / delta) % 6f)
+            maxC == g -> 60f * (((b - r) / delta) + 2f)
+            else -> 60f * (((r - g) / delta) + 4f)
+        }.let { if (it < 0f) it + 360f else it }
+
+        val s = if (maxC <= 1e-6f) 0f else delta / maxC
+        return Hsv(hue = h.coerceIn(0f, 360f), saturation = s.coerceIn(0f, 1f), value = maxC.coerceIn(0f, 1f))
+    }
+
+    fun hsvToArgb(hue: Float, saturation: Float, value: Float): Int {
+        val h = ((hue % 360f) + 360f) % 360f
+        val s = saturation.coerceIn(0f, 1f)
+        val v = value.coerceIn(0f, 1f)
+        val c = v * s
+        val x = c * (1f - abs((h / 60f) % 2f - 1f))
+        val m = v - c
+        val (rp, gp, bp) = when {
+            h < 60f -> Triple(c, x, 0f)
+            h < 120f -> Triple(x, c, 0f)
+            h < 180f -> Triple(0f, c, x)
+            h < 240f -> Triple(0f, x, c)
+            h < 300f -> Triple(x, 0f, c)
+            else -> Triple(c, 0f, x)
+        }
+        val r = ((rp + m) * 255f).roundToInt().coerceIn(0, 255)
+        val g = ((gp + m) * 255f).roundToInt().coerceIn(0, 255)
+        val b = ((bp + m) * 255f).roundToInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    fun formatHex(argb: Int): String = CursorClickHighlight.ClickHighlightColorUtil.formatHexRgb(argb)
+
+    fun parseHex(input: String?): Int? = CursorClickHighlight.ClickHighlightColorUtil.parseHexColorArgb(input)
+}
 
 /**
  * DEV.10 Real-Size Interactive Live Cursor Preview:
@@ -271,14 +332,11 @@ fun InteractiveCursorPreviewCard(
 }
 
 /**
- * Interactive live preview for motion effects AND Mouse Click Highlight:
+ * Interactive live preview for motion effects:
  * - Adapts automatically to Samsung system Light/Dark theme.
- * - For [MotionEffectType.CLICK_HIGHLIGHT]: tapping the preview or pressing Left/Right test buttons
- *   triggers crisp click highlight ripples at the synced Samsung cursor size (idle when no ripple runs).
  * - For [MotionEffectType.NONE]: shows a clean quiet preview with zero background animation loop.
  * - For motion effects (Trail, Sparkles, Neon Glow, Rainbow, Bubbles, Highlight Ring): auto-orbits and tracks drag.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InteractiveEffectPreviewBox(
     config: MotionEffectConfig,
@@ -291,59 +349,29 @@ fun InteractiveEffectPreviewBox(
     var boxSize by remember { mutableStateOf(IntSize(1, 1)) }
     var pointerOverride by remember { mutableStateOf<Offset?>(null) }
     var tickMs by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
-    var clickPulseTrigger by remember { mutableIntStateOf(0) }
 
     val previewConfig = remember(config) { config.withSelectedType(config.type) }
 
-    fun fireTestClick(button: CursorClickHighlight.ClickButton, pos: Offset? = null) {
-        val w = boxSize.width.coerceAtLeast(1).toFloat()
-        val h = boxSize.height.coerceAtLeast(1).toFloat()
-        val cx = pos?.x ?: if (button == CursorClickHighlight.ClickButton.LEFT) w * 0.36f else w * 0.64f
-        val cy = pos?.y ?: (h * 0.48f)
-        val color = if (button == CursorClickHighlight.ClickButton.LEFT) {
-            previewConfig.leftClickColorArgb
-        } else {
-            previewConfig.rightClickColorArgb
+    LaunchedEffect(previewConfig.type, previewConfig.animationSpeed, previewConfig.targetFps) {
+        if (previewConfig.type == MotionEffectType.NONE) {
+            engine.reset()
+            tickMs = SystemClock.uptimeMillis()
+            return@LaunchedEffect
         }
-        val radiusPx = CursorClickHighlight.rippleMaxRadiusPx(effectivePointerSizePx)
-        val now = SystemClock.uptimeMillis()
-        engine.emitClickHighlight(cx, cy, now, color, radiusPx)
-        tickMs = now
-        clickPulseTrigger++
-    }
-
-    LaunchedEffect(previewConfig.type, previewConfig.animationSpeed, previewConfig.targetFps, clickPulseTrigger) {
-        when (previewConfig.type) {
-            MotionEffectType.NONE -> {
-                engine.reset()
-                tickMs = SystemClock.uptimeMillis()
+        var angle = 0.0
+        while (true) {
+            val now = SystemClock.uptimeMillis()
+            val pos = pointerOverride ?: run {
+                val w = boxSize.width.coerceAtLeast(1).toFloat()
+                val h = boxSize.height.coerceAtLeast(1).toFloat()
+                angle += 0.055 * previewConfig.animationSpeed
+                val x = w * 0.5f + (cos(angle) * w * 0.34f).toFloat()
+                val y = h * 0.5f + (sin(angle * 2.0) * h * 0.26f).toFloat()
+                Offset(x, y)
             }
-            MotionEffectType.CLICK_HIGHLIGHT -> {
-                while (engine.hasActiveClickRipples) {
-                    val now = SystemClock.uptimeMillis()
-                    engine.step(now, null, null, previewConfig, density)
-                    tickMs = now
-                    delay(16L)
-                }
-                tickMs = SystemClock.uptimeMillis()
-            }
-            else -> {
-                var angle = 0.0
-                while (true) {
-                    val now = SystemClock.uptimeMillis()
-                    val pos = pointerOverride ?: run {
-                        val w = boxSize.width.coerceAtLeast(1).toFloat()
-                        val h = boxSize.height.coerceAtLeast(1).toFloat()
-                        angle += 0.055 * previewConfig.animationSpeed
-                        val x = w * 0.5f + (cos(angle) * w * 0.34f).toFloat()
-                        val y = h * 0.5f + (sin(angle * 2.0) * h * 0.26f).toFloat()
-                        Offset(x, y)
-                    }
-                    engine.step(now, pos.x, pos.y, previewConfig, density)
-                    tickMs = now
-                    delay((1000L / previewConfig.targetFps.coerceIn(30, 60)).coerceAtLeast(16L))
-                }
-            }
+            engine.step(now, pos.x, pos.y, previewConfig, density)
+            tickMs = now
+            delay((1000L / previewConfig.targetFps.coerceIn(30, 60)).coerceAtLeast(16L))
         }
     }
 
@@ -352,119 +380,90 @@ fun InteractiveEffectPreviewBox(
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
     }
-    val hintText = when (previewConfig.type) {
-        MotionEffectType.NONE -> stringResource(R.string.cfx_effect_none_preview_hint)
-        MotionEffectType.CLICK_HIGHLIGHT -> stringResource(R.string.cfx_click_preview_hint)
-        else -> stringResource(R.string.cfx_effect_preview_hint)
+    val hintText = if (previewConfig.type == MotionEffectType.NONE) {
+        stringResource(R.string.cfx_effect_none_preview_hint)
+    } else {
+        stringResource(R.string.cfx_effect_preview_hint)
     }
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(144.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(surfaceColor)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                .onSizeChanged { boxSize = it }
-                .pointerInput(previewConfig.type, previewConfig.leftClickColorArgb, effectivePointerSizePx) {
-                    if (previewConfig.type == MotionEffectType.CLICK_HIGHLIGHT) {
-                        detectTapGestures { offset ->
-                            fireTestClick(CursorClickHighlight.ClickButton.LEFT, offset)
-                        }
-                    } else if (previewConfig.type != MotionEffectType.NONE) {
-                        detectDragGestures(
-                            onDragStart = { offset -> pointerOverride = offset },
-                            onDragEnd = { pointerOverride = null },
-                            onDragCancel = { pointerOverride = null },
-                        ) { change, _ ->
-                            change.consume()
-                            pointerOverride = change.position
-                        }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(144.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(surfaceColor)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .onSizeChanged { boxSize = it }
+            .pointerInput(previewConfig.type, effectivePointerSizePx) {
+                if (previewConfig.type != MotionEffectType.NONE) {
+                    detectDragGestures(
+                        onDragStart = { offset -> pointerOverride = offset },
+                        onDragEnd = { pointerOverride = null },
+                        onDragCancel = { pointerOverride = null },
+                    ) { change, _ ->
+                        change.consume()
+                        pointerOverride = change.position
                     }
-                },
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val now = tickMs
-                drawIntoCanvas { canvas ->
-                    engine.draw(canvas.nativeCanvas, now, previewConfig, density)
                 }
-            }
-            Text(
-                text = hintText,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(10.dp),
-            )
-        }
-
-        if (previewConfig.type == MotionEffectType.CLICK_HIGHLIGHT) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                OutlinedButton(onClick = { fireTestClick(CursorClickHighlight.ClickButton.LEFT) }) {
-                    Box(
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(Color(previewConfig.leftClickColorArgb)),
-                    )
-                    Text(stringResource(R.string.cfx_btn_test_left_click))
-                }
-                OutlinedButton(onClick = { fireTestClick(CursorClickHighlight.ClickButton.RIGHT) }) {
-                    Box(
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(Color(previewConfig.rightClickColorArgb)),
-                    )
-                    Text(stringResource(R.string.cfx_btn_test_right_click))
-                }
+            },
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val now = tickMs
+            drawIntoCanvas { canvas ->
+                engine.draw(canvas.nativeCanvas, now, previewConfig, density)
             }
         }
+        Text(
+            text = hintText,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(10.dp),
+        )
     }
 }
 
 /**
- * Independent Left/Right Click Highlight Color control with quick palette swatches,
- * live HEX display, and full Color Picker dialog (RGB sliders + HEX entry).
+ * Reusable CursorFX color selector combining quick popular swatches with a full HSV Color Picker dialog.
+ * Applies and auto-saves immediately via [onSelect] without restarting CursorFX runtime or overlay.
  */
 @Composable
-fun ClickColorControlRow(
+fun CursorFxColorPickerControl(
     label: String,
     selectedArgb: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    systemDarkTheme: Boolean = isSystemInDarkTheme(),
 ) {
     var showPicker by remember { mutableStateOf(false) }
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { showPicker = true }
+                    .padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .background(Color(selectedArgb))
-                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                        .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
                 )
                 Column {
-                    Text(text = label, style = MaterialTheme.typography.bodyMedium)
+                    Text(text = label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     Text(
-                        text = CursorClickHighlight.ClickHighlightColorUtil.formatHexRgb(selectedArgb),
-                        style = MaterialTheme.typography.labelSmall,
+                        text = CursorFxColorMath.formatHex(selectedArgb),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -477,124 +476,197 @@ fun ClickColorControlRow(
     }
 
     if (showPicker) {
-        HexColorPickerDialog(
+        CursorFxColorPickerDialog(
             title = label,
             initialArgb = selectedArgb,
+            systemDarkTheme = systemDarkTheme,
+            onColorChanged = onSelect,
             onDismiss = { showPicker = false },
             onConfirm = { chosen ->
                 showPicker = false
-                onSelect(chosen)
+                if (chosen != selectedArgb) onSelect(chosen)
             },
         )
     }
 }
 
+/**
+ * Full interactive HSV Color Picker dialog:
+ * - Side-by-side Current vs Selected color comparison with HEX labels.
+ * - Lightweight static live preview strip (zero extra render loop).
+ * - 2D Saturation × Brightness (Value) gradient pad with tap & drag.
+ * - Hue spectrum slider bar (0–360°) with tap & drag.
+ * - Popular color preset grid + validated HEX input field.
+ * - Commits immediately on swatch tap, valid HEX entry, or drag release to avoid redundant Binder calls.
+ */
 @Composable
-fun HexColorPickerDialog(
+fun CursorFxColorPickerDialog(
     title: String,
     initialArgb: Int,
     onDismiss: () -> Unit,
     onConfirm: (Int) -> Unit,
+    onColorChanged: (Int) -> Unit = {},
+    systemDarkTheme: Boolean = isSystemInDarkTheme(),
 ) {
-    var r by remember(initialArgb) { mutableFloatStateOf(((initialArgb shr 16) and 0xFF).toFloat()) }
-    var g by remember(initialArgb) { mutableFloatStateOf(((initialArgb shr 8) and 0xFF).toFloat()) }
-    var b by remember(initialArgb) { mutableFloatStateOf((initialArgb and 0xFF).toFloat()) }
-    var hexInput by remember(initialArgb) {
-        mutableStateOf(CursorClickHighlight.ClickHighlightColorUtil.formatHexRgb(initialArgb))
-    }
+    val originalArgb = remember { initialArgb }
+    val initialHsv = remember { CursorFxColorMath.argbToHsv(initialArgb) }
+    var hue by remember { mutableFloatStateOf(initialHsv.hue) }
+    var sat by remember { mutableFloatStateOf(initialHsv.saturation) }
+    var value by remember { mutableFloatStateOf(initialHsv.value) }
+    var hexInput by remember { mutableStateOf(CursorFxColorMath.formatHex(initialArgb)) }
     var hexError by remember { mutableStateOf(false) }
+    var lastCommittedArgb by remember { mutableIntStateOf(initialArgb) }
 
-    fun currentArgb(): Int =
-        (0xFF shl 24) or
-            ((r.roundToInt().coerceIn(0, 255)) shl 16) or
-            ((g.roundToInt().coerceIn(0, 255)) shl 8) or
-            (b.roundToInt().coerceIn(0, 255))
+    val liveArgb = CursorFxColorMath.hsvToArgb(hue, sat, value)
 
-    fun applyArgb(argb: Int) {
-        r = ((argb shr 16) and 0xFF).toFloat()
-        g = ((argb shr 8) and 0xFF).toFloat()
-        b = (argb and 0xFF).toFloat()
-        hexInput = CursorClickHighlight.ClickHighlightColorUtil.formatHexRgb(argb)
-        hexError = false
+    fun commitIfChanged(argb: Int) {
+        if (argb != lastCommittedArgb) {
+            lastCommittedArgb = argb
+            onColorChanged(argb)
+        }
     }
 
-    val liveArgb = currentArgb()
+    fun applyArgb(argb: Int, commitNow: Boolean) {
+        val hsv = CursorFxColorMath.argbToHsv(argb)
+        hue = hsv.hue
+        sat = hsv.saturation
+        value = hsv.value
+        hexInput = CursorFxColorMath.formatHex(argb)
+        hexError = false
+        if (commitNow) commitIfChanged(argb)
+    }
+
+    val previewSurface = if (systemDarkTheme) {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (lastCommittedArgb != originalArgb) onColorChanged(originalArgb)
+            onDismiss()
+        },
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Current vs Selected comparison
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(liveArgb))
-                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)),
+                    ColorComparisonTile(
+                        label = stringResource(R.string.cfx_color_current),
+                        argb = originalArgb,
+                        modifier = Modifier.weight(1f),
                     )
-                    OutlinedTextField(
-                        value = hexInput,
-                        onValueChange = { raw ->
-                            hexInput = raw
-                            val parsed = CursorClickHighlight.ClickHighlightColorUtil.parseHexColorArgb(raw)
-                            if (parsed != null) {
-                                r = ((parsed shr 16) and 0xFF).toFloat()
-                                g = ((parsed shr 8) and 0xFF).toFloat()
-                                b = (parsed and 0xFF).toFloat()
-                                hexError = false
-                            } else {
-                                hexError = true
-                            }
-                        },
-                        label = { Text(stringResource(R.string.cfx_label_hex_color)) },
-                        singleLine = true,
-                        isError = hexError,
-                        supportingText = if (hexError) {
-                            { Text(stringResource(R.string.cfx_hex_invalid)) }
-                        } else null,
+                    ColorComparisonTile(
+                        label = stringResource(R.string.cfx_color_selected),
+                        argb = liveArgb,
                         modifier = Modifier.weight(1f),
                     )
                 }
 
-                ColorSwatchRow(selectedArgb = liveArgb, onSelect = { applyArgb(it) })
-
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("R: ${r.roundToInt()}", style = MaterialTheme.typography.labelSmall)
-                    Slider(
-                        value = r,
-                        onValueChange = {
-                            r = it
-                            hexInput = CursorClickHighlight.ClickHighlightColorUtil.formatHexRgb(currentArgb())
-                            hexError = false
-                        },
-                        valueRange = 0f..255f,
-                    )
-                    Text("G: ${g.roundToInt()}", style = MaterialTheme.typography.labelSmall)
-                    Slider(
-                        value = g,
-                        onValueChange = {
-                            g = it
-                            hexInput = CursorClickHighlight.ClickHighlightColorUtil.formatHexRgb(currentArgb())
-                            hexError = false
-                        },
-                        valueRange = 0f..255f,
-                    )
-                    Text("B: ${b.roundToInt()}", style = MaterialTheme.typography.labelSmall)
-                    Slider(
-                        value = b,
-                        onValueChange = {
-                            b = it
-                            hexInput = CursorClickHighlight.ClickHighlightColorUtil.formatHexRgb(currentArgb())
-                            hexError = false
-                        },
-                        valueRange = 0f..255f,
+                // Static lightweight live preview strip (zero animation loop)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(previewSurface)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                        val c = Color(liveArgb)
+                        val cy = size.height * 0.5f
+                        val startX = 10.dp.toPx()
+                        val endX = size.width - 28.dp.toPx()
+                        drawLine(
+                            brush = Brush.horizontalGradient(listOf(c.copy(alpha = 0f), c.copy(alpha = 0.55f), c)),
+                            start = Offset(startX, cy),
+                            end = Offset(endX, cy),
+                            strokeWidth = 5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                        drawCircle(c.copy(alpha = 0.22f), radius = 15.dp.toPx(), center = Offset(endX, cy))
+                        drawCircle(c.copy(alpha = 0.5f), radius = 10.dp.toPx(), center = Offset(endX, cy))
+                        drawCircle(c, radius = 5.5.dp.toPx(), center = Offset(endX, cy))
+                    }
+                    Text(
+                        text = stringResource(R.string.cfx_color_live_preview),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp),
                     )
                 }
+
+                // 2D Saturation × Brightness (Value) pad
+                SaturationValuePad(
+                    hue = hue,
+                    saturation = sat,
+                    value = value,
+                    onChange = { nextS, nextV ->
+                        sat = nextS
+                        value = nextV
+                        hexInput = CursorFxColorMath.formatHex(CursorFxColorMath.hsvToArgb(hue, nextS, nextV))
+                        hexError = false
+                    },
+                    onCommit = {
+                        commitIfChanged(CursorFxColorMath.hsvToArgb(hue, sat, value))
+                    },
+                )
+
+                // Hue spectrum slider bar (0–360°)
+                HueSliderBar(
+                    hue = hue,
+                    onChange = { nextH ->
+                        hue = nextH
+                        hexInput = CursorFxColorMath.formatHex(CursorFxColorMath.hsvToArgb(nextH, sat, value))
+                        hexError = false
+                    },
+                    onCommit = {
+                        commitIfChanged(CursorFxColorMath.hsvToArgb(hue, sat, value))
+                    },
+                )
+
+                // HEX input
+                OutlinedTextField(
+                    value = hexInput,
+                    onValueChange = { raw ->
+                        hexInput = raw
+                        val parsed = CursorFxColorMath.parseHex(raw)
+                        if (parsed != null) {
+                            val hsv = CursorFxColorMath.argbToHsv(parsed)
+                            hue = hsv.hue
+                            sat = hsv.saturation
+                            value = hsv.value
+                            hexError = false
+                            commitIfChanged(parsed)
+                        } else {
+                            hexError = true
+                        }
+                    },
+                    label = { Text(stringResource(R.string.cfx_label_hex_color)) },
+                    singleLine = true,
+                    isError = hexError,
+                    supportingText = if (hexError) {
+                        { Text(stringResource(R.string.cfx_hex_invalid)) }
+                    } else null,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                // Popular quick swatches
+                Text(
+                    text = stringResource(R.string.cfx_color_quick_presets),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ColorSwatchRow(
+                    selectedArgb = liveArgb,
+                    onSelect = { applyArgb(it, commitNow = true) },
+                )
             }
         },
         confirmButton = {
@@ -606,11 +678,185 @@ fun HexColorPickerDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = {
+                if (lastCommittedArgb != originalArgb) onColorChanged(originalArgb)
+                onDismiss()
+            }) {
                 Text(stringResource(R.string.cfx_btn_cancel))
             }
         },
     )
+}
+
+@Composable
+private fun ColorComparisonTile(
+    label: String,
+    argb: Int,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(26.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(Color(argb))
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(7.dp)),
+        )
+        Column {
+            Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = CursorFxColorMath.formatHex(argb),
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SaturationValuePad(
+    hue: Float,
+    saturation: Float,
+    value: Float,
+    onChange: (sat: Float, value: Float) -> Unit,
+    onCommit: () -> Unit,
+) {
+    var padSize by remember { mutableStateOf(IntSize(1, 1)) }
+    val latestOnChange by androidx.compose.runtime.rememberUpdatedState(onChange)
+    val latestOnCommit by androidx.compose.runtime.rememberUpdatedState(onCommit)
+    val pureHueColor = Color(CursorFxColorMath.hsvToArgb(hue, 1f, 1f))
+    val selectedColor = Color(CursorFxColorMath.hsvToArgb(hue, saturation, value))
+
+    fun updateFromOffset(offset: Offset) {
+        val nextS = (offset.x / padSize.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+        val nextV = 1f - (offset.y / padSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+        latestOnChange(nextS, nextV)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(172.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .onSizeChanged { padSize = it }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    updateFromOffset(offset)
+                    latestOnCommit()
+                }
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragEnd = { latestOnCommit() },
+                    onDragCancel = { latestOnCommit() },
+                ) { change, _ ->
+                    change.consume()
+                    updateFromOffset(change.position)
+                }
+            },
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRoundRect(
+                brush = Brush.horizontalGradient(listOf(Color.White, pureHueColor)),
+                cornerRadius = CornerRadius(12.dp.toPx()),
+            )
+            drawRoundRect(
+                brush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black)),
+                cornerRadius = CornerRadius(12.dp.toPx()),
+            )
+            val cx = (saturation * size.width).coerceIn(0f, size.width)
+            val cy = ((1f - value) * size.height).coerceIn(0f, size.height)
+            drawCircle(color = selectedColor, radius = 9.dp.toPx(), center = Offset(cx, cy))
+            drawCircle(color = Color.White, radius = 9.5.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 2.5.dp.toPx()))
+            drawCircle(color = Color.Black.copy(alpha = 0.45f), radius = 11.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 1.dp.toPx()))
+        }
+    }
+}
+
+@Composable
+private fun HueSliderBar(
+    hue: Float,
+    onChange: (Float) -> Unit,
+    onCommit: () -> Unit,
+) {
+    var barWidth by remember { mutableIntStateOf(1) }
+    val latestOnChange by androidx.compose.runtime.rememberUpdatedState(onChange)
+    val latestOnCommit by androidx.compose.runtime.rememberUpdatedState(onCommit)
+    val spectrumColors = remember {
+        listOf(
+            Color(0xFFFF0000),
+            Color(0xFFFFFF00),
+            Color(0xFF00FF00),
+            Color(0xFF00FFFF),
+            Color(0xFF0000FF),
+            Color(0xFFFF00FF),
+            Color(0xFFFF0000),
+        )
+    }
+    val thumbColor = Color(CursorFxColorMath.hsvToArgb(hue, 1f, 1f))
+
+    fun updateFromX(x: Float) {
+        val fraction = (x / barWidth.coerceAtLeast(1)).coerceIn(0f, 1f)
+        latestOnChange(fraction * 360f)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .onSizeChanged { barWidth = it.width.coerceAtLeast(1) }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    updateFromX(offset.x)
+                    latestOnCommit()
+                }
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragEnd = { latestOnCommit() },
+                    onDragCancel = { latestOnCommit() },
+                ) { change, _ ->
+                    change.consume()
+                    updateFromX(change.position.x)
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val trackHeight = 16.dp.toPx()
+            val trackTop = (size.height - trackHeight) * 0.5f
+            val r = trackHeight * 0.5f
+            drawRoundRect(
+                brush = Brush.horizontalGradient(spectrumColors),
+                topLeft = Offset(0f, trackTop),
+                size = Size(size.width, trackHeight),
+                cornerRadius = CornerRadius(r, r),
+            )
+            drawRoundRect(
+                color = Color.Black.copy(alpha = 0.14f),
+                topLeft = Offset(0f, trackTop),
+                size = Size(size.width, trackHeight),
+                cornerRadius = CornerRadius(r, r),
+                style = Stroke(width = 1.dp.toPx()),
+            )
+            val thumbRadius = 11.dp.toPx()
+            val usableW = (size.width - thumbRadius * 2f).coerceAtLeast(1f)
+            val cx = thumbRadius + (hue.coerceIn(0f, 360f) / 360f) * usableW
+            val cy = size.height * 0.5f
+            drawCircle(color = thumbColor, radius = thumbRadius - 1.dp.toPx(), center = Offset(cx, cy))
+            drawCircle(color = Color.White, radius = thumbRadius, center = Offset(cx, cy), style = Stroke(width = 2.5.dp.toPx()))
+            drawCircle(color = Color.Black.copy(alpha = 0.35f), radius = thumbRadius + 1.2.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 1.dp.toPx()))
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

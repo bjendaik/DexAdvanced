@@ -141,6 +141,10 @@
     <string name="cfx_btn_test_right_click">Thử chuột phải</string>
     <string name="cfx_btn_pick_color">Bảng chọn màu</string>
     <string name="cfx_dialog_pick_color_title">Chọn màu</string>
+    <string name="cfx_color_current">Hiện tại</string>
+    <string name="cfx_color_selected">Đang chọn</string>
+    <string name="cfx_color_live_preview">Xem trước trực tiếp</string>
+    <string name="cfx_color_quick_presets">Màu phổ biến</string>
     <string name="cfx_label_hex_color">Mã màu HEX</string>
     <string name="cfx_hex_invalid">Nhập mã HEX 6 ký tự hợp lệ (ví dụ #38A7FF)</string>
     <string name="cfx_label_effect_enable">Bật hiệu ứng chuyển động trên DeX</string>
