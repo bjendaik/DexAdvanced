@@ -30,12 +30,9 @@ object SamsungPointerSizeSync {
     const val MIN_UI_STEP = 1
     const val MAX_UI_STEP = 3
     const val MIN_RAW_STEP = 1
-    const val MAX_RAW_STEP = 9
+    const val MAX_RAW_STEP = 6
     const val DEFAULT_STEP = 1
     const val BASE_POINTER_SIZE_PX = 48
-    const val MAX_EFFECTIVE_SIZE_PX = 128
-    const val NATIVE_BUFFER_BASE_PX = 32
-    const val NATIVE_BUFFER_STEP_PX = 16
 
     /** Fixed DEV.14 CursorFX scale multiplier applied uniformly relative to base pointer size. */
     const val CURSORFX_SCALE_FACTOR = 0.9f
@@ -45,7 +42,7 @@ object SamsungPointerSizeSync {
      * (`43px`), completely decoupled from Samsung Settings `mouse_pointer_size_step`.
      */
     fun independentTargetSizePx(): Int =
-        (BASE_POINTER_SIZE_PX * CURSORFX_SCALE_FACTOR).roundToInt().coerceIn(32, MAX_EFFECTIVE_SIZE_PX)
+        (BASE_POINTER_SIZE_PX * CURSORFX_SCALE_FACTOR).roundToInt().coerceIn(32, 128)
 
     /** Verified Samsung formula: `scale = (step + 1) / 2f`. Clamps safely so scale is never <= 0. */
     fun scaleForStep(step: Int): Float {
@@ -54,28 +51,18 @@ object SamsungPointerSizeSync {
     }
 
     /**
-     * Raw Samsung step scale factor (`1..9`, never `<= 0`) covering all 9 verified firmware steps
-     * on Samsung Galaxy S24 Ultra (Android 17, One UI 9).
+     * Raw Samsung step scale factor (`1..6`, never `<= 0`) used strictly to compensate Samsung's
+     * native `PointerIcon` scaling without under-compensating firmware steps > 3.
      */
     fun scaleForRawStep(rawStep: Int): Float {
         val clamped = clampRawStep(rawStep)
         return (clamped + 1) / 2f
     }
 
-    /**
-     * Verified Samsung One UI 9 native `PointerController` sprite buffer size (SurfaceFlinger 1:1):
-     * - step 1 = `32px`
-     * - step 2 = `48px`
-     * - step 9 = `160px`
-     * Formula: `32 + (step - 1) * 16` across all raw steps `1..9`.
-     */
-    fun nativeBufferSizePxForRawStep(rawStep: Int): Int =
-        NATIVE_BUFFER_BASE_PX + (clampRawStep(rawStep) - 1) * NATIVE_BUFFER_STEP_PX
-
     /** Clamps any step into Samsung Settings UI range (`1..3`); never permits negative or zero step. */
     fun clampUiStep(step: Int): Int = step.coerceIn(MIN_UI_STEP, MAX_UI_STEP)
 
-    /** Clamps raw system step safely into `1..9`. */
+    /** Clamps raw system step safely into `1..6`. */
     fun clampRawStep(rawStep: Int): Int = rawStep.coerceIn(MIN_RAW_STEP, MAX_RAW_STEP)
 
     /** Samsung base percentage display label (`100`, `150`, `200`). */
@@ -88,14 +75,12 @@ object SamsungPointerSizeSync {
     fun effectiveCursorPercentForStep(step: Int): Int = (effectiveCursorScaleForStep(step) * 100f).roundToInt()
 
     /**
-     * Samsung-synced Full Overlay target pixel size (`BASE_POINTER_SIZE_PX * scaleForRawStep * 0.9f`),
-     * strictly preserving the existing `32..128px` cap (never inflated to `160px` to chase Native Bitmap):
-     * `43px` (step 1), `65px` (step 2), `86px` (step 3), `108px` (step 4), `128px` (steps 5..9).
+     * Samsung-synced target pixel size (`BASE_POINTER_SIZE_PX * scaleForRawStep * 0.9f`):
+     * `43px` at Samsung 100% (90%), `65px` at Samsung 150% (135%), `86px` at Samsung 200% (180%),
+     * `108px` at 250%, `130px` at 300%, `151px` at 350% (clamped to `32..160`).
      */
     fun effectiveSizePxForRawStep(rawStep: Int): Int =
-        (BASE_POINTER_SIZE_PX * scaleForRawStep(rawStep) * CURSORFX_SCALE_FACTOR)
-            .roundToInt()
-            .coerceIn(32, MAX_EFFECTIVE_SIZE_PX)
+        (BASE_POINTER_SIZE_PX * scaleForRawStep(rawStep) * CURSORFX_SCALE_FACTOR).roundToInt().coerceIn(32, 160)
 
     /**
      * Samsung-synced pixel size (`BASE_POINTER_SIZE_PX * samsungCursorScale * 0.9f`):
@@ -106,7 +91,7 @@ object SamsungPointerSizeSync {
 
     /**
      * Compensates Samsung One UI's native `PointerIcon` scaling (`scale = (rawStep + 1) / 2f`)
-     * for any desired rendered [targetPx]. Retained for compatibility with existing callers/tests.
+     * for any desired rendered [targetPx].
      */
     fun nativeInputSizeForTargetAndRawStep(targetPx: Int, rawSamsungStep: Int): Int {
         val samsungScale = scaleForRawStep(rawSamsungStep)
@@ -122,8 +107,7 @@ object SamsungPointerSizeSync {
 
     /**
      * Native `PointerIcon` input pixel size whose rendered size after Samsung scaling matches
-     * [effectiveSizePxForRawStep]. Retained for compatibility; DEV.4 Native Fallback uses Alpha Bounds
-     * + Transparent Padding inside [nativeBufferSizePxForRawStep] for steps `2..9`.
+     * [effectiveSizePxForRawStep] (`43px` across steps 1..6 — never downsampled to blurry 22px/29px!).
      */
     fun nativeInputSizePxForRawStep(rawSamsungStep: Int): Int =
         nativeInputSizeForTargetAndRawStep(effectiveSizePxForRawStep(rawSamsungStep), rawSamsungStep)
@@ -169,7 +153,23 @@ object SamsungPointerSizeSync {
         }
     }
 
-    /** Reads raw `Settings.System.mouse_pointer_size_step` (clamped only to `1..9`) without WRITE_SETTINGS. */
+    /** Returns `MAX_UI_STEP` (3) when [systemStep] exceeds 3, or `null` if already within `1..3`. */
+    fun clampTargetIfExceedsUiMax(systemStep: Int): Int? =
+        if (systemStep > MAX_UI_STEP) MAX_UI_STEP else null
+
+    /** True only when CursorFX is active/enabled, not manually stopped, and [systemStep] exceeds `3`. */
+    fun shouldEnforceUiMax(
+        cursorFxEnabled: Boolean,
+        manualStopInEffect: Boolean,
+        systemStep: Int?,
+    ): Boolean = cursorFxEnabled && !manualStopInEffect && systemStep != null && systemStep > MAX_UI_STEP
+
+    /** Reads the true unclamped `Settings.System.mouse_pointer_size_step` (null if missing). */
+    fun readUnclampedSystemStepOrNull(context: Context): Int? = runCatching {
+        Settings.System.getInt(context.contentResolver, SETTING_KEY)
+    }.getOrNull()
+
+    /** Reads raw `Settings.System.mouse_pointer_size_step` (clamped only to `1..6`) without WRITE_SETTINGS. */
     fun readRawSystemStepOrNull(context: Context): Int? = runCatching {
         val raw = Settings.System.getInt(context.contentResolver, SETTING_KEY)
         if (raw >= MIN_RAW_STEP) clampRawStep(raw) else MIN_RAW_STEP

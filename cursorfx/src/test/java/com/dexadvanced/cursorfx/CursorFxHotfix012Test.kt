@@ -50,30 +50,29 @@ class CursorFxHotfix012Test {
     }
 
     @Test
-    fun samsungNineStepsRespectCapAndNativeBufferFormula() {
-        assertEquals(9, SamsungPointerSizeSync.MAX_RAW_STEP)
-        // Steps 1..9 must not clamp 7..9 down to 6.
-        for (step in 1..9) {
-            assertEquals(step, SamsungPointerSizeSync.clampRawStep(step))
-            assertEquals(32 + (step - 1) * 16, SamsungPointerSizeSync.nativeBufferSizePxForRawStep(step))
+    fun syncedSizeFollowsSamsungAndKeepsNativeInputSharpAt43Px() {
+        assertEquals(43, SamsungPointerSizeSync.effectiveSizePxForRawStep(1))  // 100% -> 90% (43px)
+        assertEquals(65, SamsungPointerSizeSync.effectiveSizePxForRawStep(2))  // 150% -> 135% (65px)
+        assertEquals(86, SamsungPointerSizeSync.effectiveSizePxForRawStep(3))  // 200% -> 180% (86px)
+        assertEquals(108, SamsungPointerSizeSync.effectiveSizePxForRawStep(4)) // 250% -> 225% (108px)
+        assertEquals(130, SamsungPointerSizeSync.effectiveSizePxForRawStep(5)) // 300% -> 270% (130px)
+        assertEquals(151, SamsungPointerSizeSync.effectiveSizePxForRawStep(6)) // 350% -> 315% (151px)
+
+        // Native input stays crisp at 43px across ALL Samsung steps (never shrunk to blurry 22px/29px!).
+        for (rawStep in 1..6) {
+            val targetPx = SamsungPointerSizeSync.effectiveSizePxForRawStep(rawStep)
+            val inputPx = SamsungPointerSizeSync.nativeInputSizePxForRawStep(rawStep)
+            val renderedBySamsung = inputPx * SamsungPointerSizeSync.scaleForRawStep(rawStep)
+            assertEquals("Native input must stay crisp at 43px for rawStep=$rawStep", 43, inputPx)
+            assertEquals(
+                "Rendered native fallback must match synced Full Overlay within 2px at rawStep=$rawStep",
+                targetPx.toFloat(),
+                renderedBySamsung,
+                2.0f,
+            )
         }
-        assertEquals(32, SamsungPointerSizeSync.nativeBufferSizePxForRawStep(1))
-        assertEquals(48, SamsungPointerSizeSync.nativeBufferSizePxForRawStep(2))
-        assertEquals(160, SamsungPointerSizeSync.nativeBufferSizePxForRawStep(9))
-        assertEquals(9, SamsungPointerSizeSync.clampRawStep(12))
 
-        // Full Overlay stays at 90% and preserves its existing 128px cap across steps 5..9.
-        assertEquals(43, SamsungPointerSizeSync.effectiveSizePxForRawStep(1))
-        assertEquals(65, SamsungPointerSizeSync.effectiveSizePxForRawStep(2))
-        assertEquals(86, SamsungPointerSizeSync.effectiveSizePxForRawStep(3))
-        assertEquals(108, SamsungPointerSizeSync.effectiveSizePxForRawStep(4))
-        assertEquals(128, SamsungPointerSizeSync.effectiveSizePxForRawStep(5))
-        assertEquals(128, SamsungPointerSizeSync.effectiveSizePxForRawStep(6))
-        assertEquals(128, SamsungPointerSizeSync.effectiveSizePxForRawStep(7))
-        assertEquals(128, SamsungPointerSizeSync.effectiveSizePxForRawStep(8))
-        assertEquals(128, SamsungPointerSizeSync.effectiveSizePxForRawStep(9))
-
-        // Aspect ratio + hotspot stay proportional when compensating raw target sizes.
+        // Aspect ratio + hotspot stay proportional when targeting 43x32 directly from source at 200% (step 3).
         val fullW = 86
         val fullH = 64
         val nw = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(fullW, 3)
@@ -85,142 +84,37 @@ class CursorFxHotfix012Test {
     }
 
     @Test
-    fun alphaBoundsDetectsVisibleAndPreservesSemiTransparentEdges() {
-        val w = 10
-        val h = 10
-        val px = IntArray(w * h)
-        // Core opaque region: (3, 2)..(7, 8)
-        for (y in 2..7) {
-            for (x in 3..6) {
-                px[y * w + x] = (0xFF shl 24) or 0x0039FF14
-            }
-        }
-        // Semi-transparent anti-aliased edge pixel at (2, 2) with alpha = 8
-        px[2 * w + 2] = (8 shl 24) or 0x00FFFFFF
-
-        val vis = CursorBitmapFactory.computeAlphaBoundsFromPixels(px, w, h, alphaThreshold = 16)
-        assertNotNull(vis)
-        assertEquals(CursorBitmapFactory.AlphaBounds(3, 2, 7, 8), vis)
-
-        val full = CursorBitmapFactory.computeAlphaBoundsFromPixels(px, w, h, alphaThreshold = 1)
-        assertNotNull(full)
-        assertEquals(CursorBitmapFactory.AlphaBounds(2, 2, 7, 8), full)
-
-        // All-transparent image returns null safely.
-        assertNull(CursorBitmapFactory.computeAlphaBoundsFromPixels(IntArray(w * h), w, h))
-
-        // All-faint cursor (alpha < threshold) falls back to alpha > 0 instead of returning null.
-        val faint = IntArray(w * h)
-        faint[4 * w + 5] = (6 shl 24) or 0x00FFFFFF
-        assertEquals(
-            CursorBitmapFactory.AlphaBounds(5, 4, 6, 5),
-            CursorBitmapFactory.computeAlphaBoundsFromPixels(faint, w, h, alphaThreshold = 16),
-        )
-    }
-
-    @Test
-    fun transparentPaddingKeepsStep1UnchangedAndMatchesFullOverlayAtStep9() {
-        val srcVis = CursorBitmapFactory.AlphaBounds(10, 8, 90, 108) // 80 x 100
-        val srcFull = CursorBitmapFactory.AlphaBounds(8, 6, 92, 110) // 84 x 104 (semi-transparent border)
-        val tgtVisStep1 = CursorBitmapFactory.AlphaBounds(3, 3, 33, 39) // inside 43x43
-        val step1 = CursorBitmapFactory.computePaddedNativeLayout(
-            sourceWidth = 128,
-            sourceHeight = 128,
-            sourceVisibleBounds = srcVis,
-            sourceFullBounds = srcFull,
-            sourceHotspotX = 12f,
-            sourceHotspotY = 10f,
-            targetCanvasWidth = 43,
-            targetCanvasHeight = 43,
-            targetVisibleBounds = tgtVisStep1,
-            samsungRawStep = 1,
-        )
-        assertFalse("Step 1 must not add extra transparent padding", step1.appliedPadding)
-        assertEquals(43, step1.canvasWidth)
-        assertEquals(43, step1.canvasHeight)
-
-        // Step 9: Full Overlay is capped at 128x128 with visible arrow 80x100 anchored at (8, 8).
-        val tgtVisStep9 = CursorBitmapFactory.AlphaBounds(8, 8, 88, 108)
-        val step9 = CursorBitmapFactory.computePaddedNativeLayout(
-            sourceWidth = 128,
-            sourceHeight = 128,
-            sourceVisibleBounds = srcVis,
-            sourceFullBounds = srcFull,
-            sourceHotspotX = 12f,
-            sourceHotspotY = 10f,
-            targetCanvasWidth = 128,
-            targetCanvasHeight = 128,
-            targetVisibleBounds = tgtVisStep9,
-            samsungRawStep = 9,
-        )
-        assertTrue(step9.appliedPadding)
-        assertEquals(160, step9.canvasWidth)
-        assertEquals(160, step9.canvasHeight)
-        // Drawn visible bounds match Full Overlay 80x100 exactly (scale == 1.0f!).
-        assertEquals(1.0f, step9.scale, 0.01f)
-        // Full alpha bounds (including semi-transparent border) remain strictly inside [0, 160].
-        assertTrue(step9.drawLeft + srcFull.left * step9.scale >= 0f)
-        assertTrue(step9.drawTop + srcFull.top * step9.scale >= 0f)
-        assertTrue(step9.drawLeft + srcFull.right * step9.scale <= 160f)
-        assertTrue(step9.drawTop + srcFull.bottom * step9.scale <= 160f)
-        // Arrow stays anchored near top-left (not blindly centered at 40,30) with exact hotspot.
-        assertEquals(step9.drawLeft + 12f * step9.scale, step9.hotspotX, 0.01f)
-        assertEquals(step9.drawTop + 10f * step9.scale, step9.hotspotY, 0.01f)
-        assertTrue("Arrow tip must remain anchored near top-left", step9.hotspotX < 30f && step9.hotspotY < 30f)
-
-        // Step 2 (buffer 48px vs Full Overlay 65px): preserves Full Overlay visible fill ratio cleanly.
-        val tgtVisStep2 = CursorBitmapFactory.AlphaBounds(4, 4, 54, 58)
-        val step2 = CursorBitmapFactory.computePaddedNativeLayout(
-            sourceWidth = 128,
-            sourceHeight = 128,
-            sourceVisibleBounds = srcVis,
-            sourceFullBounds = srcFull,
-            sourceHotspotX = 12f,
-            sourceHotspotY = 10f,
-            targetCanvasWidth = 65,
-            targetCanvasHeight = 65,
-            targetVisibleBounds = tgtVisStep2,
-            samsungRawStep = 2,
-        )
-        assertTrue(step2.appliedPadding)
-        assertEquals(48, step2.canvasWidth)
-        assertEquals(48, step2.canvasHeight)
-        assertTrue(step2.drawLeft + srcFull.left * step2.scale >= 0f)
-        assertTrue(step2.drawTop + srcFull.bottom * step2.scale <= 48f)
-        assertEquals(step2.drawLeft + 12f * step2.scale, step2.hotspotX, 0.01f)
-        assertEquals(step2.drawTop + 10f * step2.scale, step2.hotspotY, 0.01f)
-    }
-
-    @Test
-    fun transparentPaddingPreservesNonSquareAspectRatioAndHotspot() {
-        val srcVis = CursorBitmapFactory.AlphaBounds(4, 2, 124, 62) // 120 x 60 (2:1 wide cursor)
-        val srcFull = srcVis
-        val tgtVis = CursorBitmapFactory.AlphaBounds(4, 2, 124, 62) // inside 128x64 Full Overlay
-        val layout = CursorBitmapFactory.computePaddedNativeLayout(
-            sourceWidth = 128,
-            sourceHeight = 64,
-            sourceVisibleBounds = srcVis,
-            sourceFullBounds = srcFull,
-            sourceHotspotX = 64f,
-            sourceHotspotY = 32f,
-            targetCanvasWidth = 128,
-            targetCanvasHeight = 64,
-            targetVisibleBounds = tgtVis,
-            samsungRawStep = 9,
-        )
-        assertEquals(160, layout.canvasWidth)
-        assertEquals(160, layout.canvasHeight)
-        assertEquals(2.0f, layout.drawWidth / layout.drawHeight, 0.01f)
-        assertEquals(layout.drawLeft + 64f * layout.scale, layout.hotspotX, 0.01f)
-        assertEquals(layout.drawTop + 32f * layout.scale, layout.hotspotY, 0.01f)
-    }
-
-    @Test
-    fun twoWaySyncGuardAcceptsRawStepsUpToNine() {
+    fun twoWaySyncGuardAcceptsRawStepsAboveThree() {
         val guard = SamsungPointerSizeSync.TwoWaySyncGuard()
         assertTrue(guard.shouldAcceptExternalChange(observedStep = 4, currentAppStep = 3, nowMs = 1_000L))
-        assertTrue(guard.shouldAcceptExternalChange(observedStep = 9, currentAppStep = 6, nowMs = 1_000L))
-        assertFalse(guard.shouldAcceptExternalChange(observedStep = 9, currentAppStep = 9, nowMs = 1_000L))
+        assertFalse(guard.shouldAcceptExternalChange(observedStep = 4, currentAppStep = 4, nowMs = 1_000L))
+    }
+
+    @Test
+    fun samsungThreeStepLimitEnforcesOnlyWhenActiveAndSuppressesEcho() {
+        // Steps 1..3 remain untouched.
+        for (step in 1..3) {
+            assertNull(SamsungPointerSizeSync.clampTargetIfExceedsUiMax(step))
+            assertFalse(SamsungPointerSizeSync.shouldEnforceUiMax(cursorFxEnabled = true, manualStopInEffect = false, systemStep = step))
+        }
+        // Steps 4..9 clamp back to step 3 when CursorFX is active.
+        for (step in 4..9) {
+            assertEquals(3, SamsungPointerSizeSync.clampTargetIfExceedsUiMax(step))
+            assertTrue(SamsungPointerSizeSync.shouldEnforceUiMax(cursorFxEnabled = true, manualStopInEffect = false, systemStep = step))
+            // Disabled or manually stopped CursorFX must NEVER enforce the limit.
+            assertFalse(SamsungPointerSizeSync.shouldEnforceUiMax(cursorFxEnabled = false, manualStopInEffect = false, systemStep = step))
+            assertFalse(SamsungPointerSizeSync.shouldEnforceUiMax(cursorFxEnabled = true, manualStopInEffect = true, systemStep = step))
+        }
+        assertFalse(SamsungPointerSizeSync.shouldEnforceUiMax(cursorFxEnabled = true, manualStopInEffect = false, systemStep = null))
+
+        // Echo suppression: writing step 3 suppresses the immediate ContentObserver callback for step 3.
+        val guard = SamsungPointerSizeSync.TwoWaySyncGuard(echoWindowMs = 1_500L)
+        guard.recordLocalWrite(3, nowMs = 2_000L)
+        assertFalse(guard.shouldAcceptExternalChange(observedStep = 3, currentAppStep = 6, nowMs = 2_200L))
+        // Genuine external change to step 9 after write is accepted (triggers clamp back to 3).
+        assertTrue(guard.shouldAcceptExternalChange(observedStep = 9, currentAppStep = 3, nowMs = 2_300L))
+        // Genuine external change to step 2 after echo window expires is accepted.
+        assertTrue(guard.shouldAcceptExternalChange(observedStep = 2, currentAppStep = 3, nowMs = 4_000L))
     }
 
     @Test

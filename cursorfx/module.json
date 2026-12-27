@@ -5,29 +5,29 @@
     "en": "Cursor Effects",
     "vi": "Hiệu ứng con trỏ"
   },
-  "version": "0.1.2-dev.4",
+  "version": "0.1.2-dev.5",
   "releaseNotes": {
-    "version": "0.1.2-dev.4",
+    "version": "0.1.2-dev.5",
     "releaseDate": "2026-12-27",
     "translations": {
       "en": {
         "features": [],
         "fixes": [
-          "Expanded read-only Samsung pointer size support from 6 to all 9 firmware steps (1..9), matching SurfaceFlinger's verified sprite buffer formula (32 + (step - 1) * 16: 32px at step 1, 48px at step 2, 160px at step 9) while keeping Full Overlay capped at 128px and CURSORFX_SCALE_FACTOR fixed at 0.9f.",
-          "Fixed oversized Native Bitmap on the taskbar by measuring cursor Alpha Bounds once during cache build and placing the full-quality artwork inside a transparent Samsung-buffer-aligned canvas (steps 2..9) with recalculated hotspots, zero double-resize, and full preservation of semi-transparent edges and aspect ratio. Step 1 stays unchanged."
+          "Restored the exact 0.1.2-dev.3 Native Bitmap pipeline (single-pass original source render, PNG encode, hotspot calculation, cache, and PointerIcon apply), removing DEV4's Alpha Bounds, Transparent Padding, and 160px buffer canvas changes that caused severe oversizing.",
+          "Added an active Samsung pointer size limit (1..3) via Shizuku when CursorFX is ON: steps 1..3 remain untouched, while steps 4..9 are automatically clamped back to step 3 with readback verification and echo-loop protection. Turning CursorFX OFF immediately stops limiting so all 9 Samsung steps work normally again."
         ],
         "improvements": [
-          "Kept Full Overlay pipeline untouched and preserved all DEV3/DEV2/DEV1/0.1.1 fixes: single-overlay click pass-through, API/session recovery, video auto-hide (TYPE_NULL / 10119), Multi Monitor compatibility, DEV12 fallbacks, hidden General Settings status rows, Color Picker, Quick Start Guide, and tooltips."
+          "Preserved fixed 0.9f CursorFX scaling (43px / 65px / 86px targets for steps 1..3), Full Overlay quality, single-overlay click pass-through, API/session recovery, video auto-hide (TYPE_NULL / 10119), Multi Monitor compatibility, DEV12 fallbacks, hidden General Settings status rows, Color Picker, Quick Start Guide, and tooltips."
         ]
       },
       "vi": {
         "features": [],
         "fixes": [
-          "Mở rộng hỗ trợ kích thước con trỏ Samsung (chỉ đọc qua ContentObserver hiện có) từ 6 lên đầy đủ 9 nấc (1..9), khớp công thức buffer SurfaceFlinger đã đo thực tế (32 + (step - 1) * 16: nấc 1 = 32px, nấc 2 = 48px, nấc 9 = 160px), giữ nguyên Full Overlay tối đa 128px và hệ số cố định 0.9f.",
-          "Khắc phục Native Bitmap bị phóng to bất thường trên taskbar bằng cách đo Alpha Bounds một lần khi tạo cache và bố trí hình ảnh gốc sắc nét trong canvas trong suốt khớp buffer Samsung (nấc 2..9), tính lại chính xác hotspot, không resize kép, bảo toàn toàn bộ viền bán trong suốt và tỷ lệ khung hình. Giữ nguyên nấc 1."
+          "Khôi phục chính xác pipeline Native Bitmap của 0.1.2-dev.3 (render một lần từ ảnh gốc, encode PNG, tính hotspot, cache và áp dụng PointerIcon), loại bỏ toàn bộ thay đổi Alpha Bounds, Transparent Padding và canvas buffer 160px gây phóng to nghiêm trọng ở DEV4.",
+          "Giới hạn trực tiếp kích thước con trỏ Samsung (1..3) qua Shizuku khi CursorFX đang bật: giữ nguyên nấc 1..3, tự đưa nấc 4..9 về nấc 3 kèm xác minh lại giá trị thực và chống vòng lặp ContentObserver. Khi tắt CursorFX, ngừng giới hạn ngay để chỉnh đủ 9 nấc như mặc định."
         ],
         "improvements": [
-          "Giữ nguyên pipeline Full Overlay và bảo toàn toàn bộ bản vá DEV3/DEV2/DEV1/0.1.1: overlay đơn click xuyên qua, tự phục hồi API/runtime, ẩn/hiện video (TYPE_NULL / 10119), Multi Monitor, fallback DEV12, giao diện đã ẩn 2 dòng trạng thái, Color Picker, Hướng dẫn nhanh và tooltip."
+          "Giữ nguyên hệ số cố định 0.9f (mục tiêu 43px / 65px / 86px ở nấc 1..3), Full Overlay, overlay đơn click xuyên qua, tự phục hồi API/runtime, ẩn/hiện video (TYPE_NULL / 10119), Multi Monitor, fallback DEV12, giao diện đã ẩn 2 dòng trạng thái, Color Picker, Hướng dẫn nhanh và tooltip."
         ]
       }
     }

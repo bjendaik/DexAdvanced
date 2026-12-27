@@ -107,35 +107,38 @@ class CursorRenderCache private constructor(
         private fun encodeNativeFallback(
             normalFrame: CachedFrame?,
             samsungRawStep: Int,
-            targetVisibleBounds: CursorBitmapFactory.AlphaBounds? = null,
         ): EncodedNativeFallback? {
             if (normalFrame == null || normalFrame.bitmap.isRecycled) return null
             val cleanStep = SamsungPointerSizeSync.clampRawStep(samsungRawStep)
             val srcBmp = normalFrame.bitmap
-            if (cleanStep <= 1) {
-                return EncodedNativeFallback(
+            val nativeW = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(srcBmp.width, cleanStep)
+            val nativeH = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(srcBmp.height, cleanStep)
+            return if (nativeW == srcBmp.width && nativeH == srcBmp.height) {
+                EncodedNativeFallback(
                     pngBytes = CursorBitmapFactory.encodePng(srcBmp),
                     hotspotX = normalFrame.hotspotX,
                     hotspotY = normalFrame.hotspotY,
-                    width = srcBmp.width,
-                    height = srcBmp.height,
+                    width = nativeW,
+                    height = nativeH,
                     samsungStep = cleanStep,
                 )
-            }
-            val visBounds = targetVisibleBounds ?: CursorBitmapFactory.computeAlphaBoundsPair(srcBmp).first
-            val padded = CursorBitmapFactory.renderPaddedNativeBitmap(
-                source = srcBmp,
-                sourceHotspotX = normalFrame.hotspotX,
-                sourceHotspotY = normalFrame.hotspotY,
-                targetCanvasWidth = srcBmp.width,
-                targetCanvasHeight = srcBmp.height,
-                targetVisibleBounds = visBounds,
-                samsungRawStep = cleanStep,
-            )
-            return try {
-                encodeRenderedNativeFallback(padded, cleanStep)
-            } finally {
-                if (padded.bitmap !== srcBmp && !padded.bitmap.isRecycled) padded.bitmap.recycle()
+            } else {
+                val scaled = Bitmap.createScaledBitmap(srcBmp, nativeW, nativeH, true).apply {
+                    density = Bitmap.DENSITY_NONE
+                }
+                val bytes = try {
+                    CursorBitmapFactory.encodePng(scaled)
+                } finally {
+                    if (scaled !== srcBmp && !scaled.isRecycled) scaled.recycle()
+                }
+                EncodedNativeFallback(
+                    pngBytes = bytes,
+                    hotspotX = normalFrame.hotspotX * (nativeW.toFloat() / srcBmp.width.coerceAtLeast(1)),
+                    hotspotY = normalFrame.hotspotY * (nativeH.toFloat() / srcBmp.height.coerceAtLeast(1)),
+                    width = nativeW,
+                    height = nativeH,
+                    samsungStep = cleanStep,
+                )
             }
         }
 
@@ -153,20 +156,15 @@ class CursorRenderCache private constructor(
 
         /**
          * Single-pass Native Bitmap Fallback builder directly from the original highest-quality
-         * cursor asset (`.cur`/`.ani`/`.png`) using Alpha Bounds + Transparent Padding inside
-         * Samsung's verified sprite buffer (`32 + (step - 1) * 16`) for steps `2..9`.
-         *
-         * - Zero double-resize passes (decodes highest suitable `.cur`/`.ani` entry directly).
-         * - Preserves all `alpha > 0` anti-aliased border/shadow pixels, aspect ratio, and hotspot.
-         * - Computed once during cache build, never per frame.
+         * cursor asset (`.cur`/`.ani`/`.png`) at [nativeTargetSizePx] (~43px across Samsung 100%-200%).
+         * Eliminates the DEV1/DEV2 double-resize pass (`source -> 86px -> 43px`) that softened edges
+         * and blurred borders when Samsung scaled the native `PointerIcon` back up on the taskbar.
          */
         private fun buildNativeFallbackFromSource(
             context: Context,
             profile: CursorProfile,
             normalBaseApp: CursorAppearanceConfig,
-            targetCanvasWidth: Int,
-            targetCanvasHeight: Int,
-            targetVisibleBounds: CursorBitmapFactory.AlphaBounds?,
+            nativeTargetSizePx: Int,
             cleanStep: Int,
         ): EncodedNativeFallback? {
             val normalSlot = profile.schemeSlots[CursorRole.NORMAL]
@@ -182,71 +180,45 @@ class CursorRenderCache private constructor(
                 assetFile.endsWith(".ani", ignoreCase = true)
 
             val nativeApp = if (useBaseAsset) {
-                normalBaseApp.copy(sizePx = normalBaseApp.sizePx).normalizedForDev5(normalBaseApp.sizePx)
+                normalBaseApp.copy(sizePx = nativeTargetSizePx).normalizedForDev5(nativeTargetSizePx)
             } else {
                 val slot = normalSlot ?: return null
                 normalBaseApp.copy(
                     sourceKind = if (isAni) CursorSourceKind.IMPORTED_ANI else CursorSourceKind.IMPORTED_STATIC,
                     assetFile = slot.assetFile,
-                    sizePx = normalBaseApp.sizePx,
+                    sizePx = nativeTargetSizePx,
                     hotspotNormX = slot.hotspotNormX,
                     hotspotNormY = slot.hotspotNormY,
-                ).normalizedForDev5(normalBaseApp.sizePx)
+                ).normalizedForDev5(nativeTargetSizePx)
             }
 
-            // Pick sharpest embedded entry covering both Full Overlay size and Samsung native buffer.
-            val preferredDecodePx = maxOf(
-                targetCanvasWidth,
-                targetCanvasHeight,
-                SamsungPointerSizeSync.nativeBufferSizePxForRawStep(cleanStep),
-            )
-
             if (isAni) {
-                val ani = CursorFxProfileStore.decodeAssetAni(context, assetFile, preferredDecodePx) ?: return null
+                val ani = CursorFxProfileStore.decodeAssetAni(context, assetFile, nativeTargetSizePx) ?: return null
                 return try {
                     val f0 = ani.frames.firstOrNull() ?: return null
                     val f0NativeNormX = f0.hotspotX / (f0.bitmap.width - 1).coerceAtLeast(1)
                     val f0NativeNormY = f0.hotspotY / (f0.bitmap.height - 1).coerceAtLeast(1)
                     val userOverrodeHotspot = abs(nativeApp.hotspotNormX - f0NativeNormX) > 0.03f ||
                         abs(nativeApp.hotspotNormY - f0NativeNormY) > 0.03f
-                    val srcHx = if (!userOverrodeHotspot) f0.hotspotX else nativeApp.hotspotNormX * (f0.bitmap.width - 1).coerceAtLeast(1)
-                    val srcHy = if (!userOverrodeHotspot) f0.hotspotY else nativeApp.hotspotNormY * (f0.bitmap.height - 1).coerceAtLeast(1)
-                    val padded = CursorBitmapFactory.renderPaddedNativeBitmap(
-                        source = f0.bitmap,
-                        sourceHotspotX = srcHx,
-                        sourceHotspotY = srcHy,
-                        targetCanvasWidth = targetCanvasWidth,
-                        targetCanvasHeight = targetCanvasHeight,
-                        targetVisibleBounds = targetVisibleBounds,
-                        samsungRawStep = cleanStep,
-                    )
+                    val exactHs = if (!userOverrodeHotspot) f0.hotspotX to f0.hotspotY else null
+                    val rendered = CursorBitmapFactory.renderCursor(nativeApp, f0.bitmap, exactSourceHotspot = exactHs)
                     try {
-                        encodeRenderedNativeFallback(padded, cleanStep)
+                        encodeRenderedNativeFallback(rendered, cleanStep)
                     } finally {
-                        if (!padded.bitmap.isRecycled) padded.bitmap.recycle()
+                        if (!rendered.bitmap.isRecycled) rendered.bitmap.recycle()
                     }
                 } finally {
                     ani.recycle()
                 }
             }
 
-            val staticBmp = CursorFxProfileStore.decodeAssetStaticBitmap(context, assetFile, preferredDecodePx) ?: return null
+            val staticBmp = CursorFxProfileStore.decodeAssetStaticBitmap(context, assetFile, nativeTargetSizePx) ?: return null
             return try {
-                val srcHx = nativeApp.hotspotNormX * (staticBmp.width - 1).coerceAtLeast(1)
-                val srcHy = nativeApp.hotspotNormY * (staticBmp.height - 1).coerceAtLeast(1)
-                val padded = CursorBitmapFactory.renderPaddedNativeBitmap(
-                    source = staticBmp,
-                    sourceHotspotX = srcHx,
-                    sourceHotspotY = srcHy,
-                    targetCanvasWidth = targetCanvasWidth,
-                    targetCanvasHeight = targetCanvasHeight,
-                    targetVisibleBounds = targetVisibleBounds,
-                    samsungRawStep = cleanStep,
-                )
+                val rendered = CursorBitmapFactory.renderCursor(nativeApp, staticBmp)
                 try {
-                    encodeRenderedNativeFallback(padded, cleanStep)
+                    encodeRenderedNativeFallback(rendered, cleanStep)
                 } finally {
-                    if (!padded.bitmap.isRecycled) padded.bitmap.recycle()
+                    if (!rendered.bitmap.isRecycled) rendered.bitmap.recycle()
                 }
             } finally {
                 if (!staticBmp.isRecycled) staticBmp.recycle()
@@ -287,26 +259,16 @@ class CursorRenderCache private constructor(
             }
 
             // Pre-encode static frame 0 of NORMAL cursor ONCE for instant Hybrid Native Bitmap fallback.
-            // Step 1 stays unchanged (DEV3 baseline already verified exact visual match).
-            // Steps 2..9 use Alpha Bounds + Transparent Padding inside Samsung's native sprite buffer
-            // (`32 + (step - 1) * 16`) rendered in a single pass from the original high-quality asset.
+            // Prefer direct single-pass render from the highest-quality original source at
+            // `nativeInputSize` (~43px across Samsung 100%-200%) to avoid double-resizing blur.
             val cleanStep = SamsungPointerSizeSync.clampRawStep(samsungSizeStep)
+            val nativeTargetSize = SamsungPointerSizeSync.nativeInputSizeForTargetAndRawStep(baseApp.sizePx, cleanStep)
             val normalFrame = map[CursorRole.NORMAL]?.frames?.firstOrNull()
             val encoded = when {
-                !hasCustomNormal || normalFrame == null || normalFrame.bitmap.isRecycled -> null
-                cleanStep <= 1 -> encodeNativeFallback(normalFrame, cleanStep)
-                else -> {
-                    val targetVisibleBounds = CursorBitmapFactory.computeAlphaBoundsPair(normalFrame.bitmap).first
-                    buildNativeFallbackFromSource(
-                        context = context,
-                        profile = profile,
-                        normalBaseApp = baseApp,
-                        targetCanvasWidth = normalFrame.bitmap.width,
-                        targetCanvasHeight = normalFrame.bitmap.height,
-                        targetVisibleBounds = targetVisibleBounds,
-                        cleanStep = cleanStep,
-                    ) ?: encodeNativeFallback(normalFrame, cleanStep, targetVisibleBounds)
-                }
+                !hasCustomNormal -> null
+                nativeTargetSize == baseApp.sizePx -> encodeNativeFallback(normalFrame, cleanStep)
+                else -> buildNativeFallbackFromSource(context, profile, baseApp, nativeTargetSize, cleanStep)
+                    ?: encodeNativeFallback(normalFrame, cleanStep)
             }
 
             return CursorRenderCache(
