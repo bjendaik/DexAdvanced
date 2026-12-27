@@ -315,6 +315,7 @@ class HybridCursorStateMachine(
             "com.samsung.android.app.smartcapture",
             "com.sec.android.app.desktoplauncher",
             "com.sec.android.app.launcher",
+            "com.honeyspace.dexservice",
             "com.google.android.documentsui",
             "com.android.documentsui",
             "com.sec.android.app.myfiles",
@@ -378,6 +379,8 @@ class HybridCursorStateMachine(
 
             // Samsung DeX system UI popups (App Drawer, Calendar, Search/Finder, Notification/QS,
             // Wi-Fi/Bluetooth/Volume flyouts, Taskbar menus, SAF File Pickers).
+            // Note: Normal Desktop Launcher (`TYPE_BASE_APPLICATION = 1` with plain LauncherActivity title)
+            // is NEVER matched here so the DeX desktop remains in FULL_OVERLAY!
             if (pkg in DEX_SYSTEM_POPUP_PACKAGES) {
                 if (windowType >= TYPE_FIRST_SYSTEM_WINDOW) return true
                 val lowerTitle = title.lowercase()
@@ -392,8 +395,11 @@ class HybridCursorStateMachine(
                     lowerTitle.contains("allapps") ||
                     lowerTitle.contains("appdrawer") ||
                     lowerTitle.contains("apps_tray") ||
+                    lowerTitle.contains("appstray") ||
                     lowerTitle.contains("dexapps") ||
                     lowerTitle.contains("applist") ||
+                    lowerTitle.contains("appswindow") ||
+                    lowerTitle.contains("appsoverlay") ||
                     lowerTitle.contains("volume") ||
                     lowerTitle.contains("bluetooth") ||
                     lowerTitle.contains("wifi") ||

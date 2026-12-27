@@ -59,11 +59,20 @@ object OverlayVisibilityMonitor {
         val hasSurface: Boolean? = null,
         val isReadyForDisplay: Boolean? = null,
         val surfaceShown: Boolean? = null,
+        val shownAlpha: Float? = null,
         val drawState: String = "",
         val lastHidden: Boolean? = null,
         val isOnScreen: Boolean? = null,
         val isVisible: Boolean? = null,
         val viewVisibilityHex: Int? = null,
+        val isNotTouchable: Boolean? = null,
+        val isNotFocusable: Boolean? = null,
+        val touchableInsetsMode: Int? = null,
+        val touchableRegions: List<TaskbarRegionFallbackPolicy.RectFSimple> = emptyList(),
+        val hasExplicitEmptyTouchableRegion: Boolean = false,
+        val givenContentInsets: CursorCoordinateMapper.InsetsRect? = null,
+        val givenVisibleInsets: CursorCoordinateMapper.InsetsRect? = null,
+        val baseLayer: Int? = null,
         val focused: Boolean = false,
     ) {
         /** True only when WindowManager confirms this window's surface is genuinely visible on screen. */
@@ -72,6 +81,7 @@ object OverlayVisibilityMonitor {
             if (policyVisibility == false) return false
             if (appOpVisibility == false) return false
             if (surfaceShown == false) return false
+            if (shownAlpha != null && shownAlpha <= 0.01f) return false
             if (isReadyForDisplay == false) return false
             if (lastHidden == true) return false
             if (isOnScreen == false) return false
@@ -87,6 +97,7 @@ object OverlayVisibilityMonitor {
             policyVisibility == false -> "policy_visibility_false"
             appOpVisibility == false -> "app_op_visibility_false"
             surfaceShown == false -> "surface_not_shown"
+            shownAlpha != null && shownAlpha <= 0.01f -> "surface_alpha_zero"
             isReadyForDisplay == false -> "not_ready_for_display"
             lastHidden == true -> "last_hidden_true"
             isOnScreen == false -> "not_on_screen"
@@ -94,24 +105,72 @@ object OverlayVisibilityMonitor {
             viewVisibilityHex != null && viewVisibilityHex != 0 -> "view_visibility_hidden"
             else -> null
         }
+
+        /** Computes effective touchable/obstructing rects from SkRegion, content/visible insets, or frame. */
+        fun effectiveObstructingRects(): List<TaskbarRegionFallbackPolicy.RectFSimple> {
+            // Mode 3 = TOUCHABLE_INSETS_REGION (e.g. Samsung Taskbar / HoneySpace TaskbarOverlay)
+            if (touchableInsetsMode == 3) {
+                if (hasExplicitEmptyTouchableRegion) return emptyList()
+                if (touchableRegions.isNotEmpty()) return touchableRegions
+            } else if (touchableRegions.isNotEmpty()) {
+                return touchableRegions
+            } else if (hasExplicitEmptyTouchableRegion) {
+                return emptyList()
+            }
+
+            val f = frame ?: return emptyList()
+            if (f.isEmpty) return emptyList()
+
+            // Mode 1 = TOUCHABLE_INSETS_CONTENT, Mode 2 = TOUCHABLE_INSETS_VISIBLE
+            val insets = when (touchableInsetsMode) {
+                1 -> givenContentInsets
+                2 -> givenVisibleInsets
+                else -> null
+            }
+            if (insets != null && !insets.isEmpty) {
+                val l = f.left + insets.left
+                val t = f.top + insets.top
+                val r = f.right - insets.right
+                val b = f.bottom - insets.bottom
+                return if (r > l + 4f && b > t + 4f) {
+                    listOf(TaskbarRegionFallbackPolicy.RectFSimple(l, t, r, b))
+                } else {
+                    emptyList()
+                }
+            }
+            return listOf(f)
+        }
     }
+
+    private const val FLAG_NOT_FOCUSABLE = 0x00000008L
+    private const val FLAG_NOT_TOUCHABLE = 0x00000010L
 
     private val WINDOW_HEADER_REGEX = Regex("""^\s*Window #(\d+)\s+Window\{[^\s]+\s+u\d+\s+([^}]+)\}:""")
     private val DISPLAY_ID_REGEX = Regex("""\bmDisplayId=(-?\d+)""")
     private val PACKAGE_REGEX = Regex("""\bpackage=([^\s,}]+)""")
     private val TYPE_REGEX = Regex("""\bty=([^\s,)]+)""")
-    private val FRAME_REGEX = Regex("""\b(?:mFrame|frame)=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]""")
+    private val FLAGS_HEX_REGEX = Regex("""\bfl=(?:0x)?([0-9a-fA-F]+)(?=[\s,}])""")
+    private val FLAGS_BRACKET_REGEX = Regex("""\bfl=\[([^\]]*)\]""")
+    private val FRAME_REGEX = Regex("""\b(?:mFrame|frame|mShownFrame|mCompatFrame)=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]""")
     private val FORCE_HIDDEN_REGEX = Regex("""\bmIsForceHiddenNonSystemOverlayWindow=(true|false)""")
     private val POLICY_VIS_REGEX = Regex("""\bmPolicyVisibility=(true|false)""")
     private val APP_OP_VIS_REGEX = Regex("""\bmAppOpVisibility=(true|false)""")
     private val HAS_SURFACE_REGEX = Regex("""\bmHasSurface=(true|false)""")
     private val READY_FOR_DISPLAY_REGEX = Regex("""\bisReadyForDisplay\(\)=(true|false)""")
     private val SURFACE_SHOWN_REGEX = Regex("""Surface:.*?\bshown=(true|false)""")
+    private val SHOWN_ALPHA_REGEX = Regex("""(?:Surface:.*?\balpha=|\bmShownAlpha=)([0-9]+(?:\.[0-9]+)?)""")
     private val DRAW_STATE_REGEX = Regex("""\bmDrawState=([A-Z_]+)""")
     private val LAST_HIDDEN_REGEX = Regex("""\bmLastHidden=(true|false)""")
     private val ON_SCREEN_REGEX = Regex("""\bisOnScreen=(true|false)""")
     private val IS_VISIBLE_REGEX = Regex("""\bisVisible=(true|false)""")
     private val VIEW_VIS_REGEX = Regex("""\bmViewVisibility=0x([0-9a-fA-F]+)""")
+    private val BASE_LAYER_REGEX = Regex("""\bmBaseLayer=(\d+)""")
+    private val TOUCHABLE_INSETS_MODE_REGEX = Regex("""\bmTouchableInsets=(\d+)""")
+    private val TOUCHABLE_REGION_LINE_REGEX = Regex("""touchable\s+region=SkRegion\((.*)\)""", RegexOption.IGNORE_CASE)
+    private val SKREGION_RECT_REGEX = Regex("""\((-?\d+),(-?\d+),(-?\d+),(-?\d+)\)""")
+    private val GIVEN_CONTENT_INSETS_REGEX = Regex("""\bmGivenContentInsets=\[(\d+),(\d+)\]\[(\d+),(\d+)\]""")
+    private val GIVEN_VISIBLE_INSETS_REGEX = Regex("""\bmGivenVisibleInsets=\[(\d+),(\d+)\]\[(\d+),(\d+)\]""")
+    private val CURRENT_FOCUS_REGEX = Regex("""mCurrentFocus=Window\{[^\s]+\s+u\d+\s+([^}]+)\}""")
 
     private val IGNORED_DECOR_TITLES = setOf(
         OVERLAY_WINDOW_TITLE,
@@ -124,6 +183,8 @@ object OverlayVisibilityMonitor {
         "PointerLocation",
         "Letterbox",
         "DisplayCutout",
+        "StatusBarBackground",
+        "PrivacyDot",
     )
 
     private val EXPLICIT_FULLSCREEN_POPUP_HINTS = setOf(
@@ -133,6 +194,11 @@ object OverlayVisibilityMonitor {
         "appstray",
         "dexapps",
         "applist",
+        "appswindow",
+        "appsoverlay",
+        "taskbar",
+        "honeyspace",
+        "secondarylauncher",
         "finder",
         "search",
         "notificationshade",
@@ -144,12 +210,23 @@ object OverlayVisibilityMonitor {
         "picker",
         "chooser",
         "permission",
+        "popupwindow",
+    )
+
+    private val LAUNCHER_OVERLAY_PACKAGES = setOf(
+        "com.sec.android.app.launcher",
+        "com.sec.android.app.desktoplauncher",
+        "com.honeyspace.dexservice",
+        "com.android.systemui",
+        "com.sec.android.desktopmode.uiservice",
+        "com.samsung.android.desktopsystemui",
     )
 
     /** Parses `WindowManagerService.dump("windows", ...)` text into ordered Z-index [ParsedWindowEntry] items. */
     fun parseWindowDumpEntries(dumpText: String): List<ParsedWindowEntry> {
         if (dumpText.isBlank()) return emptyList()
         val entries = ArrayList<ParsedWindowEntry>(16)
+        var currentFocusTitle: String? = null
 
         var curZ = -1
         var curTitle = ""
@@ -164,11 +241,20 @@ object OverlayVisibilityMonitor {
         var curHasSurface: Boolean? = null
         var curReady: Boolean? = null
         var curSurfaceShown: Boolean? = null
+        var curShownAlpha: Float? = null
         var curDrawState = ""
         var curLastHidden: Boolean? = null
         var curOnScreen: Boolean? = null
         var curIsVisible: Boolean? = null
         var curViewVis: Int? = null
+        var curNotTouchable: Boolean? = null
+        var curNotFocusable: Boolean? = null
+        var curTouchableInsetsMode: Int? = null
+        var curTouchableRegions = ArrayList<TaskbarRegionFallbackPolicy.RectFSimple>(2)
+        var curHasEmptyTouchableRegion = false
+        var curGivenContentInsets: CursorCoordinateMapper.InsetsRect? = null
+        var curGivenVisibleInsets: CursorCoordinateMapper.InsetsRect? = null
+        var curBaseLayer: Int? = null
         var inWindowBlock = false
 
         fun flushCurrent() {
@@ -188,17 +274,29 @@ object OverlayVisibilityMonitor {
                     hasSurface = curHasSurface,
                     isReadyForDisplay = curReady,
                     surfaceShown = curSurfaceShown,
+                    shownAlpha = curShownAlpha,
                     drawState = curDrawState,
                     lastHidden = curLastHidden,
                     isOnScreen = curOnScreen,
                     isVisible = curIsVisible,
                     viewVisibilityHex = curViewVis,
+                    isNotTouchable = curNotTouchable,
+                    isNotFocusable = curNotFocusable,
+                    touchableInsetsMode = curTouchableInsetsMode,
+                    touchableRegions = if (curTouchableRegions.isEmpty()) emptyList() else curTouchableRegions.toList(),
+                    hasExplicitEmptyTouchableRegion = curHasEmptyTouchableRegion,
+                    givenContentInsets = curGivenContentInsets,
+                    givenVisibleInsets = curGivenVisibleInsets,
+                    baseLayer = curBaseLayer,
                 ),
             )
             inWindowBlock = false
         }
 
         for (rawLine in dumpText.lineSequence()) {
+            CURRENT_FOCUS_REGEX.find(rawLine)?.groupValues?.get(1)?.trim()?.let { f ->
+                if (f.isNotEmpty() && f != "null") currentFocusTitle = f
+            }
             val header = WINDOW_HEADER_REGEX.find(rawLine)
             if (header != null) {
                 flushCurrent()
@@ -215,11 +313,20 @@ object OverlayVisibilityMonitor {
                 curHasSurface = null
                 curReady = null
                 curSurfaceShown = null
+                curShownAlpha = null
                 curDrawState = ""
                 curLastHidden = null
                 curOnScreen = null
                 curIsVisible = null
                 curViewVis = null
+                curNotTouchable = null
+                curNotFocusable = null
+                curTouchableInsetsMode = null
+                curTouchableRegions = ArrayList(2)
+                curHasEmptyTouchableRegion = false
+                curGivenContentInsets = null
+                curGivenVisibleInsets = null
+                curBaseLayer = null
                 inWindowBlock = true
                 continue
             }
@@ -243,7 +350,16 @@ object OverlayVisibilityMonitor {
                     curTypeInt = parseWindowTypeInt(raw)
                 }
             }
-            if (curFrame == null && (rawLine.contains("frame=[") || rawLine.contains("mFrame=["))) {
+            if (curNotTouchable == null) {
+                FLAGS_HEX_REGEX.find(rawLine)?.groupValues?.get(1)?.toLongOrNull(16)?.let { fl ->
+                    curNotTouchable = (fl and FLAG_NOT_TOUCHABLE) != 0L
+                    curNotFocusable = (fl and FLAG_NOT_FOCUSABLE) != 0L
+                } ?: FLAGS_BRACKET_REGEX.find(rawLine)?.groupValues?.get(1)?.let { flText ->
+                    curNotTouchable = flText.contains("NOT_TOUCHABLE", ignoreCase = true)
+                    curNotFocusable = flText.contains("NOT_FOCUSABLE", ignoreCase = true)
+                }
+            }
+            if (curFrame == null && (rawLine.contains("frame=[") || rawLine.contains("Frame=["))) {
                 FRAME_REGEX.find(rawLine)?.let { m ->
                     val l = m.groupValues[1].toFloatOrNull()
                     val t = m.groupValues[2].toFloatOrNull()
@@ -260,22 +376,66 @@ object OverlayVisibilityMonitor {
             HAS_SURFACE_REGEX.find(rawLine)?.groupValues?.get(1)?.let { curHasSurface = it == "true" }
             READY_FOR_DISPLAY_REGEX.find(rawLine)?.groupValues?.get(1)?.let { curReady = it == "true" }
             SURFACE_SHOWN_REGEX.find(rawLine)?.groupValues?.get(1)?.let { curSurfaceShown = it == "true" }
+            SHOWN_ALPHA_REGEX.find(rawLine)?.groupValues?.get(1)?.toFloatOrNull()?.let { curShownAlpha = it }
             DRAW_STATE_REGEX.find(rawLine)?.groupValues?.get(1)?.let { curDrawState = it }
             LAST_HIDDEN_REGEX.find(rawLine)?.groupValues?.get(1)?.let { curLastHidden = it == "true" }
             ON_SCREEN_REGEX.find(rawLine)?.groupValues?.get(1)?.let { curOnScreen = it == "true" }
             IS_VISIBLE_REGEX.find(rawLine)?.groupValues?.get(1)?.let { curIsVisible = it == "true" }
             VIEW_VIS_REGEX.find(rawLine)?.groupValues?.get(1)?.toIntOrNull(16)?.let { curViewVis = it }
+            BASE_LAYER_REGEX.find(rawLine)?.groupValues?.get(1)?.toIntOrNull()?.let { curBaseLayer = it }
+            TOUCHABLE_INSETS_MODE_REGEX.find(rawLine)?.groupValues?.get(1)?.toIntOrNull()?.let { curTouchableInsetsMode = it }
+            if (rawLine.contains("SkRegion(", ignoreCase = true)) {
+                TOUCHABLE_REGION_LINE_REGEX.find(rawLine)?.groupValues?.get(1)?.let { inner ->
+                    val matches = SKREGION_RECT_REGEX.findAll(inner).toList()
+                    if (matches.isEmpty()) {
+                        curHasEmptyTouchableRegion = true
+                    } else {
+                        for (m in matches) {
+                            val l = m.groupValues[1].toFloatOrNull() ?: continue
+                            val t = m.groupValues[2].toFloatOrNull() ?: continue
+                            val r = m.groupValues[3].toFloatOrNull() ?: continue
+                            val b = m.groupValues[4].toFloatOrNull() ?: continue
+                            if (r > l + 2f && b > t + 2f) {
+                                curTouchableRegions.add(TaskbarRegionFallbackPolicy.RectFSimple(l, t, r, b))
+                            }
+                        }
+                    }
+                }
+            }
+            GIVEN_CONTENT_INSETS_REGEX.find(rawLine)?.let { m ->
+                val l = m.groupValues[1].toIntOrNull() ?: 0
+                val t = m.groupValues[2].toIntOrNull() ?: 0
+                val r = m.groupValues[3].toIntOrNull() ?: 0
+                val b = m.groupValues[4].toIntOrNull() ?: 0
+                curGivenContentInsets = CursorCoordinateMapper.InsetsRect(l, t, r, b)
+            }
+            GIVEN_VISIBLE_INSETS_REGEX.find(rawLine)?.let { m ->
+                val l = m.groupValues[1].toIntOrNull() ?: 0
+                val t = m.groupValues[2].toIntOrNull() ?: 0
+                val r = m.groupValues[3].toIntOrNull() ?: 0
+                val b = m.groupValues[4].toIntOrNull() ?: 0
+                curGivenVisibleInsets = CursorCoordinateMapper.InsetsRect(l, t, r, b)
+            }
         }
         flushCurrent()
-        return entries
+        val focus = currentFocusTitle ?: return entries
+        return entries.map { e ->
+            if (e.title.equals(focus, ignoreCase = true) || focus.contains(e.title, ignoreCase = true)) {
+                e.copy(focused = true)
+            } else {
+                e
+            }
+        }
     }
 
     /**
      * Evaluates a parsed WindowManager dump for [targetDexDisplayId]:
      * 1. Checks exact visibility of our overlay window (`DexAdvancedCursorFx`).
-     * 2. Collects every genuinely shown window layered ABOVE our overlay in Z-order on [targetDexDisplayId]
-     *    (capturing DeX App Drawer, Taskbar, Notification/QS/Calendar/Search/Volume popups, and File Pickers
-     *    even when unfocused — while ignoring hidden persistent containers and phone-display windows!).
+     * 2. Collects every genuinely shown, touchable/interactive window layered ABOVE our overlay
+     *    in Z-order on [targetDexDisplayId] (DeX App Drawer, Taskbar, Notification/QS/Calendar/Search/
+     *    Volume popups, and File Pickers — even when unfocused, full-screen with scrim backdrop,
+     *    or using SkRegion / content-insets!) while NEVER misclassifying normal DeX Desktop Launcher
+     *    (which sits BELOW `DexAdvancedCursorFx`), collapsed shells, passive decor, or phone windows.
      */
     fun analyzeWindowDump(
         visibleWindowsDump: String,
@@ -313,8 +473,6 @@ object OverlayVisibilityMonitor {
         }
 
         if (ourEntry == null) {
-            // If we got a valid non-empty window dump of DeX/system windows, yet our overlay is NOT present
-            // even in targeted `windows DexAdvancedCursorFx`, report HIDDEN or UNKNOWN appropriately.
             val hasDumpContent = visibleEntries.isNotEmpty() || !targetOverlayDump.isNullOrBlank()
             return OverlayVisibilitySnapshot(
                 visibility = if (hasDumpContent && targetOverlayDump != null) OverlayVisibility.HIDDEN else OverlayVisibility.UNKNOWN,
@@ -342,50 +500,83 @@ object OverlayVisibilityMonitor {
 
         val obstructingRects = ArrayList<TaskbarRegionFallbackPolicy.RectFSimple>(4)
         var fullDisplayObstructed = false
+        var detectedAboveLabel = ""
 
         for (win in visibleEntries) {
-            if (win.zIndex >= ourZ) continue // Layered AT OR BELOW our overlay -> we draw on top!
+            if (win.zIndex >= ourZ) continue // Layered AT OR BELOW our overlay (normal apps & DeX desktop) -> we draw on top!
             if (win.displayId != null && win.displayId != targetDexDisplayId) continue // Wrong display (phone)!
             if (!win.isActuallyShownOnScreen()) continue // Persistent hidden container -> ignore!
             if (isIgnoredDecorOrOwnWindow(win.packageName, win.title, win.windowTypeInt)) continue
 
-            val frame = win.frame
             val isWinFocused = win.focused ||
-                (focusedWindowTitle.isNotBlank() && win.title.contains(focusedWindowTitle, ignoreCase = true))
+                (focusedWindowTitle.isNotBlank() &&
+                    (win.title.contains(focusedWindowTitle, ignoreCase = true) ||
+                        focusedWindowTitle.contains(win.title, ignoreCase = true) ||
+                        (win.packageName.isNotBlank() && focusedWindowTitle.equals(win.packageName, ignoreCase = true))))
 
-            if (frame != null && !frame.isEmpty) {
-                // Skip tiny degenerate slivers (< 4px)
-                if (frame.width < 4f || frame.height < 4f) continue
-                val coversWholeDisplay = effW > 0 && effH > 0 &&
-                    frame.width >= effW * 0.92f && frame.height >= effH * 0.92f
-                if (coversWholeDisplay) {
-                    // Full-screen window ABOVE our overlay: treat as full-display obstruction ONLY if focused
-                    // or explicitly a drawn popup/drawer/picker/dialog (never an invisible background shell).
-                    val lowerTitle = win.title.lowercase()
-                    val lowerPkg = win.packageName.lowercase()
-                    val looksLikePopup = EXPLICIT_FULLSCREEN_POPUP_HINTS.any {
-                        lowerTitle.contains(it) || lowerPkg.contains(it)
+            // Passive non-touchable, unfocused system overlays (decor, dim, edge lighting) never obstruct clicks/popups!
+            if (win.isNotTouchable == true && !isWinFocused) continue
+
+            val effectiveRects = win.effectiveObstructingRects()
+            if (effectiveRects.isNotEmpty()) {
+                for (rect in effectiveRects) {
+                    if (rect.width < 4f || rect.height < 4f) continue
+                    val coversWholeDisplay = effW > 0 && effH > 0 &&
+                        rect.width >= effW * 0.92f && rect.height >= effH * 0.92f
+                    if (coversWholeDisplay) {
+                        val lowerTitle = win.title.lowercase()
+                        val lowerPkg = win.packageName.lowercase()
+                        val looksLikePopup = EXPLICIT_FULLSCREEN_POPUP_HINTS.any {
+                            lowerTitle.contains(it) || lowerPkg.contains(it)
+                        }
+                        val isLauncherOrSysUiAboveUs = win.packageName in LAUNCHER_OVERLAY_PACKAGES
+                        // DEV.9 KEY FIX FOR SAMSUNG DEX APP DRAWER:
+                        // A window strictly ABOVE `DexAdvancedCursorFx` (`zIndex < ourZ`) that is genuinely shown
+                        // AND explicitly TOUCHABLE (`isNotTouchable == false`) over the full display CANNOT be an
+                        // idle desktop background (it would swallow all desktop clicks!). It is an active full-screen
+                        // interactive drawer/popup/scrim (e.g. Samsung DeX All Apps / Finder / QS / Shade / Picker).
+                        val interactiveFullScreenAboveUs = win.isNotTouchable == false ||
+                            isWinFocused ||
+                            looksLikePopup ||
+                            isLauncherOrSysUiAboveUs ||
+                            win.windowTypeInt == HybridCursorStateMachine.TYPE_QS_DIALOG ||
+                            win.windowTypeInt == HybridCursorStateMachine.TYPE_SYSTEM_DIALOG ||
+                            win.windowTypeInt == HybridCursorStateMachine.TYPE_INPUT_METHOD_DIALOG
+                        if (interactiveFullScreenAboveUs) {
+                            fullDisplayObstructed = true
+                            if (detectedAboveLabel.isEmpty()) detectedAboveLabel = win.title.take(24)
+                        }
+                    } else {
+                        // Exact partial pixel bounds (App Drawer grid, Calendar, Notification, Quick Settings,
+                        // Search, Volume, Taskbar, Context Menu, IME, File Picker) -> region-scoped Native Bitmap!
+                        obstructingRects.add(rect)
+                        if (detectedAboveLabel.isEmpty()) detectedAboveLabel = win.title.take(24)
                     }
-                    if (isWinFocused || looksLikePopup || win.windowTypeInt == HybridCursorStateMachine.TYPE_QS_DIALOG ||
-                        win.windowTypeInt == HybridCursorStateMachine.TYPE_SYSTEM_DIALOG ||
-                        win.windowTypeInt == HybridCursorStateMachine.TYPE_INPUT_METHOD_DIALOG
-                    ) {
-                        fullDisplayObstructed = true
-                    }
-                } else {
-                    // Partial bounds window ABOVE our overlay (App Drawer, Calendar, Notification, Quick Settings,
-                    // Search, Volume, Taskbar, Context Menu, IME, File Picker) -> exact pixel region fallback!
-                    obstructingRects.add(frame)
                 }
-            } else if (isWinFocused) {
-                // Confirmed obstructing window ABOVE our overlay without readable bounds -> safe full fallback!
-                fullDisplayObstructed = true
+            } else if (win.frame == null && !win.hasExplicitEmptyTouchableRegion) {
+                // Confirmed shown window ABOVE our overlay without readable bounds:
+                // fall back to full-display Native Bitmap if focused OR explicitly an interactive/launcher popup!
+                val lowerTitle = win.title.lowercase()
+                val lowerPkg = win.packageName.lowercase()
+                val looksLikeDrawerOrPopup = EXPLICIT_FULLSCREEN_POPUP_HINTS.any {
+                    lowerTitle.contains(it) || lowerPkg.contains(it)
+                }
+                if (isWinFocused || win.isNotTouchable == false || looksLikeDrawerOrPopup) {
+                    fullDisplayObstructed = true
+                    if (detectedAboveLabel.isEmpty()) detectedAboveLabel = win.title.take(24)
+                }
             }
+        }
+
+        val reasonText = if (detectedAboveLabel.isNotEmpty()) {
+            "wm_shown_above:$detectedAboveLabel"
+        } else {
+            "wm_verified_shown"
         }
 
         return OverlayVisibilitySnapshot(
             visibility = OverlayVisibility.VISIBLE,
-            reason = "wm_verified_shown",
+            reason = reasonText,
             obstructingRects = obstructingRects,
             fullDisplayObstructed = fullDisplayObstructed,
             focusedSystemUiPopup = false,

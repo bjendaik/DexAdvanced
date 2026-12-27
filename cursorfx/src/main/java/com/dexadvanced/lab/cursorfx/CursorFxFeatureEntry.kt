@@ -184,9 +184,11 @@ class CursorFxFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         val ui = CursorFxController.uiState.value
         val tel = CursorFxEffectOverlay.telemetry()
         val dex = CursorFxController.detectActiveDexDisplayId(context)
+        val ts = tel.frameTimestamps
         return buildList {
-            add("cursorfx.version=0.1.0-dev.8")
-            add("cursorfx.engine=automatic_hybrid,bgService=${com.dexadvanced.cursorfx.CursorFxRuntimeService.isRunning()},backend=${ui.backendSelection?.selected?.key ?: "auto"},sizeStep=${ui.settings.pointerSizeStep}")
+            add("cursorfx.version=0.1.0-dev.9")
+            add("cursorfx.engine=automatic_hybrid,bgService=${com.dexadvanced.cursorfx.CursorFxRuntimeService.isRunning()},backend=${tel.renderBackend.key},sizeStep=${ui.settings.pointerSizeStep}")
+            add("cursorfx.scheduler=mode=${ts.schedulerMode.key},gen=${ts.schedulerGeneration},stall=${ts.stallReason},fbSwitches=${ts.fallbackSwitchCount},priRecov=${ts.primaryRecoveryCount},headDrawSeq=${ts.cursorHeadDrawSeq},sig=${ts.submissionSignalKind}")
             add("cursorfx.phase=${ui.phase.name},overlay=${tel.running},alpha=${tel.overlayAlpha},forceHide=${tel.forceHideActive},region=${tel.regionState},popup=${tel.popupSummary}")
             add("cursorfx.perf=${tel.perf.formatCompact()}")
             add("cursorfx.pointerType=${tel.currentPointerType}(${tel.pointerSource}),watchdog=${tel.watchdogStatus}")

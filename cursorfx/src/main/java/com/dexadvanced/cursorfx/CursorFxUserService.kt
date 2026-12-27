@@ -590,7 +590,7 @@ class CursorFxUserService @JvmOverloads constructor(
         val visibleDump = dumpBinderWithPipe(
             binder = windowBinder,
             args = arrayOf("windows", "visible"),
-            maxBytes = 262_144,
+            maxBytes = 524_288,
             timeoutMs = 450L,
         ) ?: return null
 
@@ -613,13 +613,98 @@ class CursorFxUserService @JvmOverloads constructor(
             null
         }
 
-        val focusedTitle = readFocusedPackageOnDisplayReflection(dexDisplayId).orEmpty()
-        return OverlayVisibilityMonitor.analyzeWindowDump(
+        // DEV.9: Enrich WM dump with real focused window title from SemWindowManager (catches non-Activity
+        // DeX App Drawer / Taskbar popups that ActivityTaskManager does not report as focused!).
+        val semFocused = readFocusedPopupInfoFromSemWindowManager(dexDisplayId)
+        val focusedTitle = semFocused.focusedWindowTitle
+            .ifBlank { readFocusedPackageOnDisplayReflection(dexDisplayId).orEmpty() }
+
+        val snap = OverlayVisibilityMonitor.analyzeWindowDump(
             visibleWindowsDump = visibleDump,
             targetOverlayDump = targetedDump,
             targetDexDisplayId = dexDisplayId,
             focusedWindowTitle = focusedTitle,
             nowMs = nowMs,
+        )
+
+        // If our overlay is confirmed VISIBLE, supplement any embedded / SurfaceControlViewHost popup
+        // reported as actively focused or bounded by SemWindowManager on dexDisplayId (never overriding
+        // normal DeX desktop launcher, which classifyVisibleWindowForPopup explicitly ignores!).
+        if (snap.visibility == OverlayVisibilityMonitor.OverlayVisibility.VISIBLE &&
+            !snap.fullDisplayObstructed &&
+            (semFocused.focusedPopupActive || semFocused.partialRects.isNotEmpty())
+        ) {
+            val mergedRects = if (semFocused.partialRects.isEmpty()) {
+                snap.obstructingRects
+            } else {
+                (snap.obstructingRects + semFocused.partialRects).distinct()
+            }
+            return snap.copy(
+                obstructingRects = mergedRects,
+                focusedSystemUiPopup = snap.focusedSystemUiPopup || semFocused.focusedPopupActive,
+                reason = if (semFocused.focusedPopupActive && semFocused.focusedWindowTitle.isNotBlank()) {
+                    "wm+sem_focus:${semFocused.focusedWindowTitle.take(24)}"
+                } else {
+                    snap.reason
+                },
+            )
+        }
+        return snap
+    }
+
+    private data class SemFocusedPopupInfo(
+        val focusedWindowTitle: String = "",
+        val focusedPopupActive: Boolean = false,
+        val partialRects: List<TaskbarRegionFallbackPolicy.RectFSimple> = emptyList(),
+    )
+
+    private fun readFocusedPopupInfoFromSemWindowManager(dexDisplayId: Int): SemFocusedPopupInfo {
+        val visibleList = queryVisibleWindowsReflection() ?: return SemFocusedPopupInfo()
+        val topFocusedDisplayId = readTopFocusedDisplayIdReflection()
+        var focusedTitle = ""
+        var focusedPopup = false
+        val rects = ArrayList<TaskbarRegionFallbackPolicy.RectFSimple>(2)
+        for (win in visibleList) {
+            if (win == null) continue
+            val winDisplayId = readAnyInt(win, "displayId", "getDisplayId")
+            if (winDisplayId != null && winDisplayId != dexDisplayId) continue
+            val focused = readAnyBoolean(win, "focused", "isFocused") ?: false
+            val title = readAnyString(win, "name", "title", "windowName", "getName")
+            val pkg = readAnyString(win, "packageName", "getPackageName")
+            val winType = readAnyInt(win, "type", "windowType", "getType") ?: 0
+            if (focused && (winDisplayId == dexDisplayId || topFocusedDisplayId == dexDisplayId)) {
+                if (focusedTitle.isEmpty() && title.isNotBlank()) focusedTitle = title
+            }
+            val rawRect = readAnyRect(win, "bounds", "frame", "windowFrame", "getBounds")
+            val simpleBounds = rawRect?.takeIf { !it.isEmpty }?.let {
+                TaskbarRegionFallbackPolicy.RectFSimple(
+                    it.left.toFloat(),
+                    it.top.toFloat(),
+                    it.right.toFloat(),
+                    it.bottom.toFloat(),
+                )
+            }
+            when (
+                val decision = HybridCursorStateMachine.classifyVisibleWindowForPopup(
+                    windowType = winType,
+                    packageName = pkg,
+                    windowTitle = title,
+                    focused = focused,
+                    windowDisplayId = winDisplayId,
+                    targetDexDisplayId = dexDisplayId,
+                    topFocusedDisplayId = topFocusedDisplayId,
+                    bounds = simpleBounds,
+                )
+            ) {
+                HybridCursorStateMachine.PopupWindowDecision.Ignore -> Unit
+                is HybridCursorStateMachine.PopupWindowDecision.PartialRect -> rects.add(decision.rect)
+                HybridCursorStateMachine.PopupWindowDecision.FocusedPopup -> focusedPopup = true
+            }
+        }
+        return SemFocusedPopupInfo(
+            focusedWindowTitle = focusedTitle,
+            focusedPopupActive = focusedPopup,
+            partialRects = rects,
         )
     }
 
@@ -2245,7 +2330,7 @@ class CursorFxUserService @JvmOverloads constructor(
 
     private fun appendEnvHeader(diag: StringBuilder, dexDisplayId: Int) {
         diag.appendLine("=== CursorFX Diagnostics ===")
-        diag.appendLine("module=cursorfx version=0.1.0-dev.8 uid=${Process.myUid()} pid=${Process.myPid()}")
+        diag.appendLine("module=cursorfx version=0.1.0-dev.9 uid=${Process.myUid()} pid=${Process.myPid()}")
         diag.appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         diag.appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT} oneui=${readProp("ro.build.version.oneui")}")
         diag.appendLine("dexDisplayId=$dexDisplayId")

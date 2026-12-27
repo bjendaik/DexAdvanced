@@ -399,6 +399,7 @@ object CursorFxEffectOverlay {
         val taskbarCoverageSummary: String = "not_running",
         val popupSummary: String = "none",
         val overlayAlpha: Float = 0.79f,
+        val frameTimestamps: CursorFrameScheduler.FrameTimestamps = CursorFrameScheduler.FrameTimestamps(),
         val calibration: CalibrationSnapshot = CalibrationSnapshot(),
     )
 
@@ -413,6 +414,9 @@ object CursorFxEffectOverlay {
     private val regionPolicy = TaskbarRegionFallbackPolicy()
     private val hybridMachine = HybridCursorStateMachine()
     private val visibilityTracker = OverlayVisibilityMonitor.VisibilityHysteresisTracker()
+    private val readinessHandshake = CursorFrameScheduler.FrameReadinessHandshake()
+    private val overlaySessionToken = java.util.concurrent.atomic.AtomicLong(0L)
+    private val actualCursorHeadDrawSeq = java.util.concurrent.atomic.AtomicLong(0L)
 
     @Volatile private var attachedDisplayId: Int = -1
     @Volatile private var attachedWindowManager: WindowManager? = null
@@ -420,6 +424,7 @@ object CursorFxEffectOverlay {
     @Volatile private var attachedDisplayListener: DisplayManager.DisplayListener? = null
     @Volatile private var attachedOverlayContext: Context? = null
     @Volatile private var attachedRootView: View? = null
+    @Volatile private var attachedLayoutParams: WindowManager.LayoutParams? = null
     @Volatile private var activeRenderer: RendererHandle? = null
     @Volatile private var samplerThread: Thread? = null
     @Volatile private var samplingActive = AtomicBoolean(false)
@@ -437,6 +442,8 @@ object CursorFxEffectOverlay {
     @Volatile private var localSurfaceAlive: Boolean = true
     @Volatile private var lastCursorActivityMs: Long = 0L
     @Volatile private var currentOverlayAlpha: Float = 0.79f
+    @Volatile private var surfaceFallbackPromoted: Boolean = false
+    @Volatile private var rendererSwapInProgress: Boolean = false
 
     @Volatile private var activeLeaseSessionId: String? = null
     @Volatile private var currentEffectConfig: MotionEffectConfig = MotionEffectConfig()
@@ -447,14 +454,22 @@ object CursorFxEffectOverlay {
     @Volatile private var watchdogStatusText: String = "idle"
     @Volatile private var lastRenderFrameElapsedMs: Long = 0L
     @Volatile private var lastValidSampleElapsedMs: Long = 0L
+    @Volatile private var lastActualCursorHeadDrawElapsedMs: Long = 0L
+    @Volatile private var lastSurfaceSubmissionElapsedMs: Long = 0L
+    @Volatile private var lastSubmissionSignalKind: String = "none"
     @Volatile private var firstFrameReadyDeferred: CompletableDeferred<Boolean>? = null
     @Volatile private var healthFailureCallback: ((String) -> Unit)? = null
 
     private interface RendererHandle {
-        fun startLoop()
+        fun startLoop(initialMode: CursorFrameScheduler.SchedulerMode = CursorFrameScheduler.SchedulerMode.VSYNC_PRIMARY)
         fun stopLoop()
         fun wakeIfIdle()
+        fun requestFrameForHandshake(nowMs: Long)
+        fun checkSchedulerHealth(nowMs: Long, overlayVisible: Boolean, hasPendingWork: Boolean)
+        fun forceBackgroundFallback(nowMs: Long, reason: String)
+        fun hasPendingWorkForSample(sample: CursorFxClient.CursorFrameSample?): Boolean
         fun isSleepingIdle(): Boolean
+        fun schedulerSnapshot(): CursorFrameScheduler.FrameTimestamps
         fun updateConfig(effect: MotionEffectConfig, fullCursor: Boolean)
         fun updateTransform(transform: CursorCoordinateMapper.PreparedTransform)
     }
@@ -488,6 +503,13 @@ object CursorFxEffectOverlay {
         val pop = latestPopups.get()
         val popupSummary = "${pop.source}(vis=${pop.overlayVisibility.key}:${pop.overlayVisibilityReason},full=${pop.fullDisplayPopupActive},focused=${pop.focusedSystemUiPopup},rects=${pop.popupRects.size})"
         val cal = lastDrawCalibrationRef.get() ?: buildBaseCalibration(g, t, s, latestDualSample.get())
+        val ts = activeRenderer?.schedulerSnapshot() ?: CursorFrameScheduler.FrameTimestamps(
+            lastValidSampleMs = lastValidSampleElapsedMs,
+            lastActualCursorHeadDrawMs = lastActualCursorHeadDrawElapsedMs,
+            lastSurfaceSubmissionMs = lastSurfaceSubmissionElapsedMs,
+            cursorHeadDrawSeq = actualCursorHeadDrawSeq.get(),
+            submissionSignalKind = lastSubmissionSignalKind,
+        )
         return OverlayTelemetry(
             running = isRunning(),
             fullCursorMode = fullCursorEnabled,
@@ -506,6 +528,7 @@ object CursorFxEffectOverlay {
             taskbarCoverageSummary = taskbarSummary,
             popupSummary = popupSummary,
             overlayAlpha = currentOverlayAlpha,
+            frameTimestamps = ts,
             calibration = cal,
         )
     }
@@ -683,6 +706,8 @@ object CursorFxEffectOverlay {
     }
 
     fun stop() {
+        overlaySessionToken.incrementAndGet()
+        readinessHandshake.cancel()
         samplingActive.set(false)
         visibilityMonitorActive.set(false)
         samplerThread?.let { t ->
@@ -701,6 +726,11 @@ object CursorFxEffectOverlay {
         overlayLaidOut = false
         localViewVisible = true
         localSurfaceAlive = true
+        surfaceFallbackPromoted = false
+        rendererSwapInProgress = false
+        lastActualCursorHeadDrawElapsedMs = 0L
+        lastSurfaceSubmissionElapsedMs = 0L
+        lastSubmissionSignalKind = "none"
         visibilityTracker.reset()
         healthFailureCallback = null
         firstFrameReadyDeferred?.complete(false)
@@ -725,6 +755,7 @@ object CursorFxEffectOverlay {
         val wm = attachedWindowManager
         val renderer = activeRenderer
         attachedRootView = null
+        attachedLayoutParams = null
         attachedWindowManager = null
         attachedOverlayContext = null
         activeRenderer = null
@@ -808,6 +839,8 @@ object CursorFxEffectOverlay {
 
         val geom = readDisplayGeometry(dm, wm, overlayCtx, dexDisplayId) ?: return
 
+        val mySessionToken = overlaySessionToken.incrementAndGet()
+        readinessHandshake.cancel()
         currentEffectConfig = effectConfig.clamped()
         currentCoordSpace = coordSpace
         currentRenderBackend = backend
@@ -817,10 +850,18 @@ object CursorFxEffectOverlay {
         fullCursorEnabled = fullCursor
         suppressOverlayHeadForFallback = false
         overlayLaidOut = false
+        localViewVisible = true
+        localSurfaceAlive = true
+        surfaceFallbackPromoted = backend == RenderBackend.HARDWARE_SURFACE_VIEW
+        rendererSwapInProgress = false
         regionPolicy.reset(nativeInitiallyHidden = false)
         metrics.reset(SystemClock.elapsedRealtimeNanos())
         lastRenderFrameElapsedMs = SystemClock.elapsedRealtime()
         lastValidSampleElapsedMs = SystemClock.elapsedRealtime()
+        lastActualCursorHeadDrawElapsedMs = 0L
+        lastSurfaceSubmissionElapsedMs = 0L
+        lastSubmissionSignalKind = "none"
+        actualCursorHeadDrawSeq.set(0L)
 
         val initialTransform = CursorCoordinateMapper.prepare(coordSpace, geom)
         currentGeometry = geom
@@ -866,15 +907,79 @@ object CursorFxEffectOverlay {
         val rootView: View
         val renderer: RendererHandle
         if (backend == RenderBackend.HARDWARE_SURFACE_VIEW) {
-            val sv = HardwareSurfaceCursorView(overlayCtx, initialTransform, currentEffectConfig, fullCursor)
+            val sv = HardwareSurfaceCursorView(overlayCtx, mySessionToken, initialTransform, currentEffectConfig, fullCursor)
             rootView = sv
             renderer = sv
         } else {
-            val hv = HardwareNodeCursorView(overlayCtx, initialTransform, currentEffectConfig, fullCursor)
+            val hv = HardwareNodeCursorView(overlayCtx, mySessionToken, initialTransform, currentEffectConfig, fullCursor)
             rootView = hv
             renderer = hv
         }
 
+        installInsetsListener(rootView)
+
+        // Track display hotplug, resolution, rotation, density, and refresh-rate changes dynamically.
+        val dispListener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+
+            override fun onDisplayRemoved(displayId: Int) {
+                if (displayId == attachedDisplayId) {
+                    watchdogStatusText = "display_removed"
+                    healthFailureCallback?.invoke("display_removed")
+                }
+            }
+
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId != attachedDisplayId) return
+                val curWm = attachedWindowManager ?: return
+                val curCtx = attachedOverlayContext ?: return
+                val curView = attachedRootView ?: return
+                val refreshed = readDisplayGeometry(dm, curWm, curCtx, displayId, currentGeometry) ?: return
+                val sizeChanged = refreshed.logicalWidth != currentGeometry?.logicalWidth ||
+                    refreshed.logicalHeight != currentGeometry?.logicalHeight
+                rebuildPreparedTransform(refreshed)
+                if (sizeChanged) {
+                    val lp = curView.layoutParams as? WindowManager.LayoutParams
+                    if (lp != null) {
+                        lp.width = refreshed.logicalWidth
+                        lp.height = refreshed.logicalHeight
+                        attachedLayoutParams = lp
+                        runCatching { curWm.updateViewLayout(curView, lp) }
+                    }
+                }
+            }
+        }
+        dm.registerDisplayListener(dispListener, mainHandler)
+
+        attachedDisplayId = dexDisplayId
+        attachedDisplayManager = dm
+        attachedDisplayListener = dispListener
+        attachedWindowManager = wm
+        attachedOverlayContext = overlayCtx
+        attachedRootView = rootView
+        attachedLayoutParams = params
+        activeRenderer = renderer
+
+        mainHandler.post {
+            if (attachedRootView !== rootView || overlaySessionToken.get() != mySessionToken) return@post
+            val added = runCatching {
+                wm.addView(rootView, params)
+                rootView.requestApplyInsets()
+                renderer.startLoop(CursorFrameScheduler.SchedulerMode.VSYNC_PRIMARY)
+            }.isSuccess
+            if (!added) {
+                firstFrameReadyDeferred?.complete(false)
+                stop()
+            }
+        }
+
+        startDedicatedSamplerThread(dexDisplayId, mySessionToken)
+        if (fullCursor) {
+            startVisibilityMonitorThread(dexDisplayId, mySessionToken)
+        }
+    }
+
+    private fun installInsetsListener(rootView: View) {
         // Track live WindowInsets dynamically (adapts automatically when DeX taskbar auto-hides or resizes!)
         rootView.setOnApplyWindowInsetsListener { _, insets ->
             val nav = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
@@ -914,81 +1019,85 @@ object CursorFxEffectOverlay {
             }
             insets
         }
-
-        // Track display hotplug, resolution, rotation, density, and refresh-rate changes dynamically.
-        val dispListener = object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(displayId: Int) = Unit
-
-            override fun onDisplayRemoved(displayId: Int) {
-                if (displayId == attachedDisplayId) {
-                    watchdogStatusText = "display_removed"
-                    healthFailureCallback?.invoke("display_removed")
-                }
-            }
-
-            override fun onDisplayChanged(displayId: Int) {
-                if (displayId != attachedDisplayId) return
-                val curWm = attachedWindowManager ?: return
-                val curCtx = attachedOverlayContext ?: return
-                val curView = attachedRootView ?: return
-                val refreshed = readDisplayGeometry(dm, curWm, curCtx, displayId, currentGeometry) ?: return
-                val sizeChanged = refreshed.logicalWidth != currentGeometry?.logicalWidth ||
-                    refreshed.logicalHeight != currentGeometry?.logicalHeight
-                rebuildPreparedTransform(refreshed)
-                if (sizeChanged) {
-                    val lp = curView.layoutParams as? WindowManager.LayoutParams
-                    if (lp != null) {
-                        lp.width = refreshed.logicalWidth
-                        lp.height = refreshed.logicalHeight
-                        runCatching { curWm.updateViewLayout(curView, lp) }
-                    }
-                }
-            }
-        }
-        dm.registerDisplayListener(dispListener, mainHandler)
-
-        attachedDisplayId = dexDisplayId
-        attachedDisplayManager = dm
-        attachedDisplayListener = dispListener
-        attachedWindowManager = wm
-        attachedOverlayContext = overlayCtx
-        attachedRootView = rootView
-        activeRenderer = renderer
-
-        mainHandler.post {
-            if (attachedRootView !== rootView) return@post
-            val added = runCatching {
-                wm.addView(rootView, params)
-                rootView.requestApplyInsets()
-                renderer.startLoop()
-            }.isSuccess
-            if (!added) {
-                firstFrameReadyDeferred?.complete(false)
-                stop()
-            }
-        }
-
-        startDedicatedSamplerThread(dexDisplayId, renderer)
-        if (fullCursor) {
-            startVisibilityMonitorThread(dexDisplayId)
-        }
     }
 
     /**
-     * DEV.8 Isolated Off-Hot-Path Overlay Visibility & Z-Order Monitor Thread.
+     * DEV.9 Controlled In-Place Renderer Recovery:
+     * If `HardwareNodeCursorView` cannot produce a verified `onDraw()` frame in background even under
+     * `BACKGROUND_FALLBACK` (e.g. firmware suspends ViewRootImpl traversal when Activity is closed),
+     * swaps ONLY the overlay view in-place to `HardwareSurfaceCursorView` (`lockHardwareCanvas()` +
+     * `unlockCanvasAndPost()` on `HandlerThread`), preserving the exact `CursorRenderCache`,
+     * `PreparedTransform`, `DisplayListener`, sampler, visibility monitor, and Shizuku lease with
+     * ZERO Activity dependency! Native cursor stays visible until the new renderer passes handshake.
+     */
+    private fun attemptInPlaceSurfaceRendererPromotion(sessionToken: Long, reason: String): Boolean {
+        if (surfaceFallbackPromoted || rendererSwapInProgress) return false
+        val wm = attachedWindowManager ?: return false
+        val overlayCtx = attachedOverlayContext ?: return false
+        val oldView = attachedRootView ?: return false
+        val oldRenderer = activeRenderer
+        val lp = attachedLayoutParams ?: (oldView.layoutParams as? WindowManager.LayoutParams) ?: return false
+        val transform = preparedTransformRef.get() ?: return false
+        if (overlaySessionToken.get() != sessionToken) return false
+
+        surfaceFallbackPromoted = true
+        rendererSwapInProgress = true
+        watchdogStatusText = "renderer_promote_surface($reason)"
+
+        mainHandler.post {
+            if (overlaySessionToken.get() != sessionToken) {
+                rendererSwapInProgress = false
+                return@post
+            }
+            val swapped = runCatching {
+                oldRenderer?.stopLoop()
+                runCatching { wm.removeViewImmediate(oldView) }
+                val sv = HardwareSurfaceCursorView(
+                    context = overlayCtx,
+                    sessionToken = sessionToken,
+                    transform = transform,
+                    effectConfig = currentEffectConfig,
+                    drawCursorHead = fullCursorEnabled,
+                )
+                installInsetsListener(sv)
+                currentRenderBackend = RenderBackend.HARDWARE_SURFACE_VIEW
+                attachedRootView = sv
+                activeRenderer = sv
+                localViewVisible = true
+                localSurfaceAlive = false
+                overlayLaidOut = false
+                wm.addView(sv, lp)
+                sv.requestApplyInsets()
+                sv.startLoop(CursorFrameScheduler.SchedulerMode.BACKGROUND_FALLBACK)
+            }.isSuccess
+            rendererSwapInProgress = false
+            if (!swapped) {
+                watchdogStatusText = "renderer_promote_failed($reason)"
+                healthFailureCallback?.invoke("renderer_promote_failed:$reason")
+            } else {
+                requestImmediateVisibilityCheck()
+                samplerThread?.let { LockSupport.unpark(it) }
+            }
+        }
+        return true
+    }
+
+    /**
+     * DEV.8/DEV.9 Isolated Off-Hot-Path Overlay Visibility & Z-Order Monitor Thread.
      * Never blocks `cursorfx_sampler` or UI/Choreographer rendering; adapts polling interval
      * between 250ms (active movement / hidden / popup open) and 700ms (idle + stably visible),
      * and wakes immediately via `requestImmediateVisibilityCheck()` on View/Surface/SAF events.
+     * Runs even while `overlayLaidOut == false` (e.g. during Surface recreation) so WM visibility is never skipped.
      */
-    private fun startVisibilityMonitorThread(dexDisplayId: Int) {
+    private fun startVisibilityMonitorThread(dexDisplayId: Int, sessionToken: Long) {
         visibilityTracker.reset()
         visibilityMonitorActive.set(true)
         val thread = Thread(
             {
                 runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
-                while (visibilityMonitorActive.get() && attachedDisplayId == dexDisplayId) {
+                while (visibilityMonitorActive.get() && attachedDisplayId == dexDisplayId && overlaySessionToken.get() == sessionToken) {
                     val nowMs = SystemClock.elapsedRealtime()
-                    if (fullCursorEnabled && activeLeaseSessionId != null && overlayLaidOut) {
+                    if (fullCursorEnabled && activeLeaseSessionId != null) {
                         val raw = CursorFxClient.readOverlayVisibilityAndPopupsBlocking(dexDisplayId)
                         val reconciled = visibilityTracker.reconcile(raw)
                         val nextSnap = HybridCursorStateMachine.fromVisibilitySnapshot(reconciled)
@@ -1009,7 +1118,8 @@ object CursorFxEffectOverlay {
                         snap.fullDisplayPopupActive ||
                         snap.focusedSystemUiPopup ||
                         snap.popupRects.isNotEmpty() ||
-                        suppressOverlayHeadForFallback
+                        suppressOverlayHeadForFallback ||
+                        readinessHandshake.isPending()
                     val sleepMs = when {
                         inFallback || recentlyMoved -> 250L
                         else -> 700L
@@ -1025,7 +1135,7 @@ object CursorFxEffectOverlay {
         visibilityMonitorThread = thread
     }
 
-    private fun startDedicatedSamplerThread(dexDisplayId: Int, renderer: RendererHandle) {
+    private fun startDedicatedSamplerThread(dexDisplayId: Int, sessionToken: Long) {
         samplingActive.set(true)
         val thread = Thread(
             {
@@ -1037,8 +1147,10 @@ object CursorFxEffectOverlay {
                 var lastRenewMs = SystemClock.elapsedRealtime()
                 var lastDualReadMs = 0L
                 var consecutiveNullSamples = 0
+                var pendingDrawSinceMs = 0L
 
-                while (samplingActive.get() && attachedDisplayId == dexDisplayId) {
+                while (samplingActive.get() && attachedDisplayId == dexDisplayId && overlaySessionToken.get() == sessionToken) {
+                    val renderer = activeRenderer
                     val usePhysical = currentCoordSpace == CursorCoordinateMapper.CoordinateSpace.PHYSICAL
                     val sample = CursorFxClient.readCursorFrameBlocking(dexDisplayId, usePhysical)
                     val nowMs = SystemClock.elapsedRealtime()
@@ -1059,13 +1171,31 @@ object CursorFxEffectOverlay {
                                 prevType = sample.pointerType
                                 lastMoveMs = nowMs
                                 lastCursorActivityMs = nowMs
-                                renderer.wakeIfIdle()
+                                renderer?.wakeIfIdle()
                             }
                         } else {
                             consecutiveNullSamples++
                         }
                     } else {
                         consecutiveNullSamples++
+                    }
+
+                    // Startup pre-lease BBA protection: if Choreographer is already suppressed in background
+                    // during startup (`activeLeaseSessionId == null`), switch scheduler to BACKGROUND_FALLBACK
+                    // (and promote to SurfaceView if View.onDraw is also halted) so startup succeeds without UI!
+                    if (fullCursorEnabled && activeLeaseSessionId == null && renderer != null && sample?.validPos == true) {
+                        renderer.checkSchedulerHealth(
+                            nowMs = nowMs,
+                            overlayVisible = localViewVisible && localSurfaceAlive,
+                            hasPendingWork = true,
+                        )
+                        if (actualCursorHeadDrawSeq.get() == 0L &&
+                            !surfaceFallbackPromoted &&
+                            !rendererSwapInProgress &&
+                            (nowMs - lastRenderFrameElapsedMs) >= 500L
+                        ) {
+                            attemptInPlaceSurfaceRendererPromotion(sessionToken, "startup_bg_draw_stalled")
+                        }
                     }
 
                     // Internal Calibration Debug dual-API read (only when explicitly enabled).
@@ -1076,29 +1206,63 @@ object CursorFxEffectOverlay {
                         }
                     }
 
-                    // Automatic Hybrid State Machine: System-hidden Overlay + Protected Popups + Taskbar + Lease Watchdog.
+                    // Automatic Hybrid State Machine + Background Frame Scheduler Health + Frame Readiness Handshake.
                     val sid = activeLeaseSessionId
-                    if (fullCursorEnabled && sid != null) {
-                        val rendererSleeping = renderer.isSleepingIdle()
-                        val sampleStale = (nowMs - lastValidSampleElapsedMs) > COORD_STALE_FAILSAFE_MS
-                        // When overlay is suppressed/system-hidden, never treat paused drawing as a stall or restart renderer!
-                        val renderStale = !suppressOverlayHeadForFallback && !rendererSleeping && (nowMs - lastRenderFrameElapsedMs) > COORD_STALE_FAILSAFE_MS
-                        if (sampleStale || renderStale || consecutiveNullSamples >= 40) {
-                            val why = when {
-                                sampleStale -> "coordinate_stream_lost"
-                                renderStale -> "render_loop_stalled"
-                                else -> "binder_sampling_failed"
-                            }
-                            watchdogStatusText = "health_fault:$why"
-                            healthFailureCallback?.invoke(why)
-                            break
-                        }
-
-                        // Combine event-driven local View/Surface visibility with off-hot-path WM visibility snapshot.
+                    if (fullCursorEnabled && sid != null && renderer != null) {
                         val popSnap = latestPopups.get()
                         val effectiveVisibility = when {
                             !localViewVisible || !localSurfaceAlive -> OverlayVisibilityMonitor.OverlayVisibility.HIDDEN
                             else -> popSnap.overlayVisibility
+                        }
+                        val overlayVisNow = effectiveVisibility == OverlayVisibilityMonitor.OverlayVisibility.VISIBLE
+
+                        val rendererSleeping = renderer.isSleepingIdle()
+                        val hasPendingWork = !suppressOverlayHeadForFallback && renderer.hasPendingWorkForSample(sample)
+                        if (overlayVisNow && !rendererSwapInProgress) {
+                            renderer.checkSchedulerHealth(
+                                nowMs = nowMs,
+                                overlayVisible = true,
+                                hasPendingWork = hasPendingWork || readinessHandshake.isPending(),
+                            )
+                        }
+
+                        // Track real cursor-head draw stall (separate from valid idle sleep and system-hidden states!).
+                        if (overlayVisNow && hasPendingWork && !suppressOverlayHeadForFallback && !rendererSwapInProgress && hybridMachine.isNativeHiddenConfirmed()) {
+                            if (pendingDrawSinceMs == 0L) {
+                                pendingDrawSinceMs = nowMs
+                            } else if (lastActualCursorHeadDrawElapsedMs >= pendingDrawSinceMs) {
+                                pendingDrawSinceMs = 0L
+                            }
+                        } else {
+                            pendingDrawSinceMs = 0L
+                        }
+
+                        val sampleStale = (nowMs - lastValidSampleElapsedMs) > COORD_STALE_FAILSAFE_MS
+                        val activeHeadDrawStalled = pendingDrawSinceMs > 0L && (nowMs - pendingDrawSinceMs) > 650L
+
+                        if (activeHeadDrawStalled && hybridMachine.isNativeHiddenConfirmed()) {
+                            // NEVER leave user with invisible cursor: immediately reveal Native FIRST, then recover!
+                            readinessHandshake.cancel()
+                            suppressOverlayHeadForFallback = true
+                            val revealed = CursorFxClient.setFullOverlayNativeHiddenDirect(sid, hide = false)
+                            if (revealed) {
+                                hybridMachine.commitBinderHideState(false)
+                                regionPolicy.commitBinderHideState(false)
+                            }
+                            pendingDrawSinceMs = 0L
+                            val promoted = attemptInPlaceSurfaceRendererPromotion(sessionToken, "draw_stalled_in_bg")
+                            if (!promoted) {
+                                watchdogStatusText = "health_fault:cursor_head_draw_stalled"
+                                healthFailureCallback?.invoke("cursor_head_draw_stalled")
+                                break
+                            }
+                        }
+
+                        if (sampleStale || consecutiveNullSamples >= 40) {
+                            val why = if (sampleStale) "coordinate_stream_lost" else "binder_sampling_failed"
+                            watchdogStatusText = "health_fault:$why"
+                            healthFailureCallback?.invoke(why)
+                            break
                         }
 
                         // Evaluate Hybrid State Machine (zero per-frame Binder calls; transition-only!).
@@ -1106,8 +1270,10 @@ object CursorFxEffectOverlay {
                         val geom = currentGeometry
                         if (sample != null && sample.validPos && transform != null && geom != null) {
                             val mapped = transform.map(sample.x, sample.y)
-                            val rendererHealthy = overlayLaidOut && localSurfaceAlive &&
-                                (suppressOverlayHeadForFallback || rendererSleeping || (nowMs - lastRenderFrameElapsedMs) <= 1_000L)
+                            val rendererHealthy = !rendererSwapInProgress &&
+                                overlayLaidOut &&
+                                localSurfaceAlive &&
+                                (suppressOverlayHeadForFallback || rendererSleeping || !activeHeadDrawStalled)
                             val decision = hybridMachine.evaluate(
                                 displayX = mapped.displayX,
                                 displayY = mapped.displayY,
@@ -1128,9 +1294,8 @@ object CursorFxEffectOverlay {
                             if (toggleHide != null) {
                                 if (!toggleHide) {
                                     // Transition -> NATIVE:
-                                    // If overlay is already hidden by system, suppress immediately and reveal native ASAP.
-                                    // If overlay is visible, reveal native FIRST (cached Bitmap + forceHideCursor(false)),
-                                    // then pause overlay cursor head to prevent any missing-cursor gap!
+                                    // Cancel any pending Full Overlay handshake immediately!
+                                    readinessHandshake.cancel()
                                     if (decision.state == HybridCursorStateMachine.HybridState.NATIVE_OVERLAY_HIDDEN) {
                                         suppressOverlayHeadForFallback = true
                                     }
@@ -1142,23 +1307,64 @@ object CursorFxEffectOverlay {
                                     }
                                     renderer.wakeIfIdle()
                                 } else {
-                                    // Transition -> FULL_OVERLAY (only after visibility == VISIBLE & renderer healthy):
-                                    // 1. Enable overlay head & wake renderer first so cursor frame draws immediately.
-                                    // 2. Call forceHideCursor(true) (which also restores stock PointerIcon for contexts).
-                                    // 3. If forceHideCursor(true) fails, revert safely to Native fallback!
-                                    suppressOverlayHeadForFallback = false
-                                    lastRenderFrameElapsedMs = nowMs
-                                    renderer.wakeIfIdle()
-                                    val hiddenOk = CursorFxClient.setFullOverlayNativeHiddenDirect(sid, hide = true)
-                                    if (hiddenOk) {
-                                        hybridMachine.commitBinderHideState(true)
-                                        regionPolicy.commitBinderHideState(true)
-                                    } else {
-                                        suppressOverlayHeadForFallback = true
+                                    // DEV.9 STRICT PRE-HIDE FRAME READINESS HANDSHAKE (Transition -> FULL_OVERLAY):
+                                    // 1. Keep native cursor VISIBLE while requesting a fresh cursor-head frame.
+                                    // 2. If Choreographer doesn't fire within 80ms, escalate to BACKGROUND_FALLBACK.
+                                    // 3. Call forceHideCursor(true) ONLY AFTER actualCursorHeadDrawSeq advances!
+                                    // 4. If handshake times out, keep native visible and perform controlled recovery.
+                                    if (!readinessHandshake.isPending()) {
+                                        suppressOverlayHeadForFallback = false
+                                        readinessHandshake.begin(nowMs, actualCursorHeadDrawSeq.get())
+                                        renderer.requestFrameForHandshake(nowMs)
                                     }
-                                    renderer.wakeIfIdle()
+                                    if (readinessHandshake.elapsedMs(nowMs) >= CursorFrameScheduler.FrameReadinessHandshake.FALLBACK_ESCALATION_MS &&
+                                        !readinessHandshake.hasEscalatedToFallback()
+                                    ) {
+                                        readinessHandshake.markEscalatedToFallback()
+                                        renderer.forceBackgroundFallback(nowMs, "handshake_vsync_timeout")
+                                    }
+                                    when (
+                                        readinessHandshake.evaluate(
+                                            nowMs = nowMs,
+                                            currentDrawSeq = actualCursorHeadDrawSeq.get(),
+                                            lastActualCursorHeadDrawMs = lastActualCursorHeadDrawElapsedMs,
+                                            overlayVisible = overlayVisNow,
+                                            surfaceAlive = localSurfaceAlive && overlayLaidOut,
+                                        )
+                                    ) {
+                                        CursorFrameScheduler.HandshakeOutcome.READY_TO_HIDE_NATIVE -> {
+                                            val hiddenOk = CursorFxClient.setFullOverlayNativeHiddenDirect(sid, hide = true)
+                                            if (hiddenOk) {
+                                                hybridMachine.commitBinderHideState(true)
+                                                regionPolicy.commitBinderHideState(true)
+                                            } else {
+                                                suppressOverlayHeadForFallback = true
+                                            }
+                                            renderer.wakeIfIdle()
+                                        }
+                                        CursorFrameScheduler.HandshakeOutcome.CANCELLED_OVERLAY_UNAVAILABLE -> {
+                                            suppressOverlayHeadForFallback = true
+                                        }
+                                        CursorFrameScheduler.HandshakeOutcome.TIMED_OUT -> {
+                                            // Keep native cursor visible! Attempt controlled in-place SurfaceView recovery.
+                                            suppressOverlayHeadForFallback = true
+                                            val promoted = attemptInPlaceSurfaceRendererPromotion(sessionToken, "handshake_timeout")
+                                            if (!promoted) {
+                                                watchdogStatusText = "health_fault:handshake_frame_timeout"
+                                                healthFailureCallback?.invoke("handshake_frame_timeout")
+                                                break
+                                            }
+                                        }
+                                        CursorFrameScheduler.HandshakeOutcome.WAITING,
+                                        CursorFrameScheduler.HandshakeOutcome.IDLE -> {
+                                            regionStateText = "${decision.state.key}:awaiting_head_frame"
+                                        }
+                                    }
                                 }
                             } else {
+                                if (!decision.drawOverlayHead) {
+                                    readinessHandshake.cancel()
+                                }
                                 suppressOverlayHeadForFallback = !decision.drawOverlayHead
                                 if (prevSuppress != suppressOverlayHeadForFallback) {
                                     renderer.wakeIfIdle()
@@ -1174,7 +1380,8 @@ object CursorFxEffectOverlay {
                                 healthFailureCallback?.invoke("lease_expired")
                                 break
                             }
-                            watchdogStatusText = "healthy(${hybridMachine.currentState().key},lease=4s)"
+                            val schedMode = renderer.schedulerSnapshot().schedulerMode.key
+                            watchdogStatusText = "healthy(${hybridMachine.currentState().key},$schedMode,lease=4s)"
                         }
                     }
 
@@ -1293,10 +1500,11 @@ object CursorFxEffectOverlay {
      */
     private class HardwareNodeCursorView(
         context: Context,
+        private val sessionToken: Long,
         @Volatile private var transform: CursorCoordinateMapper.PreparedTransform,
         @Volatile private var effectConfig: MotionEffectConfig,
         @Volatile private var drawCursorHead: Boolean,
-    ) : View(context), Choreographer.FrameCallback, RendererHandle {
+    ) : View(context), RendererHandle {
 
         private val engine = MotionEffectEngine()
         private val density = resources.displayMetrics.density.coerceAtLeast(1f)
@@ -1305,13 +1513,16 @@ object CursorFxEffectOverlay {
         private val debugPainter = CalibrationDebugPainter()
         private val effectsNode = RenderNode("CursorFxEffects")
         private val locBuf = IntArray(2)
+        private val scheduler = CursorFrameScheduler.Policy()
 
-        @Volatile private var running = false
-        @Volatile private var sleeping = false
+        @Volatile private var pendingForceHandshakeDraw = false
         private var lastVsyncNs = 0L
         private var lastEffectStepMs = 0L
-        private var lastDrawnSampleNs = 0L
-        private var lastDrawnSuppressed = false
+        @Volatile private var lastDrawnSampleNs = 0L
+        @Volatile private var lastDrawnSuppressed = false
+        @Volatile private var activeVsyncCallback: Choreographer.FrameCallback? = null
+        @Volatile private var activeProbeCallback: Choreographer.FrameCallback? = null
+        @Volatile private var activeFallbackRunnable: Runnable? = null
 
         init {
             isFocusable = false
@@ -1331,34 +1542,158 @@ object CursorFxEffectOverlay {
             wakeIfIdle()
         }
 
-        override fun startLoop() {
-            if (running) return
-            running = true
-            sleeping = false
+        override fun startLoop(initialMode: CursorFrameScheduler.SchedulerMode) {
+            if (scheduler.isRunning()) return
+            val nowMs = SystemClock.elapsedRealtime()
+            val gen = scheduler.start(nowMs, initialMode)
             lastVsyncNs = 0L
-            Choreographer.getInstance().postFrameCallback(this)
+            scheduleNextOnMain(initialMode, gen, immediate = true)
         }
 
         override fun stopLoop() {
-            running = false
-            sleeping = false
-            Choreographer.getInstance().removeFrameCallback(this)
-            engine.reset()
-            effectsNode.discardDisplayList()
+            scheduler.stop()
+            pendingForceHandshakeDraw = false
+            mainHandler.post {
+                cancelPendingCallbacksLockedOnMain()
+                engine.reset()
+                effectsNode.discardDisplayList()
+            }
         }
 
-        override fun isSleepingIdle(): Boolean = running && sleeping
+        override fun isSleepingIdle(): Boolean = scheduler.isSleepingIdle()
+
+        override fun schedulerSnapshot(): CursorFrameScheduler.FrameTimestamps =
+            CursorFrameScheduler.FrameTimestamps(
+                lastValidSampleMs = lastValidSampleElapsedMs,
+                lastScheduledFrameMs = scheduler.lastScheduledFrameMs(),
+                lastActualCallbackMs = scheduler.lastActualCallbackMs(),
+                lastActualCursorHeadDrawMs = lastActualCursorHeadDrawElapsedMs,
+                lastSurfaceSubmissionMs = lastSurfaceSubmissionElapsedMs,
+                cursorHeadDrawSeq = actualCursorHeadDrawSeq.get(),
+                submissionSignalKind = lastSubmissionSignalKind,
+                rendererIdle = scheduler.isSleepingIdle(),
+                schedulerMode = scheduler.mode(),
+                schedulerGeneration = scheduler.generation(),
+                stallReason = scheduler.stallReason(),
+                fallbackSwitchCount = scheduler.fallbackSwitchCount(),
+                primaryRecoveryCount = scheduler.primaryRecoveryCount(),
+            )
+
+        override fun hasPendingWorkForSample(sample: CursorFxClient.CursorFrameSample?): Boolean {
+            if (pendingForceHandshakeDraw) return true
+            if (sample != null && sample.validPos && sample.sampleTimeNs != lastDrawnSampleNs) return true
+            if (lastDrawnSuppressed != suppressOverlayHeadForFallback) return true
+            if (drawCursorHead && !suppressOverlayHeadForFallback && sample != null) {
+                val asset = resolveAsset(sample.pointerType)
+                if (asset?.isAnimated == true) return true
+            }
+            val eff = effectConfig
+            if (eff.enabled && eff.type != MotionEffectType.NONE) {
+                if (engine.activeParticleCount > 0 || eff.type == MotionEffectType.NEON_GLOW || eff.type == MotionEffectType.HIGHLIGHT_RING) {
+                    return true
+                }
+            }
+            return false
+        }
 
         override fun wakeIfIdle() {
-            if (!running) return
-            if (sleeping) {
-                sleeping = false
-                lastRenderFrameElapsedMs = SystemClock.elapsedRealtime()
-                post {
-                    if (running) Choreographer.getInstance().postFrameCallback(this)
+            if (!scheduler.isRunning()) return
+            val nowMs = SystemClock.elapsedRealtime()
+            val wake = scheduler.wakeFromIdle(nowMs)
+            if (wake != null) {
+                scheduleNextOnMain(wake.first, wake.second, immediate = true)
+            }
+        }
+
+        override fun requestFrameForHandshake(nowMs: Long) {
+            if (!scheduler.isRunning()) return
+            pendingForceHandshakeDraw = true
+            val wake = scheduler.wakeFromIdle(nowMs)
+            val mode = wake?.first ?: scheduler.mode()
+            val gen = wake?.second ?: scheduler.generation()
+            scheduleNextOnMain(mode, gen, immediate = true)
+        }
+
+        override fun checkSchedulerHealth(nowMs: Long, overlayVisible: Boolean, hasPendingWork: Boolean) {
+            if (!scheduler.isRunning()) return
+            val hz = transform.geometry.refreshRateHz
+            if (scheduler.shouldSwitchToBackgroundFallback(nowMs, hz, overlayVisible, hasPendingWork)) {
+                forceBackgroundFallback(nowMs, "choreographer_bba_stall")
+                return
+            }
+            val probeToken = scheduler.maybeBeginVsyncRecoveryProbe(nowMs, hz)
+            if (probeToken != null) {
+                mainHandler.post {
+                    if (!scheduler.isRunning() || scheduler.mode() != CursorFrameScheduler.SchedulerMode.BACKGROUND_FALLBACK) {
+                        return@post
+                    }
+                    activeProbeCallback?.let { runCatching { Choreographer.getInstance().removeFrameCallback(it) } }
+                    val cb = Choreographer.FrameCallback {
+                        val firedAt = SystemClock.elapsedRealtime()
+                        val newGen = scheduler.onVsyncProbeFired(probeToken, firedAt, transform.geometry.refreshRateHz)
+                        if (newGen != null) {
+                            cancelPendingCallbacksLockedOnMain()
+                            scheduleNextOnMain(CursorFrameScheduler.SchedulerMode.VSYNC_PRIMARY, newGen, immediate = true)
+                        }
+                    }
+                    activeProbeCallback = cb
+                    Choreographer.getInstance().postFrameCallback(cb)
                 }
-            } else {
-                postInvalidateOnAnimation()
+            }
+        }
+
+        override fun forceBackgroundFallback(nowMs: Long, reason: String) {
+            if (!scheduler.isRunning()) return
+            val gen = scheduler.switchToBackgroundFallback(nowMs, reason)
+            mainHandler.post {
+                if (!scheduler.isValidCallback(gen, CursorFrameScheduler.SchedulerMode.BACKGROUND_FALLBACK)) return@post
+                cancelPendingCallbacksLockedOnMain()
+                scheduleNextOnMain(CursorFrameScheduler.SchedulerMode.BACKGROUND_FALLBACK, gen, immediate = true)
+            }
+        }
+
+        private fun cancelPendingCallbacksLockedOnMain() {
+            activeVsyncCallback?.let { runCatching { Choreographer.getInstance().removeFrameCallback(it) } }
+            activeVsyncCallback = null
+            activeProbeCallback?.let { runCatching { Choreographer.getInstance().removeFrameCallback(it) } }
+            activeProbeCallback = null
+            activeFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+            activeFallbackRunnable = null
+        }
+
+        private fun scheduleNextOnMain(mode: CursorFrameScheduler.SchedulerMode, gen: Long, immediate: Boolean) {
+            mainHandler.post {
+                if (!scheduler.isValidCallback(gen, mode)) return@post
+                val nowElapsed = SystemClock.elapsedRealtime()
+                scheduler.recordScheduled(nowElapsed, mode)
+                if (mode == CursorFrameScheduler.SchedulerMode.VSYNC_PRIMARY) {
+                    activeFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+                    activeFallbackRunnable = null
+                    activeVsyncCallback?.let { runCatching { Choreographer.getInstance().removeFrameCallback(it) } }
+                    val cb = Choreographer.FrameCallback { frameTimeNanos ->
+                        activeVsyncCallback = null
+                        onSchedulerTick(frameTimeNanos, gen, CursorFrameScheduler.SchedulerMode.VSYNC_PRIMARY)
+                    }
+                    activeVsyncCallback = cb
+                    Choreographer.getInstance().postFrameCallback(cb)
+                } else {
+                    activeVsyncCallback?.let { runCatching { Choreographer.getInstance().removeFrameCallback(it) } }
+                    activeVsyncCallback = null
+                    activeFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+                    val runnable = Runnable {
+                        activeFallbackRunnable = null
+                        onSchedulerTick(SystemClock.elapsedRealtimeNanos(), gen, CursorFrameScheduler.SchedulerMode.BACKGROUND_FALLBACK)
+                    }
+                    activeFallbackRunnable = runnable
+                    val nowUptime = SystemClock.uptimeMillis()
+                    if (immediate) {
+                        mainHandler.postAtTime(runnable, nowUptime)
+                    } else {
+                        val targetElapsed = scheduler.nextFallbackScheduleTimeMs(nowElapsed, transform.geometry.refreshRateHz)
+                        val delayMs = (targetElapsed - nowElapsed).coerceAtLeast(0L)
+                        mainHandler.postAtTime(runnable, nowUptime + delayMs)
+                    }
+                }
             }
         }
 
@@ -1367,6 +1702,7 @@ object CursorFxEffectOverlay {
             localViewVisible = visibility == VISIBLE
             requestImmediateVisibilityCheck()
             samplerThread?.let { LockSupport.unpark(it) }
+            if (visibility == VISIBLE) wakeIfIdle()
         }
 
         override fun onVisibilityAggregated(isVisible: Boolean) {
@@ -1374,6 +1710,7 @@ object CursorFxEffectOverlay {
             localViewVisible = isVisible
             requestImmediateVisibilityCheck()
             samplerThread?.let { LockSupport.unpark(it) }
+            if (isVisible) wakeIfIdle()
         }
 
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -1396,8 +1733,11 @@ object CursorFxEffectOverlay {
             }
         }
 
-        override fun doFrame(frameTimeNanos: Long) {
-            if (!running) return
+        private fun onSchedulerTick(frameTimeNanos: Long, gen: Long, mode: CursorFrameScheduler.SchedulerMode) {
+            if (!scheduler.isValidCallback(gen, mode)) return
+            val nowElapsed = SystemClock.elapsedRealtime()
+            scheduler.recordTickExecuted(nowElapsed, mode)
+
             val geom = transform.geometry
             val vsyncPeriodNs = (1_000_000_000.0 / geom.refreshRateHz.coerceIn(30f, 240f)).toLong()
             val dropped = lastVsyncNs > 0L && (frameTimeNanos - lastVsyncNs) > (vsyncPeriodNs * 16L / 10L)
@@ -1407,8 +1747,9 @@ object CursorFxEffectOverlay {
             val nowMs = SystemClock.uptimeMillis()
             val hasNewSample = sample != null && sample.validPos && sample.sampleTimeNs != lastDrawnSampleNs
             val suppressChanged = lastDrawnSuppressed != suppressOverlayHeadForFallback
+            val forceDraw = pendingForceHandshakeDraw
 
-            // ANI animation keeps VSync ticking cleanly even when cursor is stationary!
+            // ANI animation keeps ticking cleanly even when cursor is stationary and app is in background!
             val activeAsset = if (drawCursorHead && !suppressOverlayHeadForFallback && sample != null) resolveAsset(sample.pointerType) else null
             val aniTicking = activeAsset?.isAnimated == true
 
@@ -1430,21 +1771,22 @@ object CursorFxEffectOverlay {
                 }
             }
 
-            val needDraw = hasNewSample || suppressChanged || effectsActive || aniTicking || calibrationDebugEnabled
+            val needDraw = forceDraw || hasNewSample || suppressChanged || effectsActive || aniTicking || calibrationDebugEnabled
             if (needDraw) {
+                // Uses View.invalidate() (CALLBACK_TRAVERSAL = 3), NEVER postInvalidateOnAnimation (CALLBACK_ANIMATION = 1)!
                 invalidate()
             }
 
             if (sample != null && sample.validPos) {
-                lastRenderFrameElapsedMs = SystemClock.elapsedRealtime()
+                lastRenderFrameElapsedMs = nowElapsed
                 val ageNs = (SystemClock.elapsedRealtimeNanos() - sample.sampleTimeNs).coerceAtLeast(0L)
                 metrics.recordRenderFrame(ageNs, dropped, effectSkipped, engine.activeParticleCount, SystemClock.elapsedRealtimeNanos())
             }
 
             if (needDraw) {
-                Choreographer.getInstance().postFrameCallback(this)
+                scheduleNextOnMain(mode, gen, immediate = false)
             } else {
-                sleeping = true
+                scheduler.enterIdleSleep()
             }
         }
 
@@ -1480,6 +1822,9 @@ object CursorFxEffectOverlay {
             val t = transform
             var activeFrame: CursorRenderCache.CachedFrame? = null
             var drawnMapped: CursorCoordinateMapper.MappedPoint? = null
+            var bitmapPresent = false
+            var bitmapRecycled = true
+            var isValidTypeNull = false
 
             // 2. Draw cursor head using precomputed transform + exact pixel RectF (zero hidden density scaling).
             if (drawCursorHead && !suppressOverlayHeadForFallback) {
@@ -1487,13 +1832,15 @@ object CursorFxEffectOverlay {
                 if (cache != null) {
                     val resolution = CursorRoleRegistry.resolve(sample.pointerType, cache.oemRoleOverrides)
                     if (resolution is CursorRoleRegistry.RoleResolution.Hidden) {
-                        signalFirstFrameReadyIfGatesMet()
+                        isValidTypeNull = true
                     } else {
                         val role = (resolution as CursorRoleRegistry.RoleResolution.Mapped).role
                         val asset = cache.assetFor(role)
                         if (asset != null) {
                             val frame = asset.frameAt(SystemClock.uptimeMillis())
-                            if (!frame.bitmap.isRecycled) {
+                            bitmapPresent = true
+                            bitmapRecycled = frame.bitmap.isRecycled
+                            if (!bitmapRecycled) {
                                 activeFrame = frame
                                 val mapped = t.map(sample.x, sample.y, frame.hotspotX, frame.hotspotY)
                                 drawnMapped = mapped
@@ -1504,13 +1851,33 @@ object CursorFxEffectOverlay {
                                     mapped.drawTop + frame.bitmap.height,
                                 )
                                 canvas.drawBitmap(frame.bitmap, null, cursorDstRect, cursorPaint)
-                                signalFirstFrameReadyIfGatesMet()
                             }
                         }
                     }
                 }
-            } else if (drawCursorHead && suppressOverlayHeadForFallback) {
+            }
+
+            // DEV.9 STRICT DRAW VERIFICATION: only record cursor-head draw & advance handshake seq when
+            // bitmap was genuinely drawn (or valid TYPE_NULL handled) for the active session!
+            val validHeadDraw = drawCursorHead && CursorFrameScheduler.isCursorHeadFrameValid(
+                bitmapPresent = bitmapPresent,
+                bitmapRecycled = bitmapRecycled,
+                headSuppressed = suppressOverlayHeadForFallback,
+                hasValidSample = sample.validPos,
+                surfaceAvailable = overlayLaidOut && localSurfaceAlive && canvas.width > 0 && canvas.height > 0,
+                sessionMatches = sessionToken == overlaySessionToken.get(),
+                isValidTypeNull = isValidTypeNull,
+            )
+            if (validHeadDraw) {
+                val doneMs = SystemClock.elapsedRealtime()
+                pendingForceHandshakeDraw = false
+                lastActualCursorHeadDrawElapsedMs = doneMs
+                lastSurfaceSubmissionElapsedMs = doneMs
+                lastSubmissionSignalKind = "view_on_draw_completed"
+                lastRenderFrameElapsedMs = doneMs
+                actualCursorHeadDrawSeq.incrementAndGet()
                 signalFirstFrameReadyIfGatesMet()
+                samplerThread?.let { LockSupport.unpark(it) }
             }
 
             // 3. Draw Calibration Debug crosshair + HUD ONLY when explicitly toggled ON.
@@ -1539,11 +1906,13 @@ object CursorFxEffectOverlay {
     }
 
     /**
-     * Experimental off-UI-thread Hardware SurfaceView pipeline (`lockHardwareCanvas()`):
-     * isolates cursor rendering completely from Android main thread Compose UI work.
+     * Off-UI-thread Hardware SurfaceView pipeline (`lockHardwareCanvas()` + `unlockCanvasAndPost()`):
+     * completely bypasses `ViewRootImpl` and `Choreographer.CALLBACK_ANIMATION` in `BACKGROUND_FALLBACK`
+     * mode, serving both explicit SurfaceView selection and automatic DEV.9 in-place background recovery.
      */
     private class HardwareSurfaceCursorView(
         context: Context,
+        private val sessionToken: Long,
         @Volatile private var transform: CursorCoordinateMapper.PreparedTransform,
         @Volatile private var effectConfig: MotionEffectConfig,
         @Volatile private var drawCursorHead: Boolean,
@@ -1555,22 +1924,19 @@ object CursorFxEffectOverlay {
         private val cursorDstRect = RectF()
         private val debugPainter = CalibrationDebugPainter()
         private val locBuf = IntArray(2)
+        private val scheduler = CursorFrameScheduler.Policy()
 
         private var renderThread: HandlerThread? = null
-        private var renderHandler: Handler? = null
+        @Volatile private var renderHandler: Handler? = null
         @Volatile private var surfaceReady = false
-        @Volatile private var running = false
-        @Volatile private var sleeping = false
+        @Volatile private var pendingForceHandshakeDraw = false
         private var lastVsyncNs = 0L
         private var lastEffectStepMs = 0L
-        private var lastDrawnSampleNs = 0L
-        private var lastDrawnSuppressed = false
-
-        private val frameCallback = object : Choreographer.FrameCallback {
-            override fun doFrame(frameTimeNanos: Long) {
-                renderTick(frameTimeNanos)
-            }
-        }
+        @Volatile private var lastDrawnSampleNs = 0L
+        @Volatile private var lastDrawnSuppressed = false
+        @Volatile private var activeVsyncCallback: Choreographer.FrameCallback? = null
+        @Volatile private var activeProbeCallback: Choreographer.FrameCallback? = null
+        @Volatile private var activeFallbackRunnable: Runnable? = null
 
         init {
             isFocusable = false
@@ -1592,20 +1958,24 @@ object CursorFxEffectOverlay {
             wakeIfIdle()
         }
 
-        override fun startLoop() {
-            if (running) return
-            running = true
+        override fun startLoop(initialMode: CursorFrameScheduler.SchedulerMode) {
+            if (scheduler.isRunning()) return
             val ht = HandlerThread("cursorfx_hw_surface", Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
             renderThread = ht
             renderHandler = Handler(ht.looper)
-            wakeIfIdle()
+            val gen = scheduler.start(SystemClock.elapsedRealtime(), initialMode)
+            lastVsyncNs = 0L
+            if (surfaceReady) {
+                scheduleNextOnRenderThread(initialMode, gen, immediate = true)
+            }
         }
 
         override fun stopLoop() {
-            running = false
-            sleeping = false
-            renderHandler?.post {
-                runCatching { Choreographer.getInstance().removeFrameCallback(frameCallback) }
+            scheduler.stop()
+            pendingForceHandshakeDraw = false
+            val h = renderHandler
+            h?.post {
+                cancelPendingOnRenderThread()
                 engine.reset()
             }
             renderThread?.quitSafely()
@@ -1613,16 +1983,141 @@ object CursorFxEffectOverlay {
             renderHandler = null
         }
 
-        override fun isSleepingIdle(): Boolean = running && sleeping
+        override fun isSleepingIdle(): Boolean = scheduler.isSleepingIdle()
+
+        override fun schedulerSnapshot(): CursorFrameScheduler.FrameTimestamps =
+            CursorFrameScheduler.FrameTimestamps(
+                lastValidSampleMs = lastValidSampleElapsedMs,
+                lastScheduledFrameMs = scheduler.lastScheduledFrameMs(),
+                lastActualCallbackMs = scheduler.lastActualCallbackMs(),
+                lastActualCursorHeadDrawMs = lastActualCursorHeadDrawElapsedMs,
+                lastSurfaceSubmissionMs = lastSurfaceSubmissionElapsedMs,
+                cursorHeadDrawSeq = actualCursorHeadDrawSeq.get(),
+                submissionSignalKind = lastSubmissionSignalKind,
+                rendererIdle = scheduler.isSleepingIdle(),
+                schedulerMode = scheduler.mode(),
+                schedulerGeneration = scheduler.generation(),
+                stallReason = scheduler.stallReason(),
+                fallbackSwitchCount = scheduler.fallbackSwitchCount(),
+                primaryRecoveryCount = scheduler.primaryRecoveryCount(),
+            )
+
+        override fun hasPendingWorkForSample(sample: CursorFxClient.CursorFrameSample?): Boolean {
+            if (pendingForceHandshakeDraw) return true
+            if (sample != null && sample.validPos && sample.sampleTimeNs != lastDrawnSampleNs) return true
+            if (lastDrawnSuppressed != suppressOverlayHeadForFallback) return true
+            if (drawCursorHead && !suppressOverlayHeadForFallback && sample != null) {
+                val cache = renderCacheRef.get()
+                val res = CursorRoleRegistry.resolve(sample.pointerType, cache?.oemRoleOverrides ?: emptyMap()) as? CursorRoleRegistry.RoleResolution.Mapped
+                if (res != null && cache?.assetFor(res.role)?.isAnimated == true) return true
+            }
+            val eff = effectConfig
+            if (eff.enabled && eff.type != MotionEffectType.NONE) {
+                if (engine.activeParticleCount > 0 || eff.type == MotionEffectType.NEON_GLOW || eff.type == MotionEffectType.HIGHLIGHT_RING) {
+                    return true
+                }
+            }
+            return false
+        }
 
         override fun wakeIfIdle() {
-            if (!running || !surfaceReady) return
-            if (sleeping || lastVsyncNs == 0L) {
-                sleeping = false
-                lastRenderFrameElapsedMs = SystemClock.elapsedRealtime()
+            if (!scheduler.isRunning() || !surfaceReady) return
+            val wake = scheduler.wakeFromIdle(SystemClock.elapsedRealtime())
+            if (wake != null) {
+                scheduleNextOnRenderThread(wake.first, wake.second, immediate = true)
+            }
+        }
+
+        override fun requestFrameForHandshake(nowMs: Long) {
+            if (!scheduler.isRunning() || !surfaceReady) return
+            pendingForceHandshakeDraw = true
+            val wake = scheduler.wakeFromIdle(nowMs)
+            val mode = wake?.first ?: scheduler.mode()
+            val gen = wake?.second ?: scheduler.generation()
+            scheduleNextOnRenderThread(mode, gen, immediate = true)
+        }
+
+        override fun checkSchedulerHealth(nowMs: Long, overlayVisible: Boolean, hasPendingWork: Boolean) {
+            if (!scheduler.isRunning() || !surfaceReady) return
+            val hz = transform.geometry.refreshRateHz
+            if (scheduler.shouldSwitchToBackgroundFallback(nowMs, hz, overlayVisible, hasPendingWork)) {
+                forceBackgroundFallback(nowMs, "surface_choreographer_bba_stall")
+                return
+            }
+            val probeToken = scheduler.maybeBeginVsyncRecoveryProbe(nowMs, hz)
+            if (probeToken != null) {
                 renderHandler?.post {
-                    if (running && surfaceReady) {
-                        Choreographer.getInstance().postFrameCallback(frameCallback)
+                    if (!scheduler.isRunning() || scheduler.mode() != CursorFrameScheduler.SchedulerMode.BACKGROUND_FALLBACK) {
+                        return@post
+                    }
+                    activeProbeCallback?.let { runCatching { Choreographer.getInstance().removeFrameCallback(it) } }
+                    val cb = Choreographer.FrameCallback {
+                        val firedAt = SystemClock.elapsedRealtime()
+                        val newGen = scheduler.onVsyncProbeFired(probeToken, firedAt, transform.geometry.refreshRateHz)
+                        if (newGen != null) {
+                            cancelPendingOnRenderThread()
+                            scheduleNextOnRenderThread(CursorFrameScheduler.SchedulerMode.VSYNC_PRIMARY, newGen, immediate = true)
+                        }
+                    }
+                    activeProbeCallback = cb
+                    runCatching { Choreographer.getInstance().postFrameCallback(cb) }
+                }
+            }
+        }
+
+        override fun forceBackgroundFallback(nowMs: Long, reason: String) {
+            if (!scheduler.isRunning()) return
+            val gen = scheduler.switchToBackgroundFallback(nowMs, reason)
+            renderHandler?.post {
+                if (!scheduler.isValidCallback(gen, CursorFrameScheduler.SchedulerMode.BACKGROUND_FALLBACK)) return@post
+                cancelPendingOnRenderThread()
+                if (surfaceReady) {
+                    scheduleNextOnRenderThread(CursorFrameScheduler.SchedulerMode.BACKGROUND_FALLBACK, gen, immediate = true)
+                }
+            }
+        }
+
+        private fun cancelPendingOnRenderThread() {
+            activeVsyncCallback?.let { runCatching { Choreographer.getInstance().removeFrameCallback(it) } }
+            activeVsyncCallback = null
+            activeProbeCallback?.let { runCatching { Choreographer.getInstance().removeFrameCallback(it) } }
+            activeProbeCallback = null
+            activeFallbackRunnable?.let { renderHandler?.removeCallbacks(it) }
+            activeFallbackRunnable = null
+        }
+
+        private fun scheduleNextOnRenderThread(mode: CursorFrameScheduler.SchedulerMode, gen: Long, immediate: Boolean) {
+            val h = renderHandler ?: return
+            h.post {
+                if (!surfaceReady || !scheduler.isValidCallback(gen, mode)) return@post
+                val nowElapsed = SystemClock.elapsedRealtime()
+                scheduler.recordScheduled(nowElapsed, mode)
+                if (mode == CursorFrameScheduler.SchedulerMode.VSYNC_PRIMARY) {
+                    activeFallbackRunnable?.let { h.removeCallbacks(it) }
+                    activeFallbackRunnable = null
+                    activeVsyncCallback?.let { runCatching { Choreographer.getInstance().removeFrameCallback(it) } }
+                    val cb = Choreographer.FrameCallback { frameTimeNanos ->
+                        activeVsyncCallback = null
+                        renderTick(frameTimeNanos, gen, CursorFrameScheduler.SchedulerMode.VSYNC_PRIMARY)
+                    }
+                    activeVsyncCallback = cb
+                    Choreographer.getInstance().postFrameCallback(cb)
+                } else {
+                    activeVsyncCallback?.let { runCatching { Choreographer.getInstance().removeFrameCallback(it) } }
+                    activeVsyncCallback = null
+                    activeFallbackRunnable?.let { h.removeCallbacks(it) }
+                    val runnable = Runnable {
+                        activeFallbackRunnable = null
+                        renderTick(SystemClock.elapsedRealtimeNanos(), gen, CursorFrameScheduler.SchedulerMode.BACKGROUND_FALLBACK)
+                    }
+                    activeFallbackRunnable = runnable
+                    val nowUptime = SystemClock.uptimeMillis()
+                    if (immediate) {
+                        h.postAtTime(runnable, nowUptime)
+                    } else {
+                        val targetElapsed = scheduler.nextFallbackScheduleTimeMs(nowElapsed, transform.geometry.refreshRateHz)
+                        val delayMs = (targetElapsed - nowElapsed).coerceAtLeast(0L)
+                        h.postAtTime(runnable, nowUptime + delayMs)
                     }
                 }
             }
@@ -1644,7 +2139,10 @@ object CursorFxEffectOverlay {
             )
             requestImmediateVisibilityCheck()
             samplerThread?.let { LockSupport.unpark(it) }
-            wakeIfIdle()
+            if (scheduler.isRunning()) {
+                pendingForceHandshakeDraw = true
+                scheduleNextOnRenderThread(scheduler.mode(), scheduler.generation(), immediate = true)
+            }
         }
 
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -1661,19 +2159,25 @@ object CursorFxEffectOverlay {
                     canvasHeight = height.coerceAtLeast(1),
                 ),
             )
-            wakeIfIdle()
+            if (scheduler.isRunning()) {
+                scheduleNextOnRenderThread(scheduler.mode(), scheduler.generation(), immediate = true)
+            }
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             surfaceReady = false
             localSurfaceAlive = false
             overlayLaidOut = false
+            renderHandler?.post { cancelPendingOnRenderThread() }
             requestImmediateVisibilityCheck()
             samplerThread?.let { LockSupport.unpark(it) }
         }
 
-        private fun renderTick(frameTimeNanos: Long) {
-            if (!running || !surfaceReady) return
+        private fun renderTick(frameTimeNanos: Long, gen: Long, mode: CursorFrameScheduler.SchedulerMode) {
+            if (!surfaceReady || !scheduler.isValidCallback(gen, mode)) return
+            val nowElapsed = SystemClock.elapsedRealtime()
+            scheduler.recordTickExecuted(nowElapsed, mode)
+
             val t = transform
             val vsyncPeriodNs = (1_000_000_000.0 / t.geometry.refreshRateHz.coerceIn(30f, 240f)).toLong()
             val dropped = lastVsyncNs > 0L && (frameTimeNanos - lastVsyncNs) > (vsyncPeriodNs * 16L / 10L)
@@ -1700,6 +2204,7 @@ object CursorFxEffectOverlay {
 
             val hasNewSample = sample != null && sample.validPos && sample.sampleTimeNs != lastDrawnSampleNs
             val suppressChanged = lastDrawnSuppressed != suppressOverlayHeadForFallback
+            val forceDraw = pendingForceHandshakeDraw
             val cache = renderCacheRef.get()
             val roleRes = sample?.let { CursorRoleRegistry.resolve(it.pointerType, cache?.oemRoleOverrides ?: emptyMap()) }
             val asset = if (drawCursorHead && !suppressOverlayHeadForFallback && roleRes is CursorRoleRegistry.RoleResolution.Mapped) {
@@ -1707,9 +2212,13 @@ object CursorFxEffectOverlay {
             } else null
             val aniTicking = asset?.isAnimated == true
 
-            if (hasNewSample || suppressChanged || effectsActive || aniTicking || calibrationDebugEnabled) {
+            if (forceDraw || hasNewSample || suppressChanged || effectsActive || aniTicking || calibrationDebugEnabled) {
                 val canvas = runCatching { holder.lockHardwareCanvas() }.getOrNull()
                 if (canvas != null) {
+                    var bitmapPresent = false
+                    var bitmapRecycled = true
+                    var isValidTypeNull = false
+                    var unlockedOk = false
                     try {
                         lastDrawnSuppressed = suppressOverlayHeadForFallback
                         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
@@ -1721,7 +2230,9 @@ object CursorFxEffectOverlay {
                         if (drawCursorHead && !suppressOverlayHeadForFallback && sample != null && sample.validPos && asset != null) {
                             lastDrawnSampleNs = sample.sampleTimeNs
                             val frame = asset.frameAt(nowMs)
-                            if (!frame.bitmap.isRecycled) {
+                            bitmapPresent = true
+                            bitmapRecycled = frame.bitmap.isRecycled
+                            if (!bitmapRecycled) {
                                 activeFrame = frame
                                 val mapped = t.map(sample.x, sample.y, frame.hotspotX, frame.hotspotY)
                                 drawnMapped = mapped
@@ -1733,10 +2244,11 @@ object CursorFxEffectOverlay {
                                 )
                                 canvas.drawBitmap(frame.bitmap, null, cursorDstRect, cursorPaint)
                             }
-                            signalFirstFrameReadyIfGatesMet()
-                        } else if (drawCursorHead && sample != null && sample.validPos && (suppressOverlayHeadForFallback || roleRes is CursorRoleRegistry.RoleResolution.Hidden)) {
+                        } else if (drawCursorHead && sample != null && sample.validPos) {
                             lastDrawnSampleNs = sample.sampleTimeNs
-                            signalFirstFrameReadyIfGatesMet()
+                            if (!suppressOverlayHeadForFallback && roleRes is CursorRoleRegistry.RoleResolution.Hidden) {
+                                isValidTypeNull = true
+                            }
                         }
                         if (calibrationDebugEnabled && sample != null && sample.validPos) {
                             val m = drawnMapped ?: t.map(sample.x, sample.y)
@@ -1754,29 +2266,51 @@ object CursorFxEffectOverlay {
                             debugPainter.draw(canvas, m, cal, activeTaskbarRect, t.geometry.overlayOriginX, t.geometry.overlayOriginY)
                         }
                     } finally {
-                        runCatching { holder.unlockCanvasAndPost(canvas) }
+                        unlockedOk = runCatching { holder.unlockCanvasAndPost(canvas) }.isSuccess
+                    }
+
+                    val validHeadDraw = unlockedOk && drawCursorHead && sample != null && CursorFrameScheduler.isCursorHeadFrameValid(
+                        bitmapPresent = bitmapPresent,
+                        bitmapRecycled = bitmapRecycled,
+                        headSuppressed = suppressOverlayHeadForFallback,
+                        hasValidSample = sample.validPos,
+                        surfaceAvailable = surfaceReady && overlayLaidOut && localSurfaceAlive,
+                        sessionMatches = sessionToken == overlaySessionToken.get(),
+                        isValidTypeNull = isValidTypeNull,
+                    )
+                    if (validHeadDraw) {
+                        val doneMs = SystemClock.elapsedRealtime()
+                        pendingForceHandshakeDraw = false
+                        lastActualCursorHeadDrawElapsedMs = doneMs
+                        lastSurfaceSubmissionElapsedMs = doneMs
+                        lastSubmissionSignalKind = "surface_unlock_and_post"
+                        lastRenderFrameElapsedMs = doneMs
+                        actualCursorHeadDrawSeq.incrementAndGet()
+                        signalFirstFrameReadyIfGatesMet()
+                        samplerThread?.let { LockSupport.unpark(it) }
                     }
                 }
                 if (sample != null && sample.validPos) {
-                    lastRenderFrameElapsedMs = SystemClock.elapsedRealtime()
+                    lastRenderFrameElapsedMs = nowElapsed
                     val ageNs = (SystemClock.elapsedRealtimeNanos() - sample.sampleTimeNs).coerceAtLeast(0L)
                     metrics.recordRenderFrame(ageNs, dropped, effectSkipped, engine.activeParticleCount, SystemClock.elapsedRealtimeNanos())
                 }
-                Choreographer.getInstance().postFrameCallback(frameCallback)
+                scheduleNextOnRenderThread(mode, gen, immediate = false)
             } else {
-                sleeping = true
+                scheduler.enterIdleSleep()
             }
         }
     }
 
-    /** Strictly enforces all DEV.4 pre-hide readiness gates before `forceHideCursor(true)` can proceed. */
+    /** Strictly enforces all DEV.4/DEV.9 pre-hide readiness gates before `forceHideCursor(true)` can proceed. */
     private fun signalFirstFrameReadyIfGatesMet() {
         val d = firstFrameReadyDeferred ?: return
         if (d.isCompleted) return
         val hasLayout = overlayLaidOut
         val hasTransform = preparedTransformRef.get() != null
         val hasSample = latestSample.get()?.validPos == true
-        if (hasLayout && hasTransform && hasSample) {
+        val hasDrawnHead = actualCursorHeadDrawSeq.get() > 0L && lastActualCursorHeadDrawElapsedMs > 0L
+        if (hasLayout && hasTransform && hasSample && hasDrawnHead) {
             d.complete(true)
         }
     }

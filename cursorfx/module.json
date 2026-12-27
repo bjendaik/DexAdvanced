@@ -5,37 +5,35 @@
     "en": "Cursor Effects",
     "vi": "Hiệu ứng con trỏ"
   },
-  "version": "0.1.0-dev.8",
+  "version": "0.1.0-dev.9",
   "releaseNotes": {
-    "version": "0.1.0-dev.8",
+    "version": "0.1.0-dev.9",
     "releaseDate": "2026-12-27",
     "translations": {
       "en": {
         "features": [
-          "Hybrid Stability & Background Runtime: decoupled CursorFX runtime from Activity/Compose UI lifecycle via an application-scoped specialUse Foreground Service (CursorFxRuntimeService) so closing DexAdvanced with X, minimizing, or switching apps keeps the custom cursor, ANI animations, motion effects, DeX display listener, and Samsung pointer size sync running seamlessly in the background.",
-          "Added off-hot-path OverlayVisibilityMonitor (authoritative in-process Binder WindowManager dump with zero shell spawning, plus event-driven View/Surface callbacks and hysteresis) and expanded HybridCursorStateMachine to 5 priority states (FULL_OVERLAY, NATIVE_OVERLAY_HIDDEN, NATIVE_PROTECTED_WINDOW, NATIVE_SYSTEM_REGION, RECOVERY)."
+          "Background Frame Recovery & DeX App Drawer Fix: introduced an automatic dual-mode Background Frame Scheduler (VSYNC_PRIMARY + monotonic-clock BACKGROUND_FALLBACK paced to the real DeX display refresh rate) that detects Samsung CoreRune.SYSPERF_ACTIVE_APP_BBA_ENABLE Choreographer background callback suppression without touching hidden framework fields and automatically returns to VSYNC_PRIMARY once VSync probes stabilize.",
+          "Added a strict pre-hide Frame Readiness Handshake and separated sample/schedule/callback/cursor-head-draw/submission timestamps so forceHideCursor(true) is never called until a real post-handshake cursor-head frame has completed drawing."
         ],
         "fixes": [
-          "Fixed custom cursor vanishing completely when Android/Samsung WindowManager force-hides TYPE_APPLICATION_OVERLAY (e.g. Samsung Settings, permission/security dialogs, or SAF File Pickers setting HIDE_NON_SYSTEM_OVERLAY_WINDOWS, even unfocused): CursorFX now switches immediately to whole-display cached Native Bitmap fallback and automatically restores Full Cursor Overlay when the hiding window closes.",
-          "Fixed missing cursor over Samsung DeX taskbar App Drawer, system popups (Notification, Quick Settings, Calendar, Search, Volume/Wi-Fi/BT, context menus), and File Pickers (DocumentsUI / Samsung My Files) by detecting genuinely shown windows layered above DexAdvancedCursorFx in Z-order with exact bounds even when unfocused.",
-          "Hardened native cursor restore and watchdog recovery: added bounded retry with backoff on forceHideCursor(false), preserved forceHideActive/pending-restore state on restore failure, and added Mutex + sessionGeneration guards to prevent duplicate renderers or stale session callbacks when reopening DexAdvanced."
+          "Fixed custom cursor disappearing in background (especially after closing Samsung Settings while DexAdvanced stays closed) by keeping the native cursor visible during transition, switching automatically to BACKGROUND_FALLBACK (View.invalidate traversal or in-place HardwareSurfaceCursorView promotion), and adding bounded Activity-independent session recovery.",
+          "Fixed missing cursor over Samsung DeX All Apps (App Drawer) by parsing WindowManager touchability flags, SkRegion touchable regions, content/visible insets, surface alpha, and real SemWindowManager focus so full-screen touchable scrim drawers and expanding Taskbar overlays above DexAdvancedCursorFx trigger Native Bitmap fallback cleanly while normal Desktop Launcher remains in Full Overlay."
         ],
         "improvements": [
-          "Preserved DEV.7 low-latency coordinate sampling, hotspot accuracy, safe Android 12–17 pass-through overlay alpha, contextual cursor detection, and simplified Material 3 UI while adding comprehensive DEV.8 regression tests."
+          "Preserved DEV.8 low-latency coordinate sampling, hotspot accuracy, safe pass-through overlay alpha, ANI animations, motion effects, background runtime service, and simplified UI while adding DEV.9 regression tests."
         ]
       },
       "vi": {
         "features": [
-          "Hybrid Stability & Background Runtime: tách hoàn toàn vòng đời runtime CursorFX khỏi vòng đời Activity/UI thông qua Foreground Service nền (CursorFxRuntimeService) dùng Application Context, giúp đóng DexAdvanced bằng nút X, thu nhỏ hoặc chuyển ứng dụng vẫn giữ con trỏ tùy chỉnh, hoạt ảnh ANI, hiệu ứng, theo dõi DeX và đồng bộ kích thước Samsung chạy liên tục.",
-          "Bổ sung OverlayVisibilityMonitor chạy ngoài hot path (đọc trực tiếp WindowManager qua IBinder.dump nội tiến trình không spawn shell, kết hợp callback View/Surface và bộ lọc hysteresis) cùng HybridCursorStateMachine 5 trạng thái ưu tiên (FULL_OVERLAY, NATIVE_OVERLAY_HIDDEN, NATIVE_PROTECTED_WINDOW, NATIVE_SYSTEM_REGION, RECOVERY)."
+          "Background Frame Recovery & DeX App Drawer Fix: bổ sung bộ lập lịch khung hình tự động hai chế độ (VSYNC_PRIMARY + BACKGROUND_FALLBACK theo đồng hồ đơn điệu và tần số quét thực tế của màn hình DeX), tự phát hiện khi Samsung CoreRune.SYSPERF_ACTIVE_APP_BBA_ENABLE tạm dừng callback Choreographer ở chế độ nền mà không can thiệp hidden field framework, và tự chuyển lại VSYNC_PRIMARY khi VSync ổn định.",
+          "Bổ sung bắt tay xác nhận sẵn sàng khung hình trước khi ẩn con trỏ gốc (Frame Readiness Handshake) cùng bộ timestamp tách biệt giữa mẫu tọa độ, lịch vẽ, callback, vẽ đầu con trỏ thật và đẩy Surface buffer."
         ],
         "fixes": [
-          "Sửa triệt để lỗi con trỏ biến mất hoàn toàn khi Android/Samsung WindowManager chủ động ẩn TYPE_APPLICATION_OVERLAY (như mở Cài đặt Samsung, hộp thoại hệ thống hoặc cửa sổ chọn file bật HIDE_NON_SYSTEM_OVERLAY_WINDOWS kể cả khi không focus): tự chuyển ngay sang Native Bitmap đã cache trên toàn màn hình và tự phục hồi Full Overlay khi cửa sổ đó đóng lại.",
-          "Sửa lỗi mất con trỏ trên menu ứng dụng từ taskbar DeX (App Drawer), các popup hệ thống (Thông báo, Cài đặt nhanh, Lịch, Tìm kiếm, Âm lượng/Wi-Fi/Bluetooth, menu ngữ cảnh) và cửa sổ chọn file ZIP/INF (DocumentsUI / My Files) bằng phân tích Z-order và bounds thực tế kể cả khi popup không nhận focus.",
-          "Gia cố cơ chế khôi phục và watchdog: bổ sung retry giới hạn kèm backoff cho forceHideCursor(false), không đặt forceHideActive=false khi lệnh khôi phục thất bại, thêm Mutex và sessionGeneration chống tạo trùng renderer hoặc callback cũ khi đóng/mở lại DexAdvanced liên tục."
+          "Sửa lỗi con trỏ biến mất hoàn toàn khi chạy nền (đặc biệt sau khi đóng Cài đặt Samsung mà không mở lại DexAdvanced): giữ con trỏ gốc hiển thị cho tới khi đầu con trỏ tùy chỉnh thực sự vẽ xong, tự chuyển sang BACKGROUND_FALLBACK (View.invalidate hoặc nâng cấp tại chỗ sang HardwareSurfaceCursorView), kèm tự phục hồi phiên có giới hạn độc lập với Activity.",
+          "Sửa lỗi mất con trỏ trên menu Tất cả ứng dụng (App Drawer) của Samsung DeX bằng cách phân tích cờ touchable, vùng SkRegion, content/visible insets, alpha Surface và cửa sổ focus thực tế từ SemWindowManager, nhận diện chính xác cả khung nền App Drawer toàn màn hình lẫn Taskbar mở rộng mà không nhận nhầm Desktop Launcher hay màn hình điện thoại."
         ],
         "improvements": [
-          "Giữ nguyên độ trễ, độ chính xác tọa độ/hotspot, ngưỡng alpha pass-through Android 12–17, nhận diện ngữ cảnh và giao diện tinh giản của DEV.7, đồng thời bổ sung bộ unit test hồi quy đầy đủ cho DEV.8."
+          "Giữ nguyên độ trễ, độ chính xác tọa độ/hotspot, ngưỡng alpha pass-through an toàn, hoạt ảnh ANI, hiệu ứng chuyển động, dịch vụ chạy nền và giao diện tinh giản của DEV.8, đồng thời bổ sung bộ unit test hồi quy cho DEV.9."
         ]
       }
     }

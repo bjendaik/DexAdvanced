@@ -66,20 +66,25 @@ data class CursorFxUiState(
 }
 
 /**
- * Coordinates CursorFX 0.1.0-dev.8 using **Automatic Hybrid Cursor Mode** as the single default
- * engine, completely decoupled from Activity/Compose UI lifecycle via [CursorFxRuntimeService].
+ * Coordinates CursorFX 0.1.0-dev.9 using **Automatic Hybrid Cursor Mode** as the single default
+ * engine, completely decoupled from Activity/Compose UI lifecycle via [CursorFxRuntimeService]
+ * with controlled independent background recovery.
  */
 object CursorFxController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val runtimeMutex = Mutex()
     private val sessionGeneration = AtomicLong(0L)
+    private val recoveryPolicy = CursorFrameScheduler.SessionRecoveryPolicy()
     private val _uiState = MutableStateFlow(CursorFxUiState())
     val uiState: StateFlow<CursorFxUiState> = _uiState.asStateFlow()
 
     private val sizeSyncGuard = SamsungPointerSizeSync.TwoWaySyncGuard()
     @Volatile private var countdownJob: Job? = null
+    @Volatile private var recoveryJob: Job? = null
     @Volatile private var activeLeaseSessionId: String? = null
     @Volatile private var activeSessionDisplayId: Int = -1
+    @Volatile private var lastHealthySessionStartedAtMs: Long = 0L
+    @Volatile private var manualStopInEffect: Boolean = false
     @Volatile private var sizeObserver: ContentObserver? = null
     @Volatile private var sizeObserverContext: Context? = null
 
@@ -702,6 +707,8 @@ object CursorFxController {
     ) = runtimeMutex.withLock {
         val app = context.applicationContext ?: context
         ensureInitialized(app)
+        manualStopInEffect = false
+        cancelRecoveryJob()
         if (profileId != null) {
             selectProfile(app, profileId, dexDisplayId)
         }
@@ -879,6 +886,7 @@ object CursorFxController {
 
         activeLeaseSessionId = sessionId
         activeSessionDisplayId = dexDisplayId
+        lastHealthySessionStartedAtMs = SystemClock.elapsedRealtime()
         CursorFxEffectOverlay.bindLeaseSession(sessionId, "healthy(hybrid,lease=4s)")
         CursorFxStateStore.markApplied(app, leaseReply.apiUsed, leaseReply.code)
         if (!timed15s) {
@@ -918,6 +926,9 @@ object CursorFxController {
         if (!isCallbackForCurrentSession(callbackGen, sessionGeneration.get(), sessionId, activeLeaseSessionId)) {
             return@withLock
         }
+        val nowMs = SystemClock.elapsedRealtime()
+        recoveryPolicy.recordHealthySessionIfElapsed(lastHealthySessionStartedAtMs, nowMs)
+
         activeLeaseSessionId = null
         activeSessionDisplayId = -1
         cancelCountdown()
@@ -930,9 +941,28 @@ object CursorFxController {
         } else {
             CursorFxStateStore.markPendingRestore(app, "health_fault_restore_failed:$faultReason")
         }
-        if (!_uiState.value.settings.autoApplyOnDexConnect) {
+
+        // DEV.9 Controlled Independent Background Recovery (does NOT require Activity to reopen!):
+        // Re-applies the active theme within the same DeX session using bounded backoff if all safety
+        // gates remain valid; otherwise stays safely on Samsung's native cursor (never infinite retries).
+        val liveDexId = detectActiveDexDisplayId(app)
+        val backoffMs = recoveryPolicy.consumeNextBackoffDelayMs(
+            userEnabled = _uiState.value.settings.enabled,
+            manualStopOrRestore = manualStopInEffect,
+            teardownOrUpdate = CoreServices.packageChange().isPreparingFor(CursorFxPolicy.MODULE_ID),
+            dexDisplayId = liveDexId,
+            shizukuReady = ShizukuAccess.status() == ShizukuStatus.READY,
+            overlayPermissionGranted = Settings.canDrawOverlays(app),
+            faultReason = faultReason,
+        )
+
+        if (backoffMs != null) {
+            CursorFxRuntimeService.ensureRunning(app)
+            scheduleControlledRecoveryLocked(app, faultReason, backoffMs, expectedGen = sessionGeneration.get())
+        } else if (!_uiState.value.settings.autoApplyOnDexConnect) {
             CursorFxRuntimeService.stop(app)
         }
+
         _uiState.update {
             it.copy(
                 busy = false,
@@ -942,10 +972,42 @@ object CursorFxController {
                 remainingFraction = 0f,
                 overlayRunning = false,
                 lastCode = "AUTO_RECOVERED_$faultReason",
-                lastDetail = "CursorFX recovered safely ($faultReason).",
+                lastDetail = if (backoffMs != null) {
+                    "CursorFX restored native cursor ($faultReason); scheduling background recovery in ${backoffMs}ms."
+                } else {
+                    "CursorFX recovered safely to Samsung cursor ($faultReason)."
+                },
             )
         }
-        DiagnosticLog.detail(app, CursorFxPolicy.MODULE_ID, "hybrid.fault", faultReason, finalReply.detail)
+        DiagnosticLog.detail(
+            app,
+            CursorFxPolicy.MODULE_ID,
+            "hybrid.fault",
+            faultReason,
+            "restoreOk=${finalReply.ok} nextRecoveryMs=${backoffMs ?: -1} attempt=${recoveryPolicy.consecutiveFailures()}",
+        )
+    }
+
+    private fun scheduleControlledRecoveryLocked(
+        app: Context,
+        faultReason: String,
+        delayMs: Long,
+        expectedGen: Long,
+    ) {
+        cancelRecoveryJob()
+        recoveryJob = scope.launch {
+            delay(delayMs)
+            if (sessionGeneration.get() != expectedGen) return@launch
+            if (manualStopInEffect || CoreServices.packageChange().isPreparingFor(CursorFxPolicy.MODULE_ID)) return@launch
+            if (!_uiState.value.settings.enabled) return@launch
+            if (isRuntimeSessionHealthy()) return@launch
+            val liveDexId = detectActiveDexDisplayId(app)
+            if (liveDexId <= 0 || ShizukuAccess.status() != ShizukuStatus.READY || !Settings.canDrawOverlays(app)) {
+                return@launch
+            }
+            DiagnosticLog.detail(app, CursorFxPolicy.MODULE_ID, "hybrid.recovery_run", faultReason, "dex=$liveDexId gen=$expectedGen")
+            applyProfile(app, liveDexId, timed15s = false)
+        }
     }
 
     private suspend fun applyNativeMode(
@@ -1057,6 +1119,11 @@ object CursorFxController {
         val app = context.applicationContext ?: context
         sessionGeneration.incrementAndGet()
         cancelCountdown()
+        cancelRecoveryJob()
+        if (disablePersistent) {
+            manualStopInEffect = true
+            recoveryPolicy.reset()
+        }
         val leaseSid = activeLeaseSessionId
         activeLeaseSessionId = null
         activeSessionDisplayId = -1
@@ -1131,6 +1198,7 @@ object CursorFxController {
         val app = context.applicationContext ?: context
         sessionGeneration.incrementAndGet()
         cancelCountdown()
+        cancelRecoveryJob()
         activeLeaseSessionId = null
         activeSessionDisplayId = -1
         CursorFxEffectOverlay.stop()
@@ -1185,6 +1253,7 @@ object CursorFxController {
         ensureInitialized(app)
         val leaseSid = activeLeaseSessionId
         sessionGeneration.incrementAndGet()
+        cancelRecoveryJob()
         activeLeaseSessionId = null
         activeSessionDisplayId = -1
         CursorFxEffectOverlay.stop()
@@ -1207,7 +1276,10 @@ object CursorFxController {
     suspend fun prepareForTeardown(context: Context, reason: String, clearAllData: Boolean) = runtimeMutex.withLock {
         val app = context.applicationContext ?: context
         sessionGeneration.incrementAndGet()
+        manualStopInEffect = true
+        recoveryPolicy.reset()
         cancelCountdown()
+        cancelRecoveryJob()
         stopSamsungSizeObserver()
         CursorFxRuntimeService.stop(app)
         val leaseSid = activeLeaseSessionId
@@ -1295,6 +1367,11 @@ object CursorFxController {
     private fun cancelCountdown() {
         countdownJob?.cancel()
         countdownJob = null
+    }
+
+    private fun cancelRecoveryJob() {
+        recoveryJob?.cancel()
+        recoveryJob = null
     }
 
     private fun formatBinderAndReadback(reply: CursorFxPolicy.ServiceReply): String = buildString {
