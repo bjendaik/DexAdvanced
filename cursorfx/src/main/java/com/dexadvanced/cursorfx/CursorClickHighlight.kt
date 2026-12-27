@@ -169,68 +169,39 @@ object CursorClickHighlight {
             return hasBit(BTN_LEFT) || hasBit(BTN_RIGHT)
         }
 
-        data class EvdevKeyEvent(
-            val button: ClickButton,
-            val pressed: Boolean,
-        )
-
-        /**
-         * Ignores Multi Monitor's virtual `uinput` mouse (`DexAdvanced Drag Reset`) so synthetic 1px
-         * RESET pulses never masquerade as physical mouse clicks or button releases.
-         */
-        fun isVirtualDragResetDevice(deviceName: String?): Boolean {
-            if (deviceName.isNullOrBlank()) return false
-            val trimmed = deviceName.trim()
-            return trimmed.equals("DexAdvanced Drag Reset", ignoreCase = true) ||
-                trimmed.contains("dexadvanced-window-drag-reset", ignoreCase = true)
-        }
-
-        /**
-         * Parses a single 64-bit Linux `struct input_event` (24 bytes, little-endian) for BOTH
-         * press (`value == 1`) and release (`value == 0`) of `BTN_LEFT` / `BTN_RIGHT`.
-         * Ignores auto-repeat (`value == 2`) and all non-button events.
-         */
-        fun parseKeyEvent64(bytes: ByteArray, offset: Int = 0): EvdevKeyEvent? {
-            if (offset < 0 || bytes.size - offset < 24) return null
-            val bb = ByteBuffer.wrap(bytes, offset, 24).order(ByteOrder.LITTLE_ENDIAN)
-            val type = bb.getShort(16).toInt() and 0xFFFF
-            val code = bb.getShort(18).toInt() and 0xFFFF
-            val value = bb.getInt(20)
-            if (type != EV_KEY || (value != 0 && value != 1)) return null
-            val btn = when (code) {
-                BTN_LEFT -> ClickButton.LEFT
-                BTN_RIGHT -> ClickButton.RIGHT
-                else -> return null
-            }
-            return EvdevKeyEvent(btn, pressed = value == 1)
-        }
-
-        fun parseKeyEvent32(bytes: ByteArray, offset: Int = 0): EvdevKeyEvent? {
-            if (offset < 0 || bytes.size - offset < 16) return null
-            val bb = ByteBuffer.wrap(bytes, offset, 16).order(ByteOrder.LITTLE_ENDIAN)
-            val type = bb.getShort(8).toInt() and 0xFFFF
-            val code = bb.getShort(10).toInt() and 0xFFFF
-            val value = bb.getInt(12)
-            if (type != EV_KEY || (value != 0 && value != 1)) return null
-            val btn = when (code) {
-                BTN_LEFT -> ClickButton.LEFT
-                BTN_RIGHT -> ClickButton.RIGHT
-                else -> return null
-            }
-            return EvdevKeyEvent(btn, pressed = value == 1)
-        }
-
         /**
          * Parses a single 64-bit Linux `struct input_event` (24 bytes, little-endian:
          * `tv_sec:8, tv_usec:8, type:2, code:2, value:4`).
          * Returns [ClickButton.LEFT] on `EV_KEY + BTN_LEFT + value=1`,
          * [ClickButton.RIGHT] on `EV_KEY + BTN_RIGHT + value=1`, or `null` otherwise.
          */
-        fun parseInputEvent64(bytes: ByteArray, offset: Int = 0): ClickButton? =
-            parseKeyEvent64(bytes, offset)?.takeIf { it.pressed }?.button
+        fun parseInputEvent64(bytes: ByteArray, offset: Int = 0): ClickButton? {
+            if (offset < 0 || bytes.size - offset < 24) return null
+            val bb = ByteBuffer.wrap(bytes, offset, 24).order(ByteOrder.LITTLE_ENDIAN)
+            val type = bb.getShort(16).toInt() and 0xFFFF
+            val code = bb.getShort(18).toInt() and 0xFFFF
+            val value = bb.getInt(20)
+            if (type != EV_KEY || value != 1) return null
+            return when (code) {
+                BTN_LEFT -> ClickButton.LEFT
+                BTN_RIGHT -> ClickButton.RIGHT
+                else -> null
+            }
+        }
 
-        fun parseInputEvent32(bytes: ByteArray, offset: Int = 0): ClickButton? =
-            parseKeyEvent32(bytes, offset)?.takeIf { it.pressed }?.button
+        fun parseInputEvent32(bytes: ByteArray, offset: Int = 0): ClickButton? {
+            if (offset < 0 || bytes.size - offset < 16) return null
+            val bb = ByteBuffer.wrap(bytes, offset, 16).order(ByteOrder.LITTLE_ENDIAN)
+            val type = bb.getShort(8).toInt() and 0xFFFF
+            val code = bb.getShort(10).toInt() and 0xFFFF
+            val value = bb.getInt(12)
+            if (type != EV_KEY || value != 1) return null
+            return when (code) {
+                BTN_LEFT -> ClickButton.LEFT
+                BTN_RIGHT -> ClickButton.RIGHT
+                else -> null
+            }
+        }
     }
 
     object ClickHighlightColorUtil {

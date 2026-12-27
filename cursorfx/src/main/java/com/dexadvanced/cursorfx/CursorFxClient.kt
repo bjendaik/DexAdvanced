@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object CursorFxClient {
     private const val PROCESS_SUFFIX = "cursorfx"
-    private const val SERVICE_VERSION = 7
+    private const val SERVICE_VERSION = 6
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val MAX_BIND_ATTEMPTS = 2
     private const val RETRY_SETTLE_MS = 300L
@@ -46,8 +46,6 @@ object CursorFxClient {
         val leftClickCount: Int = 0,
         val rightClickCount: Int = 0,
         val clickMonitorActive: Boolean = false,
-        val actualPointerDisplayId: Int = -1,
-        val leftButtonState: MultiDisplayHandoff.PhysicalButtonState = MultiDisplayHandoff.PhysicalButtonState.UNKNOWN,
         val sampleTimeNs: Long,
         val binderRttNs: Long,
     )
@@ -270,83 +268,17 @@ object CursorFxClient {
         }
     }
 
-    /** Enables or disables passive physical BTN_LEFT tracking for multi-display window drag handoff. */
-    fun setMultiDisplayDragMonitorEnabledDirect(enabled: Boolean): Boolean {
-        val svc = boundService ?: return false
-        val binder = boundBinder ?: return false
-        if (!binder.isBinderAlive) return false
-        return try {
-            svc.setMultiDisplayDragMonitorEnabled(enabled)
-        } catch (_: DeadObjectException) {
-            clearCachedReferences()
-            false
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    /** Reads live Samsung `DisplayTopology` tiles off the hot path (zero hardcoded display IDs). */
-    fun readDisplayTopologyBlocking(): MultiDisplayHandoff.TopologySnapshot {
-        val svc = boundService ?: return MultiDisplayHandoff.TopologySnapshot.EMPTY
-        val binder = boundBinder ?: return MultiDisplayHandoff.TopologySnapshot.EMPTY
-        if (!binder.isBinderAlive) return MultiDisplayHandoff.TopologySnapshot.EMPTY
-        return try {
-            val raw = svc.readDisplayTopology()
-            MultiDisplayHandoff.TopologySnapshot.decode(raw, SystemClock.elapsedRealtime())
-        } catch (_: DeadObjectException) {
-            clearCachedReferences()
-            MultiDisplayHandoff.TopologySnapshot.EMPTY
-        } catch (_: Throwable) {
-            MultiDisplayHandoff.TopologySnapshot.EMPTY
-        }
-    }
-
-    /** Updates active Shizuku lease target display ID when handoff migrates overlay across monitors. */
-    fun updateFullOverlayLeaseDisplayDirect(sessionId: String, newDexDisplayId: Int): Boolean {
-        val svc = boundService ?: return false
-        val binder = boundBinder ?: return false
-        if (!binder.isBinderAlive) return false
-        return try {
-            svc.updateFullOverlayLeaseDisplay(sessionId, newDexDisplayId)
-        } catch (_: DeadObjectException) {
-            clearCachedReferences()
-            false
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    /** Ultra-fast transition-only `forceHideCursor(!nativeVisible)` during Multi-Display Cursor Handoff. */
-    fun setHandoffNativeVisibleDirect(sessionId: String, nativeVisible: Boolean): Boolean {
-        val svc = boundService ?: return false
-        val binder = boundBinder ?: return false
-        if (!binder.isBinderAlive) return false
-        return try {
-            svc.setHandoffNativeVisible(sessionId, nativeVisible)
-        } catch (_: DeadObjectException) {
-            clearCachedReferences()
-            false
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
     /**
      * Dedicated-thread synchronous Binder read (never call on UI thread!).
-     * At most one request in flight; attaches monotonic nanosecond timestamp, exact Binder RTT,
-     * real `actualPointerDisplayId`, and physical `BTN_LEFT` state.
+     * At most one request in flight; attaches monotonic nanosecond timestamp & exact Binder RTT.
      */
-    fun readCursorFrameBlocking(
-        dexDisplayId: Int,
-        usePhysical: Boolean,
-        probeOtherDisplays: Boolean = false,
-    ): CursorFrameSample? {
+    fun readCursorFrameBlocking(dexDisplayId: Int, usePhysical: Boolean): CursorFrameSample? {
         val svc = boundService ?: return null
         val binder = boundBinder ?: return null
         if (!binder.isBinderAlive) return null
         val t0 = SystemClock.elapsedRealtimeNanos()
         return try {
-            val arr = svc.readCursorFrameMultiDisplayFast(dexDisplayId, usePhysical, probeOtherDisplays)
+            val arr = svc.readCursorFrameFast(dexDisplayId, usePhysical)
             val t1 = SystemClock.elapsedRealtimeNanos()
             if (arr == null || arr.size < 6) return null
             val src = when {
@@ -357,13 +289,6 @@ object CursorFxClient {
             val leftClicks = if (arr.size >= 7) arr[6].toInt() else 0
             val rightClicks = if (arr.size >= 8) arr[7].toInt() else 0
             val clickMonActive = arr.size >= 9 && arr[8] > 0.5f
-            val actualDisplayId = if (arr.size >= 10) arr[9].toInt() else if (arr[2] > 0.5f) dexDisplayId else -1
-            val leftBtn = when {
-                arr.size < 11 -> MultiDisplayHandoff.PhysicalButtonState.UNKNOWN
-                arr[10] > 0.5f -> MultiDisplayHandoff.PhysicalButtonState.DOWN
-                arr[10] > -0.5f -> MultiDisplayHandoff.PhysicalButtonState.UP
-                else -> MultiDisplayHandoff.PhysicalButtonState.UNKNOWN
-            }
             CursorFrameSample(
                 x = arr[0],
                 y = arr[1],
@@ -374,8 +299,6 @@ object CursorFxClient {
                 leftClickCount = leftClicks,
                 rightClickCount = rightClicks,
                 clickMonitorActive = clickMonActive,
-                actualPointerDisplayId = actualDisplayId,
-                leftButtonState = leftBtn,
                 sampleTimeNs = t1,
                 binderRttNs = (t1 - t0).coerceAtLeast(0L),
             )

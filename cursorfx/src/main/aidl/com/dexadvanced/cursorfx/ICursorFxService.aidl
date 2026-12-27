@@ -48,11 +48,6 @@ interface ICursorFxService {
     );
     boolean setSamsungPointerSizeStep(int step);
     boolean setClickMonitorEnabled(boolean enabled, int dexDisplayId);
-    String readDisplayTopology();
-    boolean updateFullOverlayLeaseDisplay(String sessionId, int newDexDisplayId);
-    boolean setHandoffNativeVisible(String sessionId, boolean nativeVisible);
-    boolean setMultiDisplayDragMonitorEnabled(boolean enabled);
-    float[] readCursorFrameMultiDisplayFast(int requestedDisplayId, boolean usePhysical, boolean probeOtherDisplays);
     String endFullOverlayLease(String sessionId, String reason);
     String testNativeCursorHideTimed(int durationSec);
     String emergencyRestoreAll(String reason);

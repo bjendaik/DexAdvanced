@@ -21,7 +21,6 @@ import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
-import android.util.Log
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.SurfaceHolder
@@ -531,9 +530,6 @@ object CursorFxEffectOverlay {
     private val lastDrawCalibrationRef = AtomicReference<CalibrationSnapshot?>(null)
     private val regionPolicy = TaskbarRegionFallbackPolicy()
     private val hybridMachine = HybridCursorStateMachine()
-    private val handoffState = MultiDisplayHandoff.StateMachine()
-    private val latestTopology = AtomicReference(MultiDisplayHandoff.TopologySnapshot.EMPTY)
-    private val topologyRefreshNeeded = AtomicBoolean(true)
     private val visibilityTracker = OverlayVisibilityMonitor.VisibilityHysteresisTracker()
     private data class PendingClick(
         val localX: Float,
@@ -547,7 +543,6 @@ object CursorFxEffectOverlay {
     private val actualCursorHeadDrawSeq = java.util.concurrent.atomic.AtomicLong(0L)
     private val pendingClicks = java.util.concurrent.ConcurrentLinkedQueue<PendingClick>()
 
-    @Volatile private var attachedAppContext: Context? = null
     @Volatile private var attachedDisplayId: Int = -1
     @Volatile private var attachedWindowManager: WindowManager? = null
     @Volatile private var attachedDisplayManager: DisplayManager? = null
@@ -567,12 +562,6 @@ object CursorFxEffectOverlay {
     @Volatile private var suppressOverlayHeadForFallback: Boolean = false
     @Volatile private var currentEffectivePointerSizePx: Int = SamsungPointerSizeSync.effectiveSizePxForStep(SamsungPointerSizeSync.DEFAULT_STEP)
     @Volatile private var clickMonitorActiveState: Boolean = false
-    @Volatile private var multiDisplayDragMonitorActiveState: Boolean = false
-    @Volatile private var overlayRebindInProgress: Boolean = false
-    @Volatile private var pendingRebindTargetDisplayId: Int = -1
-    @Volatile private var rebindDrawSeqBaseline: Long = 0L
-    @Volatile private var rebindOverlayReadyLogged: Boolean = false
-    @Volatile private var lastObservedPointerDisplayForLog: Int = -1
     @Volatile private var activeTaskbarRect: TaskbarRegionFallbackPolicy.RectFSimple = TaskbarRegionFallbackPolicy.EMPTY_RECT
     @Volatile private var regionStateText: String = "idle"
     @Volatile private var overlayLaidOut: Boolean = false
@@ -597,7 +586,6 @@ object CursorFxEffectOverlay {
     @Volatile private var lastSubmissionSignalKind: String = "none"
     @Volatile private var firstFrameReadyDeferred: CompletableDeferred<Boolean>? = null
     @Volatile private var healthFailureCallback: ((String) -> Unit)? = null
-    @Volatile private var displayHandedOffCallback: ((Int) -> Unit)? = null
 
     private interface RendererHandle {
         fun startLoop(initialMode: CursorFrameScheduler.SchedulerMode = CursorFrameScheduler.SchedulerMode.VSYNC_PRIMARY)
@@ -722,8 +710,6 @@ object CursorFxEffectOverlay {
             initialState = if (sessionId != null) HybridCursorStateMachine.HybridState.FULL_OVERLAY else HybridCursorStateMachine.HybridState.NATIVE_FALLBACK,
             nativeInitiallyHidden = sessionId != null,
         )
-        handoffState.reset()
-        topologyRefreshNeeded.set(true)
         suppressOverlayHeadForFallback = false
         regionStateText = if (sessionId != null) HybridCursorStateMachine.HybridState.FULL_OVERLAY.key else "idle"
     }
@@ -742,7 +728,6 @@ object CursorFxEffectOverlay {
         profile: CursorProfile,
         settings: CursorFxSettings,
         prebuiltCache: CursorRenderCache? = null,
-        onDisplayHandedOff: ((Int) -> Unit)? = null,
         onHealthFailure: (String) -> Unit,
     ): Boolean {
         val app = context.applicationContext ?: context
@@ -759,7 +744,6 @@ object CursorFxEffectOverlay {
         val ready = CompletableDeferred<Boolean>()
         firstFrameReadyDeferred = ready
         healthFailureCallback = onHealthFailure
-        displayHandedOffCallback = onDisplayHandedOff
         watchdogStatusText = "awaiting_layout_and_sample"
         autoSystemRegionFallbackEnabled = true
         calibrationDebugEnabled = settings.calibrationDebugEnabled
@@ -821,12 +805,12 @@ object CursorFxEffectOverlay {
         }
 
         if (fullCursorEnabled && isRunning()) {
-            if (currentRenderBackend == backend) {
+            if (attachedDisplayId == dexDisplayId && currentRenderBackend == backend) {
                 activeRenderer?.updateConfig(currentEffectConfig, fullCursor = true)
                 samplerThread?.let { LockSupport.unpark(it) }
                 return
             }
-            // Backend changed in Full Overlay Mode -> controller handles safe restart/restore.
+            // Display or backend changed in Full Overlay Mode -> controller handles safe restart/restore.
             return
         }
 
@@ -864,9 +848,6 @@ object CursorFxEffectOverlay {
     fun stop() {
         overlaySessionToken.incrementAndGet()
         readinessHandshake.cancel()
-        handoffState.reset()
-        latestTopology.set(MultiDisplayHandoff.TopologySnapshot.EMPTY)
-        topologyRefreshNeeded.set(true)
         pendingClicks.clear()
         samplingActive.set(false)
         visibilityMonitorActive.set(false)
@@ -880,27 +861,17 @@ object CursorFxEffectOverlay {
             LockSupport.unpark(t)
         }
         visibilityMonitorThread = null
-        val stopClickMon = clickMonitorActiveState
-        val stopDragMon = multiDisplayDragMonitorActiveState
-        clickMonitorActiveState = false
-        multiDisplayDragMonitorActiveState = false
-        if (stopClickMon || stopDragMon) {
+        if (clickMonitorActiveState) {
+            clickMonitorActiveState = false
             // Disable passive evdev monitor off UI thread so FDs close promptly.
             Thread(
-                {
-                    if (stopClickMon) runCatching { CursorFxClient.setClickMonitorEnabledDirect(false, -1) }
-                    if (stopDragMon) runCatching { CursorFxClient.setMultiDisplayDragMonitorEnabledDirect(false) }
-                },
+                { runCatching { CursorFxClient.setClickMonitorEnabledDirect(false, -1) } },
                 "cursorfx_click_stop",
             ).apply { isDaemon = true; start() }
         }
         activeLeaseSessionId = null
         fullCursorEnabled = false
         suppressOverlayHeadForFallback = false
-        overlayRebindInProgress = false
-        pendingRebindTargetDisplayId = -1
-        rebindOverlayReadyLogged = false
-        lastObservedPointerDisplayForLog = -1
         overlayLaidOut = false
         localViewVisible = true
         localSurfaceAlive = true
@@ -911,7 +882,6 @@ object CursorFxEffectOverlay {
         lastSubmissionSignalKind = "none"
         visibilityTracker.reset()
         healthFailureCallback = null
-        displayHandedOffCallback = null
         firstFrameReadyDeferred?.complete(false)
         firstFrameReadyDeferred = null
         latestSample.set(null)
@@ -937,7 +907,6 @@ object CursorFxEffectOverlay {
         attachedLayoutParams = null
         attachedWindowManager = null
         attachedOverlayContext = null
-        attachedAppContext = null
         activeRenderer = null
         attachedDisplayId = -1
         currentGeometry = null
@@ -1021,8 +990,6 @@ object CursorFxEffectOverlay {
 
         val mySessionToken = overlaySessionToken.incrementAndGet()
         readinessHandshake.cancel()
-        handoffState.reset()
-        topologyRefreshNeeded.set(true)
         currentEffectConfig = effectConfig.clamped()
         currentCoordSpace = coordSpace
         currentRenderBackend = backend
@@ -1031,10 +998,6 @@ object CursorFxEffectOverlay {
         calibrationDebugEnabled = calibrationDebug
         fullCursorEnabled = fullCursor
         suppressOverlayHeadForFallback = false
-        overlayRebindInProgress = false
-        pendingRebindTargetDisplayId = -1
-        rebindOverlayReadyLogged = false
-        lastObservedPointerDisplayForLog = dexDisplayId
         overlayLaidOut = false
         localViewVisible = true
         localSurfaceAlive = true
@@ -1068,7 +1031,27 @@ object CursorFxEffectOverlay {
         // Explicitly clear `fitInsetsTypes` and `fitInsetsSides` (API 30+), set cutout mode ALWAYS,
         // and request exact `maximumWindowMetrics` full-display bounds so WindowManager does NOT
         // shrink the overlay above the DeX taskbar!
-        val params = buildOverlayLayoutParams(geom.logicalWidth, geom.logicalHeight, safeOverlayAlpha)
+        val params = WindowManager.LayoutParams(
+            geom.logicalWidth,
+            geom.logicalHeight,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            x = 0
+            y = 0
+            gravity = Gravity.TOP or Gravity.START
+            title = "DexAdvancedCursorFx"
+            alpha = safeOverlayAlpha
+            fitInsetsTypes = 0
+            fitInsetsSides = 0
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
 
         val rootView: View
         val renderer: RendererHandle
@@ -1084,65 +1067,19 @@ object CursorFxEffectOverlay {
 
         installInsetsListener(rootView)
 
-        // Track display hotplug, topology changes, resolution, rotation, density, and refresh-rate dynamically.
+        // Track display hotplug, resolution, rotation, density, and refresh-rate changes dynamically.
         val dispListener = object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(displayId: Int) {
-                topologyRefreshNeeded.set(true)
-                requestImmediateVisibilityCheck()
-            }
+            override fun onDisplayAdded(displayId: Int) = Unit
 
             override fun onDisplayRemoved(displayId: Int) {
-                topologyRefreshNeeded.set(true)
                 if (displayId == attachedDisplayId) {
-                    val fallbackId = CursorFxController.detectAllEligibleDexDisplayIds(app)
-                        .firstOrNull { it > 0 && it != displayId }
-                    if (fallbackId != null && fullCursorEnabled && activeLeaseSessionId != null) {
-                        val action = handoffState.onAttachedDisplayDisconnected(
-                            disconnectedDisplayId = displayId,
-                            fallbackEligibleDisplayId = fallbackId,
-                            nowMs = SystemClock.elapsedRealtime(),
-                        )
-                        if (action is MultiDisplayHandoff.Action.RebindOverlayToDisplay) {
-                            Log.i(
-                                MultiDisplayHandoff.LOG_TAG,
-                                "HANDOFF_BEGIN from=d$displayId to=d$fallbackId reason=${action.reason.token}",
-                            )
-                            suppressOverlayHeadForFallback = true
-                            val sid = activeLeaseSessionId
-                            if (sid != null) {
-                                Thread(
-                                    {
-                                        if (CursorFxClient.setHandoffNativeVisibleDirect(sid, nativeVisible = true)) {
-                                            hybridMachine.commitBinderHideState(false)
-                                            regionPolicy.commitBinderHideState(false)
-                                            Log.i(MultiDisplayHandoff.LOG_TAG, "NATIVE_CURSOR_RESTORED")
-                                        }
-                                        CursorFxClient.updateFullOverlayLeaseDisplayDirect(sid, fallbackId)
-                                    },
-                                    "cursorfx_handoff_disc",
-                                ).apply { isDaemon = true; start() }
-                            }
-                            rebindOverlayWindowToDisplay(
-                                targetDisplayId = fallbackId,
-                                sessionToken = mySessionToken,
-                                fromDisplayId = displayId,
-                            )
-                            return
-                        }
-                    }
                     watchdogStatusText = "display_removed"
                     healthFailureCallback?.invoke("display_removed")
-                } else {
-                    requestImmediateVisibilityCheck()
                 }
             }
 
             override fun onDisplayChanged(displayId: Int) {
-                topologyRefreshNeeded.set(true)
-                if (displayId != attachedDisplayId) {
-                    requestImmediateVisibilityCheck()
-                    return
-                }
+                if (displayId != attachedDisplayId) return
                 val curWm = attachedWindowManager ?: return
                 val curCtx = attachedOverlayContext ?: return
                 val curView = attachedRootView ?: return
@@ -1163,7 +1100,6 @@ object CursorFxEffectOverlay {
         }
         dm.registerDisplayListener(dispListener, mainHandler)
 
-        attachedAppContext = app
         attachedDisplayId = dexDisplayId
         attachedDisplayManager = dm
         attachedDisplayListener = dispListener
@@ -1188,144 +1124,7 @@ object CursorFxEffectOverlay {
 
         startDedicatedSamplerThread(dexDisplayId, mySessionToken)
         if (fullCursor) {
-            startVisibilityMonitorThread(mySessionToken)
-        }
-    }
-
-    private fun buildOverlayLayoutParams(width: Int, height: Int, safeOverlayAlpha: Float): WindowManager.LayoutParams =
-        WindowManager.LayoutParams(
-            width,
-            height,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            x = 0
-            y = 0
-            gravity = Gravity.TOP or Gravity.START
-            title = "DexAdvancedCursorFx"
-            alpha = safeOverlayAlpha
-            fitInsetsTypes = 0
-            fitInsetsSides = 0
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        }
-
-    /**
-     * DEV.11 Seamless In-Place Multi-Display Overlay Rebind:
-     * Migrates the single hardware-accelerated overlay window from [fromDisplayId] to [targetDisplayId]
-     * with the target display's exact `DisplayContext`, `WindowManager`, resolution, density, rotation,
-     * `WindowInsets`, and `PreparedTransform` — reusing the existing `CursorRenderCache`, `samplerThread`,
-     * `visibilityMonitorThread`, and Shizuku lease with zero Bitmap re-decode and zero Activity dependency.
-     * Native cursor stays visible until the destination overlay passes `OVERLAY_READY` + Frame Readiness Handshake!
-     */
-    private fun rebindOverlayWindowToDisplay(
-        targetDisplayId: Int,
-        sessionToken: Long,
-        fromDisplayId: Int,
-    ) {
-        val app = attachedAppContext ?: return
-        val dm = attachedDisplayManager ?: app.getSystemService(DisplayManager::class.java) ?: return
-        if (overlaySessionToken.get() != sessionToken) return
-        if (overlayRebindInProgress && pendingRebindTargetDisplayId == targetDisplayId) return
-
-        overlayRebindInProgress = true
-        pendingRebindTargetDisplayId = targetDisplayId
-        rebindOverlayReadyLogged = false
-        readinessHandshake.cancel()
-        pendingClicks.clear()
-
-        mainHandler.post {
-            if (overlaySessionToken.get() != sessionToken) {
-                overlayRebindInProgress = false
-                return@post
-            }
-            val targetDisplay = dm.getDisplay(targetDisplayId)
-            val targetOverlayCtx = targetDisplay?.let { d -> runCatching { CorePlatform.overlayContext(app, d) }.getOrNull() }
-            val targetWm = targetOverlayCtx?.getSystemService(WindowManager::class.java)
-            val newGeom = if (targetOverlayCtx != null && targetWm != null) {
-                readDisplayGeometry(dm, targetWm, targetOverlayCtx, targetDisplayId)
-            } else {
-                null
-            }
-            if (targetOverlayCtx == null || targetWm == null || newGeom == null) {
-                overlayRebindInProgress = false
-                pendingRebindTargetDisplayId = -1
-                handoffState.onRebindFailed(SystemClock.elapsedRealtime())
-                Log.w(MultiDisplayHandoff.LOG_TAG, "HANDOFF_ABORT reason=target_display_unavailable(d$targetDisplayId)")
-                return@post
-            }
-
-            val oldWm = attachedWindowManager
-            val oldView = attachedRootView
-            val oldRenderer = activeRenderer
-            val newTransform = CursorCoordinateMapper.prepare(currentCoordSpace, newGeom)
-            val newParams = buildOverlayLayoutParams(newGeom.logicalWidth, newGeom.logicalHeight, currentOverlayAlpha)
-
-            val swapped = runCatching {
-                oldRenderer?.stopLoop()
-                if (oldView != null && oldWm != null) {
-                    runCatching { oldWm.removeViewImmediate(oldView) }
-                }
-                val useSurface = surfaceFallbackPromoted || currentRenderBackend == RenderBackend.HARDWARE_SURFACE_VIEW
-                val newView: View
-                val newRenderer: RendererHandle
-                if (useSurface) {
-                    val sv = HardwareSurfaceCursorView(targetOverlayCtx, sessionToken, newTransform, currentEffectConfig, fullCursorEnabled)
-                    newView = sv
-                    newRenderer = sv
-                } else {
-                    val hv = HardwareNodeCursorView(targetOverlayCtx, sessionToken, newTransform, currentEffectConfig, fullCursorEnabled)
-                    newView = hv
-                    newRenderer = hv
-                }
-                installInsetsListener(newView)
-
-                rebindDrawSeqBaseline = actualCursorHeadDrawSeq.get()
-                overlayLaidOut = false
-                localViewVisible = true
-                localSurfaceAlive = !useSurface
-                suppressOverlayHeadForFallback = false
-                visibilityTracker.reset()
-                latestPopups.set(HybridCursorStateMachine.SystemPopupSnapshot())
-                latestSample.set(null)
-
-                attachedDisplayId = targetDisplayId
-                attachedWindowManager = targetWm
-                attachedOverlayContext = targetOverlayCtx
-                attachedRootView = newView
-                attachedLayoutParams = newParams
-                activeRenderer = newRenderer
-                currentGeometry = newGeom
-                preparedTransformRef.set(newTransform)
-                activeTaskbarRect = regionPolicy.primaryTaskbarRect(newGeom)
-
-                targetWm.addView(newView, newParams)
-                newView.requestApplyInsets()
-                val initialSchedMode = if (useSurface) {
-                    CursorFrameScheduler.SchedulerMode.BACKGROUND_FALLBACK
-                } else {
-                    CursorFrameScheduler.SchedulerMode.VSYNC_PRIMARY
-                }
-                newRenderer.startLoop(initialSchedMode)
-            }.isSuccess
-
-            overlayRebindInProgress = false
-            if (!swapped) {
-                pendingRebindTargetDisplayId = -1
-                suppressOverlayHeadForFallback = true
-                handoffState.onRebindFailed(SystemClock.elapsedRealtime())
-                Log.w(MultiDisplayHandoff.LOG_TAG, "HANDOFF_ABORT reason=overlay_rebind_failed(from=d$fromDisplayId,to=d$targetDisplayId)")
-            } else {
-                displayHandedOffCallback?.invoke(targetDisplayId)
-                topologyRefreshNeeded.set(true)
-                requestImmediateVisibilityCheck()
-                samplerThread?.let { LockSupport.unpark(it) }
-            }
+            startVisibilityMonitorThread(dexDisplayId, mySessionToken)
         }
     }
 
@@ -1433,38 +1232,22 @@ object CursorFxEffectOverlay {
     }
 
     /**
-     * DEV.8/DEV.9/DEV.11 Isolated Off-Hot-Path Overlay Visibility, Z-Order & Display Topology Monitor Thread.
-     * Never blocks `cursorfx_sampler` or UI/Choreographer rendering; follows `attachedDisplayId` across
-     * multi-display handoffs; refreshes Samsung `DisplayTopology` on startup, display hotplug/change, or
-     * every 3s while multiple displays exist (zero overhead on single-display setups).
+     * DEV.8/DEV.9 Isolated Off-Hot-Path Overlay Visibility & Z-Order Monitor Thread.
+     * Never blocks `cursorfx_sampler` or UI/Choreographer rendering; adapts polling interval
+     * between 250ms (active movement / hidden / popup open) and 700ms (idle + stably visible),
+     * and wakes immediately via `requestImmediateVisibilityCheck()` on View/Surface/SAF events.
+     * Runs even while `overlayLaidOut == false` (e.g. during Surface recreation) so WM visibility is never skipped.
      */
-    private fun startVisibilityMonitorThread(sessionToken: Long) {
+    private fun startVisibilityMonitorThread(dexDisplayId: Int, sessionToken: Long) {
         visibilityTracker.reset()
         visibilityMonitorActive.set(true)
         val thread = Thread(
             {
                 runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
-                var lastTopoRefreshMs = 0L
-                while (visibilityMonitorActive.get() && overlaySessionToken.get() == sessionToken) {
+                while (visibilityMonitorActive.get() && attachedDisplayId == dexDisplayId && overlaySessionToken.get() == sessionToken) {
                     val nowMs = SystemClock.elapsedRealtime()
-                    val curDisplay = attachedDisplayId
-
-                    // Refresh live DisplayTopology off the hot path on startup, hotplug/layout change, or 3s heartbeat when multi-display.
-                    val dm = attachedDisplayManager
-                    val displayCount = runCatching { dm?.displays?.size ?: 1 }.getOrDefault(1)
-                    val wantTopoRefresh = topologyRefreshNeeded.getAndSet(false) ||
-                        ((displayCount >= 2 || latestTopology.get().isMultiDisplay) && (nowMs - lastTopoRefreshMs) >= 3_000L)
-                    if (wantTopoRefresh && activeLeaseSessionId != null) {
-                        lastTopoRefreshMs = nowMs
-                        val nextTopo = CursorFxClient.readDisplayTopologyBlocking()
-                        val prevTopo = latestTopology.getAndSet(nextTopo)
-                        if (prevTopo.signature != nextTopo.signature) {
-                            samplerThread?.let { LockSupport.unpark(it) }
-                        }
-                    }
-
-                    if (fullCursorEnabled && activeLeaseSessionId != null && curDisplay > 0 && !overlayRebindInProgress) {
-                        val raw = CursorFxClient.readOverlayVisibilityAndPopupsBlocking(curDisplay)
+                    if (fullCursorEnabled && activeLeaseSessionId != null) {
+                        val raw = CursorFxClient.readOverlayVisibilityAndPopupsBlocking(dexDisplayId)
                         val reconciled = visibilityTracker.reconcile(raw)
                         val nextSnap = HybridCursorStateMachine.fromVisibilitySnapshot(reconciled)
                         val prevSnap = latestPopups.getAndSet(nextSnap)
@@ -1480,8 +1263,6 @@ object CursorFxEffectOverlay {
 
                     val snap = latestPopups.get()
                     val recentlyMoved = (nowMs - lastCursorActivityMs) < 2_500L
-                    val inTransition = overlayRebindInProgress ||
-                        handoffState.phase() == MultiDisplayHandoff.HandoffPhase.REBINDING_OVERLAY
                     val inFallback = snap.overlayVisibility != OverlayVisibilityMonitor.OverlayVisibility.VISIBLE ||
                         snap.fullDisplayPopupActive ||
                         snap.focusedSystemUiPopup ||
@@ -1489,7 +1270,6 @@ object CursorFxEffectOverlay {
                         suppressOverlayHeadForFallback ||
                         readinessHandshake.isPending()
                     val sleepMs = when {
-                        inTransition -> 50L
                         inFallback || recentlyMoved -> 250L
                         else -> 700L
                     }
@@ -1504,7 +1284,7 @@ object CursorFxEffectOverlay {
         visibilityMonitorThread = thread
     }
 
-    private fun startDedicatedSamplerThread(initialDexDisplayId: Int, sessionToken: Long) {
+    private fun startDedicatedSamplerThread(dexDisplayId: Int, sessionToken: Long) {
         samplingActive.set(true)
         val thread = Thread(
             {
@@ -1515,29 +1295,18 @@ object CursorFxEffectOverlay {
                 var prevLeftClicks = -1
                 var prevRightClicks = -1
                 var syncedClickMonitorOn = false
-                var syncedMultiDisplayDragMonOn = false
                 var lastMoveMs = SystemClock.elapsedRealtime()
                 var lastRenewMs = SystemClock.elapsedRealtime()
                 var lastDualReadMs = 0L
                 var consecutiveNullSamples = 0
                 var pendingDrawSinceMs = 0L
 
-                // Initial topology fetch off UI thread so multi-display shared edges are live immediately!
-                val initTopo = CursorFxClient.readDisplayTopologyBlocking()
-                if (initTopo.tiles.isNotEmpty()) {
-                    latestTopology.set(initTopo)
-                    topologyRefreshNeeded.set(false)
-                }
-
-                while (samplingActive.get() && overlaySessionToken.get() == sessionToken) {
-                    val curDisplay = attachedDisplayId.takeIf { it > 0 } ?: initialDexDisplayId
+                while (samplingActive.get() && attachedDisplayId == dexDisplayId && overlaySessionToken.get() == sessionToken) {
                     val renderer = activeRenderer
                     val effCfg = currentEffectConfig
-                    val topo = latestTopology.get()
-
                     val wantClickMonitor = effCfg.isActive && effCfg.type == MotionEffectType.CLICK_HIGHLIGHT
                     if (wantClickMonitor != syncedClickMonitorOn) {
-                        CursorFxClient.setClickMonitorEnabledDirect(wantClickMonitor, curDisplay)
+                        CursorFxClient.setClickMonitorEnabledDirect(wantClickMonitor, dexDisplayId)
                         syncedClickMonitorOn = wantClickMonitor
                         clickMonitorActiveState = wantClickMonitor
                         prevLeftClicks = -1
@@ -1545,22 +1314,8 @@ object CursorFxEffectOverlay {
                         if (!wantClickMonitor) pendingClicks.clear()
                     }
 
-                    // Enable passive physical BTN_LEFT monitor ONLY when multiple displays exist in topology!
-                    // Zero overhead when single-display (CursorFX ON + Multi Monitor OFF).
-                    val wantDragMonitor = fullCursorEnabled && topo.isMultiDisplay
-                    if (wantDragMonitor != syncedMultiDisplayDragMonOn) {
-                        CursorFxClient.setMultiDisplayDragMonitorEnabledDirect(wantDragMonitor)
-                        syncedMultiDisplayDragMonOn = wantDragMonitor
-                        multiDisplayDragMonitorActiveState = wantDragMonitor
-                    }
-
                     val usePhysical = currentCoordSpace == CursorCoordinateMapper.CoordinateSpace.PHYSICAL
-                    val probeOtherDisplays = fullCursorEnabled && topo.isMultiDisplay && handoffState.shouldProbeAllDisplays()
-                    val sample = CursorFxClient.readCursorFrameBlocking(
-                        dexDisplayId = curDisplay,
-                        usePhysical = usePhysical,
-                        probeOtherDisplays = probeOtherDisplays,
-                    )
+                    val sample = CursorFxClient.readCursorFrameBlocking(dexDisplayId, usePhysical)
                     val nowMs = SystemClock.elapsedRealtime()
                     val nowNs = SystemClock.elapsedRealtimeNanos()
 
@@ -1569,74 +1324,52 @@ object CursorFxEffectOverlay {
                         if (sample.validPos) {
                             consecutiveNullSamples = 0
                             lastValidSampleElapsedMs = nowMs
-
-                            // Log real pointer display changes strictly on transitions (never per-frame).
-                            val actualDisp = sample.actualPointerDisplayId
-                            if (actualDisp >= 0 && lastObservedPointerDisplayForLog >= 0 && actualDisp != lastObservedPointerDisplayForLog) {
-                                Log.i(
-                                    MultiDisplayHandoff.LOG_TAG,
-                                    "DISPLAY_CHANGED from=d$lastObservedPointerDisplayForLog to=d$actualDisp",
-                                )
+                            val moved = !prevX.isFinite() ||
+                                hypot(sample.x - prevX, sample.y - prevY) > 0.25f ||
+                                sample.pointerType != prevType
+                            latestSample.set(sample)
+                            if (moved) {
+                                prevX = sample.x
+                                prevY = sample.y
+                                prevType = sample.pointerType
+                                lastMoveMs = nowMs
+                                lastCursorActivityMs = nowMs
+                                renderer?.wakeIfIdle()
                             }
-                            if (actualDisp >= 0) {
-                                lastObservedPointerDisplayForLog = actualDisp
-                            }
 
-                            // Only publish sample to current display's overlay renderer when pointer is on `curDisplay`!
-                            val onAttachedDisplay = actualDisp < 0 || actualDisp == curDisplay
-                            if (onAttachedDisplay) {
-                                val moved = !prevX.isFinite() ||
-                                    hypot(sample.x - prevX, sample.y - prevY) > 0.25f ||
-                                    sample.pointerType != prevType
-                                latestSample.set(sample)
-                                if (moved) {
-                                    prevX = sample.x
-                                    prevY = sample.y
-                                    prevType = sample.pointerType
-                                    lastMoveMs = nowMs
-                                    lastCursorActivityMs = nowMs
-                                    renderer?.wakeIfIdle()
-                                }
-
-                                // DEV.10 Mouse Click Highlight: piggybacked on existing frame sample (ZERO extra Binder calls!)
-                                if (wantClickMonitor) {
-                                    if (prevLeftClicks < 0 || prevRightClicks < 0) {
-                                        prevLeftClicks = sample.leftClickCount
-                                        prevRightClicks = sample.rightClickCount
-                                    } else {
-                                        val dLeft = CursorClickHighlight.counterDelta(sample.leftClickCount, prevLeftClicks)
-                                        val dRight = CursorClickHighlight.counterDelta(sample.rightClickCount, prevRightClicks)
-                                        prevLeftClicks = sample.leftClickCount
-                                        prevRightClicks = sample.rightClickCount
-                                        if (dLeft > 0 || dRight > 0) {
-                                            val popNow = latestPopups.get()
-                                            val overlayAllowedToDraw = localViewVisible &&
-                                                localSurfaceAlive &&
-                                                !rendererSwapInProgress &&
-                                                !overlayRebindInProgress &&
-                                                !handoffState.isForceHideBlocked() &&
-                                                (!fullCursorEnabled || (!suppressOverlayHeadForFallback && popNow.overlayVisibility == OverlayVisibilityMonitor.OverlayVisibility.VISIBLE))
-                                            val transform = preparedTransformRef.get()
-                                            if (overlayAllowedToDraw && transform != null) {
-                                                val mappedClick = transform.map(sample.x, sample.y)
-                                                if (mappedClick.inDisplayBounds) {
-                                                    val maxR = CursorClickHighlight.rippleMaxRadiusPx(currentEffectivePointerSizePx)
-                                                    repeat(dLeft) {
-                                                        pendingClicks.offer(PendingClick(mappedClick.localX, mappedClick.localY, effCfg.leftClickColorArgb, maxR))
-                                                    }
-                                                    repeat(dRight) {
-                                                        pendingClicks.offer(PendingClick(mappedClick.localX, mappedClick.localY, effCfg.rightClickColorArgb, maxR))
-                                                    }
-                                                    lastMoveMs = nowMs
-                                                    renderer?.wakeIfIdle()
+                            // DEV.10 Mouse Click Highlight: piggybacked on existing frame sample (ZERO extra Binder calls!)
+                            if (wantClickMonitor) {
+                                if (prevLeftClicks < 0 || prevRightClicks < 0) {
+                                    prevLeftClicks = sample.leftClickCount
+                                    prevRightClicks = sample.rightClickCount
+                                } else {
+                                    val dLeft = CursorClickHighlight.counterDelta(sample.leftClickCount, prevLeftClicks)
+                                    val dRight = CursorClickHighlight.counterDelta(sample.rightClickCount, prevRightClicks)
+                                    prevLeftClicks = sample.leftClickCount
+                                    prevRightClicks = sample.rightClickCount
+                                    if (dLeft > 0 || dRight > 0) {
+                                        val popNow = latestPopups.get()
+                                        val overlayAllowedToDraw = localViewVisible &&
+                                            localSurfaceAlive &&
+                                            !rendererSwapInProgress &&
+                                            (!fullCursorEnabled || (!suppressOverlayHeadForFallback && popNow.overlayVisibility == OverlayVisibilityMonitor.OverlayVisibility.VISIBLE))
+                                        val transform = preparedTransformRef.get()
+                                        if (overlayAllowedToDraw && transform != null) {
+                                            val mappedClick = transform.map(sample.x, sample.y)
+                                            if (mappedClick.inDisplayBounds) {
+                                                val maxR = CursorClickHighlight.rippleMaxRadiusPx(currentEffectivePointerSizePx)
+                                                repeat(dLeft) {
+                                                    pendingClicks.offer(PendingClick(mappedClick.localX, mappedClick.localY, effCfg.leftClickColorArgb, maxR))
                                                 }
+                                                repeat(dRight) {
+                                                    pendingClicks.offer(PendingClick(mappedClick.localX, mappedClick.localY, effCfg.rightClickColorArgb, maxR))
+                                                }
+                                                lastMoveMs = nowMs
+                                                renderer?.wakeIfIdle()
                                             }
                                         }
                                     }
                                 }
-                            } else {
-                                lastMoveMs = nowMs
-                                lastCursorActivityMs = nowMs
                             }
                         } else {
                             consecutiveNullSamples++
@@ -1666,12 +1399,12 @@ object CursorFxEffectOverlay {
                     // Internal Calibration Debug dual-API read (only when explicitly enabled).
                     if (calibrationDebugEnabled && nowMs - lastDualReadMs >= 50L) {
                         lastDualReadMs = nowMs
-                        CursorFxClient.readDualCursorCoordsBlocking(curDisplay)?.let { dual ->
+                        CursorFxClient.readDualCursorCoordsBlocking(dexDisplayId)?.let { dual ->
                             latestDualSample.set(dual)
                         }
                     }
 
-                    // DEV.11 Multi-Display Cursor Handoff + Automatic Hybrid State Machine + Frame Readiness Handshake.
+                    // Automatic Hybrid State Machine + Background Frame Scheduler Health + Frame Readiness Handshake.
                     val sid = activeLeaseSessionId
                     if (fullCursorEnabled && sid != null && renderer != null) {
                         val popSnap = latestPopups.get()
@@ -1681,338 +1414,159 @@ object CursorFxEffectOverlay {
                         }
                         val overlayVisNow = effectiveVisibility == OverlayVisibilityMonitor.OverlayVisibility.VISIBLE
 
-                        // Step 1: Evaluate Multi-Display Cursor Handoff FIRST (strictly isolated from User ON/OFF & Hybrid).
-                        val appCtx = attachedAppContext
-                        val geomNow = currentGeometry
-                        val sampleActualDisp = if (sample?.validPos == true) sample.actualPointerDisplayId else -1
-                        val sampleLogicalW = if (sampleActualDisp == curDisplay && geomNow != null) geomNow.logicalWidth else 0
-                        val sampleLogicalH = if (sampleActualDisp == curDisplay && geomNow != null) geomNow.logicalHeight else 0
-                        val handoffAction = handoffState.evaluate(
-                            attachedDisplayId = curDisplay,
-                            actualPointerDisplayId = sampleActualDisp,
-                            logicalX = sample?.x ?: Float.NaN,
-                            logicalY = sample?.y ?: Float.NaN,
-                            logicalWidth = sampleLogicalW,
-                            logicalHeight = sampleLogicalH,
-                            topology = topo,
-                            isEligibleOverlayDisplay = { dispId ->
-                                dispId > 0 && (appCtx == null || CursorFxController.isEligibleDexOverlayDisplay(appCtx, dispId))
-                            },
-                            buttonState = sample?.leftButtonState ?: MultiDisplayHandoff.PhysicalButtonState.UNKNOWN,
-                            nowMs = nowMs,
-                        )
-
-                        when (handoffAction) {
-                            is MultiDisplayHandoff.Action.BeginHandoffRevealNative -> {
-                                Log.i(
-                                    MultiDisplayHandoff.LOG_TAG,
-                                    "HANDOFF_BEGIN from=d${handoffAction.fromDisplayId} to=d${handoffAction.targetDisplayId} reason=${handoffAction.reason.token}",
-                                )
-                                readinessHandshake.cancel()
-                                suppressOverlayHeadForFallback = true
-                                val revealed = CursorFxClient.setHandoffNativeVisibleDirect(sid, nativeVisible = true)
-                                if (revealed) {
-                                    hybridMachine.commitBinderHideState(false)
-                                    regionPolicy.commitBinderHideState(false)
-                                    Log.i(MultiDisplayHandoff.LOG_TAG, "NATIVE_CURSOR_RESTORED")
-                                }
-                                regionStateText = "handoff:${handoffAction.reason.token}"
-                                renderer.wakeIfIdle()
-                            }
-                            is MultiDisplayHandoff.Action.RebindOverlayToDisplay -> {
-                                Log.i(
-                                    MultiDisplayHandoff.LOG_TAG,
-                                    "HANDOFF_BEGIN from=d${handoffAction.fromDisplayId} to=d${handoffAction.targetDisplayId} reason=${handoffAction.reason.token}",
-                                )
-                                readinessHandshake.cancel()
-                                suppressOverlayHeadForFallback = true
-                                if (hybridMachine.isNativeHiddenConfirmed()) {
-                                    val revealed = CursorFxClient.setHandoffNativeVisibleDirect(sid, nativeVisible = true)
-                                    if (revealed) {
-                                        hybridMachine.commitBinderHideState(false)
-                                        regionPolicy.commitBinderHideState(false)
-                                        Log.i(MultiDisplayHandoff.LOG_TAG, "NATIVE_CURSOR_RESTORED")
-                                    }
-                                }
-                                CursorFxClient.updateFullOverlayLeaseDisplayDirect(sid, handoffAction.targetDisplayId)
-                                prevX = Float.NaN
-                                prevY = Float.NaN
-                                regionStateText = "handoff_rebind:d${handoffAction.targetDisplayId}"
-                                rebindOverlayWindowToDisplay(
-                                    targetDisplayId = handoffAction.targetDisplayId,
-                                    sessionToken = sessionToken,
-                                    fromDisplayId = handoffAction.fromDisplayId,
-                                )
-                            }
-                            is MultiDisplayHandoff.Action.EnterNonOverlayDisplay -> {
-                                Log.i(
-                                    MultiDisplayHandoff.LOG_TAG,
-                                    "HANDOFF_BEGIN from=d${handoffAction.fromDisplayId} to=d${handoffAction.nonOverlayDisplayId} reason=NON_OVERLAY_DISPLAY",
-                                )
-                                readinessHandshake.cancel()
-                                suppressOverlayHeadForFallback = true
-                                if (hybridMachine.isNativeHiddenConfirmed()) {
-                                    val revealed = CursorFxClient.setHandoffNativeVisibleDirect(sid, nativeVisible = true)
-                                    if (revealed) {
-                                        hybridMachine.commitBinderHideState(false)
-                                        regionPolicy.commitBinderHideState(false)
-                                        Log.i(MultiDisplayHandoff.LOG_TAG, "NATIVE_CURSOR_RESTORED")
-                                    }
-                                }
-                                regionStateText = "handoff_non_overlay:d${handoffAction.nonOverlayDisplayId}"
-                                renderer.wakeIfIdle()
-                            }
-                            is MultiDisplayHandoff.Action.AbortHandoffReturnToSource -> {
-                                Log.i(
-                                    MultiDisplayHandoff.LOG_TAG,
-                                    "HANDOFF_ABORT reason=${handoffAction.reason} display=d${handoffAction.displayId}",
-                                )
-                                // Normal Hybrid State Machine below will cleanly run Frame Readiness Handshake on source display.
-                                renderer.wakeIfIdle()
-                            }
-                            MultiDisplayHandoff.Action.None -> Unit
+                        val rendererSleeping = renderer.isSleepingIdle()
+                        val hasPendingWork = !suppressOverlayHeadForFallback && renderer.hasPendingWorkForSample(sample)
+                        if (overlayVisNow && !rendererSwapInProgress) {
+                            renderer.checkSchedulerHealth(
+                                nowMs = nowMs,
+                                overlayVisible = true,
+                                hasPendingWork = hasPendingWork || readinessHandshake.isPending(),
+                            )
                         }
 
-                        // Step 2: Handle active REBINDING_OVERLAY readiness handshake BEFORE allowing forceHideCursor(true)!
-                        val handoffPhase = handoffState.phase()
-                        if (handoffPhase == MultiDisplayHandoff.HandoffPhase.REBINDING_OVERLAY) {
-                            val targetDisp = pendingRebindTargetDisplayId
-                            if (!overlayRebindInProgress && curDisplay == targetDisp && targetDisp > 0 && sample?.validPos == true && sampleActualDisp == targetDisp) {
-                                if (overlayVisNow && overlayLaidOut && localSurfaceAlive) {
+                        // Track real cursor-head draw stall (separate from valid idle sleep and system-hidden states!).
+                        if (overlayVisNow && hasPendingWork && !suppressOverlayHeadForFallback && !rendererSwapInProgress && hybridMachine.isNativeHiddenConfirmed()) {
+                            if (pendingDrawSinceMs == 0L) {
+                                pendingDrawSinceMs = nowMs
+                            } else if (lastActualCursorHeadDrawElapsedMs >= pendingDrawSinceMs) {
+                                pendingDrawSinceMs = 0L
+                            }
+                        } else {
+                            pendingDrawSinceMs = 0L
+                        }
+
+                        val sampleStale = (nowMs - lastValidSampleElapsedMs) > COORD_STALE_FAILSAFE_MS
+                        val activeHeadDrawStalled = pendingDrawSinceMs > 0L && (nowMs - pendingDrawSinceMs) > 650L
+
+                        if (activeHeadDrawStalled && hybridMachine.isNativeHiddenConfirmed()) {
+                            // NEVER leave user with invisible cursor: immediately reveal Native FIRST, then recover!
+                            readinessHandshake.cancel()
+                            suppressOverlayHeadForFallback = true
+                            val revealed = CursorFxClient.setFullOverlayNativeHiddenDirect(sid, hide = false)
+                            if (revealed) {
+                                hybridMachine.commitBinderHideState(false)
+                                regionPolicy.commitBinderHideState(false)
+                            }
+                            pendingDrawSinceMs = 0L
+                            val promoted = attemptInPlaceSurfaceRendererPromotion(sessionToken, "draw_stalled_in_bg")
+                            if (!promoted) {
+                                watchdogStatusText = "health_fault:cursor_head_draw_stalled"
+                                healthFailureCallback?.invoke("cursor_head_draw_stalled")
+                                break
+                            }
+                        }
+
+                        if (sampleStale || consecutiveNullSamples >= 40) {
+                            val why = if (sampleStale) "coordinate_stream_lost" else "binder_sampling_failed"
+                            watchdogStatusText = "health_fault:$why"
+                            healthFailureCallback?.invoke(why)
+                            break
+                        }
+
+                        // Evaluate Hybrid State Machine (zero per-frame Binder calls; transition-only!).
+                        val transform = preparedTransformRef.get()
+                        val geom = currentGeometry
+                        if (sample != null && sample.validPos && transform != null && geom != null) {
+                            val mapped = transform.map(sample.x, sample.y)
+                            val rendererHealthy = !rendererSwapInProgress &&
+                                overlayLaidOut &&
+                                localSurfaceAlive &&
+                                (suppressOverlayHeadForFallback || rendererSleeping || !activeHeadDrawStalled)
+                            val decision = hybridMachine.evaluate(
+                                displayX = mapped.displayX,
+                                displayY = mapped.displayY,
+                                inDisplayBounds = mapped.inDisplayBounds,
+                                geometry = geom,
+                                popups = popSnap,
+                                fullOverlayCapable = true,
+                                rendererHealthy = rendererHealthy,
+                                faultActive = false,
+                                nowMs = nowMs,
+                                overlayVisibility = effectiveVisibility,
+                            )
+                            val prevSuppress = suppressOverlayHeadForFallback
+                            activeTaskbarRect = decision.obstructedRegions.firstOrNull() ?: TaskbarRegionFallbackPolicy.EMPTY_RECT
+                            regionStateText = "${decision.state.key}:${decision.reason}"
+
+                            val toggleHide = decision.binderHideChange
+                            if (toggleHide != null) {
+                                if (!toggleHide) {
+                                    // Transition -> NATIVE:
+                                    // Cancel any pending Full Overlay handshake immediately!
+                                    readinessHandshake.cancel()
+                                    if (decision.state == HybridCursorStateMachine.HybridState.NATIVE_OVERLAY_HIDDEN) {
+                                        suppressOverlayHeadForFallback = true
+                                    }
+                                    val revealed = CursorFxClient.setFullOverlayNativeHiddenDirect(sid, hide = false)
+                                    if (revealed) {
+                                        hybridMachine.commitBinderHideState(false)
+                                        regionPolicy.commitBinderHideState(false)
+                                        suppressOverlayHeadForFallback = true
+                                    }
+                                    renderer.wakeIfIdle()
+                                } else {
+                                    // DEV.9 STRICT PRE-HIDE FRAME READINESS HANDSHAKE (Transition -> FULL_OVERLAY):
+                                    // 1. Keep native cursor VISIBLE while requesting a fresh cursor-head frame.
+                                    // 2. If Choreographer doesn't fire within 80ms, escalate to BACKGROUND_FALLBACK.
+                                    // 3. Call forceHideCursor(true) ONLY AFTER actualCursorHeadDrawSeq advances!
+                                    // 4. If handshake times out, keep native visible and perform controlled recovery.
                                     if (!readinessHandshake.isPending()) {
                                         suppressOverlayHeadForFallback = false
-                                        readinessHandshake.begin(nowMs, maxOf(rebindDrawSeqBaseline, actualCursorHeadDrawSeq.get()))
+                                        readinessHandshake.begin(nowMs, actualCursorHeadDrawSeq.get())
                                         renderer.requestFrameForHandshake(nowMs)
                                     }
                                     if (readinessHandshake.elapsedMs(nowMs) >= CursorFrameScheduler.FrameReadinessHandshake.FALLBACK_ESCALATION_MS &&
                                         !readinessHandshake.hasEscalatedToFallback()
                                     ) {
                                         readinessHandshake.markEscalatedToFallback()
-                                        renderer.forceBackgroundFallback(nowMs, "handoff_rebind_vsync_timeout")
+                                        renderer.forceBackgroundFallback(nowMs, "handshake_vsync_timeout")
                                     }
                                     when (
                                         readinessHandshake.evaluate(
                                             nowMs = nowMs,
                                             currentDrawSeq = actualCursorHeadDrawSeq.get(),
                                             lastActualCursorHeadDrawMs = lastActualCursorHeadDrawElapsedMs,
-                                            overlayVisible = true,
-                                            surfaceAlive = true,
+                                            overlayVisible = overlayVisNow,
+                                            surfaceAlive = localSurfaceAlive && overlayLaidOut,
                                         )
                                     ) {
                                         CursorFrameScheduler.HandshakeOutcome.READY_TO_HIDE_NATIVE -> {
-                                            if (!rebindOverlayReadyLogged) {
-                                                rebindOverlayReadyLogged = true
-                                                Log.i(MultiDisplayHandoff.LOG_TAG, "OVERLAY_READY display=d$targetDisp")
-                                            }
-                                            val hiddenOk = CursorFxClient.setHandoffNativeVisibleDirect(sid, nativeVisible = false)
+                                            val hiddenOk = CursorFxClient.setFullOverlayNativeHiddenDirect(sid, hide = true)
                                             if (hiddenOk) {
-                                                hybridMachine.reset(
-                                                    initialState = HybridCursorStateMachine.HybridState.FULL_OVERLAY,
-                                                    nativeInitiallyHidden = true,
-                                                )
-                                                regionPolicy.reset(nativeInitiallyHidden = true)
-                                                handoffState.onRebindComplete(targetDisp)
-                                                pendingRebindTargetDisplayId = -1
-                                                regionStateText = "${HybridCursorStateMachine.HybridState.FULL_OVERLAY.key}:handoff_complete"
-                                                Log.i(MultiDisplayHandoff.LOG_TAG, "HANDOFF_COMPLETE display=d$targetDisp")
+                                                hybridMachine.commitBinderHideState(true)
+                                                regionPolicy.commitBinderHideState(true)
                                             } else {
                                                 suppressOverlayHeadForFallback = true
-                                                handoffState.onRebindFailed(nowMs)
-                                                Log.w(MultiDisplayHandoff.LOG_TAG, "HANDOFF_ABORT reason=force_hide_failed(d$targetDisp)")
                                             }
                                             renderer.wakeIfIdle()
-                                        }
-                                        CursorFrameScheduler.HandshakeOutcome.TIMED_OUT -> {
-                                            suppressOverlayHeadForFallback = true
-                                            val promoted = attemptInPlaceSurfaceRendererPromotion(sessionToken, "handoff_rebind_timeout")
-                                            if (!promoted) {
-                                                handoffState.onRebindFailed(nowMs)
-                                                Log.w(MultiDisplayHandoff.LOG_TAG, "HANDOFF_ABORT reason=rebind_handshake_timeout(d$targetDisp)")
-                                            }
                                         }
                                         CursorFrameScheduler.HandshakeOutcome.CANCELLED_OVERLAY_UNAVAILABLE -> {
                                             suppressOverlayHeadForFallback = true
                                         }
+                                        CursorFrameScheduler.HandshakeOutcome.TIMED_OUT -> {
+                                            // Keep native cursor visible! Attempt controlled in-place SurfaceView recovery.
+                                            suppressOverlayHeadForFallback = true
+                                            val promoted = attemptInPlaceSurfaceRendererPromotion(sessionToken, "handshake_timeout")
+                                            if (!promoted) {
+                                                watchdogStatusText = "health_fault:handshake_frame_timeout"
+                                                healthFailureCallback?.invoke("handshake_frame_timeout")
+                                                break
+                                            }
+                                        }
                                         CursorFrameScheduler.HandshakeOutcome.WAITING,
                                         CursorFrameScheduler.HandshakeOutcome.IDLE -> {
-                                            regionStateText = "handoff_ready_wait:d$targetDisp"
+                                            regionStateText = "${decision.state.key}:awaiting_head_frame"
                                         }
                                     }
-                                } else {
-                                    // Target overlay is currently hidden by a protected window (e.g. Settings on d9) -> keep native visible!
-                                    if (effectiveVisibility == OverlayVisibilityMonitor.OverlayVisibility.HIDDEN) {
-                                        suppressOverlayHeadForFallback = true
-                                        handoffState.onRebindComplete(targetDisp)
-                                        pendingRebindTargetDisplayId = -1
-                                        Log.i(MultiDisplayHandoff.LOG_TAG, "OVERLAY_READY display=d$targetDisp (protected_native_kept)")
-                                        Log.i(MultiDisplayHandoff.LOG_TAG, "HANDOFF_COMPLETE display=d$targetDisp")
-                                    }
-                                }
-                            }
-                        }
-
-                        // Step 3: Normal DEV.9/DEV.10 Hybrid State Machine runs ONLY when handoff is IDLE
-                        // (strictly preventing race conditions or premature forceHideCursor(true) during handoff!).
-                        if (!handoffState.isForceHideBlocked()) {
-                            val rendererSleeping = renderer.isSleepingIdle()
-                            val hasPendingWork = !suppressOverlayHeadForFallback && renderer.hasPendingWorkForSample(sample)
-                            if (overlayVisNow && !rendererSwapInProgress && !overlayRebindInProgress) {
-                                renderer.checkSchedulerHealth(
-                                    nowMs = nowMs,
-                                    overlayVisible = true,
-                                    hasPendingWork = hasPendingWork || readinessHandshake.isPending(),
-                                )
-                            }
-
-                            // Track real cursor-head draw stall (separate from valid idle sleep and system-hidden states!).
-                            if (overlayVisNow && hasPendingWork && !suppressOverlayHeadForFallback && !rendererSwapInProgress && !overlayRebindInProgress && hybridMachine.isNativeHiddenConfirmed()) {
-                                if (pendingDrawSinceMs == 0L) {
-                                    pendingDrawSinceMs = nowMs
-                                } else if (lastActualCursorHeadDrawElapsedMs >= pendingDrawSinceMs) {
-                                    pendingDrawSinceMs = 0L
                                 }
                             } else {
-                                pendingDrawSinceMs = 0L
-                            }
-
-                            val sampleStale = (nowMs - lastValidSampleElapsedMs) > COORD_STALE_FAILSAFE_MS
-                            val activeHeadDrawStalled = pendingDrawSinceMs > 0L && (nowMs - pendingDrawSinceMs) > 650L
-
-                            if (activeHeadDrawStalled && hybridMachine.isNativeHiddenConfirmed()) {
-                                // NEVER leave user with invisible cursor: immediately reveal Native FIRST, then recover!
-                                readinessHandshake.cancel()
-                                suppressOverlayHeadForFallback = true
-                                val revealed = CursorFxClient.setFullOverlayNativeHiddenDirect(sid, hide = false)
-                                if (revealed) {
-                                    hybridMachine.commitBinderHideState(false)
-                                    regionPolicy.commitBinderHideState(false)
+                                if (!decision.drawOverlayHead) {
+                                    readinessHandshake.cancel()
                                 }
-                                pendingDrawSinceMs = 0L
-                                val promoted = attemptInPlaceSurfaceRendererPromotion(sessionToken, "draw_stalled_in_bg")
-                                if (!promoted) {
-                                    watchdogStatusText = "health_fault:cursor_head_draw_stalled"
-                                    healthFailureCallback?.invoke("cursor_head_draw_stalled")
-                                    break
+                                suppressOverlayHeadForFallback = !decision.drawOverlayHead
+                                if (prevSuppress != suppressOverlayHeadForFallback) {
+                                    renderer.wakeIfIdle()
                                 }
-                            }
-
-                            if (sampleStale || consecutiveNullSamples >= 40) {
-                                val why = if (sampleStale) "coordinate_stream_lost" else "binder_sampling_failed"
-                                watchdogStatusText = "health_fault:$why"
-                                healthFailureCallback?.invoke(why)
-                                break
-                            }
-
-                            // Evaluate Hybrid State Machine (zero per-frame Binder calls; transition-only!).
-                            val transform = preparedTransformRef.get()
-                            val geom = currentGeometry
-                            if (sample != null && sample.validPos && (sampleActualDisp < 0 || sampleActualDisp == curDisplay) && transform != null && geom != null) {
-                                val mapped = transform.map(sample.x, sample.y)
-                                val rendererHealthy = !rendererSwapInProgress &&
-                                    !overlayRebindInProgress &&
-                                    overlayLaidOut &&
-                                    localSurfaceAlive &&
-                                    (suppressOverlayHeadForFallback || rendererSleeping || !activeHeadDrawStalled)
-                                val decision = hybridMachine.evaluate(
-                                    displayX = mapped.displayX,
-                                    displayY = mapped.displayY,
-                                    inDisplayBounds = mapped.inDisplayBounds,
-                                    geometry = geom,
-                                    popups = popSnap,
-                                    fullOverlayCapable = true,
-                                    rendererHealthy = rendererHealthy,
-                                    faultActive = false,
-                                    nowMs = nowMs,
-                                    overlayVisibility = effectiveVisibility,
-                                )
-                                val prevSuppress = suppressOverlayHeadForFallback
-                                activeTaskbarRect = decision.obstructedRegions.firstOrNull() ?: TaskbarRegionFallbackPolicy.EMPTY_RECT
-                                regionStateText = "${decision.state.key}:${decision.reason}"
-
-                                val toggleHide = decision.binderHideChange
-                                if (toggleHide != null) {
-                                    if (!toggleHide) {
-                                        // Transition -> NATIVE:
-                                        // Cancel any pending Full Overlay handshake immediately!
-                                        readinessHandshake.cancel()
-                                        if (decision.state == HybridCursorStateMachine.HybridState.NATIVE_OVERLAY_HIDDEN) {
-                                            suppressOverlayHeadForFallback = true
-                                        }
-                                        val revealed = CursorFxClient.setFullOverlayNativeHiddenDirect(sid, hide = false)
-                                        if (revealed) {
-                                            hybridMachine.commitBinderHideState(false)
-                                            regionPolicy.commitBinderHideState(false)
-                                            suppressOverlayHeadForFallback = true
-                                        }
-                                        renderer.wakeIfIdle()
-                                    } else {
-                                        // DEV.9 STRICT PRE-HIDE FRAME READINESS HANDSHAKE (Transition -> FULL_OVERLAY):
-                                        if (!readinessHandshake.isPending()) {
-                                            suppressOverlayHeadForFallback = false
-                                            readinessHandshake.begin(nowMs, actualCursorHeadDrawSeq.get())
-                                            renderer.requestFrameForHandshake(nowMs)
-                                        }
-                                        if (readinessHandshake.elapsedMs(nowMs) >= CursorFrameScheduler.FrameReadinessHandshake.FALLBACK_ESCALATION_MS &&
-                                            !readinessHandshake.hasEscalatedToFallback()
-                                        ) {
-                                            readinessHandshake.markEscalatedToFallback()
-                                            renderer.forceBackgroundFallback(nowMs, "handshake_vsync_timeout")
-                                        }
-                                        when (
-                                            readinessHandshake.evaluate(
-                                                nowMs = nowMs,
-                                                currentDrawSeq = actualCursorHeadDrawSeq.get(),
-                                                lastActualCursorHeadDrawMs = lastActualCursorHeadDrawElapsedMs,
-                                                overlayVisible = overlayVisNow,
-                                                surfaceAlive = localSurfaceAlive && overlayLaidOut,
-                                            )
-                                        ) {
-                                            CursorFrameScheduler.HandshakeOutcome.READY_TO_HIDE_NATIVE -> {
-                                                val hiddenOk = CursorFxClient.setFullOverlayNativeHiddenDirect(sid, hide = true)
-                                                if (hiddenOk) {
-                                                    hybridMachine.commitBinderHideState(true)
-                                                    regionPolicy.commitBinderHideState(true)
-                                                } else {
-                                                    suppressOverlayHeadForFallback = true
-                                                }
-                                                renderer.wakeIfIdle()
-                                            }
-                                            CursorFrameScheduler.HandshakeOutcome.CANCELLED_OVERLAY_UNAVAILABLE -> {
-                                                suppressOverlayHeadForFallback = true
-                                            }
-                                            CursorFrameScheduler.HandshakeOutcome.TIMED_OUT -> {
-                                                // Keep native cursor visible! Attempt controlled in-place SurfaceView recovery.
-                                                suppressOverlayHeadForFallback = true
-                                                val promoted = attemptInPlaceSurfaceRendererPromotion(sessionToken, "handshake_timeout")
-                                                if (!promoted) {
-                                                    watchdogStatusText = "health_fault:handshake_frame_timeout"
-                                                    healthFailureCallback?.invoke("handshake_frame_timeout")
-                                                    break
-                                                }
-                                            }
-                                            CursorFrameScheduler.HandshakeOutcome.WAITING,
-                                            CursorFrameScheduler.HandshakeOutcome.IDLE -> {
-                                                regionStateText = "${decision.state.key}:awaiting_head_frame"
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    if (!decision.drawOverlayHead) {
-                                        readinessHandshake.cancel()
-                                    }
-                                    suppressOverlayHeadForFallback = !decision.drawOverlayHead
-                                    if (prevSuppress != suppressOverlayHeadForFallback) {
-                                        renderer.wakeIfIdle()
-                                    }
-                                }
-                            }
-                        } else {
-                            // While handoff is active, keep `pendingDrawSinceMs` clean and ensure overlay head stays suppressed during SUSPENDED/NON_OVERLAY.
-                            pendingDrawSinceMs = 0L
-                            if (handoffPhase == MultiDisplayHandoff.HandoffPhase.HANDOFF_SUSPENDED ||
-                                handoffPhase == MultiDisplayHandoff.HandoffPhase.NON_OVERLAY_DISPLAY
-                            ) {
-                                suppressOverlayHeadForFallback = true
                             }
                         }
 
@@ -2025,12 +1579,7 @@ object CursorFxEffectOverlay {
                                 break
                             }
                             val schedMode = renderer.schedulerSnapshot().schedulerMode.key
-                            val stateTag = if (handoffState.isForceHideBlocked()) {
-                                "handoff:${handoffState.phase().key}"
-                            } else {
-                                hybridMachine.currentState().key
-                            }
-                            watchdogStatusText = "healthy($stateTag,$schedMode,d$curDisplay,lease=4s)"
+                            watchdogStatusText = "healthy(${hybridMachine.currentState().key},$schedMode,lease=4s)"
                         }
                     }
 

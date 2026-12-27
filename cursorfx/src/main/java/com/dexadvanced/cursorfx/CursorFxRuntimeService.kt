@@ -102,25 +102,19 @@ class CursorFxRuntimeService : Service(), DisplayManager.DisplayListener {
     private fun onDisplaysReconciled() {
         val app = applicationContext
         val previous = lastObservedDexDisplayId
-        val allEligible = CursorFxController.detectAllEligibleDexDisplayIds(app)
-        val current = allEligible.firstOrNull() ?: -1
+        val current = CursorFxController.detectActiveDexDisplayId(app)
         if (current == previous) return
         lastObservedDexDisplayId = current
 
         serviceScope.launch {
-            if (allEligible.isEmpty() && previous > 0) {
+            if (current <= 0 && previous > 0) {
                 CursorFxController.onDexDisconnected(app)
                 // If user disabled auto-apply on DeX connect, no reason to keep background service alive while DeX is gone.
                 val settings = CursorFxController.uiState.value.settings
                 if (!settings.autoApplyOnDexConnect && !settings.enabled) {
                     stopSelf()
                 }
-            } else if (allEligible.isNotEmpty()) {
-                // If CursorFX is already healthy on a still-present DeX display (e.g. after multi-display handoff),
-                // do NOT tear down or restart it when another display connects or disconnects!
-                if (CursorFxController.isActiveSessionDisplayStillPresent(app)) {
-                    return@launch
-                }
+            } else if (current > 0 && current != previous) {
                 if (ShizukuAccess.status() == ShizukuStatus.READY) {
                     CursorFxController.onDexConnected(app, current)
                 }

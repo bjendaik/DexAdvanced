@@ -61,16 +61,13 @@ class CursorFxUserService @JvmOverloads constructor(
     }
     private val tier2VisTracker = OverlayVisibilityMonitor.VisibilityHysteresisTracker()
 
-    // DEV.10/DEV.11 Passive mouse click & physical button monitor state (read-only /dev/input/event*, zero blocking, zero shell spawn).
+    // DEV.10 Passive mouse click monitor state (read-only /dev/input/event*, zero event blocking, zero shell spawn).
     private val clickMonitorEnabled = AtomicBoolean(false)
-    private val multiDisplayDragMonitorEnabled = AtomicBoolean(false)
     private val leftClickCounter = AtomicInteger(0)
     private val rightClickCounter = AtomicInteger(0)
-    private val physicalLeftButtonDown = AtomicBoolean(false)
     private val activeEvdevStreams = ConcurrentHashMap<String, FileInputStream>()
     private val activeEvdevThreads = ConcurrentHashMap<String, Thread>()
     @Volatile private var clickRescanTask: ScheduledFuture<*>? = null
-    @Volatile private var cachedTopologyDisplayIds: IntArray = IntArray(0)
 
     // Cached handles for low-latency fast path (never spawns shell processes, never logs coordinates).
     @Volatile private var cachedInputBinder: IBinder? = null
@@ -1023,39 +1020,28 @@ class CursorFxUserService @JvmOverloads constructor(
      * - `[5]` = 1f if `forceHideActive`, else 0f
      */
     /**
-     * DEV.10/DEV.11 Passive Mouse Click & Physical Button Monitor (Shizuku UID 2000, group `input`):
-     * - Opens ONLY real physical `/dev/input/event*` nodes that advertise `BTN_LEFT (272)` or `BTN_RIGHT (273)`
-     *   in `/sys/class/input/eventN/device/capabilities/key`, explicitly skipping Multi Monitor's virtual
-     *   `DexAdvanced Drag Reset` uinput device so synthetic RESET pulses never masquerade as user input.
+     * DEV.10 Passive Mouse Click Monitor (Shizuku UID 2000, group `input`):
+     * - Opens ONLY `/dev/input/event*` nodes that advertise `BTN_LEFT (272)` or `BTN_RIGHT (273)` in
+     *   `/sys/class/input/eventN/device/capabilities/key` with read-only `FileInputStream`.
      * - 100% passive: NEVER intercepts, delays, filters, consumes, or re-injects mouse events.
-     * - Zero shell spawning, zero `dumpsys`, zero extra per-frame Binder calls.
-     * - Runs ONLY while Click Highlight OR Multi-Display handoff drag tracking is enabled.
+     * - Zero shell spawning (`getevent` is never executed), zero `dumpsys`, zero extra per-frame Binder calls.
+     * - Automatically stops and closes all FDs when Click Highlight is deselected or service stops.
      */
     override fun setClickMonitorEnabled(enabled: Boolean, dexDisplayId: Int): Boolean = synchronized(clickLock) {
-        clickMonitorEnabled.set(enabled)
-        reconcileEvdevMonitorLocked()
-    }
-
-    override fun setMultiDisplayDragMonitorEnabled(enabled: Boolean): Boolean = synchronized(clickLock) {
-        multiDisplayDragMonitorEnabled.set(enabled)
-        reconcileEvdevMonitorLocked()
-    }
-
-    private fun reconcileEvdevMonitorLocked(): Boolean {
-        val wantActive = clickMonitorEnabled.get() || multiDisplayDragMonitorEnabled.get()
-        if (!wantActive) {
+        if (!enabled) {
             stopClickMonitorLocked()
-            return true
+            return@synchronized true
         }
+        val wasEnabled = clickMonitorEnabled.getAndSet(true)
         scanAndAttachMouseEvdevDevicesLocked()
-        if (clickRescanTask == null) {
+        if (!wasEnabled && clickRescanTask == null) {
             // Lightweight 4s hotplug check (pure filename listing, zero Binder/shell calls) to pick up
-            // Bluetooth/USB mice connected after CursorFX started.
+            // Bluetooth/USB mice connected after Click Highlight was enabled.
             clickRescanTask = scheduler.scheduleAtFixedRate(
                 {
-                    if (clickMonitorEnabled.get() || multiDisplayDragMonitorEnabled.get()) {
+                    if (clickMonitorEnabled.get()) {
                         synchronized(clickLock) {
-                            if (clickMonitorEnabled.get() || multiDisplayDragMonitorEnabled.get()) {
+                            if (clickMonitorEnabled.get()) {
                                 scanAndAttachMouseEvdevDevicesLocked()
                             }
                         }
@@ -1066,13 +1052,11 @@ class CursorFxUserService @JvmOverloads constructor(
                 TimeUnit.MILLISECONDS,
             )
         }
-        return activeEvdevStreams.isNotEmpty()
+        activeEvdevStreams.isNotEmpty()
     }
 
     private fun stopClickMonitorLocked() {
         clickMonitorEnabled.set(false)
-        multiDisplayDragMonitorEnabled.set(false)
-        physicalLeftButtonDown.set(false)
         clickRescanTask?.cancel(false)
         clickRescanTask = null
         for ((_, stream) in activeEvdevStreams) {
@@ -1098,9 +1082,6 @@ class CursorFxUserService @JvmOverloads constructor(
             val devPath = "/dev/input/$name"
             if (activeEvdevStreams.containsKey(devPath)) continue
 
-            val devName = runCatching { File(node, "device/name").readText() }.getOrNull()
-            if (CursorClickHighlight.EvdevMouseParser.isVirtualDragResetDevice(devName)) continue
-
             val capsFile = File(node, "device/capabilities/key")
             val capsHex = runCatching { capsFile.readText() }.getOrNull() ?: continue
             if (!CursorClickHighlight.EvdevMouseParser.hasMouseButtonsCapability(capsHex, wordBits)) continue
@@ -1113,31 +1094,25 @@ class CursorFxUserService @JvmOverloads constructor(
                     val buf = ByteArray(structSize * 8)
                     var carry = 0
                     try {
-                        while ((clickMonitorEnabled.get() || multiDisplayDragMonitorEnabled.get()) && !Thread.currentThread().isInterrupted) {
+                        while (clickMonitorEnabled.get() && !Thread.currentThread().isInterrupted) {
                             val n = stream.read(buf, carry, buf.size - carry)
                             if (n <= 0) break
                             val total = carry + n
                             var pos = 0
                             while (pos + structSize <= total) {
-                                val keyEv = if (is64Bit) {
-                                    CursorClickHighlight.EvdevMouseParser.parseKeyEvent64(buf, pos)
+                                val btn = if (is64Bit) {
+                                    CursorClickHighlight.EvdevMouseParser.parseInputEvent64(buf, pos)
                                 } else {
-                                    CursorClickHighlight.EvdevMouseParser.parseKeyEvent32(buf, pos)
+                                    CursorClickHighlight.EvdevMouseParser.parseInputEvent32(buf, pos)
                                 }
-                                if (keyEv != null) {
-                                    when (keyEv.button) {
-                                        CursorClickHighlight.ClickButton.LEFT -> {
-                                            physicalLeftButtonDown.set(keyEv.pressed)
-                                            if (keyEv.pressed && clickMonitorEnabled.get()) {
-                                                leftClickCounter.updateAndGet { (it + 1) % CursorClickHighlight.COUNTER_WRAP_MODULO }
-                                            }
-                                        }
-                                        CursorClickHighlight.ClickButton.RIGHT -> {
-                                            if (keyEv.pressed && clickMonitorEnabled.get()) {
-                                                rightClickCounter.updateAndGet { (it + 1) % CursorClickHighlight.COUNTER_WRAP_MODULO }
-                                            }
-                                        }
+                                when (btn) {
+                                    CursorClickHighlight.ClickButton.LEFT -> {
+                                        leftClickCounter.updateAndGet { (it + 1) % CursorClickHighlight.COUNTER_WRAP_MODULO }
                                     }
+                                    CursorClickHighlight.ClickButton.RIGHT -> {
+                                        rightClickCounter.updateAndGet { (it + 1) % CursorClickHighlight.COUNTER_WRAP_MODULO }
+                                    }
+                                    null -> Unit
                                 }
                                 pos += structSize
                             }
@@ -1152,9 +1127,6 @@ class CursorFxUserService @JvmOverloads constructor(
                         runCatching { stream.close() }
                         activeEvdevStreams.remove(devPath, stream)
                         activeEvdevThreads.remove(devPath)
-                        if (activeEvdevStreams.isEmpty()) {
-                            physicalLeftButtonDown.set(false)
-                        }
                     }
                 },
                 "cursorfx_evdev_$name",
@@ -1167,100 +1139,7 @@ class CursorFxUserService @JvmOverloads constructor(
     }
 
     /**
-     * DEV.11 Live Samsung `DisplayTopology` reader via reflection (`IDisplayManager.getDisplayTopology()`,
-     * verified on Android 17 / One UI 9). Zero hardcoded display IDs, resolutions, or offsets.
-     * Also refreshes [cachedTopologyDisplayIds] for zero-overhead in-process multi-display pointer discovery.
-     */
-    override fun readDisplayTopology(): String {
-        val tiles = readDisplayTopologyTilesReflection()
-        cachedTopologyDisplayIds = tiles.map { it.displayId }.toIntArray()
-        return MultiDisplayHandoff.TopologySnapshot.encode(tiles)
-    }
-
-    private fun readDisplayTopologyTilesReflection(): List<MultiDisplayHandoff.TopologyTile> = runCatching {
-        val sm = Class.forName("android.os.ServiceManager")
-        val binder = sm.getMethod("getService", String::class.java).invoke(null, "display") as? IBinder ?: return emptyList()
-        val dm = Class.forName("android.hardware.display.IDisplayManager\$Stub")
-            .getMethod("asInterface", IBinder::class.java).invoke(null, binder) ?: return emptyList()
-        val topology = dm.javaClass.getMethod("getDisplayTopology").invoke(dm) ?: return emptyList()
-        val root = topology.javaClass.getMethod("getRoot").invoke(topology) ?: return emptyList()
-        val out = ArrayList<MultiDisplayHandoff.TopologyTile>(4)
-        val seen = HashSet<Int>(8)
-
-        fun visit(node: Any, parent: MultiDisplayHandoff.TopologyTile?) {
-            if (out.size >= 32) return
-            val id = (node.javaClass.getMethod("getDisplayId").invoke(node) as? Int) ?: return
-            if (!seen.add(id)) return
-            val w = (node.javaClass.getMethod("getWidth").invoke(node) as? Number)?.toFloat() ?: return
-            val h = (node.javaClass.getMethod("getHeight").invoke(node) as? Number)?.toFloat() ?: return
-            if (!w.isFinite() || !h.isFinite() || w <= 0f || h <= 0f) return
-            val tile = if (parent == null) {
-                MultiDisplayHandoff.TopologyTile(id, 0f, 0f, w, h)
-            } else {
-                val offset = (node.javaClass.getMethod("getOffset").invoke(node) as? Number)?.toFloat() ?: 0f
-                val pos = (node.javaClass.getMethod("getPosition").invoke(node) as? Int) ?: 2
-                when (pos) {
-                    0 -> MultiDisplayHandoff.TopologyTile(id, parent.xDp - w, parent.yDp + offset, w, h)
-                    1 -> MultiDisplayHandoff.TopologyTile(id, parent.xDp + offset, parent.yDp - h, w, h)
-                    2 -> MultiDisplayHandoff.TopologyTile(id, parent.rightDp, parent.yDp + offset, w, h)
-                    3 -> MultiDisplayHandoff.TopologyTile(id, parent.xDp + offset, parent.bottomDp, w, h)
-                    else -> MultiDisplayHandoff.TopologyTile(id, parent.rightDp, parent.yDp + offset, w, h)
-                }
-            }
-            out.add(tile)
-            val children = node.javaClass.getMethod("getChildren").invoke(node) as? List<*> ?: return
-            for (child in children) {
-                if (child != null) visit(child, tile)
-            }
-        }
-
-        visit(root, null)
-        out
-    }.getOrDefault(emptyList())
-
-    /** Updates active lease target display ID atomically during Multi-Display Cursor Handoff. */
-    override fun updateFullOverlayLeaseDisplay(sessionId: String?, newDexDisplayId: Int): Boolean = synchronized(lock) {
-        if (sessionId.isNullOrBlank() || leaseSessionId != sessionId || newDexDisplayId <= 0) {
-            return@synchronized false
-        }
-        leaseDexDisplayId = newDexDisplayId
-        cachedHybridNativeDexDisplayId = newDexDisplayId
-        lastWatchdogNote = "handoff_display(d$newDexDisplayId)"
-        true
-    }
-
-    /**
-     * DEV.11 Ultra-fast transition-only `forceHideCursor(!nativeVisible)` for Multi-Display Cursor Handoff.
-     * Executes in a single Binder call (<0.5ms) without performing slow custom-bitmap readback on the
-     * latency-critical display boundary crossing so Samsung `PointerChoreographer` unblocks immediately.
-     */
-    override fun setHandoffNativeVisible(sessionId: String?, nativeVisible: Boolean): Boolean = synchronized(lock) {
-        if (sessionId.isNullOrBlank() || leaseSessionId != sessionId) {
-            return@synchronized false
-        }
-        val targetHide = !nativeVisible
-        if (forceHideActive == targetHide) {
-            return@synchronized true
-        }
-        val mc = resolveMultiControlHandles(StringBuilder())
-        if (!mc.available) return@synchronized false
-
-        val err = invokeForceHideCursorWithRetry(mc, hide = targetHide, maxAttempts = if (targetHide) 1 else 3)
-        if (err != null) {
-            lastWatchdogNote = "handoff_vis_err:$err"
-            return@synchronized false
-        }
-        forceHideActive = targetHide
-        forceHideRuntimeVerified = true
-        if (targetHide && hybridNativeIconCurrentlyApplied) {
-            restoreHybridNativeIconSilentlyLocked()
-        }
-        lastWatchdogNote = if (nativeVisible) "healthy(handoff_native_visible)" else "healthy(overlay_active)"
-        true
-    }
-
-    /**
-     * Single-call ultra-fast multi-display frame sample returning `float[11]`:
+     * Single-call ultra-fast frame sample returning `float[9]`:
      * - `[0]` = x, `[1]` = y, `[2]` = 1f if valid position else 0f
      * - `[3]` = current Pointer Type ID (from listener if active, else throttled poll)
      * - `[4]` = pointer source (`2f`=listener, `1f`=poll, `0f`=unknown)
@@ -1268,33 +1147,14 @@ class CursorFxUserService @JvmOverloads constructor(
      * - `[6]` = passive left-click wrapping counter (DEV.10, zero extra Binder calls)
      * - `[7]` = passive right-click wrapping counter (DEV.10, zero extra Binder calls)
      * - `[8]` = 1f if passive click monitor is actively reading mouse device(s), else 0f
-     * - `[9]` = actual pointer display ID (`>= 0`, real `IInputManager` display owning pointer, or `-1f`)
-     * - `[10]` = physical `BTN_LEFT` state (`1f`=DOWN, `0f`=UP, `-1f`=UNKNOWN)
-     *
-     * Hot-path guarantee: in steady state (`probeOtherDisplays == false` and cursor on `requestedDisplayId`),
-     * executes the EXACT same single `IInputManager.getCursorPositionInLogicalDisplay(requestedDisplayId)`
-     * call as DEV.10 (zero extra Binder or reflection overhead).
      */
-    override fun readCursorFrameMultiDisplayFast(
-        requestedDisplayId: Int,
-        usePhysical: Boolean,
-        probeOtherDisplays: Boolean,
-    ): FloatArray {
+    override fun readCursorFrameFast(dexDisplayId: Int, usePhysical: Boolean): FloatArray {
         ensureFastInputHandles()
         val leftClicks = leftClickCounter.get().toFloat()
         val rightClicks = rightClickCounter.get().toFloat()
-        val evdevOpen = activeEvdevStreams.isNotEmpty()
-        val clickMon = if (clickMonitorEnabled.get() && evdevOpen) 1f else 0f
-        val leftBtnState = if (evdevOpen) {
-            if (physicalLeftButtonDown.get()) 1f else 0f
-        } else {
-            -1f
-        }
-        val manager = cachedInputManager ?: return floatArrayOf(
-            0f, 0f, 0f, 1000f, 0f, if (forceHideActive) 1f else 0f,
-            leftClicks, rightClicks, clickMon, -1f, leftBtnState,
-        )
-        val displayArg = if (requestedDisplayId >= 0) requestedDisplayId else 0
+        val clickMon = if (clickMonitorEnabled.get() && activeEvdevStreams.isNotEmpty()) 1f else 0f
+        val manager = cachedInputManager ?: return floatArrayOf(0f, 0f, 0f, 1000f, 0f, if (forceHideActive) 1f else 0f, leftClicks, rightClicks, clickMon)
+        val displayArg = if (dexDisplayId >= 0) dexDisplayId else 0
 
         val posMethod = if (usePhysical && cachedPhysicalPosMethod != null) cachedPhysicalPosMethod else cachedLogicalPosMethod
         val takesId = if (usePhysical && cachedPhysicalPosMethod != null) cachedPhysicalTakesId else cachedLogicalTakesId
@@ -1302,52 +1162,19 @@ class CursorFxUserService @JvmOverloads constructor(
         var x = 0f
         var y = 0f
         var valid = 0f
-        var actualDisplayId = -1
-
-        fun readPosOn(targetDispId: Int): Boolean {
-            if (posMethod == null) return false
-            return try {
-                val raw = if (takesId) posMethod.invoke(manager, targetDispId) else posMethod.invoke(manager)
+        if (posMethod != null) {
+            try {
+                val raw = if (takesId) posMethod.invoke(manager, displayArg) else posMethod.invoke(manager)
                 when (raw) {
                     is PointF -> if (raw.x.isFinite() && raw.y.isFinite() && !(raw.x < 0f && raw.y < 0f)) {
-                        x = raw.x; y = raw.y; valid = 1f; actualDisplayId = targetDispId
-                        true
-                    } else false
+                        x = raw.x; y = raw.y; valid = 1f
+                    }
                     is FloatArray -> if (raw.size >= 2 && raw[0].isFinite() && raw[1].isFinite() && !(raw[0] < 0f && raw[1] < 0f)) {
-                        x = raw[0]; y = raw[1]; valid = 1f; actualDisplayId = targetDispId
-                        true
-                    } else false
-                    else -> false
+                        x = raw[0]; y = raw[1]; valid = 1f
+                    }
                 }
             } catch (_: Throwable) {
                 invalidateFastHandlesIfDead()
-                false
-            }
-        }
-
-        val topoIds = cachedTopologyDisplayIds
-        if (probeOtherDisplays && takesId && topoIds.size >= 2) {
-            // During active handoff, probe other topology displays first so any transition away from
-            // `displayArg` is detected immediately even on firmwares that clamp old display coordinates.
-            var foundOnOther = false
-            for (otherId in topoIds) {
-                if (otherId == displayArg) continue
-                if (readPosOn(otherId)) {
-                    foundOnOther = true
-                    break
-                }
-            }
-            if (!foundOnOther) {
-                readPosOn(displayArg)
-            }
-        } else {
-            val foundOnRequested = readPosOn(displayArg)
-            if (!foundOnRequested && takesId && topoIds.size >= 2) {
-                // Pointer left requestedDisplayId (e.g. via taskbar or sudden jump) -> discover actual display!
-                for (otherId in topoIds) {
-                    if (otherId == displayArg) continue
-                    if (readPosOn(otherId)) break
-                }
             }
         }
 
@@ -1382,14 +1209,8 @@ class CursorFxUserService @JvmOverloads constructor(
             ptrSource = 1f
         }
 
-        return floatArrayOf(
-            x, y, valid, ptrType.toFloat(), ptrSource, if (forceHideActive) 1f else 0f,
-            leftClicks, rightClicks, clickMon, actualDisplayId.toFloat(), leftBtnState,
-        )
+        return floatArrayOf(x, y, valid, ptrType.toFloat(), ptrSource, if (forceHideActive) 1f else 0f, leftClicks, rightClicks, clickMon)
     }
-
-    override fun readCursorFrameFast(dexDisplayId: Int, usePhysical: Boolean): FloatArray =
-        readCursorFrameMultiDisplayFast(dexDisplayId, usePhysical, probeOtherDisplays = false)
 
     override fun readCursorPositionFast(dexDisplayId: Int): FloatArray {
         val frame = readCursorFrameFast(dexDisplayId, usePhysical = false)
@@ -1725,15 +1546,7 @@ class CursorFxUserService @JvmOverloads constructor(
                     val now = SystemClock.elapsedRealtime()
                     val expired = now > leaseExpiresAtMs
                     val hardExceeded = leaseHardStopAtMs > 0L && now >= leaseHardStopAtMs
-                    val primaryGone = leaseDexDisplayId > 0 && !isDisplayPresent(leaseDexDisplayId)
-                    val dexGone = if (primaryGone) {
-                        val otherAlive = cachedTopologyDisplayIds.any { id ->
-                            id > 0 && id != leaseDexDisplayId && isDisplayPresent(id)
-                        }
-                        !otherAlive
-                    } else {
-                        false
-                    }
+                    val dexGone = leaseDexDisplayId > 0 && !isDisplayPresent(leaseDexDisplayId)
                     if (expired || hardExceeded || dexGone) {
                         val cause = when {
                             dexGone -> "watchdog_dex_disconnected"
@@ -2665,7 +2478,7 @@ class CursorFxUserService @JvmOverloads constructor(
 
     private fun appendEnvHeader(diag: StringBuilder, dexDisplayId: Int) {
         diag.appendLine("=== CursorFX Diagnostics ===")
-        diag.appendLine("module=cursorfx version=0.1.0-dev.11 uid=${Process.myUid()} pid=${Process.myPid()}")
+        diag.appendLine("module=cursorfx version=0.1.0-dev.10 uid=${Process.myUid()} pid=${Process.myPid()}")
         diag.appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         diag.appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT} oneui=${readProp("ro.build.version.oneui")}")
         diag.appendLine("dexDisplayId=$dexDisplayId")
