@@ -253,8 +253,44 @@ object CursorFxController {
         }
     }
 
-    fun detectActiveDexDisplayId(context: Context): Int {
-        val dm = context.getSystemService(DisplayManager::class.java) ?: return -1
+    /** Updates tracked active display ID when Multi-Display Cursor Handoff migrates overlay across monitors. */
+    fun onActiveDisplayHandedOff(newDisplayId: Int) {
+        if (newDisplayId > 0) {
+            activeSessionDisplayId = newDisplayId
+        }
+    }
+
+    /** True if the display currently hosting our live CursorFX session is still connected and eligible. */
+    fun isActiveSessionDisplayStillPresent(context: Context): Boolean {
+        val id = activeSessionDisplayId
+        if (id <= 0 || !isRuntimeSessionHealthy()) return false
+        return isEligibleDexOverlayDisplay(context, id)
+    }
+
+    /** True if [displayId] is an active external DeX display eligible to host the CursorFX overlay. */
+    fun isEligibleDexOverlayDisplay(context: Context, displayId: Int): Boolean {
+        if (displayId <= Display.DEFAULT_DISPLAY) return false
+        val dm = context.getSystemService(DisplayManager::class.java) ?: return false
+        val d = dm.getDisplay(displayId) ?: return false
+        val defaultLayer = readLayerStack(dm.getDisplay(Display.DEFAULT_DISPLAY))
+        val type = readDisplayInt(d, "getType", -1)
+        val owner = readDisplayString(d, "getOwnerPackageName")
+        val layer = readLayerStack(d)
+        return DexDisplayClassifier.priorityFor(
+            displayId = d.displayId,
+            ownMirrorDisplayId = -1,
+            type = type,
+            state = d.state,
+            name = d.name ?: "",
+            ownerPackageName = owner,
+            layerStack = layer,
+            defaultLayerStack = defaultLayer,
+        ) > 0
+    }
+
+    /** Returns all active external DeX displays sorted by priority (zero hardcoded display IDs). */
+    fun detectAllEligibleDexDisplayIds(context: Context): List<Int> {
+        val dm = context.getSystemService(DisplayManager::class.java) ?: return emptyList()
         val defaultLayer = readLayerStack(dm.getDisplay(Display.DEFAULT_DISPLAY))
         return dm.displays
             .mapNotNull { d ->
@@ -273,9 +309,12 @@ object CursorFxController {
                 )
                 if (priority > 0) d.displayId to priority else null
             }
-            .maxByOrNull { it.second }
-            ?.first ?: -1
+            .sortedByDescending { it.second }
+            .map { it.first }
     }
+
+    fun detectActiveDexDisplayId(context: Context): Int =
+        detectAllEligibleDexDisplayIds(context).firstOrNull() ?: -1
 
     fun updateActiveProfile(
         context: Context,
@@ -848,13 +887,34 @@ object CursorFxController {
             CursorRenderCache.build(app, profile, effectiveSize)
         }
 
+        // DEV.11: When multiple DeX displays exist, resolve the REAL display currently holding the pointer
+        // (never assuming focused display or highest-priority display) so startup immediately binds cleanly!
+        val startupDisplayId = withContext(Dispatchers.IO) {
+            if (CursorFxClient.ensureConnected(app)) {
+                val topo = CursorFxClient.readDisplayTopologyBlocking()
+                if (topo.isMultiDisplay) {
+                    val probe = CursorFxClient.readCursorFrameBlocking(
+                        dexDisplayId = dexDisplayId,
+                        usePhysical = false,
+                        probeOtherDisplays = true,
+                    )
+                    val ptrDisp = probe?.takeIf { it.validPos }?.actualPointerDisplayId ?: -1
+                    if (ptrDisp > 0 && isEligibleDexOverlayDisplay(app, ptrDisp)) {
+                        return@withContext ptrDisp
+                    }
+                }
+            }
+            dexDisplayId
+        }
+
         // Start Overlay Engine & wait until layout + transform + coordinates + first frame are confirmed ready!
         val ready = CursorFxEffectOverlay.startFullOverlayAndAwaitReady(
             context = app,
-            dexDisplayId = dexDisplayId,
+            dexDisplayId = startupDisplayId,
             profile = profile,
             settings = settings,
             prebuiltCache = cache,
+            onDisplayHandedOff = { newDisplayId -> onActiveDisplayHandedOff(newDisplayId) },
             onHealthFailure = { faultReason ->
                 scope.launch {
                     handleFullOverlayHealthFault(app, sessionId, myGen, faultReason)
@@ -864,7 +924,7 @@ object CursorFxController {
         if (!ready) {
             CoreServices.resources().release(CursorFxPolicy.MODULE_ID)
             // Safe fallback to Native Mode instead of leaving user without custom cursor
-            applyNativeModeLocked(app, dexDisplayId, timed15s)
+            applyNativeModeLocked(app, startupDisplayId, timed15s)
             return
         }
 
@@ -877,7 +937,7 @@ object CursorFxController {
                     hotspotX = cache.nativeFallbackHotspotX,
                     hotspotY = cache.nativeFallbackHotspotY,
                     toolType = CursorFxPolicy.TOOL_TYPE_MOUSE,
-                    dexDisplayId = dexDisplayId,
+                    dexDisplayId = startupDisplayId,
                 )
             }
         }
@@ -889,18 +949,18 @@ object CursorFxController {
             sessionId = sessionId,
             leaseMs = CursorFxEffectOverlay.FULL_OVERLAY_LEASE_MS,
             hardMaxDurationMs = hardMaxMs,
-            dexDisplayId = dexDisplayId,
+            dexDisplayId = startupDisplayId,
         )
         if (!leaseReply.ok) {
             CursorFxEffectOverlay.stop()
             CoreServices.resources().release(CursorFxPolicy.MODULE_ID)
             // Fall back safely to Native Mode if MultiControl hide fails at runtime
-            applyNativeModeLocked(app, dexDisplayId, timed15s)
+            applyNativeModeLocked(app, startupDisplayId, timed15s)
             return
         }
 
         activeLeaseSessionId = sessionId
-        activeSessionDisplayId = dexDisplayId
+        activeSessionDisplayId = startupDisplayId
         lastHealthySessionStartedAtMs = SystemClock.elapsedRealtime()
         CursorFxEffectOverlay.bindLeaseSession(sessionId, "healthy(hybrid,lease=4s)")
         CursorFxStateStore.markApplied(app, leaseReply.apiUsed, leaseReply.code)

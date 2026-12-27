@@ -5,37 +5,37 @@
     "en": "Cursor Effects",
     "vi": "Hiệu ứng con trỏ"
   },
-  "version": "0.1.0-dev.10",
+  "version": "0.1.0-dev.11",
   "releaseNotes": {
-    "version": "0.1.0-dev.10",
+    "version": "0.1.0-dev.11",
     "releaseDate": "2026-12-27",
     "translations": {
       "en": {
         "features": [
-          "CursorFX DEV 10 - Click Highlight & UI Refinement: added the new Mouse Click Highlight effect with expanding soft ripples anchored at the press-time hotspot (default #38A7FF for left click, #FF5265 for right click, ~300ms duration, radius synced with Samsung pointer size) and independent Left/Right Color Pickers with HEX input and live preview.",
-          "Integrated passive zero-blocking mouse button monitoring into the Shizuku UID 2000 backend and piggybacked click counters onto the existing coordinate frame read (zero extra per-frame Binder calls, zero extra overlay windows, zero shell spawning, full DEV.9 background scheduler and Hybrid fallback compatibility)."
+          "DEV11 - CursorFX & Multi Monitor Compatibility: added an automatic Multi-Display Cursor Handoff state machine using live Samsung DisplayTopology shared edges (LEFT, RIGHT, TOP, BOTTOM) with zero hardcoded display IDs, resolutions, or offsets.",
+          "Added in-place multi-display overlay rebinding across external DeX displays (reusing CursorRenderCache, sampler/visibility threads, and the active Shizuku lease with each target display's exact DisplayContext, geometry, density, rotation, insets, and Frame Readiness Handshake) plus transition-only CursorFxHandoff diagnostics logging."
         ],
         "fixes": [
-          "Fixed oversized cursor previews by rendering every cursor role (including animated ANI cursors) at its real Samsung DeX size synced with Samsung pointer size and target DeX display density without upscaling or aspect-ratio distortion.",
-          "Fixed dark-only preview and dialog surfaces so CursorFX now automatically follows Samsung system Light/Dark mode across cards, dialogs, pickers, and previews without interrupting background runtime or altering cursor bitmaps."
+          "Fixed CursorFX blocking cross-display pointer movement and cross-display window dragging when Multi Monitor is enabled: global forceHideCursor(true) suppressed Samsung PointerChoreographer display transitions; CursorFX now restores native cursor visibility cleanly upon approaching a shared edge (well ahead of Multi Monitor's 1000ms edge RESET) and re-hides native cursor only after the destination overlay completes Frame Readiness Handshake.",
+          "Fixed cursor reverting to Samsung default after crossing displays (such as via the taskbar) by tracking the real pointer display ID from IInputManager across topology displays instead of treating departure from a single pinned display as coordinate_stream_lost.",
+          "Fixed premature cursor re-hiding during cross-display window drags by tracking passive physical BTN_LEFT press/release state (explicitly filtering out Multi Monitor's virtual DexAdvanced Drag Reset uinput mouse) instead of treating Window drag finished / END -> IDLE as button release."
         ],
         "improvements": [
-          "Simplified the interface by removing the redundant Restore Samsung button (toggling the main CursorFX switch off automatically restores the native Samsung cursor while keeping all saved themes and effects) and removing the separate Enable motion effects switch in favor of direct effect selection including No effect, with automatic DEV.9 config migration.",
-          "Preserved all DEV.9 engine advantages untouched: low-latency coordinate sampling, hotspot accuracy, Automatic Hybrid Mode (Samsung Settings, Taskbar, DeX App Drawer, popups, File Picker), Background Frame Scheduler, Foreground Runtime Service, watchdog, and emergency restore."
+          "Preserved all DEV.10 performance, hardware-accelerated HardwareNodeCursorView pipeline, zero extra steady-state Binder calls, Mouse Click Highlight, real-size previews, auto Light/Dark theme, Hybrid protected-window/App Drawer/Taskbar fallbacks, and Multi Monitor's untouched 1000ms window drag assist."
         ]
       },
       "vi": {
         "features": [
-          "CursorFX DEV 10 - Click Highlight & UI Refinement: bổ sung hiệu ứng Hiệu ứng nhấn chuột (Mouse Click Highlight) với vòng sáng lan nhẹ và mờ dần neo đúng tại tọa độ hotspot lúc nhấn (mặc định #38A7FF cho chuột trái, #FF5265 cho chuột phải, khoảng 300ms, bán kính tự đồng bộ theo kích thước con trỏ Samsung), kèm bảng chọn màu độc lập có nhập mã HEX và xem trước từng nút chuột.",
-          "Tích hợp theo dõi nút chuột thụ động không chặn thao tác vào backend Shizuku UID 2000 và ghép bộ đếm nhấn trực tiếp vào gói đọc tọa độ sẵn có (không thêm Binder call mỗi frame, không tạo overlay thứ hai, không chạy shell, tương thích hoàn toàn bộ lập lịch nền và Hybrid fallback của DEV.9)."
+          "DEV11 - CursorFX & Multi Monitor Compatibility: bổ sung cơ chế Multi-Display Cursor Handoff tự động dựa trên đồ thị DisplayTopology thực tế của Samsung (hỗ trợ cả 4 cạnh LEFT, RIGHT, TOP, BOTTOM), không hardcode display ID, độ phân giải hay vị trí màn hình.",
+          "Bổ sung chuyển giao overlay tại chỗ giữa các màn hình DeX (tái sử dụng CursorRenderCache, luồng lấy mẫu/giám sát và lease Shizuku hiện có với đúng DisplayContext, độ phân giải, density, góc xoay, insets và Frame Readiness Handshake của màn hình đích) cùng log chuyển trạng thái có kiểm soát với tag CursorFxHandoff."
         ],
         "fixes": [
-          "Tối ưu khung xem trước con trỏ theo đúng kích thước thực tế trên Samsung DeX (đồng bộ kích thước con trỏ Samsung và mật độ màn hình DeX mục tiêu), không phóng to hoặc kéo giãn bitmap, giữ nguyên hotspot và phát đúng tốc độ hoạt ảnh ANI cho mọi loại con trỏ.",
-          "Tự động đồng bộ giao diện sáng/tối theo hệ thống Samsung cho toàn bộ thẻ, hộp thoại, bảng chọn màu và vùng xem trước mà không làm gián đoạn CursorFX chạy nền hay đổi màu bitmap con trỏ."
+          "Khắc phục triệt để xung đột chặn di chuyển chuột và kéo cửa sổ giữa các màn hình khi bật đồng thời CursorFX và Multi Monitor: do forceHideCursor(true) toàn cục khiến Samsung PointerChoreographer không chạy chuyển màn hình, CursorFX nay tự khôi phục native cursor sớm khi tiến sát cạnh chung (trước khi Multi Monitor bắn RESET 1000ms) và chỉ ẩn lại sau khi overlay màn hình đích sẵn sàng.",
+          "Sửa lỗi con trỏ bị tụt về mặc định Samsung sau khi sang màn hình khác (kể cả khi đi qua taskbar) bằng cách theo dõi đúng pointer display ID thực tế từ IInputManager trên toàn bộ topology thay vì coi việc rời màn hình cũ là mất luồng tọa độ.",
+          "Sửa lỗi ẩn lại con trỏ quá sớm khi đang kéo cửa sổ qua màn hình bằng cách theo dõi trạng thái giữ/nhả nút chuột trái vật lý thụ động (bỏ qua chuột ảo DexAdvanced Drag Reset của Multi Monitor), không coi Window drag finished / END -> IDLE là đã nhả nút chuột."
         ],
         "improvements": [
-          "Tinh giản giao diện bằng cách bỏ nút Khôi phục Samsung (tắt công tắc chính CursorFX sẽ tự động khôi phục hoàn toàn con trỏ Samsung nhưng vẫn giữ nguyên bộ con trỏ và hiệu ứng đã lưu) và bỏ công tắc Bật hiệu ứng chuyển động trên DeX để chọn hiệu ứng trực tiếp gồm cả Không hiệu ứng, tự động chuyển đổi cấu hình từ DEV.9.",
-          "Giữ nguyên toàn bộ nền tảng ổn định của DEV.9: độ trễ và độ chính xác tọa độ/hotspot, cơ chế Hybrid tự động (Cài đặt Samsung, Taskbar, menu Tất cả ứng dụng, popup, cửa sổ chọn tệp), bộ lập lịch khung hình nền, dịch vụ chạy nền, watchdog và cơ chế khôi phục an toàn."
+          "Giữ nguyên toàn bộ hiệu năng DEV.10, pipeline HardwareNodeCursorView, 0 Binder call dư thừa khi rê chuột bình thường, Hiệu ứng nhấn chuột, xem trước kích thước thực tế, đồng bộ sáng/tối tự động, cơ chế Hybrid (Taskbar/App Drawer/Cài đặt Samsung) và không đụng vào Multi Monitor."
         ]
       }
     }
