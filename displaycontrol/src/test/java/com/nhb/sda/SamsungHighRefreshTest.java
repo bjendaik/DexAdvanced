@@ -404,4 +404,40 @@ public class SamsungHighRefreshTest {
         assertEquals(SamsungHighRefresh.SystemState.UNKNOWN, sync.effectiveState(false));
         assertEquals(SamsungHighRefresh.SystemState.ON, sync.effectiveState(true));
     }
+
+    @Test public void primaryWinsOverStaleSecondaryAndHandlesRepeatedToggles() {
+        String primaryOn = "{\"version\":1,\"settings\":{\"dexHighResolutionExternalDisplay\":true}}";
+        String primaryOff = "{\"version\":1,\"settings\":{\"dexHighResolutionExternalDisplay\":false}}";
+        String secondaryStaleFalse = "{\"dexHighResolutionExternalDisplay\":false}#0.3#0/0////0/0//#0#";
+
+        var sync = new SamsungHighRefresh.SyncState();
+        var r0 = SamsungHighRefresh.readMultiStarConfigured(primaryOff, secondaryStaleFalse, "1");
+        assertEquals(SamsungHighRefresh.SystemState.OFF, r0.state());
+        assertFalse(sync.observeMultiStar(r0.state(), SamsungHighRefresh.parseMultiStarMaster("1")));
+
+        // OFF -> ON while Secondary stays false
+        var r1 = SamsungHighRefresh.readMultiStarConfigured(primaryOn, secondaryStaleFalse, "1");
+        assertEquals(SamsungHighRefresh.SystemState.ON, r1.state());
+        assertTrue(sync.observeMultiStar(r1.state(), SamsungHighRefresh.parseMultiStarMaster("1")));
+        assertEquals(SamsungHighRefresh.SystemState.ON, sync.effectiveState(false));
+        assertEquals(SamsungHighRefresh.ActionSource.MULTISTAR, sync.lastActionSource);
+        assertEquals(1L, sync.multiStarEventSeq);
+
+        // ON -> OFF while Secondary stays false
+        var r2 = SamsungHighRefresh.readMultiStarConfigured(primaryOff, secondaryStaleFalse, "1");
+        assertEquals(SamsungHighRefresh.SystemState.OFF, r2.state());
+        assertTrue(sync.observeMultiStar(r2.state(), SamsungHighRefresh.parseMultiStarMaster("1")));
+        assertEquals(SamsungHighRefresh.SystemState.OFF, sync.effectiveState(true));
+        assertEquals(2L, sync.multiStarEventSeq);
+
+        // OFF -> ON again
+        var r3 = SamsungHighRefresh.readMultiStarConfigured(primaryOn, secondaryStaleFalse, "1");
+        assertTrue(sync.observeMultiStar(r3.state(), SamsungHighRefresh.parseMultiStarMaster("1")));
+        assertEquals(SamsungHighRefresh.SystemState.ON, sync.effectiveState(false));
+        assertEquals(3L, sync.multiStarEventSeq);
+
+        // Master OFF forces OFF even when Primary says true
+        var masterOff = SamsungHighRefresh.readMultiStarConfigured(primaryOn, secondaryStaleFalse, "0");
+        assertEquals(SamsungHighRefresh.SystemState.OFF, masterOff.state());
+    }
 }

@@ -427,14 +427,85 @@ final class SamsungHighRefresh {
         return SystemState.UNKNOWN;
     }
 
+    record MultiStarRawReading(String primary, String secondary, String master,
+                               String source, int userId, String error) {}
+
+    private static volatile MultiStarRawReading lastMultiStarRaw =
+            new MultiStarRawReading(null, null, null, "none", 0, "");
+
+    static MultiStarRawReading lastMultiStarRaw() {
+        return lastMultiStarRaw;
+    }
+
+    static int activeUserId() {
+        try {
+            Method m = Class.forName("android.app.ActivityManager").getMethod("getCurrentUser");
+            Object v = m.invoke(null);
+            if (v instanceof Integer id && id >= 0) return id;
+        } catch (Exception ignored) { }
+        try {
+            return android.os.Process.myUid() / 100000;
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    private static String readSecureForUser(ContentResolver cr, String key, int userId) throws Exception {
+        if (userId > 0) {
+            try {
+                Method m = Settings.Secure.class.getMethod("getStringForUser",
+                        ContentResolver.class, String.class, int.class);
+                Object v = m.invoke(null, cr, key, userId);
+                return v instanceof String s ? s : null;
+            } catch (NoSuchMethodException ignored) { }
+        }
+        return Settings.Secure.getString(cr, key);
+    }
+
+    static MultiStarRawReading readMultiStarRaw(Context context) {
+        int userId = activeUserId();
+        if (context == null) {
+            return new MultiStarRawReading(null, null, null, "none", userId, "Thiếu Context");
+        }
+        String primary = null, secondary = null, master = null;
+        boolean usedShell = false, usedApp = false;
+        var errors = new ArrayList<String>();
+        Context shellCtx = resolveShellContext(context);
+        if (shellCtx != null && shellCtx != context) {
+            try {
+                ContentResolver cr = shellCtx.getContentResolver();
+                primary = readSecureForUser(cr, MULTISTAR_JSON_REPO, userId);
+                secondary = readSecureForUser(cr, MULTISTAR_ALL_REPO, userId);
+                master = readSecureForUser(cr, MULTISTAR_MASTER_SETTING, userId);
+                usedShell = true;
+            } catch (Exception e) {
+                errors.add("shell:" + e.getClass().getSimpleName());
+            }
+        }
+        if (primary == null && secondary == null && master == null) {
+            try {
+                ContentResolver cr = context.getContentResolver();
+                if (primary == null) primary = readSecureForUser(cr, MULTISTAR_JSON_REPO, userId);
+                if (secondary == null) secondary = readSecureForUser(cr, MULTISTAR_ALL_REPO, userId);
+                if (master == null) master = readSecureForUser(cr, MULTISTAR_MASTER_SETTING, userId);
+                usedApp = true;
+            } catch (Exception e) {
+                errors.add("app:" + e.getClass().getSimpleName());
+            }
+        }
+        String source = usedShell && usedApp ? "shell+app"
+                : usedShell ? "shell"
+                : usedApp ? "app"
+                : "error";
+        MultiStarRawReading result = new MultiStarRawReading(
+                primary, secondary, master, source, userId, String.join(",", errors));
+        lastMultiStarRaw = result;
+        return result;
+    }
+
     static SystemState readMultiStarMaster(Context context) {
         if (context == null) return SystemState.UNKNOWN;
-        try {
-            ContentResolver cr = resolveShellContext(context).getContentResolver();
-            return parseMultiStarMaster(Settings.Secure.getString(cr, MULTISTAR_MASTER_SETTING));
-        } catch (Exception ignored) {
-            return SystemState.UNKNOWN;
-        }
+        return parseMultiStarMaster(readMultiStarRaw(context).master());
     }
 
     /**
@@ -1012,15 +1083,9 @@ final class SamsungHighRefresh {
             binderState = probeOtherManagerGetter();
         }
 
-        String msPrimary = null, msSecondary = null, msMaster = null;
-        if (context != null) {
-            try {
-                ContentResolver cr = resolveShellContext(context).getContentResolver();
-                msPrimary = Settings.Secure.getString(cr, MULTISTAR_JSON_REPO);
-                msSecondary = Settings.Secure.getString(cr, MULTISTAR_ALL_REPO);
-                msMaster = Settings.Secure.getString(cr, MULTISTAR_MASTER_SETTING);
-            } catch (Exception ignored) { }
-        }
+        MultiStarRawReading rawMs = readMultiStarRaw(context);
+        lastMultiStarRaw = rawMs;
+        String msPrimary = rawMs.primary(), msSecondary = rawMs.secondary(), msMaster = rawMs.master();
         SystemState multiStarMaster = parseMultiStarMaster(msMaster);
         MultiStarReading multiStar = readMultiStarConfigured(msPrimary, msSecondary, msMaster);
         ProviderReading provider = readProvider(context);

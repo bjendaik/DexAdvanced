@@ -1,7 +1,7 @@
 {
   "id": "displaycontrol",
   "title": "Display Control",
-  "version": "1.2.0-dev.7",
+  "version": "1.2.0-dev.8",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",
@@ -21,37 +21,39 @@
   "requiredCapabilities": {"shizuku": 1, "display.management": 1, "display.dex_session": 1, "display.power": 1, "resources": 2, "recovery": 2, "tutorial": 1, "diagnostics": 1},
   "minSdk": 31,
   "releaseNotes": {
-    "version": "1.2.0-dev.7",
+    "version": "1.2.0-dev.8",
     "releaseDate": "2026-12-28",
     "translations": {
       "en": {
         "features": [
-          "Replaced the large Samsung High Refresh button with a MaterialSwitch toggle placed directly above Auto-apply saved profile, supporting immediate switching, echo/busy guards, external-owned confirmation dialogs, and automatic revert on failure or cancel.",
-          "Simplified the main Display Control card to show only key information (selected display, connection type, measured FPS, physical signal Hz/resolution, logical interface resolution, pacing source, and saved profile when different) while moving technical metrics into a default-collapsed Diagnostic info section at the bottom."
+          "Redesigned Display Control into two clean cards: Display Device (display selector Spinner with measured FPS embedded directly inside the selected view + Samsung High Refresh, Auto-apply, and Turn off phone screen toggles) and Display Settings (4 pickers + responsive Apply/Default buttons that share width equally on narrow windows and become rounded right-aligned WRAP_CONTENT buttons on wide windows >= 560dp).",
+          "Moved all technical status messages, signal details, Qualcomm/SurfaceFlinger/MultiStar read/observer diagnostics, IDs, and CPU/GPU info into the default-collapsed Diagnostic info section at the bottom."
         ],
         "fixes": [
-          "Fixed one-way MultiStar -> DexAdvanced sync using a single SamsungHighRefresh.SyncState so MultiStar OFF->ON/ON->OFF transitions are never lost across watchdog/recovery/status/appPacing reads or overridden by lagging Samsung runtime, while keeping UNKNOWN distinct from OFF and queueing external ContentObserver events during internal reconnect toggles.",
-          "Fixed DisplayUserService workspace recovery to support One UI '* Task{...}' lines, deduplicate task IDs, clip trailing dump headers, track exact latest pre-fault app baselines via AppRecoveryStatus (ALL/PARTIAL/NONE/UNVERIFIED/EMPTY_BASELINE), perform bounded rollback to original timing when intermediate verification times out or throws, and report PARTIAL instead of COMPLETED when apps or pacing are not fully restored.",
-          "Fixed ShizukuManager.submitWithReadback() to check sessionGeneration at worker start before running commands on a new Binder session, added viewGeneration + operation-token guards across DisplayPanel async callbacks, and guarded FloatingWidgetService auto-apply against unready/stale snapshots or explicit High Refresh OFF."
+          "Completely removed automatic DEV3-DEV4 Workspace Recovery (DexWorkspaceRecovery, wireless-disconnect topology watching, two-stage intermediate mode switching, and recovery lockouts) while preserving RecoveryJournal, DisplaySafetyManager, trial rollback, Shizuku-death restore, package-change cleanup, and pacing ownership recovery.",
+          "Fixed BadTokenException and InvalidDisplayException crashes when turning off externally owned Samsung High Refresh by building confirmation dialogs on the live Activity ContextThemeWrapper instead of a configuration context, validating window token and display validity before showing, and catching window errors safely.",
+          "Replaced implicit toggle inversion with explicit DisplayModule.setHighRefresh(desiredEnabled) using idempotent HighRefreshAction (ENABLE/DISABLE/NO_OP) and guaranteed callback completion so changing snapshots during a confirmation dialog never send the wrong command or leave the switch stuck.",
+          "Fixed one-way MultiStar -> DexAdvanced sync by registering ContentObservers per URI with shell-to-app fallback and diagnostic logging, adding active Android user detection and shell-to-app fallback in SamsungHighRefresh.readMultiStarRaw(), and running a lightweight 2.5s Settings.Secure-only fallback poll without dumpsys, SurfaceFlinger, or Qualcomm calls."
         ],
         "improvements": [
-          "Bumped USER_SERVICE_VERSION to 88 so Shizuku cleanly reloads DisplayUserService after OTA. Added MultiStar action source/event sequence and AppRecoveryStatus to diagnostic reports.",
-          "Preserved QualcommModeController, ExternalPacesetter, DexScaleController DEV 5 (4 tiers, fixed 160-DPI 25-200%, 40 DPI), Recovery DEV 4 two-stage algorithm (no disable-display/enable-display or resolution changes), display classification limits, and XML resource IDs unchanged. Experimental DEV build — not yet verified on SM-S928B hardware."
+          "Bumped USER_SERVICE_VERSION to 89 so Shizuku cleanly reloads DisplayUserService after OTA. Added MultiStar read source, active user ID, and per-URI observer status to Diagnostic info.",
+          "Preserved QualcommModeController, ExternalPacesetter, DexScaleController DEV 5 (4 tiers, fixed 160-DPI 25-200%, 40 DPI), DEV 6/7 sync/race guards, VirtualDisplayControls (DeX Web), read-only internal DeX, Miracast limits, Phone Panel Pacing, and XML resource IDs unchanged. Experimental DEV build — not yet verified on SM-S928B hardware."
         ]
       },
       "vi": {
         "features": [
-          "Chuyển nút lớn Samsung High Refresh thành công tắc gạt đặt ngay trên Tự động áp dụng cấu hình: gạt là thực hiện ngay, chống callback echo/bấm nhanh, giữ nguyên hộp thoại xác nhận khi tắt bản bật từ bên ngoài và tự trả về trạng thái cũ nếu lỗi hoặc hủy.",
-          "Tinh giản giao diện chính của module Màn hình (chỉ giữ tên màn hình, loại kết nối, FPS đo được, tần số và độ phân giải tín hiệu vật lý, độ phân giải giao diện logic, nguồn đồng bộ khung hình và cấu hình đã lưu khi khác hiện tại); đưa các thông số kỹ thuật vào mục Thông tin chẩn đoán mặc định thu gọn ở cuối trang."
+          "Tổ chức lại giao diện module Màn hình còn hai card gọn gàng: Thiết bị hiển thị (ô chọn màn hình có FPS đo được nằm ngay cạnh tên bên trong Spinner + 3 công tắc Samsung High Refresh, Tự động áp dụng cấu hình, Tắt màn hình điện thoại khi dùng DeX) và Cấu hình hiển thị (4 bộ chọn + 2 nút Áp dụng/Mặc định co giãn responsive: chia đều trên cửa sổ hẹp, bo tròn vừa chữ căn phải trên cửa sổ rộng >= 560dp).",
+          "Đưa toàn bộ trạng thái kỹ thuật, chi tiết tín hiệu, Qualcomm/SurfaceFlinger, chẩn đoán MultiStar/observer, Display ID và thông số CPU/GPU vào mục Thông tin chẩn đoán mặc định thu gọn ở cuối trang."
         ],
         "fixes": [
-          "Sửa lỗi đồng bộ một chiều MultiStar → DexAdvanced bằng SamsungHighRefresh.SyncState dùng chung để không bị mất sự kiện MultiStar OFF→ON/ON→OFF giữa watchdog/recovery/status/appPacing và không bị runtime Samsung trễ ghi đè; phân biệt rõ UNKNOWN với OFF và xếp hàng sự kiện ContentObserver bên ngoài xảy ra trong lúc reconnect nội bộ.",
-          "Sửa parser và rollback của cơ chế tự phục hồi DeX DEV 4: hỗ trợ dòng '* Task{...}' của One UI, chống trùng task ID, dừng trước tiêu đề dump phụ, theo dõi baseline app mới nhất qua AppRecoveryStatus (ALL/PARTIAL/NONE/UNVERIFIED/EMPTY_BASELINE), rollback có giới hạn về timing gốc khi xác minh mode trung gian timeout hoặc lỗi, và báo PARTIAL thay vì COMPLETED nếu chưa khôi phục đủ app hoặc pacing.",
-          "Bổ sung kiểm tra sessionGeneration ngay khi worker bắt đầu trong ShizukuManager.submitWithReadback(), thêm viewGeneration + operation token cho các callback bất đồng bộ trong DisplayPanel, và chặn FloatingWidgetService tự áp dụng cấu hình trên snapshot chưa sẵn sàng/cũ hoặc khi High Refresh đang OFF."
+          "Loại bỏ hoàn toàn cơ chế tự động Workspace Recovery DEV3–DEV4 (DexWorkspaceRecovery, theo dõi ngắt DeX không dây, chuyển tần số trung gian hai giai đoạn và các điều kiện khóa tự phục hồi), đồng thời giữ nguyên RecoveryJournal, DisplaySafetyManager, trial rollback, khôi phục khi mất Shizuku, dọn dẹp khi cập nhật/gỡ module và khôi phục pacing thuộc DexAdvanced.",
+          "Sửa lỗi crash BadTokenException và InvalidDisplayException khi tắt Samsung High Refresh do dùng panelContext (configuration context) để mở hộp thoại: chuyển sang ContextThemeWrapper(host, R.style.Theme_Dex) gắn trực tiếp với Activity, kiểm tra window token/display/viewGeneration trước khi show() và bắt lỗi an toàn.",
+          "Thay thao tác đảo trạng thái bằng DisplayModule.setHighRefresh(desiredEnabled) tường minh (ENABLE/DISABLE/NO_OP idempotent) và luôn hoàn tất callback để snapshot đổi giữa chừng không gửi ngược lệnh hoặc làm kẹt công tắc.",
+          "Sửa đồng bộ một chiều MultiStar → DexAdvanced: đăng ký ContentObserver riêng từng URI với fallback shell→app và ghi trạng thái/lỗi chi tiết vào chẩn đoán, bổ sung đọc theo Android user đang hoạt động trong SamsungHighRefresh.readMultiStarRaw(), và polling dự phòng nhẹ 2.5 giây chỉ đọc 3 khóa Settings.Secure (không chạy dumpsys, SurfaceFlinger hay Qualcomm)."
         ],
         "improvements": [
-          "Nâng USER_SERVICE_VERSION lên 88 để Shizuku nạp lại DisplayUserService sạch sẽ sau OTA. Bổ sung multiStarActionSource, multiStarEventSeq và AppRecoveryStatus vào báo cáo chẩn đoán.",
-          "Giữ nguyên QualcommModeController, ExternalPacesetter, Scaling DEV 5 (4 cấp, DPI cố định 160 từ 25–200%, 40 DPI), thuật toán Recovery hai giai đoạn DEV 4 (không dùng disable-display/enable-display, không đổi độ phân giải), điều kiện phân loại màn hình và ID tài nguyên XML. Bản thử nghiệm DEV — chưa nghiệm thu trên SM-S928B thật."
+          "Nâng USER_SERVICE_VERSION lên 89 để Shizuku nạp lại DisplayUserService sạch sẽ sau OTA. Bổ sung multiStarReadSource, multiStarUserId và samsungObserverStatus vào Thông tin chẩn đoán.",
+          "Giữ nguyên QualcommModeController, ExternalPacesetter, Scaling DEV 5 (4 cấp, DPI cố định 160 từ 25–200%, 40 DPI), các bản sửa đồng bộ/race DEV 6–7, VirtualDisplayControls (DeX Web), DeX nội bộ chỉ đọc, giới hạn Miracast, Phone Panel Pacing và ID tài nguyên XML. Bản thử nghiệm DEV — chưa nghiệm thu trên SM-S928B thật."
         ]
       }
     }

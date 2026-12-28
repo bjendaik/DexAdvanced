@@ -269,8 +269,68 @@ public final class DisplayModule {
         app.shizuku.changed();
     }
 
+    enum HighRefreshAction { ENABLE, DISABLE, NO_OP }
+
+    static HighRefreshAction resolveHighRefreshAction(boolean desiredEnabled, boolean currentOn) {
+        if (desiredEnabled == currentOn) return HighRefreshAction.NO_OP;
+        return desiredEnabled ? HighRefreshAction.ENABLE : HighRefreshAction.DISABLE;
+    }
+
     public void toggleHighRefresh(Activity host, Consumer<Bundle> callback) {
-        toggleHighRefresh(host, quickTarget(app.shizuku.snapshot()), callback);
+        Bundle snapshot = app.shizuku.snapshot();
+        boolean desired = !isHighRefreshToggleOn(snapshot);
+        setHighRefresh(host, quickTarget(snapshot), desired, callback);
+    }
+
+    void setHighRefresh(Activity host, Bundle screen, boolean desiredEnabled, Consumer<Bundle> callback) {
+        Consumer<Bundle> safeCallback = callback == null ? ignored -> {} : callback;
+        Bundle snapshot = app.shizuku.snapshot();
+        boolean currentOn = isHighRefreshToggleOn(snapshot);
+        HighRefreshAction action = resolveHighRefreshAction(desiredEnabled, currentOn);
+        if (action == HighRefreshAction.NO_OP) {
+            Bundle noop = new Bundle();
+            noop.putBoolean("ok", true);
+            noop.putBoolean("noop", true);
+            noop.putString("message", "");
+            safeCallback.accept(noop);
+            return;
+        }
+        if (changingHighRefresh || !app.shizuku.connected() || !snapshot.getBoolean("journal")
+                || snapshot.getBoolean("recovering") || !snapshot.getString("token", "").isEmpty()) {
+            safeCallback.accept(DisplayUserService.response(false, "Đang có thao tác khác hoặc dịch vụ chưa sẵn sàng"));
+            return;
+        }
+        if (action == HighRefreshAction.ENABLE) {
+            String unlockCap = snapshot.getString("samsungUnlockCapability", "");
+            if (!unlockCap.isEmpty()) {
+                try {
+                    var parsed = DisplayCapability.UnlockCapability.valueOf(unlockCap);
+                    if (!DisplayCapability.canToggleSamsungUnlock(parsed)) {
+                        safeCallback.accept(DisplayUserService.response(false, "Thiết bị không hỗ trợ bật Samsung High Refresh"));
+                        return;
+                    }
+                } catch (IllegalArgumentException ignored) { }
+            }
+            if (screen == null || screen.getInt("type") != DisplayDetectionManager.EXTERNAL
+                    || !screen.getBoolean("identityVerified", true)
+                    || screen.getString("identity", "").isEmpty()
+                    || !app.settings.on(SettingsRepository.WIRED)) {
+                safeCallback.accept(DisplayUserService.response(false, "Cần đúng một màn hình ngoài có dây đã xác minh"));
+                return;
+            }
+            changingHighRefresh = true;
+            app.shizuku.changed();
+            FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
+            int id = screen.getInt("id");
+            String identity = screen.getString("identity");
+            app.shizuku.submitWithReadback(api -> api.enableSamsungHighRefresh(id, identity),
+                    result -> finishToggle(result, safeCallback));
+        } else {
+            changingHighRefresh = true;
+            app.shizuku.changed();
+            app.shizuku.submitWithReadback(IDisplayControl::disableSamsungHighRefresh,
+                    result -> finishToggle(result, safeCallback));
+        }
     }
 
     static boolean isHighRefreshToggleOn(Bundle snapshot) {
@@ -309,21 +369,6 @@ public final class DisplayModule {
         return screen != null && screen.getInt("type") == DisplayDetectionManager.EXTERNAL
                 && screen.getBoolean("identityVerified", true)
                 && !screen.getString("identity", "").isEmpty() && app.settings.on(SettingsRepository.WIRED);
-    }
-
-    void toggleHighRefresh(Activity host, Bundle screen, Consumer<Bundle> callback) {
-        if (!canToggle(screen)) return;
-        var snapshot = app.shizuku.snapshot();
-        changingHighRefresh = true;
-        app.shizuku.changed();
-        if (isHighRefreshToggleOn(snapshot)) {
-            app.shizuku.submitWithReadback(IDisplayControl::disableSamsungHighRefresh, result -> finishToggle(result, callback));
-        } else {
-            FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
-            int id = screen.getInt("id");
-            String identity = screen.getString("identity");
-            app.shizuku.submitWithReadback(api -> api.enableSamsungHighRefresh(id, identity), result -> finishToggle(result, callback));
-        }
     }
 
     private void finishToggle(Bundle result, Consumer<Bundle> callback) {

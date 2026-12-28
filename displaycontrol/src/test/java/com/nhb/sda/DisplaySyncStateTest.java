@@ -68,4 +68,25 @@ public class DisplaySyncStateTest {
         assertFalse(DisplayPanel.isProgrammaticSpinnerEcho(2, 3));
         assertFalse(DisplayPanel.isProgrammaticSpinnerEcho(null, 0));
     }
+
+    @Test
+    public void explicitHighRefreshActionNeverInvertsWhenSnapshotChanges() {
+        org.junit.Assert.assertEquals(DisplayModule.HighRefreshAction.ENABLE,
+                DisplayModule.resolveHighRefreshAction(true, false));
+        org.junit.Assert.assertEquals(DisplayModule.HighRefreshAction.DISABLE,
+                DisplayModule.resolveHighRefreshAction(false, true));
+        org.junit.Assert.assertEquals(DisplayModule.HighRefreshAction.NO_OP,
+                DisplayModule.resolveHighRefreshAction(true, true));
+        org.junit.Assert.assertEquals(DisplayModule.HighRefreshAction.NO_OP,
+                DisplayModule.resolveHighRefreshAction(false, false));
+    }
+
+    @Test
+    public void formatsEmbeddedVirtualFpsCleanly() {
+        org.junit.Assert.assertEquals("— FPS", DisplayPanel.formatVirtualFps(""));
+        org.junit.Assert.assertEquals("— FPS", DisplayPanel.formatVirtualFps(null));
+        org.junit.Assert.assertEquals("60 FPS", DisplayPanel.formatVirtualFps("60 fps"));
+        org.junit.Assert.assertEquals("100 FPS", DisplayPanel.formatVirtualFps("100"));
+        org.junit.Assert.assertEquals("120 FPS", DisplayPanel.formatVirtualFps("120 FPS"));
+    }
 }
