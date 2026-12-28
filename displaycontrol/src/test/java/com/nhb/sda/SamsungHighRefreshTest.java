@@ -351,4 +351,57 @@ public class SamsungHighRefreshTest {
         assertEquals(DisplayCapability.ModeControlBackend.QUALCOMM,
                 DisplayCapability.selectModeBackend(false, true, true));
     }
+
+    @Test public void syncStateHandlesLaggingRuntimeAndMultipleReadersWithoutLosingEvents() {
+        var sync = new SamsungHighRefresh.SyncState();
+        // Initial baseline: MultiStar OFF, Runtime OFF
+        assertFalse(sync.observeMultiStar(SamsungHighRefresh.SystemState.OFF, SamsungHighRefresh.SystemState.ON));
+        sync.observeRuntime(SamsungHighRefresh.SystemState.OFF);
+        assertEquals(SamsungHighRefresh.SystemState.OFF, sync.effectiveState(false));
+        assertEquals(SamsungHighRefresh.ActionSource.NONE, sync.lastActionSource);
+        assertFalse(sync.needsVerification);
+
+        // MultiStar OFF -> ON while Samsung Runtime lags at OFF (observed SM-S928B behavior)
+        assertTrue(sync.observeMultiStar(SamsungHighRefresh.SystemState.ON, SamsungHighRefresh.SystemState.ON));
+        assertEquals(1L, sync.multiStarEventSeq);
+        assertTrue(sync.needsVerification);
+        // Repeated reads by tick(), recovery(), status(), appPacing() must NOT lose the ON transition
+        assertFalse(sync.observeMultiStar(SamsungHighRefresh.SystemState.ON, SamsungHighRefresh.SystemState.ON));
+        sync.observeRuntime(SamsungHighRefresh.SystemState.OFF);
+        assertEquals(SamsungHighRefresh.ActionSource.MULTISTAR, sync.lastActionSource);
+        assertEquals(SamsungHighRefresh.SystemState.ON, sync.effectiveState(false));
+        assertTrue(sync.needsVerification);
+
+        // Runtime catches up to ON
+        sync.observeRuntime(SamsungHighRefresh.SystemState.ON);
+        assertFalse(sync.needsVerification);
+        assertEquals(SamsungHighRefresh.SystemState.ON, sync.effectiveState(false));
+
+        // MultiStar ON -> OFF while Samsung Runtime lags at ON
+        assertTrue(sync.observeMultiStar(SamsungHighRefresh.SystemState.OFF, SamsungHighRefresh.SystemState.ON));
+        assertEquals(2L, sync.multiStarEventSeq);
+        sync.observeRuntime(SamsungHighRefresh.SystemState.ON);
+        assertEquals(SamsungHighRefresh.ActionSource.MULTISTAR, sync.lastActionSource);
+        // Must report OFF even if managed session boolean is still transiently true
+        assertEquals(SamsungHighRefresh.SystemState.OFF, sync.effectiveState(true));
+        assertTrue(sync.needsVerification);
+
+        // User independently turns ON inside DexAdvanced while MultiStar remains OFF
+        sync.recordDexAction(SamsungHighRefresh.SystemState.ON, SamsungHighRefresh.SystemState.OFF);
+        assertEquals(SamsungHighRefresh.ActionSource.DEX_ADVANCED, sync.lastActionSource);
+        assertEquals(SamsungHighRefresh.SystemState.OFF, sync.multiStarConfigured);
+        assertEquals(SamsungHighRefresh.SystemState.ON, sync.effectiveState(true));
+        assertTrue(sync.needsVerification);
+
+        // Stale unchanged MultiStar OFF read must NOT override DexAdvanced ON toggle
+        assertFalse(sync.observeMultiStar(SamsungHighRefresh.SystemState.OFF, SamsungHighRefresh.SystemState.ON));
+        assertEquals(SamsungHighRefresh.SystemState.ON, sync.effectiveState(true));
+
+        // UNKNOWN must never be converted to OFF
+        sync.resetRuntimeCache();
+        assertEquals(SamsungHighRefresh.SystemState.UNKNOWN, sync.effectiveState(false));
+        assertFalse(sync.observeMultiStar(SamsungHighRefresh.SystemState.UNKNOWN, SamsungHighRefresh.SystemState.UNKNOWN));
+        assertEquals(SamsungHighRefresh.SystemState.UNKNOWN, sync.effectiveState(false));
+        assertEquals(SamsungHighRefresh.SystemState.ON, sync.effectiveState(true));
+    }
 }

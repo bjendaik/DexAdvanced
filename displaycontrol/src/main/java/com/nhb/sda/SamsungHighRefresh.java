@@ -317,6 +317,107 @@ final class SamsungHighRefresh {
         return multiStarState;
     }
 
+    enum ActionSource {
+        NONE,
+        MULTISTAR,
+        DEX_ADVANCED
+    }
+
+    /**
+     * Single source of truth for one-way MultiStar -> DexAdvanced state synchronization.
+     * Prevents a MultiStar transition from being consumed by whichever caller reads first
+     * (watchdog, recovery, status, appPacing) and prevents stale Samsung runtime from
+     * overriding the user's latest MultiStar or DexAdvanced toggle.
+     */
+    static final class SyncState {
+        SystemState multiStarConfigured = SystemState.UNKNOWN;
+        SystemState multiStarMaster = SystemState.UNKNOWN;
+        SystemState runtimeState = SystemState.UNKNOWN;
+        SystemState dexRequestedState = SystemState.UNKNOWN;
+        ActionSource lastActionSource = ActionSource.NONE;
+        long multiStarEventSeq;
+        boolean needsVerification;
+
+        boolean observeMultiStar(SystemState current, SystemState master) {
+            if (master != null && master != SystemState.UNKNOWN) {
+                multiStarMaster = master;
+            }
+            if (current == null || current == SystemState.UNKNOWN) {
+                return false;
+            }
+            if (multiStarConfigured == SystemState.UNKNOWN) {
+                multiStarConfigured = current;
+                return false;
+            }
+            if (current != multiStarConfigured) {
+                multiStarConfigured = current;
+                lastActionSource = ActionSource.MULTISTAR;
+                dexRequestedState = SystemState.UNKNOWN;
+                multiStarEventSeq++;
+                needsVerification = runtimeState != current;
+                return true;
+            }
+            return false;
+        }
+
+        void observeRuntime(SystemState current) {
+            if (current == null || current == SystemState.UNKNOWN) {
+                return;
+            }
+            runtimeState = current;
+            SystemState target = targetState();
+            if (target != SystemState.UNKNOWN) {
+                needsVerification = current != target;
+            }
+        }
+
+        void recordDexAction(SystemState target, SystemState observedRuntime) {
+            if (target == SystemState.ON || target == SystemState.OFF) {
+                dexRequestedState = target;
+                lastActionSource = ActionSource.DEX_ADVANCED;
+            }
+            if (observedRuntime != null && observedRuntime != SystemState.UNKNOWN) {
+                runtimeState = observedRuntime;
+            }
+            needsVerification = target != SystemState.UNKNOWN && runtimeState != target;
+        }
+
+        void resetRuntimeCache() {
+            runtimeState = SystemState.UNKNOWN;
+            lastActionSource = ActionSource.NONE;
+            needsVerification = false;
+            dexRequestedState = SystemState.UNKNOWN;
+            multiStarConfigured = SystemState.UNKNOWN;
+            multiStarMaster = SystemState.UNKNOWN;
+        }
+
+        private SystemState targetState() {
+            if (lastActionSource == ActionSource.MULTISTAR && multiStarConfigured != SystemState.UNKNOWN) {
+                return multiStarConfigured;
+            }
+            if (lastActionSource == ActionSource.DEX_ADVANCED && dexRequestedState != SystemState.UNKNOWN) {
+                return dexRequestedState;
+            }
+            return SystemState.UNKNOWN;
+        }
+
+        SystemState effectiveState(boolean hasManagedSession) {
+            if (lastActionSource == ActionSource.MULTISTAR && multiStarConfigured != SystemState.UNKNOWN) {
+                return multiStarConfigured;
+            }
+            if (lastActionSource == ActionSource.DEX_ADVANCED && dexRequestedState != SystemState.UNKNOWN) {
+                return dexRequestedState;
+            }
+            if (runtimeState != SystemState.UNKNOWN) {
+                return runtimeState;
+            }
+            if (hasManagedSession) {
+                return SystemState.ON;
+            }
+            return multiStarConfigured;
+        }
+    }
+
     static SystemState parseMultiStarMaster(String raw) {
         if (raw == null) return SystemState.UNKNOWN;
         String trimmed = raw.trim().toLowerCase(Locale.ROOT);

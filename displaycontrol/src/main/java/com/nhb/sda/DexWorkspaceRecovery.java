@@ -41,18 +41,31 @@ final class DexWorkspaceRecovery {
             "(?i)\\b(?:mCurrentFocus|mFocusedWindow|mFocusedApp)\\s*=\\s*(\\S+)");
 
     // One UI 9 distinguishes Desk root containers from MinimizedDesk_<id> and ordinary freeform app tasks.
+    // Some One UI dumps prefix task lines with "* Task{...}".
     private static final Pattern MINIMIZED_DESK = Pattern.compile("(?i)\\bname=MinimizedDesk(?:_\\d+|\\b)");
     private static final Pattern DESK_ROOT = Pattern.compile(
             "(?i)(?:\\bname=Desk(?=[\\s},]|$)|\\bDeskRootTask\\b|\\bDesktopRootTask\\b|\\bisDesk\\s*=\\s*true|\\btype\\s*=\\s*desk\\b)");
     private static final Pattern SECONDARY_LAUNCHER = Pattern.compile(
             "(?i)(?:SecondaryLauncher|com\\.sec\\.android\\.app\\.desktoplauncher|DesktopLauncher)");
-    private static final Pattern TASK_LINE = Pattern.compile("(?i)^(\\s*)(?:Task|TaskRecord)\\s*\\{");
+    private static final Pattern TASK_LINE = Pattern.compile(
+            "(?i)^(\\s*)(?:\\*\\s+)?(?:Task|TaskRecord)\\s*\\{");
+    private static final Pattern TASK_ID = Pattern.compile("#(\\d+)\\b");
+    private static final Pattern TRAILING_DUMP_HEADER = Pattern.compile(
+            "(?m)^(?:ACTIVITY MANAGER\\b|Last anr\\b|Recent tasks\\b|Visible recent tasks\\b|Sticky broadcasts\\b|mGlobalConfiguration\\b)");
     private static final Pattern VISIBLE_TRUE = Pattern.compile(
             "(?i)\\b(?:mVisible|isVisible|visible|visibleRequested)\\s*=\\s*true\\b");
     private static final Pattern VISIBLE_FALSE = Pattern.compile(
             "(?i)\\b(?:mVisible|isVisible|visible|visibleRequested)\\s*=\\s*false\\b");
     private static final Pattern HOME_TASK = Pattern.compile(
             "(?i)(?:type=home\\b|com\\.sec\\.android\\.app\\.launcher|LauncherActivity|SecondaryLauncher|com\\.sec\\.android\\.app\\.desktoplauncher)");
+
+    enum AppRecoveryStatus {
+        ALL,
+        PARTIAL,
+        NONE,
+        UNVERIFIED,
+        EMPTY_BASELINE
+    }
 
     enum Stage {
         IDLE,
@@ -104,8 +117,22 @@ final class DexWorkspaceRecovery {
             int display0VisibleAppTasks,
             boolean hasFocusedWindowOnDisplay,
             boolean qualcommTimingHealthy,
-            boolean sfTimingHealthy
+            boolean sfTimingHealthy,
+            java.util.Set<Integer> visibleAppTaskIds
     ) {
+        WorkspaceSnapshot(
+                boolean dumpAvailable, boolean dumpTruncated, int displayId, String physicalId,
+                String stableIdentity, boolean hasDeskRootTask, boolean deskVisible,
+                boolean hasMinimizedDesk, boolean minimizedDeskVisible,
+                boolean hasSecondaryLauncher, boolean secondaryLauncherVisible,
+                int visibleAppTasks, int display0VisibleAppTasks,
+                boolean hasFocusedWindowOnDisplay, boolean qualcommTimingHealthy, boolean sfTimingHealthy) {
+            this(dumpAvailable, dumpTruncated, displayId, physicalId, stableIdentity,
+                    hasDeskRootTask, deskVisible, hasMinimizedDesk, minimizedDeskVisible,
+                    hasSecondaryLauncher, secondaryLauncherVisible, visibleAppTasks, display0VisibleAppTasks,
+                    hasFocusedWindowOnDisplay, qualcommTimingHealthy, sfTimingHealthy, java.util.Set.of());
+        }
+
         boolean isWorkspaceHealthy() {
             return dumpAvailable && !dumpTruncated
                     && hasSecondaryLauncher && secondaryLauncherVisible
@@ -175,11 +202,53 @@ final class DexWorkspaceRecovery {
     boolean healthySinceLastAttempt;
     int lastVisibleAppTasks;
     int lastDisplay0VisibleAppTasks;
+    final java.util.Set<Integer> baselineAppTaskIds = new java.util.LinkedHashSet<>();
+    AppRecoveryStatus appRecoveryStatus = AppRecoveryStatus.UNVERIFIED;
+    int recoveredAppCount;
+    int baselineAppCount;
     int recoveryCount;
     private int incidentSeq;
     private String activeIncidentId = "";
     private String attemptedIncidentId = "";
     private boolean recoveryActive;
+
+    AppRecoveryStatus evaluateAppRecovery(WorkspaceSnapshot snap) {
+        if (snap == null || !snap.dumpAvailable() || snap.dumpTruncated()) {
+            appRecoveryStatus = AppRecoveryStatus.UNVERIFIED;
+            recoveredAppCount = 0;
+            baselineAppCount = baselineAppTaskIds.size();
+            return appRecoveryStatus;
+        }
+        if (baselineAppTaskIds.isEmpty()) {
+            if (lastVisibleAppTasks == 0) {
+                appRecoveryStatus = AppRecoveryStatus.EMPTY_BASELINE;
+                recoveredAppCount = snap.visibleAppTasks();
+                baselineAppCount = 0;
+            } else {
+                // No task IDs were parsed; compare against last healthy count.
+                baselineAppCount = lastVisibleAppTasks;
+                recoveredAppCount = snap.visibleAppTasks();
+                appRecoveryStatus = snap.visibleAppTasks() >= lastVisibleAppTasks
+                        ? AppRecoveryStatus.ALL
+                        : (snap.visibleAppTasks() > 0 ? AppRecoveryStatus.PARTIAL : AppRecoveryStatus.NONE);
+            }
+            return appRecoveryStatus;
+        }
+        int matched = 0;
+        for (Integer id : baselineAppTaskIds) {
+            if (snap.visibleAppTaskIds().contains(id)) matched++;
+        }
+        baselineAppCount = baselineAppTaskIds.size();
+        recoveredAppCount = matched;
+        if (matched >= baselineAppTaskIds.size()) {
+            appRecoveryStatus = AppRecoveryStatus.ALL;
+        } else if (matched > 0) {
+            appRecoveryStatus = AppRecoveryStatus.PARTIAL;
+        } else {
+            appRecoveryStatus = AppRecoveryStatus.NONE;
+        }
+        return appRecoveryStatus;
+    }
 
     /**
      * Selects a same-resolution intermediate physical mode using ModeSpec tolerance.
@@ -270,6 +339,10 @@ final class DexWorkspaceRecovery {
         healthySinceLastAttempt = false;
         lastVisibleAppTasks = 0;
         lastDisplay0VisibleAppTasks = 0;
+        baselineAppTaskIds.clear();
+        appRecoveryStatus = AppRecoveryStatus.UNVERIFIED;
+        recoveredAppCount = 0;
+        baselineAppCount = 0;
         activeIncidentId = "";
         attemptedIncidentId = "";
         if (stage != Stage.COOLDOWN) {
@@ -363,7 +436,11 @@ final class DexWorkspaceRecovery {
             if (lastRecoveryAtMs >= 0 && !inCooldown(nowMs)) {
                 healthySinceLastAttempt = true;
             }
-            lastVisibleAppTasks = Math.max(lastVisibleAppTasks, snap.visibleAppTasks());
+            // Capture the latest healthy pre-fault baseline rather than max-ever count across the session.
+            lastVisibleAppTasks = snap.visibleAppTasks();
+            baselineAppTaskIds.clear();
+            baselineAppTaskIds.addAll(snap.visibleAppTaskIds());
+            baselineAppCount = baselineAppTaskIds.size();
             lastDisplay0VisibleAppTasks = snap.display0VisibleAppTasks();
             brokenSinceMs = -1L;
             if (isWatching(nowMs)) {
@@ -547,9 +624,11 @@ final class DexWorkspaceRecovery {
         boolean hasLauncher = false;
         boolean launcherVisible = false;
         int visibleAppTasks = 0;
+        var visibleAppTaskIds = new java.util.LinkedHashSet<Integer>();
 
         TaskKind currentKind = TaskKind.NONE;
         int currentTaskIndent = -1;
+        Integer currentTaskId = null;
         boolean currentTaskVisible = false;
         boolean currentTaskCounted = false;
 
@@ -565,8 +644,10 @@ final class DexWorkspaceRecovery {
                 boolean isLauncher = SECONDARY_LAUNCHER.matcher(trimmed).find();
                 boolean isHome = !isLauncher && HOME_TASK.matcher(trimmed).find();
                 boolean lineVisible = lineIsVisible(trimmed);
+                Integer parsedId = extractTaskId(trimmed);
 
                 currentTaskIndent = indent;
+                currentTaskId = parsedId;
                 currentTaskVisible = lineVisible;
                 currentTaskCounted = false;
 
@@ -587,7 +668,9 @@ final class DexWorkspaceRecovery {
                 } else {
                     currentKind = TaskKind.APP;
                     if (lineVisible) {
-                        visibleAppTasks++;
+                        if (parsedId == null || visibleAppTaskIds.add(parsedId)) {
+                            visibleAppTasks++;
+                        }
                         currentTaskCounted = true;
                     }
                 }
@@ -608,6 +691,7 @@ final class DexWorkspaceRecovery {
                 hasDesk = true;
                 if (currentKind == TaskKind.NONE || currentKind == TaskKind.APP) {
                     if (currentTaskCounted && currentKind == TaskKind.APP) {
+                        if (currentTaskId != null) visibleAppTaskIds.remove(currentTaskId);
                         visibleAppTasks = Math.max(0, visibleAppTasks - 1);
                         currentTaskCounted = false;
                     }
@@ -619,6 +703,7 @@ final class DexWorkspaceRecovery {
                 hasLauncher = true;
                 if (currentKind == TaskKind.APP) {
                     if (currentTaskCounted && currentTaskIndent >= 0) {
+                        if (currentTaskId != null) visibleAppTaskIds.remove(currentTaskId);
                         // Launcher activity inside its own container is not a user application task.
                         visibleAppTasks = Math.max(0, visibleAppTasks - 1);
                         currentTaskCounted = false;
@@ -633,7 +718,9 @@ final class DexWorkspaceRecovery {
                 if (currentKind == TaskKind.MINIMIZED_DESK) minimizedDeskVisible = true;
                 if (currentKind == TaskKind.LAUNCHER) launcherVisible = true;
                 if (currentKind == TaskKind.APP && !currentTaskCounted) {
-                    visibleAppTasks++;
+                    if (currentTaskId == null || visibleAppTaskIds.add(currentTaskId)) {
+                        visibleAppTasks++;
+                    }
                     currentTaskCounted = true;
                 }
             }
@@ -644,7 +731,14 @@ final class DexWorkspaceRecovery {
         return new WorkspaceSnapshot(true, !windowComplete, displayId, physicalId, stableIdentity,
                 hasDesk, deskVisible, hasMinimizedDesk, minimizedDeskVisible,
                 hasLauncher, launcherVisible, visibleAppTasks, d0VisibleApps,
-                focused, qualcommHealthy, sfHealthy);
+                focused, qualcommHealthy, sfHealthy, java.util.Set.copyOf(visibleAppTaskIds));
+    }
+
+    private static Integer extractTaskId(String line) {
+        Matcher idMatcher = TASK_ID.matcher(line);
+        if (!idMatcher.find()) return null;
+        try { return Integer.parseInt(idMatcher.group(1)); }
+        catch (NumberFormatException ignored) { return null; }
     }
 
     private static boolean lineIsVisible(String trimmed) {
@@ -654,6 +748,8 @@ final class DexWorkspaceRecovery {
     private static int countVisibleAppTasks(String section) {
         if (section == null || section.isEmpty()) return 0;
         int count = 0;
+        var seenIds = new java.util.HashSet<Integer>();
+        Integer currentId = null;
         TaskKind kind = TaskKind.NONE;
         boolean counted = false;
         for (String line : section.split("\\r?\\n")) {
@@ -665,6 +761,7 @@ final class DexWorkspaceRecovery {
                 boolean isDesk = !isMin && DESK_ROOT.matcher(trimmed).find();
                 boolean isLauncher = SECONDARY_LAUNCHER.matcher(trimmed).find();
                 boolean isHome = !isLauncher && HOME_TASK.matcher(trimmed).find();
+                currentId = extractTaskId(trimmed);
                 counted = false;
                 if (isMin) kind = TaskKind.MINIMIZED_DESK;
                 else if (isDesk) kind = TaskKind.DESK_ROOT;
@@ -673,26 +770,28 @@ final class DexWorkspaceRecovery {
                 else {
                     kind = TaskKind.APP;
                     if (lineIsVisible(trimmed)) {
-                        count++;
+                        if (currentId == null || seenIds.add(currentId)) count++;
                         counted = true;
                     }
                 }
                 continue;
             }
             if (kind == TaskKind.APP && SECONDARY_LAUNCHER.matcher(trimmed).find() && counted) {
+                if (currentId != null) seenIds.remove(currentId);
                 count = Math.max(0, count - 1);
                 counted = false;
                 kind = TaskKind.LAUNCHER;
                 continue;
             }
             if (kind == TaskKind.APP && HOME_TASK.matcher(trimmed).find() && counted) {
+                if (currentId != null) seenIds.remove(currentId);
                 count = Math.max(0, count - 1);
                 counted = false;
                 kind = TaskKind.HOME;
                 continue;
             }
             if (kind == TaskKind.APP && !counted && VISIBLE_TRUE.matcher(trimmed).find()) {
-                count++;
+                if (currentId == null || seenIds.add(currentId)) count++;
                 counted = true;
             }
         }
@@ -714,7 +813,13 @@ final class DexWorkspaceRecovery {
                 break;
             }
         }
-        return start < 0 ? null : activityDump.substring(start, end);
+        if (start < 0) return null;
+        String section = activityDump.substring(start, end);
+        Matcher trail = TRAILING_DUMP_HEADER.matcher(section);
+        if (trail.find()) {
+            section = section.substring(0, trail.start());
+        }
+        return section;
     }
 
     private static String extractWindowDisplaySection(String windowDump, int displayId) {

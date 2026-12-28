@@ -324,4 +324,71 @@ public class DexWorkspaceRecoveryTest {
         assertFalse(DexWorkspaceRecovery.parseFocusOnDisplay(focusedWindow, 0));
         assertTrue(DexWorkspaceRecovery.parseFocusOnDisplay(focusedWindow, 125));
     }
+
+    @Test
+    public void parsesAsteriskTaskPrefixDeduplicatesIdsAndStopsAtTrailingHeaders() {
+        String activityDump =
+                "Display #125 (activities from top to bottom):\n"
+                        + "  * Task{aaa #55809 name=Desk type=undefined mode=freeform visible=true}\n"
+                        + "    * Task{ccc #55811 com.sec.android.app.desktoplauncher/.SecondaryLauncher visible=true}\n"
+                        + "    * Task{ddd #101 com.example.one mode=freeform visible=true}\n"
+                        + "    * Task{eee #101 com.example.one mode=freeform visible=true}\n"
+                        + "    * Task{fff #102 com.example.two mode=freeform visible=true}\n"
+                        + "ACTIVITY MANAGER RECENT TASKS (dumpsys activity recents):\n"
+                        + "  * Task{ggg #999 com.example.unrelated mode=freeform visible=true}\n";
+        var snap = DexWorkspaceRecovery.parseDumps(
+                activityDump, true, "", true, 125, PHYS_ID, WIRED_ID, true, true);
+        assertTrue(snap.dumpAvailable());
+        assertTrue(snap.hasDeskRootTask());
+        assertTrue(snap.hasSecondaryLauncher());
+        assertTrue(snap.secondaryLauncherVisible());
+        assertTrue(snap.isWorkspaceHealthy());
+        // Duplicate task #101 counted once, and trailing recents section #999 ignored.
+        assertEquals(2, snap.visibleAppTasks());
+        assertEquals(java.util.Set.of(101, 102), snap.visibleAppTaskIds());
+    }
+
+    @Test
+    public void evaluatesAppRecoveryStatusesFromLatestBaseline() {
+        var r = new DexWorkspaceRecovery();
+        // First healthy snapshot had 3 apps.
+        var threeApps = new DexWorkspaceRecovery.WorkspaceSnapshot(
+                true, false, 125, PHYS_ID, WIRED_ID, true, true, false, false, true, true,
+                3, 0, true, true, true, java.util.Set.of(1, 2, 3));
+        r.evaluate(1_000L, threeApps, healthyGates());
+        assertEquals(3, r.baselineAppCount);
+
+        // User closed app 3 before fault: latest baseline must shrink to [1, 2] (not max-ever 3).
+        var twoApps = new DexWorkspaceRecovery.WorkspaceSnapshot(
+                true, false, 125, PHYS_ID, WIRED_ID, true, true, false, false, true, true,
+                2, 0, true, true, true, java.util.Set.of(1, 2));
+        r.evaluate(2_000L, twoApps, healthyGates());
+        assertEquals(2, r.baselineAppCount);
+        assertEquals(java.util.Set.of(1, 2), r.baselineAppTaskIds);
+
+        // Only 1 of 2 recovered -> PARTIAL
+        var partial = new DexWorkspaceRecovery.WorkspaceSnapshot(
+                true, false, 125, PHYS_ID, WIRED_ID, true, true, false, false, true, true,
+                1, 0, true, true, true, java.util.Set.of(1));
+        assertEquals(DexWorkspaceRecovery.AppRecoveryStatus.PARTIAL, r.evaluateAppRecovery(partial));
+        assertEquals(1, r.recoveredAppCount);
+
+        // All 2 recovered -> ALL
+        assertEquals(DexWorkspaceRecovery.AppRecoveryStatus.ALL, r.evaluateAppRecovery(twoApps));
+        assertEquals(2, r.recoveredAppCount);
+
+        // Truncated dump -> UNVERIFIED
+        var truncated = new DexWorkspaceRecovery.WorkspaceSnapshot(
+                false, true, 125, PHYS_ID, WIRED_ID, false, false, false, false, false, false,
+                0, 0, false, true, true, java.util.Set.of());
+        assertEquals(DexWorkspaceRecovery.AppRecoveryStatus.UNVERIFIED, r.evaluateAppRecovery(truncated));
+
+        // Empty baseline -> EMPTY_BASELINE
+        var empty = new DexWorkspaceRecovery();
+        var zeroApps = new DexWorkspaceRecovery.WorkspaceSnapshot(
+                true, false, 125, PHYS_ID, WIRED_ID, true, true, false, false, true, true,
+                0, 0, true, true, true, java.util.Set.of());
+        empty.evaluate(1_000L, zeroApps, healthyGates());
+        assertEquals(DexWorkspaceRecovery.AppRecoveryStatus.EMPTY_BASELINE, empty.evaluateAppRecovery(zeroApps));
+    }
 }

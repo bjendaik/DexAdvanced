@@ -327,6 +327,8 @@ final class ShizukuManager {
         submit(command, result, false);
     }
 
+    long sessionGeneration() { return sessionGeneration; }
+
     /**
      * Runs a state-changing Binder command followed immediately by an in-worker {@code status(false)}
      * readback so the verified snapshot and UI listeners update atomically before the callback returns.
@@ -338,11 +340,12 @@ final class ShizukuManager {
             Bundle response;
             Bundle fresh = null;
             IDisplayControl api = service;
+            boolean sessionValid = shouldAcceptResult(gen, sessionGeneration, api == expected && api != null);
             try {
-                if (CoreServices.packageChange().isPreparingFor("displaycontrol")) {
-                    response = DisplayUserService.response(false, "Lab is preparing an APK change");
-                } else if (api == null) {
+                if (!sessionValid) {
                     response = DisplayUserService.response(false, context.getString(R.string.shizuku_user_service_disconnected));
+                } else if (CoreServices.packageChange().isPreparingFor("displaycontrol")) {
+                    response = DisplayUserService.response(false, "Lab is preparing an APK change");
                 } else {
                     response = command.run(api);
                     if (response != null && response.getBoolean("ok") && response.containsKey("ownedChanges")) {
@@ -350,7 +353,8 @@ final class ShizukuManager {
                                 .putBoolean("owned_changes", response.getBoolean("ownedChanges")).apply();
                     }
                     if (api.asBinder().isBinderAlive()
-                            && !CoreServices.packageChange().isPreparingFor("displaycontrol")) {
+                            && !CoreServices.packageChange().isPreparingFor("displaycontrol")
+                            && shouldAcceptResult(gen, sessionGeneration, service == expected)) {
                         try {
                             fresh = api.status(false);
                         } catch (Exception readbackError) {

@@ -1,7 +1,7 @@
 {
   "id": "displaycontrol",
   "title": "Display Control",
-  "version": "1.2.0-dev.6",
+  "version": "1.2.0-dev.7",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",
@@ -21,37 +21,37 @@
   "requiredCapabilities": {"shizuku": 1, "display.management": 1, "display.dex_session": 1, "display.power": 1, "resources": 2, "recovery": 2, "tutorial": 1, "diagnostics": 1},
   "minSdk": 31,
   "releaseNotes": {
-    "version": "1.2.0-dev.6",
+    "version": "1.2.0-dev.7",
     "releaseDate": "2026-12-28",
     "translations": {
       "en": {
         "features": [
-          "Added in-worker verified status readback (ShizukuManager.submitWithReadback) with monotonic SnapshotOrdering so mode, resolution, ratio, DPI, High Refresh, and trial changes update the UI and Core DisplayStateSnapshot immediately without leaving Display Control."
+          "Replaced the large Samsung High Refresh button with a MaterialSwitch toggle placed directly above Auto-apply saved profile, supporting immediate switching, echo/busy guards, external-owned confirmation dialogs, and automatic revert on failure or cancel.",
+          "Simplified the main Display Control card to show only key information (selected display, connection type, measured FPS, physical signal Hz/resolution, logical interface resolution, pacing source, and saved profile when different) while moving technical metrics into a default-collapsed Diagnostic info section at the bottom."
         ],
         "fixes": [
-          "Fixed asynchronous Android Spinner.onItemSelected callbacks echoing programmatic setAdapter/setSelection calls and permanently latching hasDraftScaleSelection=true, which prevented the Display Control UI from updating until switching modules.",
-          "Fixed ShizukuManager listener dispatch to always run on the Main Thread with per-listener exception isolation and duplicate prevention (addIfAbsent), moved RefreshCoalescer.finish() into finally so exceptions cannot deadlock refresh(), and tracked snapshotStale/snapshotRevision.",
-          "Fixed combined pacing + scaling in DisplayPanel.requestPacing() to re-resolve logical Display ID by stable identity after reconnect, stop discarding api.scaleDisplay() errors, report partial failures accurately, and compare stable identity instead of screenKey() so Display ID churn does not suppress UI updates.",
-          "Added request tokens and selected-display identity checks so late results from a previous display do not overwrite the currently selected display, plus a single bounded 700 ms follow-up refresh when settling."
+          "Fixed one-way MultiStar -> DexAdvanced sync using a single SamsungHighRefresh.SyncState so MultiStar OFF->ON/ON->OFF transitions are never lost across watchdog/recovery/status/appPacing reads or overridden by lagging Samsung runtime, while keeping UNKNOWN distinct from OFF and queueing external ContentObserver events during internal reconnect toggles.",
+          "Fixed DisplayUserService workspace recovery to support One UI '* Task{...}' lines, deduplicate task IDs, clip trailing dump headers, track exact latest pre-fault app baselines via AppRecoveryStatus (ALL/PARTIAL/NONE/UNVERIFIED/EMPTY_BASELINE), perform bounded rollback to original timing when intermediate verification times out or throws, and report PARTIAL instead of COMPLETED when apps or pacing are not fully restored.",
+          "Fixed ShizukuManager.submitWithReadback() to check sessionGeneration at worker start before running commands on a new Binder session, added viewGeneration + operation-token guards across DisplayPanel async callbacks, and guarded FloatingWidgetService auto-apply against unready/stale snapshots or explicit High Refresh OFF."
         ],
         "improvements": [
-          "Added snapshot revision and STALE markers to Display Control diagnostics and compact scale.sync/pacing.sync log entries.",
-          "Preserved QualcommModeController, ExternalPacesetter, DexWorkspaceRecovery DEV 4, DexScaleController DEV 5 (4 tiers, fixed 160-DPI 25-200%, low DPI 40), MultiStar one-way sync, display classification limits, and USER_SERVICE_VERSION=87 unchanged. Experimental DEV build — not yet verified on SM-S928B hardware."
+          "Bumped USER_SERVICE_VERSION to 88 so Shizuku cleanly reloads DisplayUserService after OTA. Added MultiStar action source/event sequence and AppRecoveryStatus to diagnostic reports.",
+          "Preserved QualcommModeController, ExternalPacesetter, DexScaleController DEV 5 (4 tiers, fixed 160-DPI 25-200%, 40 DPI), Recovery DEV 4 two-stage algorithm (no disable-display/enable-display or resolution changes), display classification limits, and XML resource IDs unchanged. Experimental DEV build — not yet verified on SM-S928B hardware."
         ]
       },
       "vi": {
         "features": [
-          "Bổ sung đọc lại trạng thái đã xác minh ngay trên luồng worker (ShizukuManager.submitWithReadback) kèm SnapshotOrdering đơn điệu để mọi thay đổi mode, độ phân giải, tỷ lệ, DPI, High Refresh và trial cập nhật tức thì lên giao diện và Core DisplayStateSnapshot mà không cần chuyển module."
+          "Chuyển nút lớn Samsung High Refresh thành công tắc gạt đặt ngay trên Tự động áp dụng cấu hình: gạt là thực hiện ngay, chống callback echo/bấm nhanh, giữ nguyên hộp thoại xác nhận khi tắt bản bật từ bên ngoài và tự trả về trạng thái cũ nếu lỗi hoặc hủy.",
+          "Tinh giản giao diện chính của module Màn hình (chỉ giữ tên màn hình, loại kết nối, FPS đo được, tần số và độ phân giải tín hiệu vật lý, độ phân giải giao diện logic, nguồn đồng bộ khung hình và cấu hình đã lưu khi khác hiện tại); đưa các thông số kỹ thuật vào mục Thông tin chẩn đoán mặc định thu gọn ở cuối trang."
         ],
         "fixes": [
-          "Sửa lỗi callback bất đồng bộ Android Spinner.onItemSelected dội ngược sau setAdapter/setSelection làm hasDraftScaleSelection bị kẹt true vĩnh viễn khiến giao diện Display Control giữ nguyên thông số cũ cho đến khi chuyển module rồi quay lại.",
-          "Bảo đảm ShizukuManager.changed() luôn chạy trên Main Thread, cô lập exception từng listener, chống đăng ký trùng (addIfAbsent), đưa RefreshCoalescer.finish() vào finally để tránh treo refresh() khi có lỗi, và theo dõi snapshotStale/snapshotRevision.",
-          "Sửa nhánh áp dụng đồng thời tần số + scaling trong DisplayPanel.requestPacing() để dò lại logical Display ID theo stable identity sau reconnect, không bỏ qua kết quả api.scaleDisplay(), báo rõ khi chỉ thành công một phần và so khớp bằng stable identity thay vì screenKey().",
-          "Bổ sung request token và kiểm tra stable identity của màn hình đang chọn để kết quả cũ không ghi đè nhầm khi chuyển màn hình, kèm một lần refresh bổ sung có giới hạn (700 ms) khi hệ thống cần ổn định."
+          "Sửa lỗi đồng bộ một chiều MultiStar → DexAdvanced bằng SamsungHighRefresh.SyncState dùng chung để không bị mất sự kiện MultiStar OFF→ON/ON→OFF giữa watchdog/recovery/status/appPacing và không bị runtime Samsung trễ ghi đè; phân biệt rõ UNKNOWN với OFF và xếp hàng sự kiện ContentObserver bên ngoài xảy ra trong lúc reconnect nội bộ.",
+          "Sửa parser và rollback của cơ chế tự phục hồi DeX DEV 4: hỗ trợ dòng '* Task{...}' của One UI, chống trùng task ID, dừng trước tiêu đề dump phụ, theo dõi baseline app mới nhất qua AppRecoveryStatus (ALL/PARTIAL/NONE/UNVERIFIED/EMPTY_BASELINE), rollback có giới hạn về timing gốc khi xác minh mode trung gian timeout hoặc lỗi, và báo PARTIAL thay vì COMPLETED nếu chưa khôi phục đủ app hoặc pacing.",
+          "Bổ sung kiểm tra sessionGeneration ngay khi worker bắt đầu trong ShizukuManager.submitWithReadback(), thêm viewGeneration + operation token cho các callback bất đồng bộ trong DisplayPanel, và chặn FloatingWidgetService tự áp dụng cấu hình trên snapshot chưa sẵn sàng/cũ hoặc khi High Refresh đang OFF."
         ],
         "improvements": [
-          "Hiển thị số revision snapshot và cờ STALE trong chẩn đoán Display Control cùng log gọn scale.sync/pacing.sync.",
-          "Giữ nguyên QualcommModeController, ExternalPacesetter, DexWorkspaceRecovery DEV 4, Scaling DEV 5 (4 cấp, DPI cố định 160 từ 25–200%, hỗ trợ 40 DPI), đồng bộ một chiều MultiStar, điều kiện phân loại màn hình và USER_SERVICE_VERSION=87. Bản thử nghiệm DEV — chưa nghiệm thu trên SM-S928B thật."
+          "Nâng USER_SERVICE_VERSION lên 88 để Shizuku nạp lại DisplayUserService sạch sẽ sau OTA. Bổ sung multiStarActionSource, multiStarEventSeq và AppRecoveryStatus vào báo cáo chẩn đoán.",
+          "Giữ nguyên QualcommModeController, ExternalPacesetter, Scaling DEV 5 (4 cấp, DPI cố định 160 từ 25–200%, 40 DPI), thuật toán Recovery hai giai đoạn DEV 4 (không dùng disable-display/enable-display, không đổi độ phân giải), điều kiện phân loại màn hình và ID tài nguyên XML. Bản thử nghiệm DEV — chưa nghiệm thu trên SM-S928B thật."
         ]
       }
     }

@@ -203,13 +203,14 @@ public final class FloatingWidgetService extends Service implements DisplayManag
             autoApplyState.reset();
             return;
         }
+        if (!app.shizuku.connected() || !app.shizuku.snapshotReady() || app.shizuku.snapshotStale()) {
+            return;
+        }
         var wired = RefreshRateMonitor.screens(state).stream()
                 .filter(screen -> screen.getInt("type") == DisplayDetectionManager.EXTERNAL)
                 .collect(java.util.stream.Collectors.toList());
-        if (!app.shizuku.connected() || wired.size() != 1) {
-            if (!app.shizuku.connected()) {
-                autoApplyState.onDisplayMissing(now);
-            } else if (wired.isEmpty()) {
+        if (wired.size() != 1) {
+            if (wired.isEmpty()) {
                 // Distinguish transient empty snapshot during reconnect from true disconnect (>=3s).
                 autoApplyState.onDisplayMissing(now);
             } else {
@@ -233,11 +234,16 @@ public final class FloatingWidgetService extends Service implements DisplayManag
                 || !state.getString("token", "").isEmpty()
                 || "EXTERNAL".equals(state.getString("pacingOwnership"))) return;
         boolean samsungActive = identity.equals(state.getString("samsungTarget", ""));
-        boolean externalHighRefresh = state.getBoolean("highRefreshExternal")
-                || "ON".equals(state.getString("highRefreshSystemState"))
-                || "ON".equals(state.getString("samsungRequestedState"))
-                || "ON".equals(state.getString("multiStarState"));
+        String effectiveHr = state.getString("highRefreshSystemState", "UNKNOWN");
+        String actionSource = state.getString("multiStarActionSource", "NONE");
         boolean legacyPhonePacing = state.getBoolean("legacyPacingSupported");
+        if ("OFF".equals(effectiveHr) && !state.getBoolean("samsungSession")
+                && !legacyPhonePacing && !state.getBoolean("dex")) {
+            return;
+        }
+        boolean externalHighRefresh = "ON".equals(effectiveHr)
+                || state.getBoolean("highRefreshExternal")
+                || ("NONE".equals(actionSource) && "ON".equals(state.getString("multiStarState")));
         if (!DisplayCapability.canAutoApplyExternal(
                 app.settings.autoApply(),
                 wired.size() == 1,

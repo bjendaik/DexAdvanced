@@ -275,8 +275,12 @@ public final class DisplayModule {
 
     static boolean isHighRefreshToggleOn(Bundle snapshot) {
         if (snapshot == null) return false;
-        if (snapshot.getBoolean("samsungSession")) return true;
         String effective = snapshot.getString("highRefreshSystemState", "UNKNOWN");
+        if ("MULTISTAR".equals(snapshot.getString("multiStarActionSource", ""))) {
+            if ("ON".equals(effective)) return true;
+            if ("OFF".equals(effective)) return false;
+        }
+        if (snapshot.getBoolean("samsungSession")) return true;
         if ("ON".equals(effective)) return true;
         if ("OFF".equals(effective)) return false;
         String requested = snapshot.getString("samsungRequestedState", "UNKNOWN");
