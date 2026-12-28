@@ -280,7 +280,7 @@
       "id": "displaycontrol",
       "title": "Display Control",
       "description": "Manage display resolution, scaling, refresh rates, and brightness.",
-      "version": "1.2.0-dev.4",
+      "version": "1.2.0-dev.5",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -316,38 +316,40 @@
       "category": "display",
       "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
       "filename": "DexAdvanced-displaycontrol.apk",
-      "size": 5681438,
-      "sha256": "721bcba612a882cdb75a81b053c98bee4385d5390255510299113d6427c328f2",
+      "size": 5685534,
+      "sha256": "607c02bc46d2d2bbea99dc1a71721f3375f6a5fcf913bacdafc4c6b44080c0bf",
       "releaseNotes": {
-        "version": "1.2.0-dev.4",
-        "releaseDate": "2026-12-27",
+        "version": "1.2.0-dev.5",
+        "releaseDate": "2026-12-28",
         "translations": {
           "en": {
             "features": [
-              "Replaced DEV 3 same-timing reconnect with a two-stage Automatic DeX Session Recovery state machine (original -> same-resolution intermediate mode -> verify workspace -> restore original mode -> restore pacing), enabled automatically with no toggle."
+              "Standardized logical DeX resolution presets into four unified tiers (HD, Full HD, 2K, 4K) across all five aspect ratios (16:9, 16:10, 21:9, 32:9, 4:3) without filtering by physical HDMI modes, while preserving native unusual ratios (such as 5:4) and legacy custom sizes.",
+              "Standardized DPI scaling across all resolutions to a fixed 160-DPI baseline from 25% to 200% (40 to 320 DPI, removing 225%/250%/300% presets) with exact Math.round(160 * percent / 100) values."
             ],
             "fixes": [
-              "Selected intermediate modes from real Qualcomm timings using ModeSpec tolerance (prefers 60 Hz for >60 Hz modes such as 100/120 Hz; picks the highest distinct mode below 60 Hz such as 50/48/30 Hz for 60 Hz/59.94 Hz displays; skips safely if no valid intermediate mode exists).",
-              "Prevented repeated screen-reset loops by suppressing internal recovery topology events, keeping incident IDs stable across logical Display ID changes, enforcing a 30s cooldown, never retrying the same unresolved incident, guarding AutoApply during recovery cooldown, and releasing the lock during OTA updates.",
-              "Updated the One UI 9 dumpsys parser to distinguish Desk root tasks from MinimizedDesk_<id> and ordinary freeform apps, handle Display: mDisplayId=N and mFocusedApp, ignore truncated/incomplete dumps, and stop counting Launcher or container tasks as user apps."
+              "Preserved the selected resolution tier when switching aspect ratio (for example 2K 16:9 2560x1440 -> 16:10 2560x1600 -> 21:9 3440x1440 -> 32:9 5120x1440) and kept DPI, resolution, and ratio independent.",
+              "Distinguished 100% (160 DPI) from Samsung's native default DPI (sentinel 0, e.g. 133% · 213 DPI (Default)) so Restore defaults always returns the real panel default DPI, and preserved out-of-range legacy custom DPI values without clamping.",
+              "Removed the silent 96 DPI floor in DexScaleController so 40 DPI can be requested; DisplayUserService.scaleDisplay() now reads back WindowManager state, reports firmware rejections/clamping clearly, and rolls back to the previous configuration on failure.",
+              "Tracked unapplied draft selections by stable display identity so periodic status refreshes or logical Display ID changes do not reset the spinners."
             ],
             "improvements": [
-              "Added full recovery diagnostics (incident ID, stage, fault/failure reason, original/intermediate/current modes, attempt count, workspace/app/original/pacesetter flags, cooldown remaining) to status() and exported DiagnosticsManager reports.",
-              "Preserved QualcommModeController, ExternalPacesetter, VERIFIED_WITH_METADATA_MISMATCH, MultiStar one-way sync, Saved Profiles, and all DEV 2/DEV 3 functionality unchanged; bumped USER_SERVICE_VERSION to 86. Experimental DEV build — not yet verified on SM-S928B hardware."
+              "Preserved display classification and edit limits unchanged (wired DeX, Miracast, DeX Web VirtualDisplayControls, read-only internal DeX, and phone panel), along with QualcommModeController, ExternalPacesetter, DexWorkspaceRecovery DEV 4, MultiStar one-way sync, and Saved Profiles; bumped USER_SERVICE_VERSION to 87. Experimental DEV build — not yet verified on SM-S928B hardware."
             ]
           },
           "vi": {
             "features": [
-              "Thay cơ chế reconnect cùng timing của DEV 3 bằng Automatic DeX Session Recovery hai giai đoạn (timing gốc -> mode trung gian cùng độ phân giải -> xác minh workspace -> khôi phục timing gốc -> khôi phục pacing), tự động chạy mặc định không thêm công tắc."
+              "Chuẩn hóa preset độ phân giải logic DeX thành bốn cấp thống nhất (HD, Full HD, 2K, 4K) trên cả 5 tỷ lệ (16:9, 16:10, 21:9, 32:9, 4:3) không lọc theo mode HDMI vật lý; vẫn giữ độ phân giải gốc đặc biệt (như 5:4) và độ phân giải tùy chỉnh cũ.",
+              "Chuẩn hóa danh sách DPI chung cho mọi độ phân giải theo mốc cố định 100% = 160 DPI từ 25% đến 200% (40–320 DPI, bỏ preset 225%/250%/300%) theo công thức chính xác Math.round(160 * percent / 100)."
             ],
             "fixes": [
-              "Chọn mode trung gian từ danh sách timing Qualcomm thật với sai số ModeSpec (ưu tiên 60 Hz khi >60 Hz như 100/120 Hz; chọn mức thấp hơn gần 60 Hz nhất như 50/48/30 Hz khi ở 60/59.94 Hz; bỏ qua an toàn nếu không có mode phù hợp).",
-              "Chống vòng lặp reset màn hình bằng cách bỏ qua sự kiện topology do chính recovery tạo ra, giữ nguyên incident ID khi đổi logical Display ID, duy trì cooldown 30 giây, không tự chạy lại cùng sự cố chưa giải quyết, chặn AutoApply trong cooldown và giải phóng lock khi cập nhật OTA.",
-              "Nâng cấp parser dumpsys One UI 9 để tách biệt Desk root task với MinimizedDesk_<id> và app freeform thường, hỗ trợ Display: mDisplayId=N và mFocusedApp, bỏ qua dump thiếu/bị cắt và không đếm Launcher/container làm ứng dụng người dùng."
+              "Giữ nguyên cấp độ phân giải khi đổi tỷ lệ (ví dụ 2K 16:9 2560×1440 → 16:10 2560×1600 → 21:9 3440×1440 → 32:9 5120×1440) và giữ độc lập giữa độ phân giải, tỷ lệ và DPI.",
+              "Phân biệt 100% (160 DPI) với DPI mặc định của Samsung (sentinel 0, ví dụ 133% · 213 DPI (Mặc định)) để Khôi phục mặc định luôn trả đúng DPI gốc, đồng thời giữ nguyên DPI tùy chỉnh cũ ngoài phạm vi 25–200% mà không tự ép giới hạn.",
+              "Bỏ giới hạn ngầm 96 DPI trong DexScaleController để cho phép yêu cầu xuống 40 DPI; DisplayUserService.scaleDisplay() đọc lại WindowManager, báo rõ khi firmware từ chối/clamp và tự khôi phục cấu hình trước đó nếu thất bại.",
+              "Lưu lựa chọn nháp theo stable display identity để refresh nền hoặc đổi logical Display ID không reset Spinner."
             ],
             "improvements": [
-              "Bổ sung đầy đủ chẩn đoán recovery (Incident ID, giai đoạn, nguyên nhân lỗi, mode gốc/trung gian/hiện tại, số lần thử, trạng thái workspace/app/mode gốc/pacesetter, cooldown còn lại) vào status() và báo cáo DiagnosticsManager.",
-              "Giữ nguyên QualcommModeController, ExternalPacesetter, VERIFIED_WITH_METADATA_MISMATCH, đồng bộ một chiều MultiStar, Saved Profile và toàn bộ chức năng DEV 2/DEV 3; nâng USER_SERVICE_VERSION lên 86. Bản thử nghiệm DEV — chưa nghiệm thu trên SM-S928B thật."
+              "Giữ nguyên điều kiện phân loại và quyền chỉnh sửa màn hình (DeX có dây, Miracast, DeX Web VirtualDisplayControls, DeX nội bộ chỉ đọc, màn hình điện thoại), QualcommModeController, ExternalPacesetter, DexWorkspaceRecovery DEV 4, đồng bộ một chiều MultiStar và Saved Profile; nâng USER_SERVICE_VERSION lên 87. Bản thử nghiệm DEV — chưa nghiệm thu trên SM-S928B thật."
             ]
           }
         }
