@@ -106,9 +106,13 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private String confirmationToken;
     private final Runnable updateConfirmation = this::renderConfirmation;
     private List<ModeSpec> pacingChoices = new ArrayList<>();
+    private List<ModeSpec> allPhysicalModes = new ArrayList<>();
     private List<ModeSpec> pacingSizes = new ArrayList<>();
     private List<ModeSpec> pacingRates = new ArrayList<>();
     private ModeSpec pacingActive;
+    private PhysicalModeMatcher.ResolutionMatch lastPhysicalMatch;
+    private int selectedPhysW;
+    private int selectedPhysH;
     private boolean pacingBusy;
     private PacingKey pacingKey;
     private String pacingScreen = "";
@@ -239,6 +243,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         pacingKey = null;
         pacingScreen = "";
         pacingChoices = new ArrayList<>();
+        allPhysicalModes = new ArrayList<>();
+        lastPhysicalMatch = null;
+        selectedPhysW = 0;
+        selectedPhysH = 0;
         pacingSizes = new ArrayList<>();
         pacingRates = new ArrayList<>();
         pacingActive = null;
@@ -743,15 +751,16 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         String ident = displayIdentity(selected);
         boolean hasQualcomm = !selected.getString("composerTiming", "").isEmpty();
         var modes = new ArrayList<ModeSpec>();
-        if (hasQualcomm && !pacingChoices.isEmpty() && ident.equals(pacingScreen)) {
-            modes.addAll(pacingChoices);
+        var sourceList = !allPhysicalModes.isEmpty() ? allPhysicalModes : pacingChoices;
+        if (hasQualcomm && !sourceList.isEmpty() && ident.equals(pacingScreen)) {
+            modes.addAll(sourceList);
         } else {
             for (Display.Mode m : RefreshRateMonitor.modes(selected)) {
                 ModeSpec spec = ModeSpec.of(m);
                 if (spec != null && spec.isValid()) modes.add(spec);
             }
-            if (modes.isEmpty() && !pacingChoices.isEmpty() && ident.equals(pacingScreen)) {
-                modes.addAll(pacingChoices);
+            if (modes.isEmpty() && !sourceList.isEmpty() && ident.equals(pacingScreen)) {
+                modes.addAll(sourceList);
             }
         }
         return formatSupportedModesTooltip(name, modes, isVietnameseUi());
@@ -898,11 +907,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             connectionWarning.setText(String.join(" · ", warnings));
             connectionWarning.setVisibility(View.VISIBLE);
         }
-        String message = ServiceMessageLocalizer.localize(host, state.getString("message", ""));
-        String samsungMode = state.getString("samsungMode", "");
-        if (!samsungMode.isEmpty()) message += (host.getString(R.string.display_samsung_mode) + " ") + samsungMode;
-        status.setText(message);
-        status.setVisibility(message.trim().isEmpty() ? View.GONE : View.VISIBLE);
+        if (status != null) {
+            status.setText("");
+            status.setVisibility(View.GONE);
+        }
         renderConfirmation();
     }
 
@@ -1210,7 +1218,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             if (token == toggleRequestToken) toggleBusy = false;
             if (vGen != viewGeneration || !visible || host.isDestroyed()) return;
             setSamsungSwitchChecked(DisplayModule.isHighRefreshToggleOn(app.shizuku.snapshot()));
-            if (!result.getBoolean("noop")) {
+            if (!result.getBoolean("noop") && !result.getBoolean("ok")) {
                 completed(result);
             }
             render();
@@ -1218,11 +1226,17 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void renderPacing(Bundle state) {
-        pacingStatus.setVisibility(selected == null ? View.GONE : View.VISIBLE);
+        if (pacingStatus != null) {
+            pacingStatus.setText("");
+            pacingStatus.setVisibility(View.GONE);
+        }
         if (internalDexSelected()) {
             pacingScreen = "";
             pacingKey = null;
-            pacingStatus.setText(R.string.display_internal_dex_readonly);
+            allPhysicalModes = new ArrayList<>();
+            lastPhysicalMatch = null;
+            selectedPhysW = 0;
+            selectedPhysH = 0;
             renderInternalDexInfo();
             updatePhonePacingWarning(state);
             return;
@@ -1231,6 +1245,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         if (!screen.equals(pacingScreen)) {
             pacingScreen = screen;
             pacingKey = null;
+            allPhysicalModes = new ArrayList<>();
+            lastPhysicalMatch = null;
+            selectedPhysW = 0;
+            selectedPhysH = 0;
             draftRateMode = null;
             draftRateIdentity = "";
             hasDraftRateSelection = false;
@@ -1256,11 +1274,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 setPacingChoices(List.of(), null, null);
             }
             setPacingEnabled(state);
-            if (selected != null && selected.getInt("type") == DisplayDetectionManager.WIFI) {
-                pacingStatus.setText(host.getString(R.string.display_miracast_limited));
-            } else {
-                pacingStatus.setText(host.getString(phone ? R.string.display_no_pacing : R.string.display_wired_required));
-            }
         } else if (windowChanging(state)) {
             pacingKey = null;
             setPacingEnabled(state);
@@ -1381,27 +1394,98 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void setPacingChoices(List<ModeSpec> choices, ModeSpec active, ModeSpec draft) {
-        pacingChoices = choices;
-        pacingActive = DisplayOptions.pickerMode(choices, active, null);
-        ModeSpec preferred = DisplayOptions.pickerMode(choices, active, draft);
+        List<ModeSpec> safeChoices = choices == null ? List.of() : choices;
+        pacingChoices = safeChoices;
+        pacingActive = DisplayOptions.pickerMode(safeChoices, active, null);
         boolean phone = phoneSelected();
-        if (!phone && pacingActive != null) {
-            // Keep external physical monitor resolution locked to the monitor's current/native resolution.
-            ModeSpec fixedSize = dimensions(pacingActive);
+        if (!phone) {
+            allPhysicalModes = safeChoices.isEmpty() ? new ArrayList<>() : new ArrayList<>(safeChoices);
+            if (safeChoices.isEmpty() || internalDexSelected()) {
+                pacingSizes = List.of();
+                pacingRates = List.of();
+                lastPhysicalMatch = null;
+                selectedPhysW = 0;
+                selectedPhysH = 0;
+                syncing = true;
+                data(pacingSize, List.of(), 0);
+                data(pacingRate, List.of(), 0);
+                syncing = false;
+                setPacingEnabled(app.shizuku.snapshot());
+                return;
+            }
+            ModeSpec fixedSize = pacingActive != null ? dimensions(pacingActive) : dimensions(safeChoices.get(0));
             pacingSizes = List.of(fixedSize);
-            preferred = DisplayOptions.pickerMode(
-                    choices.stream().filter(m -> dimensions(m).equals(fixedSize)).collect(java.util.stream.Collectors.toList()),
-                    active, draft);
-        } else {
-            pacingSizes = choices.stream().map(DisplayPanel::dimensions).distinct()
-                    .collect(java.util.stream.Collectors.toList());
+            syncing = true;
+            data(pacingSize, List.of(fixedSize.width() + " × " + fixedSize.height()), 0);
+            syncing = false;
+            boolean keepDraft = draft != null || (hasDraftRateSelection && currentSelectedIdentity().equals(draftRateIdentity));
+            syncRateChoicesForSelectedScale(keepDraft, draft);
+            return;
         }
+        ModeSpec preferred = DisplayOptions.pickerMode(safeChoices, active, draft);
+        pacingSizes = safeChoices.stream().map(DisplayPanel::dimensions).distinct()
+                .collect(java.util.stream.Collectors.toList());
         int size = preferred == null ? 0 : Math.max(0, pacingSizes.indexOf(dimensions(preferred)));
         syncing = true;
         data(pacingSize, pacingSizes.stream().map(m -> m.width() + " × " + m.height())
                 .collect(java.util.stream.Collectors.toList()), size);
         syncing = false;
         updatePacingRates(preferred);
+    }
+
+    private void syncRateChoicesForSelectedScale(boolean preserveDraftHz, ModeSpec explicitDraft) {
+        if (phoneSelected() || internalDexSelected() || allPhysicalModes.isEmpty()) return;
+        DexScaleController.Info curScale = currentExternalScaleInfo();
+        int rawReqW = 0, rawReqH = 0;
+        if (scaleSize != null) {
+            int sIdx = scaleSize.getSelectedItemPosition();
+            if (sIdx >= 0 && sIdx < scaleSizeOptions.size()) {
+                rawReqW = scaleSizeOptions.get(sIdx).width();
+                rawReqH = scaleSizeOptions.get(sIdx).height();
+            }
+        }
+        ModeSpec curTiming = pacingActive;
+        if (curTiming == null && selected != null) {
+            curTiming = ModeSpec.tryParse(selected.getString("pacingTiming", ""));
+            if (curTiming == null) curTiming = ModeSpec.tryParse(selected.getString("composerTiming", ""));
+        }
+        int curPhysW = curTiming != null ? curTiming.width() : 0;
+        int curPhysH = curTiming != null ? curTiming.height() : 0;
+        int initW = curScale != null && curScale.initWidth() > 0 ? curScale.initWidth() : curPhysW;
+        int initH = curScale != null && curScale.initHeight() > 0 ? curScale.initHeight() : curPhysH;
+        // When scaleSizeOptions has not been populated yet, reflect current logical base size if customized.
+        if (rawReqW <= 0 && rawReqH <= 0 && curScale != null && curScale.customSize() && scaleSizeOptions.isEmpty()) {
+            rawReqW = curScale.baseWidth();
+            rawReqH = curScale.baseHeight();
+        }
+        int[] effectiveLogical = PhysicalModeMatcher.resolveLogicalSize(rawReqW, rawReqH, curPhysW, curPhysH, initW, initH);
+        PhysicalModeMatcher.ResolutionMatch match = PhysicalModeMatcher.resolve(
+                effectiveLogical[0], effectiveLogical[1], curPhysW, curPhysH, initW, initH, allPhysicalModes);
+        lastPhysicalMatch = match;
+        selectedPhysW = match.physicalWidth();
+        selectedPhysH = match.physicalHeight();
+        app.diagnostics.recordMatch(effectiveLogical[0], effectiveLogical[1], match);
+
+        pacingRates = PhysicalModeMatcher.ratesForPhysical(allPhysicalModes, selectedPhysW, selectedPhysH);
+        ModeSpec preferredHz = null;
+        if (explicitDraft != null) {
+            preferredHz = explicitDraft;
+        } else if (preserveDraftHz && hasDraftRateSelection && currentSelectedIdentity().equals(draftRateIdentity)) {
+            preferredHz = draftRateMode;
+        } else if (preserveDraftHz) {
+            preferredHz = selectedPacing();
+        } else if (pacingActive != null && selectedPhysW == pacingActive.width() && selectedPhysH == pacingActive.height()) {
+            // Preserve the currently active physical Hz on initial load when matched physical equals active physical.
+            preferredHz = pacingActive;
+        }
+        ModeSpec picked = PhysicalModeMatcher.chooseRate(pacingRates, preferredHz, pacingActive);
+        int index = picked == null ? 0 : Math.max(0, pacingRates.indexOf(picked));
+        String defaultLabel = host.getString(R.string.display_scale_default);
+        syncing = true;
+        data(pacingRate, pacingRates.stream().map(mode -> DisplayOptions.rateLabel(mode.hz(), defaultLabel))
+                .collect(java.util.stream.Collectors.toList()), index);
+        syncing = false;
+        setPacingEnabled(app.shizuku.snapshot());
     }
 
     private void updatePacingRates() {
@@ -1548,6 +1632,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             data(scaleDensity, scaleDensityOptions.stream().map(DexScaleController.DensityOption::label)
                     .collect(java.util.stream.Collectors.toList()), dpiIdx);
             syncing = false;
+            if (!allPhysicalModes.isEmpty() && !internalDexSelected()) {
+                syncRateChoicesForSelectedScale(true, null);
+                return;
+            }
         }
         setPacingEnabled(state);
     }
@@ -1626,6 +1714,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         data(scaleSize, scaleSizeOptions.stream().map(DexScaleController.SizeOption::label)
                 .collect(java.util.stream.Collectors.toList()), pickIdx);
         syncing = false;
+        syncRateChoicesForSelectedScale(true, null);
     }
 
     private void onScaleSizeChanged() {
@@ -1635,6 +1724,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         hasDraftScaleSelection = true;
         selectedScaleTier = scaleSizeOptions.get(sIdx).tier();
         // DPI list is unified across all resolutions; do not alter ratio or DPI when changing resolution.
+        syncRateChoicesForSelectedScale(true, null);
     }
 
     private void onScaleDensityChanged() {
@@ -1655,18 +1745,18 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             return;
         }
         DexScaleController.Info curScale = currentExternalScaleInfo();
-        int reqW = 0, reqH = 0, reqDpi = 0;
+        int rawReqW = 0, rawReqH = 0, reqDpi = 0;
         int sIdx = scaleSize.getSelectedItemPosition();
         if (sIdx >= 0 && sIdx < scaleSizeOptions.size()) {
-            reqW = scaleSizeOptions.get(sIdx).width();
-            reqH = scaleSizeOptions.get(sIdx).height();
+            rawReqW = scaleSizeOptions.get(sIdx).width();
+            rawReqH = scaleSizeOptions.get(sIdx).height();
         }
         int dIdx = scaleDensity.getSelectedItemPosition();
         if (dIdx >= 0 && dIdx < scaleDensityOptions.size()) {
             reqDpi = scaleDensityOptions.get(dIdx).density();
         }
-        boolean sizeChanged = curScale != null && ((reqW > 0 && reqH > 0)
-                ? (curScale.baseWidth() != reqW || curScale.baseHeight() != reqH)
+        boolean sizeChanged = curScale != null && ((rawReqW > 0 && rawReqH > 0)
+                ? (curScale.baseWidth() != rawReqW || curScale.baseHeight() != rawReqH)
                 : curScale.customSize());
         boolean dpiChanged = curScale != null && (reqDpi > 0
                 ? (curScale.baseDpi() != reqDpi)
@@ -1674,13 +1764,67 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         boolean scaleChanged = sizeChanged || dpiChanged;
 
         boolean hzAvailable = pacingKey != null && hzChoice != null;
-        boolean hzChanged = hzAvailable && !hzChoice.near(pacingActive);
-        boolean needForcePacing = hzAvailable && app.shizuku.snapshot().getInt("pacingRate") <= 0;
-        if (hzChanged || (!scaleChanged && needForcePacing)) {
-            requestPacing(hzChoice.encode(), scaleChanged, reqW, reqH, reqDpi);
-        } else {
-            applyDexScale(false);
+        if (!hzAvailable || pacingActive == null || allPhysicalModes.isEmpty()) {
+            boolean hzChangedLegacy = hzAvailable && !hzChoice.near(pacingActive);
+            boolean needForceLegacy = hzAvailable && app.shizuku.snapshot().getInt("pacingRate") <= 0;
+            if (hzChangedLegacy || (!scaleChanged && needForceLegacy)) {
+                app.diagnostics.recordTransaction("legacy-pacing mode=" + hzChoice.encode()
+                        + " scaleChanged=" + scaleChanged + " req=" + rawReqW + "x" + rawReqH + " dpi=" + reqDpi);
+                requestPacing(hzChoice.encode(), scaleChanged, rawReqW, rawReqH, reqDpi);
+            } else {
+                app.diagnostics.recordTransaction("legacy-scale-only req=" + rawReqW + "x" + rawReqH + " dpi=" + reqDpi);
+                applyDexScale(false);
+            }
+            return;
         }
+
+        // Wired DeX with verified physical mode list: link physical timing and logical scaling.
+        int curPhysW = pacingActive.width();
+        int curPhysH = pacingActive.height();
+        int initW = curScale != null ? curScale.initWidth() : curPhysW;
+        int initH = curScale != null ? curScale.initHeight() : curPhysH;
+        int[] effectiveLogical = PhysicalModeMatcher.resolveLogicalSize(rawReqW, rawReqH, curPhysW, curPhysH, initW, initH);
+        int effectiveLogW = effectiveLogical[0];
+        int effectiveLogH = effectiveLogical[1];
+        PhysicalModeMatcher.ResolutionMatch match = PhysicalModeMatcher.resolve(
+                effectiveLogW, effectiveLogH, curPhysW, curPhysH, initW, initH, allPhysicalModes);
+        lastPhysicalMatch = match;
+        selectedPhysW = match.physicalWidth();
+        selectedPhysH = match.physicalHeight();
+        app.diagnostics.recordMatch(effectiveLogW, effectiveLogH, match);
+
+        boolean physResChanged = hzChoice.width() != curPhysW || hzChoice.height() != curPhysH;
+        boolean hzChanged = Math.abs(hzChoice.hz() - pacingActive.hz()) >= 0.05f;
+        boolean physicalModeChanged = physResChanged || hzChanged;
+        boolean needForcePacing = app.shizuku.snapshot().getInt("pacingRate") <= 0;
+
+        if (!physicalModeChanged && !(!scaleChanged && needForcePacing)) {
+            // DPI-only or logical-only (matched physical mode unchanged): avoid Qualcomm reconnect.
+            app.diagnostics.recordTransaction("scale-only phys=" + curPhysW + "x" + curPhysH
+                    + "@" + pacingActive.hz() + " log=" + effectiveLogW + "x" + effectiveLogH
+                    + " dpi=" + reqDpi + " dpiChanged=" + dpiChanged + " sizeChanged=" + sizeChanged);
+            applyDexScale(false);
+            return;
+        }
+
+        if (hzChanged && !physResChanged && !sizeChanged && !dpiChanged) {
+            // Hz-only: preserve logical size, aspect ratio and DPI untouched.
+            app.diagnostics.recordTransaction("hz-only mode=" + hzChoice.encode());
+            requestPacing(hzChoice.encode(), false, 0, 0, 0);
+            return;
+        }
+
+        // Physical resolution changed (even at same Hz) or combined physical + logical/DPI.
+        // Clear WM forced size override (0, 0) when logical equals matched physical so DeX never shrinks.
+        boolean exactMatch = match.matchesLogical(effectiveLogW, effectiveLogH);
+        int scaleW = exactMatch ? 0 : effectiveLogW;
+        int scaleH = exactMatch ? 0 : effectiveLogH;
+        boolean alsoScale = dpiChanged || !exactMatch || (curScale != null && curScale.customSize());
+        app.diagnostics.recordTransaction("combined mode=" + hzChoice.encode()
+                + " physResChanged=" + physResChanged + " hzChanged=" + hzChanged
+                + " log=" + effectiveLogW + "x" + effectiveLogH + " exact=" + exactMatch
+                + " alsoScale=" + alsoScale + " scaleReq=" + scaleW + "x" + scaleH + " dpi=" + reqDpi);
+        requestPacing(hzChoice.encode(), alsoScale, scaleW, scaleH, reqDpi);
     }
 
     private void restoreDisplayDefaults() {
@@ -1784,7 +1928,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         final long token = ++pacingRequestToken;
         pacingBusy = true;
         setPacingEnabled(app.shizuku.snapshot());
-        pacingStatus.setText(host.getString(R.string.display_reading_modes));
         app.shizuku.submit(api -> api.appPacing(target, null, false, ""), result -> {
             if (token == pacingRequestToken) pacingBusy = false;
             if (vGen != viewGeneration || host.isDestroyed() || !visible) {
@@ -1797,7 +1940,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 return;
             }
             boolean readOk = result.getBoolean("ok");
-            pacingStatus.setText(ServiceMessageLocalizer.localize(host, result.getString("message", "")));
+            String readMsg = result.getString("message", "");
+            if (!readMsg.isEmpty()) app.diagnostics.log("modes.read ok=" + readOk + " " + readMsg);
             var values = result.getStringArrayList("choices");
             List<ModeSpec> choices = values == null ? List.of() : values.stream()
                     .map(ModeSpec::tryParse).filter(java.util.Objects::nonNull)
@@ -1817,13 +1961,9 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void updateExternalPacingStatus(Bundle state, boolean foreignPacing) {
-        if (!foreignPacing || pacingStatus == null) return;
-        if (selected == null || selected.getInt("type") != DisplayDetectionManager.EXTERNAL) return;
-        String source = localizedPacingSource(
-                state.getString("pacingSource", ""),
-                state.getString("pacingOwnership", "NONE"));
-        if (!source.isEmpty()) {
-            pacingStatus.setText(host.getString(R.string.display_pacing_external_active, source));
+        if (pacingStatus != null) {
+            pacingStatus.setText("");
+            pacingStatus.setVisibility(View.GONE);
         }
     }
 
@@ -1835,7 +1975,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         if (pacingBusy || selected == null) return;
         String target = selected.getString("identity", "");
         if (target.isEmpty()) return;
-        pacingStatus.setVisibility(View.VISIBLE);
         final String targetIdentity = target;
         final long vGen = viewGeneration;
         final long token = ++pacingRequestToken;
@@ -1844,8 +1983,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         pacingBusy = true;
         setPacingEnabled(app.shizuku.snapshot());
         if (!timing.isEmpty()) {
-            pacingStatus.setText(target.startsWith("phone:") ? host.getString(R.string.display_applying_phone)
-                    : host.getString(R.string.display_reconnecting));
             FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
         }
         String savedPhone = app.profiles.savedPhoneTiming(app.shizuku.snapshot());
@@ -1862,13 +1999,23 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 } else {
                     // Re-resolve logical Display ID by stable identity after pacing/reconnect before scaling.
                     int resolvedId = 0;
-                    try {
-                        resolvedId = resolveDisplayIdByIdentity(api.status(false), targetIdentity);
-                    } catch (Exception ignored) {
-                        resolvedId = 0;
+                    for (int attempt = 0; attempt < 10; attempt++) {
+                        try {
+                            resolvedId = resolveDisplayIdByIdentity(api.status(false), targetIdentity);
+                        } catch (Exception ignored) {
+                            resolvedId = 0;
+                        }
+                        if (resolvedId > Display.DEFAULT_DISPLAY) break;
+                        try {
+                            Thread.sleep(150L);
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
                     }
                     Bundle scaleResult = api.scaleDisplay(resolvedId, targetIdentity, reqW, reqH, reqDpi);
                     out = combinePacingAndScaleResult(pacingResult, scaleResult);
+                    out.putInt("resolvedDisplayId", resolvedId);
                 }
                 if (wake != null && !wake.getAwake() && !wake.getWarning().isEmpty()) {
                     String cur = out.getString("message", "");
@@ -1900,11 +2047,13 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 app.diagnostics.recordResult(DisplayModule.Operation.SCALE, scaleDiag);
             }
             app.diagnostics.recordResult(DisplayModule.Operation.APP_PACING, result);
-            app.diagnostics.log("pacing.sync ok=" + ok
-                    + " pacingOk=" + pacingOk
+            String txOutcome = "done mode=" + timing + " ok=" + ok + " pacingOk=" + pacingOk
                     + (result.containsKey("scaleOk") ? " scaleOk=" + result.getBoolean("scaleOk") : "")
+                    + (result.containsKey("resolvedDisplayId") ? " resolvedId=" + result.getInt("resolvedDisplayId") : "")
                     + " rev=" + app.shizuku.snapshotRevision()
-                    + " stale=" + app.shizuku.snapshotStale());
+                    + " stale=" + app.shizuku.snapshotStale();
+            app.diagnostics.recordTransaction(txOutcome);
+            app.diagnostics.log("pacing.sync " + txOutcome);
             if (vGen != viewGeneration || !visible || host.isDestroyed()) return;
             // Compare stable identity rather than logical Display ID so reconnect ID churn still updates UI.
             if (targetIdentity.equals(currentSelectedIdentity())) {
@@ -1922,7 +2071,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                         hasDraftRateSelection = false;
                     }
                 }
-                pacingStatus.setText(ServiceMessageLocalizer.localize(host, result.getString("message", "")));
                 if (!ok || result.getBoolean("partialSuccess")) completed(result);
                 render();
                 if (pacingOk && (app.shizuku.snapshotStale() || !timing.isEmpty())) {
@@ -1933,10 +2081,19 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void completed(Bundle result) {
-        if (host.isDestroyed() || !visible) return;
+        if (host.isDestroyed() || !visible || result == null) return;
+        if (status != null) {
+            status.setText("");
+            status.setVisibility(View.GONE);
+        }
+        if (pacingStatus != null) {
+            pacingStatus.setText("");
+            pacingStatus.setVisibility(View.GONE);
+        }
+        boolean ok = result.getBoolean("ok");
+        boolean partial = result.getBoolean("partialSuccess");
+        if (ok && !partial) return;
         String message = ServiceMessageLocalizer.localize(host, result.getString("message", ""));
-        status.setText(message);
-        status.setVisibility(message.trim().isEmpty() ? View.GONE : View.VISIBLE);
         if (!message.isEmpty()) Toast.makeText(host, message, Toast.LENGTH_LONG).show();
     }
 
@@ -1987,8 +2144,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         if (confirmationToken == null) return;
         final long vGen = viewGeneration;
         module.finishTrial(confirmationToken, keep, result -> {
-            if (vGen == viewGeneration && visible && !host.isDestroyed()) {
-                pacingStatus.setText(ServiceMessageLocalizer.localize(host, result.getString("message", "")));
+            if (vGen == viewGeneration && visible && !host.isDestroyed() && !result.getBoolean("ok")) {
+                completed(result);
             }
         });
     }

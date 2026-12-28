@@ -1,7 +1,7 @@
 {
   "id": "displaycontrol",
   "title": "Display Control",
-  "version": "1.2.0-dev.11",
+  "version": "1.2.0-dev.12",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",
@@ -21,35 +21,37 @@
   "requiredCapabilities": {"shizuku": 1, "display.management": 1, "display.dex_session": 1, "display.power": 1, "resources": 2, "recovery": 2, "tutorial": 1, "diagnostics": 1},
   "minSdk": 31,
   "releaseNotes": {
-    "version": "1.2.0-dev.11",
+    "version": "1.2.0-dev.12",
     "releaseDate": "2026-12-28",
     "translations": {
       "en": {
         "features": [
-          "Added a dynamic supported-modes tooltip on the Display Device heading (deduplicated, grouped by resolution from highest to lowest, refresh rates from lowest to highest) using verified Qualcomm timings when active and display modes otherwise, with no extra polling or fake entries.",
-          "Moved all Display Control diagnostics into the existing DexAdvanced Bug Report via Core collectDiagnostics() (up to 12 concise redacted lines covering env, Shizuku, Qualcomm, SurfaceFlinger/pacesetter, Samsung High Refresh, display IDs/stable identities, active/supported modes, physical timing, Android Hz, measured FPS, scaling/DPI, saved profiles, trial/rollback state, and recent events) and completely removed the Diagnostic info card from the Display Control screen."
+          "Added PhysicalModeMatcher for wired DeX to combine physical timing and DEV 5 logical scaling while keeping all HD/Full HD/2K/4K and aspect ratio presets unfiltered: exact match switches physical mode and clears stale WindowManager size overrides, same-tier mismatch switches physical tier while keeping requested logical ratio, and unavailable tier retains current physical timing with logical scaling.",
+          "Linked Resolution, Aspect Ratio, and Refresh Rate Spinners logically on wired DeX so changing resolution or ratio updates the Refresh Rate list to the real Hz modes of the matched physical resolution (preserving compatible Hz or falling back to 60 Hz) without calling mode-change APIs until Apply."
         ],
         "fixes": [
-          "Shortened confirmation buttons to Keep / Cancel (VI: Giữ / Hủy) alongside Default / Apply on the same bottom row, keeping the revert countdown on the Display Settings heading row and preserving confirmation/rollback/lock behavior.",
-          "Unified read-only fields (phone Ratio and DPI, and all four internal DeX fields) into bordered rounded Spinners with a single actual value and no-op selection without '(read-only)' labels; selecting the sole value never triggers configuration changes."
+          "Fixed applyCombined() to route DPI-only and logical-only edits without Qualcomm reconnect, Hz-only edits without changing scaling/DPI, and physical resolution changes (even at the same Hz) through a single guarded transaction with bounded Display ID re-resolution by stable identity.",
+          "Added pre-trial WindowManager scale/DPI backup and restore in DisplayUserService (USER_SERVICE_VERSION=91) so cancelling or timing out a combined physical+logical trial restores both physical timing and logical size/DPI overrides; normalized exact native size/DPI requests to clear overrides.",
+          "Removed all lingering technical status text writes from status and pacingStatus (kept permanently View.GONE) and limited Toasts to failures, missing permissions, unsupported operations, or partialSuccess."
         ],
         "improvements": [
-          "Localized and shortened all three switches and tooltips strictly via localized_strings.xml (keeping all Android resource IDs unchanged): Samsung High Refresh / Tần số quét cao Samsung, Auto-apply profile / Tự áp dụng cấu hình, Turn off phone screen / Tắt màn hình điện thoại; removed outdated MultiStar references from High Refresh dialog strings.",
-          "Preserved all DEV 10 UI styling (1dp card borders, 6dp label spacing, >0.6 integer FPS rounding, no blinking dot, responsive 4-button row) and all DEV 9 functionality unchanged. USER_SERVICE_VERSION remains 90. Release candidate DEV build — pending SM-S928B verification before Stable."
+          "Expanded Bug Report diagnostics with physical/logical resolution matching details, transaction outcomes, and explicit Samsung DeX UI reverse-sync limit (samsungUiSync=unsupported-no-verified-api because SettingsProvider is absent on One UI 9 and no verified writable API exists under Shizuku UID 2000).",
+          "Preserved QualcommModeController, ExternalPacesetter, DexScaleController, RecoveryJournal, DisplaySafetyManager, and all DEV 11 UI/tooltip/localization rules unchanged. DEV build pending SM-S928B real-device verification."
         ]
       },
       "vi": {
         "features": [
-          "Bổ sung tooltip danh sách mode màn hình hỗ trợ gắn trực tiếp vào tiêu đề Thiết bị hiển thị (nhóm theo độ phân giải từ cao xuống thấp, tần số từ thấp lên cao, loại bỏ trùng lặp), ưu tiên dữ liệu Qualcomm đã xác minh khi có và không tạo polling nền hay mode giả.",
-          "Chuyển toàn bộ thông tin chẩn đoán Display Control vào chức năng Báo cáo lỗi hiện có qua hợp đồng Core collectDiagnostics() (tối đa 12 dòng gọn nhẹ đã che thông tin nhạy cảm: môi trường, Shizuku, Qualcomm, SurfaceFlinger/pacesetter, Samsung High Refresh, Display ID/định danh ổn định, mode đang chạy và hỗ trợ, timing vật lý, Hz Android, FPS, scaling/DPI, cấu hình đã lưu, trạng thái xác nhận/rollback và sự kiện gần đây) và gỡ bỏ hoàn toàn mục Thông tin chẩn đoán khỏi màn hình Màn hình."
+          "Bổ sung PhysicalModeMatcher cho DeX có dây để kết hợp tín hiệu vật lý và độ phân giải logic DEV 5 mà vẫn giữ nguyên toàn bộ preset HD/Full HD/2K/4K và tỷ lệ: khớp chính xác sẽ chuyển mode vật lý và xóa ghi đè WindowManager cũ để tránh co hình; cùng cấp khác tỷ lệ sẽ chuyển mode vật lý cùng cấp và giữ nguyên tỷ lệ logic yêu cầu; vượt khả năng màn hình sẽ giữ nguyên mode vật lý hiện tại và dùng scaling logic.",
+          "Liên kết logic ba Spinner Độ phân giải, Tỷ lệ và Tần số quét trên DeX có dây: đổi độ phân giải hoặc tỷ lệ sẽ tự cập nhật danh sách Hz thực tế của độ phân giải vật lý tương ứng (giữ Hz nếu tương thích, nếu không ưu tiên 60 Hz) mà không gọi API đổi mode trước khi nhấn Áp dụng."
         ],
         "fixes": [
-          "Rút gọn nút xác nhận thành Giữ / Hủy (EN: Keep / Cancel) cùng Mặc định / Áp dụng trên một hàng cuối card; giữ nguyên bộ đếm Hoàn tác sau X giây ở tiêu đề Cấu hình hiển thị và toàn bộ logic khóa nút/rollback.",
-          "Đồng nhất toàn bộ thông số chỉ đọc (Tỷ lệ và DPI điện thoại, 4 ô của DeX nội bộ) thành ô lựa chọn Spinner có viền bo góc, mũi tên, chứa duy nhất giá trị thực tế hiện tại, không hiện chữ Chỉ đọc và không gọi lệnh thay đổi khi chọn lại."
+          "Sửa applyCombined() phân tách rõ 4 trường hợp: chỉ đổi DPI hoặc chỉ đổi logic không reconnect Qualcomm; chỉ đổi Hz giữ nguyên scaling/DPI; đổi độ phân giải vật lý (kể cả giữ nguyên Hz) chạy qua giao dịch an toàn duy nhất có chờ xác minh lại Display ID theo định danh ổn định.",
+          "Bổ sung sao lưu và khôi phục scale/DPI trước trial trong DisplayUserService (USER_SERVICE_VERSION=91) để Hủy hoặc hết giờ xác nhận sẽ hoàn tác cả timing vật lý lẫn ghi đè WindowManager; chuẩn hóa yêu cầu trùng độ phân giải/DPI gốc để xóa ghi đè dư thừa.",
+          "Loại bỏ triệt để mọi câu chữ kỹ thuật còn sót trong status và pacingStatus (giữ cố định View.GONE); chỉ hiện Toast ngắn khi thất bại, thiếu quyền, thao tác chưa hỗ trợ hoặc partialSuccess."
         ],
         "improvements": [
-          "Chuẩn hóa song ngữ VI/EN cho ba công tắc và tooltip qua tài nguyên localized_strings.xml (giữ nguyên toàn bộ ID tài nguyên Android): Tần số quét cao Samsung / Samsung High Refresh, Tự áp dụng cấu hình / Auto-apply profile, Tắt màn hình điện thoại / Turn off phone screen; bỏ các câu nhắc MultiStar cũ trong hộp thoại High Refresh.",
-          "Giữ nguyên giao diện DEV 10 (viền card 1dp, khoảng cách nhãn 6dp, làm tròn FPS > 0,6, không chấm xanh nhấp nháy) và toàn bộ chức năng DEV 9. Giữ USER_SERVICE_VERSION=90. Bản DEV hoàn thiện chuẩn bị nghiệm thu trước Stable trên SM-S928B."
+          "Mở rộng dữ liệu Báo cáo lỗi với thông tin khớp mode vật lý/logic, kết quả giao dịch và giới hạn đồng bộ ngược cài đặt Samsung DeX (samsungUiSync=unsupported-no-verified-api do SettingsProvider không tồn tại trên One UI 9 và chưa có API ghi đã xác minh dưới Shizuku UID 2000).",
+          "Giữ nguyên QualcommModeController, ExternalPacesetter, DexScaleController, RecoveryJournal, DisplaySafetyManager và toàn bộ giao diện/tooltip/song ngữ DEV 11. Bản DEV chờ nghiệm thu thực tế trên SM-S928B."
         ]
       }
     }

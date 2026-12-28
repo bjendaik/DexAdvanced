@@ -43,6 +43,9 @@ public final class DisplayUserService extends IDisplayControl.Stub {
     private String qualcommSignature = "";
     private boolean qualcommRecoveryAttempted;
     private ExternalPacesetter.Backup pacingBeforeTrial;
+    private record ScaleTrialBackup(String identity, int user, DexScaleController.Info before,
+                                    RecoveryJournal.Scale previousJournalScale) {}
+    private ScaleTrialBackup scaleBeforeTrial;
     private SamsungHighRefresh.Session samsung;
     private SamsungHighRefresh.Backend activeSamsungBackend = SamsungHighRefresh.Backend.UNKNOWN;
     private SamsungHighRefresh.Inspection lastSamsungInspection;
@@ -286,6 +289,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             mode.set(screen.id, screen.identity, destination);
         }
         if (mode.verified(screen, DisplaySafetyManager.rollbackActive(state))) {
+            restoreScaleBeforeTrial(screen);
             store(DisplaySafetyManager.settled(state));
             message = "Đã xác minh mode sau khi khôi phục";
         } else {
@@ -300,6 +304,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             return;
         }
         if (qualcommRecoveryAttempted) {
+            scaleBeforeTrial = null;
             store(null);
             message = "Chưa xác minh được mode cũ; High Refresh vẫn bật";
             return;
@@ -317,8 +322,47 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         if (settled != null && previousPacing != null && previousPacing.identity().equals(screen.identity)) {
             forceExternalPacing(screen, previousPacing.rate());
         }
+        restoreScaleBeforeTrial(screen);
         qualcommRecoveryAttempted = false;
         message = "Đã xác minh mode Qualcomm sau khi khôi phục";
+    }
+
+    private void captureScaleBeforeTrial(DisplayDetectionManager.Screen screen) {
+        if (screen == null || screen.id <= Display.DEFAULT_DISPLAY || screen.identity == null || screen.identity.isEmpty()) {
+            scaleBeforeTrial = null;
+            return;
+        }
+        try {
+            DexScaleController.Info before = DexScaleController.read(screen.id);
+            if (before == null || !before.valid()) {
+                scaleBeforeTrial = null;
+                return;
+            }
+            int user = DexScaleController.currentUserId();
+            scaleBeforeTrial = new ScaleTrialBackup(screen.identity, user, before, scaledDisplays.get(screen.identity));
+        } catch (Exception ignored) {
+            scaleBeforeTrial = null;
+        }
+    }
+
+    private void restoreScaleBeforeTrial(DisplayDetectionManager.Screen screen) {
+        var backup = scaleBeforeTrial;
+        scaleBeforeTrial = null;
+        if (backup == null || screen == null || !backup.identity().equals(screen.identity)
+                || screen.id <= Display.DEFAULT_DISPLAY) {
+            return;
+        }
+        try {
+            int revertW = backup.before().customSize() ? backup.before().baseWidth() : 0;
+            int revertH = backup.before().customSize() ? backup.before().baseHeight() : 0;
+            int revertDpi = backup.before().customDpi() ? backup.before().baseDpi() : 0;
+            DexScaleController.apply(screen.id, revertW, revertH, revertDpi);
+            if (journal != null) {
+                storeScale(screen.identity, backup.previousJournalScale());
+            }
+        } catch (Exception ignored) {
+            // Leave existing journal entry intact so recovery remains consistent.
+        }
     }
 
     private ExternalDisplayModeController.ModeVerification verifyBackend(
@@ -773,6 +817,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
         // Persist the original mode before touching the driver, including if this process dies during reconnect.
         store(DisplaySafetyManager.begin(previous, screen.identity, baseline, requested, SystemClock.elapsedRealtime()));
         pacingBeforeTrial = externalPacing;
+        captureScaleBeforeTrial(screen);
         try {
             resetExternalPacing();
             wakePhoneScreenIfNeeded();
@@ -1159,6 +1204,7 @@ public final class DisplayUserService extends IDisplayControl.Stub {
             String eventId = java.util.UUID.randomUUID().toString();
             store(decision, eventId);
             pacingBeforeTrial = null;
+            scaleBeforeTrial = null;
             message = "Đã lưu cấu hình màn hình ngoài";
             Bundle result = response(true, message);
             result.putString("saved", state.confirmed().encode());
@@ -1866,11 +1912,16 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     sizeOwned ? previous.baseHeight() : before.baseHeight(), before.initDpi(),
                     dpiOwned ? previous.baseDpi() : before.baseDpi());
             var expected = DexScaleController.target(before, width, height, density);
+            boolean clearSizeToNative = width == before.initWidth() && height == before.initHeight();
+            int applyW = clearSizeToNative ? 0 : width;
+            int applyH = clearSizeToNative ? 0 : height;
+            boolean clearDpiToNative = density > 0 && density == before.initDpi();
+            int applyDpi = clearDpiToNative ? 0 : density;
             storeScale(screen.identity, new RecoveryJournal.Scale(user, original, expected, before));
             DexScaleController.Info applied = null;
             Exception applyError = null;
             try {
-                applied = DexScaleController.apply(screen.id, width, height, density);
+                applied = DexScaleController.apply(screen.id, applyW, applyH, applyDpi);
             } catch (Exception error) {
                 applyError = error;
                 applied = DexScaleController.read(screen.id);

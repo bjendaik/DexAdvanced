@@ -12,6 +12,8 @@ final class DiagnosticsManager {
     private double lastMeasuredFps = Double.NaN;
     private int lastFpsDisplayId = -1;
     private String lastSelectedIdentity = "";
+    private String lastMatchInfo = "";
+    private String lastTxInfo = "";
 
     DiagnosticsManager(Context context) { this.context = context; }
 
@@ -29,6 +31,21 @@ final class DiagnosticsManager {
 
     synchronized void recordSelected(String identity) {
         lastSelectedIdentity = identity == null ? "" : identity;
+    }
+
+    synchronized void recordMatch(int reqLogW, int reqLogH, PhysicalModeMatcher.ResolutionMatch match) {
+        if (match == null) {
+            lastMatchInfo = "";
+            return;
+        }
+        lastMatchInfo = "reqLogical=" + reqLogW + "x" + reqLogH
+                + " matchedPhys=" + match.physicalWidth() + "x" + match.physicalHeight()
+                + " kind=" + match.kind().name()
+                + " reason=" + match.reason();
+    }
+
+    synchronized void recordTransaction(String detail) {
+        lastTxInfo = detail == null ? "" : detail;
     }
 
     synchronized void log(String line) {
@@ -79,7 +96,8 @@ final class DiagnosticsManager {
                 + " requested=" + valueOrDash(s.getString("requested", ""))
                 + " target=" + shortId(s.getString("target", ""))
                 + " samsungSession=" + s.getBoolean("samsungSession")
-                + " fps=" + fpsText + " sel=" + shortId(lastSelectedIdentity), 480));
+                + " fps=" + fpsText + " sel=" + shortId(lastSelectedIdentity)
+                + " samsungUiSync=unsupported-no-verified-api", 480));
 
         lines.add(clip("highRefresh state=" + s.getString("highRefreshSystemState", "UNKNOWN")
                 + " owner=" + s.getString("highRefreshOwnership", "UNKNOWN")
@@ -102,22 +120,31 @@ final class DiagnosticsManager {
                 + " rev=" + app.shizuku.snapshotRevision()
                 + " ageMs=" + app.shizuku.snapshotAgeMs(), 480));
 
+        if (!lastMatchInfo.isEmpty() || !lastTxInfo.isEmpty()) {
+            lines.add(clip("sync " + lastMatchInfo + (lastTxInfo.isEmpty() ? "" : " | tx=" + lastTxInfo), 480));
+        }
+
         var shizukuIds = s.getIntegerArrayList("shizukuDisplayIds");
         lines.add(clip("ids shizuku=" + (shizukuIds == null ? "[]" : shizukuIds.toString())
                 + " msg=" + valueOrDash(s.getString("message", ""))
                 + " err=" + valueOrDash(app.shizuku.lastRefreshError()), 480));
 
         var screens = RefreshRateMonitor.screens(s);
-        int maxScreens = Math.min(screens.size(), 3);
+        int maxScreens = Math.min(screens.size(), 2);
         for (int i = 0; i < maxScreens; i++) {
             Bundle sc = screens.get(i);
             var active = RefreshRateMonitor.active(sc);
             String physTiming = sc.getString("composerTiming", sc.getString("pacingTiming", "—"));
+            int initW = sc.getInt("initWidth", 0), initH = sc.getInt("initHeight", 0);
+            int baseW = sc.getInt("baseWidth", sc.getInt("width", 0)), baseH = sc.getInt("baseHeight", sc.getInt("height", 0));
+            String logRatio = DexScaleController.simplifiedRatio(baseW, baseH);
+            String physRatio = active == null ? "" : DexScaleController.simplifiedRatio(active.getPhysicalWidth(), active.getPhysicalHeight());
             lines.add(clip("display #" + sc.getInt("id") + " " + sc.getString("typeName", "?")
                     + " id=" + shortId(sc.getString("identity", ""))
                     + " phys=" + valueOrDash(sc.getString("physical", ""))
                     + " name=" + valueOrDash(sc.getString("name", ""))
-                    + " logic=" + sc.getInt("width") + "x" + sc.getInt("height")
+                    + " logic=" + baseW + "x" + baseH + "(" + logRatio + ")"
+                    + " init=" + initW + "x" + initH + "(" + physRatio + ")"
                     + " dpi=" + sc.getInt("baseDpi", sc.getInt("dpi", 0))
                     + "/" + sc.getInt("initDpi", 0)
                     + " active=" + RefreshRateMonitor.resolution(active)
