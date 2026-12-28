@@ -87,6 +87,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private int selectedScaleDpi = 0;
     private boolean hasDraftScaleSelection = false;
     private int lastScaleRatioPos = -1;
+    private final java.util.IdentityHashMap<Spinner, Integer> spinnerLastPos = new java.util.IdentityHashMap<>();
+    private long scaleRequestToken;
+    private long pacingRequestToken;
+    private final Runnable settledRefresh = () -> { if (visible) app.shizuku.refresh(); };
     private String confirmationToken;
     private final Runnable updateConfirmation = this::renderConfirmation;
     private List<ModeSpec> pacingChoices = new ArrayList<>();
@@ -183,6 +187,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         selectedScaleTier = DexScaleController.ResolutionTier.DEFAULT;
         selectedScaleDpi = 0;
         hasDraftScaleSelection = false;
+        spinnerLastPos.clear();
         scaleRatioOptions = new ArrayList<>();
         scaleSizeOptions = new ArrayList<>();
         scaleDensityOptions = new ArrayList<>();
@@ -436,6 +441,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         return spinner(card, Ui.text(card, label, 13), change);
     }
 
+    static boolean isProgrammaticSpinnerEcho(Integer expectedPos, int reportedPos) {
+        return expectedPos != null && expectedPos == reportedPos;
+    }
+
     private Spinner spinner(LinearLayout card, TextView field, Runnable change) {
         Spinner spinner = new Spinner(panelContext, Spinner.MODE_DROPDOWN);
         spinner.setId(View.generateViewId());
@@ -444,7 +453,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         card.addView(spinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { if (!syncing) change.run(); }
+            @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) {
+                if (syncing || isProgrammaticSpinnerEcho(spinnerLastPos.get(spinner), i)) return;
+                spinnerLastPos.put(spinner, i);
+                change.run();
+            }
             @Override public void onNothingSelected(AdapterView<?> a) {}
         });
         return spinner;
@@ -462,8 +475,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         ArrayAdapter<String> adapter = new ArrayAdapter<>(panelContext, android.R.layout.simple_spinner_item,
                 labels.isEmpty() ? java.util.Collections.singletonList("—") : labels);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        int clamped = labels.isEmpty() ? 0 : Math.max(0, Math.min(index, labels.size() - 1));
+        spinnerLastPos.put(spinner, clamped);
         spinner.setAdapter(adapter);
-        if (!labels.isEmpty()) spinner.setSelection(Math.max(0, Math.min(index, labels.size() - 1)));
+        if (!labels.isEmpty()) spinner.setSelection(clamped, false);
     }
 
     private List<Bundle> lastNonEmptyAvailable = new ArrayList<>();
@@ -745,13 +760,17 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         String identShort = ident.length() > 10 ? ident.substring(0, 10) + "…" : (ident.isEmpty() ? "—" : ident);
         boolean verified = selected != null && selected.getBoolean("identityVerified", false);
         long ageMs = app.shizuku.snapshotAgeMs();
+        long rev = app.shizuku.snapshotRevision();
+        boolean stale = app.shizuku.snapshotStale();
         String ageText = ageMs < 0 ? "—" : ageMs + " ms";
         String err = app.shizuku.lastRefreshError();
         return "\nID Android: " + lastAndroidIds + " · Shizuku: " + (shizukuIds == null ? "[]" : shizukuIds)
                 + "\nSel: " + selId + " (" + selType + ") · Phys: " + (phys.isEmpty() ? "—" : phys)
                 + (physSrc.isEmpty() ? "" : " [" + physSrc + "]")
                 + "\nIdentity: " + identShort + " · Verified: " + verified
-                + " · Age: " + ageText + (displayReconnecting ? " · RECONNECTING" : "")
+                + " · Rev: " + rev + " · Age: " + ageText
+                + (stale ? " · STALE" : "")
+                + (displayReconnecting ? " · RECONNECTING" : "")
                 + (err.isEmpty() ? "" : " · Err: " + err);
     }
 
@@ -1341,6 +1360,51 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         else applyDexScale(true);
     }
 
+    private String currentSelectedIdentity() {
+        return selected == null ? "" : selected.getString("identity", "");
+    }
+
+    static int resolveDisplayIdByIdentity(Bundle statusSnapshot, String identity) {
+        if (statusSnapshot == null || identity == null || identity.isEmpty()) return 0;
+        for (Bundle screen : RefreshRateMonitor.screens(statusSnapshot)) {
+            if (identity.equals(screen.getString("identity", ""))) {
+                int id = screen.getInt("id", 0);
+                if (id > Display.DEFAULT_DISPLAY) return id;
+            }
+        }
+        return 0;
+    }
+
+    static Bundle combinePacingAndScaleResult(Bundle pacingResult, Bundle scaleResult) {
+        Bundle combined = pacingResult == null ? new Bundle() : new Bundle(pacingResult);
+        boolean pacingOk = pacingResult != null && pacingResult.getBoolean("ok");
+        boolean scaleOk = scaleResult != null && scaleResult.getBoolean("ok");
+        combined.putBoolean("pacingOk", pacingOk);
+        combined.putBoolean("scaleOk", scaleOk);
+        if (scaleResult != null) {
+            for (String key : new String[]{"initWidth", "initHeight", "baseWidth", "baseHeight", "initDpi", "baseDpi"}) {
+                if (scaleResult.containsKey(key)) combined.putInt(key, scaleResult.getInt(key));
+            }
+        }
+        String pMsg = pacingResult == null ? "" : pacingResult.getString("message", "");
+        String sMsg = scaleResult == null ? "" : scaleResult.getString("message", "");
+        if (!sMsg.isEmpty()) {
+            combined.putString("message", pMsg.isEmpty() ? sMsg : pMsg + "\n" + sMsg);
+        }
+        if (pacingOk && !scaleOk) {
+            combined.putBoolean("ok", false);
+            combined.putBoolean("partialSuccess", true);
+        } else {
+            combined.putBoolean("ok", pacingOk && scaleOk);
+        }
+        return combined;
+    }
+
+    private void scheduleSettledRefresh() {
+        handler.removeCallbacks(settledRefresh);
+        if (visible) handler.postDelayed(settledRefresh, 700L);
+    }
+
     private void applyDexScale(boolean reset) {
         if (selected == null || pacingBusy || internalDexSelected()) return;
         int id = selected.getInt("id");
@@ -1361,17 +1425,24 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         final int reqWidth = width;
         final int reqHeight = height;
         final int reqDensity = density;
+        final String targetIdentity = identity;
+        final long token = ++scaleRequestToken;
         pacingBusy = true;
         setPacingEnabled(app.shizuku.snapshot());
-        app.shizuku.submit(api -> api.scaleDisplay(id, identity, reqWidth, reqHeight, reqDensity), result -> {
-            pacingBusy = false;
-            scaleFingerprint = "";
-            hasDraftScaleSelection = false;
+        app.shizuku.submitWithReadback(api -> api.scaleDisplay(id, targetIdentity, reqWidth, reqHeight, reqDensity), result -> {
+            if (token == scaleRequestToken) pacingBusy = false;
             app.diagnostics.recordResult(DisplayModule.Operation.SCALE, result);
-            if (visible && !host.isDestroyed()) {
+            app.diagnostics.log("scale.sync ok=" + result.getBoolean("ok")
+                    + " rev=" + app.shizuku.snapshotRevision()
+                    + " stale=" + app.shizuku.snapshotStale());
+            if (!visible || host.isDestroyed()) return;
+            if (targetIdentity.equals(currentSelectedIdentity())) {
+                scaleFingerprint = "";
+                hasDraftScaleSelection = false;
                 completed(result);
+                render();
+                if (app.shizuku.snapshotStale()) scheduleSettledRefresh();
             }
-            app.shizuku.refresh();
         });
     }
 
@@ -1423,11 +1494,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private void requestPacing(String timing, boolean alsoScale, int reqW, int reqH, int reqDpi) {
         if (pacingBusy || selected == null) return;
-        int id = selected.getInt("id");
         String target = selected.getString("identity", "");
         if (target.isEmpty()) return;
-        pacingStatus.setVisibility(selected == null ? View.GONE : View.VISIBLE);
-        String screen = screenKey();
+        pacingStatus.setVisibility(View.VISIBLE);
+        final String targetIdentity = target;
+        final long token = ++pacingRequestToken;
         pacingBusy = true;
         setPacingEnabled(app.shizuku.snapshot());
         if (!timing.isEmpty()) {
@@ -1436,31 +1507,56 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
         }
         String savedPhone = app.profiles.savedPhoneTiming(app.shizuku.snapshot());
-        app.shizuku.submit(api -> {
-            Bundle pacingResult = api.appPacing(target, timing, false, savedPhone);
-            if (alsoScale && pacingResult.getBoolean("ok")) {
-                api.scaleDisplay(id, target, reqW, reqH, reqDpi);
+        app.shizuku.submitWithReadback(api -> {
+            Bundle pacingResult = api.appPacing(targetIdentity, timing, false, savedPhone);
+            if (!alsoScale || !pacingResult.getBoolean("ok")) {
+                return pacingResult;
             }
-            return pacingResult;
+            // Re-resolve logical Display ID by stable identity after pacing/reconnect before scaling.
+            int resolvedId = 0;
+            try {
+                resolvedId = resolveDisplayIdByIdentity(api.status(false), targetIdentity);
+            } catch (Exception ignored) {
+                resolvedId = 0;
+            }
+            Bundle scaleResult = api.scaleDisplay(resolvedId, targetIdentity, reqW, reqH, reqDpi);
+            return combinePacingAndScaleResult(pacingResult, scaleResult);
         }, result -> {
+            boolean pacingOk = result.getBoolean("pacingOk", result.getBoolean("ok"));
             boolean ok = result.getBoolean("ok");
-            if (timing.isEmpty() && ok) app.profiles.forgetPhoneMode(target);
-            pacingBusy = false;
-            if (alsoScale) {
-                scaleFingerprint = "";
-                hasDraftScaleSelection = false;
+            if (timing.isEmpty() && pacingOk) app.profiles.forgetPhoneMode(targetIdentity);
+            if (token == pacingRequestToken) pacingBusy = false;
+            if (alsoScale && result.containsKey("scaleOk")) {
+                Bundle scaleDiag = new Bundle();
+                scaleDiag.putBoolean("ok", result.getBoolean("scaleOk"));
+                scaleDiag.putString("message", result.getString("message", ""));
+                app.diagnostics.recordResult(DisplayModule.Operation.SCALE, scaleDiag);
             }
             app.diagnostics.recordResult(DisplayModule.Operation.APP_PACING, result);
-            if (ok) {
-                pacingKey = null;
-                draftMode = null;
-                draftKey = null;
-            }
-            if (visible && !host.isDestroyed() && screen.equals(screenKey())) {
+            app.diagnostics.log("pacing.sync ok=" + ok
+                    + " pacingOk=" + pacingOk
+                    + (result.containsKey("scaleOk") ? " scaleOk=" + result.getBoolean("scaleOk") : "")
+                    + " rev=" + app.shizuku.snapshotRevision()
+                    + " stale=" + app.shizuku.snapshotStale());
+            if (!visible || host.isDestroyed()) return;
+            // Compare stable identity rather than logical Display ID so reconnect ID churn still updates UI.
+            if (targetIdentity.equals(currentSelectedIdentity())) {
+                if (alsoScale) {
+                    scaleFingerprint = "";
+                    hasDraftScaleSelection = false;
+                }
+                if (pacingOk) {
+                    pacingKey = null;
+                    draftMode = null;
+                    draftKey = null;
+                }
                 pacingStatus.setText(ServiceMessageLocalizer.localize(host, result.getString("message", "")));
-                setPacingEnabled(app.shizuku.snapshot());
+                if (result.getBoolean("partialSuccess")) completed(result);
+                render();
+                if (pacingOk && (app.shizuku.snapshotStale() || !timing.isEmpty())) {
+                    scheduleSettledRefresh();
+                }
             }
-            app.shizuku.refresh();
         });
     }
 

@@ -31,8 +31,10 @@ final class ShizukuManager {
     private boolean refreshing;
     private boolean refreshPending;
     private long sessionGeneration;
+    private long snapshotRevision;
     private long lastSnapshotAtMs;
     private boolean snapshotReady;
+    private boolean snapshotStale;
     private String lastRefreshError = "";
     private int consecutiveErrors;
     private final Runnable reconnect = this::connect;
@@ -40,6 +42,34 @@ final class ShizukuManager {
 
     static boolean shouldAcceptResult(long requestGen, long currentGen, boolean sameService) {
         return requestGen == currentGen && sameService;
+    }
+
+    /** Tracks monotonic ordering so older pre-command refreshes never overwrite newer verified snapshots. */
+    static final class SnapshotOrdering {
+        private long nextSeq;
+        private long latestCommandSeq;
+
+        long nextRefreshSeq() {
+            return ++nextSeq;
+        }
+
+        long markCommandCompleted() {
+            latestCommandSeq = ++nextSeq;
+            return latestCommandSeq;
+        }
+
+        boolean shouldAcceptRefresh(long requestSeq) {
+            return requestSeq >= latestCommandSeq;
+        }
+
+        boolean shouldAcceptCommand(long commandSeq) {
+            return commandSeq >= latestCommandSeq;
+        }
+
+        void reset() {
+            nextSeq = 0L;
+            latestCommandSeq = 0L;
+        }
     }
 
     static final class RefreshCoalescer {
@@ -53,6 +83,15 @@ final class ShizukuManager {
             }
             inFlight = true;
             pending = false;
+            return true;
+        }
+
+        /** Marks that a newer state change happened while a refresh was already running. */
+        boolean requestFollowUp() {
+            if (inFlight) {
+                pending = true;
+                return false;
+            }
             return true;
         }
 
@@ -72,6 +111,7 @@ final class ShizukuManager {
     }
 
     private final RefreshCoalescer refreshCoalescer = new RefreshCoalescer();
+    private final SnapshotOrdering ordering = new SnapshotOrdering();
 
     ShizukuManager(Context context) {
         this.context = context.getApplicationContext();
@@ -89,11 +129,13 @@ final class ShizukuManager {
             binding = false;
             sessionGeneration++;
             refreshCoalescer.reset();
+            ordering.reset();
             refreshing = false;
             refreshPending = false;
             consecutiveErrors = 0;
             lastRefreshError = "";
             snapshotReady = false;
+            snapshotStale = false;
             main.removeCallbacks(bindTimeout);
             main.removeCallbacks(retryRefresh);
             if (!ready()) { disconnected(); return; }
@@ -103,13 +145,14 @@ final class ShizukuManager {
             catch (Exception e) { disconnected(); return; }
             final long gen = sessionGeneration;
             final IDisplayControl expected = service;
+            final long seq = ordering.nextRefreshSeq();
             IBinder remote = ShizukuAccess.INSTANCE.binder();
             submitForCleanup(api -> {
                 api.watchShizuku(remote);
                 return api.status(false);
             }, result -> {
                 if (!shouldAcceptResult(gen, sessionGeneration, service == expected)) return;
-                applySnapshotResult(result);
+                applySnapshotResult(result, seq, false);
                 changed();
             });
         }
@@ -121,9 +164,11 @@ final class ShizukuManager {
         binding = false;
         sessionGeneration++;
         refreshCoalescer.reset();
+        ordering.reset();
         refreshing = false;
         refreshPending = false;
         snapshotReady = false;
+        snapshotStale = false;
         consecutiveErrors = 0;
         lastSnapshotAtMs = 0;
         main.removeCallbacks(bindTimeout);
@@ -135,31 +180,66 @@ final class ShizukuManager {
         }
     }
 
-    private void applySnapshotResult(Bundle result) {
+    private boolean applySnapshotResult(Bundle result, long seq, boolean fromCommand) {
         if (result == null) {
+            snapshotStale = true;
             lastRefreshError = "Null snapshot";
             consecutiveErrors++;
-            return;
+            return false;
         }
         if (result.getBoolean("ok")) {
+            boolean accept = fromCommand ? ordering.shouldAcceptCommand(seq) : ordering.shouldAcceptRefresh(seq);
+            if (!accept) {
+                return false;
+            }
             snapshot = result;
             snapshotReady = true;
+            snapshotStale = false;
+            snapshotRevision++;
             lastSnapshotAtMs = android.os.SystemClock.elapsedRealtime();
             lastRefreshError = "";
             consecutiveErrors = 0;
+            return true;
+        }
+        snapshotStale = true;
+        lastRefreshError = result.getString("message", "Snapshot error");
+        consecutiveErrors++;
+        // Do not overwrite the last valid inventory with a transient error snapshot.
+        if (!snapshotReady) {
+            snapshot = result;
+        }
+        return false;
+    }
+
+    void add(Runnable callback) {
+        if (callback != null) listeners.addIfAbsent(callback);
+    }
+
+    void remove(Runnable callback) {
+        if (callback != null) listeners.remove(callback);
+    }
+
+    int listenerCount() {
+        return listeners.size();
+    }
+
+    void changed() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            notifyListeners();
         } else {
-            lastRefreshError = result.getString("message", "Snapshot error");
-            consecutiveErrors++;
-            // Do not overwrite the last valid inventory with a transient error snapshot.
-            if (!snapshotReady) {
-                snapshot = result;
-            }
+            main.post(this::notifyListeners);
         }
     }
 
-    void add(Runnable callback) { listeners.add(callback); }
-    void remove(Runnable callback) { listeners.remove(callback); }
-    void changed() { for (Runnable listener : listeners) listener.run(); }
+    private void notifyListeners() {
+        for (Runnable listener : listeners) {
+            try {
+                listener.run();
+            } catch (RuntimeException error) {
+                com.dexadvanced.shizuku.DiagnosticLog.record(context, "displaycontrol", "ui.listener", error);
+            }
+        }
+    }
 
     private boolean ready() { return ShizukuAccess.INSTANCE.status() == ShizukuStatus.READY; }
 
@@ -168,6 +248,10 @@ final class ShizukuManager {
     boolean isBinding() { return binding; }
 
     boolean snapshotReady() { return snapshotReady; }
+
+    boolean snapshotStale() { return snapshotStale; }
+
+    long snapshotRevision() { return snapshotRevision; }
 
     long snapshotAgeMs() {
         return lastSnapshotAtMs <= 0 ? -1L
@@ -217,13 +301,18 @@ final class ShizukuManager {
         refreshing = true;
         final long gen = sessionGeneration;
         final IDisplayControl expected = service;
+        final long seq = ordering.nextRefreshSeq();
         submitForCleanup(api -> api.status(false), result -> {
             if (!shouldAcceptResult(gen, sessionGeneration, service == expected)) return;
-            applySnapshotResult(result);
-            changed();
-            boolean followUp = refreshCoalescer.finish();
-            refreshing = false;
-            refreshPending = false;
+            boolean followUp = false;
+            try {
+                applySnapshotResult(result, seq, false);
+                changed();
+            } finally {
+                followUp = refreshCoalescer.finish();
+                refreshing = false;
+                refreshPending = false;
+            }
             if (followUp) {
                 main.post(retryRefresh);
             } else if (result != null && !result.getBoolean("ok") && consecutiveErrors <= 3) {
@@ -236,6 +325,70 @@ final class ShizukuManager {
 
     void submit(Command command, Consumer<Bundle> result) {
         submit(command, result, false);
+    }
+
+    /**
+     * Runs a state-changing Binder command followed immediately by an in-worker {@code status(false)}
+     * readback so the verified snapshot and UI listeners update atomically before the callback returns.
+     */
+    void submitWithReadback(Command command, Consumer<Bundle> result) {
+        final long gen = sessionGeneration;
+        final IDisplayControl expected = service;
+        worker.execute(() -> {
+            Bundle response;
+            Bundle fresh = null;
+            IDisplayControl api = service;
+            try {
+                if (CoreServices.packageChange().isPreparingFor("displaycontrol")) {
+                    response = DisplayUserService.response(false, "Lab is preparing an APK change");
+                } else if (api == null) {
+                    response = DisplayUserService.response(false, context.getString(R.string.shizuku_user_service_disconnected));
+                } else {
+                    response = command.run(api);
+                    if (response != null && response.getBoolean("ok") && response.containsKey("ownedChanges")) {
+                        context.getSharedPreferences("lab_display_recovery", Context.MODE_PRIVATE).edit()
+                                .putBoolean("owned_changes", response.getBoolean("ownedChanges")).apply();
+                    }
+                    if (api.asBinder().isBinderAlive()
+                            && !CoreServices.packageChange().isPreparingFor("displaycontrol")) {
+                        try {
+                            fresh = api.status(false);
+                        } catch (Exception readbackError) {
+                            com.dexadvanced.shizuku.DiagnosticLog.record(
+                                    context, "displaycontrol", "binder.readback", readbackError);
+                            fresh = DisplayUserService.response(false,
+                                    context.getString(R.string.shizuku_request_failed, readbackError.getClass().getSimpleName()));
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                com.dexadvanced.shizuku.DiagnosticLog.record(context, "displaycontrol", "binder.command", e);
+                response = DisplayUserService.response(false,
+                        context.getString(R.string.shizuku_request_failed, e.getClass().getSimpleName()));
+                if (api != null && !api.asBinder().isBinderAlive()) main.post(this::disconnected);
+            }
+            final Bundle output = response == null
+                    ? DisplayUserService.response(false, context.getString(R.string.shizuku_request_failed, "NullResponse"))
+                    : response;
+            final Bundle readback = fresh;
+            main.post(() -> {
+                if (shouldAcceptResult(gen, sessionGeneration, service == expected)) {
+                    long cmdSeq = ordering.markCommandCompleted();
+                    boolean updated = false;
+                    if (readback != null) {
+                        updated = applySnapshotResult(readback, cmdSeq, true);
+                    }
+                    if (refreshCoalescer.inFlight) {
+                        refreshCoalescer.requestFollowUp();
+                    } else if (readback != null && !updated) {
+                        main.removeCallbacks(retryRefresh);
+                        main.postDelayed(retryRefresh, 600L);
+                    }
+                    changed();
+                }
+                result.accept(output);
+            });
+        });
     }
 
     void connectForRemoval() throws InterruptedException {

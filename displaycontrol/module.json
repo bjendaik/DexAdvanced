@@ -1,7 +1,7 @@
 {
   "id": "displaycontrol",
   "title": "Display Control",
-  "version": "1.2.0-dev.5",
+  "version": "1.2.0-dev.6",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",
@@ -21,37 +21,37 @@
   "requiredCapabilities": {"shizuku": 1, "display.management": 1, "display.dex_session": 1, "display.power": 1, "resources": 2, "recovery": 2, "tutorial": 1, "diagnostics": 1},
   "minSdk": 31,
   "releaseNotes": {
-    "version": "1.2.0-dev.5",
+    "version": "1.2.0-dev.6",
     "releaseDate": "2026-12-28",
     "translations": {
       "en": {
         "features": [
-          "Standardized logical DeX resolution presets into four unified tiers (HD, Full HD, 2K, 4K) across all five aspect ratios (16:9, 16:10, 21:9, 32:9, 4:3) without filtering by physical HDMI modes, while preserving native unusual ratios (such as 5:4) and legacy custom sizes.",
-          "Standardized DPI scaling across all resolutions to a fixed 160-DPI baseline from 25% to 200% (40 to 320 DPI, removing 225%/250%/300% presets) with exact Math.round(160 * percent / 100) values."
+          "Added in-worker verified status readback (ShizukuManager.submitWithReadback) with monotonic SnapshotOrdering so mode, resolution, ratio, DPI, High Refresh, and trial changes update the UI and Core DisplayStateSnapshot immediately without leaving Display Control."
         ],
         "fixes": [
-          "Preserved the selected resolution tier when switching aspect ratio (for example 2K 16:9 2560x1440 -> 16:10 2560x1600 -> 21:9 3440x1440 -> 32:9 5120x1440) and kept DPI, resolution, and ratio independent.",
-          "Distinguished 100% (160 DPI) from Samsung's native default DPI (sentinel 0, e.g. 133% · 213 DPI (Default)) so Restore defaults always returns the real panel default DPI, and preserved out-of-range legacy custom DPI values without clamping.",
-          "Removed the silent 96 DPI floor in DexScaleController so 40 DPI can be requested; DisplayUserService.scaleDisplay() now reads back WindowManager state, reports firmware rejections/clamping clearly, and rolls back to the previous configuration on failure.",
-          "Tracked unapplied draft selections by stable display identity so periodic status refreshes or logical Display ID changes do not reset the spinners."
+          "Fixed asynchronous Android Spinner.onItemSelected callbacks echoing programmatic setAdapter/setSelection calls and permanently latching hasDraftScaleSelection=true, which prevented the Display Control UI from updating until switching modules.",
+          "Fixed ShizukuManager listener dispatch to always run on the Main Thread with per-listener exception isolation and duplicate prevention (addIfAbsent), moved RefreshCoalescer.finish() into finally so exceptions cannot deadlock refresh(), and tracked snapshotStale/snapshotRevision.",
+          "Fixed combined pacing + scaling in DisplayPanel.requestPacing() to re-resolve logical Display ID by stable identity after reconnect, stop discarding api.scaleDisplay() errors, report partial failures accurately, and compare stable identity instead of screenKey() so Display ID churn does not suppress UI updates.",
+          "Added request tokens and selected-display identity checks so late results from a previous display do not overwrite the currently selected display, plus a single bounded 700 ms follow-up refresh when settling."
         ],
         "improvements": [
-          "Preserved display classification and edit limits unchanged (wired DeX, Miracast, DeX Web VirtualDisplayControls, read-only internal DeX, and phone panel), along with QualcommModeController, ExternalPacesetter, DexWorkspaceRecovery DEV 4, MultiStar one-way sync, and Saved Profiles; bumped USER_SERVICE_VERSION to 87. Experimental DEV build — not yet verified on SM-S928B hardware."
+          "Added snapshot revision and STALE markers to Display Control diagnostics and compact scale.sync/pacing.sync log entries.",
+          "Preserved QualcommModeController, ExternalPacesetter, DexWorkspaceRecovery DEV 4, DexScaleController DEV 5 (4 tiers, fixed 160-DPI 25-200%, low DPI 40), MultiStar one-way sync, display classification limits, and USER_SERVICE_VERSION=87 unchanged. Experimental DEV build — not yet verified on SM-S928B hardware."
         ]
       },
       "vi": {
         "features": [
-          "Chuẩn hóa preset độ phân giải logic DeX thành bốn cấp thống nhất (HD, Full HD, 2K, 4K) trên cả 5 tỷ lệ (16:9, 16:10, 21:9, 32:9, 4:3) không lọc theo mode HDMI vật lý; vẫn giữ độ phân giải gốc đặc biệt (như 5:4) và độ phân giải tùy chỉnh cũ.",
-          "Chuẩn hóa danh sách DPI chung cho mọi độ phân giải theo mốc cố định 100% = 160 DPI từ 25% đến 200% (40–320 DPI, bỏ preset 225%/250%/300%) theo công thức chính xác Math.round(160 * percent / 100)."
+          "Bổ sung đọc lại trạng thái đã xác minh ngay trên luồng worker (ShizukuManager.submitWithReadback) kèm SnapshotOrdering đơn điệu để mọi thay đổi mode, độ phân giải, tỷ lệ, DPI, High Refresh và trial cập nhật tức thì lên giao diện và Core DisplayStateSnapshot mà không cần chuyển module."
         ],
         "fixes": [
-          "Giữ nguyên cấp độ phân giải khi đổi tỷ lệ (ví dụ 2K 16:9 2560×1440 → 16:10 2560×1600 → 21:9 3440×1440 → 32:9 5120×1440) và giữ độc lập giữa độ phân giải, tỷ lệ và DPI.",
-          "Phân biệt 100% (160 DPI) với DPI mặc định của Samsung (sentinel 0, ví dụ 133% · 213 DPI (Mặc định)) để Khôi phục mặc định luôn trả đúng DPI gốc, đồng thời giữ nguyên DPI tùy chỉnh cũ ngoài phạm vi 25–200% mà không tự ép giới hạn.",
-          "Bỏ giới hạn ngầm 96 DPI trong DexScaleController để cho phép yêu cầu xuống 40 DPI; DisplayUserService.scaleDisplay() đọc lại WindowManager, báo rõ khi firmware từ chối/clamp và tự khôi phục cấu hình trước đó nếu thất bại.",
-          "Lưu lựa chọn nháp theo stable display identity để refresh nền hoặc đổi logical Display ID không reset Spinner."
+          "Sửa lỗi callback bất đồng bộ Android Spinner.onItemSelected dội ngược sau setAdapter/setSelection làm hasDraftScaleSelection bị kẹt true vĩnh viễn khiến giao diện Display Control giữ nguyên thông số cũ cho đến khi chuyển module rồi quay lại.",
+          "Bảo đảm ShizukuManager.changed() luôn chạy trên Main Thread, cô lập exception từng listener, chống đăng ký trùng (addIfAbsent), đưa RefreshCoalescer.finish() vào finally để tránh treo refresh() khi có lỗi, và theo dõi snapshotStale/snapshotRevision.",
+          "Sửa nhánh áp dụng đồng thời tần số + scaling trong DisplayPanel.requestPacing() để dò lại logical Display ID theo stable identity sau reconnect, không bỏ qua kết quả api.scaleDisplay(), báo rõ khi chỉ thành công một phần và so khớp bằng stable identity thay vì screenKey().",
+          "Bổ sung request token và kiểm tra stable identity của màn hình đang chọn để kết quả cũ không ghi đè nhầm khi chuyển màn hình, kèm một lần refresh bổ sung có giới hạn (700 ms) khi hệ thống cần ổn định."
         ],
         "improvements": [
-          "Giữ nguyên điều kiện phân loại và quyền chỉnh sửa màn hình (DeX có dây, Miracast, DeX Web VirtualDisplayControls, DeX nội bộ chỉ đọc, màn hình điện thoại), QualcommModeController, ExternalPacesetter, DexWorkspaceRecovery DEV 4, đồng bộ một chiều MultiStar và Saved Profile; nâng USER_SERVICE_VERSION lên 87. Bản thử nghiệm DEV — chưa nghiệm thu trên SM-S928B thật."
+          "Hiển thị số revision snapshot và cờ STALE trong chẩn đoán Display Control cùng log gọn scale.sync/pacing.sync.",
+          "Giữ nguyên QualcommModeController, ExternalPacesetter, DexWorkspaceRecovery DEV 4, Scaling DEV 5 (4 cấp, DPI cố định 160 từ 25–200%, hỗ trợ 40 DPI), đồng bộ một chiều MultiStar, điều kiện phân loại màn hình và USER_SERVICE_VERSION=87. Bản thử nghiệm DEV — chưa nghiệm thu trên SM-S928B thật."
         ]
       }
     }

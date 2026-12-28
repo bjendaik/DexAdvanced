@@ -313,12 +313,12 @@ public final class DisplayModule {
         changingHighRefresh = true;
         app.shizuku.changed();
         if (isHighRefreshToggleOn(snapshot)) {
-            app.shizuku.submit(IDisplayControl::disableSamsungHighRefresh, result -> finishToggle(result, callback));
+            app.shizuku.submitWithReadback(IDisplayControl::disableSamsungHighRefresh, result -> finishToggle(result, callback));
         } else {
             FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
             int id = screen.getInt("id");
             String identity = screen.getString("identity");
-            app.shizuku.submit(api -> api.enableSamsungHighRefresh(id, identity), result -> finishToggle(result, callback));
+            app.shizuku.submitWithReadback(api -> api.enableSamsungHighRefresh(id, identity), result -> finishToggle(result, callback));
         }
     }
 
@@ -332,7 +332,7 @@ public final class DisplayModule {
         if (trial == null || !trial.token().equals(token) || !trial.canAnswer(SystemClock.elapsedRealtime())) return;
         answeringTrial = true;
         app.shizuku.changed();
-        app.shizuku.submit(api -> api.finishTrial(token, keep), result -> {
+        app.shizuku.submitWithReadback(api -> api.finishTrial(token, keep), result -> {
             if (result.getBoolean("ok")) {
                 answeredToken = token;
                 if (keep && result.containsKey("saved")) {
@@ -363,7 +363,7 @@ public final class DisplayModule {
             result = localized;
         }
         app.shizuku.changed();
-        app.shizuku.refresh();
+        if (app.shizuku.snapshotStale()) app.shizuku.refresh();
         callback.accept(result);
     }
 
