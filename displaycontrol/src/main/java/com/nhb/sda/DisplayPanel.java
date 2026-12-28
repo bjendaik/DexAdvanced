@@ -581,8 +581,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         button.setLayoutParams(lp);
         button.setMinWidth(0);
         button.setMinimumWidth(0);
-        button.setInsetLeft(0);
-        button.setInsetRight(0);
         button.setMaxLines(1);
         button.setSingleLine(true);
         button.setEllipsize(android.text.TextUtils.TruncateAt.END);
