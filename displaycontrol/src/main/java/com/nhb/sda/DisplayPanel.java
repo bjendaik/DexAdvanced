@@ -103,7 +103,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private String displayPreference = "";
     private String fingerprint = "";
     private boolean syncing, visible;
-    private final Runnable settledRefresh = () -> { if (visible) app.shizuku.refresh(); };
+    private final Runnable settledRefresh = this::runSettledRefresh;
+
+    private void runSettledRefresh() {
+        if (visible) app.shizuku.refresh();
+    }
 
     private record PacingKey(String screen, String topology, String physicalTiming,
                              String composerTiming, String samsungTarget, String confirmed,
