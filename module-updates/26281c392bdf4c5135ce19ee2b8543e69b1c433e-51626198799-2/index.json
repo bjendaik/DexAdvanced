@@ -280,7 +280,7 @@
       "id": "displaycontrol",
       "title": "Display Control",
       "description": "Manage display resolution, scaling, refresh rates, and brightness.",
-      "version": "1.2.0-dev.3",
+      "version": "1.2.0-dev.4",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -316,38 +316,38 @@
       "category": "display",
       "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
       "filename": "DexAdvanced-displaycontrol.apk",
-      "size": 5665054,
-      "sha256": "cc7b084bd8ef9988b4a0fffbb5e26e50b2c8f89ebe170b9b8a569b37203a047a",
+      "size": 5681438,
+      "sha256": "721bcba612a882cdb75a81b053c98bee4385d5390255510299113d6427c328f2",
       "releaseNotes": {
-        "version": "1.2.0-dev.3",
+        "version": "1.2.0-dev.4",
         "releaseDate": "2026-12-27",
         "translations": {
           "en": {
             "features": [
-              "Added Automatic DeX Session Recovery (experimental DEV, enabled by default with no extra toggle): monitors wired DeX workspace loss after a concurrent wireless DeX display disconnects using read-only dumpsys inspection and triggers QualcommModeController.reconnectTo() with the current physical timing."
+              "Replaced DEV 3 same-timing reconnect with a two-stage Automatic DeX Session Recovery state machine (original -> same-resolution intermediate mode -> verify workspace -> restore original mode -> restore pacing), enabled automatically with no toggle."
             ],
             "fixes": [
-              "Added corroborated multi-signal fault detection (missing/invisible SecondaryLauncher paired with broken/invisible Desk root task, evacuated desktop tasks, or lost focus with zero visible tasks) with a 2.5s debounce, 2s topology-settle gate, and 30s cooldown so focus null or an empty workspace alone never triggers recovery.",
-              "Prevented races between automatic recovery, AutoApplyState, manual mode changes (tryModeInternal/appPacing), pending trials, rollbacks, foreign SurfaceFlinger pacesetters, multiple external displays, and devices without Qualcomm HAL.",
-              "Delivered DisplayListener topology events to the watchdog even when phone panel pacing is inactive so wireless DeX disconnects are detected promptly while keeping idle polling off once the 60s watch window expires."
+              "Selected intermediate modes from real Qualcomm timings using ModeSpec tolerance (prefers 60 Hz for >60 Hz modes such as 100/120 Hz; picks the highest distinct mode below 60 Hz such as 50/48/30 Hz for 60 Hz/59.94 Hz displays; skips safely if no valid intermediate mode exists).",
+              "Prevented repeated screen-reset loops by suppressing internal recovery topology events, keeping incident IDs stable across logical Display ID changes, enforcing a 30s cooldown, never retrying the same unresolved incident, guarding AutoApply during recovery cooldown, and releasing the lock during OTA updates.",
+              "Updated the One UI 9 dumpsys parser to distinguish Desk root tasks from MinimizedDesk_<id> and ordinary freeform apps, handle Display: mDisplayId=N and mFocusedApp, ignore truncated/incomplete dumps, and stop counting Launcher or container tasks as user apps."
             ],
             "improvements": [
-              "Preserved all DEV 2 features (one-way MultiStar -> DexAdvanced sync, Exynos/legacy support, unified display detection, Saved Profile, Phone Panel Pacing, External Pacesetter, QualcommModeController, and VERIFIED_WITH_METADATA_MISMATCH) without modifying Base, Core, Saved Profiles, or MultiStar settings.",
-              "Exported workspace recovery diagnostics (state, reason, count, last attempt timestamp) in status() and bumped USER_SERVICE_VERSION to 85. Same-timing Qualcomm reconnect is supported in code but remains experimental until verified on SM-S928B hardware."
+              "Added full recovery diagnostics (incident ID, stage, fault/failure reason, original/intermediate/current modes, attempt count, workspace/app/original/pacesetter flags, cooldown remaining) to status() and exported DiagnosticsManager reports.",
+              "Preserved QualcommModeController, ExternalPacesetter, VERIFIED_WITH_METADATA_MISMATCH, MultiStar one-way sync, Saved Profiles, and all DEV 2/DEV 3 functionality unchanged; bumped USER_SERVICE_VERSION to 86. Experimental DEV build — not yet verified on SM-S928B hardware."
             ]
           },
           "vi": {
             "features": [
-              "Bổ sung Automatic DeX Session Recovery (thử nghiệm DEV, mặc định hoạt động, không thêm công tắc): tự theo dõi lỗi mất workspace DeX có dây sau khi ngắt DeX không dây song song bằng dumpsys chỉ-đọc và gọi QualcommModeController.reconnectTo() với chính timing vật lý hiện tại."
+              "Thay cơ chế reconnect cùng timing của DEV 3 bằng Automatic DeX Session Recovery hai giai đoạn (timing gốc -> mode trung gian cùng độ phân giải -> xác minh workspace -> khôi phục timing gốc -> khôi phục pacing), tự động chạy mặc định không thêm công tắc."
             ],
             "fixes": [
-              "Phát hiện lỗi dựa trên nhiều dấu hiệu kết hợp (thiếu/ẩn SecondaryLauncher đi kèm Desk root task lỗi/ẩn, task desktop bị đẩy về display 0 hoặc mất focus kèm 0 task hiển thị) với debounce 2,5 giây, chờ ổn định topology 2 giây và cooldown 30 giây; không tự phục hồi chỉ vì focus null hoặc workspace trống.",
-              "Ngăn xung đột giữa tự phục hồi với AutoApplyState, thao tác đổi mode thủ công (tryModeInternal/appPacing), phiên trial đang chờ, rollback, nguồn nhịp SurfaceFlinger của ứng dụng khác, nhiều màn hình ngoài và thiết bị không có Qualcomm HAL.",
-              "Chuyển tiếp sự kiện DisplayListener vào watchdog cả khi không dùng phone panel pacing để nhận biết ngắt DeX không dây kịp thời, đồng thời ngừng polling khi hết cửa sổ theo dõi 60 giây."
+              "Chọn mode trung gian từ danh sách timing Qualcomm thật với sai số ModeSpec (ưu tiên 60 Hz khi >60 Hz như 100/120 Hz; chọn mức thấp hơn gần 60 Hz nhất như 50/48/30 Hz khi ở 60/59.94 Hz; bỏ qua an toàn nếu không có mode phù hợp).",
+              "Chống vòng lặp reset màn hình bằng cách bỏ qua sự kiện topology do chính recovery tạo ra, giữ nguyên incident ID khi đổi logical Display ID, duy trì cooldown 30 giây, không tự chạy lại cùng sự cố chưa giải quyết, chặn AutoApply trong cooldown và giải phóng lock khi cập nhật OTA.",
+              "Nâng cấp parser dumpsys One UI 9 để tách biệt Desk root task với MinimizedDesk_<id> và app freeform thường, hỗ trợ Display: mDisplayId=N và mFocusedApp, bỏ qua dump thiếu/bị cắt và không đếm Launcher/container làm ứng dụng người dùng."
             ],
             "improvements": [
-              "Giữ nguyên toàn bộ tính năng DEV 2 (đồng bộ một chiều MultiStar -> DexAdvanced, hỗ trợ Exynos/One UI cũ, hợp nhất nhận diện màn hình, Saved Profile, Phone Panel Pacing, External Pacesetter, QualcommModeController và VERIFIED_WITH_METADATA_MISMATCH); không sửa Base, Core, Saved Profile hay cấu hình MultiStar.",
-              "Bổ sung thông tin chẩn đoán phục hồi workspace (trạng thái, lý do, số lần, thời điểm gần nhất) vào status() và nâng USER_SERVICE_VERSION lên 85. Reconnect Qualcomm cùng timing được hỗ trợ ở tầng mã nguồn nhưng vẫn là tính năng thử nghiệm DEV cho đến khi nghiệm thu trên SM-S928B thật."
+              "Bổ sung đầy đủ chẩn đoán recovery (Incident ID, giai đoạn, nguyên nhân lỗi, mode gốc/trung gian/hiện tại, số lần thử, trạng thái workspace/app/mode gốc/pacesetter, cooldown còn lại) vào status() và báo cáo DiagnosticsManager.",
+              "Giữ nguyên QualcommModeController, ExternalPacesetter, VERIFIED_WITH_METADATA_MISMATCH, đồng bộ một chiều MultiStar, Saved Profile và toàn bộ chức năng DEV 2/DEV 3; nâng USER_SERVICE_VERSION lên 86. Bản thử nghiệm DEV — chưa nghiệm thu trên SM-S928B thật."
             ]
           }
         }
