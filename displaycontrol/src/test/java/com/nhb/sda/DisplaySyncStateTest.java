@@ -90,6 +90,33 @@ public class DisplaySyncStateTest {
         org.junit.Assert.assertEquals("60 FPS", DisplayPanel.formatVirtualFps("60 fps"));
         org.junit.Assert.assertEquals("100 FPS", DisplayPanel.formatVirtualFps("100"));
         org.junit.Assert.assertEquals("120 FPS", DisplayPanel.formatVirtualFps("120 FPS"));
+        org.junit.Assert.assertEquals("59 FPS", DisplayPanel.formatVirtualFps("59.60 fps"));
+        org.junit.Assert.assertEquals("75 FPS", DisplayPanel.formatVirtualFps("74.65"));
+        org.junit.Assert.assertEquals("120 FPS", DisplayPanel.formatVirtualFps("119,82 FPS"));
+    }
+
+    @Test
+    public void roundsDisplayFpsWithPointSixThresholdAndEpsilon() {
+        org.junit.Assert.assertEquals(59, DisplayPanel.roundDisplayFps(59.58));
+        org.junit.Assert.assertEquals(59, DisplayPanel.roundDisplayFps(59.60));
+        org.junit.Assert.assertEquals(59, DisplayPanel.roundDisplayFps(59.60000000000001));
+        org.junit.Assert.assertEquals(59, DisplayPanel.roundDisplayFps(59.6f));
+        org.junit.Assert.assertEquals(60, DisplayPanel.roundDisplayFps(59.61));
+        org.junit.Assert.assertEquals(60, DisplayPanel.roundDisplayFps(59.95));
+        org.junit.Assert.assertEquals(75, DisplayPanel.roundDisplayFps(74.65));
+        org.junit.Assert.assertEquals(100, DisplayPanel.roundDisplayFps(99.98));
+        org.junit.Assert.assertEquals(120, DisplayPanel.roundDisplayFps(119.82));
+        org.junit.Assert.assertEquals(0, DisplayPanel.roundDisplayFps(0.0));
+        org.junit.Assert.assertEquals(0, DisplayPanel.roundDisplayFps(-10.0));
+        org.junit.Assert.assertEquals(0, DisplayPanel.roundDisplayFps(Double.NaN));
+    }
+
+    @Test
+    public void formatsRevertCountdownLocalized() {
+        org.junit.Assert.assertEquals("Hoàn tác sau 15 giây", DisplayPanel.formatRevertCountdown(15, true));
+        org.junit.Assert.assertEquals("Reverting in 15s", DisplayPanel.formatRevertCountdown(15, false));
+        org.junit.Assert.assertEquals("Hoàn tác sau 0 giây", DisplayPanel.formatRevertCountdown(-2, true));
+        org.junit.Assert.assertEquals("Reverting in 0s", DisplayPanel.formatRevertCountdown(-2, false));
     }
 
     @Test

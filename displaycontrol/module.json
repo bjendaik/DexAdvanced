@@ -1,7 +1,7 @@
 {
   "id": "displaycontrol",
   "title": "Display Control",
-  "version": "1.2.0-dev.9",
+  "version": "1.2.0-dev.10",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",
@@ -21,35 +21,37 @@
   "requiredCapabilities": {"shizuku": 1, "display.management": 1, "display.dex_session": 1, "display.power": 1, "resources": 2, "recovery": 2, "tutorial": 1, "diagnostics": 1},
   "minSdk": 31,
   "releaseNotes": {
-    "version": "1.2.0-dev.9",
+    "version": "1.2.0-dev.10",
     "releaseDate": "2026-12-28",
     "translations": {
       "en": {
         "features": [
-          "Added automatic phone screen wake-up and temporary screen-off pause (PhoneScreenWakeGuard reusing Base/Core DexScreenOffService and PhoneMirrorClient) before wired DeX refresh-rate changes, Samsung High Refresh ON/OFF toggles, auto-apply Hz changes, active confirmation trials, and safety rollbacks. Never modifies the user's saved screen-off preference or Keyguard.",
-          "Refined Display Control UI: moved measured FPS to the right side of the Display Device heading row (hidden with View.GONE whenever invalid/unavailable/stale or after switching displays), removed the green blinking FrameProbe dot below the Spinner, ordered Display Settings buttons as Default | Apply, and applied consistent 1dp rounded borders with theme-aware chevrons across all Spinners."
+          "Added subtle 1dp theme-aware outer borders (matching existing 12dp card radius) to the Display Device and Display Settings cards for clearer contrast on both light and dark themes.",
+          "Moved the mode-confirmation revert countdown to the right side of the Display Settings heading row (concise 'Reverting in Xs', hidden with View.GONE when no confirmation is pending).",
+          "Unified all four action buttons into a single bottom row: [Keep changes] [Cancel changes] on the left and [Default] [Apply] on the right, using compact responsive sizing on narrow windows and WRAP_CONTENT rounded buttons on wide windows (>= 560dp)."
         ],
         "fixes": [
-          "Removed all MultiStar synchronization from runtime control (ContentObserver, 2.5s Settings.Secure polling, repository reads inside inspect(), SyncState, and MultiStar diagnostics/bundle fields). Samsung High Refresh now runs standalone via IMultiTaskingBinder with legacy SettingsProvider fallback, keeping DEV 8 explicit setHighRefresh(desiredEnabled) and safe dialog fixes.",
-          "Restored reliable DEV 2–3 refresh-rate selection and Apply behavior: keyed pacing state by stable display identity instead of logical Display ID, tracked unapplied Hz drafts so background refreshes never overwrite the selected rate back to 60 Hz, preserved existing mode lists on transient readPacing() errors/empty results, decoupled Qualcomm backend selection from MultiStar, and surfaced all !ok and partialSuccess errors via visible Toast/status."
+          "Changed FPS display formatting to integer-only using the > 0.6 fractional rounding threshold with floating-point epsilon handling (e.g., 59.58 -> 59, 59.60 -> 59, 59.95 -> 60, 74.65 -> 75, 99.98 -> 100, 119.82 -> 120) without altering raw measured FPS data.",
+          "Ensured Default and Apply remain disabled throughout an active confirmation countdown and re-enable cleanly once the confirmation ends."
         ],
         "improvements": [
-          "Bumped USER_SERVICE_VERSION to 90 so Shizuku cleanly reloads DisplayUserService after OTA. Added PowerManager.wakeUp reflection fallback inside DisplayUserService for Qualcomm reconnect, mode restore, and Samsung High Refresh toggles.",
-          "Preserved QualcommModeController, ExternalPacesetter, DexScaleController DEV 5, DEV 6 instant UI sync, removed Workspace Recovery (DEV 8), RecoveryJournal, DisplaySafetyManager, VirtualDisplayControls (DeX Web), read-only internal DeX, Miracast limits, Phone Panel Pacing, and XML resource IDs unchanged. Experimental DEV build — not yet verified on SM-S928B hardware."
+          "Added uniform 6dp vertical spacing between field labels and Spinners across Resolution, Ratio, Refresh rate, and DPI inside Display Settings, keeping Spinner borders, heights, and padding unchanged.",
+          "Preserved all DEV 9 functionality (QualcommModeController, ExternalPacesetter, standalone Samsung High Refresh, Hz draft preservation, PhoneScreenWakeGuard, DEV 5 scaling, DEV 6 instant UI sync, removed MultiStar sync and Workspace Recovery, RecoveryJournal, DisplaySafetyManager, and XML resource IDs). USER_SERVICE_VERSION remains 90. Experimental DEV build — not yet verified on SM-S928B hardware."
         ]
       },
       "vi": {
         "features": [
-          "Tự động đánh thức màn hình điện thoại và tạm dừng chức năng tự tắt màn hình (PhoneScreenWakeGuard tái sử dụng DexScreenOffService và PhoneMirrorClient có sẵn của Base/Core) trước khi đổi tần số DeX có dây, bật/tắt Samsung High Refresh, tự áp dụng lại Hz đã lưu, trong thời gian chờ xác nhận và khi rollback. Không thay đổi công tắc đã lưu, không vô hiệu hóa Keyguard.",
-          "Tinh giản và chuẩn hóa giao diện module Màn hình: đưa FPS đo được lên cùng hàng tiêu đề Thiết bị hiển thị căn phải (ẩn View.GONE khi không hợp lệ/chưa đo được hoặc vừa đổi màn hình), bỏ hoàn toàn chấm xanh nhấp nháy bên dưới Spinner, sắp xếp nút theo thứ tự Mặc định | Áp dụng, và thêm viền mỏng 1dp bo góc kèm mũi tên sắc nét đồng nhất cho tất cả Spinner theo giao diện sáng/tối."
+          "Bổ sung viền ngoài mỏng 1dp (bo góc 12dp đồng nhất, màu viền phù hợp giao diện sáng/tối) cho hai card Thiết bị hiển thị và Cấu hình hiển thị.",
+          "Đưa bộ đếm ngược xác nhận mode lên cùng hàng tiêu đề Cấu hình hiển thị căn phải (ngắn gọn 'Hoàn tác sau X giây', ẩn hoàn toàn khi không chờ xác nhận).",
+          "Đưa cả bốn nút vào cùng một hàng ở cuối card Cấu hình hiển thị theo thứ tự [Giữ thay đổi] [Hủy thay đổi] căn trái và [Mặc định] [Áp dụng] căn phải; dùng WRAP_CONTENT bo tròn trên cửa sổ rộng (>= 560dp) và co gọn chống tràn trên cửa sổ hẹp."
         ],
         "fixes": [
-          "Loại bỏ hoàn toàn đồng bộ MultiStar khỏi luồng điều khiển runtime (ContentObserver, polling 2.5 giây, đọc repository trong inspect(), SyncState và các khóa chẩn đoán MultiStar). Samsung High Refresh hoạt động độc lập qua IMultiTaskingBinder cùng fallback SettingsProvider cũ, giữ nguyên lệnh setHighRefresh(desiredEnabled) tường minh và bản sửa crash hộp thoại của DEV 8.",
-          "Khôi phục hành vi chọn tần số và nút Áp dụng ổn định như DEV 2–3: quản lý pacing theo định danh màn hình ổn định thay vì Logical Display ID, lưu lựa chọn Hz nháp để refresh nền không ghi đè về 60 Hz, giữ nguyên danh sách mode khi readPacing() lỗi/rỗng tạm thời, tách hẳn backend Qualcomm khỏi MultiStar và luôn hiện thông báo ngắn khi áp dụng thất bại hoặc thành công một phần."
+          "Định dạng FPS hiển thị dạng số nguyên theo ngưỡng làm tròn phần thập phân > 0,6 kèm xử lý sai số số thực (59,58 → 59; 59,60 → 59; 59,95 → 60; 74,65 → 75; 99,98 → 100; 119,82 → 120), không làm thay đổi dữ liệu FPS gốc.",
+          "Giữ Mặc định và Áp dụng bị vô hiệu hóa suốt thời gian chờ xác nhận mode và tự kích hoạt lại khi hoàn tất hoặc hết giờ."
         ],
         "improvements": [
-          "Nâng USER_SERVICE_VERSION lên 90 để Shizuku nạp lại DisplayUserService sạch sẽ sau OTA. Bổ sung đánh thức PowerManager.wakeUp trong DisplayUserService khi reconnect Qualcomm, khôi phục mode và bật/tắt Samsung High Refresh.",
-          "Giữ nguyên QualcommModeController, ExternalPacesetter, Scaling DEV 5, cập nhật UI tức thời DEV 6, bỏ Workspace Recovery (DEV 8), RecoveryJournal, DisplaySafetyManager, VirtualDisplayControls (DeX Web), DeX nội bộ chỉ đọc, giới hạn Miracast, Phone Panel Pacing và ID tài nguyên XML. Bản thử nghiệm DEV — chưa nghiệm thu trên SM-S928B thật."
+          "Tăng khoảng cách giữa nhãn tiêu đề và ô lựa chọn lên 6dp đồng nhất cho Độ phân giải, Tỷ lệ, Tần số quét và DPI trong card Cấu hình hiển thị.",
+          "Giữ nguyên toàn bộ chức năng DEV 9 (QualcommModeController, ExternalPacesetter, Samsung High Refresh độc lập, giữ Hz nháp, PhoneScreenWakeGuard, Scaling DEV 5, cập nhật UI tức thời DEV 6, bỏ đồng bộ MultiStar và Workspace Recovery, RecoveryJournal, DisplaySafetyManager và ID tài nguyên XML). Giữ USER_SERVICE_VERSION=90. Bản thử nghiệm DEV — chưa nghiệm thu trên SM-S928B thật."
         ]
       }
     }

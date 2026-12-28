@@ -87,9 +87,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private BooleanSupplier dexScreenOffChecked;
     private Consumer<Boolean> dexScreenOffChanged;
     private TextView pacingStatus, phonePacingWarning;
-    private LinearLayout confirmation;
     private TextView confirmationTime;
     private MaterialButton cancelMode, keepMode;
+    private boolean layoutWide;
+    private boolean confirmationVisible;
     private LinearLayout phoneSizeBox, scaleTopRow, bottomRightCell;
     private Spinner scaleSize, scaleRatio, scaleDensity;
     private TextView phoneRatioValue, phoneDensityValue, densityLabel;
@@ -135,7 +136,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         if (visible) handler.postDelayed(fallbackRefresh, 3000L);
     }
 
-    private record ResponsiveButtonRow(LinearLayout row, MaterialButton apply, MaterialButton reset) {}
+    private record ResponsiveButtonRow(LinearLayout row, MaterialButton keep, MaterialButton cancel,
+                                       View spacer, MaterialButton reset, MaterialButton apply) {}
 
     private record PacingKey(String screen, String topology, String physicalTiming,
                              String composerTiming, String samsungTarget, String confirmed,
@@ -230,6 +232,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         hasDraftRateSelection = false;
         spinnerLastPos.clear();
         actionButtonRows.clear();
+        confirmationVisible = false;
+        layoutWide = false;
         fpsText = null;
         currentFpsText = "";
         displayLabels = new ArrayList<>();
@@ -284,7 +288,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         root.addView(columns);
 
         // Card 1: Display Device (heading row with right-aligned FPS + bordered Spinner + 3 switches)
-        LinearLayout deviceCard = Ui.card(columns.left, surface);
+        int cardBorder = dark ? Color.parseColor("#3B4454") : Color.parseColor("#CBD5E1");
+        LinearLayout deviceCard = Ui.card(columns.left, surface, cardBorder);
         LinearLayout deviceHeaderRow = new LinearLayout(panelContext);
         deviceHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
         deviceHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -351,17 +356,34 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         dexScreenOff.setVisibility(dexScreenOffChanged == null ? View.GONE : View.VISIBLE);
         HoverTooltips.bind(dexScreenOff, host.getString(R.string.tip_display_dex_screen_off));
 
-        // Card 2: Display Settings (4 pickers + responsive Apply/Default buttons; confirmation bar only during active trial)
-        LinearLayout settingsCard = Ui.card(columns.right, surface);
+        // Card 2: Display Settings (heading row with right-aligned countdown + 4 pickers + unified 4-button row)
+        LinearLayout settingsCard = Ui.card(columns.right, surface, cardBorder);
         String settingsTitle = isVietnameseUi() ? "Cấu hình hiển thị" : "Display Settings";
-        Ui.heading(settingsCard, settingsTitle, 20);
-        Ui.space(settingsCard, 6);
+        LinearLayout settingsHeaderRow = new LinearLayout(panelContext);
+        settingsHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
+        settingsHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView settingsTitleView = Ui.heading(settingsHeaderRow, settingsTitle, 20);
+        settingsTitleView.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        confirmationTime = new TextView(panelContext);
+        confirmationTime.setTextSize(13);
+        confirmationTime.setSingleLine(true);
+        confirmationTime.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        confirmationTime.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        confirmationTime.setTextColor(dark ? Color.parseColor("#FFB74D") : Color.parseColor("#E65100"));
+        confirmationTime.setTypeface(confirmationTime.getTypeface(), android.graphics.Typeface.BOLD);
+        confirmationTime.setVisibility(View.GONE);
+        confirmationTime.setPadding(Ui.dp(panelContext, 8), 0, 0, 0);
+        settingsHeaderRow.addView(confirmationTime, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        settingsCard.addView(settingsHeaderRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        Ui.space(settingsCard, 8);
         virtualOptions = Ui.column(panelContext);
         settingsCard.addView(virtualOptions);
         physicalOptions = Ui.column(panelContext);
         settingsCard.addView(physicalOptions);
 
-        // Hidden frameRate anchor kept strictly for VirtualDisplayControls contract; mirrors DeX Web FPS into Spinner selected view.
+        // Hidden frameRate anchor kept strictly for VirtualDisplayControls contract; mirrors DeX Web FPS into header FPS view.
         externalHz = new TextView(panelContext);
         externalHz.setVisibility(View.GONE);
         externalHz.addTextChangedListener(new android.text.TextWatcher() {
@@ -376,7 +398,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         root.addView(externalHz);
 
         if (virtualSettings != null) {
-            ScaleFields fields = scaleFields(virtualOptions, accent, () -> {}, () -> {}, () -> {}, () -> {}, () -> {});
+            ScaleFields fields = scaleFields(virtualOptions, accent, false, () -> {}, () -> {}, () -> {}, () -> {}, () -> {}, () -> {});
             TextView feedback = Ui.text(virtualOptions, "", 13);
             virtualSettings.accept(new com.dexadvanced.bridge.VirtualDisplayControls() {
                 @Override public Spinner ratio() { return fields.ratio(); }
@@ -394,7 +416,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         }
         internalDexOptions = Ui.column(panelContext);
         internalDexOptions.setVisibility(View.GONE);
-        internalDexFields = scaleFields(internalDexOptions, accent, () -> {}, () -> {}, () -> {}, () -> {}, () -> {});
+        internalDexFields = scaleFields(internalDexOptions, accent, false, () -> {}, () -> {}, () -> {}, () -> {}, () -> {}, () -> {});
         internalDexFields.resolution().setEnabled(false);
         internalDexFields.ratio().setEnabled(false);
         internalDexFields.refreshRate().setEnabled(false);
@@ -411,11 +433,15 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         LinearLayout phoneRatioCell = twoColCell(phoneSizeBox, false);
         TextView ratioLabel = Ui.text(phoneRatioCell,
                 host.getString(R.string.display_readonly_field, host.getString(R.string.display_scale_ratio)), 13);
+        var ratioLabelLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ratioLabelLp.bottomMargin = Ui.dp(panelContext, 6);
+        ratioLabel.setLayoutParams(ratioLabelLp);
         phoneRatioValue = readOnlyValue(phoneRatioCell);
         ratioLabel.setLabelFor(phoneRatioValue.getId());
         card.addView(phoneSizeBox);
 
-        ScaleFields fields = scaleFields(card, accent, this::onScaleSizeChanged, this::onScaleRatioChanged,
+        ScaleFields fields = scaleFields(card, accent, true, this::onScaleSizeChanged, this::onScaleRatioChanged,
                 this::onPacingRateDraftChanged, this::onScaleDensityChanged,
                 this::applyCombined, this::restoreDisplayDefaults);
         scaleTopRow = fields.topRow();
@@ -429,6 +455,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         phoneDensityValue = readOnlyValue(bottomRightCell);
         pacingApply = fields.apply();
         scaleReset = fields.reset();
+        keepMode = fields.keep();
+        cancelMode = fields.cancel();
         HoverTooltips.bind(scaleSize, host.getString(R.string.tip_display_scale_size));
         HoverTooltips.bind(scaleRatio, host.getString(R.string.tip_display_scale_ratio));
         HoverTooltips.bind(pacingRate, host.getString(R.string.tip_display_pacing_rate));
@@ -437,17 +465,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 ? R.string.tip_display_phone_modes_apply : R.string.tip_display_apply));
         HoverTooltips.bind(scaleReset, () -> host.getString(phoneSelected()
                 ? R.string.tip_display_phone_default : R.string.tip_display_scale_reset));
-
-        confirmation = Ui.column(panelContext);
-        confirmation.setVisibility(View.GONE);
-        settingsCard.addView(confirmation);
-        confirmationTime = Ui.text(confirmation, "", 14);
-        LinearLayout answers = new LinearLayout(panelContext);
-        confirmation.addView(answers);
-        cancelMode = Ui.button(answers, host.getString(R.string.display_cancel), accent, () -> finishMode(false));
-        keepMode = Ui.button(answers, host.getString(R.string.display_keep), accent, () -> finishMode(true));
-        cancelMode.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        keepMode.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
 
         // Collapsible diagnostics section at bottom (default collapsed)
         Ui.space(root, 12);
@@ -507,37 +524,71 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void applyResponsiveButtonMode(boolean wide) {
-        int gap = Ui.dp(panelContext, 10);
-        int padH = Ui.dp(panelContext, 20);
+        layoutWide = wide;
+        int gap = Ui.dp(panelContext, 8);
+        int compactGap = Ui.dp(panelContext, 4);
+        int padWide = Ui.dp(panelContext, 18);
+        int padNarrow = Ui.dp(panelContext, 12);
+        int padCompact = Ui.dp(panelContext, 6);
+        int radiusWide = Ui.dp(panelContext, 20);
+        int radiusNarrow = Ui.dp(panelContext, 12);
         for (ResponsiveButtonRow entry : actionButtonRows) {
             LinearLayout row = entry.row();
-            MaterialButton apply = entry.apply();
+            MaterialButton keep = entry.keep();
+            MaterialButton cancel = entry.cancel();
+            View spacer = entry.spacer();
             MaterialButton reset = entry.reset();
+            MaterialButton apply = entry.apply();
+            boolean showConfirm = keep != null && cancel != null && confirmationVisible;
+            if (keep != null) keep.setVisibility(showConfirm ? View.VISIBLE : View.GONE);
+            if (cancel != null) cancel.setVisibility(showConfirm ? View.VISIBLE : View.GONE);
+
             if (wide) {
-                row.setGravity(Gravity.END);
-                var lpReset = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                lpReset.setMarginEnd(gap);
-                var lpApply = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                reset.setLayoutParams(lpReset);
-                apply.setLayoutParams(lpApply);
-                reset.setPadding(padH, reset.getPaddingTop(), padH, reset.getPaddingBottom());
-                apply.setPadding(padH, apply.getPaddingTop(), padH, apply.getPaddingBottom());
-                reset.setCornerRadius(Ui.dp(panelContext, 20));
-                apply.setCornerRadius(Ui.dp(panelContext, 20));
+                row.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+                if (spacer != null) {
+                    spacer.setVisibility(showConfirm ? View.VISIBLE : View.GONE);
+                    spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                }
+                if (showConfirm) {
+                    styleActionButton(keep, padWide, radiusWide, 14f, gap, 0, false, 0f);
+                    styleActionButton(cancel, padWide, radiusWide, 14f, 0, 0, false, 0f);
+                }
+                styleActionButton(reset, padWide, radiusWide, 14f, gap, 0, false, 0f);
+                styleActionButton(apply, padWide, radiusWide, 14f, 0, 0, false, 0f);
             } else {
-                row.setGravity(Gravity.FILL_HORIZONTAL);
-                var lpReset = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                lpReset.setMarginEnd(gap / 2);
-                var lpApply = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                lpApply.setMarginStart(gap / 2);
-                reset.setLayoutParams(lpReset);
-                apply.setLayoutParams(lpApply);
-                reset.setCornerRadius(Ui.dp(panelContext, 12));
-                apply.setCornerRadius(Ui.dp(panelContext, 12));
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                if (spacer != null) spacer.setVisibility(View.GONE);
+                if (showConfirm) {
+                    styleActionButton(keep, padCompact, radiusNarrow, 11.5f, compactGap, 0, true, 1.15f);
+                    styleActionButton(cancel, padCompact, radiusNarrow, 11.5f, compactGap, 0, true, 1.15f);
+                    styleActionButton(reset, padCompact, radiusNarrow, 11.5f, compactGap, 0, true, 0.85f);
+                    styleActionButton(apply, padCompact, radiusNarrow, 11.5f, 0, 0, true, 0.85f);
+                } else {
+                    styleActionButton(reset, padNarrow, radiusNarrow, 14f, gap / 2, 0, true, 1f);
+                    styleActionButton(apply, padNarrow, radiusNarrow, 14f, 0, gap / 2, true, 1f);
+                }
             }
         }
+    }
+
+    private void styleActionButton(MaterialButton button, int padH, int cornerRadius, float textSp,
+                                   int marginEnd, int marginStart, boolean weighted, float weight) {
+        LinearLayout.LayoutParams lp = weighted
+                ? new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight)
+                : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMarginStart(marginStart);
+        lp.setMarginEnd(marginEnd);
+        button.setLayoutParams(lp);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setInsetLeft(0);
+        button.setInsetRight(0);
+        button.setMaxLines(1);
+        button.setSingleLine(true);
+        button.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        button.setTextSize(textSp);
+        button.setPadding(padH, button.getPaddingTop(), padH, button.getPaddingBottom());
+        button.setCornerRadius(cornerRadius);
     }
 
     private void updateDiagnosticsVisibility() {
@@ -553,14 +604,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private record ScaleFields(LinearLayout topRow, LinearLayout densityCell, TextView densityLabel,
                                Spinner resolution, Spinner ratio, Spinner refreshRate, Spinner density,
+                               MaterialButton keep, MaterialButton cancel,
                                MaterialButton apply, MaterialButton reset) {}
 
-    private ScaleFields scaleFields(LinearLayout card, int accent, Runnable changeResolution, Runnable changeRatio,
-                                    Runnable changeRate, Runnable apply, Runnable reset) {
-        return scaleFields(card, accent, changeResolution, changeRatio, changeRate, () -> {}, apply, reset);
-    }
-
-    private ScaleFields scaleFields(LinearLayout card, int accent, Runnable changeResolution, Runnable changeRatio,
+    private ScaleFields scaleFields(LinearLayout card, int accent, boolean includeConfirmation,
+                                    Runnable changeResolution, Runnable changeRatio,
                                     Runnable changeRate, Runnable changeDensity, Runnable apply, Runnable reset) {
         LinearLayout top = twoColRow();
         Spinner resolution = spinner(twoColCell(top, true), host.getString(R.string.display_scale_size), changeResolution);
@@ -568,27 +616,49 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         card.addView(top);
 
         LinearLayout bottom = twoColRow();
+        var bottomLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        bottomLp.topMargin = Ui.dp(panelContext, 8);
         LinearLayout refreshCell = twoColCell(bottom, true);
         LinearLayout densityCell = twoColCell(bottom, false);
         Spinner refresh = spinner(refreshCell, host.getString(R.string.display_refresh_rate), changeRate);
         TextView densityLabel = Ui.text(densityCell, host.getString(R.string.display_scale_density), 13);
         Spinner density = spinner(densityCell, densityLabel, changeDensity);
-        card.addView(bottom);
+        card.addView(bottom, bottomLp);
 
-        Ui.space(card, 8);
+        Ui.space(card, 10);
         var buttons = new LinearLayout(panelContext);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setGravity(Gravity.CENTER_VERTICAL);
+        MaterialButton keepButton = null;
+        MaterialButton cancelButton = null;
+        View spacer = null;
+        if (includeConfirmation) {
+            keepButton = Ui.button(buttons, host.getString(R.string.display_keep), accent, () -> finishMode(true));
+            String cancelLabel = isVietnameseUi() ? "Hủy thay đổi" : "Cancel changes";
+            cancelButton = Ui.button(buttons, cancelLabel, accent, () -> finishMode(false));
+            keepButton.setMinHeight(Ui.dp(panelContext, 44));
+            cancelButton.setMinHeight(Ui.dp(panelContext, 44));
+            keepButton.setAllCaps(false);
+            cancelButton.setAllCaps(false);
+            keepButton.setVisibility(View.GONE);
+            cancelButton.setVisibility(View.GONE);
+            spacer = new View(panelContext);
+            spacer.setVisibility(View.GONE);
+            buttons.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        }
         var resetButton = Ui.button(buttons, host.getString(R.string.display_scale_reset), accent, reset);
         var applyButton = Ui.button(buttons, host.getString(R.string.display_apply), accent, apply);
         resetButton.setMinHeight(Ui.dp(panelContext, 44));
         applyButton.setMinHeight(Ui.dp(panelContext, 44));
         resetButton.setAllCaps(false);
         applyButton.setAllCaps(false);
-        actionButtonRows.add(new ResponsiveButtonRow(buttons, applyButton, resetButton));
+        actionButtonRows.add(new ResponsiveButtonRow(buttons, keepButton, cancelButton, spacer, resetButton, applyButton));
         card.addView(buttons, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        applyResponsiveButtonMode(false);
-        return new ScaleFields(top, densityCell, densityLabel, resolution, ratio, refresh, density, applyButton, resetButton);
+        applyResponsiveButtonMode(layoutWide);
+        return new ScaleFields(top, densityCell, densityLabel, resolution, ratio, refresh, density,
+                keepButton, cancelButton, applyButton, resetButton);
     }
 
     private LinearLayout twoColRow() {
@@ -682,6 +752,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private Spinner spinner(LinearLayout card, TextView field, Runnable change) {
+        var labelLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        labelLp.bottomMargin = Ui.dp(panelContext, 6);
+        field.setLayoutParams(labelLp);
         Spinner spinner = new Spinner(panelContext, Spinner.MODE_DROPDOWN);
         spinner.setId(View.generateViewId());
         field.setLabelFor(spinner.getId());
@@ -903,10 +977,24 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         }
     }
 
+    static int roundDisplayFps(double fps) {
+        if (!Double.isFinite(fps) || fps <= 0) return 0;
+        double base = Math.floor(fps);
+        double frac = fps - base;
+        return (int) (frac > 0.6 + 1e-6 ? base + 1.0 : base);
+    }
+
     static String formatVirtualFps(String raw) {
         if (!isValidFpsText(raw)) return "";
-        String cleaned = raw.trim().replace("fps", "FPS");
-        return cleaned.contains("FPS") ? cleaned : cleaned + " FPS";
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("([0-9]+(?:[.,][0-9]+)?)").matcher(raw.trim());
+        if (!matcher.find()) return "";
+        try {
+            double val = Double.parseDouble(matcher.group(1).replace(',', '.'));
+            int rounded = roundDisplayFps(val);
+            return rounded > 0 ? rounded + " FPS" : "";
+        } catch (NumberFormatException ignored) {
+            return "";
+        }
     }
 
     private void selectDisplay() {
@@ -1145,7 +1233,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         long now = android.os.SystemClock.elapsedRealtime();
         double fps = target >= 0 && target == measuringId && now - localFpsAt < 1800
                 ? localFps : Double.NaN;
-        String text = Double.isFinite(fps) && fps > 0 ? RefreshRateMonitor.hz((float) fps) + " FPS" : "";
+        int rounded = Double.isFinite(fps) && fps > 0 ? roundDisplayFps(fps) : 0;
+        String text = rounded > 0 ? rounded + " FPS" : "";
         externalHz.setText(text);
         setSelectedFpsText(text);
         if (visible) handler.postDelayed(readFrameRate, 400);
@@ -1564,7 +1653,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void setPacingEnabled(Bundle state) {
-        boolean ready = !pacingBusy && !windowChanging(state) && !displayReconnecting;
+        boolean ready = !pacingBusy && !confirmationVisible && !windowChanging(state) && !displayReconnecting;
         boolean verifiedExternal = selected != null
                 && selected.getBoolean("identityVerified", true)
                 && !selected.getBoolean("isVirtual", false)
@@ -2060,6 +2149,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         if (!message.isEmpty()) Toast.makeText(host, message, Toast.LENGTH_LONG).show();
     }
 
+    static String formatRevertCountdown(long seconds, boolean vietnamese) {
+        long clamped = Math.max(0L, seconds);
+        return vietnamese ? "Hoàn tác sau " + clamped + " giây" : "Reverting in " + clamped + "s";
+    }
+
     private void renderConfirmation() {
         handler.removeCallbacks(updateConfirmation);
         var trial = module.trial();
@@ -2067,16 +2161,34 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         long left = trial == null ? 0 : trial.deadline() - now;
         if (left <= 0) {
             confirmationToken = null;
-            confirmation.setVisibility(View.GONE);
+            boolean changed = confirmationVisible;
+            confirmationVisible = false;
+            if (confirmationTime != null) {
+                confirmationTime.setVisibility(View.GONE);
+                confirmationTime.setText("");
+            }
+            if (changed) {
+                applyResponsiveButtonMode(layoutWide);
+                setPacingEnabled(app.shizuku.snapshot());
+            }
             return;
         }
         confirmationToken = trial.token();
-        confirmation.setVisibility(View.VISIBLE);
-        keepMode.setEnabled(trial.canAnswer(now));
-        cancelMode.setEnabled(trial.canAnswer(now));
-        String mode = trial.answering() ? host.getString(R.string.display_confirming)
-                : trial.verified() ? trial.mode() : host.getString(R.string.display_keep_hint);
-        confirmationTime.setText(host.getString(R.string.display_revert_countdown, mode, (left + 999) / 1000));
+        boolean changed = !confirmationVisible;
+        confirmationVisible = true;
+        if (changed) {
+            applyResponsiveButtonMode(layoutWide);
+            setPacingEnabled(app.shizuku.snapshot());
+        }
+        if (keepMode != null) keepMode.setEnabled(trial.canAnswer(now));
+        if (cancelMode != null) cancelMode.setEnabled(trial.canAnswer(now));
+        if (confirmationTime != null) {
+            long seconds = (left + 999) / 1000;
+            confirmationTime.setText(formatRevertCountdown(seconds, isVietnameseUi()));
+            if (confirmationTime.getVisibility() != View.VISIBLE) {
+                confirmationTime.setVisibility(View.VISIBLE);
+            }
+        }
         if (visible) handler.postDelayed(updateConfirmation, Math.min(left, 250));
     }
 
