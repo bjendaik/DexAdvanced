@@ -52,12 +52,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private ModeSpec draftRateMode;
     private String draftRateIdentity = "";
     private boolean hasDraftRateSelection;
-    private TextView androidRates;
-    private TextView connection, connectionWarning, readOnlyWarning, externalHz, externalInfo, status, signalHz, hardwareInfo;
-    private TextView highRefreshInfo, backendInfo, capabilityInfo, pacingSourceInfo, diagnosticsTechInfo;
-    private TextView diagnosticsHeader;
-    private LinearLayout diagnosticsBody;
-    private boolean diagnosticsExpanded;
+    private TextView connectionWarning, readOnlyWarning, externalHz, externalInfo, status, signalHz;
     private FrameProbe frameProbe;
     private TextView fpsText;
     private String currentFpsText = "";
@@ -92,8 +87,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private boolean layoutWide;
     private boolean confirmationVisible;
     private LinearLayout phoneSizeBox, scaleTopRow, bottomRightCell;
-    private Spinner scaleSize, scaleRatio, scaleDensity;
-    private TextView phoneRatioValue, phoneDensityValue, densityLabel;
+    private Spinner scaleSize, scaleRatio, scaleDensity, phoneRatioSpinner;
+    private TextView densityLabel;
     private MaterialButton scaleReset;
     private List<DexScaleController.AspectRatio> scaleRatioOptions = new ArrayList<>();
     private List<DexScaleController.SizeOption> scaleSizeOptions = new ArrayList<>();
@@ -296,6 +291,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         TextView deviceTitle = Ui.heading(deviceHeaderRow, host.getString(R.string.display_device), 20);
         deviceTitle.setId(R.id.display_tour_info);
         deviceTitle.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        HoverTooltips.bind(deviceTitle, this::supportedModesTooltip);
         fpsText = new TextView(panelContext);
         fpsText.setTextSize(14);
         fpsText.setSingleLine(true);
@@ -328,12 +324,13 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         frameProbe = new FrameProbe(panelContext, fps -> {
             localFps = fps;
             localFpsAt = android.os.SystemClock.elapsedRealtime();
+            app.diagnostics.recordFps(measuringId, fps);
         });
         deviceCard.addView(frameProbe, new LinearLayout.LayoutParams(1, 1));
         Ui.space(deviceCard, 8);
         samsungSwitchExpected = DisplayModule.isHighRefreshToggleOn(app.shizuku.snapshot());
-        samsungRefreshSwitch = Ui.toggle(deviceCard, "Samsung High Refresh", samsungSwitchExpected,
-                this::onSamsungSwitchChanged);
+        samsungRefreshSwitch = Ui.toggle(deviceCard, host.getString(R.string.display_high_refresh_on),
+                samsungSwitchExpected, this::onSamsungSwitchChanged);
         HoverTooltips.bind(samsungRefreshSwitch, host.getString(R.string.tip_display_high_refresh_btn));
         autoApply = Ui.toggle(deviceCard, host.getString(R.string.display_auto_apply), module.autoApply(), enabled -> {
             if (enabled != module.autoApply()) module.setAutoApply(enabled);
@@ -417,10 +414,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         internalDexOptions = Ui.column(panelContext);
         internalDexOptions.setVisibility(View.GONE);
         internalDexFields = scaleFields(internalDexOptions, accent, false, () -> {}, () -> {}, () -> {}, () -> {}, () -> {}, () -> {});
-        internalDexFields.resolution().setEnabled(false);
-        internalDexFields.ratio().setEnabled(false);
-        internalDexFields.refreshRate().setEnabled(false);
-        internalDexFields.density().setEnabled(false);
         internalDexFields.apply().setEnabled(false);
         internalDexFields.reset().setEnabled(false);
         settingsCard.addView(internalDexOptions);
@@ -430,15 +423,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         pacingSize = spinner(twoColCell(phoneSizeBox, true), host.getString(R.string.display_resolution),
                 this::updatePacingRates);
         HoverTooltips.bind(pacingSize, host.getString(R.string.tip_display_phone_resolution));
-        LinearLayout phoneRatioCell = twoColCell(phoneSizeBox, false);
-        TextView ratioLabel = Ui.text(phoneRatioCell,
-                host.getString(R.string.display_readonly_field, host.getString(R.string.display_scale_ratio)), 13);
-        var ratioLabelLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        ratioLabelLp.bottomMargin = Ui.dp(panelContext, 6);
-        ratioLabel.setLayoutParams(ratioLabelLp);
-        phoneRatioValue = readOnlyValue(phoneRatioCell);
-        ratioLabel.setLabelFor(phoneRatioValue.getId());
+        phoneRatioSpinner = spinner(twoColCell(phoneSizeBox, false),
+                host.getString(R.string.display_scale_ratio), () -> {});
         card.addView(phoneSizeBox);
 
         ScaleFields fields = scaleFields(card, accent, true, this::onScaleSizeChanged, this::onScaleRatioChanged,
@@ -452,7 +438,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         pacingRate = fields.refreshRate();
         scaleDensity = fields.density();
         densityLabel = fields.densityLabel();
-        phoneDensityValue = readOnlyValue(bottomRightCell);
         pacingApply = fields.apply();
         scaleReset = fields.reset();
         keepMode = fields.keep();
@@ -466,44 +451,19 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         HoverTooltips.bind(scaleReset, () -> host.getString(phoneSelected()
                 ? R.string.tip_display_phone_default : R.string.tip_display_scale_reset));
 
-        // Collapsible diagnostics section at bottom (default collapsed)
-        Ui.space(root, 12);
-        LinearLayout diagnosticsCard = Ui.card(root, surface);
-        diagnosticsHeader = Ui.text(diagnosticsCard, "", 14);
-        diagnosticsHeader.setMinHeight(Ui.dp(panelContext, 48));
-        diagnosticsHeader.setGravity(Gravity.CENTER_VERTICAL);
-        diagnosticsHeader.setTextColor(dark ? Color.WHITE : Color.BLACK);
-        diagnosticsHeader.setOnClickListener(v -> {
-            diagnosticsExpanded = !diagnosticsExpanded;
-            updateDiagnosticsVisibility();
-        });
-        diagnosticsBody = Ui.column(panelContext);
-        diagnosticsCard.addView(diagnosticsBody);
-        connection = Ui.text(diagnosticsBody, "", 13);
-        status = Ui.text(diagnosticsBody, "", 13);
+        // Hidden anchors retained strictly for VirtualDisplayControls contract (diagnostics moved to Bug Report).
+        status = new TextView(panelContext);
         status.setVisibility(View.GONE);
-        pacingStatus = Ui.text(diagnosticsBody, host.getString(R.string.display_no_pacing), 13);
-        signalHz = Ui.text(diagnosticsBody, host.getString(R.string.display_signal_missing), 13);
-        HoverTooltips.bind(signalHz, host.getString(R.string.tip_display_signal));
-        externalInfo = Ui.text(diagnosticsBody, "", 13);
-        HoverTooltips.bind(externalInfo, host.getString(R.string.tip_display_info));
-        Ui.space(diagnosticsBody, 6);
-        Ui.text(diagnosticsBody, host.getString(R.string.display_android_rates), 13);
-        androidRates = Ui.text(diagnosticsBody, "", 13);
-        highRefreshInfo = Ui.text(diagnosticsBody, "", 13);
-        highRefreshInfo.setVisibility(View.GONE);
-        backendInfo = Ui.text(diagnosticsBody, "", 13);
-        backendInfo.setVisibility(View.GONE);
-        HoverTooltips.bind(backendInfo, host.getString(R.string.tip_display_backend));
-        capabilityInfo = Ui.text(diagnosticsBody, "", 13);
-        capabilityInfo.setVisibility(View.GONE);
-        pacingSourceInfo = Ui.text(diagnosticsBody, "", 13);
-        pacingSourceInfo.setVisibility(View.GONE);
-        diagnosticsTechInfo = Ui.text(diagnosticsBody, "", 13);
-        diagnosticsTechInfo.setVisibility(View.GONE);
-        hardwareInfo = Ui.text(diagnosticsBody, "", 13);
-        HoverTooltips.bind(hardwareInfo, host.getString(R.string.tip_display_hardware));
-        updateDiagnosticsVisibility();
+        root.addView(status);
+        pacingStatus = new TextView(panelContext);
+        pacingStatus.setVisibility(View.GONE);
+        root.addView(pacingStatus);
+        signalHz = new TextView(panelContext);
+        signalHz.setVisibility(View.GONE);
+        root.addView(signalHz);
+        externalInfo = new TextView(panelContext);
+        externalInfo.setVisibility(View.GONE);
+        root.addView(externalInfo);
 
         columns.setOnLayoutModeChanged(this::applyResponsiveButtonMode);
 
@@ -559,10 +519,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 if (spacer != null) spacer.setVisibility(View.GONE);
                 if (showConfirm) {
-                    styleActionButton(keep, padCompact, radiusNarrow, 11.5f, compactGap, 0, true, 1.15f);
-                    styleActionButton(cancel, padCompact, radiusNarrow, 11.5f, compactGap, 0, true, 1.15f);
-                    styleActionButton(reset, padCompact, radiusNarrow, 11.5f, compactGap, 0, true, 0.85f);
-                    styleActionButton(apply, padCompact, radiusNarrow, 11.5f, 0, 0, true, 0.85f);
+                    styleActionButton(keep, padCompact, radiusNarrow, 12.5f, compactGap, 0, true, 1f);
+                    styleActionButton(cancel, padCompact, radiusNarrow, 12.5f, compactGap, 0, true, 1f);
+                    styleActionButton(reset, padCompact, radiusNarrow, 12.5f, compactGap, 0, true, 1f);
+                    styleActionButton(apply, padCompact, radiusNarrow, 12.5f, 0, 0, true, 1f);
                 } else {
                     styleActionButton(reset, padNarrow, radiusNarrow, 14f, gap / 2, 0, true, 1f);
                     styleActionButton(apply, padNarrow, radiusNarrow, 14f, 0, gap / 2, true, 1f);
@@ -587,13 +547,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         button.setTextSize(textSp);
         button.setPadding(padH, button.getPaddingTop(), padH, button.getPaddingBottom());
         button.setCornerRadius(cornerRadius);
-    }
-
-    private void updateDiagnosticsVisibility() {
-        if (diagnosticsHeader == null || diagnosticsBody == null) return;
-        String label = isVietnameseUi() ? "Thông tin chẩn đoán" : "Diagnostic info";
-        diagnosticsHeader.setText((diagnosticsExpanded ? "▾ " : "▸ ") + label);
-        diagnosticsBody.setVisibility(diagnosticsExpanded ? View.VISIBLE : View.GONE);
     }
 
     public record VirtualControls(TextView frameRate, TextView targetRate, TextView currentMode,
@@ -633,8 +586,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         View spacer = null;
         if (includeConfirmation) {
             keepButton = Ui.button(buttons, host.getString(R.string.display_keep), accent, () -> finishMode(true));
-            String cancelLabel = isVietnameseUi() ? "Hủy thay đổi" : "Cancel changes";
-            cancelButton = Ui.button(buttons, cancelLabel, accent, () -> finishMode(false));
+            cancelButton = Ui.button(buttons, host.getString(R.string.display_cancel), accent, () -> finishMode(false));
             keepButton.setMinHeight(Ui.dp(panelContext, 44));
             cancelButton.setMinHeight(Ui.dp(panelContext, 44));
             keepButton.setAllCaps(false);
@@ -772,14 +724,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         return spinner;
     }
 
-    private TextView readOnlyValue(LinearLayout cell) {
-        TextView value = Ui.text(cell, "—", 16);
-        value.setId(View.generateViewId());
-        value.setMinHeight(Ui.dp(panelContext, 46));
-        value.setGravity(Gravity.CENTER_VERTICAL);
-        return value;
-    }
-
     private void data(Spinner spinner, List<String> labels, int index) {
         ArrayAdapter<String> adapter = new ArrayAdapter<>(panelContext, android.R.layout.simple_spinner_item,
                 labels.isEmpty() ? java.util.Collections.singletonList("—") : labels);
@@ -792,13 +736,78 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private List<Bundle> lastNonEmptyAvailable = new ArrayList<>();
     private boolean displayReconnecting;
-    private ArrayList<Integer> lastAndroidIds = new ArrayList<>();
+
+    private String supportedModesTooltip() {
+        if (virtualSelected || selected == null) return "";
+        String name = selected.getString("name", "");
+        String ident = displayIdentity(selected);
+        boolean hasQualcomm = !selected.getString("composerTiming", "").isEmpty();
+        var modes = new ArrayList<ModeSpec>();
+        if (hasQualcomm && !pacingChoices.isEmpty() && ident.equals(pacingScreen)) {
+            modes.addAll(pacingChoices);
+        } else {
+            for (Display.Mode m : RefreshRateMonitor.modes(selected)) {
+                ModeSpec spec = ModeSpec.of(m);
+                if (spec != null && spec.isValid()) modes.add(spec);
+            }
+            if (modes.isEmpty() && !pacingChoices.isEmpty() && ident.equals(pacingScreen)) {
+                modes.addAll(pacingChoices);
+            }
+        }
+        return formatSupportedModesTooltip(name, modes, isVietnameseUi());
+    }
+
+    static String formatSupportedModesTooltip(String displayName, List<ModeSpec> modes, boolean vietnamese) {
+        if (modes == null || modes.isEmpty()) return "";
+        var grouped = new java.util.TreeMap<Long, List<Float>>((a, b) -> {
+            int aw = (int) (a >>> 32), ah = (int) (a & 0xFFFFFFFFL);
+            int bw = (int) (b >>> 32), bh = (int) (b & 0xFFFFFFFFL);
+            int byArea = Long.compare((long) bw * bh, (long) aw * ah);
+            if (byArea != 0) return byArea;
+            int byW = Integer.compare(bw, aw);
+            return byW != 0 ? byW : Integer.compare(bh, ah);
+        });
+        for (ModeSpec mode : modes) {
+            if (mode == null || mode.width() <= 0 || mode.height() <= 0
+                    || !Float.isFinite(mode.hz()) || mode.hz() <= 0f) continue;
+            long key = (((long) mode.width()) << 32) | (mode.height() & 0xFFFFFFFFL);
+            var rates = grouped.computeIfAbsent(key, k -> new ArrayList<>());
+            boolean dup = false;
+            for (float existing : rates) {
+                if (Math.abs(existing - mode.hz()) < 0.05f) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) rates.add(mode.hz());
+        }
+        if (grouped.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        String title = displayName == null ? "" : displayName.trim();
+        if (!title.isEmpty()) sb.append(title).append("\n\n");
+        sb.append(vietnamese ? "Chế độ màn hình hỗ trợ" : "Supported display modes").append("\n\n");
+        boolean firstLine = true;
+        for (var entry : grouped.entrySet()) {
+            long key = entry.getKey();
+            int w = (int) (key >>> 32);
+            int h = (int) (key & 0xFFFFFFFFL);
+            var rates = entry.getValue();
+            java.util.Collections.sort(rates);
+            if (!firstLine) sb.append('\n');
+            firstLine = false;
+            sb.append(w).append(" × ").append(h).append(": ");
+            for (int i = 0; i < rates.size(); i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(RefreshRateMonitor.hz(rates.get(i)));
+            }
+            sb.append(" Hz");
+        }
+        return sb.toString();
+    }
 
     private void render() {
-        if (host.isFinishing() || host.isDestroyed() || connection == null) return;
+        if (host.isFinishing() || host.isDestroyed() || displays == null) return;
         Bundle state = app.shizuku.snapshot();
-        connection.setText(FloatingWidgetService.running ? host.getString(R.string.display_background_running) : host.getString(R.string.display_background_stopped));
-        updateDiagnosticsVisibility();
         autoApply.setChecked(module.autoApply());
         refreshDexScreenOff();
 
@@ -810,13 +819,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         }
         var shizukuScreens = RefreshRateMonitor.screens(state);
         var shizukuIdsSeen = new java.util.HashSet<Integer>();
-        var androidIdList = new ArrayList<Integer>();
-        if (androidDisplays != null) {
-            for (Display d : androidDisplays) {
-                if (d != null && d.isValid()) androidIdList.add(d.getDisplayId());
-            }
-        }
-        lastAndroidIds = androidIdList;
 
         available = new ArrayList<>();
         for (Bundle screen : shizukuScreens) {
@@ -880,19 +882,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             syncing = false;
         }
         renderExternal();
-        var rates = new ArrayList<String>();
-        if (androidDisplays != null) {
-            for (Display display : androidDisplays) {
-                if (display == null || !display.isValid()) continue;
-                float rate = RefreshRateMonitor.reported(display);
-                if (Float.isFinite(rate)) {
-                    String name = display.getDisplayId() == Display.DEFAULT_DISPLAY
-                            ? host.getString(R.string.display_phone) : display.getName();
-                    rates.add(name + " · #" + display.getDisplayId() + " · " + RefreshRateMonitor.hz(rate) + " Hz");
-                }
-            }
-        }
-        androidRates.setText(String.join("\n", rates));
         var warnings = new ArrayList<String>();
         if (!FloatingWidgetService.running) {
             warnings.add(host.getString(R.string.display_background_stopped));
@@ -1014,12 +1003,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             localFps = Double.NaN;
             localFpsAt = 0;
             measuringId = -1;
+            app.diagnostics.clearFps();
             setSelectedFpsText("");
         }
         if (virtual != virtualSelected) {
-            HoverTooltips.bind(externalHz, host.getString(virtual ? R.string.tip_display_virtual_fps : R.string.tip_display_fps));
-            HoverTooltips.bind(signalHz, host.getString(virtual ? R.string.tip_display_virtual_signal : R.string.tip_display_signal));
-            HoverTooltips.bind(externalInfo, host.getString(virtual ? R.string.tip_display_virtual_info : R.string.tip_display_info));
             if (virtual) {
                 externalHz.setText("");
                 setSelectedFpsText("");
@@ -1029,6 +1016,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         }
         virtualSelected = virtual;
         selected = virtualSelected ? null : choice;
+        app.diagnostics.recordSelected(selected == null ? (virtualSelected ? DEX_WEB_DISPLAY : "") : displayIdentity(selected));
         boolean internal = internalDexSelected();
         physicalOptions.setVisibility(virtualSelected || internal ? View.GONE : View.VISIBLE);
         virtualOptions.setVisibility(virtualSelected ? View.VISIBLE : View.GONE);
@@ -1043,8 +1031,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         String identity = screen.getString("identity", "");
         return identity.isEmpty() ? "#" + screen.getInt("id") : identity;
     }
-
-    private String screenKey() { return selected == null ? "" : selected.getInt("id") + ":" + selected.getString("identity", ""); }
 
     private void renderExternal() {
         var state = app.shizuku.snapshot();
@@ -1061,10 +1047,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         if (selected == null && !virtualSelected) {
             signalHz.setText(host.getString(R.string.display_signal_missing));
             externalInfo.setText(host.getString(R.string.display_external_missing));
-            if (diagnosticsTechInfo != null) {
-                diagnosticsTechInfo.setText("");
-                diagnosticsTechInfo.setVisibility(View.GONE);
-            }
         } else if (selected != null) {
             String androidHz = RefreshRateMonitor.hz(selected.getFloat("reported")) + " Hz";
             ModeSpec composer = ModeSpec.tryParse(selected.getString("composerTiming", ""));
@@ -1073,24 +1055,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             signalHz.setText((host.getString(R.string.display_signal_prefix) + " ") + (physicalSignal == null
                     ? androidHz : RefreshRateMonitor.hz(physicalSignal.hz()) + " Hz"));
             boolean wireless = selected.getInt("type") == DisplayDetectionManager.WIFI;
-            String selectedId = selected.getString("identity", "");
-            ModeSpec savedProfile = DisplayProfileManager.isStableIdentity(selectedId)
-                    ? app.profiles.mode(selectedId) : null;
-            ModeSpec currentSignalOrAndroid = physicalSignal != null
-                    ? physicalSignal : ModeSpec.of(RefreshRateMonitor.active(selected));
-            boolean showSaved = savedProfile != null
-                    && (currentSignalOrAndroid == null || !savedProfile.near(currentSignalOrAndroid));
-            ModeSpec requestedMode = selectedId.equals(state.getString("target", ""))
-                    && !state.getString("token", "").isEmpty()
-                    ? ModeSpec.tryParse(state.getString("requested", "")) : null;
-            String savedLine = !showSaved ? ""
-                    : "\n" + (isVietnameseUi() ? "Cấu hình đã lưu · " : "Saved profile · ")
-                            + savedProfile.width() + " × " + savedProfile.height()
-                            + " @ " + RefreshRateMonitor.hz(savedProfile.hz()) + " Hz";
-            String requestedLine = requestedMode == null ? ""
-                    : "\n" + (isVietnameseUi() ? "Đang yêu cầu · " : "Requested · ")
-                            + requestedMode.width() + " × " + requestedMode.height()
-                            + " @ " + RefreshRateMonitor.hz(requestedMode.hz()) + " Hz";
             String modeLabel = wireless
                     ? (host.getString(R.string.display_virtual_mode) + " ")
                     : (physicalSignal != null
@@ -1099,66 +1063,9 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             String activeModeText = physicalSignal != null
                     ? physicalSignal.width() + " × " + physicalSignal.height() + " @ " + RefreshRateMonitor.hz(physicalSignal.hz()) + " Hz"
                     : RefreshRateMonitor.resolution(RefreshRateMonitor.active(selected));
-            String sourceName = localizedPacingSource(state.getString("pacingSource", ""),
-                    state.getString("pacingOwnership", "NONE"));
-            String pacingLine = sourceName.isEmpty() || wireless ? ""
-                    : "\n" + (isVietnameseUi() ? "Nguồn đồng bộ · " : "Pacing source · ") + sourceName;
-            String readOnlyReason = !selected.getBoolean("identityVerified", true)
-                    ? "\n" + (isVietnameseUi() ? "Chế độ chỉ đọc · " : "Read-only · ")
-                            + selected.getString("identityReason", "Unverified identity")
-                    : "";
             externalInfo.setText(localizedTransport(selected) + "\n"
                     + modeLabel + activeModeText
-                    + host.getString(R.string.display_logical_prefix) + selected.getInt("width") + " × " + selected.getInt("height")
-                    + pacingLine
-                    + savedLine
-                    + requestedLine
-                    + (wireless ? host.getString(R.string.display_wireless_limit) : "")
-                    + readOnlyReason);
-
-            if (diagnosticsTechInfo != null) {
-                var techLines = new ArrayList<String>();
-                float phoneHz = state.getFloat("phoneReportedHz", Float.NaN);
-                if (!Float.isFinite(phoneHz)) {
-                    phoneHz = RefreshRateMonitor.reported(RefreshRateMonitor.display(host, Display.DEFAULT_DISPLAY));
-                }
-                String mismatch = state.getBoolean("androidMetadataMismatch") ? " (metadata mismatch)" : "";
-                techLines.add("Android reported · " + androidHz + mismatch);
-                if (composer != null) {
-                    techLines.add("Qualcomm · " + composer.width() + " × " + composer.height()
-                            + " @ " + RefreshRateMonitor.hz(composer.hz()) + " Hz");
-                }
-                if (sfTiming != null) {
-                    techLines.add("SurfaceFlinger · " + sfTiming.width() + " × " + sfTiming.height()
-                            + " @ " + RefreshRateMonitor.hz(sfTiming.hz()) + " Hz");
-                }
-                if (Float.isFinite(phoneHz)) {
-                    techLines.add("Phone panel reported · " + RefreshRateMonitor.hz(phoneHz) + " Hz");
-                }
-                String rtState = state.getString("highRefreshRuntimeState", "UNKNOWN");
-                String reqState = state.getString("samsungRequestedState", "UNKNOWN");
-                techLines.add("Samsung High Refresh · Runtime · " + rtState + " · Requested · " + reqState);
-                diagnosticsTechInfo.setText(String.join("\n", techLines));
-                diagnosticsTechInfo.setVisibility(View.VISIBLE);
-            }
-        }
-        if (selected != null || virtualSelected) {
-            String capabilityText = state.getString("capability", "");
-            String sourceName = localizedPacingSource(state.getString("pacingSource", ""),
-                    state.getString("pacingOwnership", "NONE"));
-            bindInfoRow(highRefreshInfo, host.getString(R.string.display_high_refresh_prefix), localizedHighRefreshSummary(state),
-                    tooltipForHighRefresh(state));
-            bindInfoRow(backendInfo, host.getString(R.string.display_high_refresh_backend_prefix), localizedHighRefreshBackend(state),
-                    host.getString(R.string.tip_display_backend));
-            bindInfoRow(capabilityInfo, host.getString(R.string.display_capability_prefix), capabilityText,
-                    tooltipForCapability(state, capabilityText));
-            bindInfoRow(pacingSourceInfo, host.getString(R.string.display_pacing_source_prefix), sourceName,
-                    tooltipForPacingSource(state));
-        } else {
-            highRefreshInfo.setVisibility(View.GONE);
-            backendInfo.setVisibility(View.GONE);
-            capabilityInfo.setVisibility(View.GONE);
-            pacingSourceInfo.setVisibility(View.GONE);
+                    + host.getString(R.string.display_logical_prefix) + selected.getInt("width") + " × " + selected.getInt("height"));
         }
         boolean activeHighRefresh = DisplayModule.isHighRefreshToggleOn(state);
         boolean hideHighRefreshSwitch = virtualSelected || internalDexSelected() || phoneSelected()
@@ -1178,7 +1085,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         }
         frameProbe.setRunning(local >= 0);
         renderMeasuredRate();
-        hardwareInfo.setText(localizedHardwareInfo(state) + formatDisplayDiagnostics(state));
         renderPacing(state);
     }
 
@@ -1189,30 +1095,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         syncing = true;
         samsungRefreshSwitch.setChecked(checked);
         syncing = wasSyncing;
-    }
-
-    private String formatDisplayDiagnostics(Bundle state) {
-        var shizukuIds = state.getIntegerArrayList("shizukuDisplayIds");
-        String selId = selected == null ? "—" : "#" + selected.getInt("id");
-        String selType = selected == null ? "—" : selected.getString("typeName", "UNKNOWN");
-        String phys = selected == null ? "" : selected.getString("physical", "");
-        String physSrc = selected == null ? "" : selected.getString("physicalSource", "");
-        String ident = selected == null ? "" : selected.getString("identity", "");
-        String identShort = ident.length() > 10 ? ident.substring(0, 10) + "…" : (ident.isEmpty() ? "—" : ident);
-        boolean verified = selected != null && selected.getBoolean("identityVerified", false);
-        long ageMs = app.shizuku.snapshotAgeMs();
-        long rev = app.shizuku.snapshotRevision();
-        boolean stale = app.shizuku.snapshotStale();
-        String ageText = ageMs < 0 ? "—" : ageMs + " ms";
-        String err = app.shizuku.lastRefreshError();
-        return "\nID Android: " + lastAndroidIds + " · Shizuku: " + (shizukuIds == null ? "[]" : shizukuIds)
-                + "\nSel: " + selId + " (" + selType + ") · Phys: " + (phys.isEmpty() ? "—" : phys)
-                + (physSrc.isEmpty() ? "" : " [" + physSrc + "]")
-                + "\nIdentity: " + identShort + " · Verified: " + verified
-                + " · Rev: " + rev + " · Age: " + ageText
-                + (stale ? " · STALE" : "")
-                + (displayReconnecting ? " · RECONNECTING" : "")
-                + (err.isEmpty() ? "" : " · Err: " + err);
     }
 
     private boolean isVietnameseUi() {
@@ -1425,111 +1307,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         };
     }
 
-    private String localizedHardwareInfo(Bundle state) {
-        String soc = state.getString("cpuSoc", "");
-        int cores = state.getInt("cpuCores", 0);
-        long cpuMhz = state.getLong("cpuMhz", 0);
-        String cpuText;
-        if (!soc.isEmpty() && cores > 0) {
-            cpuText = host.getString(R.string.display_cpu_cores, soc, cores)
-                    + (cpuMhz > 0 ? " · " + cpuMhz + " MHz" : "");
-        } else {
-            cpuText = state.getString("cpu", "—");
-        }
-        String gpuModel = state.getString("gpuModel", "");
-        long gpuMhz = state.getLong("gpuMhz", 0);
-        String gpuText;
-        if (state.containsKey("gpuModel")) {
-            gpuText = (gpuModel.isEmpty() ? host.getString(R.string.display_gpu_unknown) : gpuModel)
-                    + (gpuMhz > 0 ? " · " + gpuMhz + " MHz" : "");
-        } else {
-            gpuText = state.getString("gpu", "—");
-        }
-        return "CPU · " + cpuText + "\nGPU · " + gpuText;
-    }
-
-    private static void bindInfoRow(TextView view, String prefix, String value, String tooltip) {
-        if (view == null) return;
-        if (value == null || value.isEmpty()) {
-            view.setVisibility(View.GONE);
-            return;
-        }
-        String cleanPrefix = prefix.startsWith("\n") ? prefix.substring(1) : prefix;
-        view.setVisibility(View.VISIBLE);
-        view.setText(cleanPrefix + value);
-        HoverTooltips.bind(view, tooltip);
-    }
-
-    private String tooltipForHighRefresh(Bundle state) {
-        String systemState = state.getString("highRefreshSystemState", "UNKNOWN");
-        String ownership = state.getString("highRefreshOwnership", "UNKNOWN");
-        if ("ON".equals(systemState)) {
-            return "EXTERNAL".equals(ownership)
-                    ? host.getString(R.string.tip_display_hr_active_external)
-                    : host.getString(R.string.tip_display_hr_active_managed);
-        }
-        if ("OFF".equals(systemState)) return host.getString(R.string.tip_display_hr_off);
-        if ("SUPPORTED".equals(state.getString("highRefreshCapability"))) {
-            return host.getString(R.string.tip_display_hr_ready);
-        }
-        return host.getString(R.string.tip_display_hr_unknown);
-    }
-
-    private String tooltipForCapability(Bundle state, String capabilityText) {
-        if ("FULL".equals(capabilityText)) return host.getString(R.string.tip_display_cap_full);
-        if ("PARTIAL".equals(capabilityText)) return host.getString(R.string.tip_display_cap_partial);
-        if ("LIMITED".equals(capabilityText)) return host.getString(R.string.tip_display_cap_limited);
-        if ("CONFLICT".equals(state.getString("sfOwnership"))) {
-            String forced = state.getString("pacingForcedId", "");
-            return host.getString(R.string.tip_display_cap_conflict, forced.isEmpty() ? "—" : forced);
-        }
-        return host.getString(R.string.tip_display_cap_unsupported);
-    }
-
-    private String tooltipForPacingSource(Bundle state) {
-        if ("EXTERNAL".equals(state.getString("pacingOwnership"))) {
-            String forced = state.getString("pacingForcedId", "");
-            return host.getString(R.string.tip_display_source_foreign, forced.isEmpty() ? "—" : forced);
-        }
-        String source = state.getString("pacingSource", "NONE");
-        if (DisplayCapability.PacingSource.EXTERNAL_MONITOR.name().equals(source)) {
-            return host.getString(R.string.tip_display_source_external);
-        }
-        if (DisplayCapability.PacingSource.PHONE_PANEL.name().equals(source)) {
-            return host.getString(R.string.tip_display_source_phone);
-        }
-        return host.getString(R.string.tip_display_source_none);
-    }
-
-    private String localizedHighRefreshSummary(Bundle state) {
-        String systemState = state.getString("highRefreshSystemState", "UNKNOWN");
-        String ownership = state.getString("highRefreshOwnership", "UNKNOWN");
-        String stateText = "ON".equals(systemState)
-                ? host.getString(R.string.display_high_refresh_state_on)
-                : "OFF".equals(systemState)
-                        ? host.getString(R.string.display_high_refresh_state_off)
-                        : "SUPPORTED".equals(state.getString("highRefreshCapability"))
-                                ? host.getString(R.string.display_high_refresh_state_ready)
-                                : host.getString(R.string.display_high_refresh_state_unknown);
-        if ("ON".equals(systemState)) {
-            if ("EXTERNAL".equals(ownership)) {
-                return stateText + " · " + host.getString(R.string.display_high_refresh_owner_external);
-            }
-            if ("MANAGED".equals(ownership)) {
-                return stateText + " · " + host.getString(R.string.display_high_refresh_owner_managed);
-            }
-        }
-        return stateText;
-    }
-
-    private String localizedHighRefreshBackend(Bundle state) {
-        String backend = state.getString("highRefreshBackend", "UNKNOWN");
-        String name = localizedBackendName(backend);
-        if ("READ_ONLY".equals(state.getString("highRefreshCapability"))) {
-            return name + host.getString(R.string.display_high_refresh_backend_readonly);
-        }
-        return name;
-    }
 
     private String localizedBackendName(String backend) {
         if ("SAMSUNG_BINDER".equals(backend)) return host.getString(R.string.display_high_refresh_backend_binder);
@@ -1672,7 +1449,12 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         }
         if (scaleSize != null) scaleSize.setEnabled(ready && externalScaleAvailable && scaleSizeOptions.size() > 1);
         if (scaleRatio != null) scaleRatio.setEnabled(ready && externalScaleAvailable && scaleRatioOptions.size() > 1);
-        if (scaleDensity != null) scaleDensity.setEnabled(ready && externalScaleAvailable && scaleDensityOptions.size() > 1);
+        if (scaleDensity != null) {
+            scaleDensity.setEnabled(phone || (ready && externalScaleAvailable && scaleDensityOptions.size() > 1));
+        }
+        if (phoneRatioSpinner != null) {
+            phoneRatioSpinner.setEnabled(phone);
+        }
         if (scaleReset != null) {
             scaleReset.setVisibility(phone || externalScaleAvailable ? View.VISIBLE : View.GONE);
             scaleReset.setEnabled(ready && (phone ? app.shizuku.connected() && state.getBoolean("journal")
@@ -1702,12 +1484,16 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         boolean visibleScale = scale != null && app.shizuku.connected();
         scaleTopRow.setVisibility(visibleScale ? View.VISIBLE : View.GONE);
         bottomRightCell.setVisibility(phone || visibleScale ? View.VISIBLE : View.GONE);
-        scaleDensity.setVisibility(phone ? View.GONE : View.VISIBLE);
-        phoneDensityValue.setVisibility(phone ? View.VISIBLE : View.GONE);
-        String dpiTitle = host.getString(R.string.display_scale_density);
-        densityLabel.setText(phone ? host.getString(R.string.display_readonly_field, dpiTitle) : dpiTitle);
-        densityLabel.setLabelFor(phone ? phoneDensityValue.getId() : scaleDensity.getId());
-        if (phone) renderPhoneDisplayInfo();
+        scaleDensity.setVisibility(View.VISIBLE);
+        densityLabel.setText(host.getString(R.string.display_scale_density));
+        densityLabel.setLabelFor(scaleDensity.getId());
+        if (phone) {
+            scaleFingerprint = "";
+            hasDraftScaleSelection = false;
+            renderPhoneDisplayInfo();
+            setPacingEnabled(state);
+            return;
+        }
         if (!visibleScale) {
             setPacingEnabled(state);
             return;
@@ -1770,7 +1556,9 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         ModeSpec active = ModeSpec.parse(selected.getString("pacingTiming", ""));
         if (active == null) active = ModeSpec.of(RefreshRateMonitor.active(selected));
         String ratio = active == null ? "" : DexScaleController.simplifiedRatio(active.width(), active.height());
-        phoneRatioValue.setText(ratio.isEmpty() ? "—" : ratio);
+        if (phoneRatioSpinner != null) {
+            setReadOnlyValue(phoneRatioSpinner, ratio.isEmpty() ? "—" : ratio);
+        }
 
         var metrics = new DisplayMetrics();
         Display display = RefreshRateMonitor.display(host.getApplicationContext(), Display.DEFAULT_DISPLAY);
@@ -1779,7 +1567,9 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             display.getRealMetrics(metrics);
             dpi = metrics.densityDpi;
         }
-        phoneDensityValue.setText(dpi > 0 ? host.getString(R.string.display_current_dpi, dpi) : "—");
+        if (scaleDensity != null) {
+            setReadOnlyValue(scaleDensity, dpi > 0 ? host.getString(R.string.display_current_dpi, dpi) : "—");
+        }
     }
 
     private void renderInternalDexInfo() {
@@ -1804,7 +1594,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private void setReadOnlyValue(Spinner spinner, String label) {
         var adapter = spinner.getAdapter();
         if (adapter == null || adapter.getCount() != 1 || !label.equals(adapter.getItem(0))) {
+            boolean wasSyncing = syncing;
+            syncing = true;
             data(spinner, List.of(label), 0);
+            syncing = wasSyncing;
         }
     }
 
@@ -1845,7 +1638,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void onScaleDensityChanged() {
-        if (scaleDensityOptions.isEmpty() || scaleDensity == null) return;
+        if (phoneSelected() || scaleDensityOptions.isEmpty() || scaleDensity == null) return;
         int dIdx = scaleDensity.getSelectedItemPosition();
         if (dIdx < 0 || dIdx >= scaleDensityOptions.size()) return;
         hasDraftScaleSelection = true;

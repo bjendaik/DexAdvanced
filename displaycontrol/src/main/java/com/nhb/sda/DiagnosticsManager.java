@@ -9,8 +9,27 @@ final class DiagnosticsManager {
     private final Context context;
     private final ArrayDeque<String> events = new ArrayDeque<>();
     private DisplayModule.Operation lastFailedOperation;
+    private double lastMeasuredFps = Double.NaN;
+    private int lastFpsDisplayId = -1;
+    private String lastSelectedIdentity = "";
 
     DiagnosticsManager(Context context) { this.context = context; }
+
+    synchronized void recordFps(int displayId, double fps) {
+        if (displayId >= 0 && Double.isFinite(fps) && fps > 0) {
+            lastFpsDisplayId = displayId;
+            lastMeasuredFps = fps;
+        }
+    }
+
+    synchronized void clearFps() {
+        lastFpsDisplayId = -1;
+        lastMeasuredFps = Double.NaN;
+    }
+
+    synchronized void recordSelected(String identity) {
+        lastSelectedIdentity = identity == null ? "" : identity;
+    }
 
     synchronized void log(String line) {
         if (line == null || line.trim().isEmpty()) return;
@@ -26,6 +45,113 @@ final class DiagnosticsManager {
     }
 
     synchronized DisplayModule.Operation lastFailedOperation() { return lastFailedOperation; }
+
+    private static String clip(String value, int max) {
+        if (value == null) return "";
+        String clean = value.replace('\n', ' ').replace('\r', ' ').trim();
+        return clean.length() <= max ? clean : clean.substring(0, max - 1) + "…";
+    }
+
+    private static String shortId(String id) {
+        if (id == null || id.isEmpty()) return "none";
+        return id.length() > 14 ? id.substring(0, 14) + "…" : id;
+    }
+
+    synchronized java.util.List<String> bugReportLines(Bundle state, DisplayProfileManager profiles) {
+        var lines = new java.util.ArrayList<String>();
+        var app = DexApplication.from(context);
+        Bundle s = state == null ? new Bundle() : state;
+        String failName = lastFailedOperation == null ? "none" : lastFailedOperation.name();
+        String fpsText = Double.isFinite(lastMeasuredFps) && lastMeasuredFps > 0
+                ? String.format(java.util.Locale.US, "%.2f (display #%d)", lastMeasuredFps, lastFpsDisplayId)
+                : "none";
+        lines.add(clip("env Android=" + Build.VERSION.RELEASE + "/SDK" + Build.VERSION.SDK_INT
+                + " model=" + Build.MODEL + " oneUi=" + oneUi()
+                + " shizuku=" + app.shizuku.label() + " uid=" + s.getInt("uid", -1)
+                + " dex=" + s.getBoolean("dex") + " lastFail=" + failName
+                + " modeUnavailable=" + valueOrDash(s.getString("modeUnavailable", "")), 480));
+
+        String token = s.getString("token", "");
+        lines.add(clip("trial active=" + (!token.isEmpty())
+                + " recovering=" + s.getBoolean("recovering")
+                + " verified=" + s.getBoolean("verified")
+                + " verifiedMode=" + valueOrDash(s.getString("verifiedMode", ""))
+                + " requested=" + valueOrDash(s.getString("requested", ""))
+                + " target=" + shortId(s.getString("target", ""))
+                + " samsungSession=" + s.getBoolean("samsungSession")
+                + " fps=" + fpsText + " sel=" + shortId(lastSelectedIdentity), 480));
+
+        lines.add(clip("highRefresh state=" + s.getString("highRefreshSystemState", "UNKNOWN")
+                + " owner=" + s.getString("highRefreshOwnership", "UNKNOWN")
+                + " backend=" + s.getString("highRefreshBackend", "UNKNOWN")
+                + " cap=" + s.getString("highRefreshCapability", "UNKNOWN")
+                + " runtime=" + s.getString("highRefreshRuntimeState", "UNKNOWN")
+                + " requested=" + s.getString("samsungRequestedState", "UNKNOWN")
+                + " getter=" + s.getString("samsungGetterResult", "UNKNOWN")
+                + " dp=" + valueOrDash(s.getString("displayPortState", ""))
+                + " reason=" + valueOrDash(s.getString("highRefreshUnverifiedReason", "")), 480));
+
+        lines.add(clip("sf qualcommApi=" + s.getBoolean("qualcommApiSupported")
+                + " dmsApi=" + s.getBoolean("dmsApiSupported")
+                + " cap=" + s.getString("capability", "UNKNOWN")
+                + " pacingSource=" + s.getString("pacingSource", "NONE")
+                + " pacingOwner=" + s.getString("pacingOwnership", "NONE")
+                + " forced=" + valueOrDash(s.getString("pacingForcedId", ""))
+                + " active=" + valueOrDash(s.getString("pacingActiveSourceId", ""))
+                + " pacingRate=" + s.getInt("pacingRate", 0)
+                + " rev=" + app.shizuku.snapshotRevision()
+                + " ageMs=" + app.shizuku.snapshotAgeMs(), 480));
+
+        var shizukuIds = s.getIntegerArrayList("shizukuDisplayIds");
+        lines.add(clip("ids shizuku=" + (shizukuIds == null ? "[]" : shizukuIds.toString())
+                + " msg=" + valueOrDash(s.getString("message", ""))
+                + " err=" + valueOrDash(app.shizuku.lastRefreshError()), 480));
+
+        var screens = RefreshRateMonitor.screens(s);
+        int maxScreens = Math.min(screens.size(), 3);
+        for (int i = 0; i < maxScreens; i++) {
+            Bundle sc = screens.get(i);
+            var active = RefreshRateMonitor.active(sc);
+            String physTiming = sc.getString("composerTiming", sc.getString("pacingTiming", "—"));
+            lines.add(clip("display #" + sc.getInt("id") + " " + sc.getString("typeName", "?")
+                    + " id=" + shortId(sc.getString("identity", ""))
+                    + " phys=" + valueOrDash(sc.getString("physical", ""))
+                    + " name=" + valueOrDash(sc.getString("name", ""))
+                    + " logic=" + sc.getInt("width") + "x" + sc.getInt("height")
+                    + " dpi=" + sc.getInt("baseDpi", sc.getInt("dpi", 0))
+                    + "/" + sc.getInt("initDpi", 0)
+                    + " active=" + RefreshRateMonitor.resolution(active)
+                    + " physTiming=" + valueOrDash(physTiming)
+                    + " androidHz=" + RefreshRateMonitor.hz(sc.getFloat("reported"))
+                    + " ddc=" + valueOrDash(sc.getString("ddc", "")), 480));
+            var modes = new java.util.ArrayList<String>();
+            for (var m : RefreshRateMonitor.modes(sc)) {
+                ModeSpec spec = ModeSpec.of(m);
+                if (spec != null) modes.add(spec.width() + "x" + spec.height() + "@" + RefreshRateMonitor.hz(spec.hz()));
+                if (modes.size() >= 18) break;
+            }
+            if (!modes.isEmpty()) {
+                lines.add(clip("modes #" + sc.getInt("id") + ": " + String.join(", ", modes), 480));
+            }
+        }
+
+        if (profiles != null) {
+            lines.add(clip("savedProfiles: " + profiles.diagnosticSummary(), 480));
+        }
+        if (!events.isEmpty()) {
+            var tail = new java.util.ArrayList<String>();
+            int skip = Math.max(0, events.size() - 5);
+            int idx = 0;
+            for (String e : events) {
+                if (idx++ >= skip) tail.add(e);
+            }
+            lines.add(clip("events: " + String.join(" | ", tail), 480));
+        }
+        if (lines.size() > 12) {
+            return java.util.List.copyOf(lines.subList(lines.size() - 12, lines.size()));
+        }
+        return lines;
+    }
 
     synchronized String report(Bundle state) {
         var app = DexApplication.from(context);

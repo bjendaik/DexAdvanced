@@ -120,6 +120,34 @@ public class DisplaySyncStateTest {
     }
 
     @Test
+    public void formatsSupportedModesTooltipGroupsDedupesAndSorts() {
+        org.junit.Assert.assertEquals("", DisplayPanel.formatSupportedModesTooltip("Q27G40ZE", null, true));
+        org.junit.Assert.assertEquals("", DisplayPanel.formatSupportedModesTooltip("Q27G40ZE", java.util.List.of(), false));
+
+        var modes = java.util.List.of(
+                new ModeSpec(1920, 1080, 120f),
+                new ModeSpec(1280, 720, 60f),
+                new ModeSpec(2560, 1440, 100f),
+                new ModeSpec(2560, 1440, 60f),
+                new ModeSpec(2560, 1440, 60.01f), // duplicate within tolerance
+                new ModeSpec(2560, 1440, 75f),
+                new ModeSpec(1920, 1080, 50f),
+                new ModeSpec(1920, 1080, 60f),
+                new ModeSpec(1280, 720, 50f)
+        );
+        String expectedVi = "Q27G40ZE\n\nChế độ màn hình hỗ trợ\n\n"
+                + "2560 × 1440: 60, 75, 100 Hz\n"
+                + "1920 × 1080: 50, 60, 120 Hz\n"
+                + "1280 × 720: 50, 60 Hz";
+        String expectedEn = "Q27G40ZE\n\nSupported display modes\n\n"
+                + "2560 × 1440: 60, 75, 100 Hz\n"
+                + "1920 × 1080: 50, 60, 120 Hz\n"
+                + "1280 × 720: 50, 60 Hz";
+        org.junit.Assert.assertEquals(expectedVi, DisplayPanel.formatSupportedModesTooltip("Q27G40ZE", modes, true));
+        org.junit.Assert.assertEquals(expectedEn, DisplayPanel.formatSupportedModesTooltip("Q27G40ZE", modes, false));
+    }
+
+    @Test
     public void validatesFpsTextStrictlyBeforeShowingHeaderBadge() {
         assertFalse(DisplayPanel.isValidFpsText(null));
         assertFalse(DisplayPanel.isValidFpsText(""));

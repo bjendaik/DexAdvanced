@@ -98,6 +98,20 @@ final class DisplayProfileManager {
         if (valid(identity)) prefs.edit().putBoolean(identity + ".auto", value).apply();
     }
 
+    String diagnosticSummary() {
+        var entries = new java.util.ArrayList<String>();
+        for (String key : prefs.getAll().keySet()) {
+            if (!key.endsWith(".mode")) continue;
+            String id = key.substring(0, key.length() - 5);
+            ModeSpec m = mode(id);
+            if (m == null) continue;
+            String shortId = id.length() > 14 ? id.substring(0, 14) + "…" : id;
+            String auto = auto(id) ? "auto=on" : "auto=off";
+            entries.add(shortId + "=" + m.width() + "x" + m.height() + "@" + RefreshRateMonitor.hz(m.hz()) + "Hz(" + auto + ")");
+        }
+        return entries.isEmpty() ? "none" : String.join(", ", entries);
+    }
+
     JSONObject exportConfig() { return new JSONObject(prefs.getAll()); }
 
     SharedPreferences.Editor prepareRestore(JSONObject data) throws JSONException {

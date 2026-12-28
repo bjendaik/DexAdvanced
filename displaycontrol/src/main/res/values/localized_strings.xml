@@ -11,7 +11,7 @@
     <string name="display_signal_missing">Display signal refresh rate · —</string>
     <string name="display_signal_prefix">Display signal refresh rate · </string>
     <string name="display_app_pacing">App frame pacing</string>
-    <string name="display_high_refresh_on">Turn on Samsung High Refresh</string>
+    <string name="display_high_refresh_on">Samsung High Refresh</string>
     <string name="display_high_refresh_off">Turn off Samsung High Refresh</string>
     <string name="display_high_refresh_legacy_on">Turn on High Refresh (Phone Panel)</string>
     <string name="display_high_refresh_legacy_off">Turn off High Refresh (Phone Panel)</string>
@@ -27,10 +27,10 @@
     <string name="display_refresh_rate">Refresh rate</string>
     <string name="display_apply">Apply</string>
     <string name="display_cancel">Cancel</string>
-    <string name="display_keep">Keep changes</string>
+    <string name="display_keep">Keep</string>
     <string name="display_no_pacing">No frame pacing data</string>
-    <string name="display_auto_apply">Reapply settings when the matching DeX display connects</string>
-    <string name="display_dex_screen_off">Turn off phone screen on DeX</string>
+    <string name="display_auto_apply">Auto-apply profile</string>
+    <string name="display_dex_screen_off">Turn off phone screen</string>
     <string name="display_scale_section">DeX Scale (Logical resolution · No flicker)</string>
     <string name="display_scale_size">DeX resolution</string>
     <string name="display_scale_ratio">Aspect ratio</string>
@@ -78,10 +78,10 @@
     <string name="display_high_refresh_backend_readonly"> (Read-only)</string>
     <string name="display_high_refresh_backend_unknown">Unavailable</string>
     <string name="display_high_refresh_off_external">Turn off external High Refresh</string>
-    <string name="display_high_refresh_external_confirm_title">Turn off externally enabled High Refresh?</string>
-    <string name="display_high_refresh_external_confirm_body">High Refresh is currently enabled externally (for example via Good Lock MultiStar). Continuing will turn off that setting via %1$s.</string>
+    <string name="display_high_refresh_external_confirm_title">Turn off externally enabled Samsung High Refresh?</string>
+    <string name="display_high_refresh_external_confirm_body">Samsung High Refresh is currently enabled externally. Continuing will turn it off via %1$s.</string>
     <string name="display_high_refresh_external_confirm_action">Turn off</string>
-    <string name="display_high_refresh_readonly_notice">Only a read-only backend is verified (%1$s). Turn off High Refresh directly in Good Lock MultiStar.</string>
+    <string name="display_high_refresh_readonly_notice">Only a read-only backend is verified (%1$s). Turn off Samsung High Refresh directly in system settings.</string>
     <string name="display_transport_hdmi">HDMI</string>
     <string name="display_transport_dp">DisplayPort (possibly over USB-C)</string>
     <string name="display_transport_usbc">USB-C</string>
@@ -132,7 +132,7 @@
     <string name="tip_display_source_foreign">Display state is synced with another app holding SurfaceFlinger pacing (%1$s). DexAdvanced will not overwrite it.</string>
     <string name="tip_display_source_none">Android Default: Standard system frame-rate scheduling.</string>
     <string name="tip_display_hardware">Detected SoC, active CPU cores, GPU model, and current clock frequencies.</string>
-    <string name="tip_display_high_refresh_btn">Enable or disable DeX high-resolution/high-refresh unlock (or fall back to Phone Panel Pacing when Samsung API is absent).</string>
+    <string name="tip_display_high_refresh_btn">Enable or disable Samsung High Refresh unlock for external DeX displays.</string>
     <string name="tip_display_scale_size">Change logical DeX workspace resolution via WindowManager instantly with zero display flicker.</string>
     <string name="tip_display_scale_ratio">Select the target aspect ratio for DeX logical scaling (16:9, 16:10, 21:9, 32:9, 4:3).</string>
     <string name="tip_display_scale_density">Adjust DeX UI density (DPI), including high DPI steps up to 640 DPI for 2K and 4K monitors.</string>
@@ -140,8 +140,8 @@
     <string name="tip_display_apply">Apply the selected DeX scale, DPI, and refresh rate; refresh changes include a 15-second auto-rollback safety timer.</string>
     <string name="tip_display_scale_reset">Reset DeX logical size and DPI back to the monitor\'s default baseline.</string>
     <string name="tip_display_phone_default">Restore Android\'s default resolution and refresh rate for the built-in phone display.</string>
-    <string name="tip_display_auto_apply">Automatically reapply your saved refresh profile whenever this exact DeX display reconnects.</string>
-    <string name="tip_display_dex_screen_off">Keep the phone\'s physical screen off while DeX runs (auto-wakes briefly for biometric prompts).</string>
+    <string name="tip_display_auto_apply">Automatically reapply the saved profile when the matching DeX display is connected.</string>
+    <string name="tip_display_dex_screen_off">Automatically turn off the phone screen while using DeX.</string>
     <string name="tip_display_phone_resolution">Choose a resolution supported by the phone display.</string>
     <string name="tip_display_phone_modes_apply">Apply the selected resolution and refresh rate to the phone display.</string>
 </resources>

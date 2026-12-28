@@ -249,6 +249,10 @@ public final class DisplayModule {
     @Nullable
     public Operation lastFailedOperation() { return app.diagnostics.lastFailedOperation(); }
 
+    public java.util.List<String> bugReportLines() {
+        return app.diagnostics.bugReportLines(app.shizuku.snapshot(), app.profiles);
+    }
+
     Trial trial() {
         Bundle snapshot = app.shizuku.snapshot();
         String token = snapshot.getString("token", "");
