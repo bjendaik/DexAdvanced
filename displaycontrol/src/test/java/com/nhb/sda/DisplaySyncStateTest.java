@@ -197,4 +197,12 @@ public class DisplaySyncStateTest {
         org.junit.Assert.assertEquals(m100, DisplayOptions.pickerMode(choices, m60, m100));
         org.junit.Assert.assertEquals(m60, DisplayOptions.pickerMode(choices, m60, null));
     }
+
+    @Test
+    public void toastFeedbackIsRestrictedToFailuresAndPartialSuccess() {
+        assertFalse(DisplayPanel.shouldShowToastFeedback(true, false));
+        assertTrue(DisplayPanel.shouldShowToastFeedback(false, false));
+        assertTrue(DisplayPanel.shouldShowToastFeedback(true, true));
+        assertTrue(DisplayPanel.shouldShowToastFeedback(false, true));
+    }
 }
