@@ -90,7 +90,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private final java.util.IdentityHashMap<Spinner, Integer> spinnerLastPos = new java.util.IdentityHashMap<>();
     private long scaleRequestToken;
     private long pacingRequestToken;
-    private final Runnable settledRefresh = () -> { if (visible) app.shizuku.refresh(); };
     private String confirmationToken;
     private final Runnable updateConfirmation = this::renderConfirmation;
     private List<ModeSpec> pacingChoices = new ArrayList<>();
@@ -104,6 +103,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private String displayPreference = "";
     private String fingerprint = "";
     private boolean syncing, visible;
+    private final Runnable settledRefresh = () -> { if (visible) app.shizuku.refresh(); };
 
     private record PacingKey(String screen, String topology, String physicalTiming,
                              String composerTiming, String samsungTarget, String confirmed,
