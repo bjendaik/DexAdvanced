@@ -38,7 +38,7 @@ public final class TelemetryWidget extends AppWidgetProvider {
                     ? context.getString(R.string.display_widget_source_miracast)
                     : context.getString(R.string.display_widget_source_android);
         } else if (screen != null && "EXTERNAL".equals(snapshot.getString("highRefreshOwnership"))) {
-            source = source + " · MultiStar";
+            source = source + " · External";
         } else if (screen != null && DisplayCapability.PacingSource.PHONE_PANEL.name().equals(snapshot.getString("pacingSource"))) {
             source = source + " · Phone Panel";
         }

@@ -83,10 +83,63 @@ public class DisplaySyncStateTest {
 
     @Test
     public void formatsEmbeddedVirtualFpsCleanly() {
-        org.junit.Assert.assertEquals("— FPS", DisplayPanel.formatVirtualFps(""));
-        org.junit.Assert.assertEquals("— FPS", DisplayPanel.formatVirtualFps(null));
+        org.junit.Assert.assertEquals("", DisplayPanel.formatVirtualFps(""));
+        org.junit.Assert.assertEquals("", DisplayPanel.formatVirtualFps(null));
+        org.junit.Assert.assertEquals("", DisplayPanel.formatVirtualFps("--"));
+        org.junit.Assert.assertEquals("", DisplayPanel.formatVirtualFps("— FPS"));
         org.junit.Assert.assertEquals("60 FPS", DisplayPanel.formatVirtualFps("60 fps"));
         org.junit.Assert.assertEquals("100 FPS", DisplayPanel.formatVirtualFps("100"));
         org.junit.Assert.assertEquals("120 FPS", DisplayPanel.formatVirtualFps("120 FPS"));
+    }
+
+    @Test
+    public void validatesFpsTextStrictlyBeforeShowingHeaderBadge() {
+        assertFalse(DisplayPanel.isValidFpsText(null));
+        assertFalse(DisplayPanel.isValidFpsText(""));
+        assertFalse(DisplayPanel.isValidFpsText("   "));
+        assertFalse(DisplayPanel.isValidFpsText("--"));
+        assertFalse(DisplayPanel.isValidFpsText("—"));
+        assertFalse(DisplayPanel.isValidFpsText("-- FPS"));
+        assertFalse(DisplayPanel.isValidFpsText("— FPS"));
+        assertTrue(DisplayPanel.isValidFpsText("60 FPS"));
+        assertTrue(DisplayPanel.isValidFpsText("100"));
+        assertTrue(DisplayPanel.isValidFpsText("120.5 FPS"));
+    }
+
+    @Test
+    public void phoneScreenWakePolicyPreventsOverlappingOrPrematureResume() {
+        var policy = new PhoneScreenWakeGuard.PolicyState();
+        assertTrue(policy.beginTransaction());
+        assertFalse(policy.beginTransaction()); // overlapping tx does not re-pause
+        assertTrue(policy.isPaused());
+        assertFalse(policy.endTransaction(true)); // first tx ends, second still active -> stay paused
+        var trialHold = policy.setTrialHeld(true, true);
+        assertFalse(trialHold.getFirst()); // already paused
+        assertFalse(trialHold.getSecond()); // do not resume
+        assertFalse(policy.endTransaction(true)); // trial still held -> stay paused
+        var release = policy.setTrialHeld(false, true);
+        assertTrue(release.getSecond()); // resumes screen-off only when user enabled it
+        assertFalse(policy.isPaused());
+
+        // When user has screen-off disabled, never resume screen-off after tx.
+        assertTrue(policy.beginTransaction());
+        assertFalse(policy.endTransaction(false));
+        assertFalse(policy.isPaused());
+
+        // Disconnect clears stuck holds cleanly.
+        assertTrue(policy.beginTransaction());
+        policy.setTrialHeld(true, true);
+        assertTrue(policy.resetForDisconnect(true));
+        assertFalse(policy.isPaused());
+    }
+
+    @Test
+    public void pickerModePreservesUnappliedHzDraftAcrossRefresh() {
+        var m60 = new ModeSpec(2560, 1440, 60f);
+        var m100 = new ModeSpec(2560, 1440, 100f);
+        var m120 = new ModeSpec(2560, 1440, 120f);
+        var choices = java.util.List.of(m60, m100, m120);
+        org.junit.Assert.assertEquals(m100, DisplayOptions.pickerMode(choices, m60, m100));
+        org.junit.Assert.assertEquals(m60, DisplayOptions.pickerMode(choices, m60, null));
     }
 }

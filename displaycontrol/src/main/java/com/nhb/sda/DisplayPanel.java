@@ -43,11 +43,15 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private final DexApplication app;
     private final DisplayModule module;
     private Context panelContext;
+    private boolean panelDark;
     private ScrollView page;
     private int scrollPosition;
     private boolean hostStarted;
     private ModeSpec draftMode;
     private PacingKey draftKey;
+    private ModeSpec draftRateMode;
+    private String draftRateIdentity = "";
+    private boolean hasDraftRateSelection;
     private TextView androidRates;
     private TextView connection, connectionWarning, readOnlyWarning, externalHz, externalInfo, status, signalHz, hardwareInfo;
     private TextView highRefreshInfo, backendInfo, capabilityInfo, pacingSourceInfo, diagnosticsTechInfo;
@@ -55,8 +59,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private LinearLayout diagnosticsBody;
     private boolean diagnosticsExpanded;
     private FrameProbe frameProbe;
-    private TextView selectedFpsView;
-    private String currentFpsText = "— FPS";
+    private TextView fpsText;
+    private String currentFpsText = "";
     private List<String> displayLabels = new ArrayList<>();
     private final List<ResponsiveButtonRow> actionButtonRows = new ArrayList<>();
     private double localFps = Double.NaN;
@@ -214,16 +218,20 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         configuration.uiMode = (configuration.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
                 | (dark ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
         panelContext = new ContextThemeWrapper(context.createConfigurationContext(configuration), R.style.Theme_Dex);
+        panelDark = dark;
         fingerprint = "";
         scaleFingerprint = "";
         scaleDisplayIdentity = "";
         selectedScaleTier = DexScaleController.ResolutionTier.DEFAULT;
         selectedScaleDpi = 0;
         hasDraftScaleSelection = false;
+        draftRateMode = null;
+        draftRateIdentity = "";
+        hasDraftRateSelection = false;
         spinnerLastPos.clear();
         actionButtonRows.clear();
-        selectedFpsView = null;
-        currentFpsText = "— FPS";
+        fpsText = null;
+        currentFpsText = "";
         displayLabels = new ArrayList<>();
         scaleRatioOptions = new ArrayList<>();
         scaleSizeOptions = new ArrayList<>();
@@ -275,14 +283,32 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         var columns = new DisplayColumns(panelContext);
         root.addView(columns);
 
-        // Card 1: Display Device (Spinner with embedded FPS + 3 switches)
+        // Card 1: Display Device (heading row with right-aligned FPS + bordered Spinner + 3 switches)
         LinearLayout deviceCard = Ui.card(columns.left, surface);
-        Ui.heading(deviceCard, host.getString(R.string.display_device), 20).setId(R.id.display_tour_info);
-        Ui.space(deviceCard, 6);
+        LinearLayout deviceHeaderRow = new LinearLayout(panelContext);
+        deviceHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
+        deviceHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView deviceTitle = Ui.heading(deviceHeaderRow, host.getString(R.string.display_device), 20);
+        deviceTitle.setId(R.id.display_tour_info);
+        deviceTitle.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        fpsText = new TextView(panelContext);
+        fpsText.setTextSize(14);
+        fpsText.setSingleLine(true);
+        fpsText.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        fpsText.setTextColor(dark ? Color.parseColor("#90CAF9") : Color.parseColor("#1565C0"));
+        fpsText.setTypeface(fpsText.getTypeface(), android.graphics.Typeface.BOLD);
+        fpsText.setVisibility(View.GONE);
+        fpsText.setPadding(Ui.dp(panelContext, 8), 0, 0, 0);
+        deviceHeaderRow.addView(fpsText, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        deviceCard.addView(deviceHeaderRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        Ui.space(deviceCard, 8);
         displays = new Spinner(panelContext, Spinner.MODE_DROPDOWN);
         displays.setId(View.generateViewId());
         displays.setMinimumHeight(Ui.dp(panelContext, 48));
         displays.setContentDescription(host.getString(R.string.display_choose));
+        styleSpinner(displays, dark);
         displays.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) {
                 if (syncing || isProgrammaticSpinnerEcho(spinnerLastPos.get(displays), i)) return;
@@ -298,8 +324,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             localFps = fps;
             localFpsAt = android.os.SystemClock.elapsedRealtime();
         });
-        deviceCard.addView(frameProbe, new LinearLayout.LayoutParams(Ui.dp(panelContext, 4), Ui.dp(panelContext, 4)));
-        Ui.space(deviceCard, 6);
+        deviceCard.addView(frameProbe, new LinearLayout.LayoutParams(1, 1));
+        Ui.space(deviceCard, 8);
         samsungSwitchExpected = DisplayModule.isHighRefreshToggleOn(app.shizuku.snapshot());
         samsungRefreshSwitch = Ui.toggle(deviceCard, "Samsung High Refresh", samsungSwitchExpected,
                 this::onSamsungSwitchChanged);
@@ -390,7 +416,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         card.addView(phoneSizeBox);
 
         ScaleFields fields = scaleFields(card, accent, this::onScaleSizeChanged, this::onScaleRatioChanged,
-                () -> setPacingEnabled(app.shizuku.snapshot()), this::onScaleDensityChanged,
+                this::onPacingRateDraftChanged, this::onScaleDensityChanged,
                 this::applyCombined, this::restoreDisplayDefaults);
         scaleTopRow = fields.topRow();
         scaleTopRow.setVisibility(View.GONE);
@@ -489,27 +515,27 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             MaterialButton reset = entry.reset();
             if (wide) {
                 row.setGravity(Gravity.END);
-                var lpApply = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                lpApply.setMarginEnd(gap);
                 var lpReset = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                apply.setLayoutParams(lpApply);
+                lpReset.setMarginEnd(gap);
+                var lpApply = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                 reset.setLayoutParams(lpReset);
-                apply.setPadding(padH, apply.getPaddingTop(), padH, apply.getPaddingBottom());
+                apply.setLayoutParams(lpApply);
                 reset.setPadding(padH, reset.getPaddingTop(), padH, reset.getPaddingBottom());
-                apply.setCornerRadius(Ui.dp(panelContext, 20));
+                apply.setPadding(padH, apply.getPaddingTop(), padH, apply.getPaddingBottom());
                 reset.setCornerRadius(Ui.dp(panelContext, 20));
+                apply.setCornerRadius(Ui.dp(panelContext, 20));
             } else {
                 row.setGravity(Gravity.FILL_HORIZONTAL);
-                var lpApply = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                lpApply.setMarginEnd(gap / 2);
                 var lpReset = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                lpReset.setMarginStart(gap / 2);
-                apply.setLayoutParams(lpApply);
+                lpReset.setMarginEnd(gap / 2);
+                var lpApply = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                lpApply.setMarginStart(gap / 2);
                 reset.setLayoutParams(lpReset);
-                apply.setCornerRadius(Ui.dp(panelContext, 12));
+                apply.setLayoutParams(lpApply);
                 reset.setCornerRadius(Ui.dp(panelContext, 12));
+                apply.setCornerRadius(Ui.dp(panelContext, 12));
             }
         }
     }
@@ -549,15 +575,15 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         Spinner density = spinner(densityCell, densityLabel, changeDensity);
         card.addView(bottom);
 
-        Ui.space(card, 6);
+        Ui.space(card, 8);
         var buttons = new LinearLayout(panelContext);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
-        var applyButton = Ui.button(buttons, host.getString(R.string.display_apply), accent, apply);
         var resetButton = Ui.button(buttons, host.getString(R.string.display_scale_reset), accent, reset);
-        applyButton.setMinHeight(Ui.dp(panelContext, 44));
+        var applyButton = Ui.button(buttons, host.getString(R.string.display_apply), accent, apply);
         resetButton.setMinHeight(Ui.dp(panelContext, 44));
-        applyButton.setAllCaps(false);
+        applyButton.setMinHeight(Ui.dp(panelContext, 44));
         resetButton.setAllCaps(false);
+        applyButton.setAllCaps(false);
         actionButtonRows.add(new ResponsiveButtonRow(buttons, applyButton, resetButton));
         card.addView(buttons, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -588,11 +614,79 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         return expectedPos != null && expectedPos == reportedPos;
     }
 
+    private void styleSpinner(Spinner spinner, boolean dark) {
+        int strokePx = Math.max(1, Ui.dp(panelContext, 1));
+        float radius = Ui.dp(panelContext, 10);
+        var enabledBox = new GradientDrawable();
+        enabledBox.setShape(GradientDrawable.RECTANGLE);
+        enabledBox.setCornerRadius(radius);
+        enabledBox.setColor(dark ? Color.parseColor("#1E2430") : Color.parseColor("#FFFFFF"));
+        enabledBox.setStroke(strokePx, dark ? Color.parseColor("#4B5563") : Color.parseColor("#B0BEC5"));
+
+        var disabledBox = new GradientDrawable();
+        disabledBox.setShape(GradientDrawable.RECTANGLE);
+        disabledBox.setCornerRadius(radius);
+        disabledBox.setColor(dark ? Color.parseColor("#161B22") : Color.parseColor("#F1F3F5"));
+        disabledBox.setStroke(strokePx, dark ? Color.parseColor("#2D333B") : Color.parseColor("#D0D7DE"));
+
+        var chevronEnabled = new ChevronDrawable(dark ? Color.parseColor("#CBD5E1") : Color.parseColor("#475569"),
+                Ui.dp(panelContext, 1.6f));
+        var chevronDisabled = new ChevronDrawable(dark ? Color.parseColor("#475569") : Color.parseColor("#94A3B8"),
+                Ui.dp(panelContext, 1.6f));
+
+        var enabledLayer = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{enabledBox, chevronEnabled});
+        int arrowSize = Ui.dp(panelContext, 16);
+        int arrowRight = Ui.dp(panelContext, 10);
+        enabledLayer.setLayerSize(1, arrowSize, arrowSize);
+        enabledLayer.setLayerGravity(1, Gravity.END | Gravity.CENTER_VERTICAL);
+        enabledLayer.setLayerInsetEnd(1, arrowRight);
+
+        var disabledLayer = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{disabledBox, chevronDisabled});
+        disabledLayer.setLayerSize(1, arrowSize, arrowSize);
+        disabledLayer.setLayerGravity(1, Gravity.END | Gravity.CENTER_VERTICAL);
+        disabledLayer.setLayerInsetEnd(1, arrowRight);
+
+        var states = new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{-android.R.attr.state_enabled}, disabledLayer);
+        states.addState(new int[0], enabledLayer);
+        spinner.setBackground(states);
+        spinner.setPadding(Ui.dp(panelContext, 10), Ui.dp(panelContext, 2), Ui.dp(panelContext, 30), Ui.dp(panelContext, 2));
+    }
+
+    private static final class ChevronDrawable extends android.graphics.drawable.Drawable {
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path path = new android.graphics.Path();
+
+        ChevronDrawable(int color, float strokeWidth) {
+            paint.setColor(color);
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeWidth(strokeWidth);
+            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+        }
+
+        @Override public void draw(android.graphics.Canvas canvas) {
+            var b = getBounds();
+            float w = b.width();
+            float h = b.height();
+            path.reset();
+            path.moveTo(b.left + w * 0.22f, b.top + h * 0.38f);
+            path.lineTo(b.left + w * 0.50f, b.top + h * 0.66f);
+            path.lineTo(b.left + w * 0.78f, b.top + h * 0.38f);
+            canvas.drawPath(path, paint);
+        }
+
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { paint.setColorFilter(cf); }
+        @Override @SuppressWarnings("deprecation") public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
     private Spinner spinner(LinearLayout card, TextView field, Runnable change) {
         Spinner spinner = new Spinner(panelContext, Spinner.MODE_DROPDOWN);
         spinner.setId(View.generateViewId());
         field.setLabelFor(spinner.getId());
         spinner.setMinimumHeight(Ui.dp(panelContext, 46));
+        styleSpinner(spinner, panelDark);
         card.addView(spinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
@@ -755,40 +849,16 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         displayLabels = labels.isEmpty() ? java.util.Collections.singletonList("—") : new ArrayList<>(labels);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(panelContext, android.R.layout.simple_spinner_item, displayLabels) {
             @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
-                LinearLayout row;
-                TextView nameView;
-                TextView fpsView;
-                if (convertView instanceof LinearLayout existing && existing.getChildCount() == 2) {
-                    row = existing;
-                    nameView = (TextView) row.getChildAt(0);
-                    fpsView = (TextView) row.getChildAt(1);
-                } else {
-                    row = new LinearLayout(panelContext);
-                    row.setOrientation(LinearLayout.HORIZONTAL);
-                    row.setGravity(Gravity.CENTER_VERTICAL);
-                    int padV = Ui.dp(panelContext, 6);
-                    int padH = Ui.dp(panelContext, 4);
-                    row.setPadding(padH, padV, padH, padV);
-                    nameView = new TextView(panelContext);
-                    nameView.setTextSize(16);
-                    nameView.setSingleLine(true);
-                    nameView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                    nameView.setTextColor(androidRates != null ? androidRates.getCurrentTextColor() : Color.BLACK);
-                    row.addView(nameView, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-                    fpsView = new TextView(panelContext);
-                    fpsView.setTextSize(14);
-                    fpsView.setSingleLine(true);
-                    fpsView.setPadding(Ui.dp(panelContext, 10), 0, Ui.dp(panelContext, 4), 0);
-                    fpsView.setTextColor(androidRates != null ? androidRates.getCurrentTextColor() : Color.GRAY);
-                    row.addView(fpsView, new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                View view = super.getView(position, convertView, parent);
+                if (view instanceof TextView tv) {
+                    tv.setTextSize(16);
+                    tv.setSingleLine(true);
+                    tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    tv.setTextColor(panelDark ? Color.WHITE : Color.BLACK);
+                    tv.setPadding(Ui.dp(panelContext, 2), Ui.dp(panelContext, 8),
+                            Ui.dp(panelContext, 2), Ui.dp(panelContext, 8));
                 }
-                String label = position >= 0 && position < displayLabels.size() ? displayLabels.get(position) : "—";
-                nameView.setText(label);
-                fpsView.setText(currentFpsText);
-                selectedFpsView = fpsView;
-                row.setContentDescription(label + " · " + currentFpsText);
-                return row;
+                return view;
             }
 
             @Override public View getDropDownView(int position, View convertView, android.view.ViewGroup parent) {
@@ -807,16 +877,34 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         displays.setSelection(clamped, false);
     }
 
+    static boolean isValidFpsText(String raw) {
+        if (raw == null) return false;
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || "--".equals(trimmed) || "—".equals(trimmed)
+                || trimmed.startsWith("--") || trimmed.startsWith("—")) {
+            return false;
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            if (Character.isDigit(trimmed.charAt(i))) return true;
+        }
+        return false;
+    }
+
     private void setSelectedFpsText(String text) {
-        String safe = text == null || text.trim().isEmpty() ? "— FPS" : text.trim();
+        String safe = isValidFpsText(text) ? text.trim() : "";
         currentFpsText = safe;
-        if (selectedFpsView != null && !safe.equals(selectedFpsView.getText().toString())) {
-            selectedFpsView.setText(safe);
+        if (fpsText == null) return;
+        if (safe.isEmpty()) {
+            if (fpsText.getVisibility() != View.GONE) fpsText.setVisibility(View.GONE);
+            if (fpsText.getText().length() > 0) fpsText.setText("");
+        } else {
+            if (!safe.equals(fpsText.getText().toString())) fpsText.setText(safe);
+            if (fpsText.getVisibility() != View.VISIBLE) fpsText.setVisibility(View.VISIBLE);
         }
     }
 
     static String formatVirtualFps(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return "— FPS";
+        if (!isValidFpsText(raw)) return "";
         String cleaned = raw.trim().replace("fps", "FPS");
         return cleaned.contains("FPS") ? cleaned : cleaned + " FPS";
     }
@@ -832,13 +920,23 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private void showDisplay(Bundle choice) {
         boolean virtual = isVirtualDisplay(choice);
+        String prevIdentity = currentSelectedIdentity();
+        boolean prevVirtual = virtualSelected;
+        String nextIdentity = choice == null ? "" : displayIdentity(choice);
+        boolean switched = (virtual != prevVirtual) || (!virtual && !prevIdentity.equals(nextIdentity));
+        if (switched) {
+            localFps = Double.NaN;
+            localFpsAt = 0;
+            measuringId = -1;
+            setSelectedFpsText("");
+        }
         if (virtual != virtualSelected) {
             HoverTooltips.bind(externalHz, host.getString(virtual ? R.string.tip_display_virtual_fps : R.string.tip_display_fps));
             HoverTooltips.bind(signalHz, host.getString(virtual ? R.string.tip_display_virtual_signal : R.string.tip_display_signal));
             HoverTooltips.bind(externalInfo, host.getString(virtual ? R.string.tip_display_virtual_info : R.string.tip_display_info));
             if (virtual) {
-                externalHz.setText("— FPS");
-                setSelectedFpsText("— FPS");
+                externalHz.setText("");
+                setSelectedFpsText("");
                 signalHz.setText("");
                 externalInfo.setText("");
             }
@@ -951,25 +1049,9 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 if (Float.isFinite(phoneHz)) {
                     techLines.add("Phone panel reported · " + RefreshRateMonitor.hz(phoneHz) + " Hz");
                 }
-                String msState = state.getString("multiStarState", "UNKNOWN");
-                String msMaster = state.getString("multiStarMasterState", "UNKNOWN");
                 String rtState = state.getString("highRefreshRuntimeState", "UNKNOWN");
                 String reqState = state.getString("samsungRequestedState", "UNKNOWN");
-                String srcState = state.getString("multiStarActionSource", "NONE");
-                long seq = state.getLong("multiStarEventSeq", 0L);
-                boolean needsVerify = state.getBoolean("highRefreshNeedsVerification");
-                techLines.add("MultiStar · " + msState + ("OFF".equals(msMaster) ? " (master=OFF)" : "")
-                        + " · Runtime · " + rtState
-                        + " · Requested · " + reqState
-                        + " · Source · " + srcState
-                        + " (seq=" + seq + ", verify=" + needsVerify + ")");
-                String readSrc = state.getString("multiStarReadSource", "none");
-                int readUser = state.getInt("multiStarUserId", -1);
-                String readErr = state.getString("multiStarReadError", "");
-                techLines.add("MultiStar Read · " + readSrc + " · user=" + readUser
-                        + (readErr.isEmpty() ? "" : " · err=" + readErr));
-                String obsStatus = state.getString("samsungObserverStatus", "not-registered");
-                techLines.add("Observer · " + obsStatus);
+                techLines.add("Samsung High Refresh · Runtime · " + rtState + " · Requested · " + reqState);
                 diagnosticsTechInfo.setText(String.join("\n", techLines));
                 diagnosticsTechInfo.setVisibility(View.VISIBLE);
             }
@@ -1063,7 +1145,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         long now = android.os.SystemClock.elapsedRealtime();
         double fps = target >= 0 && target == measuringId && now - localFpsAt < 1800
                 ? localFps : Double.NaN;
-        String text = Double.isFinite(fps) ? RefreshRateMonitor.hz((float) fps) + " FPS" : "— FPS";
+        String text = Double.isFinite(fps) && fps > 0 ? RefreshRateMonitor.hz((float) fps) + " FPS" : "";
         externalHz.setText(text);
         setSelectedFpsText(text);
         if (visible) handler.postDelayed(readFrameRate, 400);
@@ -1176,10 +1258,13 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             updatePhonePacingWarning(state);
             return;
         }
-        String screen = screenKey();
+        String screen = selected == null ? "" : displayIdentity(selected);
         if (!screen.equals(pacingScreen)) {
             pacingScreen = screen;
             pacingKey = null;
+            draftRateMode = null;
+            draftRateIdentity = "";
+            hasDraftRateSelection = false;
             setPacingChoices(List.of(), null, null);
         }
         boolean phone = phoneSelected();
@@ -1390,12 +1475,23 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private PacingKey pacingKey(Bundle state) {
         ModeSpec androidMode = ModeSpec.of(RefreshRateMonitor.active(selected));
-        return new PacingKey(screenKey(), fingerprint,
+        return new PacingKey(selected == null ? "" : displayIdentity(selected), fingerprint,
                 selected.getString("pacingTiming", androidMode == null ? "" : androidMode.encode()),
                 selected.getString("composerTiming", ""), state.getString("samsungTarget", ""),
                 state.getString("confirmed", ""), state.getInt("pacingRate"),
                 state.getString("activePhoneTiming", ""), state.getBoolean("legacyPacingSupported"),
                 state.getBoolean("highRefreshExternal"), state.getString("pacingOwnership", "NONE"));
+    }
+
+    private void onPacingRateDraftChanged() {
+        ModeSpec picked = selectedPacing();
+        String ident = currentSelectedIdentity();
+        if (picked != null && !ident.isEmpty()) {
+            draftRateMode = picked;
+            draftRateIdentity = ident;
+            hasDraftRateSelection = true;
+        }
+        setPacingEnabled(app.shizuku.snapshot());
     }
 
     private static boolean windowChanging(Bundle state) {
@@ -1445,7 +1541,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     }
 
     private void updatePacingRates() {
-        updatePacingRates(selectedPacing());
+        ModeSpec prev = selectedPacing();
+        updatePacingRates(prev);
+        if (phoneSelected()) {
+            onPacingRateDraftChanged();
+        }
     }
 
     private void updatePacingRates(ModeSpec preferred) {
@@ -1816,12 +1916,19 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                 renderPacing(state);
                 return;
             }
+            boolean readOk = result.getBoolean("ok");
             pacingStatus.setText(ServiceMessageLocalizer.localize(host, result.getString("message", "")));
             var values = result.getStringArrayList("choices");
             List<ModeSpec> choices = values == null ? List.of() : values.stream()
                     .map(ModeSpec::tryParse).filter(java.util.Objects::nonNull)
                     .collect(java.util.stream.Collectors.toList());
-            ModeSpec draft = key.equals(draftKey) ? draftMode : null;
+            if (!readOk || (choices.isEmpty() && !pacingChoices.isEmpty() && target.equals(pacingScreen))) {
+                if (!readOk) completed(result);
+                setPacingEnabled(state);
+                return;
+            }
+            ModeSpec draft = hasDraftRateSelection && target.equals(draftRateIdentity)
+                    ? draftRateMode : (key.equals(draftKey) ? draftMode : null);
             draftMode = null;
             draftKey = null;
             setPacingChoices(choices, ModeSpec.tryParse(result.getString("activeTiming")), draft);
@@ -1852,6 +1959,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         final String targetIdentity = target;
         final long vGen = viewGeneration;
         final long token = ++pacingRequestToken;
+        final Context wakeCtx = host.getApplicationContext();
+        final boolean guardWired = !timing.isEmpty() && !targetIdentity.startsWith("phone:");
         pacingBusy = true;
         setPacingEnabled(app.shizuku.snapshot());
         if (!timing.isEmpty()) {
@@ -1861,19 +1970,44 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         }
         String savedPhone = app.profiles.savedPhoneTiming(app.shizuku.snapshot());
         app.shizuku.submitWithReadback(api -> {
-            Bundle pacingResult = api.appPacing(targetIdentity, timing, false, savedPhone);
-            if (!alsoScale || !pacingResult.getBoolean("ok")) {
-                return pacingResult;
+            PhoneScreenWakeGuard.WakeResult wake = null;
+            if (guardWired) {
+                wake = PhoneScreenWakeGuard.INSTANCE.beginAndWake(wakeCtx);
             }
-            // Re-resolve logical Display ID by stable identity after pacing/reconnect before scaling.
-            int resolvedId = 0;
             try {
-                resolvedId = resolveDisplayIdByIdentity(api.status(false), targetIdentity);
-            } catch (Exception ignored) {
-                resolvedId = 0;
+                Bundle pacingResult = api.appPacing(targetIdentity, timing, false, savedPhone);
+                Bundle out;
+                if (!alsoScale || !pacingResult.getBoolean("ok")) {
+                    out = pacingResult;
+                } else {
+                    // Re-resolve logical Display ID by stable identity after pacing/reconnect before scaling.
+                    int resolvedId = 0;
+                    try {
+                        resolvedId = resolveDisplayIdByIdentity(api.status(false), targetIdentity);
+                    } catch (Exception ignored) {
+                        resolvedId = 0;
+                    }
+                    Bundle scaleResult = api.scaleDisplay(resolvedId, targetIdentity, reqW, reqH, reqDpi);
+                    out = combinePacingAndScaleResult(pacingResult, scaleResult);
+                }
+                if (wake != null && !wake.getAwake() && !wake.getWarning().isEmpty()) {
+                    String cur = out.getString("message", "");
+                    out.putString("message", cur.isEmpty() ? wake.getWarning() : cur + "\n" + wake.getWarning());
+                }
+                return out;
+            } finally {
+                if (guardWired) {
+                    try {
+                        Bundle after = api.status(false);
+                        boolean activeTrial = after != null
+                                && (!after.getString("token", "").isEmpty() || after.getBoolean("recovering"));
+                        if (activeTrial) {
+                            PhoneScreenWakeGuard.INSTANCE.updateTrialHold(wakeCtx, true);
+                        }
+                    } catch (Exception ignored) { }
+                    PhoneScreenWakeGuard.INSTANCE.endTransaction(wakeCtx);
+                }
             }
-            Bundle scaleResult = api.scaleDisplay(resolvedId, targetIdentity, reqW, reqH, reqDpi);
-            return combinePacingAndScaleResult(pacingResult, scaleResult);
         }, result -> {
             boolean pacingOk = result.getBoolean("pacingOk", result.getBoolean("ok"));
             boolean ok = result.getBoolean("ok");
@@ -1902,9 +2036,14 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
                     pacingKey = null;
                     draftMode = null;
                     draftKey = null;
+                    if (!timing.isEmpty()) {
+                        draftRateMode = null;
+                        draftRateIdentity = "";
+                        hasDraftRateSelection = false;
+                    }
                 }
                 pacingStatus.setText(ServiceMessageLocalizer.localize(host, result.getString("message", "")));
-                if (result.getBoolean("partialSuccess")) completed(result);
+                if (!ok || result.getBoolean("partialSuccess")) completed(result);
                 render();
                 if (pacingOk && (app.shizuku.snapshotStale() || !timing.isEmpty())) {
                     scheduleSettledRefresh();

@@ -1083,11 +1083,6 @@ final class SamsungHighRefresh {
             binderState = probeOtherManagerGetter();
         }
 
-        MultiStarRawReading rawMs = readMultiStarRaw(context);
-        lastMultiStarRaw = rawMs;
-        String msPrimary = rawMs.primary(), msSecondary = rawMs.secondary(), msMaster = rawMs.master();
-        SystemState multiStarMaster = parseMultiStarMaster(msMaster);
-        MultiStarReading multiStar = readMultiStarConfigured(msPrimary, msSecondary, msMaster);
         ProviderReading provider = readProvider(context);
         String[] settingsFound = readAndroidSettings(context);
         SystemState settingsState = SystemState.valueOf(settingsFound[0]);
@@ -1103,8 +1098,7 @@ final class SamsungHighRefresh {
         SystemState dumpsysMw = parseFlag(multiWindowDump, MULTIWINDOW_FLAG);
         if (includeDumps && dumpsysDesktop == SystemState.UNKNOWN && dumpsysMw == SystemState.UNKNOWN
                 && binderState == SystemState.UNKNOWN && provider.state() == SystemState.UNKNOWN
-                && settingsState == SystemState.UNKNOWN && !multiStar.validSchema()
-                && activityRuntime == SystemState.UNKNOWN) {
+                && settingsState == SystemState.UNKNOWN && activityRuntime == SystemState.UNKNOWN) {
             String windowDump = dumpsys("window", DUMP_INTERESTING_LINE);
             dumpsysMw = parseFlag(windowDump, MULTIWINDOW_FLAG);
             if (dumpsysMw == SystemState.UNKNOWN) {
@@ -1115,7 +1109,7 @@ final class SamsungHighRefresh {
         return assembleInspection(
                 binderWriteAvailable, binderState, getterSummary,
                 provider, dumpsysDesktop, dumpsysMw, dpState, settingsState, settingsMatch,
-                multiStar.state(), multiStar.detail(), activityRuntime, multiStarMaster);
+                SystemState.UNKNOWN, "", activityRuntime, SystemState.UNKNOWN);
     }
 
     private static SystemState probeOtherManagerGetter() {

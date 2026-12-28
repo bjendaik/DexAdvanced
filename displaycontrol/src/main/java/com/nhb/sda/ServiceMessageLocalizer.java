@@ -112,6 +112,12 @@ final class ServiceMessageLocalizer {
             case "Samsung Resolution Unlock đang bật sẵn. Bạn có thể chọn trực tiếp độ phân giải và tần số bên dưới." ->
                     "Samsung Resolution Unlock is already enabled. Select resolution and refresh rate directly below.";
             case "Samsung Resolution Unlock đã tắt" -> "Samsung Resolution Unlock is off";
+            case "Legacy SettingsProvider chỉ cho phép đọc dưới Shizuku UID 2000 trên firmware này" ->
+                    "Legacy SettingsProvider is read-only under Shizuku UID 2000 on this firmware";
+            case "Samsung Resolution Unlock API bị từ chối quyền trên firmware này" ->
+                    "Samsung Resolution Unlock API permission denied on this firmware";
+            case "Không thể tắt High Refresh: backend chỉ đọc hoặc bị từ chối quyền dưới Shizuku UID 2000" ->
+                    "Cannot disable High Refresh: backend is read-only or denied under Shizuku UID 2000";
             case "Samsung Resolution Unlock API bị từ chối quyền trên firmware này; hãy bật trực tiếp trong Good Lock MultiStar" ->
                     "Samsung Resolution Unlock API permission denied on this firmware; enable it directly in Good Lock MultiStar";
             case "Firmware không có backend Samsung Resolution Unlock khả dụng" ->

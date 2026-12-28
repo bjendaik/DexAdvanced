@@ -230,16 +230,12 @@ public final class DisplayModule {
             ModeSpec timing = ModeSpec.tryParse(screen.getString("composerTiming", ""));
             if (timing != null) signal = new Signal(screen.getInt("id"), timing.width(), timing.height(), timing.hz());
         }
-        String multiStar = snapshot.getString("multiStarState", "UNKNOWN");
         String hrState = snapshot.getString("highRefreshSystemState", snapshot.getBoolean("samsungSession") ? "ON" : "UNKNOWN");
         String hrOwner = snapshot.getString("highRefreshOwnership", snapshot.getBoolean("samsungSession") ? "MANAGED" : "UNKNOWN");
         String hrBackend = snapshot.getString("highRefreshBackend", "UNKNOWN");
         String hrCap = snapshot.getString("highRefreshCapability", "UNKNOWN");
         boolean hrExternal = snapshot.getBoolean("highRefreshExternal");
         boolean activeHighRefresh = isHighRefreshToggleOn(snapshot);
-        if (!"ON".equals(hrState) && !"OFF".equals(hrState) && ("ON".equals(multiStar) || "OFF".equals(multiStar))) {
-            hrState = multiStar;
-        }
         return new State(wiredDisplayConnected, signal, activeHighRefresh,
                 canToggle(quickTarget(snapshot)), app.diagnostics.recentEvents(),
                 snapshot.getString("capability", "UNKNOWN"),
@@ -300,6 +296,7 @@ public final class DisplayModule {
             safeCallback.accept(DisplayUserService.response(false, "Đang có thao tác khác hoặc dịch vụ chưa sẵn sàng"));
             return;
         }
+        final Context wakeCtx = app.context;
         if (action == HighRefreshAction.ENABLE) {
             String unlockCap = snapshot.getString("samsungUnlockCapability", "");
             if (!unlockCap.isEmpty()) {
@@ -323,32 +320,47 @@ public final class DisplayModule {
             FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
             int id = screen.getInt("id");
             String identity = screen.getString("identity");
-            app.shizuku.submitWithReadback(api -> api.enableSamsungHighRefresh(id, identity),
-                    result -> finishToggle(result, safeCallback));
+            app.shizuku.submitWithReadback(api -> {
+                PhoneScreenWakeGuard.WakeResult wake = PhoneScreenWakeGuard.INSTANCE.beginAndWake(wakeCtx);
+                try {
+                    Bundle res = api.enableSamsungHighRefresh(id, identity);
+                    if (!wake.getAwake() && res != null && !wake.getWarning().isEmpty()) {
+                        String msg = res.getString("message", "");
+                        res.putString("message", msg.isEmpty() ? wake.getWarning() : msg + "\n" + wake.getWarning());
+                    }
+                    return res;
+                } finally {
+                    PhoneScreenWakeGuard.INSTANCE.endTransaction(wakeCtx);
+                }
+            }, result -> finishToggle(result, safeCallback));
         } else {
             changingHighRefresh = true;
             app.shizuku.changed();
-            app.shizuku.submitWithReadback(IDisplayControl::disableSamsungHighRefresh,
-                    result -> finishToggle(result, safeCallback));
+            app.shizuku.submitWithReadback(api -> {
+                PhoneScreenWakeGuard.WakeResult wake = PhoneScreenWakeGuard.INSTANCE.beginAndWake(wakeCtx);
+                try {
+                    Bundle res = api.disableSamsungHighRefresh();
+                    if (!wake.getAwake() && res != null && !wake.getWarning().isEmpty()) {
+                        String msg = res.getString("message", "");
+                        res.putString("message", msg.isEmpty() ? wake.getWarning() : msg + "\n" + wake.getWarning());
+                    }
+                    return res;
+                } finally {
+                    PhoneScreenWakeGuard.INSTANCE.endTransaction(wakeCtx);
+                }
+            }, result -> finishToggle(result, safeCallback));
         }
     }
 
     static boolean isHighRefreshToggleOn(Bundle snapshot) {
         if (snapshot == null) return false;
-        String effective = snapshot.getString("highRefreshSystemState", "UNKNOWN");
-        if ("MULTISTAR".equals(snapshot.getString("multiStarActionSource", ""))) {
-            if ("ON".equals(effective)) return true;
-            if ("OFF".equals(effective)) return false;
-        }
         if (snapshot.getBoolean("samsungSession")) return true;
+        String effective = snapshot.getString("highRefreshSystemState", "UNKNOWN");
         if ("ON".equals(effective)) return true;
         if ("OFF".equals(effective)) return false;
         String requested = snapshot.getString("samsungRequestedState", "UNKNOWN");
         if ("ON".equals(requested)) return true;
         if ("OFF".equals(requested)) return false;
-        String multiStar = snapshot.getString("multiStarState", "UNKNOWN");
-        if ("ON".equals(multiStar)) return true;
-        if ("OFF".equals(multiStar)) return false;
         return snapshot.getBoolean("highRefreshActive");
     }
 

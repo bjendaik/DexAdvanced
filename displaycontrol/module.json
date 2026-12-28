@@ -1,7 +1,7 @@
 {
   "id": "displaycontrol",
   "title": "Display Control",
-  "version": "1.2.0-dev.8",
+  "version": "1.2.0-dev.9",
   "releaseState": "dev",
   "distributionApproved": true,
   "description": "Manage display resolution, scaling, refresh rates, and brightness.",
@@ -21,39 +21,35 @@
   "requiredCapabilities": {"shizuku": 1, "display.management": 1, "display.dex_session": 1, "display.power": 1, "resources": 2, "recovery": 2, "tutorial": 1, "diagnostics": 1},
   "minSdk": 31,
   "releaseNotes": {
-    "version": "1.2.0-dev.8",
+    "version": "1.2.0-dev.9",
     "releaseDate": "2026-12-28",
     "translations": {
       "en": {
         "features": [
-          "Redesigned Display Control into two clean cards: Display Device (display selector Spinner with measured FPS embedded directly inside the selected view + Samsung High Refresh, Auto-apply, and Turn off phone screen toggles) and Display Settings (4 pickers + responsive Apply/Default buttons that share width equally on narrow windows and become rounded right-aligned WRAP_CONTENT buttons on wide windows >= 560dp).",
-          "Moved all technical status messages, signal details, Qualcomm/SurfaceFlinger/MultiStar read/observer diagnostics, IDs, and CPU/GPU info into the default-collapsed Diagnostic info section at the bottom."
+          "Added automatic phone screen wake-up and temporary screen-off pause (PhoneScreenWakeGuard reusing Base/Core DexScreenOffService and PhoneMirrorClient) before wired DeX refresh-rate changes, Samsung High Refresh ON/OFF toggles, auto-apply Hz changes, active confirmation trials, and safety rollbacks. Never modifies the user's saved screen-off preference or Keyguard.",
+          "Refined Display Control UI: moved measured FPS to the right side of the Display Device heading row (hidden with View.GONE whenever invalid/unavailable/stale or after switching displays), removed the green blinking FrameProbe dot below the Spinner, ordered Display Settings buttons as Default | Apply, and applied consistent 1dp rounded borders with theme-aware chevrons across all Spinners."
         ],
         "fixes": [
-          "Completely removed automatic DEV3-DEV4 Workspace Recovery (DexWorkspaceRecovery, wireless-disconnect topology watching, two-stage intermediate mode switching, and recovery lockouts) while preserving RecoveryJournal, DisplaySafetyManager, trial rollback, Shizuku-death restore, package-change cleanup, and pacing ownership recovery.",
-          "Fixed BadTokenException and InvalidDisplayException crashes when turning off externally owned Samsung High Refresh by building confirmation dialogs on the live Activity ContextThemeWrapper instead of a configuration context, validating window token and display validity before showing, and catching window errors safely.",
-          "Replaced implicit toggle inversion with explicit DisplayModule.setHighRefresh(desiredEnabled) using idempotent HighRefreshAction (ENABLE/DISABLE/NO_OP) and guaranteed callback completion so changing snapshots during a confirmation dialog never send the wrong command or leave the switch stuck.",
-          "Fixed one-way MultiStar -> DexAdvanced sync by registering ContentObservers per URI with shell-to-app fallback and diagnostic logging, adding active Android user detection and shell-to-app fallback in SamsungHighRefresh.readMultiStarRaw(), and running a lightweight 2.5s Settings.Secure-only fallback poll without dumpsys, SurfaceFlinger, or Qualcomm calls."
+          "Removed all MultiStar synchronization from runtime control (ContentObserver, 2.5s Settings.Secure polling, repository reads inside inspect(), SyncState, and MultiStar diagnostics/bundle fields). Samsung High Refresh now runs standalone via IMultiTaskingBinder with legacy SettingsProvider fallback, keeping DEV 8 explicit setHighRefresh(desiredEnabled) and safe dialog fixes.",
+          "Restored reliable DEV 2–3 refresh-rate selection and Apply behavior: keyed pacing state by stable display identity instead of logical Display ID, tracked unapplied Hz drafts so background refreshes never overwrite the selected rate back to 60 Hz, preserved existing mode lists on transient readPacing() errors/empty results, decoupled Qualcomm backend selection from MultiStar, and surfaced all !ok and partialSuccess errors via visible Toast/status."
         ],
         "improvements": [
-          "Bumped USER_SERVICE_VERSION to 89 so Shizuku cleanly reloads DisplayUserService after OTA. Added MultiStar read source, active user ID, and per-URI observer status to Diagnostic info.",
-          "Preserved QualcommModeController, ExternalPacesetter, DexScaleController DEV 5 (4 tiers, fixed 160-DPI 25-200%, 40 DPI), DEV 6/7 sync/race guards, VirtualDisplayControls (DeX Web), read-only internal DeX, Miracast limits, Phone Panel Pacing, and XML resource IDs unchanged. Experimental DEV build — not yet verified on SM-S928B hardware."
+          "Bumped USER_SERVICE_VERSION to 90 so Shizuku cleanly reloads DisplayUserService after OTA. Added PowerManager.wakeUp reflection fallback inside DisplayUserService for Qualcomm reconnect, mode restore, and Samsung High Refresh toggles.",
+          "Preserved QualcommModeController, ExternalPacesetter, DexScaleController DEV 5, DEV 6 instant UI sync, removed Workspace Recovery (DEV 8), RecoveryJournal, DisplaySafetyManager, VirtualDisplayControls (DeX Web), read-only internal DeX, Miracast limits, Phone Panel Pacing, and XML resource IDs unchanged. Experimental DEV build — not yet verified on SM-S928B hardware."
         ]
       },
       "vi": {
         "features": [
-          "Tổ chức lại giao diện module Màn hình còn hai card gọn gàng: Thiết bị hiển thị (ô chọn màn hình có FPS đo được nằm ngay cạnh tên bên trong Spinner + 3 công tắc Samsung High Refresh, Tự động áp dụng cấu hình, Tắt màn hình điện thoại khi dùng DeX) và Cấu hình hiển thị (4 bộ chọn + 2 nút Áp dụng/Mặc định co giãn responsive: chia đều trên cửa sổ hẹp, bo tròn vừa chữ căn phải trên cửa sổ rộng >= 560dp).",
-          "Đưa toàn bộ trạng thái kỹ thuật, chi tiết tín hiệu, Qualcomm/SurfaceFlinger, chẩn đoán MultiStar/observer, Display ID và thông số CPU/GPU vào mục Thông tin chẩn đoán mặc định thu gọn ở cuối trang."
+          "Tự động đánh thức màn hình điện thoại và tạm dừng chức năng tự tắt màn hình (PhoneScreenWakeGuard tái sử dụng DexScreenOffService và PhoneMirrorClient có sẵn của Base/Core) trước khi đổi tần số DeX có dây, bật/tắt Samsung High Refresh, tự áp dụng lại Hz đã lưu, trong thời gian chờ xác nhận và khi rollback. Không thay đổi công tắc đã lưu, không vô hiệu hóa Keyguard.",
+          "Tinh giản và chuẩn hóa giao diện module Màn hình: đưa FPS đo được lên cùng hàng tiêu đề Thiết bị hiển thị căn phải (ẩn View.GONE khi không hợp lệ/chưa đo được hoặc vừa đổi màn hình), bỏ hoàn toàn chấm xanh nhấp nháy bên dưới Spinner, sắp xếp nút theo thứ tự Mặc định | Áp dụng, và thêm viền mỏng 1dp bo góc kèm mũi tên sắc nét đồng nhất cho tất cả Spinner theo giao diện sáng/tối."
         ],
         "fixes": [
-          "Loại bỏ hoàn toàn cơ chế tự động Workspace Recovery DEV3–DEV4 (DexWorkspaceRecovery, theo dõi ngắt DeX không dây, chuyển tần số trung gian hai giai đoạn và các điều kiện khóa tự phục hồi), đồng thời giữ nguyên RecoveryJournal, DisplaySafetyManager, trial rollback, khôi phục khi mất Shizuku, dọn dẹp khi cập nhật/gỡ module và khôi phục pacing thuộc DexAdvanced.",
-          "Sửa lỗi crash BadTokenException và InvalidDisplayException khi tắt Samsung High Refresh do dùng panelContext (configuration context) để mở hộp thoại: chuyển sang ContextThemeWrapper(host, R.style.Theme_Dex) gắn trực tiếp với Activity, kiểm tra window token/display/viewGeneration trước khi show() và bắt lỗi an toàn.",
-          "Thay thao tác đảo trạng thái bằng DisplayModule.setHighRefresh(desiredEnabled) tường minh (ENABLE/DISABLE/NO_OP idempotent) và luôn hoàn tất callback để snapshot đổi giữa chừng không gửi ngược lệnh hoặc làm kẹt công tắc.",
-          "Sửa đồng bộ một chiều MultiStar → DexAdvanced: đăng ký ContentObserver riêng từng URI với fallback shell→app và ghi trạng thái/lỗi chi tiết vào chẩn đoán, bổ sung đọc theo Android user đang hoạt động trong SamsungHighRefresh.readMultiStarRaw(), và polling dự phòng nhẹ 2.5 giây chỉ đọc 3 khóa Settings.Secure (không chạy dumpsys, SurfaceFlinger hay Qualcomm)."
+          "Loại bỏ hoàn toàn đồng bộ MultiStar khỏi luồng điều khiển runtime (ContentObserver, polling 2.5 giây, đọc repository trong inspect(), SyncState và các khóa chẩn đoán MultiStar). Samsung High Refresh hoạt động độc lập qua IMultiTaskingBinder cùng fallback SettingsProvider cũ, giữ nguyên lệnh setHighRefresh(desiredEnabled) tường minh và bản sửa crash hộp thoại của DEV 8.",
+          "Khôi phục hành vi chọn tần số và nút Áp dụng ổn định như DEV 2–3: quản lý pacing theo định danh màn hình ổn định thay vì Logical Display ID, lưu lựa chọn Hz nháp để refresh nền không ghi đè về 60 Hz, giữ nguyên danh sách mode khi readPacing() lỗi/rỗng tạm thời, tách hẳn backend Qualcomm khỏi MultiStar và luôn hiện thông báo ngắn khi áp dụng thất bại hoặc thành công một phần."
         ],
         "improvements": [
-          "Nâng USER_SERVICE_VERSION lên 89 để Shizuku nạp lại DisplayUserService sạch sẽ sau OTA. Bổ sung multiStarReadSource, multiStarUserId và samsungObserverStatus vào Thông tin chẩn đoán.",
-          "Giữ nguyên QualcommModeController, ExternalPacesetter, Scaling DEV 5 (4 cấp, DPI cố định 160 từ 25–200%, 40 DPI), các bản sửa đồng bộ/race DEV 6–7, VirtualDisplayControls (DeX Web), DeX nội bộ chỉ đọc, giới hạn Miracast, Phone Panel Pacing và ID tài nguyên XML. Bản thử nghiệm DEV — chưa nghiệm thu trên SM-S928B thật."
+          "Nâng USER_SERVICE_VERSION lên 90 để Shizuku nạp lại DisplayUserService sạch sẽ sau OTA. Bổ sung đánh thức PowerManager.wakeUp trong DisplayUserService khi reconnect Qualcomm, khôi phục mode và bật/tắt Samsung High Refresh.",
+          "Giữ nguyên QualcommModeController, ExternalPacesetter, Scaling DEV 5, cập nhật UI tức thời DEV 6, bỏ Workspace Recovery (DEV 8), RecoveryJournal, DisplaySafetyManager, VirtualDisplayControls (DeX Web), DeX nội bộ chỉ đọc, giới hạn Miracast, Phone Panel Pacing và ID tài nguyên XML. Bản thử nghiệm DEV — chưa nghiệm thu trên SM-S928B thật."
         ]
       }
     }

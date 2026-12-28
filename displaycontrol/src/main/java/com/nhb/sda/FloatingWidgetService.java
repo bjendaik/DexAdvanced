@@ -167,6 +167,12 @@ public final class FloatingWidgetService extends Service implements DisplayManag
             notifiedToken = token;
         }
 
+        boolean holdAwake = app.shizuku.connected() && (!token.isEmpty() || state.getBoolean("recovering"));
+        if (!app.shizuku.connected()) {
+            PhoneScreenWakeGuard.INSTANCE.onShizukuDisconnected(this);
+        } else {
+            PhoneScreenWakeGuard.INSTANCE.updateTrialHold(this, holdAwake);
+        }
         handler.removeCallbacks(refresh);
         if (!token.isEmpty() || state.getBoolean("recovering")) {
             handler.postDelayed(refresh, token.isEmpty() ? 2200 : 500);
@@ -232,15 +238,9 @@ public final class FloatingWidgetService extends Service implements DisplayManag
                 || "EXTERNAL".equals(state.getString("pacingOwnership"))) return;
         boolean samsungActive = identity.equals(state.getString("samsungTarget", ""));
         String effectiveHr = state.getString("highRefreshSystemState", "UNKNOWN");
-        String actionSource = state.getString("multiStarActionSource", "NONE");
         boolean legacyPhonePacing = state.getBoolean("legacyPacingSupported");
-        if ("OFF".equals(effectiveHr) && !state.getBoolean("samsungSession")
-                && !legacyPhonePacing && !state.getBoolean("dex")) {
-            return;
-        }
-        boolean externalHighRefresh = "ON".equals(effectiveHr)
-                || state.getBoolean("highRefreshExternal")
-                || ("NONE".equals(actionSource) && "ON".equals(state.getString("multiStarState")));
+        boolean externalHighRefresh = "ON".equals(effectiveHr) || state.getBoolean("highRefreshExternal");
+        boolean qualcommAvailable = state.getBoolean("qualcommApiSupported");
         if (!DisplayCapability.canAutoApplyExternal(
                 app.settings.autoApply(),
                 wired.size() == 1,
@@ -253,7 +253,7 @@ public final class FloatingWidgetService extends Service implements DisplayManag
                 state.getString("modeUnavailable", ""),
                 state.getBoolean("externalPacing"),
                 legacyPhonePacing,
-                externalHighRefresh)) {
+                externalHighRefresh || qualcommAvailable)) {
             return;
         }
         ModeSpec kept = app.profiles.mode(identity);
@@ -282,14 +282,24 @@ public final class FloatingWidgetService extends Service implements DisplayManag
         autoApplyState.onStarted();
         profileApplying = true;
         String savedPhone = app.profiles.savedPhoneTiming(state);
-        app.shizuku.submit(api -> api.appPacing(identity, kept.encode(), true, savedPhone), result -> {
+        final Context wakeCtx = getApplicationContext();
+        app.shizuku.submitWithReadback(api -> {
+            PhoneScreenWakeGuard.INSTANCE.beginAndWake(wakeCtx);
+            try {
+                return api.appPacing(identity, kept.encode(), true, savedPhone);
+            } finally {
+                PhoneScreenWakeGuard.INSTANCE.endTransaction(wakeCtx);
+            }
+        }, result -> {
             profileApplying = false;
             autoApplyState.onFinished(attempt, result.getBoolean("ok"), SystemClock.elapsedRealtime());
             if (attempt.equals(autoApplyState.attempted)) {
                 profileMessage = result.getString("message", "");
             }
             app.diagnostics.log(result.getString("message"));
-            app.shizuku.refresh();
+            if (!result.getBoolean("ok")) {
+                app.shizuku.refresh();
+            }
         });
     }
 
