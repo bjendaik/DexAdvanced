@@ -2344,19 +2344,59 @@ public final class DisplayUserService extends IDisplayControl.Stub {
                     dpiOwned ? previous.baseDpi() : before.baseDpi());
             var expected = DexScaleController.target(before, width, height, density);
             storeScale(screen.identity, new RecoveryJournal.Scale(user, original, expected, before));
-            var applied = DexScaleController.apply(screen.id, width, height, density);
-            if (applied == null || !applied.sameSize(expected) || applied.baseDpi() != expected.baseDpi()) {
-                throw new IllegalStateException("Could not verify the requested display size and density");
+            DexScaleController.Info applied = null;
+            Exception applyError = null;
+            try {
+                applied = DexScaleController.apply(screen.id, width, height, density);
+            } catch (Exception error) {
+                applyError = error;
+                applied = DexScaleController.read(screen.id);
+            }
+            boolean sizeOk = applied != null && applied.sameSize(expected);
+            boolean dpiOk = applied != null && applied.baseDpi() == expected.baseDpi();
+            if (applyError != null || !sizeOk || !dpiOk) {
+                String failureReason;
+                if (applyError != null) {
+                    failureReason = "Firmware từ chối cấu hình Scale (" + describe(applyError) + ")";
+                } else if (!dpiOk) {
+                    failureReason = "Firmware không chấp nhận " + expected.baseDpi()
+                            + " DPI (thực tế: " + applied.baseDpi() + " DPI)";
+                } else {
+                    failureReason = "Firmware không chấp nhận kích thước " + expected.baseWidth() + " × "
+                            + expected.baseHeight() + " (thực tế: " + applied.baseWidth() + " × " + applied.baseHeight() + ")";
+                }
+                int revertW = before.customSize() ? before.baseWidth() : 0;
+                int revertH = before.customSize() ? before.baseHeight() : 0;
+                int revertDpi = before.customDpi() ? before.baseDpi() : 0;
+                try {
+                    var reverted = DexScaleController.apply(screen.id, revertW, revertH, revertDpi);
+                    if (reverted != null && reverted.sameSize(before) && reverted.baseDpi() == before.baseDpi()) {
+                        storeScale(screen.identity,
+                                reverted.sameSize(original) && reverted.baseDpi() == original.baseDpi()
+                                        ? null : new RecoveryJournal.Scale(user, original, reverted, reverted));
+                        message = failureReason + "; đã khôi phục cấu hình trước đó";
+                        Bundle fail = response(false, message);
+                        DexScaleController.writeToBundle(fail, reverted);
+                        return fail;
+                    }
+                    if (reverted != null) {
+                        storeScale(screen.identity, new RecoveryJournal.Scale(user, original, reverted, reverted));
+                    }
+                } catch (Exception ignored) {
+                    // Keep existing RecoveryJournal entry so recovery can finish later.
+                }
+                message = failureReason + "; chưa xác minh được khôi phục";
+                Bundle fail = response(false, message);
+                if (applied != null) DexScaleController.writeToBundle(fail, applied);
+                return fail;
             }
             storeScale(screen.identity, applied.sameSize(original) && applied.baseDpi() == original.baseDpi()
                     ? null : new RecoveryJournal.Scale(user, original, applied, applied));
             if (width <= 0 && height <= 0 && density <= 0) {
                 message = "Đã khôi phục Scale mặc định cho màn hình ngoài";
             } else {
-                String sizePart = applied != null ? applied.baseWidth() + " × " + applied.baseHeight()
-                        : (width > 0 && height > 0 ? width + " × " + height : "Mặc định");
-                String dpiPart = applied != null ? applied.baseDpi() + " DPI"
-                        : (density > 0 ? density + " DPI" : "Mặc định");
+                String sizePart = applied.baseWidth() + " × " + applied.baseHeight();
+                String dpiPart = applied.baseDpi() + " DPI";
                 message = "Đã áp dụng Scale DeX · " + sizePart + " · " + dpiPart;
             }
             Bundle out = response(true, message);

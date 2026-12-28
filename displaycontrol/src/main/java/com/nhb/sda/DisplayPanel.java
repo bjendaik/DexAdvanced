@@ -82,6 +82,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
     private List<DexScaleController.SizeOption> scaleSizeOptions = new ArrayList<>();
     private List<DexScaleController.DensityOption> scaleDensityOptions = new ArrayList<>();
     private String scaleFingerprint = "";
+    private String scaleDisplayIdentity = "";
+    private DexScaleController.ResolutionTier selectedScaleTier = DexScaleController.ResolutionTier.DEFAULT;
+    private int selectedScaleDpi = 0;
+    private boolean hasDraftScaleSelection = false;
     private int lastScaleRatioPos = -1;
     private String confirmationToken;
     private final Runnable updateConfirmation = this::renderConfirmation;
@@ -175,6 +179,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         panelContext = new ContextThemeWrapper(context.createConfigurationContext(configuration), R.style.Theme_Dex);
         fingerprint = "";
         scaleFingerprint = "";
+        scaleDisplayIdentity = "";
+        selectedScaleTier = DexScaleController.ResolutionTier.DEFAULT;
+        selectedScaleDpi = 0;
+        hasDraftScaleSelection = false;
         scaleRatioOptions = new ArrayList<>();
         scaleSizeOptions = new ArrayList<>();
         scaleDensityOptions = new ArrayList<>();
@@ -298,7 +306,8 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         card.addView(phoneSizeBox);
 
         ScaleFields fields = scaleFields(card, accent, this::onScaleSizeChanged, this::onScaleRatioChanged,
-                () -> setPacingEnabled(app.shizuku.snapshot()), this::applyCombined, this::restoreDisplayDefaults);
+                () -> setPacingEnabled(app.shizuku.snapshot()), this::onScaleDensityChanged,
+                this::applyCombined, this::restoreDisplayDefaults);
         scaleTopRow = fields.topRow();
         scaleTopRow.setVisibility(View.GONE);
         bottomRightCell = fields.densityCell();
@@ -381,6 +390,11 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
 
     private ScaleFields scaleFields(LinearLayout card, int accent, Runnable changeResolution, Runnable changeRatio,
                                     Runnable changeRate, Runnable apply, Runnable reset) {
+        return scaleFields(card, accent, changeResolution, changeRatio, changeRate, () -> {}, apply, reset);
+    }
+
+    private ScaleFields scaleFields(LinearLayout card, int accent, Runnable changeResolution, Runnable changeRatio,
+                                    Runnable changeRate, Runnable changeDensity, Runnable apply, Runnable reset) {
         LinearLayout top = twoColRow();
         Spinner resolution = spinner(twoColCell(top, true), host.getString(R.string.display_scale_size), changeResolution);
         Spinner ratio = spinner(twoColCell(top, false), host.getString(R.string.display_scale_ratio), changeRatio);
@@ -391,7 +405,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         LinearLayout densityCell = twoColCell(bottom, false);
         Spinner refresh = spinner(refreshCell, host.getString(R.string.display_refresh_rate), changeRate);
         TextView densityLabel = Ui.text(densityCell, host.getString(R.string.display_scale_density), 13);
-        Spinner density = spinner(densityCell, densityLabel, () -> {});
+        Spinner density = spinner(densityCell, densityLabel, changeDensity);
         card.addView(bottom);
 
         var buttons = new LinearLayout(panelContext);
@@ -1143,12 +1157,20 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             setPacingEnabled(state);
             return;
         }
-        String nextFingerprint = selected.getInt("id") + ":" + scale.initWidth() + "x" + scale.initHeight()
+        String identity = selected.getString("identity", "");
+        String stableKey = identity.isEmpty() ? String.valueOf(selected.getInt("id")) : identity;
+        boolean switchedDisplay = !stableKey.equals(scaleDisplayIdentity);
+        if (switchedDisplay) {
+            scaleDisplayIdentity = stableKey;
+            hasDraftScaleSelection = false;
+            scaleFingerprint = "";
+        }
+        String nextFingerprint = stableKey + ":" + scale.initWidth() + "x" + scale.initHeight()
                 + ":" + scale.initDpi() + ":" + scale.baseWidth() + "x" + scale.baseHeight() + ":" + scale.baseDpi();
         boolean missingAdapter = scaleRatio.getAdapter() == null
                 || scaleSize.getAdapter() == null
                 || scaleDensity.getAdapter() == null;
-        if (missingAdapter || !nextFingerprint.equals(scaleFingerprint)) {
+        if (missingAdapter || (!hasDraftScaleSelection && !nextFingerprint.equals(scaleFingerprint))) {
             scaleFingerprint = nextFingerprint;
             String def = host.getString(R.string.display_scale_default);
             scaleRatioOptions = DexScaleController.ratioOptions(scale.initWidth(), scale.initHeight());
@@ -1161,22 +1183,22 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             }
             int ratioIdx = Math.max(0, scaleRatioOptions.indexOf(activeRatio));
             lastScaleRatioPos = ratioIdx;
-            scaleSizeOptions = DexScaleController.sizeOptionsForRatio(scale.initWidth(), scale.initHeight(), activeRatio, def);
-            int targetSizeW = scale.customSize() ? scale.baseWidth() : scale.initWidth();
-            int targetSizeH = scale.customSize() ? scale.baseHeight() : scale.initHeight();
+            int customW = scale.customSize() ? scale.baseWidth() : 0;
+            int customH = scale.customSize() ? scale.baseHeight() : 0;
+            scaleSizeOptions = DexScaleController.sizeOptionsForRatio(
+                    scale.initWidth(), scale.initHeight(), activeRatio, def, customW, customH);
+            int targetSizeW = customW;
+            int targetSizeH = customH;
             int targetDpi = scale.customDpi() ? scale.baseDpi() : 0;
-            scaleDensityOptions = DexScaleController.densityOptions(scale.initDpi(), targetSizeW, targetSizeH, targetDpi, def);
-            int sizeIdx = 0;
-            for (int i = 0; i < scaleSizeOptions.size(); i++) {
-                var o = scaleSizeOptions.get(i);
-                if (scale.customSize()
-                        ? (o.width() == scale.baseWidth() && o.height() == scale.baseHeight())
-                        : (o.width() == 0 && o.height() == 0)) {
-                    sizeIdx = i;
-                    break;
-                }
-            }
+            scaleDensityOptions = DexScaleController.densityOptions(
+                    scale.initDpi(), targetSizeW, targetSizeH, targetDpi, def);
+            int sizeIdx = DexScaleController.selectSizeIndex(
+                    scaleSizeOptions,
+                    DexScaleController.detectTier(scale.baseWidth(), scale.baseHeight(), scale.initWidth(), scale.initHeight()),
+                    targetSizeW, targetSizeH, scale.initWidth(), scale.initHeight());
+            selectedScaleTier = scaleSizeOptions.get(sizeIdx).tier();
             int dpiIdx = DexScaleController.selectDensityIndex(scaleDensityOptions, targetDpi);
+            selectedScaleDpi = scaleDensityOptions.get(dpiIdx).density();
             syncing = true;
             data(scaleRatio, scaleRatioOptions.stream().map(r -> r.label(def, scale.initWidth(), scale.initHeight()))
                     .collect(java.util.stream.Collectors.toList()), ratioIdx);
@@ -1238,60 +1260,42 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         if (ratioIdx < 0 || ratioIdx >= scaleRatioOptions.size()) return;
         if (ratioIdx == lastScaleRatioPos) return;
         lastScaleRatioPos = ratioIdx;
+        hasDraftScaleSelection = true;
+
         DexScaleController.AspectRatio chosenRatio = scaleRatioOptions.get(ratioIdx);
         String def = host.getString(R.string.display_scale_default);
-        scaleSizeOptions = DexScaleController.sizeOptionsForRatio(scale.initWidth(), scale.initHeight(), chosenRatio, def);
-        int pickIdx = 0;
-        boolean foundMatch = false;
-        for (int i = 0; i < scaleSizeOptions.size(); i++) {
-            var o = scaleSizeOptions.get(i);
-            if (scale.customSize()
-                    ? (o.width() == scale.baseWidth() && o.height() == scale.baseHeight())
-                    : (o.width() == 0 && o.height() == 0)) {
-                pickIdx = i;
-                foundMatch = true;
-                break;
-            }
+        scaleSizeOptions = DexScaleController.sizeOptionsForRatio(
+                scale.initWidth(), scale.initHeight(), chosenRatio, def, 0, 0);
+        int pickIdx = DexScaleController.selectSizeIndex(
+                scaleSizeOptions, selectedScaleTier, -1, -1, scale.initWidth(), scale.initHeight());
+        DexScaleController.SizeOption picked = scaleSizeOptions.get(pickIdx);
+        if (picked.tier() != DexScaleController.ResolutionTier.DEFAULT
+                && picked.tier() != DexScaleController.ResolutionTier.CUSTOM) {
+            selectedScaleTier = picked.tier();
         }
-        if (!foundMatch) {
-            for (int i = 0; i < scaleSizeOptions.size(); i++) {
-                if (scaleSizeOptions.get(i).height() >= 1080) {
-                    pickIdx = i;
-                    break;
-                }
-            }
-        }
+        // Preserve the user's selected DPI unchanged when switching aspect ratio.
         syncing = true;
         data(scaleSize, scaleSizeOptions.stream().map(DexScaleController.SizeOption::label)
                 .collect(java.util.stream.Collectors.toList()), pickIdx);
         syncing = false;
-        onScaleSizeChanged();
     }
 
     private void onScaleSizeChanged() {
-        DexScaleController.Info scale = currentExternalScaleInfo();
-        if (scale == null || scaleSizeOptions.isEmpty() || scaleDensity == null) return;
+        if (scaleSizeOptions.isEmpty()) return;
         int sIdx = scaleSize.getSelectedItemPosition();
         if (sIdx < 0 || sIdx >= scaleSizeOptions.size()) return;
-        var chosenSize = scaleSizeOptions.get(sIdx);
-        int targetW = chosenSize.width() > 0 ? chosenSize.width() : scale.initWidth();
-        int targetH = chosenSize.height() > 0 ? chosenSize.height() : scale.initHeight();
-        int selectedDpi = 0;
+        hasDraftScaleSelection = true;
+        selectedScaleTier = scaleSizeOptions.get(sIdx).tier();
+        // DPI list is unified across all resolutions; do not alter ratio or DPI when changing resolution.
+    }
+
+    private void onScaleDensityChanged() {
+        if (scaleDensityOptions.isEmpty() || scaleDensity == null) return;
         int dIdx = scaleDensity.getSelectedItemPosition();
-        if (dIdx >= 0 && dIdx < scaleDensityOptions.size()) {
-            selectedDpi = scaleDensityOptions.get(dIdx).density();
-        }
-        String def = host.getString(R.string.display_scale_default);
-        List<DexScaleController.DensityOption> nextOptions =
-                DexScaleController.densityOptions(scale.initDpi(), targetW, targetH, selectedDpi, def);
-        if (!nextOptions.equals(scaleDensityOptions)) {
-            scaleDensityOptions = nextOptions;
-            int nextIdx = DexScaleController.selectDensityIndex(scaleDensityOptions, selectedDpi);
-            syncing = true;
-            data(scaleDensity, scaleDensityOptions.stream().map(DexScaleController.DensityOption::label)
-                    .collect(java.util.stream.Collectors.toList()), nextIdx);
-            syncing = false;
-        }
+        if (dIdx < 0 || dIdx >= scaleDensityOptions.size()) return;
+        hasDraftScaleSelection = true;
+        selectedScaleDpi = scaleDensityOptions.get(dIdx).density();
+        // Do not alter resolution or ratio when changing DPI.
     }
 
     private void applyCombined() {
@@ -1362,6 +1366,7 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         app.shizuku.submit(api -> api.scaleDisplay(id, identity, reqWidth, reqHeight, reqDensity), result -> {
             pacingBusy = false;
             scaleFingerprint = "";
+            hasDraftScaleSelection = false;
             app.diagnostics.recordResult(DisplayModule.Operation.SCALE, result);
             if (visible && !host.isDestroyed()) {
                 completed(result);
@@ -1441,7 +1446,10 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
             boolean ok = result.getBoolean("ok");
             if (timing.isEmpty() && ok) app.profiles.forgetPhoneMode(target);
             pacingBusy = false;
-            if (alsoScale) scaleFingerprint = "";
+            if (alsoScale) {
+                scaleFingerprint = "";
+                hasDraftScaleSelection = false;
+            }
             app.diagnostics.recordResult(DisplayModule.Operation.APP_PACING, result);
             if (ok) {
                 pacingKey = null;

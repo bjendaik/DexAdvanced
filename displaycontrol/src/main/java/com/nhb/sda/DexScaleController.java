@@ -15,6 +15,10 @@ import java.util.Map;
  */
 final class DexScaleController {
     static final String WMS = "android.view.IWindowManager";
+    static final int STANDARD_DPI = 160;
+    static final int MIN_DPI = 40;
+    static final int MAX_DPI = 640;
+    static final int[] DPI_PERCENTS = {25, 30, 40, 50, 60, 75, 85, 100, 115, 125, 150, 175, 200};
 
     record Info(int initWidth, int initHeight, int baseWidth, int baseHeight, int initDpi, int baseDpi) {
         boolean sameSize(Info other) { return baseWidth == other.baseWidth && baseHeight == other.baseHeight; }
@@ -30,8 +34,36 @@ final class DexScaleController {
         }
     }
 
-    record SizeOption(String label, int width, int height) {}
-    record DensityOption(String label, int density) {}
+    enum ResolutionTier {
+        HD("HD"),
+        FHD("Full HD"),
+        QHD("2K"),
+        UHD("4K"),
+        DEFAULT("DEFAULT"),
+        CUSTOM("CUSTOM");
+
+        final String label;
+
+        ResolutionTier(String label) {
+            this.label = label;
+        }
+
+        String label() {
+            return label;
+        }
+    }
+
+    record SizeOption(String label, int width, int height, ResolutionTier tier) {
+        SizeOption(String label, int width, int height) {
+            this(label, width, height, ResolutionTier.CUSTOM);
+        }
+    }
+
+    record DensityOption(String label, int density, boolean isDefault) {
+        DensityOption(String label, int density) {
+            this(label, density, density == 0);
+        }
+    }
 
     enum AspectRatio {
         DEFAULT(0, 0),
@@ -66,6 +98,18 @@ final class DexScaleController {
     }
 
     private DexScaleController() {}
+
+    static int dpiForPercent(int percent) {
+        return Math.round(STANDARD_DPI * percent / 100f);
+    }
+
+    static float percentForDpi(int actualDpi) {
+        return actualDpi * 100f / STANDARD_DPI;
+    }
+
+    static int roundedPercentForDpi(int actualDpi) {
+        return Math.round(percentForDpi(actualDpi));
+    }
 
     static Object wm() throws Exception {
         IBinder binder = (IBinder) HiddenApi.call(null, "android.os.ServiceManager", "getService",
@@ -180,9 +224,9 @@ final class DexScaleController {
                     new Class<?>[]{int.class}, displayId);
         }
         if (dpi && density > 0) {
-            int safeDpi = Math.max(96, Math.min(density, 640));
+            // Never silently clamp 40..640 DPI to 96; allow exact original DPI values for safe restore too.
             HiddenApi.call(service, WMS, "setForcedDisplayDensityForUser",
-                    new Class<?>[]{int.class, int.class, int.class}, displayId, safeDpi, userId);
+                    new Class<?>[]{int.class, int.class, int.class}, displayId, density, userId);
         } else if (dpi) {
             HiddenApi.call(service, WMS, "clearForcedDisplayDensityForUser",
                     new Class<?>[]{int.class, int.class}, displayId, userId);
@@ -192,10 +236,18 @@ final class DexScaleController {
 
     static Info target(Info before, int width, int height, int dpi) {
         boolean size = width > 0 && height > 0;
+        int expectedDpi;
+        if (dpi <= 0) {
+            expectedDpi = before.initDpi;
+        } else if (dpi == before.initDpi || dpi == before.baseDpi) {
+            expectedDpi = dpi;
+        } else {
+            expectedDpi = Math.max(MIN_DPI, Math.min(dpi, MAX_DPI));
+        }
         return new Info(before.initWidth, before.initHeight,
                 size ? Math.max(640, Math.min(width, 7680)) : before.initWidth,
                 size ? Math.max(480, Math.min(height, 4320)) : before.initHeight,
-                before.initDpi, dpi > 0 ? Math.max(96, Math.min(dpi, 640)) : before.initDpi);
+                before.initDpi, expectedDpi);
     }
 
     static void clear(int displayId) {
@@ -211,7 +263,7 @@ final class DexScaleController {
     }
 
     static List<SizeOption> sizeOptions(int initWidth, int initHeight, String defaultLabel) {
-        return sizeOptionsForRatio(initWidth, initHeight, AspectRatio.DEFAULT, defaultLabel);
+        return sizeOptionsForRatio(initWidth, initHeight, AspectRatio.DEFAULT, defaultLabel, 0, 0);
     }
 
     static List<AspectRatio> ratioOptions(int initWidth, int initHeight) {
@@ -250,13 +302,19 @@ final class DexScaleController {
         return best;
     }
 
-    /**
-     * Generates Samsung DeX logical resolutions matching the selected aspect ratio
-     * and appends {@code (defaultLabel)} on the right of the monitor's native size.
-     */
     static List<SizeOption> sizeOptionsForRatio(int initWidth, int initHeight, AspectRatio ratio, String defaultLabel) {
+        return sizeOptionsForRatio(initWidth, initHeight, ratio, defaultLabel, 0, 0);
+    }
+
+    /**
+     * Generates the unified four-tier logical resolution presets (HD, Full HD, 2K, 4K) for the
+     * selected aspect ratio without filtering by HDMI physical modes. Marks the monitor's native
+     * size with {@code (defaultLabel)} and keeps any active custom size visible.
+     */
+    static List<SizeOption> sizeOptionsForRatio(int initWidth, int initHeight, AspectRatio ratio,
+                                                String defaultLabel, int activeCustomW, int activeCustomH) {
         if (initWidth <= 0 || initHeight <= 0) {
-            return List.of(new SizeOption(defaultLabel, 0, 0));
+            return List.of(new SizeOption(defaultLabel, 0, 0, ResolutionTier.DEFAULT));
         }
 
         AspectRatio nativeRatio = detectStandardRatio(initWidth, initHeight);
@@ -264,40 +322,44 @@ final class DexScaleController {
         Map<String, SizeOption> unique = new LinkedHashMap<>();
         switch (effective) {
             case RATIO_16_9 -> {
-                addTier(unique, "HD+", 1600, 900);
-                addTier(unique, "FHD", 1920, 1080);
-                addTier(unique, "WQHD", 2560, 1440);
-                addTier(unique, "UHD", 3840, 2160);
+                addTier(unique, ResolutionTier.HD, 1280, 720);
+                addTier(unique, ResolutionTier.FHD, 1920, 1080);
+                addTier(unique, ResolutionTier.QHD, 2560, 1440);
+                addTier(unique, ResolutionTier.UHD, 3840, 2160);
             }
             case RATIO_16_10 -> {
-                addTier(unique, "WXGA+", 1440, 900);
-                addTier(unique, "WSXGA+", 1680, 1050);
-                addTier(unique, "WUXGA", 1920, 1200);
-                addTier(unique, "WQXGA", 2560, 1600);
+                addTier(unique, ResolutionTier.HD, 1280, 800);
+                addTier(unique, ResolutionTier.FHD, 1920, 1200);
+                addTier(unique, ResolutionTier.QHD, 2560, 1600);
+                addTier(unique, ResolutionTier.UHD, 3840, 2400);
             }
             case RATIO_21_9 -> {
-                addTier(unique, "WFHD", 2560, 1080);
-                addTier(unique, "UWQHD", 3440, 1440);
-                addTier(unique, "WUHD", 5120, 2160);
+                addTier(unique, ResolutionTier.HD, 1680, 720);
+                addTier(unique, ResolutionTier.FHD, 2560, 1080);
+                addTier(unique, ResolutionTier.QHD, 3440, 1440);
+                addTier(unique, ResolutionTier.UHD, 5120, 2160);
             }
             case RATIO_32_9 -> {
-                addTier(unique, "DFHD", 3840, 1080);
-                addTier(unique, "DQHD", 5120, 1440);
+                addTier(unique, ResolutionTier.HD, 2560, 720);
+                addTier(unique, ResolutionTier.FHD, 3840, 1080);
+                addTier(unique, ResolutionTier.QHD, 5120, 1440);
+                addTier(unique, ResolutionTier.UHD, 7680, 2160);
             }
             case RATIO_4_3 -> {
-                addTier(unique, "1440", 1440, 1080);
-                addTier(unique, "1920", 1920, 1440);
-                addTier(unique, "2560", 2560, 1920);
+                addTier(unique, ResolutionTier.HD, 960, 720);
+                addTier(unique, ResolutionTier.FHD, 1440, 1080);
+                addTier(unique, ResolutionTier.QHD, 1920, 1440);
+                addTier(unique, ResolutionTier.UHD, 2880, 2160);
             }
             default -> {
                 double aspect = (double) initWidth / (double) initHeight;
-                int[] baseHeights = {900, 1080, 1440, 2160};
-                String[] tierNames = {"HD+", "FHD", "WQHD", "UHD"};
+                int[] baseHeights = {720, 1080, 1440, 2160};
+                ResolutionTier[] tiers = {ResolutionTier.HD, ResolutionTier.FHD, ResolutionTier.QHD, ResolutionTier.UHD};
                 for (int i = 0; i < baseHeights.length; i++) {
                     int h = baseHeights[i];
                     int w = roundEven((int) Math.round(h * aspect));
                     if (w < 640) continue;
-                    addTier(unique, tierNames[i], w, h);
+                    addTier(unique, tiers[i], w, h);
                 }
             }
         }
@@ -307,19 +369,86 @@ final class DexScaleController {
         for (Map.Entry<String, SizeOption> entry : unique.entrySet()) {
             SizeOption option = entry.getValue();
             if (entry.getKey().equals(nativeKey)) {
-                out.add(new SizeOption(option.label() + " (" + defaultLabel + ")", 0, 0));
+                out.add(new SizeOption(option.label() + " (" + defaultLabel + ")", 0, 0, option.tier()));
                 markedDefault = true;
             } else {
                 out.add(option);
             }
         }
         if (!markedDefault && effective == nativeRatio) {
-            SizeOption nativeOption = new SizeOption(initWidth + " × " + initHeight + " (" + defaultLabel + ")", 0, 0);
+            SizeOption nativeOption = new SizeOption(
+                    initWidth + " × " + initHeight + " (" + defaultLabel + ")", 0, 0, ResolutionTier.DEFAULT);
             int insertAt = 0;
-            while (insertAt < out.size() && out.get(insertAt).width() < initWidth) insertAt++;
+            while (insertAt < out.size() && out.get(insertAt).width() > 0 && out.get(insertAt).width() < initWidth) {
+                insertAt++;
+            }
             out.add(insertAt, nativeOption);
         }
+        if (activeCustomW > 0 && activeCustomH > 0) {
+            String customKey = activeCustomW + "x" + activeCustomH;
+            if (!customKey.equals(nativeKey) && !unique.containsKey(customKey)) {
+                SizeOption customOption = new SizeOption(
+                        activeCustomW + " × " + activeCustomH, activeCustomW, activeCustomH, ResolutionTier.CUSTOM);
+                int insertAt = 0;
+                while (insertAt < out.size()) {
+                    SizeOption existing = out.get(insertAt);
+                    int existingH = existing.height() > 0 ? existing.height() : initHeight;
+                    if (existingH > activeCustomH) break;
+                    insertAt++;
+                }
+                out.add(insertAt, customOption);
+            }
+        }
         return out;
+    }
+
+    static ResolutionTier detectTier(int width, int height, int initWidth, int initHeight) {
+        int w = width > 0 ? width : initWidth;
+        int h = height > 0 ? height : initHeight;
+        if (w <= 0 || h <= 0) return ResolutionTier.DEFAULT;
+        AspectRatio ratio = detectRatio(w, h, initWidth, initHeight);
+        for (SizeOption opt : sizeOptionsForRatio(initWidth, initHeight, ratio, "", 0, 0)) {
+            int optW = opt.width() > 0 ? opt.width() : initWidth;
+            int optH = opt.height() > 0 ? opt.height() : initHeight;
+            if (optW == w && optH == h) return opt.tier();
+        }
+        if (w == initWidth && h == initHeight) return ResolutionTier.DEFAULT;
+        return ResolutionTier.CUSTOM;
+    }
+
+    static int selectSizeIndex(List<SizeOption> options, ResolutionTier targetTier,
+                               int targetW, int targetH, int initW, int initH) {
+        if (options == null || options.isEmpty()) return 0;
+        if (targetW > 0 && targetH > 0) {
+            for (int i = 0; i < options.size(); i++) {
+                SizeOption opt = options.get(i);
+                if (opt.width() == targetW && opt.height() == targetH) return i;
+            }
+        }
+        if (targetTier != null && targetTier != ResolutionTier.DEFAULT && targetTier != ResolutionTier.CUSTOM) {
+            for (int i = 0; i < options.size(); i++) {
+                if (options.get(i).tier() == targetTier) return i;
+            }
+        }
+        if (targetW == 0 && targetH == 0) {
+            for (int i = 0; i < options.size(); i++) {
+                SizeOption opt = options.get(i);
+                if (opt.width() == 0 && opt.height() == 0) return i;
+            }
+        }
+        int refH = targetH > 0 ? targetH : (initH > 0 ? initH : 1080);
+        int bestIdx = 0;
+        int bestDiff = Integer.MAX_VALUE;
+        for (int i = 0; i < options.size(); i++) {
+            SizeOption opt = options.get(i);
+            int optH = opt.height() > 0 ? opt.height() : initH;
+            int diff = Math.abs(optH - refH);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                bestIdx = i;
+            }
+        }
+        return bestIdx;
     }
 
     static AspectRatio detectStandardRatio(int w, int h) {
@@ -357,37 +486,41 @@ final class DexScaleController {
         return Math.max(1, a);
     }
 
-    private static void addTier(Map<String, SizeOption> unique, String tag, int w, int h) {
-        unique.putIfAbsent(w + "x" + h, new SizeOption(tag + " · " + w + " × " + h, w, h));
+    private static void addTier(Map<String, SizeOption> unique, ResolutionTier tier, int w, int h) {
+        unique.putIfAbsent(w + "x" + h, new SizeOption(tier.label() + " · " + w + " × " + h, w, h, tier));
     }
 
     static List<DensityOption> densityOptions(int initDpi, String defaultLabel) {
         return densityOptions(initDpi, 0, 0, 0, defaultLabel);
     }
 
+    /**
+     * Generates the unified fixed 160-DPI scale list (25%..200%, 40..320 DPI) for every resolution.
+     * Distinguishes 100% (160 DPI) from Samsung's native default DPI (sentinel 0 when initDpi != 160),
+     * and preserves any active custom DPI outside the preset list without clamping.
+     */
     static List<DensityOption> densityOptions(int initDpi, int width, int height, int activeCustomDpi, String defaultLabel) {
-        int base = initDpi > 0 ? initDpi : 213;
-        boolean highRes = Math.max(width, height) >= 2048 || Math.min(width, height) >= 1200;
-        int[] percents = highRes
-                ? new int[]{75, 85, 100, 115, 130, 150, 175, 200, 225, 250, 300}
-                : new int[]{75, 85, 100, 115, 130, 150, 175, 200};
+        int nativeDpi = initDpi > 0 ? initDpi : STANDARD_DPI;
         Map<Integer, DensityOption> unique = new LinkedHashMap<>();
-        for (int pct : percents) {
-            if (pct == 100) {
-                unique.putIfAbsent(base, new DensityOption("100% · " + base + " DPI (" + defaultLabel + ")", 0));
-                continue;
-            }
-            int dpi = Math.max(96, Math.min(640, roundToFour((int) Math.round(base * (pct / 100.0)))));
-            if (dpi == base) continue;
-            unique.putIfAbsent(dpi, new DensityOption(pct + "% · " + dpi + " DPI", dpi));
+        for (int pct : DPI_PERCENTS) {
+            int dpi = dpiForPercent(pct);
+            boolean isNativeDefault = (dpi == nativeDpi);
+            String label = isNativeDefault
+                    ? pct + "% · " + dpi + " DPI (" + defaultLabel + ")"
+                    : pct + "% · " + dpi + " DPI";
+            unique.putIfAbsent(dpi, new DensityOption(label, dpi, isNativeDefault));
         }
-        int clampedCustom = activeCustomDpi > 0 ? Math.max(96, Math.min(640, activeCustomDpi)) : 0;
-        if (clampedCustom > 0 && clampedCustom != base && !unique.containsKey(clampedCustom)) {
-            int pct = Math.max(1, (int) Math.round((clampedCustom * 100.0) / base));
-            unique.put(clampedCustom, new DensityOption(pct + "% · " + clampedCustom + " DPI", clampedCustom));
+        if (nativeDpi > 0 && !unique.containsKey(nativeDpi)) {
+            int nativePct = Math.max(1, roundedPercentForDpi(nativeDpi));
+            unique.put(nativeDpi, new DensityOption(
+                    nativePct + "% · " + nativeDpi + " DPI (" + defaultLabel + ")", 0, true));
+        }
+        if (activeCustomDpi > 0 && !unique.containsKey(activeCustomDpi)) {
+            int pct = Math.max(1, roundedPercentForDpi(activeCustomDpi));
+            unique.put(activeCustomDpi, new DensityOption(pct + "% · " + activeCustomDpi + " DPI", activeCustomDpi, false));
         }
         List<DensityOption> sorted = new ArrayList<>(unique.values());
-        sorted.sort(java.util.Comparator.comparingInt(o -> o.density() == 0 ? base : o.density()));
+        sorted.sort(java.util.Comparator.comparingInt(o -> o.density() == 0 ? nativeDpi : o.density()));
         return sorted;
     }
 
@@ -395,18 +528,15 @@ final class DexScaleController {
         if (options == null || options.isEmpty()) return 0;
         int defaultIndex = 0;
         for (int i = 0; i < options.size(); i++) {
-            int d = options.get(i).density();
-            if (d == targetDpi) return i;
-            if (d == 0) defaultIndex = i;
+            DensityOption opt = options.get(i);
+            if (targetDpi == 0 && (opt.density() == 0 || opt.isDefault())) return i;
+            if (targetDpi > 0 && opt.density() == targetDpi) return i;
+            if (opt.density() == 0 || opt.isDefault()) defaultIndex = i;
         }
         return defaultIndex;
     }
 
     private static int roundEven(int value) {
         return (value + 1) & ~1;
-    }
-
-    private static int roundToFour(int value) {
-        return ((value + 2) / 4) * 4;
     }
 }

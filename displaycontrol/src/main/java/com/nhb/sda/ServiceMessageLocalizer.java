@@ -224,6 +224,15 @@ final class ServiceMessageLocalizer {
             return "Recovered DeX signal but could not restore pacing source: "
                     + line.substring("Đã phục hồi tín hiệu DeX nhưng chưa khôi phục nguồn nhịp: ".length());
         }
+        if (line.startsWith("Firmware không chấp nhận ") || line.startsWith("Firmware từ chối cấu hình Scale ")) {
+            return line
+                    .replace("Firmware từ chối cấu hình Scale ", "Firmware rejected Scale configuration ")
+                    .replace("Firmware không chấp nhận kích thước ", "Firmware rejected size ")
+                    .replace("Firmware không chấp nhận ", "Firmware rejected ")
+                    .replace(" (thực tế: ", " (actual: ")
+                    .replace("; đã khôi phục cấu hình trước đó", "; restored previous configuration")
+                    .replace("; chưa xác minh được khôi phục", "; rollback could not be verified");
+        }
         if (line.startsWith("Không thể tự động phục hồi phiên DeX · ")) {
             return "Automatic DeX recovery failed · "
                     + line.substring("Không thể tự động phục hồi phiên DeX · ".length());
