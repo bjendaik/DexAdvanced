@@ -2,7 +2,7 @@ package com.nhb.sda
 
 import android.content.Context
 import android.content.Intent
-import android.os.DisplayManager
+import android.hardware.display.DisplayManager
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.Display
