@@ -13,7 +13,7 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.TextUtils;
@@ -27,7 +27,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import java.util.List;
@@ -41,11 +40,28 @@ final class PhoneUi {
     private static final int CARD_PADDING_DP = 18;
     private static final int CARD_GAP_DP = 14;
     private static final int ITEM_GAP_DP = 12;
+    private static final int SPINNER_CORNER_DP = 10;
     private static final int TOUCH_TARGET_DP = 48;
+
+    private static final int CARD_BORDER_LIGHT = 0xFFCBD5E1;
+    private static final int CARD_BORDER_DARK = 0xFF3B4454;
+    private static final int SPINNER_BG_ENABLED_LIGHT = 0xFFFFFFFF;
+    private static final int SPINNER_BG_ENABLED_DARK = 0xFF1E2430;
+    private static final int SPINNER_STROKE_ENABLED_LIGHT = 0xFFB0BEC5;
+    private static final int SPINNER_STROKE_ENABLED_DARK = 0xFF4B5563;
+    private static final int SPINNER_BG_DISABLED_LIGHT = 0xFFF1F3F5;
+    private static final int SPINNER_BG_DISABLED_DARK = 0xFF161B22;
+    private static final int SPINNER_STROKE_DISABLED_LIGHT = 0xFFD0D7DE;
+    private static final int SPINNER_STROKE_DISABLED_DARK = 0xFF2D333B;
+    private static final int CHEVRON_ENABLED_LIGHT = 0xFF475569;
+    private static final int CHEVRON_ENABLED_DARK = 0xFFCBD5E1;
+    private static final int CHEVRON_DISABLED_LIGHT = 0xFF94A3B8;
+    private static final int CHEVRON_DISABLED_DARK = 0xFF475569;
 
     record Layout(ScrollView scroll, LinearLayout content, LinearLayout leftColumn, LinearLayout rightColumn) {}
     record CardWithBadge(LinearLayout card, TextView badge) {}
     record Palette(
+            boolean dark,
             int primary,
             int onPrimary,
             int primaryContainer,
@@ -59,7 +75,8 @@ final class PhoneUi {
             int onSurfaceVariant,
             int outline,
             int outlineVariant,
-            int onBackground
+            int onBackground,
+            int cardBorder
     ) {}
 
     enum ButtonStyle { FILLED, OUTLINED, SURFACE_OUTLINED }
@@ -82,6 +99,7 @@ final class PhoneUi {
         boolean dark = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
         return new Palette(
+                dark,
                 context.getColor(com.dexadvanced.lab.R.color.dex_primary),
                 context.getColor(com.dexadvanced.lab.R.color.dex_on_primary),
                 context.getColor(com.dexadvanced.lab.R.color.dex_primary_container),
@@ -95,7 +113,8 @@ final class PhoneUi {
                 context.getColor(com.dexadvanced.lab.R.color.dex_on_surface_variant),
                 context.getColor(com.dexadvanced.lab.R.color.dex_outline),
                 context.getColor(com.dexadvanced.lab.R.color.dex_outline_variant),
-                dark ? Color.WHITE : Color.BLACK
+                dark ? Color.WHITE : Color.BLACK,
+                dark ? CARD_BORDER_DARK : CARD_BORDER_LIGHT
         );
     }
 
@@ -140,7 +159,7 @@ final class PhoneUi {
         return new Layout(scroll, content, left, right);
     }
 
-    static int dp(Context context, int value) {
+    static int dp(Context context, float value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 
@@ -269,7 +288,7 @@ final class PhoneUi {
         LinearLayout card = column(context);
         int pad = dp(context, CARD_PADDING_DP);
         card.setPadding(pad, pad, pad, pad);
-        card.setBackground(rounded(context, colors.surface(), CARD_CORNER_DP, 0));
+        card.setBackground(rounded(context, colors.surface(), CARD_CORNER_DP, colors.cardBorder(), 1));
         return card;
     }
 
@@ -329,7 +348,7 @@ final class PhoneUi {
         int padH = dp(context, 14);
         int padV = dp(context, 10);
         box.setPadding(padH, padV, padH, padV);
-        box.setBackground(rounded(context, colors.surfaceContainer(), CARD_CORNER_DP, colors.outlineVariant()));
+        box.setBackground(rounded(context, colors.surfaceContainer(), CARD_CORNER_DP, colors.cardBorder(), 1));
         var params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         if (topMarginDp > 0) params.topMargin = dp(context, topMarginDp);
@@ -344,8 +363,8 @@ final class PhoneUi {
         int pad = dp(context, 14);
         box.setPadding(pad, pad, pad, pad);
         int bg = primaryContainer ? colors.primaryContainer() : colors.surfaceContainer();
-        int stroke = primaryContainer ? 0 : colors.outlineVariant();
-        box.setBackground(rounded(context, bg, CARD_CORNER_DP, stroke));
+        int stroke = primaryContainer ? 0 : colors.cardBorder();
+        box.setBackground(rounded(context, bg, CARD_CORNER_DP, stroke, 1));
         var params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         if (topMarginDp > 0) params.topMargin = dp(context, topMarginDp);
@@ -419,11 +438,9 @@ final class PhoneUi {
         control.setFocusable(true);
         control.setMaxLines(2);
         control.setEllipsize(TextUtils.TruncateAt.END);
-        control.setPadding(dp(context, 14), dp(context, 10), dp(context, 12), dp(context, 10));
+        control.setPadding(dp(context, 12), dp(context, 10), dp(context, 34), dp(context, 10));
         control.setTextColor(enabledDisabledColors(colors.onSurface(), withAlpha(colors.onSurface(), 0.38f)));
         control.setBackground(selectorBackground(context, colors));
-        control.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, chevronDrawable(context, colors), null);
-        control.setCompoundDrawablePadding(dp(context, 8));
         control.setOnClickListener(view -> openChoices.run());
         label.setLabelFor(control.getId());
 
@@ -447,30 +464,15 @@ final class PhoneUi {
         return menu;
     }
 
-    static Switch toggle(LinearLayout container, int label, boolean checked) {
-        Context context = container.getContext();
-        Palette colors = palette(context);
-        Switch toggle = new Switch(context);
-        toggle.setText(label);
-        toggle.setTextSize(15);
-        toggle.setTextColor(enabledDisabledColors(colors.onSurface(), withAlpha(colors.onSurface(), 0.38f)));
-        toggle.setMinHeight(dp(context, TOUCH_TARGET_DP));
-        toggle.setMinimumHeight(dp(context, TOUCH_TARGET_DP));
-        toggle.setGravity(Gravity.CENTER_VERTICAL);
-        toggle.setShowText(false);
-        toggle.setSwitchMinWidth(dp(context, 52));
-        toggle.setSwitchPadding(dp(context, 12));
-        toggle.setFocusable(true);
-        toggle.setPadding(dp(context, 2), dp(context, 6), dp(context, 2), dp(context, 6));
-        toggle.setTrackDrawable(switchTrackDrawable(context, colors));
-        toggle.setThumbDrawable(switchThumbDrawable(context, colors));
-        toggle.setBackground(focusableRowBackground(context, colors));
-        toggle.setChecked(checked);
-        var params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.topMargin = dp(context, ITEM_GAP_DP);
-        container.addView(toggle, params);
-        return toggle;
+    static Material3ToggleRow toggle(
+            LinearLayout container,
+            boolean dark,
+            String label,
+            String tooltip,
+            boolean checked,
+            Consumer<Boolean> onUserToggle
+    ) {
+        return DexWebMaterialControls.toggle(container, dark, label, tooltip, checked, ITEM_GAP_DP, onUserToggle);
     }
 
     static FlowRowLayout actionRow(LinearLayout container, int topMarginDp) {
@@ -489,9 +491,10 @@ final class PhoneUi {
 
     static GradientDrawable rounded(Context context, int color, int radiusDp, int strokeColor, int strokeWidthDp) {
         GradientDrawable background = new GradientDrawable();
+        background.setShape(GradientDrawable.RECTANGLE);
         background.setColor(color);
         background.setCornerRadius(dp(context, radiusDp));
-        if (strokeColor != 0) background.setStroke(dp(context, strokeWidthDp), strokeColor);
+        if (strokeColor != 0) background.setStroke(Math.max(1, dp(context, strokeWidthDp)), strokeColor);
         return background;
     }
 
@@ -524,7 +527,7 @@ final class PhoneUi {
         int normalStroke = switch (style) {
             case FILLED -> 0;
             case OUTLINED -> colors.outline();
-            case SURFACE_OUTLINED -> colors.outlineVariant();
+            case SURFACE_OUTLINED -> colors.cardBorder();
         };
         int focusedStroke = style == ButtonStyle.FILLED ? colors.onPrimaryContainer() : colors.primary();
         int rippleColor = style == ButtonStyle.FILLED
@@ -543,142 +546,72 @@ final class PhoneUi {
         return new RippleDrawable(ColorStateList.valueOf(rippleColor), states, mask);
     }
 
+    /** Matches Display Control's styleSpinner() geometry, colors, and chevron indicator. */
     private static Drawable selectorBackground(Context context, Palette colors) {
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{-android.R.attr.state_enabled},
-                rounded(context, withAlpha(colors.surfaceVariant(), 0.55f), CARD_CORNER_DP,
-                        withAlpha(colors.outlineVariant(), 0.5f), 1));
-        states.addState(new int[]{android.R.attr.state_focused},
-                rounded(context, colors.surface(), CARD_CORNER_DP, colors.primary(), 2));
-        states.addState(new int[]{},
-                rounded(context, colors.surface(), CARD_CORNER_DP, colors.outlineVariant(), 1));
+        boolean dark = colors.dark();
+        int enabledBg = dark ? SPINNER_BG_ENABLED_DARK : SPINNER_BG_ENABLED_LIGHT;
+        int enabledStroke = dark ? SPINNER_STROKE_ENABLED_DARK : SPINNER_STROKE_ENABLED_LIGHT;
+        int disabledBg = dark ? SPINNER_BG_DISABLED_DARK : SPINNER_BG_DISABLED_LIGHT;
+        int disabledStroke = dark ? SPINNER_STROKE_DISABLED_DARK : SPINNER_STROKE_DISABLED_LIGHT;
+        int chevronEnabledColor = dark ? CHEVRON_ENABLED_DARK : CHEVRON_ENABLED_LIGHT;
+        int chevronDisabledColor = dark ? CHEVRON_DISABLED_DARK : CHEVRON_DISABLED_LIGHT;
+        float chevronStroke = Math.max(1.5f, dp(context, 1.6f));
+        int arrowSize = dp(context, 16);
+        int arrowRight = dp(context, 10);
 
-        GradientDrawable mask = rounded(context, Color.WHITE, CARD_CORNER_DP, 0);
+        Drawable enabledLayer = spinnerLayer(
+                rounded(context, enabledBg, SPINNER_CORNER_DP, enabledStroke, 1),
+                new ChevronDrawable(chevronEnabledColor, chevronStroke), arrowSize, arrowRight);
+        Drawable focusedLayer = spinnerLayer(
+                rounded(context, enabledBg, SPINNER_CORNER_DP, colors.primary(), 2),
+                new ChevronDrawable(chevronEnabledColor, chevronStroke), arrowSize, arrowRight);
+        Drawable disabledLayer = spinnerLayer(
+                rounded(context, disabledBg, SPINNER_CORNER_DP, disabledStroke, 1),
+                new ChevronDrawable(chevronDisabledColor, chevronStroke), arrowSize, arrowRight);
+
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{-android.R.attr.state_enabled}, disabledLayer);
+        states.addState(new int[]{android.R.attr.state_focused}, focusedLayer);
+        states.addState(new int[]{}, enabledLayer);
+
+        GradientDrawable mask = rounded(context, Color.WHITE, SPINNER_CORNER_DP, 0);
         return new RippleDrawable(ColorStateList.valueOf(withAlpha(colors.primary(), 0.12f)), states, mask);
     }
 
-    private static Drawable focusableRowBackground(Context context, Palette colors) {
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_focused},
-                rounded(context, withAlpha(colors.primary(), 0.08f), CARD_CORNER_DP, colors.primary(), 2));
-        states.addState(new int[]{}, rounded(context, Color.TRANSPARENT, CARD_CORNER_DP, 0));
-        GradientDrawable mask = rounded(context, Color.WHITE, CARD_CORNER_DP, 0);
-        return new RippleDrawable(ColorStateList.valueOf(withAlpha(colors.primary(), 0.10f)), states, mask);
+    private static LayerDrawable spinnerLayer(Drawable box, Drawable chevron, int arrowSize, int arrowRight) {
+        LayerDrawable layer = new LayerDrawable(new Drawable[]{box, chevron});
+        layer.setLayerSize(1, arrowSize, arrowSize);
+        layer.setLayerGravity(1, Gravity.END | Gravity.CENTER_VERTICAL);
+        layer.setLayerInsetEnd(1, arrowRight);
+        return layer;
     }
 
-    private static Drawable switchTrackDrawable(Context context, Palette colors) {
-        int width = dp(context, 52);
-        int height = dp(context, 32);
-        int radius = dp(context, 16);
-        int stroke = dp(context, 2);
+    private static final class ChevronDrawable extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
 
-        GradientDrawable checkedEnabled = trackShape(width, height, radius, colors.primary(), 0, 0);
-        GradientDrawable uncheckedEnabled = trackShape(width, height, radius, colors.surfaceVariant(), colors.outline(), stroke);
-        GradientDrawable checkedDisabled = trackShape(width, height, radius, withAlpha(colors.onSurface(), 0.12f), 0, 0);
-        GradientDrawable uncheckedDisabled = trackShape(width, height, radius,
-                withAlpha(colors.surfaceVariant(), 0.35f), withAlpha(colors.onSurface(), 0.12f), stroke);
+        ChevronDrawable(int color, float strokeWidth) {
+            paint.setColor(color);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(strokeWidth);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+        }
 
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_checked, -android.R.attr.state_enabled}, checkedDisabled);
-        states.addState(new int[]{-android.R.attr.state_enabled}, uncheckedDisabled);
-        states.addState(new int[]{android.R.attr.state_checked}, checkedEnabled);
-        states.addState(new int[]{}, uncheckedEnabled);
-        return states;
-    }
+        @Override public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            float w = b.width();
+            float h = b.height();
+            path.reset();
+            path.moveTo(b.left + w * 0.22f, b.top + h * 0.38f);
+            path.lineTo(b.left + w * 0.50f, b.top + h * 0.66f);
+            path.lineTo(b.left + w * 0.78f, b.top + h * 0.38f);
+            canvas.drawPath(path, paint);
+        }
 
-    private static GradientDrawable trackShape(int width, int height, int radius, int fill, int strokeColor, int strokeWidth) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setShape(GradientDrawable.RECTANGLE);
-        shape.setSize(width, height);
-        shape.setCornerRadius(radius);
-        shape.setColor(fill);
-        if (strokeColor != 0 && strokeWidth > 0) shape.setStroke(strokeWidth, strokeColor);
-        return shape;
-    }
-
-    private static Drawable switchThumbDrawable(Context context, Palette colors) {
-        int cellW = dp(context, 26);
-        int cellH = dp(context, 32);
-        Drawable checkedEnabled = thumbCircle(cellW, cellH, dp(context, 2), dp(context, 5), colors.onPrimary());
-        Drawable uncheckedEnabled = thumbCircle(cellW, cellH, dp(context, 5), dp(context, 8), colors.outline());
-        Drawable checkedDisabled = thumbCircle(cellW, cellH, dp(context, 2), dp(context, 5), colors.surface());
-        Drawable uncheckedDisabled = thumbCircle(cellW, cellH, dp(context, 5), dp(context, 8), withAlpha(colors.onSurface(), 0.38f));
-
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_checked, -android.R.attr.state_enabled}, checkedDisabled);
-        states.addState(new int[]{-android.R.attr.state_enabled}, uncheckedDisabled);
-        states.addState(new int[]{android.R.attr.state_checked}, checkedEnabled);
-        states.addState(new int[]{}, uncheckedEnabled);
-        return states;
-    }
-
-    private static Drawable thumbCircle(int cellW, int cellH, int insetH, int insetV, int fillColor) {
-        GradientDrawable circle = new GradientDrawable();
-        circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(fillColor);
-        int diameter = Math.max(1, Math.min(cellW - insetH * 2, cellH - insetV * 2));
-        circle.setSize(diameter, diameter);
-        return new InsetDrawable(circle, insetH, insetV, insetH, insetV) {
-            @Override public int getIntrinsicWidth() { return cellW; }
-            @Override public int getIntrinsicHeight() { return cellH; }
-        };
-    }
-
-    private static Drawable chevronDrawable(Context context, Palette colors) {
-        int size = dp(context, 20);
-        float strokeWidth = Math.max(1.5f, context.getResources().getDisplayMetrics().density * 1.8f);
-        int enabledColor = colors.onSurfaceVariant();
-        int disabledColor = withAlpha(colors.onSurface(), 0.38f);
-        return new Drawable() {
-            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            private final Path path = new Path();
-            private int activeColor = enabledColor;
-
-            {
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeCap(Paint.Cap.ROUND);
-                paint.setStrokeJoin(Paint.Join.ROUND);
-                paint.setStrokeWidth(strokeWidth);
-                paint.setColor(activeColor);
-            }
-
-            @Override public boolean isStateful() { return true; }
-
-            @Override protected boolean onStateChange(int[] stateSet) {
-                boolean enabled = false;
-                for (int state : stateSet) {
-                    if (state == android.R.attr.state_enabled) {
-                        enabled = true;
-                        break;
-                    }
-                }
-                int next = enabled ? enabledColor : disabledColor;
-                if (next != activeColor) {
-                    activeColor = next;
-                    paint.setColor(activeColor);
-                    invalidateSelf();
-                    return true;
-                }
-                return false;
-            }
-
-            @Override public void draw(Canvas canvas) {
-                Rect b = getBounds();
-                float w = b.width();
-                float h = b.height();
-                path.reset();
-                path.moveTo(b.left + w * 0.28f, b.top + h * 0.40f);
-                path.lineTo(b.left + w * 0.50f, b.top + h * 0.62f);
-                path.lineTo(b.left + w * 0.72f, b.top + h * 0.40f);
-                canvas.drawPath(path, paint);
-            }
-
-            @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
-            @Override public void setColorFilter(ColorFilter colorFilter) { paint.setColorFilter(colorFilter); }
-            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
-            @Override public int getIntrinsicWidth() { return size; }
-            @Override public int getIntrinsicHeight() { return size; }
-        };
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(ColorFilter colorFilter) { paint.setColorFilter(colorFilter); }
+        @Override @SuppressWarnings("deprecation") public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
     private static final class ResponsiveColumnsLayout extends LinearLayout {
@@ -695,6 +628,7 @@ final class PhoneUi {
             this.breakpointPx = dp(context, TWO_COLUMN_BREAKPOINT_DP);
             this.gapPx = dp(context, CARD_GAP_DP);
             setOrientation(VERTICAL);
+            setBaselineAligned(false);
             addView(left, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             addView(right, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             applyMode(false);
@@ -702,7 +636,8 @@ final class PhoneUi {
 
         @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
             int available = MeasureSpec.getSize(widthMeasureSpec);
-            boolean wide = available >= breakpointPx;
+            boolean wide = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED
+                    && available >= breakpointPx;
             if (twoColumn == null || twoColumn != wide) {
                 applyMode(wide);
             }
@@ -833,7 +768,6 @@ final class PhoneUi {
                 visibleCount++;
             }
 
-            // When two action buttons fit side-by-side in equal halves, balance them neatly.
             if (visibleCount == 2 && widthMode != MeasureSpec.UNSPECIFIED && contentWidth > hGap) {
                 int half = (contentWidth - hGap) / 2;
                 View first = visibleChildAt(0);
@@ -862,7 +796,6 @@ final class PhoneUi {
                     rowHeight = 0;
                 }
                 if (x == 0 && widthMode != MeasureSpec.UNSPECIFIED && totalIntrinsic > contentWidth) {
-                    // When stacked onto separate lines, fill full width for clean touch targets.
                     child.measure(MeasureSpec.makeMeasureSpec(contentWidth, MeasureSpec.EXACTLY), childHSpec);
                     cw = child.getMeasuredWidth();
                     ch = child.getMeasuredHeight();

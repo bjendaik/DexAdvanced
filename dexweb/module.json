@@ -1,7 +1,7 @@
 {
   "id": "dexweb",
   "title": "DeX Web",
-  "version": "1.0.3-dev.1",
+  "version": "1.0.3-dev.2",
   "releaseState": "dev",
   "distributionApproved": true,
   "minSdk": 34,
@@ -25,31 +25,35 @@
     "dexweb.file_transfer"
   ],
   "releaseNotes": {
-    "version": "1.0.3-dev.1",
+    "version": "1.0.3-dev.2",
     "releaseDate": "2026-12-29",
     "translations": {
       "en": {
         "features": [
-          "Redesigned the DeX Web Android interface to match the DexAdvanced Material 3 Design System using Base palette colors across Light, Dark, and System themes.",
-          "Added an adaptive two-column layout for wide Samsung DeX windows while keeping a clean single-column layout on phones and narrow windows."
+          "Aligned DeX Web cards, borders (1 dp #CBD5E1 Light / #3B4454 Dark), dropdown selectors (10 dp Display Control style), and Material 3 switches with Display Control and DexAdvanced while staying 100% Module-only OTA compatible on Base 0.4.37.",
+          "Enabled live toggling of Connect immediately (Direct Access) before starting a session, while waiting, when connected, and during an active DeX session without restarting or interrupting streaming.",
+          "Enabled authorized browsers to connect or reconnect and transfer files while the phone screen is off when Connect immediately is active, keeping the waiting session alive past the 60-second idle timeout while still blocking unauthorized browsers on a locked device."
         ],
-        "fixes": [],
+        "fixes": [
+          "Prevented Direct Access switch state synchronization loops and ensured disabling Direct Access restores normal pairing and the 60-second idle timeout cleanly without disconnecting an already-authorized session."
+        ],
         "improvements": [
-          "Organized DeX Web into dedicated Session, Pairing, and File transfer cards, hiding Pairing automatically when empty with no leftover spacing.",
-          "Highlighted the active Chrome access URL inside a Primary Container block with selectable text and Copy link action, and upgraded buttons, selectors, and switches to Material 3 styling with 48 dp touch targets and keyboard focus rings.",
-          "Preserved all Wireless DeX, Virtual Display, Shizuku, pairing, bidirectional file transfer, Guided Tutorial, and Hover Tooltip functionality. DEV build pending real-device verification."
+          "Replaced legacy android.widget.Switch controls with Base Material 3 switches (androidx.compose.material3.Switch) with full Light/Dark theme, 48 dp touch targets, and Hover Tooltips.",
+          "Preserved all DEV1 responsive layouts, Wireless DeX, Virtual Display, Shizuku, pairing, revocation, bidirectional file transfer, and Guided Tutorial functionality. DEV2 build pending real-device verification."
         ]
       },
       "vi": {
         "features": [
-          "Thiết kế lại giao diện Android của DeX Web đồng nhất với Material 3 Design System của DexAdvanced, sử dụng trực tiếp bảng màu từ Base cho Light Mode, Dark Mode và System Theme.",
-          "Bổ sung bố cục thích ứng hai cột trên cửa sổ Samsung DeX màn hình rộng và tự động chuyển về một cột trên điện thoại hoặc cửa sổ hẹp."
+          "Đồng bộ viền thẻ (1 dp #CBD5E1 Light / #3B4454 Dark), bộ chọn dropdown (bo góc 10 dp theo chuẩn Display Control) và công tắc Material 3 với module Màn hình và DexAdvanced, giữ nguyên tương thích Module-only OTA trên Base 0.4.37.",
+          "Cho phép bật/tắt Kết nối ngay trực tiếp cả trước khi mở phiên, khi đang chờ kết nối, khi trình duyệt đã kết nối và trong khi phiên DeX đang chạy mà không phải dừng phiên hay làm gián đoạn streaming.",
+          "Cho phép trình duyệt đã được cấp quyền kết nối hoặc kết nối lại và truyền file khi màn hình điện thoại tắt nếu Kết nối ngay đang bật; duy trì phiên chờ không bị ngắt sau 60 giây trong khi vẫn chặn trình duyệt chưa cấp quyền khi điện thoại khóa."
         ],
-        "fixes": [],
+        "fixes": [
+          "Loại bỏ vòng lặp đồng bộ trạng thái công tắc Kết nối ngay và bảo đảm khi tắt Kết nối ngay sẽ khôi phục chính sách ghép nối thường cùng thời gian chờ 60 giây mà không ngắt phiên hợp lệ đang chạy."
+        ],
         "improvements": [
-          "Tách rõ thành các thẻ Phiên DeX Web, Ghép nối và Truyền file; tự động ẩn thẻ Ghép nối không để lại khoảng trống khi không có yêu cầu hoặc thiết bị được cấp quyền.",
-          "Đặt địa chỉ truy cập Chrome đang hoạt động trong khối Primary Container dễ đọc, chọn và sao chép; nâng cấp nút bấm, bộ chọn và công tắc theo chuẩn Material 3 với vùng chạm tối thiểu 48 dp và viền focus bàn phím.",
-          "Giữ nguyên toàn bộ chức năng Wireless DeX, Màn hình ảo, Shizuku, ghép nối, truyền file hai chiều, Guided Tutorial và Hover Tooltip. Bản DEV đang chờ nghiệm thu thực tế trên thiết bị."
+          "Thay thế android.widget.Switch cũ bằng công tắc Material 3 chính chủ từ Base (androidx.compose.material3.Switch) hỗ trợ đầy đủ Light/Dark Mode, vùng chạm 48 dp và Hover Tooltip.",
+          "Giữ nguyên bố cục responsive của DEV1 cùng toàn bộ chức năng Wireless DeX, Màn hình ảo, Shizuku, ghép nối, thu hồi quyền, truyền file hai chiều và Guided Tutorial. Bản DEV2 đang chờ nghiệm thu thực tế trên thiết bị."
         ]
       }
     }

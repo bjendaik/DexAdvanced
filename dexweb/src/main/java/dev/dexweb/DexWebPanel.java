@@ -24,7 +24,6 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.ComponentActivity;
@@ -88,7 +87,8 @@ public final class DexWebPanel {
     private NetworkChoice selectedNetwork;
     private Button start;
     private Button openVirtual;
-    private Switch directAccess;
+    private Material3ToggleRow directAccess;
+    private Material3ToggleRow autoReceive;
     private LinearLayout addressBlock;
     private TextView address;
     private Button copyLink;
@@ -180,9 +180,23 @@ public final class DexWebPanel {
         HoverTooltips.bind(mode, host.getString(R.string.tip_web_mode));
 
         renderChoices();
-        directAccess = PhoneUi.toggle(session, R.string.dexweb_direct_access, draft.getBoolean(DexService.DIRECT_ACCESS));
-        HoverTooltips.bind(directAccess, host.getString(R.string.tip_web_direct));
-        directAccess.setOnCheckedChangeListener((button, checked) -> redraw());
+        boolean initialDirectAccess = draft.containsKey(DexService.DIRECT_ACCESS)
+                ? draft.getBoolean(DexService.DIRECT_ACCESS)
+                : preferences.getBoolean(DexService.DIRECT_ACCESS, false);
+        directAccess = PhoneUi.toggle(
+                session,
+                dark,
+                host.getString(R.string.dexweb_direct_access),
+                host.getString(R.string.tip_web_direct),
+                initialDirectAccess,
+                checked -> {
+                    preferences.edit().putBoolean(DexService.DIRECT_ACCESS, checked).apply();
+                    draft.putBoolean(DexService.DIRECT_ACCESS, checked);
+                    DexService active = DexService.current;
+                    if (active != null) active.setDirectAccess(checked);
+                    renderAfterInteraction();
+                }
+        );
 
         start = PhoneUi.button(session, host.getString(R.string.web_open), PhoneUi.ButtonStyle.FILLED, true, 12,
                 this::toggleSession);
@@ -230,15 +244,19 @@ public final class DexWebPanel {
 
         // Right column: File transfer card
         LinearLayout transferCard = PhoneUi.card(right, host.getString(R.string.web_transfer), false);
-        Switch autoReceive = PhoneUi.toggle(transferCard, R.string.dexweb_auto_receive_files,
-                preferences.getBoolean(DexWeb.AUTO_RECEIVE_FILES, false));
-        HoverTooltips.bind(autoReceive, host.getString(R.string.tip_web_auto_receive));
-        autoReceive.setOnCheckedChangeListener((button, checked) -> {
-            preferences.edit().putBoolean(DexWeb.AUTO_RECEIVE_FILES, checked).apply();
-            DexService active = DexService.current;
-            if (checked && active != null && active.server() != null) active.server().approvePendingUpload();
-            renderAfterInteraction();
-        });
+        autoReceive = PhoneUi.toggle(
+                transferCard,
+                dark,
+                host.getString(R.string.dexweb_auto_receive_files),
+                host.getString(R.string.tip_web_auto_receive),
+                preferences.getBoolean(DexWeb.AUTO_RECEIVE_FILES, false),
+                checked -> {
+                    preferences.edit().putBoolean(DexWeb.AUTO_RECEIVE_FILES, checked).apply();
+                    DexService active = DexService.current;
+                    if (checked && active != null && active.server() != null) active.server().approvePendingUpload();
+                    renderAfterInteraction();
+                }
+        );
 
         files = PhoneUi.button(transferCard, host.getString(R.string.web_transfer),
                 PhoneUi.ButtonStyle.OUTLINED, true, 12, openFilePicker);
@@ -284,7 +302,7 @@ public final class DexWebPanel {
         state.putInt("scroll", page.getScrollY());
         state.putBoolean("virtual_mode", selectedMode == VIRTUAL_MODE);
         if (selectedNetwork != null) state.putString("network", selectedNetwork.authority());
-        state.putBoolean(DexService.DIRECT_ACCESS, directAccess.isChecked());
+        if (directAccess != null) state.putBoolean(DexService.DIRECT_ACCESS, directAccess.isChecked());
         return state;
     }
 
@@ -294,6 +312,8 @@ public final class DexWebPanel {
         if (choiceMenu != null) choiceMenu.dismiss();
         attached = false;
         page = null;
+        if (directAccess != null) directAccess.dispose();
+        if (autoReceive != null) autoReceive.dispose();
         if (pairingContent != null) pairingContent.removeAllViews();
         if (incoming != null) incoming.removeAllViews();
         stopUpdates();
@@ -379,14 +399,18 @@ public final class DexWebPanel {
             return;
         }
         boolean useVirtual = selectedMode == VIRTUAL_MODE;
+        boolean direct = directAccess.isChecked();
         VirtualPreset selected = VirtualDisplaySettings.load(preferences);
-        preferences.edit().putBoolean("virtual_mode", useVirtual).apply();
+        preferences.edit()
+                .putBoolean("virtual_mode", useVirtual)
+                .putBoolean(DexService.DIRECT_ACCESS, direct)
+                .apply();
         launchingUntil = SystemClock.uptimeMillis() + 1200;
         host.startForegroundService(new Intent(host, DexService.class).putExtra(DexService.NETWORK, selectedNetwork.authority())
                 .putExtra(DexService.VIRTUAL_WIDTH, useVirtual ? selected.width() : 0)
                 .putExtra(DexService.VIRTUAL_HEIGHT, useVirtual ? selected.height() : 0)
                 .putExtra(DexService.VIRTUAL_DPI, selected.dpi())
-                .putExtra(DexService.DIRECT_ACCESS, directAccess.isChecked()));
+                .putExtra(DexService.DIRECT_ACCESS, direct));
     }
 
     private void requestNotificationPermission() {
@@ -619,7 +643,7 @@ public final class DexWebPanel {
         boolean blocked = !hasSession && shellReady && blockWirelessStart();
         start.setEnabled(!stopping && (hasSession || (!launching && !blocked)));
         mode.setEnabled(!hasSession && !launching);
-        directAccess.setEnabled(mode.isEnabled());
+        directAccess.setEnabled(!stopping);
         openVirtual.setVisibility(blocked && !launching ? View.VISIBLE : View.GONE);
         String detail = hasSession ? active.streaming() ? "" : active.descriptor()
                 : blocked ? host.getString(R.string.web_wireless_display_busy)
@@ -627,7 +651,7 @@ public final class DexWebPanel {
         PhoneUi.setText(sessionState, detail);
         sessionState.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
         LanServer server = hasSession ? active.server() : null;
-        if (server != null && directAccess.isChecked() != server.directAccessEnabled()) {
+        if (server != null) {
             directAccess.setChecked(server.directAccessEnabled());
         }
         renderFiles(server);

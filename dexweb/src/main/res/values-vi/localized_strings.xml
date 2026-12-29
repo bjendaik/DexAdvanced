@@ -72,7 +72,7 @@
     <string name="tip_web_mode">Chọn phát Wireless DeX nội bộ hoặc tạo Màn hình ảo riêng ở tốc độ 30 FPS qua mạng LAN.</string>
     <string name="tip_web_ratio">Chọn tỉ lệ khung hình cho Màn hình ảo phát lên trình duyệt Chrome.</string>
     <string name="tip_web_resolution">Chọn độ phân giải cho Màn hình ảo của phiên DeX Web.</string>
-    <string name="tip_web_direct">Cho phép trình duyệt truy cập trực tiếp không cần bấm xác nhận ghép nối mỗi lần.</string>
+    <string name="tip_web_direct">Có thể bật/tắt ngay khi phiên đang chạy. Duy trì phiên chờ không tự dừng sau 60 giây và cho phép trình duyệt đã được cấp quyền kết nối lại khi màn hình điện thoại tắt.</string>
     <string name="tip_web_auto_receive">Tự động lưu tệp gửi từ Chrome vào thư mục Download/DeX Web mà không cần hỏi lại.</string>
     <string name="tip_web_start">Mở hoặc dừng máy chủ phát DeX Web trên cổng 8080.</string>
     <string name="tip_web_copy">Sao chép đường dẫn URL DeX Web hiện tại vào bộ nhớ tạm để mở trên Chrome.</string>
