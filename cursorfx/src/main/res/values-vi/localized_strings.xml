@@ -297,7 +297,7 @@
     <string name="cfx_guide_step5_title">Chọn hiệu ứng và tùy chỉnh màu sắc</string>
     <string name="cfx_guide_step5_desc">Vào tab Hiệu ứng và dùng Bảng chọn màu HSV để chọn nhanh hoặc tinh chỉnh màu tùy ý.</string>
     <string name="cfx_guide_step6_title">Đổi kích thước trong Cài đặt Samsung</string>
-    <string name="cfx_guide_step6_desc">Thay đổi kích thước con trỏ trực tiếp trong Cài đặt Samsung; CursorFX tự đồng bộ ở hệ số cố định 90%.</string>
+    <string name="cfx_guide_step6_desc" formatted="false">Thay đổi kích thước con trỏ trực tiếp trong Cài đặt Samsung; CursorFX tự đồng bộ ở hệ số cố định 90%.</string>
 
     <!-- Tooltips -->
     <string name="cfx_tip_tab_theme">Nhập, quản lý và áp dụng các bộ giao diện con trỏ.</string>

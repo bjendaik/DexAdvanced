@@ -110,7 +110,7 @@
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_copied">Đã sao chép báo cáo Edge Snap.</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_copy">Sao chép chẩn đoán</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_failed">Thu thập thất bại: %1$s</string>
-    <string name="zzz_mm_drag_zzzzzzzzzz_snap_guard_note">DEV9 giữ nguyên 100% cơ chế reset DEV2 (uinput, REL_X=1, 2dp, 0.5dp, 20ms, mặc định 0ms). Chế độ native-first chỉ quan sát tính liên tục của MultiDisplayTaskMover qua các lượt vượt mép, không gọi moveTaskToDesk khi đang kéo.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzz_snap_guard_note" formatted="false">DEV9 giữ nguyên 100% cơ chế reset DEV2 (uinput, REL_X=1, 2dp, 0.5dp, 20ms, mặc định 0ms). Chế độ native-first chỉ quan sát tính liên tục của MultiDisplayTaskMover qua các lượt vượt mép, không gọi moveTaskToDesk khi đang kéo.</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_running">Đang thu thập…</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_summary">Đã tạo báo cáo chẩn đoán (%1$d ký tự).</string>
     <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_button">Test moveTaskToDesk</string>
@@ -156,7 +156,7 @@
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_deferred">Thay đổi sẽ được áp dụng sau khi phiên kéo native hiện tại kết thúc.</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_immediate_desc">TẮT: kích hoạt tại mép 2dp. BẬT: reset ngay khi bắt đầu kéo (notifyWindowDragStarted, độ trễ 0ms, tối đa 1 lần/lượt kéo).</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_immediate_title">Reset ngay khi bắt đầu kéo</string>
-    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_legacy_desc">Mặc định TẮT (100% DEV2 gốc). Khi BẬT, thử cơ chế reset tức thì và/hoặc định tuyến Display 0 cũ khi Phone Pointer đang TẮT.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_legacy_desc" formatted="false">Mặc định TẮT (100% DEV2 gốc). Khi BẬT, thử cơ chế reset tức thì và/hoặc định tuyến Display 0 cũ khi Phone Pointer đang TẮT.</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_legacy_title">Thử nghiệm Reset cũ</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_phone_pointer_block">Phone Pointer đang BẬT — đã khóa Display 0 và dùng màn hình ngoài.</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_phone_wake">Phát hiện màn hình điện thoại tự sáng bất ngờ khi đang định tuyến Display 0 cũ.</string>
