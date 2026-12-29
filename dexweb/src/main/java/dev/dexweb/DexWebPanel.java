@@ -8,15 +8,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Typeface;
 import android.net.Uri;
-import android.os.Bundle;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.format.Formatter;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -77,6 +79,8 @@ public final class DexWebPanel {
     private ScrollView page;
     private boolean started;
     private boolean attached;
+    private TextView sessionBadge;
+    private PhoneUi.BadgeTone shownBadgeTone;
     private Button network;
     private Button mode;
     private PopupMenu choiceMenu;
@@ -85,7 +89,11 @@ public final class DexWebPanel {
     private Button start;
     private Button openVirtual;
     private Switch directAccess;
+    private LinearLayout addressBlock;
+    private TextView address;
     private Button copyLink;
+    private LinearLayout pairingCard;
+    private LinearLayout pairingContent;
     private Button files;
     private TextView sendStatus;
     private TextView receivedStatus;
@@ -100,8 +108,6 @@ public final class DexWebPanel {
     private AlertDialog sendConfirmation;
     private TextView shellStatus;
     private TextView sessionState;
-    private TextView address;
-    private LinearLayout pairing;
     private String shownUrl = "";
     private String shownPairing;
     private long launchingUntil;
@@ -129,19 +135,31 @@ public final class DexWebPanel {
     public View createView(Context context, boolean dark, int icon) {
         if (page != null) releaseView(page);
         this.dark = dark;
-        var layout = PhoneUi.layout(PhoneUi.themed(context, dark));
+        Context themedContext = PhoneUi.themed(context, dark);
+        PhoneUi.Palette colors = PhoneUi.palette(themedContext);
+        var layout = PhoneUi.layout(themedContext);
         ScrollView scroll = layout.scroll();
-        LinearLayout root = layout.content();
+        LinearLayout content = layout.content();
+        LinearLayout left = layout.leftColumn();
+        LinearLayout right = layout.rightColumn();
         page = scroll;
         shownUrl = "";
         shownPairing = null;
         shownOffer = null;
+        shownBadgeTone = null;
         shownNetworks = List.of();
         selectedNetwork = null;
-        PhoneUi.hero(root, icon, "DeX Web", host.getString(R.string.web_subtitle));
 
-        LinearLayout session = PhoneUi.card(root, host.getString(R.string.web_session));
-        shellStatus = PhoneUi.text(session, "", 14);
+        PhoneUi.hero(content, icon, host.getString(R.string.dexweb_title), host.getString(R.string.web_subtitle));
+
+        // Left column: DeX Web session card
+        var sessionCard = PhoneUi.cardWithBadge(left, host.getString(R.string.web_session), false);
+        LinearLayout session = sessionCard.card();
+        sessionBadge = sessionCard.badge();
+
+        shellStatus = PhoneUi.callout(session, 12);
+        shellStatus.setVisibility(View.GONE);
+
         network = PhoneUi.selector(session, host.getString(R.string.web_server_address), () ->
                 showChoices(network, shownNetworks, selectedNetwork, value -> {
                     if (shownNetworks.contains(value)) {
@@ -150,7 +168,7 @@ public final class DexWebPanel {
                     }
                 }));
         HoverTooltips.bind(network, host.getString(R.string.tip_web_network));
-        PhoneUi.text(session, host.getString(R.string.web_server_hint), 14);
+
         List<String> modes = List.of(host.getString(R.string.web_wireless), host.getString(R.string.web_virtual_mode));
         selectedMode = draft.getBoolean("virtual_mode", preferences.getBoolean("virtual_mode", false))
                 ? VIRTUAL_MODE : WIRELESS_MODE;
@@ -165,7 +183,54 @@ public final class DexWebPanel {
         directAccess = PhoneUi.toggle(session, R.string.dexweb_direct_access, draft.getBoolean(DexService.DIRECT_ACCESS));
         HoverTooltips.bind(directAccess, host.getString(R.string.tip_web_direct));
         directAccess.setOnCheckedChangeListener((button, checked) -> redraw());
-        Switch autoReceive = PhoneUi.toggle(session, R.string.dexweb_auto_receive_files,
+
+        start = PhoneUi.button(session, host.getString(R.string.web_open), PhoneUi.ButtonStyle.FILLED, true, 12,
+                this::toggleSession);
+        start.setId(R.id.web_tour_start_button);
+        HoverTooltips.bind(start, host.getString(R.string.tip_web_start));
+
+        sessionState = PhoneUi.callout(session, 12);
+        sessionState.setVisibility(View.GONE);
+
+        openVirtual = PhoneUi.button(session, host.getString(R.string.web_open_virtual_instead),
+                PhoneUi.ButtonStyle.OUTLINED, true, 12, () -> {
+                    selectedMode = VIRTUAL_MODE;
+                    renderChoices();
+                    startSession();
+                    renderAfterInteraction();
+                });
+        openVirtual.setVisibility(View.GONE);
+
+        addressBlock = PhoneUi.containerBox(session, true, 12);
+        addressBlock.setVisibility(View.GONE);
+        TextView addressLabel = PhoneUi.text(addressBlock, host.getString(R.string.web_server_address), 12, false, 0);
+        addressLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        addressLabel.setTextColor(PhoneUi.withAlpha(colors.onPrimaryContainer(), 0.80f));
+        address = PhoneUi.text(addressBlock, "", 16, false, 4);
+        address.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        address.setTextColor(colors.onPrimaryContainer());
+        address.setTextIsSelectable(true);
+        copyLink = PhoneUi.button(addressBlock, host.getString(R.string.web_copy_link),
+                PhoneUi.ButtonStyle.SURFACE_OUTLINED, true, 10, () -> {
+                    if (!shownUrl.isEmpty()) {
+                        host.getSystemService(ClipboardManager.class)
+                                .setPrimaryClip(ClipData.newPlainText("DeX Web", shownUrl));
+                    }
+                });
+        HoverTooltips.bind(copyLink, host.getString(R.string.tip_web_copy));
+
+        PhoneUi.text(session, host.getString(R.string.web_server_hint), 13, true, 12);
+
+        // Right column: Pairing card (hidden with zero gap when empty)
+        pairingCard = PhoneUi.card(right, host.getString(R.string.web_pair), true);
+        pairingCard.setVisibility(View.GONE);
+        pairingContent = PhoneUi.column(themedContext);
+        pairingCard.addView(pairingContent, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Right column: File transfer card
+        LinearLayout transferCard = PhoneUi.card(right, host.getString(R.string.web_transfer), false);
+        Switch autoReceive = PhoneUi.toggle(transferCard, R.string.dexweb_auto_receive_files,
                 preferences.getBoolean(DexWeb.AUTO_RECEIVE_FILES, false));
         HoverTooltips.bind(autoReceive, host.getString(R.string.tip_web_auto_receive));
         autoReceive.setOnCheckedChangeListener((button, checked) -> {
@@ -174,38 +239,25 @@ public final class DexWebPanel {
             if (checked && active != null && active.server() != null) active.server().approvePendingUpload();
             renderAfterInteraction();
         });
-        start = PhoneUi.button(session, host.getString(R.string.web_open), true, this::toggleSession);
-        start.setId(R.id.web_tour_start_button);
-        HoverTooltips.bind(start, host.getString(R.string.tip_web_start));
-        sessionState = PhoneUi.text(session, "", 15);
-        openVirtual = PhoneUi.button(session, host.getString(R.string.web_open_virtual_instead), () -> {
-            selectedMode = VIRTUAL_MODE;
-            renderChoices();
-            startSession();
-            renderAfterInteraction();
-        });
-        address = PhoneUi.text(session, "", 17);
-        address.setTextIsSelectable(true);
-        address.setVisibility(View.GONE);
-        copyLink = PhoneUi.button(session, host.getString(R.string.web_copy_link), () -> {
-            if (!shownUrl.isEmpty()) {
-                host.getSystemService(ClipboardManager.class)
-                        .setPrimaryClip(ClipData.newPlainText("DeX Web", shownUrl));
-            }
-        });
-        HoverTooltips.bind(copyLink, host.getString(R.string.tip_web_copy));
-        copyLink.setVisibility(View.GONE);
-        files = PhoneUi.button(session, host.getString(R.string.web_transfer), openFilePicker);
+
+        files = PhoneUi.button(transferCard, host.getString(R.string.web_transfer),
+                PhoneUi.ButtonStyle.OUTLINED, true, 12, openFilePicker);
         HoverTooltips.bind(files, host.getString(R.string.tip_web_files));
-        files.setVisibility(View.GONE);
-        sendStatus = PhoneUi.text(session, "", 14);
+        files.setEnabled(false);
+
+        sendStatus = PhoneUi.text(transferCard, "", 14, true, 12);
         sendStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        receivedStatus = PhoneUi.text(session, "", 14);
+        sendStatus.setVisibility(View.GONE);
+
+        receivedStatus = PhoneUi.text(transferCard, "", 14, true, 8);
         receivedStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        incoming = PhoneUi.column(session.getContext());
-        session.addView(incoming);
-        pairing = PhoneUi.column(session.getContext());
-        session.addView(pairing);
+        receivedStatus.setVisibility(View.GONE);
+
+        incoming = PhoneUi.column(themedContext);
+        incoming.setVisibility(View.GONE);
+        transferCard.addView(incoming, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         int restoredScroll = draft.getInt("scroll");
         scroll.post(() -> scroll.scrollTo(0, restoredScroll));
         scroll.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
@@ -242,7 +294,8 @@ public final class DexWebPanel {
         if (choiceMenu != null) choiceMenu.dismiss();
         attached = false;
         page = null;
-        pairing.removeAllViews();
+        if (pairingContent != null) pairingContent.removeAllViews();
+        if (incoming != null) incoming.removeAllViews();
         stopUpdates();
     }
 
@@ -287,7 +340,6 @@ public final class DexWebPanel {
         PhoneUi.setText(mode, host.getString(selectedMode == VIRTUAL_MODE ? R.string.web_virtual_mode : R.string.web_wireless));
         redraw();
     }
-
 
     private void refreshNetwork() {
         try {
@@ -345,7 +397,8 @@ public final class DexWebPanel {
                 && host.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
                 && (rationale || !preferences.getBoolean(NOTIFICATION_ASKED, false));
         if (runtime && rationale) {
-            new AlertDialog.Builder(host)
+            int theme = dark ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert;
+            new AlertDialog.Builder(host, theme)
                     .setMessage(R.string.web_notification_required)
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(android.R.string.ok, (dialog, which) -> launchNotificationPermission(true))
@@ -497,7 +550,6 @@ public final class DexWebPanel {
     }
 
     private void renderFiles(LanServer server) {
-        files.setVisibility(server == null ? View.GONE : View.VISIBLE);
         files.setEnabled(!sending && server != null && server.hasFilePeer());
         if (server == null) sendMessage = "";
         PhoneUi.setText(sendStatus, sendMessage);
@@ -510,11 +562,19 @@ public final class DexWebPanel {
         if (Objects.equals(id, shownOffer)) return;
         shownOffer = id;
         incoming.removeAllViews();
-        if (offer == null) return;
-        LinearLayout card = PhoneUi.card(incoming, host.getString(R.string.web_chrome_file));
-        PhoneUi.text(card, offer.name() + " · " + Formatter.formatFileSize(host, offer.size()), 16);
-        PhoneUi.button(card, host.getString(R.string.web_save_download), () -> answerFile(server, id, true));
-        PhoneUi.button(card, host.getString(R.string.web_deny), () -> answerFile(server, id, false));
+        if (offer == null) {
+            incoming.setVisibility(View.GONE);
+            return;
+        }
+        incoming.setVisibility(View.VISIBLE);
+        LinearLayout box = PhoneUi.containerBox(incoming, false, 12);
+        PhoneUi.sectionLabel(box, host.getString(R.string.web_chrome_file), 0);
+        PhoneUi.text(box, offer.name() + " · " + Formatter.formatFileSize(host, offer.size()), 14, false, 6);
+        PhoneUi.FlowRowLayout actions = PhoneUi.actionRow(box, 12);
+        PhoneUi.button(actions, host.getString(R.string.web_deny), PhoneUi.ButtonStyle.OUTLINED, false, 0,
+                () -> answerFile(server, id, false));
+        PhoneUi.button(actions, host.getString(R.string.web_save_download), PhoneUi.ButtonStyle.FILLED, false, 0,
+                () -> answerFile(server, id, true));
     }
 
     private void answerFile(LanServer server, String id, boolean accept) {
@@ -531,6 +591,28 @@ public final class DexWebPanel {
         boolean hasSession = active != null;
         boolean stopping = hasSession && !active.canShare();
         boolean launching = !hasSession && SystemClock.uptimeMillis() < launchingUntil;
+
+        String badgeLabel;
+        PhoneUi.BadgeTone badgeTone;
+        if (stopping) {
+            badgeLabel = host.getString(R.string.web_stopping);
+            badgeTone = PhoneUi.BadgeTone.NEUTRAL;
+        } else if (hasSession && active.streaming()) {
+            badgeLabel = host.getString(R.string.web_running);
+            badgeTone = PhoneUi.BadgeTone.ACTIVE;
+        } else if (hasSession || launching) {
+            badgeLabel = host.getString(R.string.web_opening);
+            badgeTone = PhoneUi.BadgeTone.PROGRESS;
+        } else {
+            badgeLabel = host.getString(R.string.web_inactive);
+            badgeTone = PhoneUi.BadgeTone.NEUTRAL;
+        }
+        PhoneUi.setText(sessionBadge, badgeLabel);
+        if (shownBadgeTone != badgeTone) {
+            shownBadgeTone = badgeTone;
+            PhoneUi.styleBadge(sessionBadge, badgeTone);
+        }
+
         String action = stopping ? host.getString(R.string.web_stopping) : hasSession ? host.getString(R.string.web_stop)
                 : launching ? host.getString(R.string.web_opening) : host.getString(R.string.web_open);
         PhoneUi.setText(start, action);
@@ -545,35 +627,55 @@ public final class DexWebPanel {
         PhoneUi.setText(sessionState, detail);
         sessionState.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
         LanServer server = hasSession ? active.server() : null;
-        if (server != null) directAccess.setChecked(server.directAccessEnabled());
+        if (server != null && directAccess.isChecked() != server.directAccessEnabled()) {
+            directAccess.setChecked(server.directAccessEnabled());
+        }
         renderFiles(server);
         String url = server == null ? "" : server.accessUrl();
         if (!shownUrl.equals(url)) {
             shownUrl = url;
             address.setText(url);
-            address.setVisibility(url.isEmpty() ? View.GONE : View.VISIBLE);
-            copyLink.setVisibility(url.isEmpty() ? View.GONE : View.VISIBLE);
+            addressBlock.setVisibility(url.isEmpty() ? View.GONE : View.VISIBLE);
         }
+        renderPairing(server);
+    }
+
+    private void renderPairing(LanServer server) {
         LanServer.Request request = server == null ? null : server.pending();
         List<LanServer.Device> devices = server == null ? List.of() : server.devices();
         String pairingState = String.valueOf(request) + devices;
         if (Objects.equals(pairingState, shownPairing)) return;
         shownPairing = pairingState;
-        pairing.removeAllViews();
-        if (server == null || (request == null && devices.isEmpty())) return;
-        PhoneUi.heading(pairing, host.getString(R.string.web_pair), 16);
+        pairingContent.removeAllViews();
+        if (server == null || (request == null && devices.isEmpty())) {
+            pairingCard.setVisibility(View.GONE);
+            return;
+        }
+        pairingCard.setVisibility(View.VISIBLE);
         if (request != null) {
-            PhoneUi.text(pairing, host.getString(R.string.web_pair_code, request.address(), request.code()), 16);
-            PhoneUi.button(pairing, host.getString(R.string.web_allow, request.code()), () -> {
-                if (!server.approve(request.code())) toast(host.getString(R.string.web_pair_expired));
+            LinearLayout requestBox = PhoneUi.containerBox(pairingContent, false, 12);
+            PhoneUi.text(requestBox, host.getString(R.string.web_pair_code, request.address(), request.code()),
+                    15, false, 0);
+            PhoneUi.FlowRowLayout actions = PhoneUi.actionRow(requestBox, 12);
+            PhoneUi.button(actions, host.getString(R.string.web_deny), PhoneUi.ButtonStyle.OUTLINED, false, 0, () -> {
+                server.deny(request.code());
                 renderAfterInteraction();
             });
-            PhoneUi.button(pairing, host.getString(R.string.web_deny), () -> { server.deny(request.code()); renderAfterInteraction(); });
+            PhoneUi.button(actions, host.getString(R.string.web_allow, request.code()),
+                    PhoneUi.ButtonStyle.FILLED, false, 0, () -> {
+                        if (!server.approve(request.code())) toast(host.getString(R.string.web_pair_expired));
+                        renderAfterInteraction();
+                    });
         }
-        if (!devices.isEmpty()) PhoneUi.heading(pairing, host.getString(R.string.web_trusted_devices), 16);
-        for (LanServer.Device device : devices) {
-            PhoneUi.button(pairing, host.getString(R.string.web_revoke, device.address(), device.id()),
-                    () -> { server.revoke(device.id()); renderAfterInteraction(); });
+        if (!devices.isEmpty()) {
+            PhoneUi.sectionLabel(pairingContent, host.getString(R.string.web_trusted_devices), 12);
+            for (LanServer.Device device : devices) {
+                PhoneUi.button(pairingContent, host.getString(R.string.web_revoke, device.address(), device.id()),
+                        PhoneUi.ButtonStyle.OUTLINED, true, 8, () -> {
+                            server.revoke(device.id());
+                            renderAfterInteraction();
+                        });
+            }
         }
     }
 
