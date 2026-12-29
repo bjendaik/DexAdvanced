@@ -69,6 +69,8 @@
     <string name="z_pm_open_page">Open Phone Mirroring</string>
     <string name="z_pm_pip_drag_move">Drag to move window</string>
     <string name="z_pm_pip_power_tip">Toggle phone screen off (long press: Power)</string>
+    <string name="z_pm_pip_rotate">Rotate screen</string>
+    <string name="z_pm_pip_rotate_failed">Could not rotate the phone screen.</string>
     <string name="z_pm_start_mirroring">Start mirroring</string>
     <string name="z_pm_status_mirroring_title">Mirroring</string>
     <string name="z_pm_stop_mirroring">Stop mirroring</string>

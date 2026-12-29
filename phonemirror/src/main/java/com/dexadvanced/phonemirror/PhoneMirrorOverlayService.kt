@@ -1,5 +1,8 @@
 package com.dexadvanced.phonemirror
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.app.Notification
@@ -31,11 +34,13 @@ import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.PointerIcon
 import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -61,10 +66,15 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
- * Interactive Picture-in-Picture overlay pinned to the DeX display with auto-hiding toolbars
- * that expand strictly outside the phone viewport without shifting or resizing the mirrored frame.
+ * Interactive Picture-in-Picture overlay pinned to the DeX display.
+ * - Click-to-show toolbars (hovering when hidden does not reveal chrome; first click reveals chrome only).
+ * - Auto-hides 2 seconds after pointer leaves with smooth 200 ms Fade In / 250 ms Fade Out.
+ * - 8-way desktop-style edge and corner resize preserving phone aspect ratio with system resize cursors.
+ * - Native Display 0 portrait/landscape screen rotation via Shizuku WindowManager IPC.
+ * - Close (X) stops the mirroring session completely; Expand returns to the main UI to resume.
  */
 class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     private data class PipPalette(
@@ -82,6 +92,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var client: PhoneMirrorClient
     private lateinit var displayManager: DisplayManager
+    private lateinit var rotationController: PhoneRotationController
     private var appearancePrefs: SharedPreferences? = null
     private val appearanceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key == "theme" || key == HoverTooltips.KEY_ENABLED) {
@@ -96,6 +107,8 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     private var windowContext: Context? = null
     private var overlayRoot: PipOverlayRootView? = null
     private var overlayParams: WindowManager.LayoutParams? = null
+    private var outerBorderDrawable: GradientDrawable? = null
+    private var viewportBorderDrawable: GradientDrawable? = null
     private var headerBar: LinearLayout? = null
     private var topDivider: View? = null
     private var viewportFrame: FrameLayout? = null
@@ -105,8 +118,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     private var statusText: TextView? = null
     private var dragIcon: ImageView? = null
     private var dragHandleView: View? = null
-    private var resizeGripButton: ImageButton? = null
-    private var quickResizeButton: ImageButton? = null
+    private var rotateButton: ImageButton? = null
     private var expandButton: ImageButton? = null
     private var closeButton: ImageButton? = null
     private var backButton: ImageButton? = null
@@ -121,7 +133,6 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     private var targetDisplayId = Display.INVALID_DISPLAY
     private var preferScreenshot = false
     private var keepScreenOff = false
-    private var compactSize = true
     private var desiredLongEdgePx = 0
     private var viewportWidthPx = 0
     private var viewportHeightPx = 0
@@ -138,26 +149,44 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     private val bottomChromePx: Int get() = borderPx + bottomBarHeightPx
 
     private var chromeVisible = true
+    private var chromeProgress = 1f
+    private var isFadingOut = false
+    private var chromeAnimator: ValueAnimator? = null
     private var pointerInsideOverlay = false
     private var isDraggingWindow = false
     private var isResizingWindow = false
+    private var activeResizeEdge = MirrorGeometry.RESIZE_EDGE_NONE
+    private var resizeStartRawX = 0f
+    private var resizeStartRawY = 0f
+    private var resizeStartViewportW = 0
+    private var resizeStartViewportH = 0
+    private var resizeStartFrameRight = 0
+    private var resizeStartFrameBottom = 0
     private var isChromeButtonPressed = false
     private var isKeyHeld = false
+    private var consumingRevealGesture = false
+    private var stoppingForExpand = false
+
     private val hideChromeRunnable = Runnable {
         if (canAutoHideChrome()) {
-            setChromeVisible(false)
+            hideChromeAnimated()
         }
     }
 
     private var phoneWidth = 1080
     private var phoneHeight = 2340
     private var phoneDpi = 420
+    private var phoneRotation = Surface.ROTATION_0
     private var phoneState = Display.STATE_ON
     private var physicalScreenOffActive = false
     private var activeBackend = ""
+    private var lastMirrorBufferW = 0
+    private var lastMirrorBufferH = 0
+    private var lastMirrorBufferDpi = 0
     private var frameCount = 0L
     private var mirrorJob: Job? = null
     private var pollJob: Job? = null
+    private var rotateJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -166,6 +195,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         client = PhoneMirrorClient.shared(this).apply { acquire() }
         displayManager = getSystemService(DisplayManager::class.java)
         displayManager.registerDisplayListener(this, null)
+        rotationController = PhoneRotationController(this)
         appearancePrefs = applicationContext.getSharedPreferences(HoverTooltips.PREFS_NAME, Context.MODE_PRIVATE).also {
             it.registerOnSharedPreferenceChangeListener(appearanceListener)
         }
@@ -182,6 +212,9 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         if (intent?.action == ACTION_STOP || com.dexadvanced.sdk.CoreServices.packageChange().isPreparingFor("phonemirror") ||
             (_active.value && activeService !== this)
         ) {
+            if (intent?.action == ACTION_STOP) {
+                notifyCloseStop()
+            }
             stopSelf()
             return START_NOT_STICKY
         }
@@ -212,6 +245,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         }
 
         activeService = this
+        stoppingForExpand = false
         _active.value = true
         if (overlayRoot == null || targetDisplayId != resolvedDisplay.displayId) {
             targetDisplayId = resolvedDisplay.displayId
@@ -238,7 +272,10 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         activeSurfaceTexture = null
         if (activeService === this) {
             activeService = null
-            finishOverlay(applicationContext, client, tasks)
+            if (!stoppingForExpand) {
+                notifyCloseStop()
+            }
+            finishOverlay(applicationContext, client, rotationController, tasks)
         } else {
             client.releaseRef()
         }
@@ -282,11 +319,15 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         topBarHeightPx = dp(winCtx, 32)
         bottomBarHeightPx = dp(winCtx, 34)
         chromeVisible = true
+        chromeProgress = 1f
+        isFadingOut = false
         pointerInsideOverlay = false
         isDraggingWindow = false
         isResizingWindow = false
+        activeResizeEdge = MirrorGeometry.RESIZE_EDGE_NONE
         isChromeButtonPressed = false
         isKeyHeld = false
+        consumingRevealGesture = false
         frameAnchorInitialized = false
 
         val initialPalette = resolvePalette(winCtx)
@@ -302,6 +343,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             orientation = LinearLayout.VERTICAL
             elevation = dp(winCtx, 10).toFloat()
             setPadding(borderPx, borderPx, borderPx, borderPx)
+            background = ColorDrawable(Color.TRANSPARENT)
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
                     outline.setRoundRect(0, 0, view.width, view.height, cornerRadiusPx)
@@ -316,7 +358,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             desiredLongEdgePx = dp(winCtx, savedDp)
         }
 
-        // Top toolbar: [Drag Move ≡ (flexible area)] [Drag Resize] [Quick Size] [Expand] [Close]
+        // Top toolbar: [Drag Move ≡ (flexible area)] [Rotate Screen ⟳] [Expand ↗] [Close ×]
         val header = LinearLayout(winCtx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -408,70 +450,12 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         }
         header.addView(dragHandle)
 
-        val resizeGrip = headerIconButton(winCtx, R.drawable.ic_pm_corner_resize, R.string.pm_pip_drag_resize) {}
-        resizeGripButton = resizeGrip
-        tips.bindHover(resizeGrip) { localizedString(R.string.pm_pip_drag_resize) }
-        var resizeStartRawX = 0f
-        var resizeStartRawY = 0f
-        var resizeStartW = 0
-        var resizeStartH = 0
-        resizeGrip.setOnTouchListener { v, event ->
-            val frame = viewportFrame ?: return@setOnTouchListener false
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    tooltipManager?.dismiss()
-                    isResizingWindow = true
-                    v.isPressed = true
-                    cancelHideChrome()
-                    resizeStartRawX = event.rawX
-                    resizeStartRawY = event.rawY
-                    resizeStartW = frame.width.takeIf { it > 0 } ?: viewportWidthPx
-                    resizeStartH = frame.height.takeIf { it > 0 } ?: viewportHeightPx
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - resizeStartRawX).roundToInt()
-                    val dy = (event.rawY - resizeStartRawY).roundToInt()
-                    desiredLongEdgePx = MirrorGeometry.computePipLongEdgeFromDrag(
-                        phoneWidth = phoneWidth,
-                        phoneHeight = phoneHeight,
-                        startWidthPx = resizeStartW,
-                        startHeightPx = resizeStartH,
-                        dragDeltaX = dx,
-                        dragDeltaY = dy,
-                    )
-                    updateViewportLayout()
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    v.isPressed = false
-                    isResizingWindow = false
-                    val longPx = max(viewportWidthPx, viewportHeightPx)
-                    if (longPx > 0) {
-                        desiredLongEdgePx = longPx
-                        val density = winCtx.resources.displayMetrics.density.coerceAtLeast(1f)
-                        prefs.edit().putInt("pip_long_edge_dp", (longPx / density).roundToInt()).apply()
-                    }
-                    if (!pointerInsideOverlay) {
-                        scheduleHideChrome(hideDelayForEvent(event))
-                    }
-                    true
-                }
-                else -> false
-            }
+        val rotateBtn = headerIconButton(winCtx, R.drawable.z_ic_pm_rotate, R.string.z_pm_pip_rotate) {
+            requestPhoneRotation()
         }
-        header.addView(resizeGrip)
-
-        val quickResize = headerIconButton(winCtx, R.drawable.ic_pm_resize, R.string.pm_pip_resize) {
-            compactSize = !compactSize
-            desiredLongEdgePx = dp(winCtx, if (compactSize) 460 else 660)
-            val density = winCtx.resources.displayMetrics.density.coerceAtLeast(1f)
-            prefs.edit().putInt("pip_long_edge_dp", (desiredLongEdgePx / density).roundToInt()).apply()
-            updateViewportLayout()
-        }
-        quickResizeButton = quickResize
-        tips.bindHover(quickResize) { localizedString(R.string.pm_pip_resize) }
-        header.addView(quickResize)
+        rotateButton = rotateBtn
+        tips.bindHover(rotateBtn) { localizedString(R.string.z_pm_pip_rotate) }
+        header.addView(rotateBtn)
 
         val expandBtn = headerIconButton(winCtx, R.drawable.ic_pm_expand, R.string.pm_pip_expand) {
             expandToFullApp()
@@ -481,7 +465,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         header.addView(expandBtn)
 
         val closeBtn = headerIconButton(winCtx, R.drawable.ic_pm_close, R.string.pm_pip_close) {
-            stopSelf()
+            closeAndStopSession()
         }
         closeButton = closeBtn
         tips.bindHover(closeBtn) { localizedString(R.string.pm_pip_close) }
@@ -510,8 +494,14 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
                 }
                 val size = MirrorGeometry.computeMirrorSize(phoneWidth, phoneHeight, maxEdge)
                 st.setDefaultBufferSize(size.width, size.height)
-                serviceScope.launch {
-                    runCatching { client.resizeMirror(size.width, size.height, phoneDpi) }
+                // Avoid redundant capture/encoder resizes while dragging PiP window edges; only resize when mirror buffer changes.
+                if (size.width != lastMirrorBufferW || size.height != lastMirrorBufferH || phoneDpi != lastMirrorBufferDpi) {
+                    lastMirrorBufferW = size.width
+                    lastMirrorBufferH = size.height
+                    lastMirrorBufferDpi = phoneDpi
+                    serviceScope.launch {
+                        runCatching { client.resizeMirror(size.width, size.height, phoneDpi) }
+                    }
                 }
             },
             onFrameRendered = {
@@ -662,10 +652,11 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         overlayRoot = container
         overlayParams = params
         applyThemePalette()
+        applyChromeVisualProgress(1f, barsExpanded = true)
         wm.addView(container, params)
         updateViewportLayout()
         startPollingPhoneState()
-        // Brief initial reveal so controls are discoverable, then auto-hide cleanly if pointer is outside.
+        // Initial reveal settles into clean frameless PiP after 2 seconds if pointer is outside.
         scheduleHideChrome(HIDE_CHROME_INITIAL_DELAY_MS)
     }
 
@@ -679,7 +670,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     private fun scheduleHideChrome(delayMs: Long) {
         val root = overlayRoot ?: return
         root.removeCallbacks(hideChromeRunnable)
-        if (chromeVisible && canAutoHideChrome()) {
+        if (chromeVisible && !isFadingOut && canAutoHideChrome()) {
             root.postDelayed(hideChromeRunnable, delayMs)
         }
     }
@@ -687,23 +678,144 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     private fun hideDelayForEvent(event: MotionEvent): Long =
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) HIDE_CHROME_MOUSE_DELAY_MS else HIDE_CHROME_TOUCH_DELAY_MS
 
-    /**
-     * Toggles top and bottom toolbars strictly outside the mirrored viewport, updating window
-     * height and bottom-right Y offset atomically so the phone image stays fixed in place.
-     */
-    private fun setChromeVisible(visible: Boolean) {
-        if (chromeVisible == visible) return
-        chromeVisible = visible
-        if (!visible) {
-            tooltipManager?.dismiss()
+    private fun areAnimationsEnabled(ctx: Context): Boolean = runCatching {
+        Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    }.getOrDefault(true)
+
+    private fun applyChromeVisualProgress(progress: Float, barsExpanded: Boolean) {
+        val clamped = progress.coerceIn(0f, 1f)
+        chromeProgress = clamped
+        headerBar?.alpha = clamped
+        topDivider?.alpha = clamped
+        bottomDivider?.alpha = clamped
+        navBar?.alpha = clamped
+        // Smooth corner transition directly on the mirrored frame: 11 dp when hidden, 0 dp when unified block shows.
+        canvasView?.setCornerRadius(innerCornerRadiusPx * (1f - clamped))
+        if (barsExpanded) {
+            outerBorderDrawable?.alpha = (clamped * 255f).roundToInt()
+            viewportBorderDrawable?.alpha = ((1f - clamped) * 255f).roundToInt()
+        } else {
+            outerBorderDrawable?.alpha = 255
+            viewportBorderDrawable?.alpha = 0
         }
-        val barVis = if (visible) View.VISIBLE else View.GONE
-        headerBar?.visibility = barVis
-        topDivider?.visibility = barVis
-        bottomDivider?.visibility = barVis
-        navBar?.visibility = barVis
-        // Smooth rounded corners directly on the video frame when toolbars hide; sharp inside when unified block shows.
-        canvasView?.setCornerRadius(if (visible) 0f else innerCornerRadiusPx)
+    }
+
+    /**
+     * Reveals top and bottom toolbars smoothly (200 ms Fade In) outside the mirrored viewport
+     * without shifting, scaling, or recreating the mirror Surface.
+     */
+    private fun showChromeAnimated() {
+        val ctx = windowContext ?: return
+        cancelHideChrome()
+        chromeAnimator?.cancel()
+        chromeAnimator = null
+        isFadingOut = false
+
+        val wasHidden = !chromeVisible
+        if (wasHidden) {
+            chromeVisible = true
+            headerBar?.visibility = View.VISIBLE
+            topDivider?.visibility = View.VISIBLE
+            bottomDivider?.visibility = View.VISIBLE
+            navBar?.visibility = View.VISIBLE
+            applyChromeVisualProgress(0f, barsExpanded = true)
+            applyWindowFrame()
+        }
+
+        if (!areAnimationsEnabled(ctx)) {
+            applyChromeVisualProgress(1f, barsExpanded = true)
+            overlayRoot?.invalidateOutline()
+            return
+        }
+
+        val startProgress = chromeProgress
+        if (startProgress >= 0.999f) {
+            applyChromeVisualProgress(1f, barsExpanded = true)
+            overlayRoot?.invalidateOutline()
+            return
+        }
+        val duration = ((1f - startProgress) * FADE_IN_DURATION_MS).roundToLong().coerceAtLeast(1L)
+        var canceled = false
+        chromeAnimator = ValueAnimator.ofFloat(startProgress, 1f).apply {
+            this.duration = duration
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                applyChromeVisualProgress(anim.animatedValue as Float, barsExpanded = true)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    canceled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (chromeAnimator === animation) chromeAnimator = null
+                    if (!canceled) {
+                        applyChromeVisualProgress(1f, barsExpanded = true)
+                        overlayRoot?.invalidateOutline()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    /**
+     * Fades toolbars out smoothly (250 ms Fade Out), then shrinks the WindowManager window
+     * to match the rounded phone viewport so no invisible click-blocking region remains.
+     */
+    private fun hideChromeAnimated() {
+        val ctx = windowContext ?: return
+        if (!chromeVisible || isFadingOut || !canAutoHideChrome()) return
+        tooltipManager?.dismiss()
+        chromeAnimator?.cancel()
+        chromeAnimator = null
+        isFadingOut = true
+
+        if (!areAnimationsEnabled(ctx)) {
+            finalizeChromeHidden()
+            return
+        }
+
+        val startProgress = chromeProgress
+        if (startProgress <= 0.001f) {
+            finalizeChromeHidden()
+            return
+        }
+        val duration = (startProgress * FADE_OUT_DURATION_MS).roundToLong().coerceAtLeast(1L)
+        var canceled = false
+        chromeAnimator = ValueAnimator.ofFloat(startProgress, 0f).apply {
+            this.duration = duration
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                applyChromeVisualProgress(anim.animatedValue as Float, barsExpanded = true)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    canceled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (chromeAnimator === animation) chromeAnimator = null
+                    if (!canceled && canAutoHideChrome()) {
+                        finalizeChromeHidden()
+                    } else if (!canceled) {
+                        isFadingOut = false
+                        showChromeAnimated()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun finalizeChromeHidden() {
+        isFadingOut = false
+        chromeVisible = false
+        headerBar?.visibility = View.GONE
+        topDivider?.visibility = View.GONE
+        bottomDivider?.visibility = View.GONE
+        navBar?.visibility = View.GONE
+        applyChromeVisualProgress(0f, barsExpanded = false)
         applyWindowFrame()
         overlayRoot?.invalidateOutline()
     }
@@ -740,6 +852,125 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         }
     }
 
+    private fun beginEdgeResizeDrag(edgeMask: Int, rawX: Float, rawY: Float) {
+        tooltipManager?.dismiss()
+        cancelHideChrome()
+        isResizingWindow = true
+        activeResizeEdge = edgeMask
+        resizeStartRawX = rawX
+        resizeStartRawY = rawY
+        resizeStartViewportW = viewportWidthPx
+        resizeStartViewportH = viewportHeightPx
+        resizeStartFrameRight = frameRightOffsetPx
+        resizeStartFrameBottom = frameBottomOffsetPx
+    }
+
+    private fun applyEdgeResizeDrag(rawX: Float, rawY: Float) {
+        val ctx = windowContext ?: return
+        val frame = viewportFrame ?: return
+        val root = overlayRoot ?: return
+        val params = overlayParams ?: return
+        val metrics = currentDisplayMetrics(ctx)
+        val maxAvailW = (metrics.widthPixels * 0.85f).roundToInt() - borderPx * 2
+        val maxAvailH = (metrics.heightPixels * 0.85f).roundToInt() - (borderPx * 2 + topChromePx + bottomChromePx)
+        val minShort = dp(ctx, 152)
+
+        val result = MirrorGeometry.computePipResizeResult(
+            edgeMask = activeResizeEdge,
+            phoneWidth = phoneWidth,
+            phoneHeight = phoneHeight,
+            startViewportWidth = resizeStartViewportW,
+            startViewportHeight = resizeStartViewportH,
+            startFrameRightOffset = resizeStartFrameRight,
+            startFrameBottomOffset = resizeStartFrameBottom,
+            dragDeltaX = (rawX - resizeStartRawX).roundToInt(),
+            dragDeltaY = (rawY - resizeStartRawY).roundToInt(),
+            borderPx = borderPx,
+            topChromePx = topChromePx,
+            bottomChromePx = bottomChromePx,
+            minShortEdgePx = minShort,
+            maxViewportWidthPx = maxAvailW.coerceAtLeast(minShort),
+            maxViewportHeightPx = maxAvailH.coerceAtLeast(minShort),
+            displayWidth = metrics.widthPixels,
+            displayHeight = metrics.heightPixels,
+            chromeVisible = chromeVisible,
+        )
+
+        desiredLongEdgePx = result.desiredLongEdgePx
+        viewportWidthPx = result.viewportWidth
+        viewportHeightPx = result.viewportHeight
+        frameRightOffsetPx = result.frame.frameRightOffset
+        frameBottomOffsetPx = result.frame.frameBottomOffset
+
+        val lp = frame.layoutParams as? LinearLayout.LayoutParams
+        if (lp != null && (lp.width != result.viewportWidth || lp.height != result.viewportHeight)) {
+            lp.width = result.viewportWidth
+            lp.height = result.viewportHeight
+            frame.layoutParams = lp
+        }
+        if (params.width != result.frame.windowWidth ||
+            params.height != result.frame.windowHeight ||
+            params.x != result.frame.x ||
+            params.y != result.frame.y
+        ) {
+            params.width = result.frame.windowWidth
+            params.height = result.frame.windowHeight
+            params.x = result.frame.x
+            params.y = result.frame.y
+            runCatching { windowManager?.updateViewLayout(root, params) }
+        }
+    }
+
+    private fun finishEdgeResizeDrag(event: MotionEvent) {
+        val ctx = windowContext
+        isResizingWindow = false
+        activeResizeEdge = MirrorGeometry.RESIZE_EDGE_NONE
+        val longPx = max(viewportWidthPx, viewportHeightPx)
+        if (ctx != null && longPx > 0) {
+            desiredLongEdgePx = longPx
+            val density = ctx.resources.displayMetrics.density.coerceAtLeast(1f)
+            getSharedPreferences("phonemirror_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putInt("pip_long_edge_dp", (longPx / density).roundToInt())
+                .apply()
+        }
+        if (!pointerInsideOverlay && chromeVisible) {
+            scheduleHideChrome(hideDelayForEvent(event))
+        }
+    }
+
+    private fun detectEdgeForPointer(x: Float, y: Float): Int {
+        val ctx = windowContext ?: return MirrorGeometry.RESIZE_EDGE_NONE
+        val root = overlayRoot ?: return MirrorGeometry.RESIZE_EDGE_NONE
+        val hSlop = dp(ctx, if (chromeVisible) 7 else 8)
+        val vSlop = dp(ctx, if (chromeVisible) 5 else 8)
+        val cSlop = dp(ctx, if (chromeVisible) 9 else 14)
+        return MirrorGeometry.detectPipResizeEdge(
+            x = x,
+            y = y,
+            windowWidth = root.width,
+            windowHeight = root.height,
+            horizontalEdgePx = hSlop,
+            verticalEdgePx = vSlop,
+            cornerEdgePx = cSlop,
+        )
+    }
+
+    private fun pointerIconForEdge(ctx: Context, edgeMask: Int): PointerIcon? {
+        val hasLeft = (edgeMask and MirrorGeometry.RESIZE_EDGE_LEFT) != 0
+        val hasRight = (edgeMask and MirrorGeometry.RESIZE_EDGE_RIGHT) != 0
+        val hasTop = (edgeMask and MirrorGeometry.RESIZE_EDGE_TOP) != 0
+        val hasBottom = (edgeMask and MirrorGeometry.RESIZE_EDGE_BOTTOM) != 0
+        val iconType = when {
+            (hasLeft && hasTop) || (hasRight && hasBottom) -> PointerIcon.TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW
+            (hasRight && hasTop) || (hasLeft && hasBottom) -> PointerIcon.TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW
+            hasLeft || hasRight -> PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW
+            hasTop || hasBottom -> PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW
+            else -> return null
+        }
+        return PointerIcon.getSystemIcon(ctx, iconType)
+    }
+
     private fun updateViewportLayout() {
         val ctx = windowContext ?: return
         val frame = viewportFrame ?: return
@@ -749,7 +980,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         val targetLong = if (desiredLongEdgePx > 0) {
             desiredLongEdgePx
         } else {
-            dp(ctx, if (compactSize) 460 else 660)
+            dp(ctx, 460)
         }
         val minShort = dp(ctx, 152)
         val viewport = MirrorGeometry.computePipViewportByLongEdge(
@@ -780,17 +1011,24 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         palette = p
         val root = overlayRoot ?: return
 
-        root.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = cornerRadiusPx
-            setColor(p.surface)
-        }
-        root.foreground = GradientDrawable().apply {
+        val outerBorder = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = cornerRadiusPx
             setColor(Color.TRANSPARENT)
             setStroke(borderPx, p.border)
         }
+        outerBorderDrawable = outerBorder
+        root.foreground = outerBorder
+
+        val vpBorder = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = innerCornerRadiusPx
+            setColor(Color.TRANSPARENT)
+            setStroke(borderPx, p.border)
+        }
+        viewportBorderDrawable = vpBorder
+        viewportFrame?.foreground = vpBorder
+
         headerBar?.setBackgroundColor(p.surface)
         navBar?.setBackgroundColor(p.surface)
         topDivider?.setBackgroundColor(p.border)
@@ -802,7 +1040,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
 
         dragIcon?.imageTintList = headerIconTint
         dragHandleView?.background = interactiveIconBackground(ctx, p)
-        listOfNotNull(resizeGripButton, quickResizeButton, expandButton, closeButton).forEach { btn ->
+        listOfNotNull(rotateButton, expandButton, closeButton).forEach { btn ->
             btn.imageTintList = headerIconTint
             btn.background = interactiveIconBackground(ctx, p)
         }
@@ -812,12 +1050,12 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         }
         powerButton?.background = interactiveIconBackground(ctx, p)
         updatePowerButtonTint()
+        applyChromeVisualProgress(chromeProgress, barsExpanded = chromeVisible)
     }
 
     private fun refreshLocalizedLabels() {
         dragHandleView?.contentDescription = localizedString(R.string.z_pm_pip_drag_move)
-        resizeGripButton?.contentDescription = localizedString(R.string.pm_pip_drag_resize)
-        quickResizeButton?.contentDescription = localizedString(R.string.pm_pip_resize)
+        rotateButton?.contentDescription = localizedString(R.string.z_pm_pip_rotate)
         expandButton?.contentDescription = localizedString(R.string.pm_pip_expand)
         closeButton?.contentDescription = localizedString(R.string.pm_pip_close)
         backButton?.contentDescription = localizedString(R.string.pm_nav_back)
@@ -884,6 +1122,35 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     private fun withAlpha(color: Int, alpha: Int): Int =
         Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 
+    private fun requestPhoneRotation() {
+        if (rotateJob?.isActive == true) return
+        rotateButton?.isEnabled = false
+        rotateJob = serviceScope.launch {
+            try {
+                val ok = rotationController.togglePhoneOrientation(
+                    currentRotation = phoneRotation,
+                    phoneWidth = phoneWidth,
+                    phoneHeight = phoneHeight,
+                )
+                if (!ok) {
+                    Toast.makeText(
+                        this@PhoneMirrorOverlayService,
+                        localizedString(R.string.z_pm_pip_rotate_failed),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    // Refresh display metrics promptly so PiP aspect ratio and capture buffer track the new orientation.
+                    for (waitMs in longArrayOf(150L, 250L, 400L)) {
+                        delay(waitMs)
+                        syncPhoneStateOnce()
+                    }
+                }
+            } finally {
+                rotateButton?.isEnabled = true
+            }
+        }
+    }
+
     private fun applyMirrorBufferSize(width: Int, height: Int, dpi: Int) {
         val maxEdge = if (activeBackend == BACKEND_CAPTURE) {
             MirrorGeometry.CAPTURE_MAX_LONG_EDGE
@@ -891,6 +1158,9 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             MirrorGeometry.VIRTUAL_MAX_LONG_EDGE
         }
         val size = MirrorGeometry.computeMirrorSize(width, height, maxEdge)
+        lastMirrorBufferW = size.width
+        lastMirrorBufferH = size.height
+        lastMirrorBufferDpi = dpi
         activeSurfaceTexture?.setDefaultBufferSize(size.width, size.height)
         serviceScope.launch {
             runCatching { client.resizeMirror(size.width, size.height, dpi) }
@@ -904,6 +1174,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             phoneWidth = info.width
             phoneHeight = info.height
             phoneDpi = info.dpi
+            phoneRotation = info.rotation
             phoneState = info.state
             physicalScreenOffActive = info.physicalScreenOff
             updatePowerButtonTint()
@@ -933,6 +1204,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
                 phoneWidth = info.width
                 phoneHeight = info.height
                 phoneDpi = info.dpi
+                phoneRotation = info.rotation
                 phoneState = info.state
                 canvasView?.updatePhoneDimensions(info.width, info.height)
                 updateViewportLayout()
@@ -959,6 +1231,9 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
                     MirrorGeometry.VIRTUAL_MAX_LONG_EDGE
                 }
                 val size = MirrorGeometry.computeMirrorSize(info.width, info.height, maxEdge)
+                lastMirrorBufferW = size.width
+                lastMirrorBufferH = size.height
+                lastMirrorBufferDpi = info.dpi
                 activeSurfaceTexture?.setDefaultBufferSize(size.width, size.height)
 
                 val started = client.startMirror(surface, size.width, size.height, info.dpi, preferScreenshot)
@@ -1026,7 +1301,15 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         btn.imageTintList = ColorStateList.valueOf(tintColor)
     }
 
+    private fun closeAndStopSession() {
+        stoppingForExpand = false
+        notifyCloseStop()
+        stopSelf()
+    }
+
     private fun expandToFullApp() {
+        stoppingForExpand = true
+        notifyExpandResume()
         val displayId = targetDisplayId
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -1042,12 +1325,16 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
     }
 
     private fun removeOverlayView() {
+        chromeAnimator?.cancel()
+        chromeAnimator = null
         val root = overlayRoot ?: return
         root.removeCallbacks(hideChromeRunnable)
         tooltipManager?.dismiss()
         tooltipManager = null
         overlayRoot = null
         overlayParams = null
+        outerBorderDrawable = null
+        viewportBorderDrawable = null
         headerBar = null
         topDivider = null
         viewportFrame = null
@@ -1057,8 +1344,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         statusText = null
         dragIcon = null
         dragHandleView = null
-        resizeGripButton = null
-        quickResizeButton = null
+        rotateButton = null
         expandButton = null
         closeButton = null
         backButton = null
@@ -1128,7 +1414,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 isChromeButtonPressed = false
-                if (!pointerInsideOverlay) {
+                if (!pointerInsideOverlay && chromeVisible) {
                     scheduleHideChrome(hideDelayForEvent(event))
                 }
             }
@@ -1209,57 +1495,86 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         (value * ctx.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
 
     /**
-     * Root container observing hover, touch, and keyboard activity across the entire PiP block
-     * without interfering with child input listeners or tooltips.
+     * Root container enforcing:
+     * - Click-to-show when chrome is hidden (hovering does not auto-show; 1st click is consumed to show chrome only).
+     * - 2-second mouse exit delay with smooth Fade In/Fade Out reversal if pointer re-enters.
+     * - 8-way edge and corner resize with system desktop resize cursors inside the visible window bounds.
      */
     private inner class PipOverlayRootView(context: Context) : LinearLayout(context) {
+        override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon? {
+            if (isResizingWindow && activeResizeEdge != MirrorGeometry.RESIZE_EDGE_NONE) {
+                return pointerIconForEdge(context, activeResizeEdge)
+            }
+            val edge = detectEdgeForPointer(event.getX(pointerIndex), event.getY(pointerIndex))
+            if (edge != MirrorGeometry.RESIZE_EDGE_NONE) {
+                return pointerIconForEdge(context, edge)
+            }
+            return super.onResolvePointerIcon(event, pointerIndex)
+        }
+
         override fun dispatchHoverEvent(event: MotionEvent): Boolean {
             when (event.actionMasked) {
                 MotionEvent.ACTION_HOVER_ENTER,
                 MotionEvent.ACTION_HOVER_MOVE -> {
                     pointerInsideOverlay = true
-                    cancelHideChrome()
-                    if (!chromeVisible) {
-                        setChromeVisible(true)
+                    if (chromeVisible) {
+                        cancelHideChrome()
+                        if (isFadingOut) {
+                            showChromeAnimated()
+                        }
                     }
                 }
                 MotionEvent.ACTION_HOVER_EXIT -> {
                     pointerInsideOverlay = false
-                    scheduleHideChrome(HIDE_CHROME_MOUSE_DELAY_MS)
+                    if (chromeVisible && !isFadingOut) {
+                        scheduleHideChrome(HIDE_CHROME_MOUSE_DELAY_MS)
+                    }
                 }
             }
             return super.dispatchHoverEvent(event)
         }
 
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-            val isMouse = ev.isFromSource(InputDevice.SOURCE_MOUSE)
+            if (isResizingWindow) {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> applyEdgeResizeDrag(ev.rawX, ev.rawY)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> finishEdgeResizeDrag(ev)
+                }
+                return true
+            }
+
+            if (consumingRevealGesture) {
+                if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    consumingRevealGesture = false
+                    if (!pointerInsideOverlay && chromeVisible) {
+                        scheduleHideChrome(hideDelayForEvent(ev))
+                    }
+                }
+                return true
+            }
+
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     tooltipManager?.dismiss()
-                    if (!isMouse && !chromeVisible) {
-                        val edgeZone = dp(context, 24).toFloat()
-                        if (ev.y <= edgeZone || ev.y >= height - edgeZone) {
-                            cancelHideChrome()
-                            post {
-                                if (!chromeVisible) setChromeVisible(true)
-                            }
-                        }
-                    } else if (!isMouse && chromeVisible) {
-                        cancelHideChrome()
+                    val edge = detectEdgeForPointer(ev.x, ev.y)
+                    if (edge != MirrorGeometry.RESIZE_EDGE_NONE) {
+                        beginEdgeResizeDrag(edge, ev.rawX, ev.rawY)
+                        return true
                     }
-                }
-                MotionEvent.ACTION_POINTER_DOWN -> {
-                    if (!isMouse && !chromeVisible && ev.pointerCount >= 2) {
-                        cancelHideChrome()
-                        post {
-                            if (!chromeVisible) setChromeVisible(true)
-                        }
+                    if (!chromeVisible || isFadingOut) {
+                        // First click on hidden/fading viewport reveals toolbars only; do not forward to phone app.
+                        consumingRevealGesture = true
+                        showChromeAnimated()
+                        return true
                     }
+                    cancelHideChrome()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (!isMouse && chromeVisible && !pointerInsideOverlay) {
-                        scheduleHideChrome(HIDE_CHROME_TOUCH_DELAY_MS)
+                    val handled = super.dispatchTouchEvent(ev)
+                    if (!pointerInsideOverlay && chromeVisible && !isFadingOut) {
+                        scheduleHideChrome(hideDelayForEvent(ev))
                     }
+                    return handled
                 }
             }
             return super.dispatchTouchEvent(ev)
@@ -1271,12 +1586,12 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
                     isKeyHeld = true
                     cancelHideChrome()
                     if (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_F10) {
-                        setChromeVisible(true)
+                        showChromeAnimated()
                     }
                 }
                 KeyEvent.ACTION_UP -> {
                     isKeyHeld = false
-                    if (!pointerInsideOverlay && chromeVisible) {
+                    if (!pointerInsideOverlay && chromeVisible && !isFadingOut) {
                         scheduleHideChrome(HIDE_CHROME_TOUCH_DELAY_MS)
                     }
                 }
@@ -1408,9 +1723,11 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         private const val EXTRA_KEEP_SCREEN_OFF = "keep_screen_off"
         private const val BACKEND_VIRTUAL = "virtual"
         private const val BACKEND_CAPTURE = "screencap"
-        private const val HIDE_CHROME_MOUSE_DELAY_MS = 200L
+        private const val HIDE_CHROME_MOUSE_DELAY_MS = 2_000L
         private const val HIDE_CHROME_TOUCH_DELAY_MS = 2_500L
-        private const val HIDE_CHROME_INITIAL_DELAY_MS = 1_800L
+        private const val HIDE_CHROME_INITIAL_DELAY_MS = 2_000L
+        private const val FADE_IN_DURATION_MS = 200L
+        private const val FADE_OUT_DURATION_MS = 250L
 
         private val _active = MutableStateFlow(false)
         val activeFlow: StateFlow<Boolean> = _active
@@ -1419,14 +1736,40 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         private val _keepScreenOffFlow = MutableStateFlow(false)
         val keepScreenOffFlow: StateFlow<Boolean> = _keepScreenOffFlow
 
+        private val _closeStopNonce = MutableStateFlow(0L)
+        val closeStopNonceFlow: StateFlow<Long> = _closeStopNonce
+
+        private val _expandResumeNonce = MutableStateFlow(0L)
+        val expandResumeNonceFlow: StateFlow<Long> = _expandResumeNonce
+
+        private val pendingExpandResume = java.util.concurrent.atomic.AtomicBoolean(false)
+
         @Volatile
         private var activeService: PhoneMirrorOverlayService? = null
 
-        private fun finishOverlay(app: Context, client: PhoneMirrorClient, tasks: List<Job>) {
-            // Keep the ownership visible until the previous Binder work and teardown have finished.
+        private fun notifyCloseStop() {
+            pendingExpandResume.set(false)
+            _closeStopNonce.value = _closeStopNonce.value + 1L
+        }
+
+        private fun notifyExpandResume() {
+            pendingExpandResume.set(true)
+            _expandResumeNonce.value = _expandResumeNonce.value + 1L
+        }
+
+        fun consumePendingExpandResume(): Boolean = pendingExpandResume.getAndSet(false)
+
+        private fun finishOverlay(
+            app: Context,
+            client: PhoneMirrorClient,
+            rotationController: PhoneRotationController,
+            tasks: List<Job>,
+        ) {
+            // Keep ownership visible until previous Binder work, auto-rotate restore, and teardown finish.
             cleanup.launch {
                 try {
                     tasks.joinAll()
+                    runCatching { rotationController.restoreAutoRotateIfNeeded() }
                     client.stopMirror()
                 } catch (error: RuntimeException) {
                     DiagnosticLog.report(app, "phonemirror", "overlay.stop", error, "finishOverlay")
@@ -1467,6 +1810,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         }
 
         fun stop(context: Context) {
+            notifyCloseStop()
             context.stopService(Intent(context, PhoneMirrorOverlayService::class.java))
         }
     }

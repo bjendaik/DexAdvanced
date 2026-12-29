@@ -69,6 +69,8 @@
     <string name="z_pm_open_page">Mở Phản chiếu điện thoại</string>
     <string name="z_pm_pip_drag_move">Kéo để di chuyển cửa sổ</string>
     <string name="z_pm_pip_power_tip">Tắt/bật màn hình ĐT (nhấn giữ: Nguồn)</string>
+    <string name="z_pm_pip_rotate">Xoay màn hình</string>
+    <string name="z_pm_pip_rotate_failed">Không thể xoay màn hình điện thoại.</string>
     <string name="z_pm_start_mirroring">Bắt đầu phản chiếu</string>
     <string name="z_pm_status_mirroring_title">Đang phản chiếu</string>
     <string name="z_pm_stop_mirroring">Dừng phản chiếu</string>

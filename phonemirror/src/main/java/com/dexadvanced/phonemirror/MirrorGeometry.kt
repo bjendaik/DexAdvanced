@@ -18,9 +18,22 @@ data class PipWindowFrame(
     val frameBottomOffset: Int,
 )
 
+data class PipResizeResult(
+    val viewportWidth: Int,
+    val viewportHeight: Int,
+    val desiredLongEdgePx: Int,
+    val frame: PipWindowFrame,
+)
+
 object MirrorGeometry {
     const val VIRTUAL_MAX_LONG_EDGE = 1920
     const val CAPTURE_MAX_LONG_EDGE = 1440
+
+    const val RESIZE_EDGE_NONE = 0
+    const val RESIZE_EDGE_LEFT = 1 shl 0
+    const val RESIZE_EDGE_TOP = 1 shl 1
+    const val RESIZE_EDGE_RIGHT = 1 shl 2
+    const val RESIZE_EDGE_BOTTOM = 1 shl 3
 
     fun computeMirrorSize(phoneWidth: Int, phoneHeight: Int, maxLongEdge: Int): MirrorResolution {
         if (phoneWidth <= 0 || phoneHeight <= 0 || maxLongEdge <= 0) {
@@ -135,6 +148,150 @@ object MirrorGeometry {
         val longFromW = if (phoneWidth >= phoneHeight) candidateW else (candidateW / ratio).roundToInt()
         val longFromH = if (phoneHeight > phoneWidth) candidateH else (candidateH * ratio).roundToInt()
         return if (kotlin.math.abs(dragDeltaX) >= kotlin.math.abs(dragDeltaY)) longFromW else longFromH
+    }
+
+    /**
+     * Detects which window edge or corner (bitmask of RESIZE_EDGE_*) a pointer inside
+     * [0..windowWidth, 0..windowHeight] is hovering or pressing.
+     * Uses tighter vertical rim when toolbars are visible so toolbar icons stay easy to click.
+     */
+    fun detectPipResizeEdge(
+        x: Float,
+        y: Float,
+        windowWidth: Int,
+        windowHeight: Int,
+        horizontalEdgePx: Int,
+        verticalEdgePx: Int,
+        cornerEdgePx: Int,
+    ): Int {
+        if (windowWidth <= 0 || windowHeight <= 0 || !x.isFinite() || !y.isFinite()) {
+            return RESIZE_EDGE_NONE
+        }
+        if (x < 0f || y < 0f || x > windowWidth.toFloat() || y > windowHeight.toFloat()) {
+            return RESIZE_EDGE_NONE
+        }
+        val hSlop = min(horizontalEdgePx.coerceAtLeast(1), windowWidth / 4).toFloat()
+        val vSlop = min(verticalEdgePx.coerceAtLeast(1), windowHeight / 4).toFloat()
+        val cSlop = min(cornerEdgePx.coerceAtLeast(1), min(windowWidth, windowHeight) / 4).toFloat()
+
+        val nearLeftCorner = x <= cSlop
+        val nearRightCorner = x >= windowWidth - cSlop
+        val nearTopCorner = y <= cSlop
+        val nearBottomCorner = y >= windowHeight - cSlop
+
+        var edge = RESIZE_EDGE_NONE
+        if (nearLeftCorner && nearTopCorner) {
+            edge = RESIZE_EDGE_LEFT or RESIZE_EDGE_TOP
+        } else if (nearRightCorner && nearTopCorner) {
+            edge = RESIZE_EDGE_RIGHT or RESIZE_EDGE_TOP
+        } else if (nearLeftCorner && nearBottomCorner) {
+            edge = RESIZE_EDGE_LEFT or RESIZE_EDGE_BOTTOM
+        } else if (nearRightCorner && nearBottomCorner) {
+            edge = RESIZE_EDGE_RIGHT or RESIZE_EDGE_BOTTOM
+        } else {
+            if (x <= hSlop) edge = edge or RESIZE_EDGE_LEFT
+            else if (x >= windowWidth - hSlop) edge = edge or RESIZE_EDGE_RIGHT
+            if (y <= vSlop) edge = edge or RESIZE_EDGE_TOP
+            else if (y >= windowHeight - vSlop) edge = edge or RESIZE_EDGE_BOTTOM
+        }
+        return edge
+    }
+
+    /**
+     * Computes aspect-ratio-preserving PiP viewport dimensions and anchored WindowManager frame
+     * for any of the 8 edge/corner resize handles while keeping the opposite edge fixed.
+     */
+    fun computePipResizeResult(
+        edgeMask: Int,
+        phoneWidth: Int,
+        phoneHeight: Int,
+        startViewportWidth: Int,
+        startViewportHeight: Int,
+        startFrameRightOffset: Int,
+        startFrameBottomOffset: Int,
+        dragDeltaX: Int,
+        dragDeltaY: Int,
+        borderPx: Int,
+        topChromePx: Int,
+        bottomChromePx: Int,
+        minShortEdgePx: Int,
+        maxViewportWidthPx: Int,
+        maxViewportHeightPx: Int,
+        displayWidth: Int,
+        displayHeight: Int,
+        chromeVisible: Boolean,
+    ): PipResizeResult {
+        val ratio = if (phoneWidth > 0 && phoneHeight > 0) {
+            (phoneWidth.toDouble() / phoneHeight.toDouble()).coerceIn(0.25, 4.0)
+        } else {
+            1.0
+        }
+        val hasLeft = (edgeMask and RESIZE_EDGE_LEFT) != 0
+        val hasRight = (edgeMask and RESIZE_EDGE_RIGHT) != 0
+        val hasTop = (edgeMask and RESIZE_EDGE_TOP) != 0
+        val hasBottom = (edgeMask and RESIZE_EDGE_BOTTOM) != 0
+
+        val candidateW = when {
+            hasLeft -> max(2, startViewportWidth - dragDeltaX)
+            hasRight -> max(2, startViewportWidth + dragDeltaX)
+            else -> startViewportWidth
+        }
+        val candidateH = when {
+            hasTop -> max(2, startViewportHeight - dragDeltaY)
+            hasBottom -> max(2, startViewportHeight + dragDeltaY)
+            else -> startViewportHeight
+        }
+
+        val longFromW = if (phoneWidth >= phoneHeight) candidateW else (candidateW / ratio).roundToInt()
+        val longFromH = if (phoneHeight > phoneWidth) candidateH else (candidateH * ratio).roundToInt()
+        val desiredLong = when {
+            (hasLeft || hasRight) && (hasTop || hasBottom) -> {
+                if (kotlin.math.abs(dragDeltaX) >= kotlin.math.abs(dragDeltaY)) longFromW else longFromH
+            }
+            hasLeft || hasRight -> longFromW
+            hasTop || hasBottom -> longFromH
+            else -> max(startViewportWidth, startViewportHeight)
+        }
+
+        val viewport = computePipViewportByLongEdge(
+            phoneWidth = phoneWidth,
+            phoneHeight = phoneHeight,
+            desiredLongEdgePx = desiredLong,
+            minShortEdgePx = minShortEdgePx,
+            maxWidthPx = maxViewportWidthPx,
+            maxHeightPx = maxViewportHeightPx,
+        )
+
+        // Anchor the opposite edge so dragging any side/corner feels like a native desktop window.
+        val desiredRight = when {
+            hasLeft -> startFrameRightOffset
+            hasRight -> startFrameRightOffset + (startViewportWidth - viewport.width)
+            else -> startFrameRightOffset + (startViewportWidth - viewport.width) / 2
+        }
+        val desiredBottom = when {
+            hasTop -> startFrameBottomOffset
+            hasBottom -> startFrameBottomOffset + (startViewportHeight - viewport.height)
+            else -> startFrameBottomOffset + (startViewportHeight - viewport.height) / 2
+        }
+
+        val frame = computePipWindowFrame(
+            viewportWidth = viewport.width,
+            viewportHeight = viewport.height,
+            borderPx = borderPx,
+            topChromePx = topChromePx,
+            bottomChromePx = bottomChromePx,
+            desiredFrameRightOffset = desiredRight,
+            desiredFrameBottomOffset = desiredBottom,
+            displayWidth = displayWidth,
+            displayHeight = displayHeight,
+            chromeVisible = chromeVisible,
+        )
+        return PipResizeResult(
+            viewportWidth = viewport.width,
+            viewportHeight = viewport.height,
+            desiredLongEdgePx = max(viewport.width, viewport.height),
+            frame = frame,
+        )
     }
 
     fun clampBottomRightOffset(offset: Int, windowSpan: Int, displaySpan: Int): Int {

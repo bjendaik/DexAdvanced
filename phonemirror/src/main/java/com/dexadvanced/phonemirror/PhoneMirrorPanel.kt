@@ -143,6 +143,9 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
         var userPaused by remember { mutableStateOf(true) }
         val pipActive by PhoneMirrorOverlayService.activeFlow.collectAsState()
         val pipKeepScreenOff by PhoneMirrorOverlayService.keepScreenOffFlow.collectAsState()
+        val pipCloseStopNonce by PhoneMirrorOverlayService.closeStopNonceFlow.collectAsState()
+        val pipExpandResumeNonce by PhoneMirrorOverlayService.expandResumeNonceFlow.collectAsState()
+        var lastHandledCloseStopNonce by remember { mutableLongStateOf(pipCloseStopNonce) }
         val dexScreenOffState by DexScreenOffService.statusFlow.collectAsState()
         val dexAlwaysOff = dexScreenOffState.enabled || DexScreenOffService.isEnabled(context)
         var mirrorRunning by remember { mutableStateOf(false) }
@@ -158,6 +161,24 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
         var detectedDexId by remember { mutableIntStateOf(-1) }
         var detectedDexName by remember { mutableStateOf("") }
         var launchError by remember { mutableStateOf("") }
+
+        LaunchedEffect(pipCloseStopNonce) {
+            if (pipCloseStopNonce != lastHandledCloseStopNonce) {
+                lastHandledCloseStopNonce = pipCloseStopNonce
+                // Closing PiP with X stops the entire mirroring session; never auto-restart in main UI.
+                userPaused = true
+                errorMessage = ""
+            }
+        }
+
+        LaunchedEffect(pipExpandResumeNonce) {
+            if (PhoneMirrorOverlayService.consumePendingExpandResume()) {
+                // Expanding PiP returns to the main UI and resumes mirroring once PiP detaches.
+                userPaused = false
+                errorMessage = ""
+                mirrorSessionNonce++
+            }
+        }
 
         val currentViewDisplayId = hostView.display?.displayId ?: Display.DEFAULT_DISPLAY
         LaunchedEffect(currentViewDisplayId) {
@@ -176,6 +197,8 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
             if (targetDisplay <= Display.DEFAULT_DISPLAY || displayManager.getDisplay(targetDisplay) == null) return
 
             errorMessage = ""
+            // Pause inline session while PiP owns mirroring so closing PiP with X leaves main UI stopped.
+            userPaused = true
             if (mirrorRunning) {
                 client.stopMirror()
                 mirrorRunning = false
