@@ -280,7 +280,7 @@
       "id": "displaycontrol",
       "title": "Display Control",
       "description": "Manage display resolution, scaling, refresh rates, and brightness.",
-      "version": "1.2.0-dev.12",
+      "version": "1.2.0-dev.13",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 1,
@@ -316,40 +316,32 @@
       "category": "display",
       "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
       "filename": "DexAdvanced-displaycontrol.apk",
-      "size": 5697822,
-      "sha256": "e7ee9e6fd831ce945cde327f7292ff1a6ddcf7706af5cc38515f5e445889dc4b",
+      "size": 5685534,
+      "sha256": "a8761f82a6d538ee7550b9c12c2940b2ee6b5e25088f3bfbf50d913f904750be",
       "releaseNotes": {
-        "version": "1.2.0-dev.12",
+        "version": "1.2.0-dev.13",
         "releaseDate": "2026-12-28",
         "translations": {
           "en": {
-            "features": [
-              "Added PhysicalModeMatcher for wired DeX to combine physical timing and DEV 5 logical scaling while keeping all HD/Full HD/2K/4K and aspect ratio presets unfiltered: exact match switches physical mode and clears stale WindowManager size overrides, same-tier mismatch switches physical tier while keeping requested logical ratio, and unavailable tier retains current physical timing with logical scaling.",
-              "Linked Resolution, Aspect Ratio, and Refresh Rate Spinners logically on wired DeX so changing resolution or ratio updates the Refresh Rate list to the real Hz modes of the matched physical resolution (preserving compatible Hz or falling back to 60 Hz) without calling mode-change APIs until Apply."
-            ],
+            "features": [],
             "fixes": [
-              "Fixed applyCombined() to route DPI-only and logical-only edits without Qualcomm reconnect, Hz-only edits without changing scaling/DPI, and physical resolution changes (even at the same Hz) through a single guarded transaction with bounded Display ID re-resolution by stable identity.",
-              "Added pre-trial WindowManager scale/DPI backup and restore in DisplayUserService (USER_SERVICE_VERSION=91) so cancelling or timing out a combined physical+logical trial restores both physical timing and logical size/DPI overrides; normalized exact native size/DPI requests to clear overrides.",
-              "Removed all lingering technical status text writes from status and pacingStatus (kept permanently View.GONE) and limited Toasts to failures, missing permissions, unsupported operations, or partialSuccess."
+              "Restored the accepted DEV 11 Display Control behavior for wired DeX, Miracast, internal DeX, DeX Web, and phone display controls; removed DEV 12 PhysicalModeMatcher, automatic physical resolution switching on logical scaling edits, and combined physical+logical trial rollback.",
+              "Removed status and pacingStatus technical text views from DisplayPanel across render, refresh, readback, apply callbacks, reconnect, and device switch so technical status lines (Samsung unlock/mode messages, Pacesetter/backend status, disconnect/removed-request notices) no longer appear in normal UI.",
+              "Restricted Toast feedback to real failures or partialSuccess while bumping USER_SERVICE_VERSION to 92 so devices upgrading from DEV 12 cleanly restart DisplayUserService."
             ],
             "improvements": [
-              "Expanded Bug Report diagnostics with physical/logical resolution matching details, transaction outcomes, and explicit Samsung DeX UI reverse-sync limit (samsungUiSync=unsupported-no-verified-api because SettingsProvider is absent on One UI 9 and no verified writable API exists under Shizuku UID 2000).",
-              "Preserved QualcommModeController, ExternalPacesetter, DexScaleController, RecoveryJournal, DisplaySafetyManager, and all DEV 11 UI/tooltip/localization rules unchanged. DEV build pending SM-S928B real-device verification."
+              "Preserved technical diagnostics (including Samsung reported mode and mode-read logs) in Bug Report while keeping QualcommModeController, ExternalPacesetter, ExternalDisplayModeController, DexScaleController, Samsung High Refresh, PhoneScreenWakeGuard, and DEV 11 UI/tooltip/localization rules unchanged. Pending real-device acceptance on SM-S928B."
             ]
           },
           "vi": {
-            "features": [
-              "Bổ sung PhysicalModeMatcher cho DeX có dây để kết hợp tín hiệu vật lý và độ phân giải logic DEV 5 mà vẫn giữ nguyên toàn bộ preset HD/Full HD/2K/4K và tỷ lệ: khớp chính xác sẽ chuyển mode vật lý và xóa ghi đè WindowManager cũ để tránh co hình; cùng cấp khác tỷ lệ sẽ chuyển mode vật lý cùng cấp và giữ nguyên tỷ lệ logic yêu cầu; vượt khả năng màn hình sẽ giữ nguyên mode vật lý hiện tại và dùng scaling logic.",
-              "Liên kết logic ba Spinner Độ phân giải, Tỷ lệ và Tần số quét trên DeX có dây: đổi độ phân giải hoặc tỷ lệ sẽ tự cập nhật danh sách Hz thực tế của độ phân giải vật lý tương ứng (giữ Hz nếu tương thích, nếu không ưu tiên 60 Hz) mà không gọi API đổi mode trước khi nhấn Áp dụng."
-            ],
+            "features": [],
             "fixes": [
-              "Sửa applyCombined() phân tách rõ 4 trường hợp: chỉ đổi DPI hoặc chỉ đổi logic không reconnect Qualcomm; chỉ đổi Hz giữ nguyên scaling/DPI; đổi độ phân giải vật lý (kể cả giữ nguyên Hz) chạy qua giao dịch an toàn duy nhất có chờ xác minh lại Display ID theo định danh ổn định.",
-              "Bổ sung sao lưu và khôi phục scale/DPI trước trial trong DisplayUserService (USER_SERVICE_VERSION=91) để Hủy hoặc hết giờ xác nhận sẽ hoàn tác cả timing vật lý lẫn ghi đè WindowManager; chuẩn hóa yêu cầu trùng độ phân giải/DPI gốc để xóa ghi đè dư thừa.",
-              "Loại bỏ triệt để mọi câu chữ kỹ thuật còn sót trong status và pacingStatus (giữ cố định View.GONE); chỉ hiện Toast ngắn khi thất bại, thiếu quyền, thao tác chưa hỗ trợ hoặc partialSuccess."
+              "Khôi phục toàn bộ cơ chế Display Control ổn định của DEV 11 cho DeX có dây, Miracast, DeX nội bộ, DeX Web và màn hình điện thoại; loại bỏ hoàn toàn PhysicalModeMatcher, tự động chuyển độ phân giải vật lý theo scaling và giao dịch kết hợp của DEV 12.",
+              "Loại bỏ hoàn toàn các dòng trạng thái kỹ thuật thừa (status và pacingStatus) khỏi DisplayPanel trong mọi luồng render, làm mới, readback, callback sau khi áp dụng, kết nối lại và đổi thiết bị.",
+              "Chỉ hiển thị Toast khi có lỗi thực sự hoặc thành công một phần; nâng USER_SERVICE_VERSION lên 92 để máy nâng cấp từ DEV 12 khởi động lại sạch DisplayUserService."
             ],
             "improvements": [
-              "Mở rộng dữ liệu Báo cáo lỗi với thông tin khớp mode vật lý/logic, kết quả giao dịch và giới hạn đồng bộ ngược cài đặt Samsung DeX (samsungUiSync=unsupported-no-verified-api do SettingsProvider không tồn tại trên One UI 9 và chưa có API ghi đã xác minh dưới Shizuku UID 2000).",
-              "Giữ nguyên QualcommModeController, ExternalPacesetter, DexScaleController, RecoveryJournal, DisplaySafetyManager và toàn bộ giao diện/tooltip/song ngữ DEV 11. Bản DEV chờ nghiệm thu thực tế trên SM-S928B."
+              "Chuyển và giữ đầy đủ dữ liệu chẩn đoán kỹ thuật (bao gồm mode Samsung đang báo và nhật ký đọc mode) vào Báo cáo lỗi; giữ nguyên QualcommModeController, ExternalPacesetter, ExternalDisplayModeController, DexScaleController, Samsung High Refresh, cơ chế đánh thức màn hình điện thoại và toàn bộ giao diện/tooltip/song ngữ DEV 11. Bản DEV chờ nghiệm thu trên SM-S928B."
             ]
           }
         }
