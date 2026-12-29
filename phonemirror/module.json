@@ -5,8 +5,8 @@
     "en": "Phone Mirroring",
     "vi": "Phản chiếu điện thoại"
   },
-  "version": "1.1.0-dev.3",
-  "releaseState": "dev",
+  "version": "1.1.0",
+  "releaseState": "stable",
   "distributionApproved": true,
   "description": "Mirror and control your phone on a DeX display.",
   "minSdk": 31,
@@ -31,29 +31,41 @@
     "dex_screen_off_biometric_wake"
   ],
   "releaseNotes": {
-    "version": "1.1.0-dev.3",
+    "version": "1.1.0",
     "releaseDate": "2026-12-29",
     "translations": {
       "en": {
         "features": [
-          "Added a Rotate screen button next to Power in the main Controls card (equal-size 12 dp tiles with Primary Container styling for Rotate and Outlined styling for Power), reusing the shared Display 0 rotation controller from PiP."
+          "Redesigned the Phone Mirroring workspace to match DexAdvanced Material 3 cards (1 dp borders, 12 dp corners, 18 dp padding) with a responsive two-column DeX layout that preserves the active mirror Surface when resizing.",
+          "Redesigned the floating Picture-in-Picture (PiP) window into a unified rounded block with click-to-show toolbars, 2-second auto-hide, smooth 200 ms Fade In / 250 ms Fade Out animations, and zero viewport shift.",
+          "Added 8-way desktop-style PiP resizing by dragging any edge or corner with matching system resize cursors while preserving phone aspect ratio.",
+          "Added portrait/landscape screen rotation for the phone display (Display 0) in both the PiP toolbar and the main Controls card (equal-size Rotate and Power tiles) via Shizuku, preserving user auto-rotate settings.",
+          "Standardized bilingual display names to Phone Mirroring (EN) and Phản chiếu điện thoại (VI) across module UI, PiP, notifications, and tooltips."
         ],
         "fixes": [
-          "Fixed mouse wheel and touchpad scrolling inside the main Phone Mirroring viewport by intercepting and consuming Compose scroll events strictly inside the mirrored frame so scrolling forwards to the phone while scrolling outside still scrolls DexAdvanced normally."
+          "Fixed mouse wheel and touchpad scrolling inside the main Phone Mirroring viewport while keeping outer DexAdvanced page scrolling unaffected.",
+          "Fixed the PiP Close (X) button to stop the mirroring session completely and sync the main page to Stopped, while Expand returns to the main UI to resume mirroring."
         ],
         "improvements": [
-          "Shared PhoneRotationController across the main Phone Mirroring page and PiP so switching between PiP and the main UI preserves orientation without state conflicts and cleanly restores auto-rotate when mirroring ends."
+          "Consolidated actions into a unified Controls card with a Material 3 switch for Keep phone screen off, removed the manual FrameCapture toggle while keeping automatic fallback and watchdog intact, and replaced full-width nav buttons with a compact centered bilingual navigation bar (Back, Home, Recents).",
+          "Synced PiP colors and Hover Tooltips with DexAdvanced Light, Dark, and System themes and avoided unnecessary encoder resizes during PiP drag resizing."
         ]
       },
       "vi": {
         "features": [
-          "Bổ sung nút Xoay màn hình bên cạnh nút Nguồn trong thẻ Điều khiển chính (hai ô bằng nhau bo góc 12 dp, nút Xoay nền Primary Container viền Primary, nút Nguồn kiểu Outlined), tái sử dụng cơ chế xoay Display 0 dùng chung với PiP."
+          "Thiết kế lại giao diện Phản chiếu điện thoại theo Design System Material 3 của DexAdvanced (viền 1 dp, bo góc 12 dp, padding 18 dp) với bố cục hai cột responsive trên DeX giữ nguyên Surface phản chiếu khi đổi kích thước cửa sổ.",
+          "Thiết kế lại cửa sổ nổi Ảnh trong ảnh (PiP) liền khối: chỉ hiện thanh công cụ khi bấm vào khung hình (không truyền nhầm lần bấm đầu), tự ẩn sau 2 giây rời chuột với hiệu ứng Fade In 200 ms / Fade Out 250 ms mượt mà và không dịch chuyển hình ảnh.",
+          "Hỗ trợ kéo 4 cạnh và 4 góc cửa sổ PiP để đổi kích thước như cửa sổ ứng dụng DeX kèm con trỏ chuột resize tương ứng, giữ đúng tỷ lệ màn hình điện thoại.",
+          "Bổ sung nút Xoay màn hình ngang/dọc thực tế cho màn hình điện thoại (Display 0) trên cả thanh công cụ PiP và thẻ Điều khiển chính (cặp nút Xoay màn hình / Nguồn bằng nhau) qua Shizuku, tự khôi phục cài đặt tự động xoay khi dừng.",
+          "Chuẩn hóa tên hiển thị song ngữ thành Phản chiếu điện thoại (VI) và Phone Mirroring (EN) trên giao diện module, PiP, thông báo và tooltip."
         ],
         "fixes": [
-          "Sửa lỗi không cuộn được chuột/touchpad trong khung phản chiếu chính bằng cách chặn và chuyển tiếp sự kiện cuộn ngay trên khung phản chiếu sang điện thoại, đồng thời vẫn cho cuộn giao diện DexAdvanced bình thường khi con trỏ ở ngoài khung."
+          "Sửa lỗi không cuộn được chuột/touchpad trong khung phản chiếu chính, đồng thời vẫn cho cuộn giao diện DexAdvanced bình thường khi con trỏ ở ngoài khung.",
+          "Sửa nút Đóng (X) trên PiP để dừng hoàn toàn phiên phản chiếu và đồng bộ trạng thái Đã dừng về trang chính; nút Mở rộng quay về giao diện chính để tiếp tục phản chiếu."
         ],
         "improvements": [
-          "Dùng chung PhoneRotationController giữa giao diện chính và cửa sổ nổi PiP để không xung đột trạng thái khi chuyển qua lại và tự khôi phục cài đặt tự động xoay khi dừng phản chiếu."
+          "Gộp thao tác vào thẻ Điều khiển thống nhất với công tắc Material 3 cho Tắt màn hình ĐT, bỏ nút Chụp khung hình thủ công nhưng giữ nguyên fallback tự động và watchdog, đồng thời thu gọn thanh điều hướng thành thanh căn giữa song ngữ (Quay lại, Trang chủ, Đa nhiệm).",
+          "Đồng bộ màu sắc Light/Dark/System và Hover Tooltip cho cửa sổ nổi PiP, tối ưu không resize encoder dư thừa khi kéo đổi kích thước cửa sổ."
         ]
       }
     }
