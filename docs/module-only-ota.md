@@ -21,7 +21,8 @@ Với Base DEV, dùng Acceptance/DEV (`channel=acceptance`) và đường cài/c
   - Khi **Developer Mode bật** (7 lần nhấn phiên bản hiện tại, dùng cho mọi người muốn thử nghiệm): hiển thị rõ bản đang cài, bản Stable hiện hành (nếu có), bản DEV hiện hành (nếu có), changelog riêng từng kênh và nút cài/cập nhật tương thích do người dùng tự chọn (không tự động cài DEV).
   - Lỗi hoặc thiếu `dev-index.json` không bao giờ làm gián đoạn kênh Stable.
 - **Hỗ trợ tự động mọi module tương lai & Báo cáo lỗi GitHub:** Module mới chỉ cần một `moduleId` duy nhất sẽ tự động hỗ trợ cả hai kênh OTA (phát hành DEV đầu tiên vào `dev-index.json` mà không cần tạo Stable giả) và tự động xuất hiện trong hệ thống xuất báo cáo lỗi TXT + mở trang tạo GitHub Issue (`https://github.com/bjendaik/DexAdvanced/issues/new`), bao gồm cả module lỗi khởi tạo hoặc lỗi OTA.
-- **Base Acceptance:** Từ Base `0.4.37 (121)`, bật Developer Mode cũng kiểm tra `acceptance.json` để cập nhật các ứng viên Base Acceptance tiếp theo trực tiếp trên điện thoại mà không đụng `latest.json` Stable.
+- **Base Acceptance:** Từ Base `0.4.37 (121+)`, bật Developer Mode cũng kiểm tra `acceptance.json` để cập nhật các ứng viên Base Acceptance tiếp theo trực tiếp trên điện thoại mà không đụng `latest.json` Stable.
+- **Kết quả nghiệm thu Base `0.4.37 (122)`:** Chủ dự án (Hữu Biên / `bjendaik`) đã nghiệm thu thực tế bản Acceptance `1f0bffcdc82e489b4ead9bd797414e4a15d43b24-52452036548-1` (Core `1.4.1 / API 2`) trên Samsung Galaxy S24 Ultra (`SM-S928B`, Android 17 / One UI platform 180000) và xác nhận phát hành chính thức Stable `0.4.37` qua `publish-apk.yml` (`prerelease=false`), giữ nguyên `dexwallpaper 0.2.3` Stable cùng `0.2.4-dev.1` trong kênh DEV riêng (`dev-index.json`).
 
 
 ## Base 0.4.34 (109)
