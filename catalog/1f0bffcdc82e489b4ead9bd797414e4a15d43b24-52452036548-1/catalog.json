@@ -1,0 +1,667 @@
+{
+  "schemaVersion": 3,
+  "hostId": "com.dexadvanced.app",
+  "sdkApiVersion": 1,
+  "buildId": "1f0bffcdc82e489b4ead9bd797414e4a15d43b24-52452036548-1",
+  "hostVersionCode": 122,
+  "hostVersionName": "0.4.37",
+  "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
+  "signingMode": "persistent",
+  "core": {
+    "coreVersion": "1.4.1",
+    "coreApiVersion": 2,
+    "capabilities": {
+      "shizuku": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "shizuku"
+      },
+      "display.management": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": ""
+      },
+      "display.dex_session": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "display.wired": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.virtual": {
+        "version": 1,
+        "minSdk": 34,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.power": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.injection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.virtual_mouse": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "bluetooth": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "bluetooth",
+        "access": "bluetooth.connect"
+      },
+      "battery.telemetry": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "battery",
+        "access": ""
+      },
+      "battery.protection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "overlay": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "overlay"
+      },
+      "permissions": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "notifications": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "notifications"
+      },
+      "resources": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "diagnostics": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "tutorial": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "recovery": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      }
+    }
+  },
+  "base": {
+    "filename": "DexAdvanced-base.apk",
+    "size": 19663754,
+    "sha256": "78bfea8306d12240332ee4728122be5c4abc713b5f1c8a3a75298f581ab8e01c"
+  },
+  "modules": [
+    {
+      "id": "bypass",
+      "title": "Bypass Charging",
+      "description": "Set charge limits and automate battery protection during wired DeX.",
+      "version": "1.0.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "battery.protection": 1,
+        "battery.telemetry": 1,
+        "display.wired": 1,
+        "resources": 2,
+        "recovery": 1,
+        "notifications": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "power.battery.protection"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [
+        "battery.power_monitor",
+        "battery.protection_limit",
+        "battery.wired_dex_auto"
+      ],
+      "entryClass": "com.dexadvanced.lab.bypass.BypassFeatureEntry",
+      "filename": "DexAdvanced-bypass.apk",
+      "size": 139552,
+      "sha256": "96721220691decd9f1ede318c7a57f99aacf2ad366da8efa073154f48c6d4666"
+    },
+    {
+      "id": "displaycontrol",
+      "title": "Display Control",
+      "description": "Manage display resolution, scaling, refresh rates, and brightness.",
+      "version": "1.2.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.management": 1,
+        "display.dex_session": 1,
+        "display.power": 1,
+        "resources": 2,
+        "recovery": 2,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.external.mode",
+        "display.external.scale",
+        "display.external.pacing",
+        "display.external.brightness",
+        "display.phone.refresh",
+        "display.phone.scale"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [
+        "display.mode",
+        "display.scale",
+        "display.refresh",
+        "display.ddc",
+        "display.high_refresh"
+      ],
+      "category": "display",
+      "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
+      "filename": "DexAdvanced-displaycontrol.apk",
+      "size": 5685534,
+      "sha256": "bde1bda35e8ae0dcbd2943a609a5f04d501ea39a3792fd7447d7055ce347f91c",
+      "releaseNotes": {
+        "version": "1.2.0",
+        "releaseDate": "2026-12-29",
+        "translations": {
+          "en": {
+            "features": [
+              "Standardized logical DeX resolution tiers (HD, Full HD, 2K, 4K), aspect ratio options, and DPI scaling from 25% to 200%.",
+              "Added a supported display modes tooltip on the Display Device header and unified read-only Spinners for non-editable display modes."
+            ],
+            "fixes": [
+              "Improved DeX display control stability, display detection across wired DeX, Miracast, internal DeX, DeX Web, and phone displays, and immediate UI synchronization after applying settings.",
+              "Added automatic phone screen wake protection before changing refresh rates or toggling Samsung High Refresh, and preserved independent Samsung High Refresh control."
+            ],
+            "improvements": [
+              "Streamlined the Display Control UI by removing redundant technical status lines, keeping responsive two-column layout, Keep/Cancel controls with revert countdown, and clean header FPS display.",
+              "Retained Qualcomm High Refresh and external display pacing controls while moving technical diagnostics into Bug Report."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Chuẩn hóa các mức độ phân giải logic DeX (HD, Full HD, 2K, 4K), tùy chọn tỷ lệ màn hình và tinh chỉnh DPI từ 25% đến 200%.",
+              "Bổ sung tooltip danh sách chế độ hiển thị hỗ trợ ở tiêu đề Thiết bị hiển thị và thống nhất ô chọn chỉ đọc cho các màn hình không chỉnh trực tiếp."
+            ],
+            "fixes": [
+              "Cải thiện độ ổn định điều khiển màn hình DeX, nhận diện thiết bị trên DeX có dây, Miracast, DeX nội bộ, DeX Web, màn hình điện thoại và cập nhật giao diện tức thời ngay sau khi áp dụng.",
+              "Tự đánh thức màn hình điện thoại trước khi thay đổi tần số quét hoặc bật/tắt Samsung High Refresh; giữ Samsung High Refresh hoạt động độc lập."
+            ],
+            "improvements": [
+              "Tinh giản giao diện điều khiển màn hình bằng cách loại bỏ các dòng trạng thái kỹ thuật thừa, giữ bố cục hai cột thích ứng, nút Giữ/Hủy kèm đếm ngược hoàn tác và hiển thị FPS gọn ở tiêu đề.",
+              "Giữ nguyên cơ chế Qualcomm High Refresh cùng nguồn nhịp màn hình ngoài và chuyển đầy đủ thông tin chẩn đoán kỹ thuật vào Báo cáo lỗi."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "phonemirror",
+      "title": "PhoneMirror",
+      "description": "Mirror and control your phone on a DeX display.",
+      "version": "1.0.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.power": 1,
+        "input.injection": 1,
+        "resources": 2,
+        "recovery": 1,
+        "overlay": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.virtual.mirror",
+        "input.injection.phone",
+        "overlay.window"
+      ],
+      "permissions": [
+        "SHIZUKU",
+        "SYSTEM_ALERT_WINDOW",
+        "FOREGROUND_SERVICE_SPECIAL_USE"
+      ],
+      "capabilities": [
+        "virtual_display_mirror",
+        "frame_capture_fallback",
+        "input_injection",
+        "pip_overlay",
+        "dex_screen_off_biometric_wake"
+      ],
+      "entryClass": "com.dexadvanced.lab.phonemirror.PhoneMirrorFeatureEntry",
+      "filename": "DexAdvanced-phonemirror.apk",
+      "size": 230343,
+      "sha256": "4375be5cfbe06239e0fee869afaf7c1ae1218196a0602a1885e113d15ad019f9"
+    },
+    {
+      "id": "multimonitor",
+      "title": "Multi Monitor",
+      "description": "Manage external displays and pointer layout.",
+      "version": "1.2.1",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 1,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.wired": 1,
+        "resources": 2,
+        "recovery": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.wireless.miracast",
+        "display.pointer.layout"
+      ],
+      "permissions": [
+        "SHIZUKU",
+        "ACCESS_WIFI_STATE"
+      ],
+      "capabilities": [
+        "miracast_discovery",
+        "wireless_dex_multi_display",
+        "pointer_layout_arrangement",
+        "wired_display_recovery"
+      ],
+      "entryClass": "com.dexadvanced.lab.multimonitor.MultiMonitorFeatureEntry",
+      "filename": "DexAdvanced-multimonitor.apk",
+      "size": 696614,
+      "sha256": "1ff6ee06df7a8cc36666760ddac24a5ca6980b65f306fe8e7e105b4aac231c20",
+      "releaseNotes": {
+        "version": "1.2.1",
+        "releaseDate": "2026-12-26",
+        "translations": {
+          "en": {
+            "features": [
+              "Stabilizes native cross-display window dragging on DeX using Display 0 edge-triggered reset with a fixed 1000 ms dwell delay inside the 2 dp shared-edge zone and a strict one-reset-per-gesture limit.",
+              "Enforces mutual exclusion between moving the pointer to the main screen and cross-display window dragging: enabling main-screen pointer flow automatically disables and locks window drag assistance with an inline notice."
+            ],
+            "fixes": [
+              "Eliminates cursor jitter and premature window drag cancellation during slow boundary crossings when moving the pointer to the main screen is turned off.",
+              "Cancels the edge-trigger timer immediately if the pointer leaves the shared edge or the drag ends before 1000 ms, preventing unintended resets."
+            ],
+            "improvements": [
+              "Streamlines the Multi Monitor interface for Stable by removing experimental controls and diagnostic preview panels while retaining internal diagnostics and error recovery."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Ổn định kéo thả cửa sổ tự nhiên giữa các màn hình DeX bằng cơ chế reset tại mép Display 0 với độ trễ cố định 1000 ms trong vùng mép chung 2 dp và giới hạn tối đa một lần reset mỗi lượt kéo.",
+              "Loại trừ lẫn nhau giữa di chuyển con trỏ sang màn hình chính và kéo cửa sổ giữa các màn hình: khi bật di chuyển con trỏ sang màn hình chính, hỗ trợ kéo cửa sổ tự động tắt và khóa kèm hướng dẫn trực tiếp."
+            ],
+            "fixes": [
+              "Khắc phục tình trạng rung giật con trỏ và hủy kéo cửa sổ sớm khi kéo chậm qua mép màn hình trong trạng thái tắt di chuyển con trỏ sang màn hình chính.",
+              "Tự hủy bộ đếm kích hoạt ngay khi con trỏ rời vùng mép hoặc kết thúc thao tác kéo trước 1000 ms, tránh reset ngoài ý muốn."
+            ],
+            "improvements": [
+              "Gọn sạch giao diện Multi Monitor cho bản Stable bằng cách gỡ các tùy chọn thử nghiệm và khung xem trước chẩn đoán, đồng thời giữ nguyên chẩn đoán nội bộ và cơ chế phục hồi lỗi."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "dexweb",
+      "title": "DeX Web",
+      "description": "Stream a DeX session to a browser on your local network.",
+      "version": "1.0.2",
+      "releaseState": "stable",
+      "minSdk": 34,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.virtual": 1,
+        "input.injection": 1,
+        "input.virtual_mouse": 1,
+        "resources": 2,
+        "notifications": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.virtual.dexweb",
+        "display.wireless.miracast"
+      ],
+      "permissions": [
+        "SHIZUKU",
+        "INTERNET",
+        "POST_NOTIFICATIONS",
+        "FOREGROUND_SERVICE_SPECIAL_USE"
+      ],
+      "capabilities": [
+        "dexweb.lan_stream",
+        "dexweb.virtual_display",
+        "dexweb.file_transfer"
+      ],
+      "entryClass": "com.dexadvanced.lab.dexweb.DexWebFeatureEntry",
+      "filename": "DexAdvanced-dexweb.apk",
+      "size": 250569,
+      "sha256": "acd7372cbd5521f019e8ae9dfd8b8e31b1f785dff238437dff2a1980955a697f"
+    },
+    {
+      "id": "camera",
+      "title": "Camera Viewer",
+      "description": "View built-in cameras, USB UVC webcams, and HDMI capture cards directly or in a floating DeX window.",
+      "version": "0.1.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "overlay": 1,
+        "permissions": 1,
+        "resources": 2,
+        "diagnostics": 1
+      },
+      "resources": [
+        "camera.preview"
+      ],
+      "permissions": [
+        "CAMERA",
+        "SYSTEM_ALERT_WINDOW",
+        "FOREGROUND_SERVICE_CAMERA"
+      ],
+      "capabilities": [
+        "camera.front",
+        "camera.back",
+        "camera.floating_overlay"
+      ],
+      "entryClass": "com.dexadvanced.lab.camera.CameraFeatureEntry",
+      "filename": "DexAdvanced-camera.apk",
+      "size": 873945,
+      "sha256": "bc01110c3b7ab39a5eb38ed25cd15b4f3424161efca0866f1ecef0c5e95ba8de",
+      "releaseNotes": {
+        "version": "0.1.0",
+        "releaseDate": "2026-12-17",
+        "translations": {
+          "en": {
+            "features": [
+              "Built-in front and back cameras, UVC USB webcams, and UVC HDMI capture cards work inline or in a free-resizing floating DeX window with Fit/Fill/Stretch, rotation, and flip.",
+              "USB UVC cameras support hot-plug reconnection and run in an isolated worker process so a native failure does not block built-in cameras."
+            ],
+            "fixes": [],
+            "improvements": [
+              "In the floating DeX window, controls appear only after a click and hide 1.5 seconds after the pointer leaves.",
+              "Camera Viewer is now available on the Stable channel."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Camera trước/sau của điện thoại, webcam USB UVC và bộ thu HDMI UVC hoạt động trực tiếp hoặc trong cửa sổ nổi DeX có thể đổi kích thước tự do với Fit/Fill/Stretch, xoay và lật.",
+              "Camera USB UVC hỗ trợ tự kết nối lại khi cắm/rút và chạy trong tiến trình riêng để lỗi native không làm gián đoạn camera của điện thoại."
+            ],
+            "fixes": [],
+            "improvements": [
+              "Trong cửa sổ nổi DeX, nút điều khiển chỉ hiện khi bấm và tự ẩn sau 1,5 giây khi chuột rời khỏi cửa sổ.",
+              "Camera Viewer đã được phát hành trên kênh Stable."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "dexwallpaper",
+      "title": "DeX Live Wallpaper",
+      "description": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
+      "version": "0.2.3",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.management": 1,
+        "display.dex_session": 1,
+        "resources": 2,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.dex.wallpaper"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)"
+      ],
+      "capabilities": [
+        "dexwallpaper.poc_probe",
+        "dexwallpaper.video_preview"
+      ],
+      "category": "display",
+      "entryClass": "com.dexadvanced.lab.dexwallpaper.DexWallpaperFeatureEntry",
+      "iconName": "ic_dex_live_wallpaper",
+      "titleTranslations": {
+        "en": "DeX Live Wallpaper",
+        "vi": "Hình nền động DeX"
+      },
+      "descriptionTranslations": {
+        "en": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
+        "vi": "Hình nền video riêng cho Samsung DeX qua khe hình nền gốc của Samsung (which=9), giữ nguyên hình nền điện thoại."
+      },
+      "filename": "DexAdvanced-dexwallpaper.apk",
+      "size": 495994,
+      "sha256": "c2aa5211b34b4146e7b47bbf212be369a9c3226589070d6d644724def4afcec2",
+      "releaseNotes": {
+        "version": "0.2.3",
+        "releaseDate": "2026-12-25",
+        "translations": {
+          "en": {
+            "features": [],
+            "fixes": [
+              "Fixed DeX live wallpaper stopping after five minutes.",
+              "Removed automatic video restarts for smoother continuous playback without black flashes caused by recovery."
+            ],
+            "improvements": [
+              "Improved Shizuku UserService connection reliability.",
+              "Automatically restores the original system setting when live wallpaper is disabled."
+            ]
+          },
+          "vi": {
+            "features": [],
+            "fixes": [
+              "Khắc phục hiện tượng hình nền động DeX bị dừng sau 5 phút.",
+              "Loại bỏ cơ chế tự khởi động lại video định kỳ, giúp hình nền phát liên tục và hạn chế chớp đen."
+            ],
+            "improvements": [
+              "Cải thiện độ ổn định kết nối Shizuku.",
+              "Tự động khôi phục cài đặt hệ thống ban đầu khi tắt hình nền động."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "cursorfx",
+      "title": "Cursor Effects",
+      "description": "Automatic Hybrid Cursor engine for Samsung DeX with Windows CUR/ANI/ZIP themes, system popup coverage, Samsung pointer size sync, and motion effects via Shizuku UID 2000.",
+      "version": "0.1.2",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.management": 1,
+        "display.dex_session": 1,
+        "input.injection": 1,
+        "resources": 2,
+        "diagnostics": 1,
+        "recovery": 2
+      },
+      "resources": [
+        "input.dex.pointer_icon"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)",
+        "INJECT_EVENTS (Shell)"
+      ],
+      "capabilities": [
+        "cursorfx.poc_bitmap_pointer"
+      ],
+      "category": "display",
+      "entryClass": "com.dexadvanced.lab.cursorfx.CursorFxFeatureEntry",
+      "iconName": "ic_cursor_fx",
+      "titleTranslations": {
+        "en": "Cursor Effects",
+        "vi": "Hiệu ứng con trỏ"
+      },
+      "descriptionTranslations": {
+        "en": "Automatic Hybrid Cursor engine for Samsung DeX with Windows CUR/ANI/ZIP themes, system popup coverage, Samsung pointer size sync, and motion effects via Shizuku UID 2000.",
+        "vi": "Hệ thống con trỏ Hybrid tự động cho Samsung DeX với bộ con trỏ Windows CUR/ANI/ZIP, xử lý taskbar/popup hệ thống, đồng bộ kích thước Samsung và hiệu ứng qua Shizuku UID 2000."
+      },
+      "filename": "DexAdvanced-cursorfx.apk",
+      "size": 1286509,
+      "sha256": "f9dcca5aa162fe9cd8e808521da04b88aa2a67a5e34a18e4e33119fb71cd61c8",
+      "releaseNotes": {
+        "version": "0.1.2",
+        "releaseDate": "2026-12-27",
+        "translations": {
+          "en": {
+            "features": [
+              "Added Normal (~43px target) and Large (~86px target) cursor size options with fixed 90% scaling.",
+              "Added two-way cursor size sync between Samsung Settings and CursorFX while CursorFX is ON (step 1 <-> Normal, step 2 <-> Large).",
+              "Added a Shizuku Shell limit capping Samsung pointer size at step 2 while CursorFX is active; all 9 steps work normally again when turned OFF."
+            ],
+            "fixes": [
+              "Fixed cases of lost mouse click responsiveness via single-overlay tracking and safe pass-through opacity headroom.",
+              "Improved transient Cursor API error handling, Binder/sampler health checks, and bounded runtime recovery.",
+              "Improved Native Bitmap sizing consistency and sharpness using the DEV3 single-pass pipeline."
+            ],
+            "improvements": [
+              "Improved overall CursorFX stability and moved the Normal / Large size selector directly below Live Preview in General Settings.",
+              "Preserved Multi Monitor compatibility, DEV12 fallbacks, browser video auto-hide recovery, Color Picker, tooltips, and existing performance."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Bổ sung hai tùy chọn kích thước Bình thường (~43px) và Lớn (~86px) với hệ số kích thước cố định 90%.",
+              "Đồng bộ kích thước hai chiều với Samsung khi CursorFX đang bật (mức 1 <-> Bình thường, mức 2 <-> Lớn).",
+              "Giới hạn kích thước Samsung tối đa mức 2 qua Shizuku khi CursorFX đang hoạt động; khôi phục đủ 9 mức khi tắt CursorFX."
+            ],
+            "fixes": [
+              "Khắc phục các trường hợp mất phản hồi click chuột nhờ theo dõi overlay đơn và giới hạn độ mờ xuyên click an toàn.",
+              "Cải thiện xử lý lỗi Cursor API tạm thời, kiểm tra sức khỏe Binder/sampler và phục hồi runtime có giới hạn.",
+              "Cải thiện kích thước và độ sắc nét Native Bitmap theo pipeline DEV3."
+            ],
+            "improvements": [
+              "Cải thiện độ ổn định của CursorFX và chuyển tùy chọn kích thước về ngay dưới mục Xem trước trực tiếp trong Cài đặt chung.",
+              "Duy trì khả năng tương thích Multi Monitor, fallback DEV12, khôi phục con trỏ khi xem video, Color Picker, tooltip và bảo toàn hiệu năng hiện có."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "spen",
+      "title": "S Pen Air Mouse",
+      "description": "Use a compatible Samsung S Pen as a pointer.",
+      "version": "1.0.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "bluetooth": 1,
+        "shizuku": 1,
+        "resources": 2,
+        "notifications": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "bluetooth.spen",
+        "input.virtual.mouse"
+      ],
+      "permissions": [
+        "BLUETOOTH_CONNECT",
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [],
+      "entryClass": "vn.spenairmouse.dex.SpenFeatureEntry",
+      "filename": "DexAdvanced-spen.apk",
+      "size": 225784,
+      "sha256": "3021ecb1c17de9b3f65371f26b78d94a21e9bf0630bfbeba92e8dbdaf8a3098c"
+    }
+  ],
+  "releaseNotes": {
+    "version": "0.4.37",
+    "releaseDate": "2026-12-29",
+    "translations": {
+      "en": {
+        "features": [
+          "Added dual-channel independent Module OTA supporting separate Stable (index.json) and DEV (dev-index.json) feeds per Base Build ID while keeping one installed version per module.",
+          "Updated Module Center to display one card per module with explicit Stable and DEV version choices and per-channel release notes when Developer Mode is enabled.",
+          "Added a streamlined Report on GitHub flow in Bug Report that shows only Base/Core, installed modules (Stable/DEV), init-failed modules, and uninstalled modules with OTA/diagnostic failures, previews the exact redacted TXT report, saves it, and opens GitHub New Issue without any backend or token.",
+          "Added Developer Mode check for Acceptance Base candidates (acceptance.json) so future Base preview builds can be updated directly on-device."
+        ],
+        "fixes": [
+          "Prevented DEV module releases from overwriting Stable module entries in OTA indexes, and prevented missing or unreadable dev-index.json from affecting Stable updates.",
+          "Removed duplicate Bug Report buttons so the outer panel keeps Preview and Clear and the preview dialog keeps only Close and Report on GitHub.",
+          "Bundled accepted Stable modules (Display Control 1.2.0, Multi Monitor 1.2.1, DeX Live Wallpaper 0.2.3, Cursor Effects 0.1.2) so upgrading from 0.4.36 preserves all installed splits without downgrade."
+        ],
+        "improvements": [
+          "Auto-routes module-only publisher releases by releaseState (stable -> index.json, approved dev/alpha/beta/rc -> dev-index.json) while preserving shared SHA-256 APK storage and immutable Base catalogs.",
+          "Keeps Developer Mode OFF strictly Stable-only with zero DEV notifications or auto-downgrades, and preserves Core 1.4.1 (API 2) along with all signature, SHA-256, and compatibility checks."
+        ]
+      },
+      "vi": {
+        "features": [
+          "Bổ sung kiến trúc Module OTA hai kênh độc lập hỗ trợ đồng thời kênh Stable (index.json) và kênh DEV (dev-index.json) theo từng Base Build ID, luôn giữ một bản cài duy nhất cho mỗi module.",
+          "Cập nhật Module Center hiển thị một thẻ duy nhất cho mỗi module, cho phép chọn rõ bản Stable hoặc DEV và xem changelog từng kênh khi bật Chế độ nhà phát triển.",
+          "Bổ sung luồng Báo cáo trên GitHub tinh gọn trong Báo cáo lỗi: chỉ hiển thị Base/Core, module đang cài (Stable/DEV), module lỗi khởi tạo và module chưa cài có lỗi OTA/chẩn đoán, xem trước đúng nội dung file TXT đã lọc nhạy cảm rồi lưu file và mở trang tạo Issue trên GitHub mà không dùng backend hay token.",
+          "Bổ sung kiểm tra bản Base Acceptance (acceptance.json) khi bật Chế độ nhà phát triển để các bản Base thử nghiệm sau này cập nhật trực tiếp trên điện thoại."
+        ],
+        "fixes": [
+          "Ngăn bản module DEV ghi đè mục Stable trong index OTA, đồng thời bảo đảm lỗi hoặc thiếu dev-index.json không ảnh hưởng kênh Stable.",
+          "Loại bỏ các nút trùng chức năng trong Báo cáo lỗi: giao diện ngoài chỉ còn Xem trước báo cáo và Xóa báo cáo; hộp thoại xem trước chỉ giữ Đóng và Báo cáo trên GitHub.",
+          "Đóng gói đầy đủ các bản module Stable đã nghiệm thu (Display Control 1.2.0, Multi Monitor 1.2.1, Hình nền động DeX 0.2.3, Hiệu ứng con trỏ 0.1.2) để nâng cấp từ 0.4.36 bảo toàn mọi split đang cài mà không hạ cấp."
+        ],
+        "improvements": [
+          "Tự động điều hướng kênh phát hành module theo releaseState (stable -> index.json, dev/alpha/beta/rc đã phê duyệt -> dev-index.json), giữ kho APK theo SHA-256 và catalog Base bất biến.",
+          "Giữ chế độ phổ thông hoàn toàn chỉ hiện Stable, không gửi thông báo DEV hay tự hạ cấp khi tắt Chế độ nhà phát triển, đồng thời giữ nguyên Core 1.4.1 (API 2) cùng toàn bộ kiểm tra chữ ký, SHA-256 và tương thích."
+        ]
+      }
+    }
+  }
+}
