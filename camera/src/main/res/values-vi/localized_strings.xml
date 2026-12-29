@@ -96,4 +96,17 @@
     <string name="uvc_warning_usb_permission_timeout">Android chưa trả về kết quả cấp quyền USB. Hãy thử lại.</string>
     <string name="uvc_warning_usb_teardown_blocked">Không thể đóng phiên camera USB trước. Hình ảnh USB sẽ tiếp tục nếu giải phóng xong. Bạn vẫn có thể dùng camera trước hoặc sau.</string>
     <string name="uvc_warning_usb_worker_stopped">Camera USB không phản hồi hoặc đã dừng đột ngột.</string>
+    <!-- Camera Viewer 0.2.0 strings sorted after existing names to preserve split resource IDs. -->
+    <string name="z_cam_card_controls_title">Camera</string>
+    <string name="z_cam_format_title">Định dạng</string>
+    <string name="z_cam_fps_title">FPS</string>
+    <string name="z_cam_open_floating">Mở cửa sổ nổi</string>
+    <string name="z_cam_overlay_close_tip">Đóng cửa sổ nổi và dừng camera</string>
+    <string name="z_cam_overlay_drag">Kéo để di chuyển</string>
+    <string name="z_cam_overlay_expand_tip">Mở rộng về giao diện chính</string>
+    <string name="z_cam_resolution_title">Độ phân giải</string>
+    <string name="z_cam_start_camera">Bắt đầu camera</string>
+    <string name="z_cam_status_playing">Đang phát</string>
+    <string name="z_cam_status_stopped">Đã dừng</string>
+    <string name="z_cam_stop_camera">Dừng camera</string>
 </resources>

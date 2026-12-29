@@ -3,17 +3,10 @@ package com.dexadvanced.lab.camera
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.provider.Settings
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.dexadvanced.bridge.HostContext
 import com.dexadvanced.bridge.ModularFeature
 import com.dexadvanced.bridge.OverviewCardState
@@ -133,19 +126,10 @@ class CameraFeatureEntry : ModularFeature {
         heading: @Composable () -> Unit,
     ) {
         val currentPanel = panel ?: CameraPanel(host.activity).also { panel = it }
-        Column(modifier = Modifier.padding(horizontal = 4.dp)) {
-            if (!Settings.canDrawOverlays(host.activity)) {
-                Text(
-                    text = stringResource(R.string.cam_pip_need_permission),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
-            }
-            currentPanel.Content(
-                tooltip = tooltip,
-                heading = heading,
-            )
-        }
+        currentPanel.Content(
+            dark = dark,
+            tooltip = tooltip,
+            heading = heading,
+        )
     }
 }

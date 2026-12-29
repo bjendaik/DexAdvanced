@@ -16,6 +16,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,7 +43,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -53,19 +55,29 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -74,6 +86,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.withResumed
 import com.dexadvanced.bridge.tutorialAnchor
 import kotlinx.coroutines.launch
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+private val CARD_BORDER_LIGHT = Color(0xFFCBD5E1)
+private val CARD_BORDER_DARK = Color(0xFF3B4454)
+private val CARD_CORNER = 12.dp
+private val CARD_BORDER_WIDTH = 1.dp
+private val CARD_PADDING = 18.dp
+private val CARD_VERTICAL_SPACING = 14.dp
+private val COLUMN_HORIZONTAL_SPACING = 24.dp
+private val DROPDOWN_CORNER = 10.dp
+private val TWO_COLUMN_BREAKPOINT = 700.dp
 
 private enum class PendingCameraAction {
     NONE,
@@ -90,6 +114,7 @@ class CameraPanel(private val host: ComponentActivity) {
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
     fun Content(
+        dark: Boolean = isSystemInDarkTheme(),
         tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
         heading: @Composable () -> Unit,
     ) {
@@ -97,9 +122,13 @@ class CameraPanel(private val host: ComponentActivity) {
         val hostView = LocalView.current
         val scope = rememberCoroutineScope()
         val displayManager = remember { context.getSystemService(DisplayManager::class.java) }
+        val cardBorder = if (dark) CARD_BORDER_DARK else CARD_BORDER_LIGHT
 
         val engineState by engine.state.collectAsState()
         val overlayActive by CameraOverlayService.activeFlow.collectAsState()
+        val overlayCloseStopNonce by CameraOverlayService.closeStopNonceFlow.collectAsState()
+        val overlayExpandResumeNonce by CameraOverlayService.expandResumeNonceFlow.collectAsState()
+        var lastHandledCloseStopNonce by remember { mutableLongStateOf(overlayCloseStopNonce) }
 
         var hostStarted by remember {
             mutableStateOf(host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
@@ -113,6 +142,7 @@ class CameraPanel(private val host: ComponentActivity) {
             )
         }
         var detectedDexId by remember { mutableIntStateOf(-1) }
+        var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
 
         var hasCameraPermission by remember {
             mutableStateOf(
@@ -171,12 +201,28 @@ class CameraPanel(private val host: ComponentActivity) {
         }
         var scaleMode by remember { mutableStateOf(prefs.scaleMode()) }
 
+        // Never auto-start camera until user explicitly requests it.
         var userPaused by remember { mutableStateOf(true) }
         var zoomExpanded by remember { mutableStateOf(false) }
-        var formatMenuOpen by remember { mutableStateOf(false) }
-        var resolutionMenuOpen by remember { mutableStateOf(false) }
-        var fpsMenuOpen by remember { mutableStateOf(false) }
         var sessionNonce by remember { mutableIntStateOf(0) }
+
+        LaunchedEffect(overlayCloseStopNonce) {
+            if (overlayCloseStopNonce != lastHandledCloseStopNonce) {
+                lastHandledCloseStopNonce = overlayCloseStopNonce
+                // Closing floating window with X stops camera cleanly; never auto-restart in main UI.
+                userPaused = true
+                localError = ""
+            }
+        }
+
+        LaunchedEffect(overlayExpandResumeNonce) {
+            if (CameraOverlayService.consumePendingExpandResume()) {
+                // Expanding floating window returns to main view and resumes inline preview once overlay detaches.
+                userPaused = false
+                localError = ""
+                sessionNonce++
+            }
+        }
 
         LaunchedEffect(selectedSource) {
             val src = selectedSource?.takeIf { it.capabilitiesProbed } ?: return@LaunchedEffect
@@ -205,6 +251,7 @@ class CameraPanel(private val host: ComponentActivity) {
         var previewViewRef by remember { mutableStateOf<CameraPreviewView?>(null) }
 
         fun refreshDisplayInfo() {
+            hasOverlayPermission = Settings.canDrawOverlays(context)
             val viewDisplay = hostView.display
             if (viewDisplay != null) {
                 hostDisplayId = viewDisplay.displayId
@@ -222,7 +269,8 @@ class CameraPanel(private val host: ComponentActivity) {
         suspend fun startFloatingOverlay() {
             host.lifecycle.withResumed { Unit }
             val source = selectedSource ?: return
-            if (!Settings.canDrawOverlays(context)) {
+            hasOverlayPermission = Settings.canDrawOverlays(context)
+            if (!hasOverlayPermission) {
                 localError = context.getString(R.string.cam_pip_need_permission)
                 return
             }
@@ -244,7 +292,8 @@ class CameraPanel(private val host: ComponentActivity) {
         val overlayPermissionLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.StartActivityForResult(),
         ) {
-            if (Settings.canDrawOverlays(context)) {
+            hasOverlayPermission = Settings.canDrawOverlays(context)
+            if (hasOverlayPermission) {
                 scope.launch { startFloatingOverlay() }
             } else {
                 localError = context.getString(R.string.cam_pip_need_permission)
@@ -259,7 +308,8 @@ class CameraPanel(private val host: ComponentActivity) {
                     sessionNonce++
                 }
                 PendingCameraAction.START_OVERLAY -> {
-                    if (Settings.canDrawOverlays(context)) {
+                    hasOverlayPermission = Settings.canDrawOverlays(context)
+                    if (hasOverlayPermission) {
                         scope.launch { startFloatingOverlay() }
                     } else {
                         val intent = Intent(
@@ -333,6 +383,16 @@ class CameraPanel(private val host: ComponentActivity) {
             flipV = prefs.flipVertical(key)
         }
 
+        fun selectSource(source: CameraSourceDescriptor) {
+            if (source.sourceId == selectedSource?.sourceId) return
+            prefs.setSelectedSourceId(source.sourceId)
+            syncFromPreferences(source)
+            if (!userPaused && !overlayActive) {
+                previewViewRef?.replacePreviewTarget()
+                sessionNonce++
+            }
+        }
+
         // Sync preferences back if user switched camera, rotated, or flipped inside the floating window.
         LaunchedEffect(overlayActive) {
             if (!overlayActive) {
@@ -345,7 +405,8 @@ class CameraPanel(private val host: ComponentActivity) {
         LaunchedEffect(engineState.owner, engineState.status, engineState.activeSource?.sourceId) {
             val source = engineState.activeSource
             if (!userPaused && engineState.owner == CameraOwnerMode.PANEL &&
-                engineState.status == CameraStreamStatus.STREAMING && source != null && selectedSourceId != source.sourceId) {
+                engineState.status == CameraStreamStatus.STREAMING && source != null && selectedSourceId != source.sourceId
+            ) {
                 syncFromPreferences(source)
             }
         }
@@ -355,6 +416,7 @@ class CameraPanel(private val host: ComponentActivity) {
             engine.refreshSources()
             val lifecycleObserver = LifecycleEventObserver { _, _ ->
                 hostStarted = host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                hasOverlayPermission = Settings.canDrawOverlays(context)
                 val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
                     PackageManager.PERMISSION_GRANTED
                 if (hasCameraPermission && !granted) {
@@ -449,8 +511,12 @@ class CameraPanel(private val host: ComponentActivity) {
             engineState.status == CameraStreamStatus.STREAMING
         val isPanelStarting = !overlayActive &&
             engineState.owner == CameraOwnerMode.PANEL &&
-            engineState.status in setOf(CameraStreamStatus.CONNECTING, CameraStreamStatus.RECONNECTING,
-                CameraStreamStatus.STOPPING, CameraStreamStatus.REQUESTING_USB_PERMISSION)
+            engineState.status in setOf(
+                CameraStreamStatus.CONNECTING,
+                CameraStreamStatus.RECONNECTING,
+                CameraStreamStatus.STOPPING,
+                CameraStreamStatus.REQUESTING_USB_PERMISSION,
+            )
         val engineErrorText = engineState.error
             ?.takeIf { engineState.status == CameraStreamStatus.ERROR && engineState.owner == CameraOwnerMode.PANEL && !overlayActive }
             ?.let { formatCameraError(context, it) }
@@ -464,566 +530,338 @@ class CameraPanel(private val host: ComponentActivity) {
             totalRotation,
         )
 
+        val displayRes = if (isPanelStreaming) engineState.activeResolution ?: selectedResolution else selectedResolution
+        val displayFormat = if (isPanelStreaming) engineState.activeFormat ?: selectedFormat else selectedFormat
+        val displayFps = if (isPanelStreaming) engineState.activeFps ?: selectedFps else selectedFps
+        val sourceTitle = selectedSource?.localizedTitle(context).orEmpty()
+
+        val statusTitle = when {
+            overlayActive -> stringResource(R.string.cam_pip_button)
+            usbProgress != null -> stringResource(usbProgress)
+            isPanelStreaming && engineState.signalLost && selectedSource?.kind == CameraSourceKind.HDMI_CAPTURE ->
+                stringResource(R.string.uvc_hdmi_signal_lost_hint)
+            isPanelStreaming -> stringResource(R.string.z_cam_status_playing)
+            isPanelStarting -> stringResource(R.string.cam_status_starting, sourceTitle)
+            activeErrorText.isNotEmpty() -> activeErrorText
+            !hasCameraPermission -> stringResource(R.string.cam_need_permission_title)
+            else -> stringResource(R.string.z_cam_status_stopped)
+        }
+        val statusIsError = activeErrorText.isNotEmpty() && !isPanelStreaming && !overlayActive
+
+        val showFormatSelector = availableFormats.size > 1
+        val showFpsSelector = availableFps.size > 1
+        val canOpenFloating = overlayActive ||
+            (sources.isNotEmpty() && (hostDisplayId != Display.DEFAULT_DISPLAY || detectedDexId > 0))
+
         BoxWithConstraints(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.TopCenter,
         ) {
             val horizontalPad = if (maxWidth >= 680.dp) 24.dp else 14.dp
-            val shortWindow = maxHeight < 480.dp
+            val isWideWindow = maxWidth >= TWO_COLUMN_BREAKPOINT
+            val isTwoColumn = isWideWindow && !zoomExpanded
+            val availableBodyHeight = (maxHeight - 106.dp).coerceAtLeast(320.dp)
+
             Column(
                 modifier = Modifier
                     .widthIn(max = 1120.dp)
-                    .fillMaxSize()
-                    .then(if (shortWindow) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                    .padding(horizontal = horizontalPad, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = horizontalPad, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING),
             ) {
-                // Header & Primary Toolbar
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        heading()
-                        val displayRes = if (isPanelStreaming) engineState.activeResolution ?: selectedResolution else selectedResolution
-                        val displayFormat = if (isPanelStreaming) engineState.activeFormat ?: selectedFormat else selectedFormat
-                        val displayFps = if (isPanelStreaming) engineState.activeFps ?: selectedFps else selectedFps
-                        val statusText = when {
-                            overlayActive -> stringResource(
-                                R.string.cam_status_overlay,
-                                selectedSource?.localizedTitle(context) ?: "",
-                            )
-                             usbProgress != null -> stringResource(usbProgress)
-                            isPanelStreaming && engineState.signalLost && selectedSource?.kind == CameraSourceKind.HDMI_CAPTURE ->
-                                stringResource(R.string.uvc_hdmi_signal_lost_hint)
-                            isPanelStreaming && displayFps != null -> stringResource(
-                                R.string.uvc_status_streaming_detail,
-                                selectedSource?.localizedTitle(context) ?: "",
-                                displayRes.width,
-                                displayRes.height,
-                                displayFormat.localizedLabel(context),
-                                displayFps.label(context),
-                                userRotation,
-                            )
-                            isPanelStreaming -> stringResource(
-                                R.string.cam_status_streaming,
-                                selectedSource?.localizedTitle(context) ?: "",
-                                displayRes.width,
-                                displayRes.height,
-                                userRotation,
-                            )
-                            isPanelStarting -> stringResource(
-                                R.string.cam_status_starting,
-                                selectedSource?.localizedTitle(context) ?: "",
-                            )
-                            activeErrorText.isNotEmpty() -> activeErrorText
-                            !hasCameraPermission -> stringResource(R.string.cam_need_permission_title)
-                            else -> stringResource(R.string.cam_status_idle)
-                        }
-                        Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (activeErrorText.isNotEmpty() && !isPanelStreaming && !overlayActive) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                heading()
+
+                ResponsiveCameraLayout(
+                    isTwoColumn = isTwoColumn,
+                    zoomExpanded = zoomExpanded,
+                    targetTwoColumnHeight = availableBodyHeight,
+                    horizontalSpacing = COLUMN_HORIZONTAL_SPACING,
+                    verticalSpacing = CARD_VERTICAL_SPACING,
+                    stagePane = {
+                        CameraStageCard(
+                            statusTitle = statusTitle,
+                            statusIsError = statusIsError,
+                            sourceTitle = sourceTitle,
+                            resolutionLabel = displayRes.label(),
+                            streamExtraLabel = buildString {
+                                if (isPanelStreaming && showFormatSelector && displayFormat != CameraStreamFormat.AUTO) {
+                                    append(displayFormat.localizedLabel(context))
+                                }
+                                if (isPanelStreaming && displayFps != null) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append(displayFps.label(context))
+                                }
+                            },
+                            isWideToolbar = isWideWindow,
+                            zoomExpanded = zoomExpanded,
+                            controlsEnabled = !overlayActive,
+                            userRotation = userRotation,
+                            flipH = flipH,
+                            flipV = flipV,
+                            scaleMode = scaleMode,
+                            cardBorder = cardBorder,
+                            tooltip = tooltip,
+                            onToggleZoom = { zoomExpanded = !zoomExpanded },
+                            onRotate = {
+                                val nextRot = CameraGeometry.nextRotation(userRotation)
+                                userRotation = nextRot
+                                selectedSource?.let { prefs.saveRotationDegrees(it.preferenceKey, nextRot) }
+                            },
+                            onToggleFlipH = {
+                                val next = !flipH
+                                flipH = next
+                                selectedSource?.let { prefs.saveFlipHorizontal(it.preferenceKey, next) }
+                            },
+                            onToggleFlipV = {
+                                val next = !flipV
+                                flipV = next
+                                selectedSource?.let { prefs.saveFlipVertical(it.preferenceKey, next) }
+                            },
+                            onCycleScaleMode = {
+                                val next = scaleMode.next()
+                                scaleMode = next
+                                prefs.saveScaleMode(next)
+                            },
+                            viewportContent = {
+                                BoxWithConstraints(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (maxWidth <= 0.dp || maxHeight <= 0.dp) return@BoxWithConstraints
+                                    val safeRatio = (orientedSize.width.toFloat() / orientedSize.height.coerceAtLeast(1).toFloat())
+                                        .coerceIn(0.25f, 4f)
+                                    val availW = maxWidth
+                                    val availH = maxHeight
+                                    val fittedW = if (availW / availH > safeRatio) availH * safeRatio else availW
+                                    val fittedH = fittedW / safeRatio
+
+                                    val surfaceModifier = if (scaleMode == CameraScaleMode.FIT) {
+                                        Modifier.size(fittedW, fittedH)
+                                    } else {
+                                        Modifier.fillMaxSize()
+                                    }
+                                    ComposeSurface(
+                                        modifier = surfaceModifier,
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = Color(0xFF0A0E17),
+                                        border = BorderStroke(CARD_BORDER_WIDTH, cardBorder),
+                                    ) {
+                                        Box(Modifier.fillMaxSize()) {
+                                            AndroidView(
+                                                factory = { viewCtx ->
+                                                    CameraPreviewView(
+                                                        context = viewCtx,
+                                                        onSurfaceAvailable = { _, surface ->
+                                                            activeSurface = surface
+                                                        },
+                                                        onSurfaceSizeChanged = {},
+                                                        onFrameRendered = { texture ->
+                                                            engine.notifyFrameRendered(CameraOwnerMode.PANEL, texture)
+                                                        },
+                                                        onSurfaceDestroyed = { texture ->
+                                                            engine.surfaceDestroyed(CameraOwnerMode.PANEL, texture)
+                                                            if (previewViewRef?.currentPreviewTarget()?.first === texture) {
+                                                                activeSurface = null
+                                                            }
+                                                        },
+                                                        onHostDisplayChanged = { newDisplayId, newRotation ->
+                                                            if (hostDisplayId != newDisplayId) hostDisplayId = newDisplayId
+                                                            if (displayRotationDegrees != newRotation) {
+                                                                displayRotationDegrees = newRotation
+                                                            }
+                                                        },
+                                                    ).also {
+                                                        previewViewRef = it
+                                                        activePreviewView = it
+                                                    }
+                                                },
+                                                modifier = Modifier.fillMaxSize(),
+                                                update = { view ->
+                                                    view.updateTransform(
+                                                        streamWidth = previewResolution.width,
+                                                        streamHeight = previewResolution.height,
+                                                        totalRotationDegrees = totalRotation,
+                                                        flipHorizontal = flipH,
+                                                        flipVertical = flipV,
+                                                        scaleMode = scaleMode,
+                                                    )
+                                                },
+                                                onReset = null,
+                                                onRelease = { view ->
+                                                    view.releaseResources()
+                                                    if (previewViewRef === view) {
+                                                        previewViewRef = null
+                                                        activeSurface = null
+                                                    }
+                                                    if (activePreviewView === view) activePreviewView = null
+                                                },
+                                            )
+
+                                            when {
+                                                overlayActive -> {
+                                                    CameraBlockingNoticeOverlay(
+                                                        title = stringResource(R.string.cam_pip_running_title),
+                                                        body = stringResource(R.string.cam_pip_running_desc),
+                                                        cardBorder = cardBorder,
+                                                        buttonLabel = stringResource(R.string.cam_pip_active_button),
+                                                        onAction = { CameraOverlayService.stop(context) },
+                                                    )
+                                                }
+                                                usbProgress != null -> {
+                                                    CameraBlockingNoticeOverlay(
+                                                        title = stringResource(usbProgress),
+                                                        body = "",
+                                                        cardBorder = cardBorder,
+                                                    )
+                                                }
+                                                sources.isEmpty() -> {
+                                                    CameraBlockingNoticeOverlay(
+                                                        title = stringResource(R.string.cam_err_no_camera),
+                                                        body = "",
+                                                        cardBorder = cardBorder,
+                                                    )
+                                                }
+                                                !hasCameraPermission -> {
+                                                    CameraBlockingNoticeOverlay(
+                                                        title = stringResource(R.string.cam_need_permission_title),
+                                                        body = stringResource(R.string.cam_need_permission_desc),
+                                                        cardBorder = cardBorder,
+                                                        buttonLabel = stringResource(R.string.cam_grant_permission),
+                                                        onAction = {
+                                                            pendingAction = PendingCameraAction.START_INLINE
+                                                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                                        },
+                                                        secondaryLabel = if (permissionDeniedOnce) {
+                                                            stringResource(R.string.cam_open_settings)
+                                                        } else null,
+                                                        onSecondaryAction = if (permissionDeniedOnce) {
+                                                            {
+                                                                val intent = Intent(
+                                                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                                    Uri.fromParts("package", context.packageName, null),
+                                                                )
+                                                                runCatching { context.startActivity(intent) }
+                                                            }
+                                                        } else null,
+                                                    )
+                                                }
+                                                activeErrorText.isNotEmpty() && !isPanelStreaming && !isPanelStarting -> {
+                                                    CameraBlockingNoticeOverlay(
+                                                        title = activeErrorText,
+                                                        body = "",
+                                                        cardBorder = cardBorder,
+                                                        buttonLabel = when {
+                                                            engineState.error?.code == CameraErrorCode.USB_TEARDOWN_BLOCKED -> null
+                                                            usbError?.isUsbPermissionError == true -> stringResource(R.string.uvc_grant_usb_permission)
+                                                            else -> stringResource(R.string.cam_retry)
+                                                        },
+                                                        onAction = {
+                                                            if (usbError?.isUsbRetryable == true) {
+                                                                scope.launch { engine.retryUsb(CameraOwnerMode.PANEL) }
+                                                            } else {
+                                                                requestStartInline()
+                                                            }
+                                                        },
+                                                    )
+                                                }
+                                                isPanelStreaming && engineState.signalLost && selectedSource?.kind == CameraSourceKind.HDMI_CAPTURE -> {
+                                                    CameraBlockingNoticeOverlay(
+                                                        title = stringResource(R.string.uvc_hdmi_signal_lost_hint),
+                                                        body = "",
+                                                        cardBorder = cardBorder,
+                                                    )
+                                                }
+                                                userPaused && !isPanelStreaming && !isPanelStarting -> {
+                                                    val idleBody = if (selectedSource != null && !selectedSource.capabilitiesProbed) {
+                                                        stringResource(R.string.uvc_usb_unprobed_hint)
+                                                    } else {
+                                                        stringResource(R.string.cam_idle_desc)
+                                                    }
+                                                    val startLabel = if (selectedSource?.backend == CameraBackend.USB_UVC && !hasUsbPermission) {
+                                                        stringResource(R.string.uvc_grant_usb_permission)
+                                                    } else {
+                                                        stringResource(R.string.z_cam_start_camera)
+                                                    }
+                                                    CameraBlockingNoticeOverlay(
+                                                        title = stringResource(R.string.cam_idle_title),
+                                                        body = idleBody,
+                                                        cardBorder = cardBorder,
+                                                        buttonLabel = startLabel,
+                                                        onAction = { requestStartInline() },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             },
                         )
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        tooltip(stringResource(R.string.tip_cam_switch)) {
-                            OutlinedButton(
-                                onClick = {
-                                    val next = engine.nextSwitchableSource(selectedSource?.sourceId, sources)
-                                        ?: return@OutlinedButton
-                                    prefs.setSelectedSourceId(next.sourceId)
-                                    syncFromPreferences(next)
-                                    if (!userPaused && !overlayActive) {
-                                        previewViewRef?.replacePreviewTarget()
-                                        sessionNonce++
-                                    }
-                                },
-                                enabled = sources.size > 1 && !overlayActive,
-                                modifier = Modifier.focusProperties { canFocus = false },
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_cam_switch),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.cam_switch))
-                            }
-                        }
-                        tooltip(stringResource(R.string.tip_cam_zoom)) {
-                            OutlinedButton(
-                                onClick = { zoomExpanded = !zoomExpanded },
-                                modifier = Modifier.focusProperties { canFocus = false },
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_cam_expand),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    stringResource(
-                                        if (zoomExpanded) R.string.cam_zoom_out else R.string.cam_zoom_in,
-                                    ),
-                                )
-                            }
-                        }
-                        tooltip(stringResource(R.string.tip_cam_pip)) {
-                            FilledTonalButton(
-                                onClick = { requestStartOverlay() },
-                                enabled = overlayActive ||
-                                    (sources.isNotEmpty() &&
-                                        (hostDisplayId != Display.DEFAULT_DISPLAY || detectedDexId > 0)),
-                                modifier = Modifier
-                                    .tutorialAnchor("camera:pip")
-                                    .focusProperties { canFocus = false },
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_cam_pip),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    stringResource(
-                                        if (overlayActive) R.string.cam_pip_active_button
-                                        else R.string.cam_pip_button,
-                                    ),
-                                )
-                            }
-                        }
-                        tooltip(stringResource(R.string.tip_cam_start_stop)) {
-                            FilledTonalButton(
-                                onClick = {
-                                    if (userPaused) {
-                                        requestStartInline()
-                                    } else {
-                                        userPaused = true
-                                    }
-                                },
-                                enabled = !overlayActive && sources.isNotEmpty(),
-                                modifier = Modifier.focusProperties { canFocus = false },
-                            ) {
-                                Text(
-                                    stringResource(
-                                        if (userPaused) R.string.cam_start else R.string.cam_stop,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Secondary Controls: Camera list, Resolution selector, Rotate, Flip H, Flip V
-                if (!zoomExpanded) {
-                    ComposeSurface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                    ) {
-                        FlowRow(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            sources.forEach { source ->
-                                val selected = source.sourceId == selectedSource?.sourceId
-                                FilterChip(
-                                    selected = selected,
-                                    enabled = !overlayActive,
-                                    onClick = {
-                                        if (!selected) {
-                                            prefs.setSelectedSourceId(source.sourceId)
-                                            syncFromPreferences(source)
-                                            if (!userPaused) {
-                                                previewViewRef?.replacePreviewTarget()
-                                                sessionNonce++
-                                            }
-                                        }
-                                    },
-                                    label = { Text(source.localizedTitle(context)) },
-                                    modifier = Modifier.focusProperties { canFocus = false },
-                                )
-                            }
-
-                            if (availableFormats.size > 1 || selectedSource?.isExternal == true) {
-                                Box {
-                                    tooltip(stringResource(R.string.uvc_tip_format)) {
-                                        OutlinedButton(
-                                            onClick = { formatMenuOpen = true },
-                                            enabled = !overlayActive && availableFormats.isNotEmpty(),
-                                            modifier = Modifier.focusProperties { canFocus = false },
-                                        ) {
-                                            Text(
-                                                stringResource(
-                                                    R.string.uvc_format_label,
-                                                    selectedFormat.localizedLabel(context),
-                                                ),
-                                            )
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = formatMenuOpen,
-                                        onDismissRequest = { formatMenuOpen = false },
-                                    ) {
-                                        availableFormats.forEach { fmt ->
-                                            val label = fmt.localizedLabel(context)
-                                            DropdownMenuItem(
-                                                text = { Text(if (fmt == selectedFormat) "$label ✓" else label) },
-                                                onClick = {
-                                                    formatMenuOpen = false
-                                                    selectedFormat = fmt
-                                                    selectedSource?.let { src ->
-                                                        prefs.saveFormat(src.preferenceKey, fmt)
-                                                        val newRes = engine.resolvePreferredResolution(src, fmt)
-                                                        if (newRes != null) {
-                                                            selectedResolution = newRes
-                                                            prefs.saveResolution(src.preferenceKey, newRes)
-                                                            selectedFps = engine.resolvePreferredFps(src, fmt, newRes)
-                                                            selectedFps?.let { prefs.saveFps(src.preferenceKey, it) }
-                                                        }
-                                                    }
-                                                    if (!userPaused) sessionNonce++
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Box {
-                                val resLabel = if (availableResolutions.isEmpty()) {
-                                    stringResource(R.string.cam_resolution_none)
-                                } else {
-                                    stringResource(R.string.cam_resolution_label, selectedResolution.label())
-                                }
-                                tooltip(stringResource(R.string.tip_cam_resolution)) {
-                                    OutlinedButton(
-                                        onClick = { resolutionMenuOpen = true },
-                                        enabled = !overlayActive && availableResolutions.isNotEmpty(),
-                                        modifier = Modifier.focusProperties { canFocus = false },
-                                    ) {
-                                        Text(resLabel)
-                                    }
-                                }
-                                DropdownMenu(
-                                    expanded = resolutionMenuOpen,
-                                    onDismissRequest = { resolutionMenuOpen = false },
-                                ) {
-                                    availableResolutions.forEach { res ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    if (res == selectedResolution) "${res.label()} ✓"
-                                                    else res.label(),
-                                                )
-                                            },
-                                            onClick = {
-                                                resolutionMenuOpen = false
-                                                selectedResolution = res
-                                                selectedSource?.let { src ->
-                                                    prefs.saveResolution(src.preferenceKey, res)
-                                                    val newFps = engine.resolvePreferredFps(src, selectedFormat, res)
-                                                    selectedFps = newFps
-                                                    newFps?.let { prefs.saveFps(src.preferenceKey, it) }
-                                                }
-                                                if (!userPaused) sessionNonce++
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (availableFps.isNotEmpty()) {
-                                Box {
-                                    val activeFpsLabel = (selectedFps ?: availableFps.first()).label(context)
-                                    tooltip(stringResource(R.string.uvc_tip_fps)) {
-                                        OutlinedButton(
-                                            onClick = { fpsMenuOpen = true },
-                                            enabled = !overlayActive,
-                                            modifier = Modifier.focusProperties { canFocus = false },
-                                        ) {
-                                            Text(stringResource(R.string.uvc_fps_selector, activeFpsLabel))
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = fpsMenuOpen,
-                                        onDismissRequest = { fpsMenuOpen = false },
-                                    ) {
-                                        availableFps.forEach { fps ->
-                                            val label = fps.label(context)
-                                            DropdownMenuItem(
-                                                text = { Text(if (fps == selectedFps) "$label ✓" else label) },
-                                                onClick = {
-                                                    fpsMenuOpen = false
-                                                    selectedFps = fps
-                                                    selectedSource?.let { prefs.saveFps(it.preferenceKey, fps) }
-                                                    if (!userPaused) sessionNonce++
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            tooltip(stringResource(R.string.tip_cam_rotate)) {
-                                FilterChip(
-                                    selected = userRotation != 0,
-                                    enabled = !overlayActive,
-                                    onClick = {
-                                        val nextRot = CameraGeometry.nextRotation(userRotation)
-                                        userRotation = nextRot
-                                        selectedSource?.let { prefs.saveRotationDegrees(it.preferenceKey, nextRot) }
-                                    },
-                                    label = { Text(stringResource(R.string.cam_rotate_label, userRotation)) },
-                                    leadingIcon = {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_cam_rotate),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    },
-                                    modifier = Modifier.focusProperties { canFocus = false },
-                                )
-                            }
-
-                            tooltip(stringResource(R.string.tip_cam_flip_h)) {
-                                FilterChip(
-                                    selected = flipH,
-                                    enabled = !overlayActive,
-                                    onClick = {
-                                        val next = !flipH
-                                        flipH = next
-                                        selectedSource?.let { prefs.saveFlipHorizontal(it.preferenceKey, next) }
-                                    },
-                                    label = { Text(stringResource(R.string.cam_flip_h)) },
-                                    leadingIcon = {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_cam_flip_h),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    },
-                                    modifier = Modifier.focusProperties { canFocus = false },
-                                )
-                            }
-
-                            tooltip(stringResource(R.string.tip_cam_flip_v)) {
-                                FilterChip(
-                                    selected = flipV,
-                                    enabled = !overlayActive,
-                                    onClick = {
-                                        val next = !flipV
-                                        flipV = next
-                                        selectedSource?.let { prefs.saveFlipVertical(it.preferenceKey, next) }
-                                    },
-                                    label = { Text(stringResource(R.string.cam_flip_v)) },
-                                    leadingIcon = {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_cam_flip_v),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    },
-                                    modifier = Modifier.focusProperties { canFocus = false },
-                                )
-                            }
-
-                            tooltip(stringResource(R.string.tip_cam_scale_mode)) {
-                                FilterChip(
-                                    selected = scaleMode != CameraScaleMode.FIT,
-                                    enabled = !overlayActive,
-                                    onClick = {
-                                        val next = scaleMode.next()
-                                        scaleMode = next
-                                        prefs.saveScaleMode(next)
-                                    },
-                                    label = { Text(scaleModeLabel(context, scaleMode)) },
-                                    modifier = Modifier.focusProperties { canFocus = false },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Live Camera Viewport
-                BoxWithConstraints(
-                    modifier = if (shortWindow) {
-                        Modifier.height(if (zoomExpanded) 340.dp else 240.dp).fillMaxWidth()
-                    } else {
-                        Modifier.weight(1f).fillMaxWidth()
                     },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (maxWidth <= 0.dp || maxHeight <= 0.dp) return@BoxWithConstraints
-                    val safeRatio = (orientedSize.width.toFloat() / orientedSize.height.coerceAtLeast(1).toFloat())
-                        .coerceIn(0.25f, 4f)
-                    val availW = maxWidth
-                    val availH = maxHeight
-                    val fittedW = if (availW / availH > safeRatio) availH * safeRatio else availW
-                    val fittedH = fittedW / safeRatio
-
-                    val surfaceModifier = if (scaleMode == CameraScaleMode.FIT) {
-                        Modifier.size(fittedW, fittedH)
-                    } else {
-                        Modifier.fillMaxSize()
-                    }
-                    ComposeSurface(
-                        modifier = surfaceModifier,
-                        shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFF0A0E17),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        Box(Modifier.fillMaxSize()) {
-                            AndroidView(
-                                factory = { viewCtx ->
-                                    CameraPreviewView(
-                                        context = viewCtx,
-                                        onSurfaceAvailable = { _, surface ->
-                                            activeSurface = surface
-                                        },
-                                        onSurfaceSizeChanged = {},
-                                        onFrameRendered = { texture ->
-                                            engine.notifyFrameRendered(CameraOwnerMode.PANEL, texture)
-                                        },
-                                        onSurfaceDestroyed = { texture ->
-                                            engine.surfaceDestroyed(CameraOwnerMode.PANEL, texture)
-                                            if (previewViewRef?.currentPreviewTarget()?.first === texture) {
-                                                activeSurface = null
-                                            }
-                                        },
-                                        onHostDisplayChanged = { newDisplayId, newRotation ->
-                                            if (hostDisplayId != newDisplayId) hostDisplayId = newDisplayId
-                                            if (displayRotationDegrees != newRotation) {
-                                                displayRotationDegrees = newRotation
-                                            }
-                                        },
-                                    ).also {
-                                        previewViewRef = it
-                                        activePreviewView = it
+                    controlsPane = {
+                        CameraControlsCard(
+                            cardBorder = cardBorder,
+                            tooltip = tooltip,
+                            sources = sources,
+                            selectedSource = selectedSource,
+                            availableResolutions = availableResolutions,
+                            selectedResolution = selectedResolution,
+                            showFormatSelector = showFormatSelector,
+                            availableFormats = availableFormats,
+                            selectedFormat = selectedFormat,
+                            showFpsSelector = showFpsSelector,
+                            availableFps = availableFps,
+                            selectedFps = selectedFps,
+                            userPaused = userPaused,
+                            overlayActive = overlayActive,
+                            hasUsbPermission = hasUsbPermission,
+                            hasOverlayPermission = hasOverlayPermission,
+                            canOpenFloating = canOpenFloating,
+                            onSelectSource = { selectSource(it) },
+                            onQuickSwitchSource = {
+                                val next = engine.nextSwitchableSource(selectedSource?.sourceId, sources)
+                                if (next != null) selectSource(next)
+                            },
+                            onSelectResolution = { res ->
+                                selectedResolution = res
+                                selectedSource?.let { src ->
+                                    prefs.saveResolution(src.preferenceKey, res)
+                                    val newFps = engine.resolvePreferredFps(src, selectedFormat, res)
+                                    selectedFps = newFps
+                                    newFps?.let { prefs.saveFps(src.preferenceKey, it) }
+                                }
+                                if (!userPaused) sessionNonce++
+                            },
+                            onSelectFormat = { fmt ->
+                                selectedFormat = fmt
+                                selectedSource?.let { src ->
+                                    prefs.saveFormat(src.preferenceKey, fmt)
+                                    val newRes = engine.resolvePreferredResolution(src, fmt)
+                                    if (newRes != null) {
+                                        selectedResolution = newRes
+                                        prefs.saveResolution(src.preferenceKey, newRes)
+                                        selectedFps = engine.resolvePreferredFps(src, fmt, newRes)
+                                        selectedFps?.let { prefs.saveFps(src.preferenceKey, it) }
                                     }
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                                update = { view ->
-                                    view.updateTransform(
-                                         streamWidth = previewResolution.width,
-                                         streamHeight = previewResolution.height,
-                                        totalRotationDegrees = totalRotation,
-                                        flipHorizontal = flipH,
-                                        flipVertical = flipV,
-                                        scaleMode = scaleMode,
-                                    )
-                                },
-                                onReset = null,
-                                onRelease = { view ->
-                                    view.releaseResources()
-                                    if (previewViewRef === view) {
-                                        previewViewRef = null
-                                        activeSurface = null
-                                    }
-                                    if (activePreviewView === view) activePreviewView = null
-                                },
-                            )
-
-                             when {
-                                overlayActive -> {
-                                    CameraBlockingNoticeOverlay(
-                                        title = stringResource(R.string.cam_pip_running_title),
-                                        body = stringResource(R.string.cam_pip_running_desc),
-                                        buttonLabel = stringResource(R.string.cam_pip_active_button),
-                                        onAction = { CameraOverlayService.stop(context) },
-                                    )
-                                 }
-                                  usbProgress != null -> {
-                                      CameraBlockingNoticeOverlay(
-                                          title = stringResource(usbProgress), body = "",
-                                     )
-                                 }
-                                sources.isEmpty() -> {
-                                    CameraBlockingNoticeOverlay(
-                                        title = stringResource(R.string.cam_err_no_camera),
-                                        body = "",
-                                    )
                                 }
-                                !hasCameraPermission -> {
-                                    CameraBlockingNoticeOverlay(
-                                        title = stringResource(R.string.cam_need_permission_title),
-                                        body = stringResource(R.string.cam_need_permission_desc),
-                                        buttonLabel = stringResource(R.string.cam_grant_permission),
-                                        onAction = {
-                                            pendingAction = PendingCameraAction.START_INLINE
-                                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                        },
-                                        secondaryLabel = if (permissionDeniedOnce) {
-                                            stringResource(R.string.cam_open_settings)
-                                        } else null,
-                                        onSecondaryAction = if (permissionDeniedOnce) {
-                                            {
-                                                val intent = Intent(
-                                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                                    Uri.fromParts("package", context.packageName, null),
-                                                )
-                                                runCatching { context.startActivity(intent) }
-                                            }
-                                        } else null,
-                                    )
+                                if (!userPaused) sessionNonce++
+                            },
+                            onSelectFps = { fps ->
+                                selectedFps = fps
+                                selectedSource?.let { prefs.saveFps(it.preferenceKey, fps) }
+                                if (!userPaused) sessionNonce++
+                            },
+                            onStartStop = {
+                                if (userPaused) {
+                                    requestStartInline()
+                                } else {
+                                    userPaused = true
                                 }
-                                activeErrorText.isNotEmpty() && !isPanelStreaming && !isPanelStarting -> {
-                                    CameraBlockingNoticeOverlay(
-                                        title = activeErrorText,
-                                        body = "",
-                                         buttonLabel = when {
-                                             engineState.error?.code == CameraErrorCode.USB_TEARDOWN_BLOCKED -> null
-                                              usbError?.isUsbPermissionError == true -> stringResource(R.string.uvc_grant_usb_permission)
-                                             else -> stringResource(R.string.cam_retry)
-                                         },
-                                         onAction = {
-                                              if (usbError?.isUsbRetryable == true) {
-                                                  scope.launch { engine.retryUsb(CameraOwnerMode.PANEL) }
-                                             } else {
-                                                 requestStartInline()
-                                             }
-                                         },
-                                    )
-                                }
-                                isPanelStreaming && engineState.signalLost && selectedSource?.kind == CameraSourceKind.HDMI_CAPTURE -> {
-                                    CameraBlockingNoticeOverlay(
-                                        title = stringResource(R.string.uvc_hdmi_signal_lost_hint),
-                                        body = "",
-                                    )
-                                }
-                                userPaused && !isPanelStreaming && !isPanelStarting -> {
-                                    val idleBody = if (selectedSource != null && !selectedSource.capabilitiesProbed) {
-                                        stringResource(R.string.uvc_usb_unprobed_hint)
-                                    } else {
-                                        stringResource(R.string.cam_idle_desc)
-                                    }
-                                    val startLabel = if (selectedSource?.backend == CameraBackend.USB_UVC && !hasUsbPermission) {
-                                        stringResource(R.string.uvc_grant_usb_permission)
-                                    } else {
-                                        stringResource(R.string.cam_start)
-                                    }
-                                    CameraBlockingNoticeOverlay(
-                                        title = stringResource(R.string.cam_idle_title),
-                                        body = idleBody,
-                                        buttonLabel = startLabel,
-                                        onAction = { requestStartInline() },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                            },
+                            onFloatingWindow = { requestStartOverlay() },
+                        )
+                    },
+                )
             }
         }
     }
@@ -1044,10 +882,663 @@ class CameraPanel(private val host: ComponentActivity) {
     }
 }
 
+/**
+ * Keeps [stagePane] and [controlsPane] at fixed child indices across wide two-column, expanded,
+ * and narrow single-column layouts so window resizing or zoom toggling never detaches the camera Surface.
+ */
+@Composable
+private fun ResponsiveCameraLayout(
+    isTwoColumn: Boolean,
+    zoomExpanded: Boolean,
+    targetTwoColumnHeight: Dp,
+    horizontalSpacing: Dp,
+    verticalSpacing: Dp,
+    stagePane: @Composable () -> Unit,
+    controlsPane: @Composable () -> Unit,
+) {
+    Layout(
+        content = {
+            Box { stagePane() }
+            Box { controlsPane() }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val totalW = constraints.maxWidth.coerceAtLeast(0)
+        val hGap = horizontalSpacing.roundToPx()
+        val vGap = verticalSpacing.roundToPx()
+        val targetH = targetTwoColumnHeight.roundToPx()
+        val stageMeasurable = measurables[0]
+        val controlsMeasurable = measurables[1]
+
+        if (isTwoColumn && totalW > hGap) {
+            val minControls = 256.dp.roundToPx()
+            val maxControls = 316.dp.roundToPx()
+            val maxControlsShare = ((totalW - hGap) * 0.40f).roundToInt().coerceAtLeast(180.dp.roundToPx())
+            val controlsW = (totalW * 0.31f).roundToInt()
+                .coerceIn(minControls.coerceAtMost(maxControlsShare), maxControls.coerceAtMost(maxControlsShare))
+            val stageW = (totalW - controlsW - hGap).coerceAtLeast(0)
+
+            val controlsPlaceable = controlsMeasurable.measure(
+                Constraints(
+                    minWidth = controlsW,
+                    maxWidth = controlsW,
+                    minHeight = 0,
+                    maxHeight = Constraints.Infinity,
+                ),
+            )
+            val rowH = max(targetH, controlsPlaceable.height)
+            val stagePlaceable = stageMeasurable.measure(
+                Constraints(
+                    minWidth = stageW,
+                    maxWidth = stageW,
+                    minHeight = rowH,
+                    maxHeight = rowH,
+                ),
+            )
+            layout(totalW, rowH) {
+                stagePlaceable.placeRelative(0, 0)
+                controlsPlaceable.placeRelative(stageW + hGap, 0)
+            }
+        } else {
+            val minStageH = if (zoomExpanded) 420.dp.roundToPx() else 300.dp.roundToPx()
+            val maxStageH = if (zoomExpanded) max(targetH, 540.dp.roundToPx()) else 520.dp.roundToPx()
+            val stageH = if (zoomExpanded) {
+                targetH.coerceIn(minStageH, maxStageH)
+            } else {
+                (targetH * 0.68f).roundToInt().coerceIn(minStageH, maxStageH)
+            }
+            val stagePlaceable = stageMeasurable.measure(
+                Constraints(
+                    minWidth = totalW,
+                    maxWidth = totalW,
+                    minHeight = stageH,
+                    maxHeight = stageH,
+                ),
+            )
+            val controlsPlaceable = controlsMeasurable.measure(
+                Constraints(
+                    minWidth = totalW,
+                    maxWidth = totalW,
+                    minHeight = 0,
+                    maxHeight = Constraints.Infinity,
+                ),
+            )
+            val totalH = stagePlaceable.height + vGap + controlsPlaceable.height
+            layout(totalW, totalH) {
+                stagePlaceable.placeRelative(0, 0)
+                controlsPlaceable.placeRelative(0, stagePlaceable.height + vGap)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CameraStageCard(
+    statusTitle: String,
+    statusIsError: Boolean,
+    sourceTitle: String,
+    resolutionLabel: String,
+    streamExtraLabel: String,
+    isWideToolbar: Boolean,
+    zoomExpanded: Boolean,
+    controlsEnabled: Boolean,
+    userRotation: Int,
+    flipH: Boolean,
+    flipV: Boolean,
+    scaleMode: CameraScaleMode,
+    cardBorder: Color,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit,
+    onToggleZoom: () -> Unit,
+    onRotate: () -> Unit,
+    onToggleFlipH: () -> Unit,
+    onToggleFlipV: () -> Unit,
+    onCycleScaleMode: () -> Unit,
+    viewportContent: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    Card(
+        modifier = Modifier.fillMaxSize(),
+        shape = RoundedCornerShape(CARD_CORNER),
+        border = BorderStroke(CARD_BORDER_WIDTH, cardBorder),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(CARD_PADDING),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Card Header: Live status + Expand/Restore icon button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = statusTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                val zoomTip = stringResource(if (zoomExpanded) R.string.cam_zoom_out else R.string.cam_zoom_in)
+                tooltip(stringResource(R.string.tip_cam_zoom)) {
+                    CompactToolButton(
+                        iconRes = R.drawable.ic_cam_expand,
+                        label = null,
+                        contentDescription = zoomTip,
+                        selected = zoomExpanded,
+                        enabled = true,
+                        cardBorder = cardBorder,
+                        onClick = onToggleZoom,
+                    )
+                }
+            }
+
+            // Live Camera Viewport (takes majority of card area)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                viewportContent()
+            }
+
+            // Source + Active Resolution metadata line
+            if (sourceTitle.isNotEmpty() || resolutionLabel.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = sourceTitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = if (streamExtraLabel.isNotEmpty()) "$resolutionLabel · $streamExtraLabel" else resolutionLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            // Compact Bottom Toolbar: Rotate, Flip H, Flip V, Fit/Fill/Stretch
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                tooltip(stringResource(R.string.tip_cam_rotate)) {
+                    CompactToolButton(
+                        iconRes = R.drawable.ic_cam_rotate,
+                        label = if (userRotation != 0) "${userRotation}°" else null,
+                        contentDescription = stringResource(R.string.cam_rotate_label, userRotation),
+                        selected = userRotation != 0,
+                        enabled = controlsEnabled,
+                        cardBorder = cardBorder,
+                        onClick = onRotate,
+                    )
+                }
+                tooltip(stringResource(R.string.tip_cam_flip_h)) {
+                    CompactToolButton(
+                        iconRes = R.drawable.ic_cam_flip_h,
+                        label = if (isWideToolbar) stringResource(R.string.cam_flip_h) else null,
+                        contentDescription = stringResource(R.string.cam_flip_h),
+                        selected = flipH,
+                        enabled = controlsEnabled,
+                        cardBorder = cardBorder,
+                        onClick = onToggleFlipH,
+                    )
+                }
+                tooltip(stringResource(R.string.tip_cam_flip_v)) {
+                    CompactToolButton(
+                        iconRes = R.drawable.ic_cam_flip_v,
+                        label = if (isWideToolbar) stringResource(R.string.cam_flip_v) else null,
+                        contentDescription = stringResource(R.string.cam_flip_v),
+                        selected = flipV,
+                        enabled = controlsEnabled,
+                        cardBorder = cardBorder,
+                        onClick = onToggleFlipV,
+                    )
+                }
+                tooltip(stringResource(R.string.tip_cam_scale_mode)) {
+                    CompactToolButton(
+                        iconRes = R.drawable.ic_cam_resize,
+                        label = if (isWideToolbar) scaleModeLabel(context, scaleMode) else null,
+                        contentDescription = "${stringResource(R.string.tip_cam_scale_mode)}: ${scaleModeLabel(context, scaleMode)}",
+                        selected = scaleMode != CameraScaleMode.FIT,
+                        enabled = controlsEnabled,
+                        cardBorder = cardBorder,
+                        onClick = onCycleScaleMode,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CameraControlsCard(
+    cardBorder: Color,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit,
+    sources: List<CameraSourceDescriptor>,
+    selectedSource: CameraSourceDescriptor?,
+    availableResolutions: List<CameraResolution>,
+    selectedResolution: CameraResolution,
+    showFormatSelector: Boolean,
+    availableFormats: List<CameraStreamFormat>,
+    selectedFormat: CameraStreamFormat,
+    showFpsSelector: Boolean,
+    availableFps: List<CameraFpsRange>,
+    selectedFps: CameraFpsRange?,
+    userPaused: Boolean,
+    overlayActive: Boolean,
+    hasUsbPermission: Boolean,
+    hasOverlayPermission: Boolean,
+    canOpenFloating: Boolean,
+    onSelectSource: (CameraSourceDescriptor) -> Unit,
+    onQuickSwitchSource: () -> Unit,
+    onSelectResolution: (CameraResolution) -> Unit,
+    onSelectFormat: (CameraStreamFormat) -> Unit,
+    onSelectFps: (CameraFpsRange) -> Unit,
+    onStartStop: () -> Unit,
+    onFloatingWindow: () -> Unit,
+) {
+    val context = LocalContext.current
+    var sourceMenuOpen by remember { mutableStateOf(false) }
+    var resolutionMenuOpen by remember { mutableStateOf(false) }
+    var formatMenuOpen by remember { mutableStateOf(false) }
+    var fpsMenuOpen by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(CARD_CORNER),
+        border = BorderStroke(CARD_BORDER_WIDTH, cardBorder),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(CARD_PADDING),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.z_cam_card_controls_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+
+            // Camera source selector dropdown + compact quick-switch button
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.cam_source_selector),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        BorderedDropdownField(
+                            text = selectedSource?.localizedTitle(context)
+                                ?: stringResource(R.string.cam_err_no_camera),
+                            enabled = !overlayActive && sources.isNotEmpty(),
+                            cardBorder = cardBorder,
+                            onClick = { sourceMenuOpen = true },
+                        )
+                        DropdownMenu(
+                            expanded = sourceMenuOpen,
+                            onDismissRequest = { sourceMenuOpen = false },
+                        ) {
+                            sources.forEach { source ->
+                                val label = source.localizedTitle(context)
+                                val selected = source.sourceId == selectedSource?.sourceId
+                                DropdownMenuItem(
+                                    text = { Text(if (selected) "$label ✓" else label) },
+                                    onClick = {
+                                        sourceMenuOpen = false
+                                        onSelectSource(source)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    if (sources.size > 1) {
+                        tooltip(stringResource(R.string.tip_cam_switch)) {
+                            CompactToolButton(
+                                iconRes = R.drawable.ic_cam_switch,
+                                label = null,
+                                contentDescription = stringResource(R.string.cam_switch),
+                                selected = false,
+                                enabled = !overlayActive,
+                                cardBorder = cardBorder,
+                                minSize = 40.dp,
+                                onClick = onQuickSwitchSource,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Resolution dropdown
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.z_cam_resolution_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    tooltip(stringResource(R.string.tip_cam_resolution)) {
+                        BorderedDropdownField(
+                            text = if (availableResolutions.isEmpty()) {
+                                stringResource(R.string.cam_resolution_none)
+                            } else {
+                                selectedResolution.label()
+                            },
+                            enabled = !overlayActive && availableResolutions.isNotEmpty(),
+                            cardBorder = cardBorder,
+                            onClick = { resolutionMenuOpen = true },
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = resolutionMenuOpen,
+                        onDismissRequest = { resolutionMenuOpen = false },
+                    ) {
+                        availableResolutions.forEach { res ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(if (res == selectedResolution) "${res.label()} ✓" else res.label())
+                                },
+                                onClick = {
+                                    resolutionMenuOpen = false
+                                    onSelectResolution(res)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Format dropdown (shown ONLY when active source supports choosing between formats)
+            if (showFormatSelector) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.z_cam_format_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        tooltip(stringResource(R.string.uvc_tip_format)) {
+                            BorderedDropdownField(
+                                text = selectedFormat.localizedLabel(context),
+                                enabled = !overlayActive,
+                                cardBorder = cardBorder,
+                                onClick = { formatMenuOpen = true },
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = formatMenuOpen,
+                            onDismissRequest = { formatMenuOpen = false },
+                        ) {
+                            availableFormats.forEach { fmt ->
+                                val label = fmt.localizedLabel(context)
+                                DropdownMenuItem(
+                                    text = { Text(if (fmt == selectedFormat) "$label ✓" else label) },
+                                    onClick = {
+                                        formatMenuOpen = false
+                                        onSelectFormat(fmt)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // FPS dropdown (shown ONLY when active source supports choosing between FPS options)
+            if (showFpsSelector) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.z_cam_fps_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        val activeFpsLabel = (selectedFps ?: availableFps.first()).label(context)
+                        tooltip(stringResource(R.string.uvc_tip_fps)) {
+                            BorderedDropdownField(
+                                text = activeFpsLabel,
+                                enabled = !overlayActive,
+                                cardBorder = cardBorder,
+                                onClick = { fpsMenuOpen = true },
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = fpsMenuOpen,
+                            onDismissRequest = { fpsMenuOpen = false },
+                        ) {
+                            availableFps.forEach { fps ->
+                                val label = fps.label(context)
+                                DropdownMenuItem(
+                                    text = { Text(if (fps == selectedFps) "$label ✓" else label) },
+                                    onClick = {
+                                        fpsMenuOpen = false
+                                        onSelectFps(fps)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(2.dp))
+
+            // Primary action: Filled Button (Start / Stop camera)
+            tooltip(stringResource(R.string.tip_cam_start_stop)) {
+                val primaryLabel = when {
+                    !userPaused -> stringResource(R.string.z_cam_stop_camera)
+                    selectedSource?.backend == CameraBackend.USB_UVC && !hasUsbPermission ->
+                        stringResource(R.string.uvc_grant_usb_permission)
+                    else -> stringResource(R.string.z_cam_start_camera)
+                }
+                Button(
+                    onClick = onStartStop,
+                    enabled = !overlayActive && sources.isNotEmpty(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusProperties { canFocus = false },
+                ) {
+                    Text(primaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            // Secondary action: Floating window (Outlined when inactive, Tonal when active)
+            tooltip(stringResource(R.string.tip_cam_pip)) {
+                val floatingLabel = stringResource(
+                    if (overlayActive) R.string.cam_pip_active_button else R.string.cam_pip_button,
+                )
+                val buttonModifier = Modifier
+                    .fillMaxWidth()
+                    .tutorialAnchor("camera:pip")
+                    .focusProperties { canFocus = false }
+                if (overlayActive) {
+                    FilledTonalButton(
+                        onClick = onFloatingWindow,
+                        enabled = canOpenFloating,
+                        modifier = buttonModifier,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_cam_pip),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(floatingLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onFloatingWindow,
+                        enabled = canOpenFloating,
+                        border = BorderStroke(CARD_BORDER_WIDTH, cardBorder),
+                        modifier = buttonModifier,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_cam_pip),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(floatingLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+
+            if (!hasOverlayPermission && canOpenFloating && !overlayActive) {
+                Text(
+                    text = stringResource(R.string.cam_pip_need_permission),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BorderedDropdownField(
+    text: String,
+    enabled: Boolean,
+    cardBorder: Color,
+    onClick: () -> Unit,
+) {
+    val contentAlpha = if (enabled) 1f else 0.45f
+    ComposeSurface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 40.dp)
+            .clip(RoundedCornerShape(DROPDOWN_CORNER))
+            .clickable(enabled = enabled, role = Role.DropdownList, onClick = onClick)
+            .focusProperties { canFocus = false },
+        shape = RoundedCornerShape(DROPDOWN_CORNER),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(CARD_BORDER_WIDTH, cardBorder),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "▾",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactToolButton(
+    iconRes: Int,
+    label: String?,
+    contentDescription: String,
+    selected: Boolean,
+    enabled: Boolean,
+    cardBorder: Color,
+    minSize: Dp = 36.dp,
+    onClick: () -> Unit,
+) {
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val alpha = if (enabled) 1f else 0.4f
+    val borderColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else cardBorder
+
+    ComposeSurface(
+        modifier = Modifier
+            .heightIn(min = minSize)
+            .widthIn(min = minSize)
+            .clip(RoundedCornerShape(DROPDOWN_CORNER))
+            .semantics { this.contentDescription = contentDescription }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .focusProperties { canFocus = false },
+        shape = RoundedCornerShape(DROPDOWN_CORNER),
+        color = containerColor,
+        border = BorderStroke(CARD_BORDER_WIDTH, borderColor),
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                horizontal = if (label != null) 10.dp else 8.dp,
+                vertical = 7.dp,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = contentColor.copy(alpha = alpha),
+                modifier = Modifier.size(18.dp),
+            )
+            if (label != null) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = contentColor.copy(alpha = alpha),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun CameraBlockingNoticeOverlay(
     title: String,
     body: String,
+    cardBorder: Color,
     buttonLabel: String? = null,
     onAction: (() -> Unit)? = null,
     secondaryLabel: String? = null,
@@ -1061,12 +1552,15 @@ private fun CameraBlockingNoticeOverlay(
         contentAlignment = Alignment.Center,
     ) {
         Card(
+            shape = RoundedCornerShape(CARD_CORNER),
+            border = BorderStroke(CARD_BORDER_WIDTH, cardBorder),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         ) {
             Column(
                 modifier = Modifier
                     .widthIn(max = 380.dp)
-                    .padding(20.dp),
+                    .padding(CARD_PADDING),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {

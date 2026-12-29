@@ -1,36 +1,42 @@
 {
   "id": "camera",
   "title": "Camera Viewer",
-  "version": "0.1.0",
+  "version": "0.2.0-dev.1",
   "releaseNotes": {
-    "version": "0.1.0",
-    "releaseDate": "2026-12-17",
+    "version": "0.2.0-dev.1",
+    "releaseDate": "2026-12-29",
     "translations": {
       "en": {
         "features": [
-          "Built-in front and back cameras, UVC USB webcams, and UVC HDMI capture cards work inline or in a free-resizing floating DeX window with Fit/Fill/Stretch, rotation, and flip.",
-          "USB UVC cameras support hot-plug reconnection and run in an isolated worker process so a native failure does not block built-in cameras."
+          "Redesigned Camera Viewer with the DexAdvanced Material 3 card layout: two-column wide DeX view and single-column phone view that preserves the live Surface across layout changes.",
+          "Replaced wide chip lists with compact bordered dropdown selectors for camera source, resolution, format (when supported), and FPS (when supported), plus a quick source-switch button.",
+          "Redesigned the DeX floating window with semi-transparent theme-aware top and bottom toolbars overlaid inside the 12 dp rounded camera frame and bilingual Hover Tooltips."
         ],
-        "fixes": [],
+        "fixes": [
+          "Clicking X on the floating window now stops the camera cleanly and syncs the main screen to Stopped without auto-restarting the camera, while Expand returns to the main view."
+        ],
         "improvements": [
-          "In the floating DeX window, controls appear only after a click and hide 1.5 seconds after the pointer leaves.",
-          "Camera Viewer is now available on the Stable channel."
+          "Synced floating window auto-hide behavior with Phone Mirroring: click to reveal controls, 2-second leave delay, and smooth 200 ms Fade In / 250 ms Fade Out without shifting or restarting the camera feed.",
+          "Standardized bilingual naming to Floating window (Cửa sổ nổi) across Camera Viewer."
         ]
       },
       "vi": {
         "features": [
-          "Camera trước/sau của điện thoại, webcam USB UVC và bộ thu HDMI UVC hoạt động trực tiếp hoặc trong cửa sổ nổi DeX có thể đổi kích thước tự do với Fit/Fill/Stretch, xoay và lật.",
-          "Camera USB UVC hỗ trợ tự kết nối lại khi cắm/rút và chạy trong tiến trình riêng để lỗi native không làm gián đoạn camera của điện thoại."
+          "Thiết kế lại Camera Viewer theo Design System Material 3 của DexAdvanced: bố cục hai cột trên màn hình rộng DeX và một cột trên điện thoại, không tạo lại Surface khi đổi bố cục.",
+          "Thay danh sách chip trải dài bằng bộ chọn dropdown có viền cho nguồn camera, độ phân giải, định dạng (khi được hỗ trợ) và FPS (khi được hỗ trợ), kèm nút chuyển nhanh nguồn camera.",
+          "Thiết kế lại cửa sổ nổi DeX với hai thanh công cụ trên và dưới phủ bán trong suốt theo theme ngay bên trong khung hình camera bo góc 12 dp cùng Hover Tooltip song ngữ."
         ],
-        "fixes": [],
+        "fixes": [
+          "Bấm nút X trên cửa sổ nổi nay dừng hẳn phiên camera và đồng bộ giao diện chính về trạng thái Đã dừng (không tự mở lại camera), tách biệt với nút Mở rộng về giao diện chính."
+        ],
         "improvements": [
-          "Trong cửa sổ nổi DeX, nút điều khiển chỉ hiện khi bấm và tự ẩn sau 1,5 giây khi chuột rời khỏi cửa sổ.",
-          "Camera Viewer đã được phát hành trên kênh Stable."
+          "Đồng bộ cơ chế hiện/ẩn cửa sổ nổi với Phone Mirroring: bấm để hiện công cụ, đợi 2 giây sau khi chuột rời đi, hiệu ứng Fade In 200 ms / Fade Out 250 ms mượt mà và không làm dịch chuyển hay khởi động lại camera.",
+          "Chuẩn hóa tên gọi song ngữ thành Cửa sổ nổi (Floating window) trong toàn bộ giao diện Camera Viewer."
         ]
       }
     }
   },
-  "releaseState": "stable",
+  "releaseState": "dev",
   "distributionApproved": true,
   "description": "View built-in cameras, USB UVC webcams, and HDMI capture cards directly or in a floating DeX window.",
   "minSdk": 31,

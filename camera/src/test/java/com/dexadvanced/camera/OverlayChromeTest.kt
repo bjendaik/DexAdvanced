@@ -62,10 +62,28 @@ class OverlayChromeTest {
         assertEquals(true, touchEndedInside)
     }
 
-    @Test fun pointerExitIsReportedAndAutoHideDelayIsOnePointFiveSeconds() {
+    @Test fun pointerExitIsReportedAndAutoHideTimingMatchesDesignSpec() {
         dispatch(mouseEvent(MotionEvent.ACTION_HOVER_EXIT))
         assertEquals(1, pointerExited)
-        assertEquals(1_500L, CameraOverlayService.AUTO_HIDE_DELAY_MS)
+        assertEquals(2_000L, CameraOverlayService.AUTO_HIDE_DELAY_MS)
+        assertEquals(200L, CameraOverlayService.FADE_IN_MS)
+        assertEquals(250L, CameraOverlayService.FADE_OUT_MS)
+    }
+
+    @Test fun closeStopAndExpandResumeSignalsAreDistinct() {
+        val initialClose = CameraOverlayService.closeStopNonceFlow.value
+        val initialExpand = CameraOverlayService.expandResumeNonceFlow.value
+
+        CameraOverlayService.notifyExpandResume()
+        assertEquals(initialExpand + 1L, CameraOverlayService.expandResumeNonceFlow.value)
+        assertEquals(initialClose, CameraOverlayService.closeStopNonceFlow.value)
+        assertTrue(CameraOverlayService.consumePendingExpandResume())
+        assertFalse(CameraOverlayService.consumePendingExpandResume())
+
+        CameraOverlayService.notifyExpandResume()
+        CameraOverlayService.notifyCloseStop()
+        assertEquals(initialClose + 1L, CameraOverlayService.closeStopNonceFlow.value)
+        assertFalse(CameraOverlayService.consumePendingExpandResume())
     }
 
     private fun dispatch(event: MotionEvent) {
