@@ -232,8 +232,7 @@ public final class DexWebPanel {
                     }
                 });
         HoverTooltips.bind(copyLink, host.getString(R.string.tip_web_copy));
-
-        PhoneUi.text(session, host.getString(R.string.web_server_hint), 13, true, 12);
+        HoverTooltips.bind(addressBlock, host.getString(R.string.web_server_hint));
 
         // Right column: Pairing card (hidden with zero gap when empty)
         pairingCard = PhoneUi.card(right, host.getString(R.string.web_pair), true);
