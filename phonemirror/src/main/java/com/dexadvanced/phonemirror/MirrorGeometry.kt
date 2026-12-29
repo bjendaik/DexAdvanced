@@ -9,6 +9,15 @@ data class MirrorResolution(val width: Int, val height: Int)
 
 data class PhonePoint(val x: Float, val y: Float)
 
+data class PipWindowFrame(
+    val windowWidth: Int,
+    val windowHeight: Int,
+    val x: Int,
+    val y: Int,
+    val frameRightOffset: Int,
+    val frameBottomOffset: Int,
+)
+
 object MirrorGeometry {
     const val VIRTUAL_MAX_LONG_EDGE = 1920
     const val CAPTURE_MAX_LONG_EDGE = 1440
@@ -131,6 +140,55 @@ object MirrorGeometry {
     fun clampBottomRightOffset(offset: Int, windowSpan: Int, displaySpan: Int): Int {
         val maxOffset = max(0, displaySpan - windowSpan)
         return offset.coerceIn(0, maxOffset)
+    }
+
+    /**
+     * Computes exact bottom-right WindowManager geometry so toggling top/bottom PiP toolbars
+     * expands/contracts strictly outside the mirrored viewport without moving or resizing it.
+     * Reserves space near display edges for both toolbars so edge-docked PiP never jumps.
+     */
+    fun computePipWindowFrame(
+        viewportWidth: Int,
+        viewportHeight: Int,
+        borderPx: Int,
+        topChromePx: Int,
+        bottomChromePx: Int,
+        desiredFrameRightOffset: Int,
+        desiredFrameBottomOffset: Int,
+        displayWidth: Int,
+        displayHeight: Int,
+        chromeVisible: Boolean,
+    ): PipWindowFrame {
+        val safeBorder = max(0, borderPx)
+        val safeTopChrome = max(0, topChromePx)
+        val safeBottomChrome = max(0, bottomChromePx)
+        val windowW = max(2, viewportWidth + safeBorder * 2)
+        val visibleWindowH = max(2, viewportHeight + safeBorder * 2 + safeTopChrome + safeBottomChrome)
+        val hiddenWindowH = max(2, viewportHeight + safeBorder * 2)
+
+        val minFrameRight = safeBorder
+        val maxFrameRight = max(minFrameRight, displayWidth - viewportWidth - safeBorder)
+        val clampedFrameRight = desiredFrameRightOffset.coerceIn(minFrameRight, maxFrameRight)
+
+        val minFrameBottom = safeBorder + safeBottomChrome
+        val maxFrameBottom = max(minFrameBottom, displayHeight - viewportHeight - safeBorder - safeTopChrome)
+        val clampedFrameBottom = desiredFrameBottomOffset.coerceIn(minFrameBottom, maxFrameBottom)
+
+        val x = max(0, clampedFrameRight - safeBorder)
+        val windowH = if (chromeVisible) visibleWindowH else hiddenWindowH
+        val y = if (chromeVisible) {
+            max(0, clampedFrameBottom - safeBorder - safeBottomChrome)
+        } else {
+            max(0, clampedFrameBottom - safeBorder)
+        }
+        return PipWindowFrame(
+            windowWidth = windowW,
+            windowHeight = windowH,
+            x = x,
+            y = y,
+            frameRightOffset = clampedFrameRight,
+            frameBottomOffset = clampedFrameBottom,
+        )
     }
 
     private fun roundEven(value: Int): Int {

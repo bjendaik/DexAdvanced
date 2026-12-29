@@ -3,7 +3,7 @@
     <string name="pm_tour_overlay">On a DeX display, use the floating window control to keep the phone view visible. Android can ask for overlay permission when you choose it.</string>
     <string name="pm_shizuku_not_ready">Shizuku is not ready (requires ADB shell UID 2000).</string>
     <string name="pm_connecting_shizuku">Connecting to Shizuku service…</string>
-    <string name="pm_service_disconnected">PhoneMirror Shizuku service disconnected.</string>
+    <string name="pm_service_disconnected">Phone Mirroring Shizuku service disconnected.</string>
     <string name="pm_status_mirroring">Mirroring · %1$d × %2$d · %3$s</string>
     <string name="pm_status_starting">Starting mirror…</string>
     <string name="pm_overlay_unavailable">Could not open the floating mirror. See Bug report if this keeps happening.</string>
@@ -37,7 +37,7 @@
     <string name="pm_controls_hint">Left click: tap/drag · Right click: Back · Wheel: scroll · Keyboard: type when focused</string>
     <string name="pm_pip_button">Picture-in-Picture</string>
     <string name="pm_pip_active_button">Close PiP</string>
-    <string name="pm_pip_title">PhoneMirror</string>
+    <string name="pm_pip_title">Phone Mirroring</string>
     <string name="pm_pip_resize">Quick resize</string>
     <string name="pm_pip_drag_resize">Drag to resize proportionally</string>
     <string name="pm_pip_expand">Expand</string>
@@ -45,12 +45,12 @@
     <string name="pm_pip_running_title">Pinned in bottom-right Picture-in-Picture</string>
     <string name="pm_pip_running_desc">You can switch to other DeX apps while continuing to view and control your phone in the pinned window.</string>
     <string name="pm_pip_need_permission">Enable Draw over other apps permission to pin the Picture-in-Picture window.</string>
-    <string name="pm_pip_notif_title">PhoneMirror · Picture-in-Picture</string>
+    <string name="pm_pip_notif_title">Phone Mirroring · Picture-in-Picture</string>
     <string name="pm_pip_notif_body">Pinned to the bottom-right corner of the DeX display</string>
-    <string name="pm_idle_title">PhoneMirror is stopped</string>
+    <string name="pm_idle_title">Phone Mirroring is stopped</string>
     <string name="pm_idle_desc">Tap Start to mirror and control the phone (does not auto-start on DeX).</string>
     <string name="pm_dex_screen_off_title">Turn off phone screen on DeX</string>
-    <string name="pm_dex_screen_off_desc">Always keep the phone screen off while DeX is active (whether PhoneMirror is on or off); automatically wakes for biometrics and turns off again afterward.</string>
+    <string name="pm_dex_screen_off_desc">Always keep the phone screen off while DeX is active (whether Phone Mirroring is on or off); automatically wakes for biometrics and turns off again afterward.</string>
     <string name="pm_dex_screen_off_need_shizuku">Shizuku permission is required to turn off the phone screen on DeX.</string>
     <string name="pm_dex_screen_off_waiting_dex">Enabled · Will turn off the phone screen automatically once DeX is connected.</string>
     <string name="pm_dex_screen_off_active">Phone screen is kept off · Toggle switch off to restore brightness.</string>
@@ -62,7 +62,14 @@
     <string name="tip_pm_screen_off">Keep the phone\'s physical screen dark while mirroring without locking Android (touch and keys keep working from DeX).</string>
     <string name="tip_pm_mode_fallback">Switch to compatibility FrameCapture mode if certain protected or fullscreen apps fail in VirtualDisplay mode.</string>
     <string name="tip_pm_power">Wake the phone display or toggle its screen power state.</string>
-    <string name="tip_pm_pip">Pin PhoneMirror as a floating Picture-in-Picture window on DeX while using other apps.</string>
+    <string name="tip_pm_pip">Pin Phone Mirroring as a floating Picture-in-Picture window on DeX while using other apps.</string>
     <string name="tip_pm_start_stop">Start or stop mirroring and remote input control of the phone display on DeX.</string>
     <string name="pm_overview_status">Status</string>
+    <string name="z_pm_controls_title">Controls</string>
+    <string name="z_pm_open_page">Open Phone Mirroring</string>
+    <string name="z_pm_pip_drag_move">Drag to move window</string>
+    <string name="z_pm_pip_power_tip">Toggle phone screen off (long press: Power)</string>
+    <string name="z_pm_start_mirroring">Start mirroring</string>
+    <string name="z_pm_status_mirroring_title">Mirroring</string>
+    <string name="z_pm_stop_mirroring">Stop mirroring</string>
 </resources>

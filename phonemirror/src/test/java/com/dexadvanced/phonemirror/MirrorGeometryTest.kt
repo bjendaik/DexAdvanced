@@ -92,4 +92,67 @@ class MirrorGeometryTest {
         val shrunk = MirrorGeometry.computePipLongEdgeFromDrag(1080, 2340, 300, 650, 80, 0)
         assertTrue(shrunk < 650)
     }
+
+    @Test
+    fun pipWindowFrameKeepsViewportFixedAcrossChromeShowAndHide() {
+        val displayW = 1920
+        val displayH = 1080
+        val viewportW = 240
+        val viewportH = 520
+        val border = 2
+        val topChrome = 66
+        val bottomChrome = 70
+
+        // Test center, near bottom edge, and near top edge docking positions.
+        for (desiredBottom in listOf(0, 120, 999)) {
+            for (desiredRight in listOf(0, 80, 2000)) {
+                val visible = MirrorGeometry.computePipWindowFrame(
+                    viewportWidth = viewportW,
+                    viewportHeight = viewportH,
+                    borderPx = border,
+                    topChromePx = topChrome,
+                    bottomChromePx = bottomChrome,
+                    desiredFrameRightOffset = desiredRight,
+                    desiredFrameBottomOffset = desiredBottom,
+                    displayWidth = displayW,
+                    displayHeight = displayH,
+                    chromeVisible = true,
+                )
+                val hidden = MirrorGeometry.computePipWindowFrame(
+                    viewportWidth = viewportW,
+                    viewportHeight = viewportH,
+                    borderPx = border,
+                    topChromePx = topChrome,
+                    bottomChromePx = bottomChrome,
+                    desiredFrameRightOffset = desiredRight,
+                    desiredFrameBottomOffset = desiredBottom,
+                    displayWidth = displayW,
+                    displayHeight = displayH,
+                    chromeVisible = false,
+                )
+
+                // Hidden window must shrink by exactly topChrome + bottomChrome (no invisible overlay padding).
+                assertEquals(visible.windowWidth, hidden.windowWidth)
+                assertEquals(visible.windowHeight - (topChrome + bottomChrome), hidden.windowHeight)
+                assertEquals(visible.x, hidden.x)
+
+                // Exact viewport screen bottom & top coordinates must be identical in both states.
+                val visibleViewportBottomFromScreenBottom = visible.y + border + bottomChrome
+                val hiddenViewportBottomFromScreenBottom = hidden.y + border
+                assertEquals(visibleViewportBottomFromScreenBottom, hiddenViewportBottomFromScreenBottom)
+
+                val visibleViewportTopFromScreenTop =
+                    displayH - visible.y - visible.windowHeight + border + topChrome
+                val hiddenViewportTopFromScreenTop =
+                    displayH - hidden.y - hidden.windowHeight + border
+                assertEquals(visibleViewportTopFromScreenTop, hiddenViewportTopFromScreenTop)
+
+                // Both windows must fit completely inside display bounds.
+                assertTrue(visible.x >= 0 && visible.x + visible.windowWidth <= displayW)
+                assertTrue(visible.y >= 0 && visible.y + visible.windowHeight <= displayH)
+                assertTrue(hidden.x >= 0 && hidden.x + hidden.windowWidth <= displayW)
+                assertTrue(hidden.y >= 0 && hidden.y + hidden.windowHeight <= displayH)
+            }
+        }
+    }
 }
