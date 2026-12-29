@@ -35,6 +35,12 @@ internal data class ModuleOfferState(
     val updates: Map<String, String> = emptyMap(),
     val installs: Map<String, ModuleCatalog.Entry> = emptyMap(),
     val updateNotes: Map<String, ReleaseNotes> = emptyMap(),
+    val stableUpdates: Map<String, ModuleCatalog.Entry> = emptyMap(),
+    val devUpdates: Map<String, ModuleCatalog.Entry> = emptyMap(),
+    val stableInstalls: Map<String, ModuleCatalog.Entry> = emptyMap(),
+    val devInstalls: Map<String, ModuleCatalog.Entry> = emptyMap(),
+    val stableCatalog: Map<String, ModuleCatalog.Entry> = emptyMap(),
+    val devCatalog: Map<String, ModuleCatalog.Entry> = emptyMap(),
 )
 
 internal object ModuleUpdates {
@@ -75,7 +81,7 @@ internal object ModuleUpdates {
     }
 
     private suspend fun checkLocked(context: Context, force: Boolean, requestedAt: Long): Result<LabUpdateInfo?> {
-        if (lastCheck < 0) evaluateModules(context, ModuleCatalog.cachedModuleIndex(context))
+        if (lastCheck < 0) evaluateModules(context, ModuleCatalog.cachedDualModuleIndex(context))
         if (status.value == null) {
             status.value = runCatching { LabUpdateManager.cachedLatest(context) }.getOrNull()
         }
@@ -84,13 +90,13 @@ internal object ModuleUpdates {
             return Result.success(status.value)
         }
         return try {
-            val index = runCatching { ModuleCatalog.fetchModuleIndex(context) }.getOrElse { error ->
+            val dual = runCatching { ModuleCatalog.fetchDualModuleIndex(context) }.getOrElse { error ->
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 DiagnosticLog.record(context, "host", "catalog.module-update-check", error)
-                ModuleCatalog.cachedModuleIndex(context)
+                ModuleCatalog.cachedDualModuleIndex(context)
             }
             currentCoroutineContext().ensureActive()
-            evaluateModules(context, index)
+            evaluateModules(context, dual)
             // Automatic and user checks both read the live pointer; the trailing query keeps
             // the GitHub CDN from serving a previous build after a publication.
             val result = LabUpdateManager.fetchLatest(context, refresh = true)
@@ -110,8 +116,8 @@ internal object ModuleUpdates {
     /** Policy changed locally; re-evaluate authenticated metadata even while offline. */
     suspend fun policyChanged(context: Context) = lock.withLock {
         val cached = runCatching { LabUpdateManager.cachedLatest(context) }.getOrNull()
-        if (cached != null) status.value = cached
-        evaluateModules(context, ModuleCatalog.cachedModuleIndex(context))
+        status.value = cached
+        evaluateModules(context, ModuleCatalog.cachedDualModuleIndex(context))
     }
 
     @JvmStatic
@@ -119,24 +125,95 @@ internal object ModuleUpdates {
         kotlinx.coroutines.runBlocking { runCatching { policyChanged(context) } }
     }
 
-    private fun evaluateModules(context: Context, index: ModuleCatalog.UpdateIndex?) {
+    private fun evaluateModules(context: Context, dual: ModuleCatalog.DualUpdateIndex?) {
         val ids = ModuleRegistry.installedIds(context)
         val installed = ids.mapNotNull { id -> ModuleRegistry.installedRevision(context, id)?.let { id to it } }.toMap()
-        val updates = LabUpdateManager.moduleUpdates(context, index, installed)
-        val installs = if (index == null) emptyMap() else index.catalog().modules.keys.mapNotNull { id ->
-            if (id in ids) return@mapNotNull null
-            val spec = ModuleRegistry.find(context, id) ?: return@mapNotNull null
-            ModuleCatalog.independentEntry(context, index, spec, null)?.let { id to it }
-        }.toMap()
-        val updateNotes = updates.keys.mapNotNull { id ->
-            index?.catalog()?.modules?.get(id)?.releaseNotes?.let { id to it }
-        }.toMap()
-        offerState.value = ModuleOfferState(installed, updates, installs, updateNotes)
+        val baseline = ModuleCatalog.cachedCurrentBuildCatalog(context)
+        val experimental = ExperimentalMode.enabled(context)
+        val allSpecs = ModuleRegistry.specs(context)
+
+        val stableUpdates = LinkedHashMap<String, ModuleCatalog.Entry>()
+        val devUpdates = LinkedHashMap<String, ModuleCatalog.Entry>()
+        val stableInstalls = LinkedHashMap<String, ModuleCatalog.Entry>()
+        val devInstalls = LinkedHashMap<String, ModuleCatalog.Entry>()
+        val stableCatalog = LinkedHashMap<String, ModuleCatalog.Entry>()
+        val devCatalog = LinkedHashMap<String, ModuleCatalog.Entry>()
+
+        for (spec in allSpecs) {
+            ModuleCatalog.latestChannelEntry(baseline, dual?.stable(), spec, false)?.let {
+                stableCatalog[spec.id] = it
+            }
+            if (experimental) {
+                val latestDev = ModuleCatalog.latestChannelEntry(baseline, dual?.dev(), spec, true)
+                    ?: ModuleCatalog.latestChannelEntry(null, dual?.stable(), spec, true)
+                if (latestDev != null) devCatalog[spec.id] = latestDev
+            }
+            val rev = installed[spec.id]
+            if (rev != null) {
+                ModuleCatalog.stableOffer(context, baseline, dual, spec, rev)?.entry()?.let {
+                    stableUpdates[spec.id] = it
+                }
+                if (experimental) {
+                    ModuleCatalog.devOffer(context, baseline, dual, spec, rev)?.entry()?.let {
+                        devUpdates[spec.id] = it
+                    }
+                }
+            } else {
+                ModuleCatalog.stableOffer(context, baseline, dual, spec, null)?.entry()?.let {
+                    stableInstalls[spec.id] = it
+                }
+                if (experimental) {
+                    ModuleCatalog.devOffer(context, baseline, dual, spec, null)?.entry()?.let {
+                        devInstalls[spec.id] = it
+                    }
+                }
+            }
+        }
+
+        // Combined update map for badges/notifications: strictly Stable-only when Developer Mode is OFF.
+        val updates = LinkedHashMap<String, String>()
+        val updateNotes = LinkedHashMap<String, ReleaseNotes>()
+        for ((id, entry) in stableUpdates) {
+            updates[id] = entry.version
+            entry.releaseNotes?.let { updateNotes[id] = it }
+        }
+        if (experimental) {
+            for ((id, entry) in devUpdates) {
+                val existing = updates[id]
+                if (existing == null || ModuleVersion.newer(entry.version, existing)) {
+                    updates[id] = entry.version
+                    entry.releaseNotes?.let { updateNotes[id] = it }
+                }
+            }
+        }
+
+        val installs = LinkedHashMap<String, ModuleCatalog.Entry>()
+        installs.putAll(stableInstalls)
+        if (experimental) {
+            for ((id, entry) in devInstalls) {
+                if (id !in installs) installs[id] = entry
+            }
+        }
+
+        offerState.value = ModuleOfferState(
+            installed = installed,
+            updates = updates,
+            installs = installs,
+            updateNotes = updateNotes,
+            stableUpdates = stableUpdates,
+            devUpdates = devUpdates,
+            stableInstalls = stableInstalls,
+            devInstalls = devInstalls,
+            stableCatalog = stableCatalog,
+            devCatalog = devCatalog,
+        )
         // Capture notes from the installed APK even when the update index has since changed.
         val history = ReleaseNotesStore(context)
         history.installedBase()
         for (id in installed.keys) history.installedModule(id)
-        runCatching { notify(context, updates) }.onFailure {
+        // Never notify for DEV updates when Developer Mode is off; notify strictly for Stable updates when off.
+        val noticeMap = if (experimental) updates else stableUpdates.mapValues { it.value.version }
+        runCatching { notify(context, noticeMap) }.onFailure {
             DiagnosticLog.record(context, "host", "catalog.module-update-notice", it)
         }
     }

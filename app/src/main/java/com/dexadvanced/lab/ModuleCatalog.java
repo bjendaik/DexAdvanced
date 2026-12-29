@@ -181,49 +181,91 @@ final class ModuleCatalog {
     private ModuleCatalog() {}
 
     record UpdateIndex(CatalogSnapshot catalog, String baseHash) {}
+    record DualUpdateIndex(UpdateIndex stable, UpdateIndex dev) {}
     record InstallOffer(Entry entry, UpdateIndex index) {}
 
     static UpdateIndex fetchModuleIndex(Context context) throws Exception {
         String build = BuildConfig.LAB_BUILD_ID;
         if (!CatalogPolicy.validBuildId(build)) return null;
+        return fetchModuleIndexFrom(context, CatalogPolicy.moduleIndex(build), "index");
+    }
+
+    static UpdateIndex fetchDevModuleIndex(Context context) {
+        if (!ExperimentalMode.INSTANCE.enabled(context)) return null;
+        String build = BuildConfig.LAB_BUILD_ID;
+        if (!CatalogPolicy.validBuildId(build)) return null;
+        try {
+            return fetchModuleIndexFrom(context, CatalogPolicy.devModuleIndex(build), "dev_index");
+        } catch (Exception unavailable) {
+            return cachedDevModuleIndex(context);
+        }
+    }
+
+    static DualUpdateIndex fetchDualModuleIndex(Context context) throws Exception {
+        UpdateIndex stable = fetchModuleIndex(context);
+        UpdateIndex dev = ExperimentalMode.INSTANCE.enabled(context) ? fetchDevModuleIndex(context) : null;
+        return new DualUpdateIndex(stable, dev);
+    }
+
+    private static UpdateIndex fetchModuleIndexFrom(Context context, String url, String cacheKey) throws Exception {
         var cache = context.getSharedPreferences("verified_module_index", Context.MODE_PRIVATE);
         try {
-            String raw = new String(readMetadata(CatalogPolicy.moduleIndex(build), true), StandardCharsets.UTF_8);
+            String raw = new String(readMetadata(url, true), StandardCharsets.UTF_8);
             var index = parseModuleIndex(context, raw);
-            cache.edit().putString("index", raw).apply();
+            cache.edit().putString(cacheKey, raw).apply();
             ReleaseNotesStore.archive(context, index.catalog(), null);
             return index;
         } catch (FileNotFoundException missing) {
-            cache.edit().remove("index").apply();
+            cache.edit().remove(cacheKey).apply();
             return null;
         } catch (IOException unavailable) {
-            var cached = cachedModuleIndex(context);
+            var cached = cachedModuleIndexByKey(context, cacheKey);
             if (cached != null) return cached;
             throw unavailable;
         }
     }
 
     static UpdateIndex cachedModuleIndex(Context context) {
+        return cachedModuleIndexByKey(context, "index");
+    }
+
+    static UpdateIndex cachedDevModuleIndex(Context context) {
+        return cachedModuleIndexByKey(context, "dev_index");
+    }
+
+    static DualUpdateIndex cachedDualModuleIndex(Context context) {
+        return new DualUpdateIndex(
+                cachedModuleIndex(context),
+                ExperimentalMode.INSTANCE.enabled(context) ? cachedDevModuleIndex(context) : null);
+    }
+
+    private static UpdateIndex cachedModuleIndexByKey(Context context, String cacheKey) {
         try {
             String raw = context.getSharedPreferences("verified_module_index", Context.MODE_PRIVATE)
-                    .getString("index", null);
+                    .getString(cacheKey, null);
             return raw == null ? null : parseModuleIndex(context, raw);
         } catch (Exception invalid) {
             return null;
         }
     }
 
-    private static UpdateIndex parseModuleIndex(Context context, String raw) throws Exception {
+    static UpdateIndex parseModuleIndexForBuild(String raw, String buildId, int versionCode,
+                                                String versionName, String signer, CoreContract.Version core) throws Exception {
         var metadata = new JSONObject(raw);
         String baseHash = metadata.getJSONObject("base").getString("sha256");
-        var catalog = parseForBuild(raw, BuildConfig.LAB_BUILD_ID, BuildConfig.VERSION_CODE, installedSigner(context));
+        var catalog = parseForBuild(raw, buildId, versionCode, signer);
         if (metadata.getInt("moduleUpdateProtocol") != 1 || catalog.schemaVersion != 3 ||
                 !"persistent".equals(metadata.getString("signingMode")) ||
-                !BuildConfig.VERSION_NAME.equals(catalog.hostVersionName) ||
-                !CoreContract.CURRENT.equals(catalog.core) || !CatalogPolicy.validDigest(baseHash)) {
+                !versionName.equals(catalog.hostVersionName) ||
+                !core.equals(catalog.core) || !CatalogPolicy.validDigest(baseHash)) {
             throw new IOException("Module updates do not match this Base");
         }
         return new UpdateIndex(catalog, baseHash);
+    }
+
+    private static UpdateIndex parseModuleIndex(Context context, String raw) throws Exception {
+        return parseModuleIndexForBuild(raw, BuildConfig.LAB_BUILD_ID, BuildConfig.VERSION_CODE,
+                BuildConfig.VERSION_NAME, installedSigner(context), CoreContract.CURRENT);
     }
 
     static Entry independentEntry(Context context, UpdateIndex index, ModuleRegistry.Spec spec,
@@ -241,6 +283,104 @@ final class ModuleCatalog {
         return entry;
     }
 
+    static InstallOffer stableOffer(Context context, CatalogSnapshot baseline, DualUpdateIndex dual,
+                                    ModuleRegistry.Spec spec, CatalogPolicy.ModuleRevision installed) {
+        InstallOffer fromIndex = null;
+        if (dual != null && dual.stable() != null) {
+            Entry e = dual.stable().catalog().modules.get(spec.id);
+            if (e != null && e.releaseState == ModuleReleaseState.STABLE &&
+                    matchesContract(e, dual.stable().catalog(), spec)) {
+                fromIndex = new InstallOffer(e, dual.stable());
+            }
+        }
+        InstallOffer fromBase = null;
+        if (baseline != null) {
+            Entry e = baseline.modules.get(spec.id);
+            if (e != null && e.releaseState == ModuleReleaseState.STABLE &&
+                    matchesContract(e, baseline, spec)) {
+                fromBase = new InstallOffer(e, null);
+            }
+        }
+        InstallOffer chosen = pickNewerOffer(fromIndex, fromBase);
+        if (chosen == null) return null;
+        if (installed != null && !ModuleVersion.newer(chosen.entry().version, installed.version())) {
+            return null;
+        }
+        return chosen;
+    }
+
+    static InstallOffer devOffer(Context context, CatalogSnapshot baseline, DualUpdateIndex dual,
+                                 ModuleRegistry.Spec spec, CatalogPolicy.ModuleRevision installed) {
+        if (!ExperimentalMode.INSTANCE.enabled(context)) return null;
+        InstallOffer fromDev = null;
+        if (dual != null && dual.dev() != null) {
+            Entry e = dual.dev().catalog().modules.get(spec.id);
+            if (e != null && e.releaseState != ModuleReleaseState.STABLE &&
+                    matchesContract(e, dual.dev().catalog(), spec)) {
+                fromDev = new InstallOffer(e, dual.dev());
+            }
+        }
+        // Backward compatibility: older catalogs may still carry a DEV entry in index.json or baseline.
+        InstallOffer fromLegacyIndex = null;
+        if (dual != null && dual.stable() != null) {
+            Entry e = dual.stable().catalog().modules.get(spec.id);
+            if (e != null && e.releaseState != ModuleReleaseState.STABLE &&
+                    matchesContract(e, dual.stable().catalog(), spec)) {
+                fromLegacyIndex = new InstallOffer(e, dual.stable());
+            }
+        }
+        InstallOffer fromBase = null;
+        if (installed == null && baseline != null) {
+            Entry e = baseline.modules.get(spec.id);
+            if (e != null && e.releaseState != ModuleReleaseState.STABLE &&
+                    matchesContract(e, baseline, spec)) {
+                fromBase = new InstallOffer(e, null);
+            }
+        }
+        InstallOffer chosen = pickNewerOffer(fromDev, pickNewerOffer(fromLegacyIndex, fromBase));
+        if (chosen == null) return null;
+        if (installed != null && (!ModuleVersion.newer(chosen.entry().version, installed.version()) ||
+                !ModuleVersion.permitsReplacement(installed.releaseState(), chosen.entry().releaseState, true))) {
+            return null;
+        }
+        return chosen;
+    }
+
+    static Entry latestChannelEntry(CatalogSnapshot baseline, UpdateIndex channelIndex,
+                                    ModuleRegistry.Spec spec, boolean devChannel) {
+        Entry fromIndex = null;
+        if (channelIndex != null) {
+            Entry e = channelIndex.catalog().modules.get(spec.id);
+            if (e != null && (devChannel ? e.releaseState != ModuleReleaseState.STABLE : e.releaseState == ModuleReleaseState.STABLE) &&
+                    matchesContract(e, channelIndex.catalog(), spec)) {
+                fromIndex = e;
+            }
+        }
+        Entry fromBase = null;
+        if (baseline != null) {
+            Entry e = baseline.modules.get(spec.id);
+            if (e != null && (devChannel ? e.releaseState != ModuleReleaseState.STABLE : e.releaseState == ModuleReleaseState.STABLE) &&
+                    matchesContract(e, baseline, spec)) {
+                fromBase = e;
+            }
+        }
+        if (fromIndex == null) return fromBase;
+        if (fromBase == null) return fromIndex;
+        return ModuleVersion.newer(fromIndex.version, fromBase.version) ? fromIndex : fromBase;
+    }
+
+    private static boolean matchesContract(Entry entry, CatalogSnapshot snapshot, ModuleRegistry.Spec spec) {
+        return entry.installableOn(snapshot, spec.requirements(), spec.resources, CoreContract.CURRENT, Build.VERSION.SDK_INT)
+                && spec.permissions.equals(entry.permissions)
+                && spec.capabilities.equals(entry.capabilities);
+    }
+
+    private static InstallOffer pickNewerOffer(InstallOffer a, InstallOffer b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        return ModuleVersion.newer(a.entry().version, b.entry().version) ? a : b;
+    }
+
     static InstallOffer chooseInstall(Context context, CatalogSnapshot baseline, UpdateIndex index,
                                       String signer, ModuleRegistry.Spec spec) throws Exception {
         Entry updated = independentEntry(context, index, spec, null);
@@ -249,6 +389,33 @@ final class ModuleCatalog {
             return new InstallOffer(updated, index);
         }
         return new InstallOffer(verifyInstallableEntry(context, baseline, signer, spec), null);
+    }
+
+    static InstallOffer chooseInstallForChannel(Context context, CatalogSnapshot baseline, DualUpdateIndex dual,
+                                                String signer, ModuleRegistry.Spec spec,
+                                                String expectedVersion, boolean devChannel) throws Exception {
+        return chooseInstallForChannel(context, baseline, dual, BuildConfig.LAB_BUILD_ID, BuildConfig.VERSION_CODE,
+                signer, spec, expectedVersion, devChannel);
+    }
+
+    static InstallOffer chooseInstallForChannel(Context context, CatalogSnapshot baseline, DualUpdateIndex dual,
+                                                String expectedBuildId, int expectedVersionCode,
+                                                String signer, ModuleRegistry.Spec spec,
+                                                String expectedVersion, boolean devChannel) throws Exception {
+        InstallOffer offer = devChannel
+                ? devOffer(context, baseline, dual, spec, null)
+                : stableOffer(context, baseline, dual, spec, null);
+        if (offer == null) {
+            throw new IOException("Selected module channel is unavailable: " + spec.id);
+        }
+        if (expectedVersion != null && !expectedVersion.equals(offer.entry().version)) {
+            throw new IOException("The selected module version is no longer available: " + expectedVersion);
+        }
+        CatalogSnapshot source = offer.index() == null ? baseline : offer.index().catalog();
+        CatalogPolicy.validate(expectedBuildId, expectedVersionCode, signer,
+                source.buildId, source.hostVersionCode,
+                offer.entry().signingSha256, offer.entry().sha256, offer.entry().size);
+        return offer;
     }
 
     static void downloadOffer(Context context, InstallOffer offer, File target, ProgressListener progress) throws Exception {

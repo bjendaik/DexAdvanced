@@ -30,7 +30,7 @@ public final class TelemetryWidget extends AppWidgetProvider {
         var displays = RefreshRateMonitor.screens(snapshot).stream().filter(RefreshRateMonitor::external)
                 .collect(java.util.stream.Collectors.toList());
         Bundle screen = displays.size() == 1 ? displays.get(0) : null;
-        ModeSpec timing = screen == null ? null : ModeSpec.parse(screen.getString("composerTiming", ""));
+        ModeSpec timing = screen == null ? null : ModeSpec.tryParse(screen.getString("composerTiming", ""));
         String source = "Qualcomm";
         if (timing == null && screen != null) {
             timing = ModeSpec.of(RefreshRateMonitor.active(screen));
@@ -38,7 +38,7 @@ public final class TelemetryWidget extends AppWidgetProvider {
                     ? context.getString(R.string.display_widget_source_miracast)
                     : context.getString(R.string.display_widget_source_android);
         } else if (screen != null && "EXTERNAL".equals(snapshot.getString("highRefreshOwnership"))) {
-            source = source + " · MultiStar";
+            source = source + " · External";
         } else if (screen != null && DisplayCapability.PacingSource.PHONE_PANEL.name().equals(snapshot.getString("pacingSource"))) {
             source = source + " · Phone Panel";
         }

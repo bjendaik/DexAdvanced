@@ -104,16 +104,29 @@ final class RecoveryJournal {
         return json == null ? "" : json.optString("qualcommSignature", "");
     }
 
+    String keepEventId() throws Exception {
+        JSONObject json = read(file);
+        return json == null ? "" : json.optString("keepEventId", "");
+    }
+
     void save(DisplaySafetyManager.State state, String qualcommSignature) throws Exception {
+        save(state, qualcommSignature, "");
+    }
+
+    void save(DisplaySafetyManager.State state, String qualcommSignature, String keepEventId) throws Exception {
         if (state == null) {
             file.delete();
             return;
         }
-        write(file, new JSONObject().put("display", state.identity()).put("baseline", encode(state.baseline()))
+        JSONObject data = new JSONObject().put("display", state.identity()).put("baseline", encode(state.baseline()))
                 .put("confirmed", encode(state.confirmed())).put("requested", encode(state.requested()))
                 .put("token", state.token()).put("deadline", state.deadline())
                 .put("rollback", state.rollback()).put("all", state.restoreAll())
-                .put("qualcommSignature", qualcommSignature));
+                .put("qualcommSignature", qualcommSignature);
+        if (keepEventId != null && !keepEventId.isEmpty()) {
+            data.put("keepEventId", keepEventId);
+        }
+        write(file, data);
     }
 
     SamsungHighRefresh.Session samsung() throws Exception {
@@ -182,7 +195,8 @@ final class RecoveryJournal {
                 data.optString("peakRate", SystemRefreshPolicy.UNSET),
                 data.optString("samsungMode", SystemRefreshPolicy.UNSET),
                 data.optInt("appliedHz", 0),
-                data.optString("appliedSamsungMode", ""));
+                data.optString("appliedSamsungMode", ""),
+                data.optString("samsungModeNamespace", SystemRefreshPolicy.NS_SYSTEM));
     }
 
     void saveSystemRefresh(SystemRefreshPolicy.Backup backup) throws Exception {
@@ -195,7 +209,8 @@ final class RecoveryJournal {
                 .put("peakRate", backup.peakRate())
                 .put("samsungMode", backup.samsungMode())
                 .put("appliedHz", backup.appliedHz())
-                .put("appliedSamsungMode", backup.appliedSamsungMode()));
+                .put("appliedSamsungMode", backup.appliedSamsungMode())
+                .put("samsungModeNamespace", backup.normalizedNamespace()));
     }
 
     private static JSONObject encodePacing(AppPacingController.Backup backup) throws Exception {

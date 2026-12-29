@@ -71,10 +71,17 @@ final class Ui {
     }
 
     static LinearLayout card(LinearLayout parent, int surface) {
+        return card(parent, surface, 0);
+    }
+
+    static LinearLayout card(LinearLayout parent, int surface, int borderColor) {
         Context context = parent.getContext();
         var background = new GradientDrawable();
         background.setColor(surface);
         background.setCornerRadius(dp(context, 12));
+        if (borderColor != 0) {
+            background.setStroke(Math.max(1, dp(context, 1)), borderColor);
+        }
         LinearLayout body = column(context);
         body.setBackground(background);
         pad(body, 18);

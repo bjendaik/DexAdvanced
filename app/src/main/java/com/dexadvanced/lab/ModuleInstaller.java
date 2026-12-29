@@ -38,11 +38,19 @@ final class ModuleInstaller {
     }
 
     static void install(Context context, ModuleRegistry.Spec spec) {
-        request(context, spec, ModulePackageChange.Action.INSTALL, null);
+        request(context, spec, ModulePackageChange.Action.INSTALL, null, false);
+    }
+
+    static void install(Context context, ModuleRegistry.Spec spec, String preferredVersion, boolean devChannel) {
+        request(context, spec, ModulePackageChange.Action.INSTALL, preferredVersion, devChannel);
     }
 
     static void updateSplit(Context context, ModuleRegistry.Spec spec, String version) {
-        request(context, spec, ModulePackageChange.Action.SPLIT_UPDATE, version);
+        request(context, spec, ModulePackageChange.Action.SPLIT_UPDATE, version, false);
+    }
+
+    static void updateSplit(Context context, ModuleRegistry.Spec spec, String version, boolean devChannel) {
+        request(context, spec, ModulePackageChange.Action.SPLIT_UPDATE, version, devChannel);
     }
 
     static synchronized void installBatch(Context context, List<String> moduleIds) {
@@ -161,11 +169,11 @@ final class ModuleInstaller {
     }
 
     static void remove(Context context, ModuleRegistry.Spec spec) {
-        request(context, spec, ModulePackageChange.Action.REMOVE, null);
+        request(context, spec, ModulePackageChange.Action.REMOVE, null, false);
     }
 
     private static synchronized void request(Context context, ModuleRegistry.Spec spec,
-                                             ModulePackageChange.Action action, String version) {
+                                             ModulePackageChange.Action action, String version, boolean devChannel) {
         Context c = context.getApplicationContext();
         if (busy(c)) return;
         if (!ModulePackageChange.begin(action, spec.id, spec.title(c))) return;
@@ -197,20 +205,43 @@ final class ModuleInstaller {
                 }
                 ModuleCatalog.InstallOffer offer = null;
                 CatalogPolicy.ModuleRevision previous = null;
+                ModuleRegistry.Spec effective = spec;
                 if (!remove) {
-                    var index = ModuleCatalog.fetchModuleIndex(c);
-                    ModuleRegistry.Spec effective = ModuleRegistry.find(c, spec.id);
-                    if (effective == null) effective = spec;
+                    if (devChannel && !ExperimentalMode.INSTANCE.enabled(c)) {
+                        throw new IOException("Developer mode is disabled");
+                    }
+                    var dual = ModuleCatalog.fetchDualModuleIndex(c);
+                    ModuleRegistry.Spec found = ModuleRegistry.find(c, spec.id);
+                    if (found != null) effective = found;
                     if (update) {
                         previous = ModuleRegistry.installedRevision(c, effective.id);
-                        var entry = previous == null ? null : ModuleCatalog.independentEntry(c, index, effective, previous);
-                        if (entry == null || !entry.version.equals(version)) {
+                        if (previous == null) {
+                            throw new IOException("Installed module version cannot be verified");
+                        }
+                        var cachedBaseline = ModuleCatalog.cachedCurrentBuildCatalog(c);
+                        offer = devChannel
+                                ? ModuleCatalog.devOffer(c, cachedBaseline, dual, effective, previous)
+                                : ModuleCatalog.stableOffer(c, cachedBaseline, dual, effective, previous);
+                        if (offer == null && !devChannel && ExperimentalMode.INSTANCE.enabled(c)) {
+                            // Backward compatibility for callers passing a DEV version without explicit devChannel flag.
+                            offer = ModuleCatalog.devOffer(c, cachedBaseline, dual, effective, previous);
+                        }
+                        if (offer == null || (version != null && !offer.entry().version.equals(version))) {
                             throw new IOException("The selected module update is no longer available");
                         }
-                        offer = new ModuleCatalog.InstallOffer(entry, index);
                     } else {
-                        offer = ModuleCatalog.chooseInstall(c, ModuleCatalog.fetchCurrentBuildCatalog(c),
-                                index, ModuleCatalog.installedSigner(c), effective);
+                        var baseline = ModuleCatalog.fetchCurrentBuildCatalog(c);
+                        String signer = ModuleCatalog.installedSigner(c);
+                        if (devChannel || version != null) {
+                            offer = ModuleCatalog.chooseInstallForChannel(c, baseline, dual, signer, effective, version, devChannel);
+                        } else {
+                            var stable = ModuleCatalog.stableOffer(c, baseline, dual, effective, null);
+                            if (stable != null) {
+                                offer = ModuleCatalog.chooseInstallForChannel(c, baseline, dual, signer, effective, stable.entry().version, false);
+                            } else {
+                                offer = ModuleCatalog.chooseInstall(c, baseline, dual.stable(), signer, effective);
+                            }
+                        }
                     }
                     staged = File.createTempFile("lab-split-", ".apk", c.getCacheDir());
                     ModuleCatalog.downloadOffer(c, offer, staged, ModulePackageChange::downloadProgress);
@@ -244,8 +275,12 @@ final class ModuleInstaller {
                     if (remove) ModulePackageChange.prepareRemoval(c, spec.id);
                     else if (update) {
                         ModulePackageChange.prepareUpdate(c, spec.id);
+                        boolean experimentalNow = ExperimentalMode.INSTANCE.enabled(c);
+                        boolean isPreview = offer.entry().releaseState != ModuleReleaseState.STABLE;
                         if (!previous.equals(ModuleRegistry.installedRevision(c, spec.id)) ||
-                                ModuleCatalog.independentEntry(c, offer.index(), spec, previous) == null) {
+                                (isPreview && !experimentalNow) ||
+                                !ModuleVersion.newer(offer.entry().version, previous.version()) ||
+                                !ModuleVersion.permitsReplacement(previous.releaseState(), offer.entry().releaseState, experimentalNow)) {
                             throw new IOException("Module or release policy changed during update");
                         }
                         ModulePackageChange.expectSplit(offer.entry().version, offer.entry().sha256);

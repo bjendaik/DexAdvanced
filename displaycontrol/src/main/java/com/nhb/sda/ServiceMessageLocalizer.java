@@ -77,6 +77,58 @@ final class ServiceMessageLocalizer {
                     "Profile reapply timed out. Restore requested.";
             case "Đã trả mode điện thoại về Android" -> "Restored Android defaults for the phone display";
             case "Đã khôi phục cài đặt màn hình điện thoại" -> "Restored the previous phone display settings";
+            case "Đã bật Samsung High Refresh và đồng bộ MultiStar" -> "Enabled Samsung High Refresh and synced MultiStar";
+            case "Đã tắt Samsung High Refresh và đồng bộ MultiStar" -> "Disabled Samsung High Refresh and synced MultiStar";
+            case "Đã bật Samsung High Refresh và lưu MultiStar (chưa đọc được runtime)" ->
+                    "Enabled Samsung High Refresh and saved MultiStar (runtime unreadable)";
+            case "Đã tắt Samsung High Refresh và lưu MultiStar (chưa đọc được runtime)" ->
+                    "Disabled Samsung High Refresh and saved MultiStar (runtime unreadable)";
+            case "Đã bật Samsung High Refresh runtime (chưa có repository MultiStar hợp lệ)" ->
+                    "Enabled Samsung High Refresh runtime (no valid MultiStar repository)";
+            case "Đã tắt Samsung High Refresh runtime (chưa có repository MultiStar hợp lệ)" ->
+                    "Disabled Samsung High Refresh runtime (no valid MultiStar repository)";
+            case "Đã gửi lệnh bật Samsung High Refresh (chưa xác minh được MultiStar và runtime)" ->
+                    "Sent Samsung High Refresh enable command (MultiStar and runtime unverified)";
+            case "Đã gửi lệnh tắt Samsung High Refresh (chưa xác minh được MultiStar và runtime)" ->
+                    "Sent Samsung High Refresh disable command (MultiStar and runtime unverified)";
+            case "Không thể cập nhật an toàn multistar_setting_json_repository" ->
+                    "Could not safely update multistar_setting_json_repository";
+            case "Không ghi được cấu hình MultiStar (Settings.Secure)" ->
+                    "Could not write MultiStar setting (Settings.Secure)";
+            case "MultiStar không xác nhận giá trị đã lưu sau khi cập nhật" ->
+                    "MultiStar did not confirm the saved value after updating";
+            case "Trạng thái runtime Samsung không khớp sau khi đổi công tắc; đã hoàn tác" ->
+                    "Samsung runtime state did not match after toggling; rolled back";
+            case "Trạng thái runtime Samsung không khớp sau khi đổi công tắc" ->
+                    "Samsung runtime state did not match after toggling";
+            case "Đã bật Samsung Resolution Unlock (runtime đã xác minh)" ->
+                    "Samsung Resolution Unlock enabled (runtime verified)";
+            case "Đã tắt Samsung Resolution Unlock (runtime đã xác minh)" ->
+                    "Samsung Resolution Unlock disabled (runtime verified)";
+            case "Đã gửi lệnh bật Samsung Resolution Unlock (chưa đọc được runtime)" ->
+                    "Sent Samsung Resolution Unlock enable command (runtime unreadable)";
+            case "Đã gửi lệnh tắt Samsung Resolution Unlock (chưa đọc được runtime)" ->
+                    "Sent Samsung Resolution Unlock disable command (runtime unreadable)";
+            case "Samsung Resolution Unlock đang bật sẵn. Bạn có thể chọn trực tiếp độ phân giải và tần số bên dưới." ->
+                    "Samsung Resolution Unlock is already enabled. Select resolution and refresh rate directly below.";
+            case "Samsung Resolution Unlock đã tắt" -> "Samsung Resolution Unlock is off";
+            case "Legacy SettingsProvider chỉ cho phép đọc dưới Shizuku UID 2000 trên firmware này" ->
+                    "Legacy SettingsProvider is read-only under Shizuku UID 2000 on this firmware";
+            case "Samsung Resolution Unlock API bị từ chối quyền trên firmware này" ->
+                    "Samsung Resolution Unlock API permission denied on this firmware";
+            case "Không thể tắt High Refresh: backend chỉ đọc hoặc bị từ chối quyền dưới Shizuku UID 2000" ->
+                    "Cannot disable High Refresh: backend is read-only or denied under Shizuku UID 2000";
+            case "Samsung Resolution Unlock API bị từ chối quyền trên firmware này; hãy bật trực tiếp trong Good Lock MultiStar" ->
+                    "Samsung Resolution Unlock API permission denied on this firmware; enable it directly in Good Lock MultiStar";
+            case "Firmware không có backend Samsung Resolution Unlock khả dụng" ->
+                    "No Samsung Resolution Unlock backend is available on this firmware";
+            case "Thiết bị không có Qualcomm HAL và firmware chưa cấp quyền DMS đổi mode" ->
+                    "Qualcomm HAL is unavailable and DMS mode-control permission is not granted";
+            case "Chưa đọc được mode DeX hiện tại để đảm bảo an toàn khôi phục" ->
+                    "Could not read the current DeX mode for safe rollback";
+            case "Không thể tắt High Refresh được bật từ bên ngoài: backend chỉ đọc hoặc bị từ chối quyền dưới Shizuku UID 2000" ->
+                    "Cannot disable externally enabled High Refresh: backend is read-only or denied under Shizuku UID 2000";
+            case "Mode xác nhận không hợp lệ" -> "Confirmed display mode is invalid";
             default -> translateParameterized(line);
         };
     }
@@ -139,6 +191,57 @@ final class ServiceMessageLocalizer {
             return line.replace("Tín hiệu màn hình ngoài (", "External signal (")
                     .replace(") hoặc panel điện thoại không có mức Hz cao hơn 60 Hz",
                             ") and phone panel have no refresh rate above 60 Hz");
+        }
+        if (line.startsWith("Không có mode trung gian cùng độ phân giải hợp lệ cho ")) {
+            return "No valid same-resolution intermediate mode for "
+                    + line.substring("Không có mode trung gian cùng độ phân giải hợp lệ cho ".length());
+        }
+        if (line.startsWith("Chưa xác minh được tín hiệu trung gian ")) {
+            return "Could not verify intermediate physical signal "
+                    + line.substring("Chưa xác minh được tín hiệu trung gian ".length());
+        }
+        if (line.startsWith("Workspace chưa phục hồi ở mode trung gian ")) {
+            return line.replace("Workspace chưa phục hồi ở mode trung gian ", "Workspace did not recover at intermediate mode ")
+                    .replace("; đã khôi phục timing gốc ", "; restored original timing ")
+                    .replace("; chưa xác minh lại timing gốc", "; original timing not yet re-verified");
+        }
+        if (line.startsWith("Workspace đã phục hồi ở ")) {
+            return line.replace("Workspace đã phục hồi ở ", "Workspace recovered at ")
+                    .replace(" nhưng chưa khôi phục được timing gốc ", " but failed to restore original timing ");
+        }
+        if (line.equals("Đã khôi phục timing gốc nhưng workspace DeX vẫn chưa ổn định")) {
+            return "Original timing restored, but DeX workspace is still unhealthy";
+        }
+        if (line.equals("Đã phục hồi workspace và timing gốc nhưng chưa khôi phục nguồn nhịp ngoài")) {
+            return "Workspace and original timing restored, but external pacing source could not be restored";
+        }
+        if (line.startsWith("Đã tự động phục hồi phiên DeX có dây (")) {
+            return "Automatically recovered wired DeX session ("
+                    + line.substring("Đã tự động phục hồi phiên DeX có dây (".length());
+        }
+        if (line.equals("Chưa xác minh lại timing sau khi phục hồi phiên DeX tự động")) {
+            return "Could not re-verify physical timing after automatic DeX recovery";
+        }
+        if (line.startsWith("Đã tự động phục hồi phiên DeX có dây bằng timing hiện tại (")) {
+            return "Automatically recovered wired DeX session using current timing ("
+                    + line.substring("Đã tự động phục hồi phiên DeX có dây bằng timing hiện tại (".length());
+        }
+        if (line.startsWith("Đã phục hồi tín hiệu DeX nhưng chưa khôi phục nguồn nhịp: ")) {
+            return "Recovered DeX signal but could not restore pacing source: "
+                    + line.substring("Đã phục hồi tín hiệu DeX nhưng chưa khôi phục nguồn nhịp: ".length());
+        }
+        if (line.startsWith("Firmware không chấp nhận ") || line.startsWith("Firmware từ chối cấu hình Scale ")) {
+            return line
+                    .replace("Firmware từ chối cấu hình Scale ", "Firmware rejected Scale configuration ")
+                    .replace("Firmware không chấp nhận kích thước ", "Firmware rejected size ")
+                    .replace("Firmware không chấp nhận ", "Firmware rejected ")
+                    .replace(" (thực tế: ", " (actual: ")
+                    .replace("; đã khôi phục cấu hình trước đó", "; restored previous configuration")
+                    .replace("; chưa xác minh được khôi phục", "; rollback could not be verified");
+        }
+        if (line.startsWith("Không thể tự động phục hồi phiên DeX · ")) {
+            return "Automatic DeX recovery failed · "
+                    + line.substring("Không thể tự động phục hồi phiên DeX · ".length());
         }
         if (line.startsWith("Chế độ này không dùng cho ")) {
             return "This mode is not available for " + line.substring("Chế độ này không dùng cho ".length());

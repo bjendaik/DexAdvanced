@@ -300,17 +300,8 @@ class DisplayFeatureEntry : ModularFeature {
     override fun prepareRestore(context: Context, data: JSONObject): Runnable =
         DisplayModule.from(context).prepareRestore(data)
 
-    override fun collectDiagnostics(context: Context): List<String> {
-        val op = DisplayModule.from(context).lastFailedOperation() ?: return emptyList()
-        val opRes = when (op) {
-            DisplayModule.Operation.HIGH_REFRESH -> AppR.string.bug_display_high_refresh
-            DisplayModule.Operation.MODE_TRIAL -> AppR.string.bug_display_mode
-            DisplayModule.Operation.SCALE -> AppR.string.bug_display_scale
-            DisplayModule.Operation.APP_PACING -> AppR.string.bug_display_pacing
-        }
-        val desc = context.getString(AppR.string.bug_display_failed, context.getString(opRes))
-        return listOf("${context.getString(AppR.string.nav_display)} — $desc")
-    }
+    override fun collectDiagnostics(context: Context): List<String> =
+        DisplayModule.from(context).bugReportLines()
 
     override fun recentActivityLogs(context: Context): List<String> =
         DisplayModule.from(context).state().events()

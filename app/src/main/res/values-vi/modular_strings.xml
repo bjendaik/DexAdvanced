@@ -119,4 +119,26 @@
     <string name="migration_dismiss">Ẩn nhắc nhở</string>
     <string name="z_module_missing_dependencies">Yêu cầu cài module: %1$s</string>
     <string name="z_package_update_failed">%1$s: cập nhật dừng tại %2$s. Xem Báo cáo lỗi.</string>
+    <string name="module_channel_stable">Stable</string>
+    <string name="module_channel_dev">DEV</string>
+    <string name="module_installed_channel_label">Đang cài: %1$s (%2$s)</string>
+    <string name="module_stable_version_label">Bản Stable: %1$s</string>
+    <string name="module_dev_version_label">Bản DEV: %1$s</string>
+    <string name="module_install_stable">Cài Stable (%1$s)</string>
+    <string name="module_install_dev">Cài DEV (%1$s)</string>
+    <string name="module_update_stable">Cập nhật Stable (%1$s)</string>
+    <string name="module_update_dev">Cập nhật DEV (%1$s)</string>
+    <string name="release_notes_offer_channel">%1$s (%2$s)</string>
+    <string name="update_acceptance_available">Có bản thử nghiệm Acceptance %1$s</string>
+    <string name="bug_report_github">Báo cáo trên GitHub</string>
+    <string name="bug_report_module_selector">Module / thành phần</string>
+    <string name="bug_report_target_host">Base / Core</string>
+    <string name="bug_report_public_warning">GitHub Issue là công khai. Hãy xem lại báo cáo bên dưới để chắc chắn không chứa thông tin nhạy cảm trước khi lưu và đính kèm.</string>
+    <string name="bug_report_github_steps">1. Nhấn Báo cáo trên GitHub để lưu đầy đủ file báo cáo TXT vào máy.\n2. Trang tạo Issue trên GitHub sẽ mở để bạn tự viết tiêu đề, mô tả lỗi, đính kèm file TXT vừa lưu và tự gửi.</string>
+    <string name="bug_report_github_saved_opening">Đã lưu báo cáo (%1$s). Đang mở GitHub để bạn mô tả lỗi và đính kèm file TXT này.</string>
+    <string name="bug_report_github_save_cancelled">Chưa lưu file báo cáo. Chưa mở trang GitHub.</string>
+    <string name="bug_report_github_save_failed">Không thể lưu file báo cáo: %1$s</string>
+    <string name="bug_report_github_no_browser">Đã lưu báo cáo (%1$s), nhưng không mở được trình duyệt. Hãy tự mở %2$s và đính kèm file TXT vừa lưu.</string>
+    <string name="bug_report_status_init_failed">lỗi khởi tạo</string>
+    <string name="bug_report_status_not_installed">chưa cài</string>
 </resources>

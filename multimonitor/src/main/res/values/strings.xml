@@ -110,7 +110,7 @@
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_copied">Edge Snap diagnostic copied.</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_copy">Copy diagnostic</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_failed">Diagnostic failed: %1$s</string>
-    <string name="zzz_mm_drag_zzzzzzzzzz_snap_guard_note">DEV9 preserves DEV2 reset (uinput, REL_X=1, 2dp, 0.5dp, 20ms, 0ms default) 100% unchanged. Native-first mode observes Samsung MultiDisplayTaskMover continuity across all crossings without running moveTaskToDesk during active drag.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzz_snap_guard_note" formatted="false">DEV9 preserves DEV2 reset (uinput, REL_X=1, 2dp, 0.5dp, 20ms, 0ms default) 100% unchanged. Native-first mode observes Samsung MultiDisplayTaskMover continuity across all crossings without running moveTaskToDesk during active drag.</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_running">Collecting…</string>
     <string name="zzz_mm_drag_zzzzzzzzzz_snap_summary">Diagnostic ready (%1$d chars).</string>
     <string name="zzz_mm_drag_zzzzzzzzzzz_xfer_button">Test moveTaskToDesk</string>
@@ -156,7 +156,7 @@
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_deferred">Pending change deferred until the active native window drag ends.</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_immediate_desc">OFF: edge-triggered timing. ON: historical immediate reset on notifyWindowDragStarted (zero delay, once per drag).</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_immediate_title">Reset immediately on drag start</string>
-    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_legacy_desc">Default OFF (100% original DEV2). When ON, tests historical immediate reset and/or Display 0 routing while Phone Pointer is OFF.</string>
+    <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_legacy_desc" formatted="false">Default OFF (100% original DEV2). When ON, tests historical immediate reset and/or Display 0 routing while Phone Pointer is OFF.</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_legacy_title">Legacy Reset Experiment</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_phone_pointer_block">Phone Pointer is ON — Display 0 is disabled and effective target is External.</string>
     <string name="zzz_mm_drag_zzzzzzzzzzzzzzzz_dev10_phone_wake">Unexpected phone display wake observed while legacy Display 0 routing is active.</string>

@@ -177,7 +177,7 @@ final class WfdHdcpConfig {
     WfdHdcpConfig(String packageName) throws Exception {
         this(
                 DEFAULT_TARGET_PATH,
-                new LocalStorage(Path.of(DEFAULT_TARGET_PATH)),
+                new LocalStorage(new File(DEFAULT_TARGET_PATH).toPath()),
                 new AtomicJournalStore(new File(WirelessDisplaySetting.storageDirectory(packageName), JOURNAL_FILENAME)),
                 System::currentTimeMillis
         );

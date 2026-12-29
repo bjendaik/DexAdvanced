@@ -99,6 +99,54 @@ final class ExternalDisplayModeController {
                 new Class<?>[]{IBinder.class, int.class, int[].class}, requestToken, id, modes);
     }
 
+    enum VerifyStatus { VERIFIED, VERIFIED_WITH_METADATA_MISMATCH, MISMATCH, UNREADABLE }
+
+    record ModeVerification(VerifyStatus status, boolean physicalMatch, boolean sfMatch,
+                            boolean androidMatch, boolean pacingMatch, String reason) {
+        boolean ok() {
+            return status == VerifyStatus.VERIFIED || status == VerifyStatus.VERIFIED_WITH_METADATA_MISMATCH;
+        }
+    }
+
+    static ModeVerification verifyQualcomm(ModeSpec expected, boolean wiredExternal, String physicalId,
+                                           boolean qualcommConnected, ModeSpec qualcommTiming,
+                                           ModeSpec sfTiming, ModeSpec androidTiming,
+                                           boolean requireExternalPacing, String pacingSourcePhysical,
+                                           String pacingForcedPhysical) {
+        if (expected == null || !expected.isValid() || !wiredExternal
+                || physicalId == null || physicalId.isEmpty()) {
+            return new ModeVerification(VerifyStatus.UNREADABLE, false, false, false, false,
+                    "Missing display identity or physical ID");
+        }
+        if (!qualcommConnected || qualcommTiming == null || sfTiming == null) {
+            return new ModeVerification(VerifyStatus.UNREADABLE, false, false,
+                    expected.near(androidTiming), false,
+                    "Qualcomm or SurfaceFlinger timing unreadable");
+        }
+        boolean physicalMatch = expected.near(qualcommTiming);
+        boolean sfMatch = expected.near(sfTiming);
+        boolean androidMatch = expected.near(androidTiming);
+        boolean pacingMatch = !requireExternalPacing
+                || (physicalId.equals(pacingForcedPhysical) && physicalId.equals(pacingSourcePhysical));
+        if (!physicalMatch) {
+            return new ModeVerification(VerifyStatus.MISMATCH, false, sfMatch, androidMatch, pacingMatch,
+                    "Qualcomm timing mismatch");
+        }
+        if (!sfMatch) {
+            return new ModeVerification(VerifyStatus.MISMATCH, true, false, androidMatch, pacingMatch,
+                    "SurfaceFlinger timing mismatch");
+        }
+        if (!pacingMatch) {
+            return new ModeVerification(VerifyStatus.MISMATCH, true, true, androidMatch, false,
+                    "External pacesetter mismatch");
+        }
+        if (!androidMatch) {
+            return new ModeVerification(VerifyStatus.VERIFIED_WITH_METADATA_MISMATCH,
+                    true, true, false, true, "Android DisplayManager metadata differs");
+        }
+        return new ModeVerification(VerifyStatus.VERIFIED, true, true, true, true, "");
+    }
+
     boolean verified(DisplayDetectionManager.Screen screen, ModeSpec expected) {
         if (expected == null || !expected.near(ModeSpec.of(screen.active))) return false;
         return !screen.wired() || expected.near(surface.activeMode(screen.physical));

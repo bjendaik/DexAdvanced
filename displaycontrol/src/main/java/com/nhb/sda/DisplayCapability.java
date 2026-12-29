@@ -66,4 +66,64 @@ final class DisplayCapability {
         }
         return dexActive && (modeUnavailable == null || modeUnavailable.isEmpty());
     }
+
+    static boolean runtimeMatchesProfile(ModeSpec saved, ModeSpec composerTiming, ModeSpec sfTiming,
+                                         ModeSpec androidTiming, boolean useQualcomm,
+                                         boolean requireExternalPacing, String pacingSource,
+                                         String pacingForcedId, String physicalId) {
+        if (saved == null || !saved.isValid()) return false;
+        boolean pacingOk = !requireExternalPacing
+                || (PacingSource.EXTERNAL_MONITOR.name().equals(pacingSource)
+                && physicalId != null && !physicalId.isEmpty()
+                && physicalId.equals(pacingForcedId));
+        if (!pacingOk) return false;
+        if (useQualcomm) {
+            return saved.near(composerTiming) && saved.near(sfTiming);
+        }
+        if (sfTiming != null) {
+            return saved.near(sfTiming) && (androidTiming == null || saved.near(androidTiming));
+        }
+        return saved.near(androidTiming);
+    }
+
+    enum UnlockCapability {
+        BINDER_WRITABLE,
+        LEGACY_WRITABLE,
+        LEGACY_READ_ONLY,
+        DENIED,
+        UNAVAILABLE
+    }
+
+    enum ModeControlBackend {
+        DMS,
+        QUALCOMM,
+        NONE
+    }
+
+    static UnlockCapability classifyUnlock(SamsungHighRefresh.Backend backend,
+                                           SamsungHighRefresh.Capability capability) {
+        if (backend == SamsungHighRefresh.Backend.SAMSUNG_BINDER) {
+            if (capability == SamsungHighRefresh.Capability.SUPPORTED) return UnlockCapability.BINDER_WRITABLE;
+            if (capability == SamsungHighRefresh.Capability.DENIED) return UnlockCapability.DENIED;
+        }
+        if (backend == SamsungHighRefresh.Backend.LEGACY_PROVIDER) {
+            if (capability == SamsungHighRefresh.Capability.SUPPORTED) return UnlockCapability.LEGACY_WRITABLE;
+            if (capability == SamsungHighRefresh.Capability.READ_ONLY) return UnlockCapability.LEGACY_READ_ONLY;
+            if (capability == SamsungHighRefresh.Capability.DENIED) return UnlockCapability.DENIED;
+        }
+        if (capability == SamsungHighRefresh.Capability.DENIED) return UnlockCapability.DENIED;
+        if (capability == SamsungHighRefresh.Capability.READ_ONLY) return UnlockCapability.LEGACY_READ_ONLY;
+        return UnlockCapability.UNAVAILABLE;
+    }
+
+    /** Independent of Qualcomm HAL or FULL/PARTIAL/LIMITED signal control level. */
+    static boolean canToggleSamsungUnlock(UnlockCapability unlock) {
+        return unlock == UnlockCapability.BINDER_WRITABLE || unlock == UnlockCapability.LEGACY_WRITABLE;
+    }
+
+    static ModeControlBackend selectModeBackend(boolean dmsAvailable, boolean qualcommAvailable, boolean unlockActive) {
+        if (dmsAvailable) return ModeControlBackend.DMS;
+        if (qualcommAvailable && unlockActive) return ModeControlBackend.QUALCOMM;
+        return ModeControlBackend.NONE;
+    }
 }

@@ -68,7 +68,11 @@ class ModuleOtaTest(unittest.TestCase):
             for old, version in ((original_camera, "0.1.0-dev.3"), (original_display, "1.0.1")):
                 module_id = old["id"]
                 apk = f"DexAdvanced-{module_id}.apk"
-                (artifact / apk).write_bytes(version.encode())
+                embedded = {**old, "version": version}
+                if old["releaseState"] != "stable":
+                    embedded["distributionApproved"] = True
+                with zipfile.ZipFile(artifact / apk, "w") as archive:
+                    archive.writestr(f"assets/dexadvanced/modules/{module_id}.json", json.dumps(embedded))
                 candidate = {**old, "version": version, **catalog.apk_metadata(artifact, apk)}
                 if module_id == "camera":
                     candidate["releaseNotes"] = {**CAMERA_NOTES, "version": old["version"]}
@@ -79,13 +83,17 @@ class ModuleOtaTest(unittest.TestCase):
                     candidate["releaseNotes"] = CAMERA_NOTES
                 catalog.write_json(artifact / "index.json", catalog.module_index(base, [candidate]))
                 catalog.publish_module(artifact, root, build, module_id, signer)
-                self.assertEqual(version.encode(), (root / "module-updates" / build / candidate["sha256"] / apk).read_bytes())
-            index = catalog.load_json(root / "module-updates" / build / "index.json")
-            self.assertEqual(INDEX_KEYS, set(index))
-            self.assertEqual({"camera": "0.1.0-dev.3", "displaycontrol": "1.0.1"},
-                              {module["id"]: module["version"] for module in index["modules"]})
-            self.assertEqual(CAMERA_NOTES, index["modules"][0]["releaseNotes"])
-            self.assertNotIn("releaseNotes", index["modules"][1])
+                self.assertEqual((artifact / apk).read_bytes(), (root / "module-updates" / build / candidate["sha256"] / apk).read_bytes())
+            stable_index = catalog.load_json(root / "module-updates" / build / "index.json")
+            dev_index = catalog.load_json(root / "module-updates" / build / "dev-index.json")
+            self.assertEqual(INDEX_KEYS, set(stable_index))
+            self.assertEqual(INDEX_KEYS, set(dev_index))
+            self.assertEqual({"displaycontrol": "1.0.1"},
+                              {module["id"]: module["version"] for module in stable_index["modules"]})
+            self.assertEqual({"camera": "0.1.0-dev.3"},
+                              {module["id"]: module["version"] for module in dev_index["modules"]})
+            self.assertEqual(CAMERA_NOTES, dev_index["modules"][0]["releaseNotes"])
+            self.assertNotIn("releaseNotes", stable_index["modules"][0])
             self.assertEqual(original_catalog, (published / "catalog.json").read_bytes())
             self.assertEqual(b"original latest pointer", (root / "latest.json").read_bytes())
             self.assertEqual(b"original acceptance pointer", (root / "acceptance.json").read_bytes())
@@ -215,7 +223,7 @@ class ModuleOtaTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "preview"):
                 catalog.check_module_revision(old, new)
 
-            # With distributionApproved=True, module-only index exposes DEV while catalog and latest stay Stable.
+            # With distributionApproved=True, DEV publishes into dev-index.json while Stable index, catalog and latest stay untouched.
             catalog.write_json(module_dir / "module.json", new)
             with zipfile.ZipFile(candidate / "DexAdvanced-displaycontrol.apk", "w") as apk:
                 apk.writestr("AndroidManifest.xml", "unchanged manifest")
@@ -225,9 +233,10 @@ class ModuleOtaTest(unittest.TestCase):
                 catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build,
                                         "displaycontrol", signer, "aapt2")
             catalog.publish_module(candidate, ota, build, "displaycontrol", signer)
-            index = catalog.load_json(ota / "module-updates" / build / "index.json")
-            self.assertEqual("1.1.0-dev.1", index["modules"][0]["version"])
-            self.assertEqual("dev", index["modules"][0]["releaseState"])
+            dev_index = catalog.load_json(ota / "module-updates" / build / "dev-index.json")
+            self.assertEqual("1.1.0-dev.1", dev_index["modules"][0]["version"])
+            self.assertEqual("dev", dev_index["modules"][0]["releaseState"])
+            self.assertFalse((ota / "module-updates" / build / "index.json").exists())
             self.assertEqual("stable", catalog.load_json(ota / "catalog" / build / "catalog.json")["modules"][0]["releaseState"])
             self.assertEqual(b"stable pointer", (ota / "latest.json").read_bytes())
 
@@ -293,9 +302,10 @@ class ModuleOtaTest(unittest.TestCase):
                 catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build,
                                         "poc_dynamic", signer, "aapt2", allow_add=True)
             catalog.publish_module(candidate, ota, build, "poc_dynamic", signer)
-            index = catalog.load_json(ota / "module-updates" / build / "index.json")
-            self.assertEqual("poc_dynamic", index["modules"][0]["id"])
-            self.assertEqual(["displaycontrol"], index["modules"][0]["dependencies"])
+            dev_index = catalog.load_json(ota / "module-updates" / build / "dev-index.json")
+            self.assertEqual("poc_dynamic", dev_index["modules"][0]["id"])
+            self.assertEqual(["displaycontrol"], dev_index["modules"][0]["dependencies"])
+            self.assertFalse((ota / "module-updates" / build / "index.json").exists())
             self.assertEqual(b"stable pointer", (ota / "latest.json").read_bytes())
 
             # Package ID collision with existing split must fail.
@@ -305,3 +315,70 @@ class ModuleOtaTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "collision"):
                     catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build,
                                             "poc_dynamic", signer, "aapt2", allow_add=True)
+
+    def test_dual_channel_stable_and_dev_coexist_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            build = "a" * 40 + "-121-1"
+            signer = "b" * 64
+            published = root / "catalog" / build
+            published.mkdir(parents=True)
+            base_wp = dict(id="dexwallpaper", version="0.2.2", releaseState="stable")
+            base_dc = dict(id="displaycontrol", version="1.2.0", releaseState="stable")
+            base = dict(schemaVersion=3, hostId="com.dexadvanced.app", sdkApiVersion=1, buildId=build,
+                        hostVersionCode=121, hostVersionName="0.4.37", hostSigningSha256=signer,
+                        signingMode="persistent", core={"coreApiVersion": 2, "coreVersion": "1.4.1"},
+                        base={"sha256": "d" * 64}, modules=[base_wp, base_dc])
+            catalog.write_json(published / "catalog.json", base)
+            (root / "latest.json").write_bytes(b"stable latest untouched")
+
+            def publish_version(module_id, version, release_state, approved=True, body=b""):
+                art = root / f"art_{module_id}_{version}"
+                art.mkdir(parents=True, exist_ok=True)
+                apk_name = f"DexAdvanced-{module_id}.apk"
+                meta = {"id": module_id, "version": version, "releaseState": release_state}
+                if release_state != "stable" and approved:
+                    meta["distributionApproved"] = True
+                with zipfile.ZipFile(art / apk_name, "w") as z:
+                    z.writestr(f"assets/dexadvanced/modules/{module_id}.json", json.dumps(meta))
+                    z.writestr("classes.dex", body or version.encode())
+                entry = {
+                    "id": module_id,
+                    "version": version,
+                    "releaseState": release_state,
+                    **catalog.apk_metadata(art, apk_name),
+                }
+                catalog.write_json(art / "index.json", catalog.module_index(base, [entry]))
+                catalog.publish_module(art, root, build, module_id, signer)
+                return entry
+
+            # 1. Publish Stable 0.2.3 -> index.json
+            stable_023 = publish_version("dexwallpaper", "0.2.3", "stable")
+            # 2. Publish DEV 0.2.4-dev.1 -> dev-index.json (must NOT overwrite index.json!)
+            dev_024_1 = publish_version("dexwallpaper", "0.2.4-dev.1", "dev")
+            # 3. Publish another module in both channels -> must NOT erase dexwallpaper
+            dc_stable = publish_version("displaycontrol", "1.2.1", "stable")
+            dc_dev = publish_version("displaycontrol", "1.3.0-beta.1", "beta")
+            # 4. Publish newer Stable 0.2.4 -> index.json (must NOT overwrite dev-index.json!)
+            stable_024 = publish_version("dexwallpaper", "0.2.4", "stable")
+
+            stable_idx = catalog.load_json(root / "module-updates" / build / "index.json")
+            dev_idx = catalog.load_json(root / "module-updates" / build / "dev-index.json")
+
+            self.assertEqual(
+                {"dexwallpaper": ("0.2.4", "stable"), "displaycontrol": ("1.2.1", "stable")},
+                {m["id"]: (m["version"], m["releaseState"]) for m in stable_idx["modules"]},
+            )
+            self.assertEqual(
+                {"dexwallpaper": ("0.2.4-dev.1", "dev"), "displaycontrol": ("1.3.0-beta.1", "beta")},
+                {m["id"]: (m["version"], m["releaseState"]) for m in dev_idx["modules"]},
+            )
+            # All previously published APKs remain preserved by SHA-256
+            for entry in (stable_023, dev_024_1, dc_stable, dc_dev, stable_024):
+                apk_file = root / "module-updates" / build / entry["sha256"] / f"DexAdvanced-{entry['id']}.apk"
+                self.assertTrue(apk_file.is_file())
+            self.assertEqual(b"stable latest untouched", (root / "latest.json").read_bytes())
+
+            # Unapproved DEV preview must be rejected
+            with self.assertRaisesRegex(ValueError, "distributionApproved"):
+                publish_version("dexwallpaper", "0.2.4-dev.2", "dev", approved=False)

@@ -28,4 +28,25 @@ public class SystemRefreshPolicyTest {
         assertTrue(SystemRefreshPolicy.changedExternally("120.0", "60.0", "1", active));
         assertTrue(SystemRefreshPolicy.changedExternally("120.0", "120.0", "0", active));
     }
+
+    @Test public void detectsSecureNamespaceOnOneUi9AndPreservesLegacyDefault() {
+        String detected = SystemRefreshPolicy.detectSamsungModeNamespace((ns, key) -> {
+            assertEquals(SystemRefreshPolicy.SAMSUNG_MODE, key);
+            if (SystemRefreshPolicy.NS_SECURE.equals(ns)) return "0";
+            return "null";
+        });
+        assertEquals(SystemRefreshPolicy.NS_SECURE, detected);
+
+        String missing = SystemRefreshPolicy.detectSamsungModeNamespace((ns, key) -> "null");
+        assertEquals("", missing);
+
+        var legacyBackup = new SystemRefreshPolicy.Backup("60.0", "120.0", "2", 120, "1");
+        assertEquals(SystemRefreshPolicy.NS_SYSTEM, legacyBackup.normalizedNamespace());
+
+        var secureBackup = new SystemRefreshPolicy.Backup("60.0", "120.0", "0", 120, "1", SystemRefreshPolicy.NS_SECURE);
+        assertEquals(SystemRefreshPolicy.NS_SECURE, secureBackup.normalizedNamespace());
+
+        var invalidBackup = new SystemRefreshPolicy.Backup("60.0", "120.0", "0", 120, "1", "invalid");
+        assertEquals(SystemRefreshPolicy.NS_SYSTEM, invalidBackup.normalizedNamespace());
+    }
 }

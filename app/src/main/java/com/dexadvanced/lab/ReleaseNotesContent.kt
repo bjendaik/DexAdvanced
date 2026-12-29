@@ -53,6 +53,12 @@ internal fun ReleaseNotesContent(notes: ReleaseNotes?, modifier: Modifier = Modi
     }
 }
 
+internal data class ReleaseOfferNote(
+    val version: String,
+    val channelLabel: String?,
+    val notes: ReleaseNotes?,
+)
+
 @Composable
 internal fun ReleaseHistoryButton(
     scopeId: String,
@@ -61,6 +67,7 @@ internal fun ReleaseHistoryButton(
     installedVersion: String? = null,
     availableVersion: String? = null,
     availableNotes: ReleaseNotes? = null,
+    extraOffers: List<ReleaseOfferNote> = emptyList(),
 ) {
     var open by rememberSaveable(scopeId) { mutableStateOf(false) }
     OutlinedButton(onClick = { open = true }) {
@@ -68,7 +75,7 @@ internal fun ReleaseHistoryButton(
     }
     if (!open) return
     val context = LocalContext.current
-    val data by key(scopeId, installedVersion, availableVersion, experimental) {
+    val data by key(scopeId, installedVersion, availableVersion, experimental, extraOffers.size) {
         produceState<ReleaseHistory?>(null) {
             value = withContext(Dispatchers.IO) {
                 val store = ReleaseNotesStore(context)
@@ -97,12 +104,28 @@ internal fun ReleaseHistoryButton(
                         Text(stringResource(R.string.release_notes_installed, installedVersion))
                         ReleaseNotesContent(releases.installed)
                     }
-                    if (availableVersion != null && availableVersion != installedVersion) {
+                    val shownVersions = LinkedHashSet<String>()
+                    if (installedVersion != null) shownVersions.add(installedVersion)
+                    if (extraOffers.isNotEmpty()) {
+                        for (offer in extraOffers) {
+                            if (offer.version.isBlank() || !shownVersions.add(offer.version)) continue
+                            val heading = if (offer.channelLabel != null) {
+                                stringResource(
+                                    R.string.release_notes_offer,
+                                    stringResource(R.string.release_notes_offer_channel, offer.version, offer.channelLabel),
+                                )
+                            } else {
+                                stringResource(R.string.release_notes_offer, offer.version)
+                            }
+                            Text(heading, style = MaterialTheme.typography.labelLarge)
+                            ReleaseNotesContent(offer.notes)
+                        }
+                    } else if (availableVersion != null && shownVersions.add(availableVersion)) {
                         Text(stringResource(R.string.release_notes_offer, availableVersion))
                         ReleaseNotesContent(availableNotes)
                     }
                     Text(stringResource(R.string.release_notes_history), style = MaterialTheme.typography.titleSmall)
-                    val history = releases.entries.filter { it.version != installedVersion && it.version != availableVersion }
+                    val history = releases.entries.filter { it.version !in shownVersions }
                     if (history.isEmpty()) ReleaseNotesContent(null)
                     for (release in history) {
                         Text(release.version, style = MaterialTheme.typography.labelLarge)

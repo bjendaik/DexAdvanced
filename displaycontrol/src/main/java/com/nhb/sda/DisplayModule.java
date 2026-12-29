@@ -227,7 +227,7 @@ public final class DisplayModule {
             }
             if (screen.getInt("id") <= 0 || screen.getInt("type") != DisplayDetectionManager.EXTERNAL) continue;
             wiredDisplayConnected = true;
-            ModeSpec timing = ModeSpec.parse(screen.getString("composerTiming", ""));
+            ModeSpec timing = ModeSpec.tryParse(screen.getString("composerTiming", ""));
             if (timing != null) signal = new Signal(screen.getInt("id"), timing.width(), timing.height(), timing.hz());
         }
         String hrState = snapshot.getString("highRefreshSystemState", snapshot.getBoolean("samsungSession") ? "ON" : "UNKNOWN");
@@ -235,7 +235,7 @@ public final class DisplayModule {
         String hrBackend = snapshot.getString("highRefreshBackend", "UNKNOWN");
         String hrCap = snapshot.getString("highRefreshCapability", "UNKNOWN");
         boolean hrExternal = snapshot.getBoolean("highRefreshExternal");
-        boolean activeHighRefresh = snapshot.getBoolean("highRefreshActive") || "ON".equals(hrState) || snapshot.getBoolean("samsungSession");
+        boolean activeHighRefresh = isHighRefreshToggleOn(snapshot);
         return new State(wiredDisplayConnected, signal, activeHighRefresh,
                 canToggle(quickTarget(snapshot)), app.diagnostics.recentEvents(),
                 snapshot.getString("capability", "UNKNOWN"),
@@ -248,6 +248,10 @@ public final class DisplayModule {
 
     @Nullable
     public Operation lastFailedOperation() { return app.diagnostics.lastFailedOperation(); }
+
+    public java.util.List<String> bugReportLines() {
+        return app.diagnostics.bugReportLines(app.shizuku.snapshot(), app.profiles);
+    }
 
     Trial trial() {
         Bundle snapshot = app.shizuku.snapshot();
@@ -265,32 +269,122 @@ public final class DisplayModule {
         app.shizuku.changed();
     }
 
+    enum HighRefreshAction { ENABLE, DISABLE, NO_OP }
+
+    static HighRefreshAction resolveHighRefreshAction(boolean desiredEnabled, boolean currentOn) {
+        if (desiredEnabled == currentOn) return HighRefreshAction.NO_OP;
+        return desiredEnabled ? HighRefreshAction.ENABLE : HighRefreshAction.DISABLE;
+    }
+
     public void toggleHighRefresh(Activity host, Consumer<Bundle> callback) {
-        toggleHighRefresh(host, quickTarget(app.shizuku.snapshot()), callback);
+        Bundle snapshot = app.shizuku.snapshot();
+        boolean desired = !isHighRefreshToggleOn(snapshot);
+        setHighRefresh(host, quickTarget(snapshot), desired, callback);
+    }
+
+    void setHighRefresh(Activity host, Bundle screen, boolean desiredEnabled, Consumer<Bundle> callback) {
+        Consumer<Bundle> safeCallback = callback == null ? ignored -> {} : callback;
+        Bundle snapshot = app.shizuku.snapshot();
+        boolean currentOn = isHighRefreshToggleOn(snapshot);
+        HighRefreshAction action = resolveHighRefreshAction(desiredEnabled, currentOn);
+        if (action == HighRefreshAction.NO_OP) {
+            Bundle noop = new Bundle();
+            noop.putBoolean("ok", true);
+            noop.putBoolean("noop", true);
+            noop.putString("message", "");
+            safeCallback.accept(noop);
+            return;
+        }
+        if (changingHighRefresh || !app.shizuku.connected() || !snapshot.getBoolean("journal")
+                || snapshot.getBoolean("recovering") || !snapshot.getString("token", "").isEmpty()) {
+            safeCallback.accept(DisplayUserService.response(false, "Đang có thao tác khác hoặc dịch vụ chưa sẵn sàng"));
+            return;
+        }
+        final Context wakeCtx = app.context;
+        if (action == HighRefreshAction.ENABLE) {
+            String unlockCap = snapshot.getString("samsungUnlockCapability", "");
+            if (!unlockCap.isEmpty()) {
+                try {
+                    var parsed = DisplayCapability.UnlockCapability.valueOf(unlockCap);
+                    if (!DisplayCapability.canToggleSamsungUnlock(parsed)) {
+                        safeCallback.accept(DisplayUserService.response(false, "Thiết bị không hỗ trợ bật Samsung High Refresh"));
+                        return;
+                    }
+                } catch (IllegalArgumentException ignored) { }
+            }
+            if (screen == null || screen.getInt("type") != DisplayDetectionManager.EXTERNAL
+                    || !screen.getBoolean("identityVerified", true)
+                    || screen.getString("identity", "").isEmpty()
+                    || !app.settings.on(SettingsRepository.WIRED)) {
+                safeCallback.accept(DisplayUserService.response(false, "Cần đúng một màn hình ngoài có dây đã xác minh"));
+                return;
+            }
+            changingHighRefresh = true;
+            app.shizuku.changed();
+            FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
+            int id = screen.getInt("id");
+            String identity = screen.getString("identity");
+            app.shizuku.submitWithReadback(api -> {
+                PhoneScreenWakeGuard.WakeResult wake = PhoneScreenWakeGuard.INSTANCE.beginAndWake(wakeCtx);
+                try {
+                    Bundle res = api.enableSamsungHighRefresh(id, identity);
+                    if (!wake.getAwake() && res != null && !wake.getWarning().isEmpty()) {
+                        String msg = res.getString("message", "");
+                        res.putString("message", msg.isEmpty() ? wake.getWarning() : msg + "\n" + wake.getWarning());
+                    }
+                    return res;
+                } finally {
+                    PhoneScreenWakeGuard.INSTANCE.endTransaction(wakeCtx);
+                }
+            }, result -> finishToggle(result, safeCallback));
+        } else {
+            changingHighRefresh = true;
+            app.shizuku.changed();
+            app.shizuku.submitWithReadback(api -> {
+                PhoneScreenWakeGuard.WakeResult wake = PhoneScreenWakeGuard.INSTANCE.beginAndWake(wakeCtx);
+                try {
+                    Bundle res = api.disableSamsungHighRefresh();
+                    if (!wake.getAwake() && res != null && !wake.getWarning().isEmpty()) {
+                        String msg = res.getString("message", "");
+                        res.putString("message", msg.isEmpty() ? wake.getWarning() : msg + "\n" + wake.getWarning());
+                    }
+                    return res;
+                } finally {
+                    PhoneScreenWakeGuard.INSTANCE.endTransaction(wakeCtx);
+                }
+            }, result -> finishToggle(result, safeCallback));
+        }
+    }
+
+    static boolean isHighRefreshToggleOn(Bundle snapshot) {
+        if (snapshot == null) return false;
+        if (snapshot.getBoolean("samsungSession")) return true;
+        String effective = snapshot.getString("highRefreshSystemState", "UNKNOWN");
+        if ("ON".equals(effective)) return true;
+        if ("OFF".equals(effective)) return false;
+        String requested = snapshot.getString("samsungRequestedState", "UNKNOWN");
+        if ("ON".equals(requested)) return true;
+        if ("OFF".equals(requested)) return false;
+        return snapshot.getBoolean("highRefreshActive");
     }
 
     boolean canToggle(Bundle screen) {
         Bundle snapshot = app.shizuku.snapshot();
         if (changingHighRefresh || !app.shizuku.connected() || !snapshot.getBoolean("journal")
                 || snapshot.getBoolean("recovering") || !snapshot.getString("token", "").isEmpty()) return false;
-        if (snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession")) return true;
-        return screen != null && screen.getInt("type") == DisplayDetectionManager.EXTERNAL
-                && !screen.getString("identity", "").isEmpty() && app.settings.on(SettingsRepository.WIRED);
-    }
-
-    void toggleHighRefresh(Activity host, Bundle screen, Consumer<Bundle> callback) {
-        if (!canToggle(screen)) return;
-        var snapshot = app.shizuku.snapshot();
-        changingHighRefresh = true;
-        app.shizuku.changed();
-        if (snapshot.getBoolean("highRefreshActive") || snapshot.getBoolean("samsungSession")) {
-            app.shizuku.submit(IDisplayControl::disableSamsungHighRefresh, result -> finishToggle(result, callback));
-        } else {
-            FloatingWidgetService.start(host, FloatingWidgetService.MANUAL);
-            int id = screen.getInt("id");
-            String identity = screen.getString("identity");
-            app.shizuku.submit(api -> api.enableSamsungHighRefresh(id, identity), result -> finishToggle(result, callback));
+        String unlockCap = snapshot.getString("samsungUnlockCapability", "");
+        if (!unlockCap.isEmpty()) {
+            try {
+                var parsed = DisplayCapability.UnlockCapability.valueOf(unlockCap);
+                if (!DisplayCapability.canToggleSamsungUnlock(parsed) && !isHighRefreshToggleOn(snapshot)) {
+                    return false;
+                }
+            } catch (IllegalArgumentException ignored) { }
         }
+        if (isHighRefreshToggleOn(snapshot)) return true;
+        return screen != null && screen.getInt("type") == DisplayDetectionManager.EXTERNAL
+                && screen.getBoolean("identityVerified", true)
+                && !screen.getString("identity", "").isEmpty() && app.settings.on(SettingsRepository.WIRED);
     }
 
     private void finishToggle(Bundle result, Consumer<Bundle> callback) {
@@ -303,12 +397,21 @@ public final class DisplayModule {
         if (trial == null || !trial.token().equals(token) || !trial.canAnswer(SystemClock.elapsedRealtime())) return;
         answeringTrial = true;
         app.shizuku.changed();
-        app.shizuku.submit(api -> api.finishTrial(token, keep), result -> {
+        app.shizuku.submitWithReadback(api -> api.finishTrial(token, keep), result -> {
             if (result.getBoolean("ok")) {
                 answeredToken = token;
                 if (keep && result.containsKey("saved")) {
-                    var saved = ModeSpec.parse(result.getString("saved"));
-                    if (saved != null) app.profiles.saveMode(result.getString("identity"), result.getString("name"), saved);
+                    var saved = ModeSpec.tryParse(result.getString("saved"));
+                    String eventId = result.getString("keepEventId", "");
+                    String identity = result.getString("identity", "");
+                    String name = result.getString("name", "");
+                    if (saved != null) {
+                        if (!eventId.isEmpty()) {
+                            app.profiles.saveConfirmedEvent(eventId, identity, name, saved);
+                        } else {
+                            app.profiles.saveMode(identity, name, saved);
+                        }
+                    }
                 }
             }
             answeringTrial = false;
@@ -325,7 +428,7 @@ public final class DisplayModule {
             result = localized;
         }
         app.shizuku.changed();
-        app.shizuku.refresh();
+        if (app.shizuku.snapshotStale()) app.shizuku.refresh();
         callback.accept(result);
     }
 

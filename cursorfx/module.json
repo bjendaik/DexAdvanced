@@ -1,0 +1,78 @@
+{
+  "id": "cursorfx",
+  "title": "Cursor Effects",
+  "titleTranslations": {
+    "en": "Cursor Effects",
+    "vi": "Hiệu ứng con trỏ"
+  },
+  "version": "0.1.2",
+  "releaseNotes": {
+    "version": "0.1.2",
+    "releaseDate": "2026-12-27",
+    "translations": {
+      "en": {
+        "features": [
+          "Added Normal (~43px target) and Large (~86px target) cursor size options with fixed 90% scaling.",
+          "Added two-way cursor size sync between Samsung Settings and CursorFX while CursorFX is ON (step 1 <-> Normal, step 2 <-> Large).",
+          "Added a Shizuku Shell limit capping Samsung pointer size at step 2 while CursorFX is active; all 9 steps work normally again when turned OFF."
+        ],
+        "fixes": [
+          "Fixed cases of lost mouse click responsiveness via single-overlay tracking and safe pass-through opacity headroom.",
+          "Improved transient Cursor API error handling, Binder/sampler health checks, and bounded runtime recovery.",
+          "Improved Native Bitmap sizing consistency and sharpness using the DEV3 single-pass pipeline."
+        ],
+        "improvements": [
+          "Improved overall CursorFX stability and moved the Normal / Large size selector directly below Live Preview in General Settings.",
+          "Preserved Multi Monitor compatibility, DEV12 fallbacks, browser video auto-hide recovery, Color Picker, tooltips, and existing performance."
+        ]
+      },
+      "vi": {
+        "features": [
+          "Bổ sung hai tùy chọn kích thước Bình thường (~43px) và Lớn (~86px) với hệ số kích thước cố định 90%.",
+          "Đồng bộ kích thước hai chiều với Samsung khi CursorFX đang bật (mức 1 <-> Bình thường, mức 2 <-> Lớn).",
+          "Giới hạn kích thước Samsung tối đa mức 2 qua Shizuku khi CursorFX đang hoạt động; khôi phục đủ 9 mức khi tắt CursorFX."
+        ],
+        "fixes": [
+          "Khắc phục các trường hợp mất phản hồi click chuột nhờ theo dõi overlay đơn và giới hạn độ mờ xuyên click an toàn.",
+          "Cải thiện xử lý lỗi Cursor API tạm thời, kiểm tra sức khỏe Binder/sampler và phục hồi runtime có giới hạn.",
+          "Cải thiện kích thước và độ sắc nét Native Bitmap theo pipeline DEV3."
+        ],
+        "improvements": [
+          "Cải thiện độ ổn định của CursorFX và chuyển tùy chọn kích thước về ngay dưới mục Xem trước trực tiếp trong Cài đặt chung.",
+          "Duy trì khả năng tương thích Multi Monitor, fallback DEV12, khôi phục con trỏ khi xem video, Color Picker, tooltip và bảo toàn hiệu năng hiện có."
+        ]
+      }
+    }
+  },
+  "releaseState": "stable",
+  "distributionApproved": true,
+  "category": "display",
+  "iconName": "ic_cursor_fx",
+  "description": "Automatic Hybrid Cursor engine for Samsung DeX with Windows CUR/ANI/ZIP themes, system popup coverage, Samsung pointer size sync, and motion effects via Shizuku UID 2000.",
+  "descriptionTranslations": {
+    "en": "Automatic Hybrid Cursor engine for Samsung DeX with Windows CUR/ANI/ZIP themes, system popup coverage, Samsung pointer size sync, and motion effects via Shizuku UID 2000.",
+    "vi": "Hệ thống con trỏ Hybrid tự động cho Samsung DeX với bộ con trỏ Windows CUR/ANI/ZIP, xử lý taskbar/popup hệ thống, đồng bộ kích thước Samsung và hiệu ứng qua Shizuku UID 2000."
+  },
+  "minSdk": 31,
+  "minCoreApiVersion": 2,
+  "requiredCapabilities": {
+    "shizuku": 1,
+    "display.management": 1,
+    "display.dex_session": 1,
+    "input.injection": 1,
+    "resources": 2,
+    "diagnostics": 1,
+    "recovery": 2
+  },
+  "resources": [
+    "input.dex.pointer_icon"
+  ],
+  "permissions": [
+    "Shizuku (UID 2000)",
+    "INJECT_EVENTS (Shell)"
+  ],
+  "entryClass": "com.dexadvanced.lab.cursorfx.CursorFxFeatureEntry",
+  "capabilities": [
+    "cursorfx.poc_bitmap_pointer"
+  ]
+}

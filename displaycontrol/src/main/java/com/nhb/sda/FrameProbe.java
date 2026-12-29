@@ -2,17 +2,14 @@ package com.nhb.sda;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Paint;
 import android.view.View;
 import java.util.function.DoubleConsumer;
 
 /** Counts rendered draws in the attached window, using monotonic time. */
 final class FrameProbe extends View {
-    private final Paint paint = new Paint();
     private final DoubleConsumer report;
     private final Sample sample = new Sample();
     private boolean running;
-    private boolean alternate;
 
     FrameProbe(Context context, DoubleConsumer report) {
         super(context);
@@ -41,9 +38,6 @@ final class FrameProbe extends View {
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (!running || getWindowVisibility() != VISIBLE || !isShown()) return;
-        alternate = !alternate;
-        paint.setColor(alternate ? 0xff26a69a : 0xff1976d2);
-        canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
         double rate = sample.onDraw(System.nanoTime());
         if (Double.isFinite(rate)) report.accept(rate);
         postInvalidateOnAnimation();

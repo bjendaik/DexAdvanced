@@ -1,0 +1,328 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cfx_title">Cursor Effects</string>
+
+    <string name="cfx_overview_status">Status</string>
+    <string name="cfx_overview_dex">DeX display</string>
+    <string name="cfx_overview_open">Open Cursor Effects</string>
+
+    <string name="cfx_tab_theme">Cursor Theme</string>
+    <string name="cfx_tab_roles">Cursor Roles</string>
+    <string name="cfx_tab_rendering">Rendering Mode</string>
+    <string name="cfx_tab_effects">Cursor Effects</string>
+    <string name="cfx_tab_diagnostics">Diagnostics</string>
+
+    <string name="cfx_status_idle">Samsung default</string>
+    <string name="cfx_status_active">Timed preview (%1$ds left)</string>
+    <string name="cfx_status_active_persistent">Native custom cursor active</string>
+    <string name="cfx_status_full_overlay_active">Full Overlay active (native hidden)</string>
+    <string name="cfx_status_restored">Samsung cursor restored</string>
+    <string name="cfx_status_blocked">Blocked (external cursor active)</string>
+    <string name="cfx_status_error">Error</string>
+    <string name="cfx_status_working">Working…</string>
+
+    <string name="cfx_dex_connected">Connected (#%1$d)</string>
+    <string name="cfx_dex_disconnected">Not connected</string>
+
+    <string name="cfx_preview_heading">Live preview</string>
+    <string name="cfx_preview_live_meta">%1$d × %2$d px · ARGB_8888 · Hotspot (%3$d, %4$d) · toolType=3</string>
+    <string name="cfx_hotspot_drag_hint">Tap or drag on the preview to move the click hotspot.</string>
+    <string name="cfx_preview_dark">Dark</string>
+    <string name="cfx_preview_light">Light</string>
+    <string name="cfx_preview_cd">Live custom cursor preview</string>
+
+    <string name="cfx_btn_apply">Apply</string>
+    <string name="cfx_btn_test_15s">Test 15s</string>
+    <string name="cfx_btn_restore">Restore Samsung</string>
+    <string name="cfx_btn_emergency_restore">Emergency Restore</string>
+    <string name="cfx_btn_test_hide_5s">Test native hide (5s)</string>
+    <string name="cfx_btn_probe_caps">Probe capabilities</string>
+    <string name="cfx_btn_probe">Read status</string>
+    <string name="cfx_btn_probe_extended">Probe Samsung APIs</string>
+    <string name="cfx_btn_copy">Copy diagnostics</string>
+    <string name="cfx_btn_manage_shizuku">Manage Shizuku</string>
+    <string name="cfx_btn_import_file">Import PNG / CUR / ANI</string>
+    <string name="cfx_btn_import_windows_pack">Import ZIP / INF / THEME</string>
+    <string name="cfx_btn_import_folder">Import folder</string>
+    <string name="cfx_btn_grant_overlay">Allow overlay permission</string>
+    <string name="cfx_btn_new_profile">New theme</string>
+    <string name="cfx_btn_create">Create</string>
+    <string name="cfx_btn_save">Save</string>
+    <string name="cfx_btn_cancel">Cancel</string>
+    <string name="cfx_btn_edit">Edit</string>
+    <string name="cfx_btn_rename">Rename</string>
+    <string name="cfx_btn_duplicate">Duplicate</string>
+    <string name="cfx_btn_delete">Delete</string>
+    <string name="cfx_btn_set_default">Set default</string>
+    <string name="cfx_btn_export_zip">Export ZIP</string>
+    <string name="cfx_btn_confirm_import">Confirm import</string>
+    <string name="cfx_btn_choose">Choose</string>
+    <string name="cfx_btn_replace">Replace</string>
+    <string name="cfx_btn_hotspot">Hotspot / Size</string>
+    <string name="cfx_btn_apply_multi">Apply to roles</string>
+    <string name="cfx_btn_restore_role">Restore default</string>
+
+    <string name="cfx_shizuku_required">Connect Shizuku (UID 2000) to apply custom cursors on Samsung DeX.</string>
+    <string name="cfx_auto_restore_countdown">Auto-restoring Samsung cursor in %1$ds…</string>
+    <string name="cfx_copied">Diagnostics copied to clipboard.</string>
+    <string name="cfx_msg_imported">Imported: %1$s</string>
+    <string name="cfx_msg_exported">Exported theme ZIP: %1$s</string>
+
+    <string name="cfx_section_source">Built-in cursor styles</string>
+    <string name="cfx_section_ani">Animated cursor (.ani)</string>
+    <string name="cfx_section_geometry">Size, aspect &amp; rotation</string>
+    <string name="cfx_section_style">Color, border &amp; shadow</string>
+    <string name="cfx_section_effects">Motion effects (decoupled from cursor head)</string>
+    <string name="cfx_section_profiles">Cursor themes</string>
+    <string name="cfx_section_scheme_slots">Cursor Roles · %1$s</string>
+    <string name="cfx_section_rendering_mode">Rendering mode</string>
+    <string name="cfx_section_perf_pipeline">Low-latency pipeline</string>
+    <string name="cfx_section_dex_safety">Samsung DeX lifecycle &amp; capabilities</string>
+    <string name="cfx_section_diagnostics">Firmware probes &amp; raw diagnostics</string>
+
+    <string name="cfx_mode_native">Native Mode (Default)</string>
+    <string name="cfx_mode_full_overlay">Full Cursor Overlay</string>
+    <string name="cfx_mode_native_short">Native</string>
+    <string name="cfx_mode_full_overlay_short">Full Overlay</string>
+    <string name="cfx_mode_native_desc">Uses real system PointerIcon Bitmap plus optional hardware-accelerated motion effects. Keeps Samsung contextual icons.</string>
+    <string name="cfx_mode_full_overlay_desc">Hides native Samsung cursor via IMultiControlManager.forceHideCursor(true) ONLY after the low-latency overlay confirms coordinates and first frame, rendering contextual roles (Arrow, Text, Hand, Resize, Move, ANI) with a 4s Shizuku lease watchdog.</string>
+
+    <string name="cfx_label_render_mode">Render mode</string>
+    <string name="cfx_label_render_backend">Render pipeline</string>
+    <string name="cfx_backend_hw_view">Hardware View + RenderNode</string>
+    <string name="cfx_backend_hw_surface">Hardware SurfaceView (Off-UI)</string>
+    <string name="cfx_label_sampling_hz">Input sampling target (adaptive backoff)</string>
+    <string name="cfx_label_coord_space">Coordinate backend</string>
+    <string name="cfx_label_safety_timeout">Full Overlay session safety cap</string>
+    <string name="cfx_timeout_watchdog">Continuous (4s watchdog)</string>
+    <string name="cfx_cap_multicontrol">MultiControl forceHideCursor</string>
+
+    <string name="cfx_style_neon_arrow">Neon Arrow</string>
+    <string name="cfx_style_cyber_arrow">Cyber Pointer</string>
+    <string name="cfx_style_minimal">Minimal</string>
+    <string name="cfx_style_crosshair">Crosshair</string>
+    <string name="cfx_style_ring_dot">Ring Dot</string>
+    <string name="cfx_style_pixel">Pixel Retro</string>
+
+    <string name="cfx_ani_notice">In Full Overlay Mode, ANI frames are pre-decoded in memory for smooth looping. In Native Mode, frame updates are rate-capped with automatic static fallback if One UI rejects rapid updates.</string>
+    <string name="cfx_ani_mode_animated">Animated playback</string>
+    <string name="cfx_ani_mode_static">Static frame</string>
+    <string name="cfx_ani_max_fps">Native max rate: %1$d FPS</string>
+    <string name="cfx_ani_static_frame">Static frame: %1$d / %2$d</string>
+
+    <string name="cfx_label_profile">Active theme</string>
+    <string name="cfx_label_size_px">Size: %1$d px (hotspot scales automatically)</string>
+    <string name="cfx_label_keep_aspect">Lock aspect ratio</string>
+    <string name="cfx_label_width_scale">Width scale: %1$d%%</string>
+    <string name="cfx_label_height_scale">Height scale: %1$d%%</string>
+    <string name="cfx_label_rotation">Rotation: %1$d°</string>
+    <string name="cfx_label_tint_imported">Apply color tint to imported image</string>
+    <string name="cfx_label_fill_color">Cursor color</string>
+    <string name="cfx_label_opacity">Opacity: %1$d%%</string>
+    <string name="cfx_label_border">Outline border</string>
+    <string name="cfx_label_border_width">Border width: %1$.1f px</string>
+    <string name="cfx_label_shadow">Drop shadow</string>
+    <string name="cfx_label_shadow_radius">Shadow blur: %1$.1f px</string>
+
+    <string name="cfx_effect_none">No effect</string>
+    <string name="cfx_effect_click_highlight">Mouse Click Highlight</string>
+    <string name="cfx_effect_trail">Cursor Trail</string>
+    <string name="cfx_effect_sparkles">Star Sparkles</string>
+    <string name="cfx_effect_neon_glow">Neon Glow</string>
+    <string name="cfx_effect_rainbow">Rainbow</string>
+    <string name="cfx_effect_bubbles">Light Bubbles</string>
+    <string name="cfx_effect_highlight_ring">Highlight Ring</string>
+    <string name="cfx_effect_preview_hint">Live preview · drag to test motion</string>
+    <string name="cfx_click_preview_hint">Tap preview or use buttons below to test click highlight</string>
+    <string name="cfx_effect_none_preview_hint">No effect active · custom cursor stays enabled</string>
+    <string name="cfx_label_left_click_color">Left click color</string>
+    <string name="cfx_label_right_click_color">Right click color</string>
+    <string name="cfx_btn_test_left_click">Test left click</string>
+    <string name="cfx_btn_test_right_click">Test right click</string>
+    <string name="cfx_btn_pick_color">Color picker</string>
+    <string name="cfx_dialog_pick_color_title">Choose color</string>
+    <string name="cfx_color_current">Current</string>
+    <string name="cfx_color_selected">Selected</string>
+    <string name="cfx_color_live_preview">Live preview</string>
+    <string name="cfx_color_quick_presets">Popular colors</string>
+    <string name="cfx_label_hex_color">HEX color</string>
+    <string name="cfx_hex_invalid">Enter a valid 6-digit HEX code (e.g. #38A7FF)</string>
+    <string name="cfx_label_effect_enable">Enable motion effects on DeX</string>
+    <string name="cfx_effect_overlay_running">Hardware-accelerated overlay active on DeX (non-touchable, Binder tracking, overload effect skip).</string>
+    <string name="cfx_effect_overlay_desc">Renders effects independently from cursor head priority without blocking clicks or touch.</string>
+    <string name="cfx_overlay_perm_needed">Overlay permission is required for Motion Effects and Full Cursor Overlay Mode.</string>
+    <string name="cfx_label_effect_quality">Effect budget (independent of cursor head)</string>
+    <string name="cfx_quality_high">High</string>
+    <string name="cfx_quality_balanced">Balanced</string>
+    <string name="cfx_quality_low">Low overhead</string>
+    <string name="cfx_label_effect_color">Effect color</string>
+    <string name="cfx_label_effect_size">Effect size: %1$d dp</string>
+    <string name="cfx_label_effect_density">Particle density: %1$d%%</string>
+    <string name="cfx_label_effect_trail">Trail length: %1$d points</string>
+    <string name="cfx_label_effect_lifetime">Lifetime: %1$d ms</string>
+    <string name="cfx_label_effect_speed">Animation speed: %1$d%%</string>
+    <string name="cfx_label_effect_fps">Effect refresh cap: %1$d Hz</string>
+
+    <string name="cfx_profile_name_label">Theme name</string>
+    <string name="cfx_profile_slots_count">%1$d custom roles</string>
+    <string name="cfx_dialog_create_profile">Create new cursor theme</string>
+    <string name="cfx_dialog_rename_profile">Rename cursor theme</string>
+    <string name="cfx_dialog_multi_role_title">Apply image to multiple roles</string>
+    <string name="cfx_dialog_multi_role_desc">Select target roles to receive "%1$s":</string>
+    <string name="cfx_slot_scale_label">Per-role size scale: %1$d%%</string>
+    <string name="cfx_slot_ani_toggle">Animate .ani in Full Overlay Mode</string>
+    <string name="cfx_import_review_title">Review Windows cursor import</string>
+    <string name="cfx_import_review_subtitle">Found %1$d cursor assets. Review or adjust role mapping before saving.</string>
+    <string name="cfx_import_dex_profile_detected">DexAdvanced theme ZIP detected (%1$d assets).</string>
+    <string name="cfx_import_skipped_count">Skipped %1$d unsupported or blocked files (scripts/executables are never executed).</string>
+    <string name="cfx_role_unassigned">Skip / unassigned</string>
+    <string name="cfx_role_assign_btn">Role: %1$s</string>
+    <string name="cfx_pick_role_title">Assign cursor role</string>
+
+    <string name="cfx_scheme_support_notice">Normal Select works in both Native Mode and Full Overlay Mode. Contextual roles (Text, Hand, Move, Resize, Grab, Crosshair, etc.) switch live in Full Overlay Mode; built-in vector shapes are used automatically if no custom file is assigned.</string>
+    <string name="cfx_slot_verified_apply">Native + Full Overlay</string>
+    <string name="cfx_slot_overlay_context">Contextual in Full Overlay</string>
+    <string name="cfx_slot_preview_only">Stored in theme (unverified context)</string>
+    <string name="cfx_oem_section_title">Samsung OEM Pointer Type overrides (10100–10127)</string>
+    <string name="cfx_oem_section_desc">Unverified Samsung OEM resize/variant IDs default safely to Normal Select instead of guessing direction. Tap an ID after observing it in Diagnostics to map it manually.</string>
+    <string name="cfx_oem_override_desc">Choose a Cursor Role for this Samsung OEM Pointer Type ID, or leave Automatic fallback.</string>
+    <string name="cfx_oem_override_auto">Auto fallback (Normal)</string>
+
+    <string name="cfx_setting_auto_apply_dex">Auto-apply default theme when DeX connects</string>
+    <string name="cfx_setting_restore_disconnect">Restore Samsung cursor when DeX disconnects</string>
+
+    <string name="cfx_diag_safety_title">Emergency recovery &amp; visibility test</string>
+    <string name="cfx_diag_emergency_cmd_note">Emergency Restore forces forceHideCursor(false) and restores the default Samsung PointerIcon. Manual shell command verified for Galaxy S24 Ultra Android 17 / One UI 9 only: service call multicontrol 6 i32 0 (never auto-hardcoded for unknown firmware).</string>
+    <string name="cfx_diag_perf_title">Live performance telemetry</string>
+    <string name="cfx_diag_display">Display</string>
+    <string name="cfx_diag_refresh_rate">Refresh rate</string>
+    <string name="cfx_diag_coord_backend">Backend</string>
+    <string name="cfx_diag_sampling_rate">Sampling rate</string>
+    <string name="cfx_diag_render_fps">Render FPS</string>
+    <string name="cfx_diag_binder_rtt">Binder RTT</string>
+    <string name="cfx_diag_sample_age">Sample-to-render age</string>
+    <string name="cfx_diag_particles">Active particles</string>
+    <string name="cfx_diag_pointer_type">Live Pointer Type</string>
+    <string name="cfx_diag_force_hide">forceHideCursor</string>
+    <string name="cfx_diag_watchdog">Watchdog</string>
+    <string name="cfx_diag_latency_disclaimer">Note: Sample-to-render age measures internal timestamp delta from Binder sample receipt to GPU frame draw, NOT end-to-end physical input-to-photon latency.</string>
+    <string name="cfx_diag_testpad_title">Contextual Pointer Type hover test pad</string>
+    <string name="cfx_diag_testpad_desc">Hover your DeX mouse over each box to verify live Pointer Type detection and contextual cursor switching.</string>
+
+    <string name="cfx_label_dex">DeX display</string>
+    <string name="cfx_label_cursor_state">State</string>
+    <string name="cfx_diagnostics_empty">Tap "Probe capabilities" or "Read status" to inspect MultiControl, InputManager, listener, and watchdog diagnostics.</string>
+
+    <string name="cfx_mode_auto_region_fallback">Full Overlay + Auto Taskbar Fallback</string>
+    <string name="cfx_mode_auto_region_fallback_desc">Renders custom contextual cursors over desktop and apps, and automatically reveals Samsung\'s native cursor over the DeX taskbar or off-display regions using transition-only visibility calls.</string>
+    <string name="cfx_ani_native_limit_notice">Note: Native Mode updates default static/rate-limited PointerIcon frames only; switch to Full Overlay Mode for smooth stationary + moving .ani animation with per-frame hotspots.</string>
+    <string name="cfx_coord_logical">Logical (1:1 px)</string>
+    <string name="cfx_coord_physical">Physical (Panel px)</string>
+    <string name="cfx_coord_topology_dp">Topology DP (density)</string>
+    <string name="cfx_setting_auto_region_fallback">Auto System Region Native Fallback (Taskbar)</string>
+    <string name="cfx_label_backend_override">Backend Selection Engine (safe override)</string>
+    <string name="cfx_backend_auto">Auto (Recommended)</string>
+    <string name="cfx_btn_run_compat_test">Run Safe Compatibility Test</string>
+
+    <string name="cfx_cal_title">Coordinate Calibration &amp; Debug Tool</string>
+    <string name="cfx_cal_toggle_label">Show debug crosshair &amp; coordinate HUD</string>
+    <string name="cfx_cal_desc">Draws a magenta/cyan crosshair at the exact transformed cursor coordinate BEFORE hotspot subtraction plus a dashed taskbar outline so you can verify alignment at all 9 screen positions.</string>
+    <string name="cfx_cal_raw_logical">Raw logical X/Y</string>
+    <string name="cfx_cal_raw_physical">Raw physical X/Y</string>
+    <string name="cfx_cal_display_bounds">Display bounds (max)</string>
+    <string name="cfx_cal_physical_bounds">Physical mode bounds</string>
+    <string name="cfx_cal_overlay_bounds">Overlay bounds &amp; origin</string>
+    <string name="cfx_cal_canvas_bounds">Canvas &amp; usable bounds</string>
+    <string name="cfx_cal_scale_xy">Transform scale X/Y</string>
+    <string name="cfx_cal_local_xy">Local cursor X/Y</string>
+    <string name="cfx_cal_bitmap_dims">Bitmap src / rendered</string>
+    <string name="cfx_cal_hotspots">Hotspot orig / scaled</string>
+    <string name="cfx_cal_final_draw">Final draw X/Y</string>
+    <string name="cfx_cal_insets">Live WindowInsets</string>
+    <string name="cfx_cal_taskbar_region">Taskbar region &amp; state</string>
+    <string name="cfx_cal_window_info">Overlay window config</string>
+    <string name="cfx_cal_9pt_title">9-point calibration check (tap to mark verified):</string>
+
+    <string name="cfx_compat_title">Device Compatibility</string>
+    <string name="cfx_compat_subtitle">Capabilities are verified from real firmware APIs and cached per Build.FINGERPRINT (never marked Supported from method name or One UI version alone).</string>
+    <string name="cfx_compat_device">Device</string>
+    <string name="cfx_compat_os">Android / One UI</string>
+    <string name="cfx_compat_shizuku">Shizuku</string>
+    <string name="cfx_compat_dex">DeX display</string>
+    <string name="cfx_compat_current_backend">Selected backend</string>
+    <string name="cfx_compat_cap_native">Native Bitmap PointerIcon</string>
+    <string name="cfx_compat_cap_mc">MultiControl service</string>
+    <string name="cfx_compat_cap_hide">forceHideCursor(boolean)</string>
+    <string name="cfx_compat_cap_logical">Logical cursor position</string>
+    <string name="cfx_compat_cap_physical">Physical cursor position</string>
+    <string name="cfx_compat_cap_contextual">Contextual Pointer Type</string>
+    <string name="cfx_compat_cap_listener">PointerIconChangedListener</string>
+    <string name="cfx_compat_cap_overlay">Overlay window</string>
+    <string name="cfx_compat_cap_taskbar">Taskbar coverage / fallback</string>
+    <string name="cfx_compat_cap_watchdog">Shizuku lease watchdog</string>
+    <string name="cfx_compat_taskbar_live">Taskbar runtime status</string>
+
+    <string name="cfx_section_general">General</string>
+    <string name="cfx_setting_enable_cursorfx">Enable CursorFX</string>
+    <string name="cfx_tab_cursor">Cursor</string>
+    <string name="cfx_themes_empty_hint">Import a Windows cursor theme (.zip, folder, .cur, or .ani) to get started. Samsung\'s default cursor stays active until a theme is applied.</string>
+    <string name="cfx_section_size_sync">Cursor size</string>
+    <string name="cfx_size_sync_value">Size: %1$d%%</string>
+    <string name="cfx_size_sync_desc">Synced two-way with Samsung Settings pointer size.</string>
+    <string name="cfx_size_local_desc">Applies uniformly to your active cursor theme.</string>
+    <string name="cfx_role_samsung_fallback">Samsung default</string>
+
+    <string name="tip_cfx_apply">Applies the active theme on Samsung DeX using your current settings.</string>
+    <string name="tip_cfx_test">Runs a safe 15-second timed preview that automatically restores the original Samsung cursor.</string>
+    <string name="tip_cfx_restore">Ends Full Overlay / motion effects and immediately restores Samsung\'s original cursor.</string>
+
+    <string name="cfx_runtime_notif_channel">CursorFX background runtime</string>
+    <string name="cfx_runtime_notif_title">CursorFX active on Samsung DeX</string>
+    <string name="cfx_runtime_notif_body">Hybrid custom cursor and effects stay active in the background.</string>
+
+    <!-- Quick Start Guide -->
+    <string name="cfx_btn_quick_guide">Guide</string>
+    <string name="cfx_guide_title">CursorFX Quick Start</string>
+    <string name="cfx_guide_subtitle">Follow these quick steps to set up your custom cursor on Samsung DeX. No settings are changed automatically.</string>
+    <string name="cfx_guide_skip">Skip</string>
+    <string name="cfx_guide_done">Got it</string>
+    <string name="cfx_guide_step1_title">Enable CursorFX</string>
+    <string name="cfx_guide_step1_desc">Turn on Enable CursorFX in General Settings (requires Shizuku connected).</string>
+    <string name="cfx_guide_step2_title">Choose or import a cursor theme</string>
+    <string name="cfx_guide_step2_desc">In Cursor Theme, import a Windows .zip, folder, .cur, or .ani cursor set.</string>
+    <string name="cfx_guide_step3_title">Apply the theme</string>
+    <string name="cfx_guide_step3_desc">Tap Apply on a theme to activate it immediately on Samsung DeX.</string>
+    <string name="cfx_guide_step4_title">Customize cursor roles</string>
+    <string name="cfx_guide_step4_desc">Open Cursor to replace individual role images, adjust hotspots, or apply one cursor to multiple roles.</string>
+    <string name="cfx_guide_step5_title">Choose effects and colors</string>
+    <string name="cfx_guide_step5_desc">Open Effects and use the HSV Color Picker to choose quick presets or fine-tune custom colors.</string>
+    <string name="cfx_guide_step6_title">Adjust cursor size in Samsung Settings</string>
+    <string name="cfx_guide_step6_desc" formatted="false">Change pointer size in Samsung Settings; CursorFX automatically syncs at a fixed 90% factor.</string>
+
+    <!-- Tooltips -->
+    <string name="cfx_tip_tab_theme">Import, manage, and apply cursor themes.</string>
+    <string name="cfx_tip_tab_cursor">Customize cursor images and hotspots for each role.</string>
+    <string name="cfx_tip_tab_effects">Enable motion effects and customize their color.</string>
+    <string name="cfx_tip_enable_cursorfx">Turn CursorFX on or off (auto-restores Samsung cursor when off).</string>
+    <string name="cfx_tip_auto_apply_dex">Automatically apply the default theme when Samsung DeX connects.</string>
+    <string name="cfx_tip_quick_guide">Open the CursorFX quick start guide again.</string>
+    <string name="cfx_tip_import_zip">Import a Windows cursor theme package (.zip, .inf, or .theme).</string>
+    <string name="cfx_tip_import_folder">Import cursor files from a local folder.</string>
+    <string name="cfx_tip_import_file">Import a single .png, .cur, or .ani cursor file.</string>
+    <string name="cfx_tip_apply">Apply this cursor theme immediately on Samsung DeX.</string>
+    <string name="cfx_tip_set_default">Set this theme as the default when DeX connects.</string>
+    <string name="cfx_tip_rename">Rename this cursor theme.</string>
+    <string name="cfx_tip_duplicate">Create a copy of this cursor theme.</string>
+    <string name="cfx_tip_export_zip">Export this cursor theme as a portable .zip archive.</string>
+    <string name="cfx_tip_delete">Delete this cursor theme from your library.</string>
+    <string name="cfx_tip_pick_role_file">Choose or replace the cursor image for this role.</string>
+    <string name="cfx_tip_hotspot">Adjust the click hotspot position for this role.</string>
+    <string name="cfx_tip_apply_multi">Apply this cursor image to multiple roles at once.</string>
+    <string name="cfx_tip_restore_role">Restore the default Samsung cursor for this role.</string>
+    <string name="cfx_tip_color_picker">Open the full HSV Color Picker with presets and HEX input.</string>
+    <string name="cfx_overlay_size_title">Cursor size</string>
+    <string name="cfx_overlay_size_normal">Normal</string>
+    <string name="cfx_overlay_size_large">Large</string>
+    <string name="cfx_tip_overlay_size_normal">Use normal CursorFX overlay size (~43px target).</string>
+    <string name="cfx_tip_overlay_size_large">Use large CursorFX overlay size (~86px target).</string>
+</resources>

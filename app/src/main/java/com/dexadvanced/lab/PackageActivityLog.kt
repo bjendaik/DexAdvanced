@@ -20,7 +20,17 @@ internal object PackageActivityLog {
     const val EXTRA_LOG = "package_activity_log"
     private const val CHANNEL = "lab_package_results"
     enum class Outcome { SUCCESS, FAILED, CANCELLED, DEX_ACTIVE }
-    data class Entry(val id: String, val diagnosticId: String?, val legacyDetail: String?, val time: Long)
+    data class Entry(
+        val id: String,
+        val diagnosticId: String?,
+        val legacyDetail: String?,
+        val time: Long,
+        val moduleId: String? = null,
+        val action: String? = null,
+        val outcome: String? = null,
+        val title: String? = null,
+        val detailSummary: String? = null,
+    )
 
     private fun prefs(context: Context) = context.getSharedPreferences("package_activity", Context.MODE_PRIVATE)
 
@@ -31,8 +41,17 @@ internal object PackageActivityLog {
             val item = data.getJSONObject(i)
             val oldMessage = item.optString("message")
             val wasFailure = oldMessage.endsWith("See Activity log.") || oldMessage.endsWith("Xem Nhật ký hoạt động.")
-            Entry(item.getString("id"), item.optString("diagnosticId").ifBlank { null },
-                item.optString("detail").takeIf { wasFailure && it.isNotBlank() }, item.getLong("time"))
+            Entry(
+                id = item.getString("id"),
+                diagnosticId = item.optString("diagnosticId").ifBlank { null },
+                legacyDetail = item.optString("detail").takeIf { wasFailure && it.isNotBlank() },
+                time = item.getLong("time"),
+                moduleId = item.optString("moduleId").ifBlank { null },
+                action = item.optString("action").ifBlank { null },
+                outcome = item.optString("outcome").ifBlank { null },
+                title = item.optString("title").ifBlank { null },
+                detailSummary = item.optString("detailSummary").ifBlank { null },
+            )
         }
     }
 
@@ -58,7 +77,15 @@ internal object PackageActivityLog {
 
     private fun write(context: Context, entries: List<Entry>) {
         val data = JSONArray()
-        entries.forEach { data.put(JSONObject().put("id", it.id).put("diagnosticId", it.diagnosticId).put("time", it.time)) }
+        entries.forEach {
+            val obj = JSONObject().put("id", it.id).put("diagnosticId", it.diagnosticId).put("time", it.time)
+            if (it.moduleId != null) obj.put("moduleId", it.moduleId)
+            if (it.action != null) obj.put("action", it.action)
+            if (it.outcome != null) obj.put("outcome", it.outcome)
+            if (it.title != null) obj.put("title", it.title)
+            if (it.detailSummary != null) obj.put("detailSummary", it.detailSummary)
+            data.put(obj)
+        }
         prefs(context).edit().putString("entries", data.toString()).commit()
     }
 
@@ -94,7 +121,26 @@ internal object PackageActivityLog {
             else if (error != null) DiagnosticLog.record(context, module, operation, error)
             else DiagnosticLog.detail(context, module, operation, "PackageInstaller", detail)
         if (outcome != Outcome.FAILED) DiagnosticLog.event(module, "$operation:${outcome.name}")
-        write(context, listOf(Entry(request.token, diagnostic, null, System.currentTimeMillis())) + previous.take(39))
+        val summary = DiagnosticLog.redact(
+            error?.message?.ifBlank { error.javaClass.simpleName }
+                ?: detail.ifBlank { message },
+        ).take(200)
+        write(
+            context,
+            listOf(
+                Entry(
+                    id = request.token,
+                    diagnosticId = diagnostic,
+                    legacyDetail = null,
+                    time = System.currentTimeMillis(),
+                    moduleId = module,
+                    action = request.action.name,
+                    outcome = outcome.name,
+                    title = subject,
+                    detailSummary = summary,
+                ),
+            ) + previous.take(39),
+        )
 
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(
