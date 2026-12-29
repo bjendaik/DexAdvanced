@@ -329,7 +329,7 @@
       "id": "phonemirror",
       "title": "Phone Mirroring",
       "description": "Mirror and control your phone on a DeX display.",
-      "version": "1.1.0-dev.2",
+      "version": "1.1.0-dev.3",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -366,36 +366,32 @@
         "vi": "Phản chiếu điện thoại"
       },
       "filename": "DexAdvanced-phonemirror.apk",
-      "size": 341087,
-      "sha256": "905a0e4418c2da3b895ff1719c695052e9457ffb7d997712fc2f80913560ee6c",
+      "size": 365663,
+      "sha256": "3d33b05e7128aabc83f1df9d44c971d5a486c0c0f8cbef8bc4367826a4f2747f",
       "releaseNotes": {
-        "version": "1.1.0-dev.2",
+        "version": "1.1.0-dev.3",
         "releaseDate": "2026-12-29",
         "translations": {
           "en": {
             "features": [
-              "Added 8-way desktop-style PiP window resizing by dragging any edge or corner with matching system resize cursors while preserving phone aspect ratio.",
-              "Added a Rotate screen button in the PiP top toolbar to toggle portrait and landscape on the phone display (Display 0) via Shizuku while preserving user auto-rotate settings."
+              "Added a Rotate screen button next to Power in the main Controls card (equal-size 12 dp tiles with Primary Container styling for Rotate and Outlined styling for Power), reusing the shared Display 0 rotation controller from PiP."
             ],
             "fixes": [
-              "Fixed the PiP Close (X) button so closing PiP stops the mirroring session completely and syncs the main Phone Mirroring page to Stopped instead of auto-restarting, while Expand resumes in the main UI."
+              "Fixed mouse wheel and touchpad scrolling inside the main Phone Mirroring viewport by intercepting and consuming Compose scroll events strictly inside the mirrored frame so scrolling forwards to the phone while scrolling outside still scrolls DexAdvanced normally."
             ],
             "improvements": [
-              "Changed PiP toolbars to reveal only on click/tap (consuming the first click so it does not pass through to phone apps) and auto-hide 2 seconds after pointer exit with smooth 200 ms Fade In and 250 ms Fade Out animations respecting reduced-motion settings.",
-              "Removed redundant PiP resize buttons from the top toolbar and avoided unnecessary encoder/capture resizes while dragging PiP edges."
+              "Shared PhoneRotationController across the main Phone Mirroring page and PiP so switching between PiP and the main UI preserves orientation without state conflicts and cleanly restores auto-rotate when mirroring ends."
             ]
           },
           "vi": {
             "features": [
-              "Hỗ trợ kéo 4 cạnh và 4 góc cửa sổ nổi PiP để đổi kích thước như cửa sổ ứng dụng DeX kèm con trỏ chuột resize tương ứng, giữ đúng tỷ lệ màn hình điện thoại.",
-              "Bổ sung nút Xoay màn hình trên thanh công cụ PiP để xoay ngang/dọc thực tế cho màn hình điện thoại (Display 0) qua Shizuku và khôi phục cài đặt tự động xoay khi đóng PiP."
+              "Bổ sung nút Xoay màn hình bên cạnh nút Nguồn trong thẻ Điều khiển chính (hai ô bằng nhau bo góc 12 dp, nút Xoay nền Primary Container viền Primary, nút Nguồn kiểu Outlined), tái sử dụng cơ chế xoay Display 0 dùng chung với PiP."
             ],
             "fixes": [
-              "Sửa nút Đóng (X) trên PiP để dừng hoàn toàn phiên phản chiếu và đồng bộ trạng thái Đã dừng về trang chính thay vì tự khởi động lại; nút Mở rộng quay về giao diện chính để tiếp tục phản chiếu."
+              "Sửa lỗi không cuộn được chuột/touchpad trong khung phản chiếu chính bằng cách chặn và chuyển tiếp sự kiện cuộn ngay trên khung phản chiếu sang điện thoại, đồng thời vẫn cho cuộn giao diện DexAdvanced bình thường khi con trỏ ở ngoài khung."
             ],
             "improvements": [
-              "Chỉ hiện thanh công cụ PiP khi bấm vào khung hình (không truyền nhầm lần bấm đầu xuống điện thoại) và tự ẩn sau 2 giây rời chuột với hiệu ứng Fade In 200 ms / Fade Out 250 ms mượt mà, tôn trọng cài đặt giảm chuyển động.",
-              "Gỡ nút thu phóng cũ khỏi thanh công cụ PiP để tránh trùng lặp và tránh resize encoder không cần thiết khi kéo đổi kích thước cửa sổ."
+              "Dùng chung PhoneRotationController giữa giao diện chính và cửa sổ nổi PiP để không xung đột trạng thái khi chuyển qua lại và tự khôi phục cài đặt tự động xoay khi dừng phản chiếu."
             ]
           }
         }
