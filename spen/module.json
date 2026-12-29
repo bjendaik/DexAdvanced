@@ -1,7 +1,7 @@
 {
   "id": "spen",
   "title": "S Pen Air Mouse",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "releaseState": "stable",
   "distributionApproved": true,
   "description": "Use a compatible Samsung S Pen as a pointer.",
@@ -13,39 +13,25 @@
   "resources": ["bluetooth.spen", "input.virtual.mouse"],
   "capabilities": [],
   "releaseNotes": {
-    "version": "1.0.1",
+    "version": "1.0.2",
     "releaseDate": "2026-12-29",
     "translations": {
       "en": {
         "features": [
-          "Redesigned S Pen Air Mouse into three framed cards matching Display Control (Status & Controls, Pointer Sensitivity, and S Pen Button Actions) with modern toggle switches and live Pointer/Scroll mode indicator.",
-          "Added customizable S Pen button actions for single press, double press, triple press, and long press (left/double/right/middle click, toggle scroll mode, back, forward, or do nothing) with reset to defaults and persistent module storage.",
-          "Added 0.1x pointer sensitivity steps from ×1.0 to ×4.0 with consistent one-decimal display (×1.0, ×1.1, ×1.2 ... ×4.0).",
-          "Added an optional live S Pen battery indicator that displays only verified real readings when safely exposed by the device; on devices or firmware where S Pen battery is not exposed via public/safe APIs, the battery badge remains hidden."
+          "Added responsive two-column layout for Samsung DeX and wide windows (Status, Air Mouse/Auto-connect switches, and Sensitivity on the left; S Pen Button Actions and Reset defaults on the right), automatically switching to a single vertical column on phones or narrow windows as the window resizes."
         ],
-        "fixes": [
-          "Synced the S Pen Air Mouse toggle switch accurately with real session state, reverting to off on permission denial, startup failure, or non-retryable disconnect.",
-          "Cancelled pending multi-click timers and released active mouse buttons safely on disconnect, deep standby, or session stop."
-        ],
+        "fixes": [],
         "improvements": [
-          "Added a disambiguated multi-click gesture state machine with reduced click latency when multi-click actions are unset, while preserving press-and-move drag-and-drop, scroll navigation, and pointer motion behavior.",
-          "Added redacted S Pen battery probe diagnostics to DexAdvanced Bug Report."
+          "Matched Display Control responsive column behavior without interrupting active S Pen sessions or losing settings when resizing windows, while keeping all existing controls, light/dark framing, and optional S Pen battery behavior unchanged."
         ]
       },
       "vi": {
         "features": [
-          "Tân trang giao diện S Pen Air Mouse thành 3 khung thẻ riêng đồng bộ phong cách Display Control (Trạng thái & Điều khiển, Độ nhạy con trỏ, Tùy chỉnh nút S Pen) dùng công tắc gạt hiện đại và nhãn chế độ Chuột/Cuộn trang trực tiếp.",
-          "Bổ sung tùy chỉnh thao tác nút S Pen cho bấm 1 lần, 2 lần, 3 lần và nhấn giữ (chuột trái, nhấp đúp, chuột phải, chuột giữa, bật/tắt chế độ cuộn, quay lại, tiến tới hoặc không làm gì) kèm khôi phục mặc định và lưu bền vững.",
-          "Hỗ trợ chỉnh độ nhạy con trỏ theo từng bước ×0.1 từ ×1.0 đến ×4.0, luôn hiển thị một chữ số thập phân (×1.0, ×1.1, ×1.2 ... ×4.0).",
-          "Bổ sung chỉ báo phần trăm pin S Pen tùy chọn chỉ hiển thị giá trị thực tế hợp lệ khi thiết bị cung cấp an toàn; trên thiết bị/firmware chưa mở API đọc pin S Pen an toàn, chỉ báo pin sẽ tự động ẩn."
+          "Bổ sung bố cục hai cột tự thích ứng trên Samsung DeX và cửa sổ rộng (cột trái gồm trạng thái kết nối, công tắc Air Mouse, tự động kết nối và độ nhạy con trỏ; cột phải gồm tùy chỉnh nút S Pen và khôi phục mặc định), tự chuyển về một cột dọc trên điện thoại hoặc cửa sổ hẹp khi thay đổi kích thước."
         ],
-        "fixes": [
-          "Đồng bộ công tắc S Pen Air Mouse theo đúng trạng thái phiên thực tế, tự gạt tắt khi thiếu quyền, lỗi khởi động hoặc mất kết nối không thể thử lại.",
-          "Hủy bộ hẹn giờ bấm nhiều lần và giải phóng nút chuột an toàn khi ngắt kết nối, chờ sâu hoặc dừng phiên."
-        ],
+        "fixes": [],
         "improvements": [
-          "Bổ sung máy trạng thái nhận diện bấm nhiều lần không kích hoạt trùng lặp, tối ưu độ trễ và giữ nguyên kéo thả, cuộn/điều hướng cùng thuật toán điều khiển con trỏ hiện có.",
-          "Bổ sung chẩn đoán dò pin S Pen đã lọc dữ liệu nhạy cảm vào Báo cáo lỗi DexAdvanced."
+          "Đồng bộ hành vi bố cục hai cột theo phong cách Display Control mà không khởi động lại phiên S Pen hay làm mất cấu hình khi thay đổi kích thước cửa sổ, giữ nguyên toàn bộ chức năng điều khiển, khung giao diện sáng/tối và cơ chế pin tùy chọn hiện có."
         ]
       }
     }

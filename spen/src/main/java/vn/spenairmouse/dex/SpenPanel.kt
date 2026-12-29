@@ -172,8 +172,11 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         hero.addView(titleColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         content.addView(hero, item(bottom = 16))
 
-        // Card 1: Status & session controls
-        val statusCard = card(content, SpenStrings.cardMainTitle(vi))
+        val columns = SpenColumns(panelContext)
+        content.addView(columns, item())
+
+        // Left column · Card 1: Status & session controls
+        val statusCard = card(columns.left, SpenStrings.cardMainTitle(vi))
         statusCard.addView(buildStatusBanner(), item(top = 12, bottom = 6))
         statusCard.addView(divider(), item(top = 8, bottom = 4))
 
@@ -213,12 +216,12 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         }
         statusCard.addView(autoPenStatus, item(bottom = 2))
 
-        // Card 2: Pointer sensitivity (separate framed card matching Display Control)
-        val sensitivityCard = card(content)
+        // Left column · Card 2: Pointer sensitivity (separate framed card matching Display Control)
+        val sensitivityCard = card(columns.left)
         sensitivitySlider(sensitivityCard)
 
-        // Card 3: S Pen button customization (separate framed card matching Display Control)
-        val buttonCard = card(content, SpenStrings.cardButtonCustomizationTitle(vi))
+        // Right column · Card 3: S Pen button customization (separate framed card matching Display Control)
+        val buttonCard = card(columns.right, SpenStrings.cardButtonCustomizationTitle(vi))
         buttonCard.addView(
             label(SpenStrings.buttonCustomizationHint(vi), 13, muted = true),
             item(top = 4, bottom = 10),
@@ -834,17 +837,11 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
 
     private fun scrollingPage(): Pair<ScrollView, LinearLayout> {
         val scroll = ScrollView(panelContext).apply { isFillViewport = true; clipToPadding = false }
-        val frame = FrameLayout(panelContext)
-        val content = column().apply { setPadding(dp(18), dp(16), dp(18), dp(28)) }
-        frame.addView(content, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-        frame.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
-            if (right - left == oldRight - oldLeft) return@addOnLayoutChangeListener
-            val desired = (right - left).coerceAtMost(dp(780))
-            if (content.layoutParams.width != desired) {
-                content.layoutParams = (content.layoutParams as FrameLayout.LayoutParams).apply { width = desired }
-            }
-        }
-        scroll.addView(frame)
+        val content = column().apply { setPadding(dp(20), dp(18), dp(20), dp(28)) }
+        scroll.addView(
+            content,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
         return scroll to content
     }
 
