@@ -274,7 +274,7 @@
       "id": "spen",
       "title": "S Pen Air Mouse",
       "description": "Use a compatible Samsung S Pen as a pointer.",
-      "version": "1.0.1-dev.1",
+      "version": "1.0.1-dev.2",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -298,36 +298,34 @@
       "capabilities": [],
       "entryClass": "vn.spenairmouse.dex.SpenFeatureEntry",
       "filename": "DexAdvanced-spen.apk",
-      "size": 287224,
-      "sha256": "d4d3c27fdae8fc767fce5d0e9ca4e891d7f272b93c2094914752f0d9aec13727",
+      "size": 319992,
+      "sha256": "1b069065035293e6b7c3377851f9da4dda014e94583263c62b8c5f5a0f706756",
       "releaseNotes": {
-        "version": "1.0.1-dev.1",
+        "version": "1.0.1-dev.2",
         "releaseDate": "2026-12-29",
         "translations": {
           "en": {
             "features": [
-              "Redesigned S Pen Air Mouse panel with modern toggle switches, live connection and Pointer/Scroll mode badges, and optional live S Pen battery indicator when safely readable.",
-              "Added customizable S Pen button actions for single press, double press, triple press, and long press (left/double/right/middle click, toggle scroll mode, back, forward, or none) with reset to defaults and persistent module storage."
+              "Added 0.1x pointer sensitivity steps from ×1.0 to ×4.0 with consistent one-decimal display (×1.0, ×1.1, ×1.2 ... ×4.0) while keeping the pointer motion algorithm unchanged.",
+              "Added expanded read-only S Pen battery probes across Bluetooth, Android InputDevice batteryState, and discovered Samsung companion/AirCommand/Bluetooth system services via Shizuku, plus redacted battery probe diagnostics in DexAdvanced Bug Report."
             ],
             "fixes": [
-              "Synced the S Pen Air Mouse switch strictly with live session state so permission denials, startup failures, or non-retryable disconnections revert the switch to off immediately.",
-              "Cancelled pending multi-click timers and released active mouse buttons safely on disconnect, standby, or session stop to avoid stray clicks."
+              "Fixed crash (WindowManager.BadTokenException) when tapping S Pen button customization rows by creating AlertDialogs from the active ComponentActivity context with lifecycle guards and safe dismiss handling."
             ],
             "improvements": [
-              "Added a disambiguated multi-click gesture state machine that prevents duplicate single/multi-click execution, optimizes detection latency when multi-click actions are unset, and preserves press-and-move drag-and-drop and scroll navigation. DEV build pending real-device verification."
+              "Split Status & Controls, Pointer Sensitivity, and S Pen Button Actions into separate framed cards matching Display Control styling (12dp radius, 1dp border #CBD5E1 light / #3B4454 dark). DEV2 build pending real-device verification."
             ]
           },
           "vi": {
             "features": [
-              "Tân trang giao diện S Pen Air Mouse với công tắc gạt hiện đại, trạng thái kết nối và chế độ Chuột/Cuộn trang trực tiếp, cùng chỉ báo phần trăm pin S Pen khi thiết bị cung cấp an toàn.",
-              "Bổ sung tùy chỉnh thao tác nút S Pen cho bấm 1 lần, 2 lần, 3 lần và nhấn giữ (chuột trái, nhấp đúp, chuột phải, chuột giữa, bật/tắt chế độ cuộn, quay lại, tiến tới hoặc không làm gì) kèm khôi phục mặc định và lưu bền vững."
+              "Bổ sung bước chỉnh độ nhạy con trỏ mỗi ×0.1 từ ×1.0 đến ×4.0, luôn hiển thị một chữ số thập phân (×1.0, ×1.1, ×1.2 ... ×4.0) và giữ nguyên thuật toán điều khiển con trỏ.",
+              "Mở rộng dò pin S Pen an toàn chỉ đọc qua Bluetooth, InputDevice.batteryState và tự phát hiện dịch vụ pin phụ kiện/AirCommand/Bluetooth của Samsung qua Shizuku, kèm chẩn đoán đã lọc dữ liệu nhạy cảm trong Báo cáo lỗi."
             ],
             "fixes": [
-              "Đồng bộ công tắc S Pen Air Mouse theo đúng trạng thái phiên thực tế, tự gạt tắt ngay khi thiếu quyền, khởi động lỗi hoặc mất kết nối không thể thử lại.",
-              "Hủy callback bấm nhiều lần và giải phóng nút chuột an toàn khi ngắt kết nối, chờ sâu hoặc dừng phiên để tránh nhấp chuột ngoài ý muốn."
+              "Khắc phục lỗi crash (WindowManager.BadTokenException) khi nhấn chọn hành động tùy chỉnh nút S Pen bằng cách tạo hộp thoại từ Activity context hợp lệ có kiểm tra vòng đời và đóng an toàn."
             ],
             "improvements": [
-              "Bổ sung máy trạng thái nhận diện bấm nhiều lần không kích hoạt trùng lặp, tối ưu độ trễ nhận diện và giữ nguyên thao tác kéo thả cùng cử chỉ cuộn/điều hướng hiện có. Bản DEV đang chờ nghiệm thu thực tế trên thiết bị."
+              "Tách riêng 3 khung thẻ Trạng thái/Điều khiển, Độ nhạy con trỏ và Tùy chỉnh nút S Pen đồng bộ phong cách Display Control (bo góc 12dp, viền 1dp sáng #CBD5E1 / tối #3B4454). Bản DEV2 đang chờ nghiệm thu thực tế trên thiết bị."
             ]
           }
         }
