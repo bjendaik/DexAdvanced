@@ -39,6 +39,7 @@ final class PhoneUi {
     private static final int CARD_CORNER_DP = 12;
     private static final int CARD_PADDING_DP = 18;
     private static final int CARD_GAP_DP = 14;
+    private static final int COLUMN_GAP_DP = 24;
     private static final int ITEM_GAP_DP = 12;
     private static final int SPINNER_CORNER_DP = 10;
     private static final int TOUCH_TARGET_DP = 48;
@@ -616,20 +617,27 @@ final class PhoneUi {
 
     private static final class ResponsiveColumnsLayout extends LinearLayout {
         private final LinearLayout left;
+        private final View spacer;
         private final LinearLayout right;
         private final int breakpointPx;
-        private final int gapPx;
+        private final int horizontalGapPx;
+        private final int verticalGapPx;
         private Boolean twoColumn;
 
         ResponsiveColumnsLayout(Context context, LinearLayout left, LinearLayout right) {
             super(context);
             this.left = left;
+            this.spacer = new View(context);
+            this.spacer.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            this.spacer.setFocusable(false);
             this.right = right;
             this.breakpointPx = dp(context, TWO_COLUMN_BREAKPOINT_DP);
-            this.gapPx = dp(context, CARD_GAP_DP);
+            this.horizontalGapPx = dp(context, COLUMN_GAP_DP);
+            this.verticalGapPx = dp(context, CARD_GAP_DP);
             setOrientation(VERTICAL);
             setBaselineAligned(false);
             addView(left, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            addView(spacer, new LayoutParams(1, verticalGapPx));
             addView(right, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             applyMode(false);
         }
@@ -648,27 +656,24 @@ final class PhoneUi {
             twoColumn = wide;
             setOrientation(wide ? HORIZONTAL : VERTICAL);
             LayoutParams leftParams = (LayoutParams) left.getLayoutParams();
+            LayoutParams spacerParams = (LayoutParams) spacer.getLayoutParams();
             LayoutParams rightParams = (LayoutParams) right.getLayoutParams();
             if (wide) {
                 leftParams.width = 0;
                 leftParams.weight = 1f;
-                leftParams.setMarginEnd(gapPx);
-                leftParams.bottomMargin = 0;
-
+                spacerParams.width = horizontalGapPx;
+                spacerParams.height = 1;
+                spacerParams.weight = 0f;
                 rightParams.width = 0;
                 rightParams.weight = 1f;
-                rightParams.setMarginEnd(0);
-                rightParams.bottomMargin = 0;
             } else {
                 leftParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
                 leftParams.weight = 0f;
-                leftParams.setMarginEnd(0);
-                leftParams.bottomMargin = gapPx;
-
+                spacerParams.width = 1;
+                spacerParams.height = verticalGapPx;
+                spacerParams.weight = 0f;
                 rightParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
                 rightParams.weight = 0f;
-                rightParams.setMarginEnd(0);
-                rightParams.bottomMargin = 0;
             }
         }
     }
