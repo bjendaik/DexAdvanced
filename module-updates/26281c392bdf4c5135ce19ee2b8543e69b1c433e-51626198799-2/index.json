@@ -280,8 +280,8 @@
       "id": "displaycontrol",
       "title": "Display Control",
       "description": "Manage display resolution, scaling, refresh rates, and brightness.",
-      "version": "1.2.0-dev.13",
-      "releaseState": "dev",
+      "version": "1.2.0",
+      "releaseState": "stable",
       "minSdk": 31,
       "minCoreApiVersion": 1,
       "requiredCapabilities": {
@@ -317,31 +317,37 @@
       "entryClass": "com.dexadvanced.lab.displaycontrol.DisplayFeatureEntry",
       "filename": "DexAdvanced-displaycontrol.apk",
       "size": 5685534,
-      "sha256": "a8761f82a6d538ee7550b9c12c2940b2ee6b5e25088f3bfbf50d913f904750be",
+      "sha256": "857e772e2bca66f1ca1c631be7c483498577f6dfe54f4612c4658abe297168ec",
       "releaseNotes": {
-        "version": "1.2.0-dev.13",
-        "releaseDate": "2026-12-28",
+        "version": "1.2.0",
+        "releaseDate": "2026-12-29",
         "translations": {
           "en": {
-            "features": [],
+            "features": [
+              "Standardized logical DeX resolution tiers (HD, Full HD, 2K, 4K), aspect ratio options, and DPI scaling from 25% to 200%.",
+              "Added a supported display modes tooltip on the Display Device header and unified read-only Spinners for non-editable display modes."
+            ],
             "fixes": [
-              "Restored the accepted DEV 11 Display Control behavior for wired DeX, Miracast, internal DeX, DeX Web, and phone display controls; removed DEV 12 PhysicalModeMatcher, automatic physical resolution switching on logical scaling edits, and combined physical+logical trial rollback.",
-              "Removed status and pacingStatus technical text views from DisplayPanel across render, refresh, readback, apply callbacks, reconnect, and device switch so technical status lines (Samsung unlock/mode messages, Pacesetter/backend status, disconnect/removed-request notices) no longer appear in normal UI.",
-              "Restricted Toast feedback to real failures or partialSuccess while bumping USER_SERVICE_VERSION to 92 so devices upgrading from DEV 12 cleanly restart DisplayUserService."
+              "Improved DeX display control stability, display detection across wired DeX, Miracast, internal DeX, DeX Web, and phone displays, and immediate UI synchronization after applying settings.",
+              "Added automatic phone screen wake protection before changing refresh rates or toggling Samsung High Refresh, and preserved independent Samsung High Refresh control."
             ],
             "improvements": [
-              "Preserved technical diagnostics (including Samsung reported mode and mode-read logs) in Bug Report while keeping QualcommModeController, ExternalPacesetter, ExternalDisplayModeController, DexScaleController, Samsung High Refresh, PhoneScreenWakeGuard, and DEV 11 UI/tooltip/localization rules unchanged. Pending real-device acceptance on SM-S928B."
+              "Streamlined the Display Control UI by removing redundant technical status lines, keeping responsive two-column layout, Keep/Cancel controls with revert countdown, and clean header FPS display.",
+              "Retained Qualcomm High Refresh and external display pacing controls while moving technical diagnostics into Bug Report."
             ]
           },
           "vi": {
-            "features": [],
+            "features": [
+              "Chuẩn hóa các mức độ phân giải logic DeX (HD, Full HD, 2K, 4K), tùy chọn tỷ lệ màn hình và tinh chỉnh DPI từ 25% đến 200%.",
+              "Bổ sung tooltip danh sách chế độ hiển thị hỗ trợ ở tiêu đề Thiết bị hiển thị và thống nhất ô chọn chỉ đọc cho các màn hình không chỉnh trực tiếp."
+            ],
             "fixes": [
-              "Khôi phục toàn bộ cơ chế Display Control ổn định của DEV 11 cho DeX có dây, Miracast, DeX nội bộ, DeX Web và màn hình điện thoại; loại bỏ hoàn toàn PhysicalModeMatcher, tự động chuyển độ phân giải vật lý theo scaling và giao dịch kết hợp của DEV 12.",
-              "Loại bỏ hoàn toàn các dòng trạng thái kỹ thuật thừa (status và pacingStatus) khỏi DisplayPanel trong mọi luồng render, làm mới, readback, callback sau khi áp dụng, kết nối lại và đổi thiết bị.",
-              "Chỉ hiển thị Toast khi có lỗi thực sự hoặc thành công một phần; nâng USER_SERVICE_VERSION lên 92 để máy nâng cấp từ DEV 12 khởi động lại sạch DisplayUserService."
+              "Cải thiện độ ổn định điều khiển màn hình DeX, nhận diện thiết bị trên DeX có dây, Miracast, DeX nội bộ, DeX Web, màn hình điện thoại và cập nhật giao diện tức thời ngay sau khi áp dụng.",
+              "Tự đánh thức màn hình điện thoại trước khi thay đổi tần số quét hoặc bật/tắt Samsung High Refresh; giữ Samsung High Refresh hoạt động độc lập."
             ],
             "improvements": [
-              "Chuyển và giữ đầy đủ dữ liệu chẩn đoán kỹ thuật (bao gồm mode Samsung đang báo và nhật ký đọc mode) vào Báo cáo lỗi; giữ nguyên QualcommModeController, ExternalPacesetter, ExternalDisplayModeController, DexScaleController, Samsung High Refresh, cơ chế đánh thức màn hình điện thoại và toàn bộ giao diện/tooltip/song ngữ DEV 11. Bản DEV chờ nghiệm thu trên SM-S928B."
+              "Tinh giản giao diện điều khiển màn hình bằng cách loại bỏ các dòng trạng thái kỹ thuật thừa, giữ bố cục hai cột thích ứng, nút Giữ/Hủy kèm đếm ngược hoàn tác và hiển thị FPS gọn ở tiêu đề.",
+              "Giữ nguyên cơ chế Qualcomm High Refresh cùng nguồn nhịp màn hình ngoài và chuyển đầy đủ thông tin chẩn đoán kỹ thuật vào Báo cáo lỗi."
             ]
           }
         }
