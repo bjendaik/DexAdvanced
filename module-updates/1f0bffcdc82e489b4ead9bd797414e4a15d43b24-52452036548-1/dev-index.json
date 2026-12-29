@@ -203,6 +203,74 @@
       }
     },
     {
+      "id": "dexweb",
+      "title": "DeX Web",
+      "description": "Stream a DeX session to a browser on your local network.",
+      "version": "1.0.3-dev.1",
+      "releaseState": "dev",
+      "minSdk": 34,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.virtual": 1,
+        "input.injection": 1,
+        "input.virtual_mouse": 1,
+        "resources": 2,
+        "notifications": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.virtual.dexweb",
+        "display.wireless.miracast"
+      ],
+      "permissions": [
+        "SHIZUKU",
+        "INTERNET",
+        "POST_NOTIFICATIONS",
+        "FOREGROUND_SERVICE_SPECIAL_USE"
+      ],
+      "capabilities": [
+        "dexweb.lan_stream",
+        "dexweb.virtual_display",
+        "dexweb.file_transfer"
+      ],
+      "entryClass": "com.dexadvanced.lab.dexweb.DexWebFeatureEntry",
+      "filename": "DexAdvanced-dexweb.apk",
+      "size": 266953,
+      "sha256": "b1833d144bcf00217e977c4c9e56c7dd44ab6b8461280109c34b7952dd6d2905",
+      "releaseNotes": {
+        "version": "1.0.3-dev.1",
+        "releaseDate": "2026-12-29",
+        "translations": {
+          "en": {
+            "features": [
+              "Redesigned the DeX Web Android interface to match the DexAdvanced Material 3 Design System using Base palette colors across Light, Dark, and System themes.",
+              "Added an adaptive two-column layout for wide Samsung DeX windows while keeping a clean single-column layout on phones and narrow windows."
+            ],
+            "fixes": [],
+            "improvements": [
+              "Organized DeX Web into dedicated Session, Pairing, and File transfer cards, hiding Pairing automatically when empty with no leftover spacing.",
+              "Highlighted the active Chrome access URL inside a Primary Container block with selectable text and Copy link action, and upgraded buttons, selectors, and switches to Material 3 styling with 48 dp touch targets and keyboard focus rings.",
+              "Preserved all Wireless DeX, Virtual Display, Shizuku, pairing, bidirectional file transfer, Guided Tutorial, and Hover Tooltip functionality. DEV build pending real-device verification."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Thiết kế lại giao diện Android của DeX Web đồng nhất với Material 3 Design System của DexAdvanced, sử dụng trực tiếp bảng màu từ Base cho Light Mode, Dark Mode và System Theme.",
+              "Bổ sung bố cục thích ứng hai cột trên cửa sổ Samsung DeX màn hình rộng và tự động chuyển về một cột trên điện thoại hoặc cửa sổ hẹp."
+            ],
+            "fixes": [],
+            "improvements": [
+              "Tách rõ thành các thẻ Phiên DeX Web, Ghép nối và Truyền file; tự động ẩn thẻ Ghép nối không để lại khoảng trống khi không có yêu cầu hoặc thiết bị được cấp quyền.",
+              "Đặt địa chỉ truy cập Chrome đang hoạt động trong khối Primary Container dễ đọc, chọn và sao chép; nâng cấp nút bấm, bộ chọn và công tắc theo chuẩn Material 3 với vùng chạm tối thiểu 48 dp và viền focus bàn phím.",
+              "Giữ nguyên toàn bộ chức năng Wireless DeX, Màn hình ảo, Shizuku, ghép nối, truyền file hai chiều, Guided Tutorial và Hover Tooltip. Bản DEV đang chờ nghiệm thu thực tế trên thiết bị."
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "spen",
       "title": "S Pen Air Mouse",
       "description": "Use a compatible Samsung S Pen as a pointer.",
