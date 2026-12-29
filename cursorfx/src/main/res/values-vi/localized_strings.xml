@@ -1,0 +1,328 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cfx_title">Hiệu ứng con trỏ</string>
+
+    <string name="cfx_overview_status">Trạng thái</string>
+    <string name="cfx_overview_dex">Màn hình DeX</string>
+    <string name="cfx_overview_open">Mở Hiệu ứng con trỏ</string>
+
+    <string name="cfx_tab_theme">Giao diện con trỏ</string>
+    <string name="cfx_tab_roles">Vai trò con trỏ</string>
+    <string name="cfx_tab_rendering">Chế độ hiển thị</string>
+    <string name="cfx_tab_effects">Hiệu ứng</string>
+    <string name="cfx_tab_diagnostics">Chẩn đoán</string>
+
+    <string name="cfx_status_idle">Con trỏ Samsung mặc định</string>
+    <string name="cfx_status_active">Đang thử 15s (còn %1$ds)</string>
+    <string name="cfx_status_active_persistent">Đang bật chế độ Native</string>
+    <string name="cfx_status_full_overlay_active">Full Overlay đang chạy (đã ẩn native)</string>
+    <string name="cfx_status_restored">Đã khôi phục con trỏ Samsung</string>
+    <string name="cfx_status_blocked">Đã chặn (ứng dụng khác đang dùng con trỏ)</string>
+    <string name="cfx_status_error">Lỗi</string>
+    <string name="cfx_status_working">Đang xử lý…</string>
+
+    <string name="cfx_dex_connected">Đã kết nối (#%1$d)</string>
+    <string name="cfx_dex_disconnected">Chưa kết nối</string>
+
+    <string name="cfx_preview_heading">Xem trước trực tiếp</string>
+    <string name="cfx_preview_live_meta">%1$d × %2$d px · ARGB_8888 · Hotspot (%3$d, %4$d) · toolType=3</string>
+    <string name="cfx_hotspot_drag_hint">Chạm hoặc kéo trên khung xem trước để chỉnh điểm hotspot.</string>
+    <string name="cfx_preview_dark">Nền tối</string>
+    <string name="cfx_preview_light">Nền sáng</string>
+    <string name="cfx_preview_cd">Xem trước trực tiếp con trỏ tùy chỉnh</string>
+
+    <string name="cfx_btn_apply">Áp dụng</string>
+    <string name="cfx_btn_test_15s">Thử 15s</string>
+    <string name="cfx_btn_restore">Khôi phục Samsung</string>
+    <string name="cfx_btn_emergency_restore">Khôi phục khẩn cấp</string>
+    <string name="cfx_btn_test_hide_5s">Thử ẩn/hiện native (5s)</string>
+    <string name="cfx_btn_probe_caps">Kiểm tra khả năng</string>
+    <string name="cfx_btn_probe">Đọc trạng thái</string>
+    <string name="cfx_btn_probe_extended">Kiểm tra API Samsung</string>
+    <string name="cfx_btn_copy">Sao chép chẩn đoán</string>
+    <string name="cfx_btn_manage_shizuku">Quản lý Shizuku</string>
+    <string name="cfx_btn_import_file">Nhập PNG / CUR / ANI</string>
+    <string name="cfx_btn_import_windows_pack">Nhập ZIP / INF / THEME</string>
+    <string name="cfx_btn_import_folder">Nhập thư mục</string>
+    <string name="cfx_btn_grant_overlay">Cấp quyền Overlay</string>
+    <string name="cfx_btn_new_profile">Tạo bộ mới</string>
+    <string name="cfx_btn_create">Tạo</string>
+    <string name="cfx_btn_save">Lưu</string>
+    <string name="cfx_btn_cancel">Hủy</string>
+    <string name="cfx_btn_edit">Chỉnh sửa</string>
+    <string name="cfx_btn_rename">Đổi tên</string>
+    <string name="cfx_btn_duplicate">Nhân bản</string>
+    <string name="cfx_btn_delete">Xóa</string>
+    <string name="cfx_btn_set_default">Đặt mặc định</string>
+    <string name="cfx_btn_export_zip">Xuất ZIP</string>
+    <string name="cfx_btn_confirm_import">Xác nhận nhập</string>
+    <string name="cfx_btn_choose">Chọn ảnh</string>
+    <string name="cfx_btn_replace">Đổi ảnh</string>
+    <string name="cfx_btn_hotspot">Hotspot / Cỡ</string>
+    <string name="cfx_btn_apply_multi">Áp nhiều vai trò</string>
+    <string name="cfx_btn_restore_role">Khôi phục gốc</string>
+
+    <string name="cfx_shizuku_required">Hãy kết nối Shizuku (UID 2000) để áp dụng con trỏ tùy chỉnh trên Samsung DeX.</string>
+    <string name="cfx_auto_restore_countdown">Tự khôi phục con trỏ Samsung sau %1$ds…</string>
+    <string name="cfx_copied">Đã sao chép báo cáo chẩn đoán.</string>
+    <string name="cfx_msg_imported">Đã nhập: %1$s</string>
+    <string name="cfx_msg_exported">Đã xuất bộ giao diện ZIP: %1$s</string>
+
+    <string name="cfx_section_source">Kiểu con trỏ có sẵn</string>
+    <string name="cfx_section_ani">Con trỏ động (.ani)</string>
+    <string name="cfx_section_geometry">Kích thước, tỷ lệ &amp; góc xoay</string>
+    <string name="cfx_section_style">Màu sắc, viền &amp; bóng đổ</string>
+    <string name="cfx_section_effects">Hiệu ứng chuyển động (tách biệt đầu con trỏ)</string>
+    <string name="cfx_section_profiles">Bộ giao diện con trỏ</string>
+    <string name="cfx_section_scheme_slots">Vai trò con trỏ · %1$s</string>
+    <string name="cfx_section_rendering_mode">Chế độ hiển thị</string>
+    <string name="cfx_section_perf_pipeline">Pipeline độ trễ thấp</string>
+    <string name="cfx_section_dex_safety">Tích hợp Samsung DeX &amp; khả năng firmware</string>
+    <string name="cfx_section_diagnostics">Kiểm tra firmware &amp; báo cáo chẩn đoán</string>
+
+    <string name="cfx_mode_native">Native Mode (Mặc định)</string>
+    <string name="cfx_mode_full_overlay">Full Cursor Overlay</string>
+    <string name="cfx_mode_native_short">Native</string>
+    <string name="cfx_mode_full_overlay_short">Full Overlay</string>
+    <string name="cfx_mode_native_desc">Dùng PointerIcon Bitmap thật của hệ thống kèm hiệu ứng overlay tùy chọn. Giữ nguyên con trỏ ngữ cảnh Samsung.</string>
+    <string name="cfx_mode_full_overlay_desc">Ẩn hoàn toàn con trỏ Samsung qua IMultiControlManager.forceHideCursor(true) CHỈ sau khi Overlay độ trễ thấp nhận tọa độ và vẽ khung đầu tiên; hiển thị con trỏ theo từng ngữ cảnh kèm watchdog lease 4 giây trong Shizuku.</string>
+
+    <string name="cfx_label_render_mode">Chế độ hiển thị</string>
+    <string name="cfx_label_render_backend">Backend dựng hình</string>
+    <string name="cfx_backend_hw_view">Hardware View + RenderNode</string>
+    <string name="cfx_backend_hw_surface">Hardware SurfaceView (Ngoài UI)</string>
+    <string name="cfx_label_sampling_hz">Tần suất lấy mẫu tọa độ (tự thích ứng)</string>
+    <string name="cfx_label_coord_space">Hệ tọa độ đầu vào</string>
+    <string name="cfx_label_safety_timeout">Giới hạn thời gian Full Overlay</string>
+    <string name="cfx_timeout_watchdog">Liên tục (watchdog 4s)</string>
+    <string name="cfx_cap_multicontrol">MultiControl forceHideCursor</string>
+
+    <string name="cfx_style_neon_arrow">Mũi tên Neon</string>
+    <string name="cfx_style_cyber_arrow">Mũi tên Cyber</string>
+    <string name="cfx_style_minimal">Tối giản</string>
+    <string name="cfx_style_crosshair">Tâm ngắm</string>
+    <string name="cfx_style_ring_dot">Vòng chấm</string>
+    <string name="cfx_style_pixel">Pixel cổ điển</string>
+
+    <string name="cfx_ani_notice">Ở Full Overlay Mode, mọi khung ANI được giải mã sẵn trong RAM để phát mượt. Ở Native Mode, tốc độ cập nhật được giới hạn an toàn và tự chuyển khung tĩnh nếu One UI từ chối.</string>
+    <string name="cfx_ani_mode_animated">Phát hoạt ảnh động</string>
+    <string name="cfx_ani_mode_static">Dùng khung hình tĩnh</string>
+    <string name="cfx_ani_max_fps">Tốc độ Native tối đa: %1$d FPS</string>
+    <string name="cfx_ani_static_frame">Khung hình tĩnh: %1$d / %2$d</string>
+
+    <string name="cfx_label_profile">Bộ giao diện đang chọn</string>
+    <string name="cfx_label_size_px">Kích thước: %1$d px (tự chỉnh hotspot tương ứng)</string>
+    <string name="cfx_label_keep_aspect">Giữ tỷ lệ khung hình</string>
+    <string name="cfx_label_width_scale">Tỷ lệ rộng: %1$d%%</string>
+    <string name="cfx_label_height_scale">Tỷ lệ cao: %1$d%%</string>
+    <string name="cfx_label_rotation">Góc xoay: %1$d°</string>
+    <string name="cfx_label_tint_imported">Phủ màu lên ảnh đã nhập</string>
+    <string name="cfx_label_fill_color">Màu con trỏ</string>
+    <string name="cfx_label_opacity">Độ trong suốt: %1$d%%</string>
+    <string name="cfx_label_border">Viền ngoài</string>
+    <string name="cfx_label_border_width">Độ dày viền: %1$.1f px</string>
+    <string name="cfx_label_shadow">Bóng đổ</string>
+    <string name="cfx_label_shadow_radius">Độ nhòe bóng: %1$.1f px</string>
+
+    <string name="cfx_effect_none">Không hiệu ứng</string>
+    <string name="cfx_effect_click_highlight">Hiệu ứng nhấn chuột</string>
+    <string name="cfx_effect_trail">Đuôi con trỏ</string>
+    <string name="cfx_effect_sparkles">Hạt sao lấp lánh</string>
+    <string name="cfx_effect_neon_glow">Phát sáng neon</string>
+    <string name="cfx_effect_rainbow">Cầu vồng</string>
+    <string name="cfx_effect_bubbles">Bong bóng sáng</string>
+    <string name="cfx_effect_highlight_ring">Vòng highlight</string>
+    <string name="cfx_effect_preview_hint">Xem trước trực tiếp · chạm kéo để thử hiệu ứng</string>
+    <string name="cfx_click_preview_hint">Chạm vào khung hoặc bấm nút bên dưới để thử hiệu ứng nhấn chuột</string>
+    <string name="cfx_effect_none_preview_hint">Đang tắt hiệu ứng · con trỏ tùy chỉnh vẫn hoạt động</string>
+    <string name="cfx_label_left_click_color">Màu chuột trái</string>
+    <string name="cfx_label_right_click_color">Màu chuột phải</string>
+    <string name="cfx_btn_test_left_click">Thử chuột trái</string>
+    <string name="cfx_btn_test_right_click">Thử chuột phải</string>
+    <string name="cfx_btn_pick_color">Bảng chọn màu</string>
+    <string name="cfx_dialog_pick_color_title">Chọn màu</string>
+    <string name="cfx_color_current">Hiện tại</string>
+    <string name="cfx_color_selected">Đang chọn</string>
+    <string name="cfx_color_live_preview">Xem trước trực tiếp</string>
+    <string name="cfx_color_quick_presets">Màu phổ biến</string>
+    <string name="cfx_label_hex_color">Mã màu HEX</string>
+    <string name="cfx_hex_invalid">Nhập mã HEX 6 ký tự hợp lệ (ví dụ #38A7FF)</string>
+    <string name="cfx_label_effect_enable">Bật hiệu ứng chuyển động trên DeX</string>
+    <string name="cfx_effect_overlay_running">Overlay tăng tốc phần cứng đang chạy trên DeX (không chặn chuột, đọc Binder, tự giảm hiệu ứng khi quá tải).</string>
+    <string name="cfx_effect_overlay_desc">Vẽ hiệu ứng tách khỏi ưu tiên đầu con trỏ, không chặn thao tác click hay kéo thả.</string>
+    <string name="cfx_overlay_perm_needed">Cần quyền Overlay cho Hiệu ứng chuyển động và Full Cursor Overlay Mode.</string>
+    <string name="cfx_label_effect_quality">Chất lượng hiệu ứng (độc lập với đầu con trỏ)</string>
+    <string name="cfx_quality_high">Cao</string>
+    <string name="cfx_quality_balanced">Cân bằng</string>
+    <string name="cfx_quality_low">Nhẹ tài nguyên</string>
+    <string name="cfx_label_effect_color">Màu hiệu ứng</string>
+    <string name="cfx_label_effect_size">Kích thước hiệu ứng: %1$d dp</string>
+    <string name="cfx_label_effect_density">Mật độ hạt: %1$d%%</string>
+    <string name="cfx_label_effect_trail">Độ dài vệt đuôi: %1$d điểm</string>
+    <string name="cfx_label_effect_lifetime">Thời gian tồn tại: %1$d ms</string>
+    <string name="cfx_label_effect_speed">Tốc độ hoạt ảnh: %1$d%%</string>
+    <string name="cfx_label_effect_fps">Giới hạn tần suất hiệu ứng: %1$d Hz</string>
+
+    <string name="cfx_profile_name_label">Tên bộ giao diện</string>
+    <string name="cfx_profile_slots_count">%1$d vai trò tùy chỉnh</string>
+    <string name="cfx_dialog_create_profile">Tạo bộ giao diện con trỏ mới</string>
+    <string name="cfx_dialog_rename_profile">Đổi tên bộ giao diện</string>
+    <string name="cfx_dialog_multi_role_title">Áp dụng ảnh cho nhiều vai trò</string>
+    <string name="cfx_dialog_multi_role_desc">Chọn các vai trò sẽ dùng "%1$s":</string>
+    <string name="cfx_slot_scale_label">Tỷ lệ kích thước riêng: %1$d%%</string>
+    <string name="cfx_slot_ani_toggle">Phát động .ani trong Full Overlay Mode</string>
+    <string name="cfx_import_review_title">Xem trước nhập bộ con trỏ Windows</string>
+    <string name="cfx_import_review_subtitle">Tìm thấy %1$d file con trỏ. Kiểm tra hoặc sửa ánh xạ vai trò trước khi lưu.</string>
+    <string name="cfx_import_dex_profile_detected">Phát hiện gói giao diện DexAdvanced ZIP (%1$d tài nguyên).</string>
+    <string name="cfx_import_skipped_count">Đã bỏ qua %1$d file không hỗ trợ hoặc bị chặn (tuyệt đối không thực thi script/EXE/MSI).</string>
+    <string name="cfx_role_unassigned">Bỏ qua / chưa gán</string>
+    <string name="cfx_role_assign_btn">Vai trò: %1$s</string>
+    <string name="cfx_pick_role_title">Chọn vai trò con trỏ</string>
+
+    <string name="cfx_scheme_support_notice">Chọn thông thường hoạt động ở cả Native và Full Overlay. Các vai trò ngữ cảnh (Text, Hand, Move, Resize, Grab, Crosshair…) chuyển hình trực tiếp trong Full Overlay Mode; nếu chưa gán ảnh riêng, hệ thống dùng biểu tượng vector tích hợp.</string>
+    <string name="cfx_slot_verified_apply">Native + Full Overlay</string>
+    <string name="cfx_slot_overlay_context">Ngữ cảnh trong Full Overlay</string>
+    <string name="cfx_slot_preview_only">Lưu trong bộ (chưa xác minh ngữ cảnh)</string>
+    <string name="cfx_oem_section_title">Ánh xạ thủ công Pointer Type Samsung OEM (10100–10127)</string>
+    <string name="cfx_oem_section_desc">Các ID resize/biến thể OEM chưa xác minh hướng mặc định fallback về Chọn thông thường thay vì tự suy đoán. Hãy quan sát ID thực tế trong Chẩn đoán rồi chạm để gán thủ công.</string>
+    <string name="cfx_oem_override_desc">Chọn vai trò con trỏ cho ID Samsung OEM này hoặc giữ fallback tự động.</string>
+    <string name="cfx_oem_override_auto">Fallback tự động (Chọn thường)</string>
+
+    <string name="cfx_setting_auto_apply_dex">Tự áp dụng bộ mặc định khi kết nối DeX</string>
+    <string name="cfx_setting_restore_disconnect">Khôi phục con trỏ Samsung khi ngắt DeX</string>
+
+    <string name="cfx_diag_safety_title">Khôi phục khẩn cấp &amp; kiểm tra ẩn/hiện native</string>
+    <string name="cfx_diag_emergency_cmd_note">Khôi phục khẩn cấp sẽ gọi forceHideCursor(false) và khôi phục PointerIcon Samsung. Lệnh shell thủ công đã xác minh riêng cho Galaxy S24 Ultra Android 17 / One UI 9: service call multicontrol 6 i32 0 (không tự động hardcode cho firmware khác).</string>
+    <string name="cfx_diag_perf_title">Đo hiệu năng thời gian thực</string>
+    <string name="cfx_diag_display">Màn hình</string>
+    <string name="cfx_diag_refresh_rate">Tần số quét</string>
+    <string name="cfx_diag_coord_backend">Backend</string>
+    <string name="cfx_diag_sampling_rate">Tốc độ lấy mẫu</string>
+    <string name="cfx_diag_render_fps">Render FPS</string>
+    <string name="cfx_diag_binder_rtt">Binder RTT</string>
+    <string name="cfx_diag_sample_age">Tuổi mẫu khi vẽ (sample-to-render)</string>
+    <string name="cfx_diag_particles">Số particle đang vẽ</string>
+    <string name="cfx_diag_pointer_type">Pointer Type hiện tại</string>
+    <string name="cfx_diag_force_hide">Trạng thái forceHideCursor</string>
+    <string name="cfx_diag_watchdog">Trạng thái watchdog</string>
+    <string name="cfx_diag_latency_disclaimer">Lưu ý: Sample-to-render chỉ đo độ trễ nội bộ từ lúc nhận mẫu Binder đến lúc vẽ khung GPU, KHÔNG phải độ trễ đầu cuối input-to-photon.</string>
+    <string name="cfx_diag_testpad_title">Khu vực kiểm tra đổi vai trò theo ngữ cảnh</string>
+    <string name="cfx_diag_testpad_desc">Di chuột DeX qua từng ô dưới đây để kiểm chứng nhận dạng Pointer Type thời gian thực và đổi hình con trỏ theo ngữ cảnh.</string>
+
+    <string name="cfx_label_dex">Màn hình DeX</string>
+    <string name="cfx_label_cursor_state">Trạng thái</string>
+    <string name="cfx_diagnostics_empty">Nhấn "Kiểm tra khả năng" hoặc "Đọc trạng thái" để kiểm tra MultiControl, InputManager, listener và watchdog.</string>
+
+    <string name="cfx_mode_auto_region_fallback">Full Overlay + Tự chuyển Native tại Taskbar</string>
+    <string name="cfx_mode_auto_region_fallback_desc">Vẽ con trỏ ngữ cảnh trên màn hình và cửa sổ ứng dụng, đồng thời tự động hiện lại con trỏ gốc Samsung khi chuột đi vào vùng taskbar DeX hoặc rời màn hình DeX (chỉ gọi API khi đổi vùng).</string>
+    <string name="cfx_ani_native_limit_notice">Lưu ý: Native Mode chỉ cập nhật khung tĩnh/giới hạn FPS trên PointerIcon mặc định; hãy dùng Full Overlay Mode để phát hoạt ảnh .ani mượt cả khi đứng yên và bảo toàn hotspot từng khung.</string>
+    <string name="cfx_coord_logical">Logical (1:1 px)</string>
+    <string name="cfx_coord_physical">Physical (Panel px)</string>
+    <string name="cfx_coord_topology_dp">Topology DP (density)</string>
+    <string name="cfx_setting_auto_region_fallback">Tự chuyển con trỏ Native tại vùng Taskbar</string>
+    <string name="cfx_label_backend_override">Bộ chọn Backend an toàn</string>
+    <string name="cfx_backend_auto">Tự động (Khuyến nghị)</string>
+    <string name="cfx_btn_run_compat_test">Chạy kiểm tra tương thích an toàn</string>
+
+    <string name="cfx_cal_title">Hiệu chỉnh &amp; chẩn đoán tọa độ (Debug)</string>
+    <string name="cfx_cal_toggle_label">Hiện dấu cộng debug &amp; HUD tọa độ</string>
+    <string name="cfx_cal_desc">Vẽ dấu cộng hồng/xanh tại đúng tọa độ đã biến đổi TRƯỚC khi trừ hotspot cùng viền vùng taskbar để kiểm chứng độ khớp tại đủ 9 vị trí trên màn hình.</string>
+    <string name="cfx_cal_raw_logical">Tọa độ Logical gốc</string>
+    <string name="cfx_cal_raw_physical">Tọa độ Physical gốc</string>
+    <string name="cfx_cal_display_bounds">Khung màn hình (max)</string>
+    <string name="cfx_cal_physical_bounds">Khung vật lý (mode)</string>
+    <string name="cfx_cal_overlay_bounds">Khung &amp; gốc Overlay</string>
+    <string name="cfx_cal_canvas_bounds">Canvas &amp; vùng khả dụng</string>
+    <string name="cfx_cal_scale_xy">Tỷ lệ biến đổi X/Y</string>
+    <string name="cfx_cal_local_xy">Tọa độ local X/Y</string>
+    <string name="cfx_cal_bitmap_dims">Bitmap gốc / đã vẽ</string>
+    <string name="cfx_cal_hotspots">Hotspot gốc / đã scale</string>
+    <string name="cfx_cal_final_draw">Tọa độ vẽ cuối X/Y</string>
+    <string name="cfx_cal_insets">WindowInsets thực tế</string>
+    <string name="cfx_cal_taskbar_region">Vùng Taskbar &amp; trạng thái</string>
+    <string name="cfx_cal_window_info">Cấu hình cửa sổ Overlay</string>
+    <string name="cfx_cal_9pt_title">Kiểm tra 9 vị trí màn hình (chạm để đánh dấu đã khớp):</string>
+
+    <string name="cfx_compat_title">Tương thích thiết bị (Device Compatibility)</string>
+    <string name="cfx_compat_subtitle">Khả năng được kiểm tra từ API firmware thực tế và lưu theo Build.FINGERPRINT (không báo Hỗ trợ chỉ từ tên hàm hay phiên bản One UI).</string>
+    <string name="cfx_compat_device">Thiết bị</string>
+    <string name="cfx_compat_os">Android / One UI</string>
+    <string name="cfx_compat_shizuku">Shizuku</string>
+    <string name="cfx_compat_dex">Màn hình DeX</string>
+    <string name="cfx_compat_current_backend">Backend đang chọn</string>
+    <string name="cfx_compat_cap_native">Native Bitmap PointerIcon</string>
+    <string name="cfx_compat_cap_mc">Dịch vụ MultiControl</string>
+    <string name="cfx_compat_cap_hide">forceHideCursor(boolean)</string>
+    <string name="cfx_compat_cap_logical">Tọa độ chuột Logical</string>
+    <string name="cfx_compat_cap_physical">Tọa độ chuột Physical</string>
+    <string name="cfx_compat_cap_contextual">Pointer Type theo ngữ cảnh</string>
+    <string name="cfx_compat_cap_listener">PointerIconChangedListener</string>
+    <string name="cfx_compat_cap_overlay">Cửa sổ Overlay</string>
+    <string name="cfx_compat_cap_taskbar">Phủ Taskbar / fallback</string>
+    <string name="cfx_compat_cap_watchdog">Shizuku lease watchdog</string>
+    <string name="cfx_compat_taskbar_live">Trạng thái Taskbar thực tế</string>
+
+    <string name="cfx_section_general">Cài đặt chung</string>
+    <string name="cfx_setting_enable_cursorfx">Bật CursorFX</string>
+    <string name="cfx_tab_cursor">Tùy chỉnh con trỏ</string>
+    <string name="cfx_themes_empty_hint">Nhập bộ con trỏ Windows (.zip, thư mục, .cur hoặc .ani) để bắt đầu. Con trỏ mặc định của Samsung vẫn được giữ cho đến khi áp dụng bộ giao diện.</string>
+    <string name="cfx_section_size_sync">Kích thước con trỏ</string>
+    <string name="cfx_size_sync_value">Kích thước: %1$d%%</string>
+    <string name="cfx_size_sync_desc">Đồng bộ hai chiều với kích thước con trỏ trong Cài đặt Samsung.</string>
+    <string name="cfx_size_local_desc">Áp dụng đồng nhất cho bộ con trỏ đang sử dụng.</string>
+    <string name="cfx_role_samsung_fallback">Mặc định Samsung</string>
+
+    <string name="tip_cfx_apply">Áp dụng bộ giao diện đang chọn trên Samsung DeX theo cấu hình hiện tại.</string>
+    <string name="tip_cfx_test">Chạy thử an toàn 15 giây rồi tự động khôi phục con trỏ gốc Samsung.</string>
+    <string name="tip_cfx_restore">Tắt Full Overlay / hiệu ứng và khôi phục ngay con trỏ gốc của Samsung.</string>
+
+    <string name="cfx_runtime_notif_channel">Dịch vụ nền CursorFX</string>
+    <string name="cfx_runtime_notif_title">CursorFX đang hoạt động trên Samsung DeX</string>
+    <string name="cfx_runtime_notif_body">Con trỏ Hybrid tùy chỉnh và hiệu ứng vẫn tiếp tục chạy nền.</string>
+
+    <!-- Quick Start Guide -->
+    <string name="cfx_btn_quick_guide">Hướng dẫn</string>
+    <string name="cfx_guide_title">Hướng dẫn nhanh CursorFX</string>
+    <string name="cfx_guide_subtitle">Các bước cơ bản để thiết lập con trỏ tùy chỉnh trên Samsung DeX. Không có cài đặt nào tự động thay đổi.</string>
+    <string name="cfx_guide_skip">Bỏ qua</string>
+    <string name="cfx_guide_done">Đã hiểu</string>
+    <string name="cfx_guide_step1_title">Bật CursorFX</string>
+    <string name="cfx_guide_step1_desc">Gạt công tắc Bật CursorFX trong Cài đặt chung (yêu cầu Shizuku đã kết nối).</string>
+    <string name="cfx_guide_step2_title">Chọn hoặc nhập bộ con trỏ</string>
+    <string name="cfx_guide_step2_desc">Ở tab Giao diện con trỏ, nhập gói Windows .zip, thư mục, .cur hoặc .ani.</string>
+    <string name="cfx_guide_step3_title">Áp dụng bộ con trỏ</string>
+    <string name="cfx_guide_step3_desc">Nhấn Áp dụng để kích hoạt bộ con trỏ ngay trên Samsung DeX.</string>
+    <string name="cfx_guide_step4_title">Tùy chỉnh các vai trò con trỏ</string>
+    <string name="cfx_guide_step4_desc">Vào tab Tùy chỉnh con trỏ để đổi ảnh từng vai trò, chỉnh hotspot hoặc áp dụng cho nhiều vai trò.</string>
+    <string name="cfx_guide_step5_title">Chọn hiệu ứng và tùy chỉnh màu sắc</string>
+    <string name="cfx_guide_step5_desc">Vào tab Hiệu ứng và dùng Bảng chọn màu HSV để chọn nhanh hoặc tinh chỉnh màu tùy ý.</string>
+    <string name="cfx_guide_step6_title">Đổi kích thước trong Cài đặt Samsung</string>
+    <string name="cfx_guide_step6_desc">Thay đổi kích thước con trỏ trực tiếp trong Cài đặt Samsung; CursorFX tự đồng bộ ở hệ số cố định 90%.</string>
+
+    <!-- Tooltips -->
+    <string name="cfx_tip_tab_theme">Nhập, quản lý và áp dụng các bộ giao diện con trỏ.</string>
+    <string name="cfx_tip_tab_cursor">Tùy chỉnh hình ảnh và hotspot cho từng vai trò con trỏ.</string>
+    <string name="cfx_tip_tab_effects">Chọn hiệu ứng chuyển động và tùy chỉnh màu sắc.</string>
+    <string name="cfx_tip_enable_cursorfx">Bật hoặc tắt CursorFX (tự khôi phục con trỏ Samsung khi tắt).</string>
+    <string name="cfx_tip_auto_apply_dex">Tự động áp dụng bộ con trỏ mặc định khi kết nối Samsung DeX.</string>
+    <string name="cfx_tip_quick_guide">Mở lại hướng dẫn sử dụng nhanh CursorFX.</string>
+    <string name="cfx_tip_import_zip">Nhập gói bộ con trỏ Windows (.zip, .inf hoặc .theme).</string>
+    <string name="cfx_tip_import_folder">Nhập các tệp con trỏ từ thư mục trên máy.</string>
+    <string name="cfx_tip_import_file">Nhập một tệp con trỏ lẻ (.png, .cur hoặc .ani).</string>
+    <string name="cfx_tip_apply">Áp dụng bộ con trỏ này ngay trên Samsung DeX.</string>
+    <string name="cfx_tip_set_default">Đặt làm bộ con trỏ mặc định khi kết nối DeX.</string>
+    <string name="cfx_tip_rename">Đổi tên bộ con trỏ này.</string>
+    <string name="cfx_tip_duplicate">Tạo bản sao của bộ con trỏ này.</string>
+    <string name="cfx_tip_export_zip">Xuất bộ con trỏ ra tệp .zip để lưu trữ hoặc chia sẻ.</string>
+    <string name="cfx_tip_delete">Xóa bộ con trỏ này khỏi thư viện.</string>
+    <string name="cfx_tip_pick_role_file">Chọn hoặc thay ảnh con trỏ cho vai trò này.</string>
+    <string name="cfx_tip_hotspot">Chỉnh điểm nhấn chuột (hotspot) cho vai trò này.</string>
+    <string name="cfx_tip_apply_multi">Áp dụng ảnh con trỏ này cho nhiều vai trò cùng lúc.</string>
+    <string name="cfx_tip_restore_role">Khôi phục con trỏ Samsung mặc định cho vai trò này.</string>
+    <string name="cfx_tip_color_picker">Mở bảng chọn màu HSV đầy đủ với màu phổ biến và mã HEX.</string>
+    <string name="cfx_overlay_size_title">Kích thước con trỏ</string>
+    <string name="cfx_overlay_size_normal">Bình thường</string>
+    <string name="cfx_overlay_size_large">Lớn</string>
+    <string name="cfx_tip_overlay_size_normal">Dùng kích thước Overlay bình thường (mục tiêu ~43px).</string>
+    <string name="cfx_tip_overlay_size_large">Dùng kích thước Overlay lớn (mục tiêu ~86px).</string>
+</resources>
