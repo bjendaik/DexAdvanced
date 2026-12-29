@@ -26,6 +26,7 @@ class ChargingFeature private constructor(context: Context) {
     internal val deviceSource = DeviceChargingSource(appContext) {
         TestState.failure("Pin thiết bị", "Đọc BatteryManager", it)
     }
+    internal val telemetryReader = BatteryTelemetryReader(appContext, deviceSource)
 
     private val _settings = MutableStateFlow(
         BatteryProtectionPreferences(

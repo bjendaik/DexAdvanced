@@ -11,7 +11,7 @@
     <string name="charge_limit_stop">Stop and restore</string>
     <string name="charge_limit_restore">Restore charging settings</string>
     <string name="charge_limit_enable">Turn on battery protection</string>
-    <string name="battery_power">Battery power (estimated)</string>
+    <string name="battery_power">Battery power</string>
     <string name="battery_power_level">Battery level · %1$s</string>
     <string name="battery_power_temp">Temperature · %1$s</string>
     <string name="charge_limit_inactive">Off</string>
@@ -31,8 +31,26 @@
     <string name="charge_enabling">Turning on battery protection at %1$d%%…</string>
     <string name="charge_applied">Confirmed Maximum battery protection at %1$d%%.</string>
     <string name="charge_stopped">Battery protection stopped.</string>
-    <string name="tip_charge_power">Live estimated battery power (W), charge percentage, and battery temperature.</string>
+    <string name="tip_charge_power">Live battery power (P = U × I), charge level, temperature, voltage, cycle count, and SOH.</string>
     <string name="tip_charge_slider">Drag to choose the battery charge limit threshold (20%–100%) applied when protection starts.</string>
     <string name="tip_charge_auto">Automatically enable battery protection when a wired DeX display connects and restore on unplug.</string>
     <string name="tip_charge_toggle">Start or stop battery protection with safe settings restoration when disconnected.</string>
+    <string name="z_bypass_metric_cycles">Battery cycles</string>
+    <string name="z_bypass_metric_health">Battery health</string>
+    <string name="z_bypass_metric_level">Battery level</string>
+    <string name="z_bypass_metric_temp">Battery temperature</string>
+    <string name="z_bypass_metric_voltage">Battery voltage</string>
+    <string name="z_bypass_power_charging">Charging power</string>
+    <string name="z_bypass_power_discharging">Discharging power</string>
+    <string name="z_bypass_power_neutral">Battery power</string>
+    <string name="z_bypass_tip_cycles_android">Charge/discharge cycle count read from Android BatteryManager (EXTRA_CYCLE_COUNT).</string>
+    <string name="z_bypass_tip_cycles_samsung_cycle">Charge/discharge cycle count read from Samsung system telemetry (dumpsys battery · battery_cycle).</string>
+    <string name="z_bypass_tip_cycles_samsung_usage">Charge/discharge cycle count read from Samsung system telemetry (dumpsys battery · mSavedBatteryUsage / 100).</string>
+    <string name="z_bypass_tip_cycles_unavailable">Charge/discharge cycle count is not exposed by this device or requires read-only Shizuku access.</string>
+    <string name="z_bypass_tip_power_detail">Real-time power at the battery (P = U × I), distinct from USB charger adapter output.</string>
+    <string name="z_bypass_tip_soh_android">State of Health (SOH) reflects usable capacity compared to design capacity, not current battery charge (SOC). Source: Android BatteryManager.</string>
+    <string name="z_bypass_tip_soh_asoc">State of Health (SOH) reflects usable capacity compared to design capacity, not current battery charge (SOC). Source: Samsung ASOC (dumpsys battery · mSavedBatteryAsoc).</string>
+    <string name="z_bypass_tip_soh_bsoh">State of Health (SOH) reflects usable capacity compared to design capacity, not current battery charge (SOC). Source: Samsung firmware (dumpsys battery · mSavedBatteryBsoh).</string>
+    <string name="z_bypass_tip_soh_dumpsys">State of Health (SOH) reflects usable capacity compared to design capacity, not current battery charge (SOC). Source: System telemetry (dumpsys battery).</string>
+    <string name="z_bypass_tip_soh_unavailable">State of Health (SOH) is not reliably exposed by this device or requires read-only Shizuku access.</string>
 </resources>
