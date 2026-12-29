@@ -107,6 +107,40 @@ internal object GitHubBugReport {
         )
     }
 
+    internal sealed class GitHubSaveOutcome {
+        data object Cancelled : GitHubSaveOutcome()
+        data class SaveFailed(val reason: String) : GitHubSaveOutcome()
+        data object SavedAndOpened : GitHubSaveOutcome()
+        data object SavedNoBrowser : GitHubSaveOutcome()
+    }
+
+    internal suspend fun completeGitHubSaveFlow(
+        resultOk: Boolean,
+        hasUri: Boolean,
+        writeReport: suspend () -> Result<Unit>,
+        openGitHub: () -> Boolean,
+    ): GitHubSaveOutcome {
+        if (!resultOk || !hasUri) return GitHubSaveOutcome.Cancelled
+        val writeResult = writeReport()
+        if (writeResult.isFailure) {
+            return GitHubSaveOutcome.SaveFailed(writeResult.exceptionOrNull()?.message ?: "IO error")
+        }
+        return if (openGitHub()) GitHubSaveOutcome.SavedAndOpened else GitHubSaveOutcome.SavedNoBrowser
+    }
+
+    internal fun hasRelevantOtaFailure(records: List<BugReportOtaRecord>): Boolean {
+        if (records.isEmpty()) return false
+        val latest = records.maxByOrNull { it.time } ?: return false
+        if (latest.action.equals("REMOVE", ignoreCase = true) && latest.outcome.equals("SUCCESS", ignoreCase = true)) {
+            return false
+        }
+        return records.any { rec ->
+            rec.outcome.equals("FAILED", ignoreCase = true) ||
+                rec.outcome.equals("DEX_ACTIVE", ignoreCase = true) ||
+                !rec.diagnosticId.isNullOrBlank()
+        }
+    }
+
     internal fun discoverTargetsFromInputs(
         hostDisplayName: String,
         hostVersion: String,
@@ -117,38 +151,41 @@ internal object GitHubBugReport {
         errorModuleIds: List<String>,
         otaRecords: List<BugReportOtaRecord>,
     ): List<BugReportTarget> {
-        val byId = LinkedHashMap<String, BugReportModuleDescriptor>()
+        // Catalog / registry descriptors are used strictly for metadata lookup, never to populate
+        // uninstalled modules that have no errors or OTA failures.
+        val metadataById = LinkedHashMap<String, BugReportModuleDescriptor>()
         for (descriptor in descriptors) {
             if (descriptor.id.isNotBlank() && descriptor.id != HOST_TARGET_ID) {
-                byId[descriptor.id] = descriptor
-            }
-        }
-        for (id in installedIds) {
-            if (id.isNotBlank() && id != HOST_TARGET_ID) {
-                byId.putIfAbsent(id, BugReportModuleDescriptor(id, id, expectsFeatureEntry = true))
-            }
-        }
-        for (id in loadedFeatureIds) {
-            if (id.isNotBlank() && id != HOST_TARGET_ID) {
-                byId.putIfAbsent(id, BugReportModuleDescriptor(id, id, expectsFeatureEntry = true))
-            }
-        }
-        for (id in errorModuleIds) {
-            if (id.isNotBlank() && id != HOST_TARGET_ID && id != "unknown") {
-                byId.putIfAbsent(id, BugReportModuleDescriptor(id, id, expectsFeatureEntry = false))
-            }
-        }
-        for (record in otaRecords) {
-            val id = record.moduleId
-            if (!id.isNullOrBlank() && id != HOST_TARGET_ID && id != "unknown") {
-                byId.putIfAbsent(
-                    id,
-                    BugReportModuleDescriptor(id, record.title?.ifBlank { id } ?: id, expectsFeatureEntry = false),
-                )
+                metadataById[descriptor.id] = descriptor
             }
         }
 
         val otaByModule = otaRecords.groupBy { it.moduleId ?: HOST_TARGET_ID }
+        val otaTitleById = LinkedHashMap<String, String>()
+        for (record in otaRecords) {
+            val id = record.moduleId
+            val title = record.title?.trim()
+            if (!id.isNullOrBlank() && !title.isNullOrBlank()) {
+                otaTitleById.putIfAbsent(id, title)
+            }
+        }
+
+        val eligibleIds = LinkedHashSet<String>()
+        for (id in installedIds) {
+            if (id.isNotBlank() && id != HOST_TARGET_ID) eligibleIds.add(id)
+        }
+        for (id in loadedFeatureIds) {
+            if (id.isNotBlank() && id != HOST_TARGET_ID) eligibleIds.add(id)
+        }
+        for (id in errorModuleIds) {
+            if (id.isNotBlank() && id != HOST_TARGET_ID && id != "unknown") eligibleIds.add(id)
+        }
+        for ((id, records) in otaByModule) {
+            if (id.isNotBlank() && id != HOST_TARGET_ID && id != "unknown" && hasRelevantOtaFailure(records)) {
+                eligibleIds.add(id)
+            }
+        }
+
         fun formatOta(records: List<BugReportOtaRecord>?): List<String> =
             records.orEmpty().take(6).map { rec ->
                 val ts = runCatching { Instant.ofEpochMilli(rec.time).toString() }.getOrDefault(rec.time.toString())
@@ -162,7 +199,7 @@ internal object GitHubBugReport {
                 parts.joinToString(" | ")
             }
 
-        val targets = ArrayList<BugReportTarget>(byId.size + 1)
+        val targets = ArrayList<BugReportTarget>(eligibleIds.size + 1)
         targets.add(
             BugReportTarget(
                 id = HOST_TARGET_ID,
@@ -174,24 +211,29 @@ internal object GitHubBugReport {
                 otaTasks = formatOta(otaByModule[HOST_TARGET_ID]),
             ),
         )
-        for (desc in byId.values) {
-            val installed = desc.id in installedIds
-            val revision = installedRevisions[desc.id]
+        for (id in eligibleIds) {
+            val installed = id in installedIds
+            val meta = metadataById[id]
+            val displayName = meta?.displayName?.ifBlank { null }
+                ?: otaTitleById[id]
+                ?: id
+            val expectsFeatureEntry = meta?.expectsFeatureEntry ?: installed
+            val revision = installedRevisions[id]
             val channel = when {
                 revision != null -> channelLabel(revision.releaseState())
                 installed -> "Unknown"
                 else -> "Not installed"
             }
-            val initFailed = installed && desc.expectsFeatureEntry && desc.id !in loadedFeatureIds
+            val initFailed = installed && expectsFeatureEntry && id !in loadedFeatureIds
             targets.add(
                 BugReportTarget(
-                    id = desc.id,
-                    displayName = desc.displayName.ifBlank { desc.id },
+                    id = id,
+                    displayName = displayName,
                     installed = installed,
                     installedVersion = revision?.version(),
                     channel = channel,
                     initFailed = initFailed,
-                    otaTasks = formatOta(otaByModule[desc.id]),
+                    otaTasks = formatOta(otaByModule[id]),
                 ),
             )
         }
