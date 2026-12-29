@@ -201,6 +201,69 @@
           }
         }
       }
+    },
+    {
+      "id": "spen",
+      "title": "S Pen Air Mouse",
+      "description": "Use a compatible Samsung S Pen as a pointer.",
+      "version": "1.0.1-dev.1",
+      "releaseState": "dev",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "bluetooth": 1,
+        "shizuku": 1,
+        "resources": 2,
+        "notifications": 1,
+        "tutorial": 1,
+        "diagnostics": 1
+      },
+      "resources": [
+        "bluetooth.spen",
+        "input.virtual.mouse"
+      ],
+      "permissions": [
+        "BLUETOOTH_CONNECT",
+        "Shizuku (UID 2000)",
+        "POST_NOTIFICATIONS"
+      ],
+      "capabilities": [],
+      "entryClass": "vn.spenairmouse.dex.SpenFeatureEntry",
+      "filename": "DexAdvanced-spen.apk",
+      "size": 287224,
+      "sha256": "d4d3c27fdae8fc767fce5d0e9ca4e891d7f272b93c2094914752f0d9aec13727",
+      "releaseNotes": {
+        "version": "1.0.1-dev.1",
+        "releaseDate": "2026-12-29",
+        "translations": {
+          "en": {
+            "features": [
+              "Redesigned S Pen Air Mouse panel with modern toggle switches, live connection and Pointer/Scroll mode badges, and optional live S Pen battery indicator when safely readable.",
+              "Added customizable S Pen button actions for single press, double press, triple press, and long press (left/double/right/middle click, toggle scroll mode, back, forward, or none) with reset to defaults and persistent module storage."
+            ],
+            "fixes": [
+              "Synced the S Pen Air Mouse switch strictly with live session state so permission denials, startup failures, or non-retryable disconnections revert the switch to off immediately.",
+              "Cancelled pending multi-click timers and released active mouse buttons safely on disconnect, standby, or session stop to avoid stray clicks."
+            ],
+            "improvements": [
+              "Added a disambiguated multi-click gesture state machine that prevents duplicate single/multi-click execution, optimizes detection latency when multi-click actions are unset, and preserves press-and-move drag-and-drop and scroll navigation. DEV build pending real-device verification."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Tân trang giao diện S Pen Air Mouse với công tắc gạt hiện đại, trạng thái kết nối và chế độ Chuột/Cuộn trang trực tiếp, cùng chỉ báo phần trăm pin S Pen khi thiết bị cung cấp an toàn.",
+              "Bổ sung tùy chỉnh thao tác nút S Pen cho bấm 1 lần, 2 lần, 3 lần và nhấn giữ (chuột trái, nhấp đúp, chuột phải, chuột giữa, bật/tắt chế độ cuộn, quay lại, tiến tới hoặc không làm gì) kèm khôi phục mặc định và lưu bền vững."
+            ],
+            "fixes": [
+              "Đồng bộ công tắc S Pen Air Mouse theo đúng trạng thái phiên thực tế, tự gạt tắt ngay khi thiếu quyền, khởi động lỗi hoặc mất kết nối không thể thử lại.",
+              "Hủy callback bấm nhiều lần và giải phóng nút chuột an toàn khi ngắt kết nối, chờ sâu hoặc dừng phiên để tránh nhấp chuột ngoài ý muốn."
+            ],
+            "improvements": [
+              "Bổ sung máy trạng thái nhận diện bấm nhiều lần không kích hoạt trùng lặp, tối ưu độ trễ nhận diện và giữ nguyên thao tác kéo thả cùng cử chỉ cuộn/điều hướng hiện có. Bản DEV đang chờ nghiệm thu thực tế trên thiết bị."
+            ]
+          }
+        }
+      }
     }
   ]
 }
