@@ -101,7 +101,9 @@
     <string name="z_cam_card_controls_title">Camera</string>
     <string name="z_cam_format_title">Format</string>
     <string name="z_cam_fps_title">FPS</string>
+    <string name="z_cam_module_title">Camera Viewer</string>
     <string name="z_cam_open_floating">Open floating window</string>
+    <string name="z_cam_open_module">Open Camera Viewer</string>
     <string name="z_cam_overlay_close_tip">Close floating window and stop camera</string>
     <string name="z_cam_overlay_drag">Drag to move</string>
     <string name="z_cam_overlay_expand_tip">Return to main view</string>

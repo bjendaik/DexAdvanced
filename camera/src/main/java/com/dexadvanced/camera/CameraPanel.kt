@@ -203,7 +203,6 @@ class CameraPanel(private val host: ComponentActivity) {
 
         // Never auto-start camera until user explicitly requests it.
         var userPaused by remember { mutableStateOf(true) }
-        var zoomExpanded by remember { mutableStateOf(false) }
         var sessionNonce by remember { mutableIntStateOf(0) }
 
         LaunchedEffect(overlayCloseStopNonce) {
@@ -530,9 +529,6 @@ class CameraPanel(private val host: ComponentActivity) {
             totalRotation,
         )
 
-        val displayRes = if (isPanelStreaming) engineState.activeResolution ?: selectedResolution else selectedResolution
-        val displayFormat = if (isPanelStreaming) engineState.activeFormat ?: selectedFormat else selectedFormat
-        val displayFps = if (isPanelStreaming) engineState.activeFps ?: selectedFps else selectedFps
         val sourceTitle = selectedSource?.localizedTitle(context).orEmpty()
 
         val statusTitle = when {
@@ -559,7 +555,6 @@ class CameraPanel(private val host: ComponentActivity) {
         ) {
             val horizontalPad = if (maxWidth >= 680.dp) 24.dp else 14.dp
             val isWideWindow = maxWidth >= TWO_COLUMN_BREAKPOINT
-            val isTwoColumn = isWideWindow && !zoomExpanded
             val availableBodyHeight = (maxHeight - 106.dp).coerceAtLeast(320.dp)
 
             Column(
@@ -573,8 +568,7 @@ class CameraPanel(private val host: ComponentActivity) {
                 heading()
 
                 ResponsiveCameraLayout(
-                    isTwoColumn = isTwoColumn,
-                    zoomExpanded = zoomExpanded,
+                    isTwoColumn = isWideWindow,
                     targetTwoColumnHeight = availableBodyHeight,
                     horizontalSpacing = COLUMN_HORIZONTAL_SPACING,
                     verticalSpacing = CARD_VERTICAL_SPACING,
@@ -582,19 +576,7 @@ class CameraPanel(private val host: ComponentActivity) {
                         CameraStageCard(
                             statusTitle = statusTitle,
                             statusIsError = statusIsError,
-                            sourceTitle = sourceTitle,
-                            resolutionLabel = displayRes.label(),
-                            streamExtraLabel = buildString {
-                                if (isPanelStreaming && showFormatSelector && displayFormat != CameraStreamFormat.AUTO) {
-                                    append(displayFormat.localizedLabel(context))
-                                }
-                                if (isPanelStreaming && displayFps != null) {
-                                    if (isNotEmpty()) append(" · ")
-                                    append(displayFps.label(context))
-                                }
-                            },
                             isWideToolbar = isWideWindow,
-                            zoomExpanded = zoomExpanded,
                             controlsEnabled = !overlayActive,
                             userRotation = userRotation,
                             flipH = flipH,
@@ -602,7 +584,6 @@ class CameraPanel(private val host: ComponentActivity) {
                             scaleMode = scaleMode,
                             cardBorder = cardBorder,
                             tooltip = tooltip,
-                            onToggleZoom = { zoomExpanded = !zoomExpanded },
                             onRotate = {
                                 val nextRot = CameraGeometry.nextRotation(userRotation)
                                 userRotation = nextRot
@@ -883,13 +864,12 @@ class CameraPanel(private val host: ComponentActivity) {
 }
 
 /**
- * Keeps [stagePane] and [controlsPane] at fixed child indices across wide two-column, expanded,
- * and narrow single-column layouts so window resizing or zoom toggling never detaches the camera Surface.
+ * Keeps [stagePane] and [controlsPane] at fixed child indices across wide two-column and narrow
+ * single-column layouts so window resizing never detaches the camera Surface.
  */
 @Composable
 private fun ResponsiveCameraLayout(
     isTwoColumn: Boolean,
-    zoomExpanded: Boolean,
     targetTwoColumnHeight: Dp,
     horizontalSpacing: Dp,
     verticalSpacing: Dp,
@@ -940,13 +920,9 @@ private fun ResponsiveCameraLayout(
                 controlsPlaceable.placeRelative(stageW + hGap, 0)
             }
         } else {
-            val minStageH = if (zoomExpanded) 420.dp.roundToPx() else 300.dp.roundToPx()
-            val maxStageH = if (zoomExpanded) max(targetH, 540.dp.roundToPx()) else 520.dp.roundToPx()
-            val stageH = if (zoomExpanded) {
-                targetH.coerceIn(minStageH, maxStageH)
-            } else {
-                (targetH * 0.68f).roundToInt().coerceIn(minStageH, maxStageH)
-            }
+            val minStageH = 300.dp.roundToPx()
+            val maxStageH = 520.dp.roundToPx()
+            val stageH = (targetH * 0.68f).roundToInt().coerceIn(minStageH, maxStageH)
             val stagePlaceable = stageMeasurable.measure(
                 Constraints(
                     minWidth = totalW,
@@ -977,11 +953,7 @@ private fun ResponsiveCameraLayout(
 private fun CameraStageCard(
     statusTitle: String,
     statusIsError: Boolean,
-    sourceTitle: String,
-    resolutionLabel: String,
-    streamExtraLabel: String,
     isWideToolbar: Boolean,
-    zoomExpanded: Boolean,
     controlsEnabled: Boolean,
     userRotation: Int,
     flipH: Boolean,
@@ -989,7 +961,6 @@ private fun CameraStageCard(
     scaleMode: CameraScaleMode,
     cardBorder: Color,
     tooltip: @Composable (String, @Composable () -> Unit) -> Unit,
-    onToggleZoom: () -> Unit,
     onRotate: () -> Unit,
     onToggleFlipH: () -> Unit,
     onToggleFlipV: () -> Unit,
@@ -1013,37 +984,18 @@ private fun CameraStageCard(
                 .padding(CARD_PADDING),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Card Header: Live status + Expand/Restore icon button
-            Row(
+            // Card Header: Live status only
+            Text(
+                text = statusTitle,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = statusTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                val zoomTip = stringResource(if (zoomExpanded) R.string.cam_zoom_out else R.string.cam_zoom_in)
-                tooltip(stringResource(R.string.tip_cam_zoom)) {
-                    CompactToolButton(
-                        iconRes = R.drawable.ic_cam_expand,
-                        label = null,
-                        contentDescription = zoomTip,
-                        selected = zoomExpanded,
-                        enabled = true,
-                        cardBorder = cardBorder,
-                        onClick = onToggleZoom,
-                    )
-                }
-            }
+            )
 
-            // Live Camera Viewport (takes majority of card area)
+            // Live Camera Viewport (uses full remaining card area)
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -1051,31 +1003,6 @@ private fun CameraStageCard(
                 contentAlignment = Alignment.Center,
             ) {
                 viewportContent()
-            }
-
-            // Source + Active Resolution metadata line
-            if (sourceTitle.isNotEmpty() || resolutionLabel.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = sourceTitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = if (streamExtraLabel.isNotEmpty()) "$resolutionLabel · $streamExtraLabel" else resolutionLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
             }
 
             // Compact Bottom Toolbar: Rotate, Flip H, Flip V, Fit/Fill/Stretch
