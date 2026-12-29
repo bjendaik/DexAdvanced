@@ -1,8 +1,8 @@
 {
   "id": "spen",
   "title": "S Pen Air Mouse",
-  "version": "1.0.3-dev.1",
-  "releaseState": "dev",
+  "version": "1.0.3",
+  "releaseState": "stable",
   "distributionApproved": true,
   "description": "Use a compatible Samsung S Pen as a pointer.",
   "minSdk": 31,
@@ -13,7 +13,7 @@
   "resources": ["bluetooth.spen", "input.virtual.mouse"],
   "capabilities": [],
   "releaseNotes": {
-    "version": "1.0.3-dev.1",
+    "version": "1.0.3",
     "releaseDate": "2026-12-29",
     "translations": {
       "en": {
@@ -22,7 +22,7 @@
           "Fixed oversized colored blocks appearing in the two-column Samsung DeX layout by giving every divider a dedicated 1dp LayoutParams and fixed-height DividerView instead of overwriting height with WRAP_CONTENT."
         ],
         "improvements": [
-          "Aligned the responsive two-column layout with Display Control using a 1:1.2 left/right column ratio and top-aligned WRAP_CONTENT cards that adapt smoothly when resizing DeX windows without restarting active S Pen sessions. DEV build pending real-device verification."
+          "Aligned the responsive two-column layout with Display Control using a 1:1.2 left/right column ratio and top-aligned WRAP_CONTENT cards that adapt smoothly when resizing DeX windows without restarting active S Pen sessions or losing settings."
         ]
       },
       "vi": {
@@ -31,7 +31,7 @@
           "Khắc phục lỗi xuất hiện các khối màu lớn trong bố cục hai cột trên Samsung DeX bằng cách cấp LayoutParams riêng cố định chiều cao 1dp và DividerView khóa đúng 1dp cho mọi đường phân cách thay vì ghi đè bằng WRAP_CONTENT."
         ],
         "improvements": [
-          "Đồng bộ tỷ lệ hai cột 1:1.2 tương tự Display Control với card tự co theo nội dung và tự thích ứng mượt khi thay đổi kích thước cửa sổ DeX mà không khởi động lại phiên S Pen. Bản DEV đang chờ nghiệm thu thực tế trên thiết bị."
+          "Đồng bộ tỷ lệ hai cột 1:1.2 tương tự Display Control với card tự co theo nội dung và tự thích ứng mượt khi thay đổi kích thước cửa sổ DeX mà không khởi động lại phiên S Pen hay làm mất cấu hình."
         ]
       }
     }
