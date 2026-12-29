@@ -352,13 +352,19 @@ class SamsungWallpaperCompatTest {
         assertTrue(FreezeDiagnostics.shouldTriggerRecovery(stallCount = 2, nowMs = 160_000L, lastRecoveryMs = 100_000L, consecutiveUnconfirmedRecoveries = 1))
         assertFalse(FreezeDiagnostics.shouldTriggerRecovery(stallCount = 2, nowMs = 300_000L, lastRecoveryMs = 100_000L, consecutiveUnconfirmedRecoveries = 2))
 
-        // Stop guard cleanly reports stopped state
-        val guard = DexWallpaperGuardService()
-        val stopResp = guard.stopGuard()
+        // Start & stop guard session cleanly when disabling module (pure JVM, no Binder stub)
+        val guardSession = GuardSessionState()
+        assertEquals("SKIPPED:WATCHDOG_DISABLED", guardSession.tryStart(77, watchdogEnabled = false))
+        assertEquals("ERROR:NO_DEX_DISPLAY", guardSession.tryStart(0, watchdogEnabled = true))
+        val started = guardSession.tryStart(77, watchdogEnabled = true)
+        assertTrue(started.startsWith("OK:STARTED"))
+        assertTrue(GuardStatusSnapshot.parse(guardSession.formatStatus())!!.running)
+        val stopResp = guardSession.markStopped()
         assertTrue(stopResp.startsWith("OK:STOPPED"))
-        val parsed = GuardStatusSnapshot.parse(guard.readStatus())!!
+        val parsed = GuardStatusSnapshot.parse(guardSession.formatStatus())!!
         assertFalse(parsed.running)
         assertEquals("stopped", parsed.note)
+        assertEquals(77, parsed.displayId)
 
         // Host resume recovery triggers only when watchdog reports stalled/failed, never while playing
         assertFalse(DexWallpaperController.shouldRecoverOnHostResume(GuardStatusSnapshot(running = true, playback = "PLAYING", note = "playing:frames=60")))

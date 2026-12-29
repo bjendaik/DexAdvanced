@@ -26,76 +26,49 @@ import kotlin.system.exitProcess
  *   subsequent frame progression after recovery.
  * - Serializes recovery calls against [stopGuard] so controller and watchdog never overlap.
  */
-class DexWallpaperGuardService @JvmOverloads constructor(
-    @Suppress("unused") private val context: Context? = null,
-) : IDexWallpaperGuard.Stub() {
+/** Pure JVM-testable state holder for [DexWallpaperGuardService] start/stop/status transitions. */
+internal class GuardSessionState {
+    val running = AtomicBoolean(false)
+    val targetDisplayId = AtomicInteger(-1)
+    val recoveryCount = AtomicInteger(0)
+    val confirmedRecoveries = AtomicInteger(0)
+    val unconfirmedRecoveriesCount = AtomicInteger(0)
+    val lastRecoveryMs = AtomicLong(0L)
+    val lastCheckMs = AtomicLong(0L)
 
-    private val running = AtomicBoolean(false)
-    private val operationLock = Any()
-    private val targetDisplayId = AtomicInteger(-1)
-    private val recoveryCount = AtomicInteger(0)
-    private val confirmedRecoveries = AtomicInteger(0)
-    private val unconfirmedRecoveriesCount = AtomicInteger(0)
-    private val lastRecoveryMs = AtomicLong(0L)
-    private val lastCheckMs = AtomicLong(0L)
+    @Volatile var lastStateNote: String = "idle"
+    @Volatile var lastPlaybackStatus: String = "idle"
+    @Volatile var lastVisibility: String = "UNKNOWN"
+    @Volatile var lastLayerName: String = ""
+    @Volatile var lastValidFrames: Int = 0
+    @Volatile var lastPresentNs: String = "none"
+    @Volatile var lastRecoveryReason: String = "none"
+    @Volatile var lastRecoveryBefore: String = "none"
+    @Volatile var lastRecoveryAfter: String = "none"
+    @Volatile var lastApiProfile: String = "unknown"
 
-    @Volatile
-    private var lastStateNote: String = "idle"
-    @Volatile
-    private var lastPlaybackStatus: String = "idle"
-    @Volatile
-    private var lastVisibility: String = "UNKNOWN"
-    @Volatile
-    private var lastLayerName: String = ""
-    @Volatile
-    private var lastValidFrames: Int = 0
-    @Volatile
-    private var lastPresentNs: String = "none"
-    @Volatile
-    private var lastRecoveryReason: String = "none"
-    @Volatile
-    private var lastRecoveryBefore: String = "none"
-    @Volatile
-    private var lastRecoveryAfter: String = "none"
-    @Volatile
-    private var lastApiProfile: String = "unknown"
-    @Volatile
-    private var worker: Thread? = null
-
-    override fun startGuard(dexDisplayId: Int): String {
-        if (!WallpaperLogic.WATCHDOG_ENABLED) {
+    fun tryStart(dexDisplayId: Int, watchdogEnabled: Boolean = WallpaperLogic.WATCHDOG_ENABLED): String {
+        if (!watchdogEnabled) {
             lastStateNote = "disabled"
             return "SKIPPED:WATCHDOG_DISABLED"
         }
         if (dexDisplayId <= 0) return "ERROR:NO_DEX_DISPLAY"
         targetDisplayId.set(dexDisplayId)
-        if (running.compareAndSet(false, true)) {
-            appendLog("START displayId=$dexDisplayId")
-            worker = Thread({ monitorLoop() }, "dwp_guard_v2_loop").apply {
-                isDaemon = true
-                priority = Thread.MIN_PRIORITY
-                start()
-            }
-            return "OK:STARTED|displayId=$dexDisplayId"
+        return if (running.compareAndSet(false, true)) {
+            lastStateNote = "starting"
+            "OK:STARTED|displayId=$dexDisplayId"
+        } else {
+            "OK:ALREADY_RUNNING|displayId=${targetDisplayId.get()}|recoveries=${recoveryCount.get()}"
         }
-        return "OK:ALREADY_RUNNING|displayId=${targetDisplayId.get()}|recoveries=${recoveryCount.get()}"
     }
 
-    override fun stopGuard(): String {
+    fun markStopped(): String {
         running.set(false)
-        val currentWorker = worker
-        currentWorker?.interrupt()
-        // Wait for any in-flight recovery Binder call to finish before returning to controller.
-        synchronized(operationLock) {
-            lastStateNote = "stopped"
-        }
-        runCatching { currentWorker?.join(500L) }
-        worker = null
-        appendLog("STOP")
+        lastStateNote = "stopped"
         return "OK:STOPPED|recoveries=${recoveryCount.get()}|confirmed=${confirmedRecoveries.get()}"
     }
 
-    override fun readStatus(): String = buildString {
+    fun formatStatus(): String = buildString {
         append("running=").append(running.get())
         append("|displayId=").append(targetDisplayId.get())
         append("|recoveries=").append(recoveryCount.get())
@@ -103,17 +76,98 @@ class DexWallpaperGuardService @JvmOverloads constructor(
         append("|unconfirmed=").append(unconfirmedRecoveriesCount.get())
         append("|lastRecoveryMs=").append(lastRecoveryMs.get())
         append("|lastCheckMs=").append(lastCheckMs.get())
-        append("|playback=").append(sanitizeField(lastPlaybackStatus))
-        append("|vis=").append(sanitizeField(lastVisibility))
-        append("|layer=").append(sanitizeField(lastLayerName))
+        append("|playback=").append(sanitize(lastPlaybackStatus))
+        append("|vis=").append(sanitize(lastVisibility))
+        append("|layer=").append(sanitize(lastLayerName))
         append("|frames=").append(lastValidFrames)
-        append("|ns=").append(sanitizeField(lastPresentNs))
-        append("|reason=").append(sanitizeField(lastRecoveryReason))
-        append("|before=").append(sanitizeField(lastRecoveryBefore))
-        append("|after=").append(sanitizeField(lastRecoveryAfter))
-        append("|api=").append(sanitizeField(lastApiProfile))
-        append("|note=").append(sanitizeField(lastStateNote))
+        append("|ns=").append(sanitize(lastPresentNs))
+        append("|reason=").append(sanitize(lastRecoveryReason))
+        append("|before=").append(sanitize(lastRecoveryBefore))
+        append("|after=").append(sanitize(lastRecoveryAfter))
+        append("|api=").append(sanitize(lastApiProfile))
+        append("|note=").append(sanitize(lastStateNote))
     }
+
+    private fun sanitize(value: String): String =
+        value.replace('|', ';').replace('\n', ' ').replace('\r', ' ').trim()
+}
+
+class DexWallpaperGuardService @JvmOverloads constructor(
+    @Suppress("unused") private val context: Context? = null,
+) : IDexWallpaperGuard.Stub() {
+
+    private val session = GuardSessionState()
+    private val running get() = session.running
+    private val operationLock = Any()
+    private val targetDisplayId get() = session.targetDisplayId
+    private val recoveryCount get() = session.recoveryCount
+    private val confirmedRecoveries get() = session.confirmedRecoveries
+    private val unconfirmedRecoveriesCount get() = session.unconfirmedRecoveriesCount
+    private val lastRecoveryMs get() = session.lastRecoveryMs
+    private val lastCheckMs get() = session.lastCheckMs
+
+    private var lastStateNote: String
+        get() = session.lastStateNote
+        set(value) { session.lastStateNote = value }
+    private var lastPlaybackStatus: String
+        get() = session.lastPlaybackStatus
+        set(value) { session.lastPlaybackStatus = value }
+    private var lastVisibility: String
+        get() = session.lastVisibility
+        set(value) { session.lastVisibility = value }
+    private var lastLayerName: String
+        get() = session.lastLayerName
+        set(value) { session.lastLayerName = value }
+    private var lastValidFrames: Int
+        get() = session.lastValidFrames
+        set(value) { session.lastValidFrames = value }
+    private var lastPresentNs: String
+        get() = session.lastPresentNs
+        set(value) { session.lastPresentNs = value }
+    private var lastRecoveryReason: String
+        get() = session.lastRecoveryReason
+        set(value) { session.lastRecoveryReason = value }
+    private var lastRecoveryBefore: String
+        get() = session.lastRecoveryBefore
+        set(value) { session.lastRecoveryBefore = value }
+    private var lastRecoveryAfter: String
+        get() = session.lastRecoveryAfter
+        set(value) { session.lastRecoveryAfter = value }
+    private var lastApiProfile: String
+        get() = session.lastApiProfile
+        set(value) { session.lastApiProfile = value }
+
+    @Volatile
+    private var worker: Thread? = null
+
+    override fun startGuard(dexDisplayId: Int): String {
+        val result = session.tryStart(dexDisplayId)
+        if (result.startsWith("OK:STARTED")) {
+            appendLog("START displayId=$dexDisplayId")
+            worker = Thread({ monitorLoop() }, "dwp_guard_v2_loop").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+                start()
+            }
+        }
+        return result
+    }
+
+    override fun stopGuard(): String {
+        running.set(false)
+        val currentWorker = worker
+        currentWorker?.interrupt()
+        // Wait for any in-flight recovery Binder call to finish before returning to controller.
+        val result = synchronized(operationLock) {
+            session.markStopped()
+        }
+        runCatching { currentWorker?.join(500L) }
+        worker = null
+        appendLog("STOP")
+        return result
+    }
+
+    override fun readStatus(): String = session.formatStatus()
 
     override fun destroy() {
         running.set(false)
