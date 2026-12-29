@@ -201,7 +201,7 @@ object WallpaperLogic {
         }
     }
 
-    const val WATCHDOG_ENABLED = false
+    const val WATCHDOG_ENABLED = true
     const val ACTIVE_VIDEO_PATH = "/data/local/tmp/dexwallpaper_active.mp4"
     const val ACTIVE_VIDEO_TMP_PATH = "/data/local/tmp/dexwallpaper_active.mp4.tmp"
     const val LEGACY_POC_VIDEO_PATH = "/data/local/tmp/dexwp_poc.mp4"
@@ -231,23 +231,105 @@ object WallpaperLogic {
                 map[part.substring(0, eq).trim()] = part.substring(eq + 1).trim()
             }
         }
+        val dexType = map["dexType"]?.toIntOrNull() ?: -1
+        val inferredTypeStatus = when {
+            map.containsKey("dexTypeStatus") -> map["dexTypeStatus"].orEmpty().ifBlank { "unknown" }
+            map.containsKey("dexType") && dexType >= 0 -> ApiCallStatus.OK.wire
+            else -> "unknown"
+        }
+        val inferredPathStatus = when {
+            map.containsKey("videoPathStatus") -> map["videoPathStatus"].orEmpty().ifBlank { "unknown" }
+            map.containsKey("videoPath") -> ApiCallStatus.OK.wire
+            else -> "unknown"
+        }
         return ActiveVideoState(
-            dexType = map["dexType"]?.toIntOrNull() ?: -1,
+            dexType = dexType,
+            dexTypeStatus = inferredTypeStatus,
+            dexTypeSignature = map["dexTypeSig"].orEmpty(),
             videoPath = map["videoPath"]?.takeIf { it.isNotBlank() && it != "null" },
+            videoPathStatus = inferredPathStatus,
             stagedExists = map["stagedExists"]?.toBooleanStrictOrNull() ?: false,
             stagedSize = map["stagedSize"]?.toLongOrNull() ?: 0L,
             phoneSummary = map["phone"].orEmpty(),
+            apiProfile = map["api"].orEmpty(),
         )
     }
+
+    /**
+     * Classifies DeX wallpaper (`which=9`) ownership without conflating ownership with active playback.
+     *
+     * Rules:
+     * - Distinguishes verified module ownership, verified non-module wallpaper, and unknown API incompatibility.
+     * - If `dexType == -1` (firmware returned -1 or `semGetWallpaperType` failed/missing) AND `getVideoFilePath(9)`
+     *   points to our managed DeX video path AND the staged video file exists, treat as [WallpaperOwnership.MANAGED_ACTIVE].
+     * - If `semGetWallpaperType(9)` succeeded with a non-video type (e.g., 0=image, 7=live) or `getVideoFilePath(9)`
+     *   points to a different non-managed path, treat as [WallpaperOwnership.NOT_MANAGED].
+     * - If both APIs failed/missing or cannot verify ownership, return [WallpaperOwnership.UNKNOWN_API_INCOMPATIBLE].
+     */
+    fun evaluateOwnership(state: ActiveVideoState): WallpaperOwnership {
+        val hasManagedPath = isManagedVideoPath(state.videoPath)
+        val hasNonManagedPath = !state.videoPath.isNullOrBlank() && !hasManagedPath
+        val typeOk = state.dexTypeStatus.equals(ApiCallStatus.OK.wire, ignoreCase = true) ||
+            (state.dexTypeStatus == "unknown" && state.dexType >= 0)
+        val pathOk = state.videoPathStatus.equals(ApiCallStatus.OK.wire, ignoreCase = true)
+        val typeUnavailable = state.dexTypeStatus.equals(ApiCallStatus.API_MISSING.wire, ignoreCase = true) ||
+            state.dexTypeStatus.equals(ApiCallStatus.CALL_ERROR.wire, ignoreCase = true) ||
+            state.dexTypeStatus == "unknown"
+        val pathUnavailable = state.videoPathStatus.equals(ApiCallStatus.API_MISSING.wire, ignoreCase = true) ||
+            state.videoPathStatus.equals(ApiCallStatus.CALL_ERROR.wire, ignoreCase = true) ||
+            state.videoPathStatus == "unknown"
+
+        if (hasNonManagedPath) {
+            return WallpaperOwnership.NOT_MANAGED
+        }
+        if (typeOk && state.dexType != SamsungWallpaperCompat.WALLPAPER_TYPE_VIDEO && state.dexType != -1) {
+            return WallpaperOwnership.NOT_MANAGED
+        }
+        if (typeOk && state.dexType == SamsungWallpaperCompat.WALLPAPER_TYPE_VIDEO && hasManagedPath) {
+            return WallpaperOwnership.MANAGED_ACTIVE
+        }
+        if (hasManagedPath && (state.dexType == -1 || typeUnavailable)) {
+            return if (state.stagedExists) WallpaperOwnership.MANAGED_ACTIVE else WallpaperOwnership.NOT_MANAGED
+        }
+        if (pathOk && state.videoPath.isNullOrBlank()) {
+            return WallpaperOwnership.NOT_MANAGED
+        }
+        if (typeOk && state.dexType == SamsungWallpaperCompat.WALLPAPER_TYPE_VIDEO && pathUnavailable) {
+            return WallpaperOwnership.UNKNOWN_API_INCOMPATIBLE
+        }
+        if (typeUnavailable && pathUnavailable) {
+            return WallpaperOwnership.UNKNOWN_API_INCOMPATIBLE
+        }
+        return WallpaperOwnership.UNKNOWN_API_INCOMPATIBLE
+    }
+}
+
+enum class WallpaperOwnership {
+    MANAGED_ACTIVE,
+    NOT_MANAGED,
+    UNKNOWN_API_INCOMPATIBLE,
 }
 
 data class ActiveVideoState(
     val dexType: Int = -1,
+    val dexTypeStatus: String = "unknown",
+    val dexTypeSignature: String = "",
     val videoPath: String? = null,
+    val videoPathStatus: String = "unknown",
     val stagedExists: Boolean = false,
     val stagedSize: Long = 0L,
     val phoneSummary: String = "",
+    val apiProfile: String = "",
 ) {
+    val ownership: WallpaperOwnership
+        get() = WallpaperLogic.evaluateOwnership(this)
+
     val isManagedActive: Boolean
-        get() = dexType == 8 && WallpaperLogic.isManagedVideoPath(videoPath)
+        get() = ownership == WallpaperOwnership.MANAGED_ACTIVE
+
+    val isNotManaged: Boolean
+        get() = ownership == WallpaperOwnership.NOT_MANAGED
+
+    val isOwnershipUnknown: Boolean
+        get() = ownership == WallpaperOwnership.UNKNOWN_API_INCOMPATIBLE
 }

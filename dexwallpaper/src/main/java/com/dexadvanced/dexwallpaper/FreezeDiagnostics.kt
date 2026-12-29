@@ -37,28 +37,46 @@ object FreezeDiagnostics {
     const val META_END = "--- FREEZE_META_END ---"
     private const val MAX_VALID_TIMESTAMP = Long.MAX_VALUE - 1_000_000L
 
-    /** Extracts the active desktop SYSTEM wallpaper SurfaceFlinger layer name (`9_desktop|system`), never lock (`10_desktop|lock`). */
+    private const val MIN_REFRESH_PERIOD_NS = 1_000_000L       // 1000 Hz upper bound
+    private const val MAX_REFRESH_PERIOD_NS = 1_000_000_000L   // 1 Hz lower bound
+
+    /** Extracts the active desktop SYSTEM wallpaper SurfaceFlinger layer name (`9_desktop|system`), never lock (`10_desktop|lock`) or phone. */
     fun extractWallpaperLayerName(sfListOutput: String): String? {
-        val lines = sfListOutput.lineSequence().map { it.trim() }.toList()
-        fun isLock(line: String): Boolean {
+        val lines = sfListOutput.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        fun isExcluded(line: String): Boolean {
             val low = line.lowercase()
-            return low.contains("|lock") || low.contains("10_desktop")
+            return low.contains("|lock") ||
+                low.contains("10_desktop") ||
+                low.contains("keyguard") ||
+                low.contains("lockscreen") ||
+                low.contains("_phone") ||
+                low.contains("phone|") ||
+                low.contains("5_phone") ||
+                low.contains("7_phone")
         }
         val preferred = lines.firstOrNull { line ->
             line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
                 line.contains("9_desktop", ignoreCase = true) &&
-                !isLock(line)
+                !isExcluded(line)
         } ?: lines.firstOrNull { line ->
             line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
-                line.contains("desktop|system", ignoreCase = true)
+                line.contains("desktop|system", ignoreCase = true) &&
+                !isExcluded(line)
         } ?: lines.firstOrNull { line ->
             line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
                 line.contains("desktop", ignoreCase = true) &&
-                !isLock(line)
+                !isExcluded(line)
         } ?: lines.firstOrNull { line ->
             line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
                 line.contains("9_", ignoreCase = true) &&
-                !isLock(line)
+                !isExcluded(line)
+        } ?: lines.firstOrNull { line ->
+            val low = line.lowercase()
+            low.contains("desktop") &&
+                (low.contains("wallpaper") || low.contains("videowallpaper")) &&
+                !low.contains("launcher") &&
+                !low.contains("taskbar") &&
+                !isExcluded(line)
         } ?: return null
 
         // Format is typically: RequestedLayerState{<LayerName>#<id> parentId=...}
@@ -105,28 +123,85 @@ object FreezeDiagnostics {
     }
 
     /**
+     * Strictly parses `dumpsys SurfaceFlinger --latency <layer>` output.
+     * Row 0 must be a valid positive display refresh period (ns); subsequent rows must have 3 integer columns:
+     * desiredPresentTime, actualPresentTime, frameReadyTime (ns).
+     * Rejects empty, error, or malformed output with `validFormat = false`.
+     */
+    fun parseLatency(latencyOutput: String): LatencyParseResult {
+        val rows = latencyOutput.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        if (rows.size < 2) {
+            return LatencyParseResult(validFormat = false, refreshPeriodNs = -1L, dataRowCount = 0, validFrames = 0, lastPresentNs = "none")
+        }
+        val refreshPeriodNs = rows[0].toLongOrNull() ?: -1L
+        if (refreshPeriodNs !in MIN_REFRESH_PERIOD_NS..MAX_REFRESH_PERIOD_NS) {
+            return LatencyParseResult(validFormat = false, refreshPeriodNs = refreshPeriodNs, dataRowCount = 0, validFrames = 0, lastPresentNs = "none")
+        }
+        var dataRows = 0
+        var validCount = 0
+        var latestPresentNs = -1L
+        for (i in 1 until rows.size) {
+            val cols = rows[i].split(Regex("\\s+"))
+            if (cols.size != 3) continue
+            val desired = cols[0].toLongOrNull() ?: continue
+            val actual = cols[1].toLongOrNull() ?: continue
+            val ready = cols[2].toLongOrNull() ?: continue
+            if (desired < 0L || actual < 0L || ready < 0L) continue
+            dataRows++
+            if (actual in 1L..MAX_VALID_TIMESTAMP) {
+                validCount++
+                if (actual > latestPresentNs) {
+                    latestPresentNs = actual
+                }
+            }
+        }
+        if (dataRows == 0) {
+            return LatencyParseResult(validFormat = false, refreshPeriodNs = refreshPeriodNs, dataRowCount = 0, validFrames = 0, lastPresentNs = "none")
+        }
+        val latestStr = if (latestPresentNs > 0L) latestPresentNs.toString() else "none"
+        return LatencyParseResult(
+            validFormat = true,
+            refreshPeriodNs = refreshPeriodNs,
+            dataRowCount = dataRows,
+            validFrames = validCount,
+            lastPresentNs = latestStr,
+        )
+    }
+
+    /**
      * Parses `dumpsys SurfaceFlinger --latency <layer>` output.
      * Row 0 is the display refresh period (ns); subsequent rows have 3 columns:
      * desiredPresentTime, actualPresentTime, frameReadyTime (ns).
      */
     fun summarizeLatency(latencyOutput: String): Pair<Int, String> {
-        var validCount = 0
-        var latestPresentNs = -1L
-        val rows = latencyOutput.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-        for (i in 1 until rows.size) {
-            val cols = rows[i].split(Regex("\\s+"))
-            if (cols.size >= 2) {
-                val actual = cols[1].toLongOrNull() ?: continue
-                if (actual in 1L..MAX_VALID_TIMESTAMP) {
-                    validCount++
-                    if (actual > latestPresentNs) {
-                        latestPresentNs = actual
-                    }
-                }
+        val parsed = parseLatency(latencyOutput)
+        return parsed.validFrames to parsed.lastPresentNs
+    }
+
+    /**
+     * Evaluates playback progression from a parsed SurfaceFlinger latency sample.
+     * Never classifies missing, malformed, inaccessible, or never-initialized SurfaceFlinger data as stalled.
+     */
+    fun evaluatePlayback(prevPresentNs: String, sample: LatencyParseResult): PlaybackCheckStatus {
+        if (!sample.validFormat) return PlaybackCheckStatus.INVALID_OR_UNAVAILABLE
+        val hasBaseline = prevPresentNs.isNotBlank() && prevPresentNs != "none" && prevPresentNs.toLongOrNull() != null
+        if (sample.validFrames > 0) {
+            val currNs = sample.lastPresentNs.toLongOrNull() ?: return PlaybackCheckStatus.INVALID_OR_UNAVAILABLE
+            if (!hasBaseline) return PlaybackCheckStatus.BASELINE_RECORDED
+            val prevNs = prevPresentNs.toLong()
+            return when {
+                currNs > prevNs -> PlaybackCheckStatus.PLAYING
+                currNs == prevNs -> PlaybackCheckStatus.STALLED
+                else -> PlaybackCheckStatus.BASELINE_RECORDED // Layer/clock reset; re-baseline safely.
             }
         }
-        val latestStr = if (latestPresentNs > 0L) latestPresentNs.toString() else "none"
-        return validCount to latestStr
+        // validFrames == 0 with a valid SurfaceFlinger ring buffer:
+        // only treat as STALLED if we previously observed real frames on this layer!
+        return if (hasBaseline && sample.dataRowCount > 0) {
+            PlaybackCheckStatus.STALLED
+        } else {
+            PlaybackCheckStatus.INVALID_OR_UNAVAILABLE
+        }
     }
 
     fun serializeSnapshot(s: FreezeSnapshot): String = buildString {
@@ -295,11 +370,78 @@ object FreezeDiagnostics {
         return ""
     }
 
-    /** True when SurfaceFlinger latency indicates no new frames are being presented. */
+    /**
+     * True when SurfaceFlinger latency indicates a genuine frame stall relative to a previously observed frame.
+     * Never treats missing/uninitialized baseline (`prevPresentNs` blank or `"none"`) as a stall.
+     */
     fun isStallDetected(prevPresentNs: String, currValidFrames: Int, currPresentNs: String): Boolean {
+        val hasBaseline = prevPresentNs.isNotBlank() && prevPresentNs != "none" && prevPresentNs.toLongOrNull() != null
+        if (!hasBaseline) return false
         if (currValidFrames <= 0) return true
-        if (prevPresentNs.isNotBlank() && prevPresentNs != "none" && currPresentNs == prevPresentNs) {
-            return true
+        return currPresentNs == prevPresentNs
+    }
+
+    /**
+     * Parses `dumpsys window windows` to determine whether the DeX wallpaper window on [dexDisplayId]
+     * is currently visible or hidden/occluded (e.g., covered by a maximized app or offscreen).
+     */
+    fun extractWallpaperVisibility(windowDump: String, dexDisplayId: Int): WallpaperVisibility {
+        if (windowDump.isBlank() || dexDisplayId <= 0) return WallpaperVisibility.UNKNOWN
+        val lines = windowDump.lines()
+        val blocks = mutableListOf<List<String>>()
+        var current = mutableListOf<String>()
+        for (raw in lines) {
+            val trimmed = raw.trim()
+            if (trimmed.startsWith("Window #")) {
+                if (current.isNotEmpty()) blocks += current
+                current = mutableListOf(trimmed)
+            } else if (current.isNotEmpty()) {
+                current += trimmed
+            }
+        }
+        if (current.isNotEmpty()) blocks += current
+
+        for (block in blocks) {
+            val text = block.joinToString("\n")
+            val low = text.lowercase()
+            val matchesDisplay = Regex("""\b(?:mDisplayId|displayId)\s*=\s*$dexDisplayId\b""").containsMatchIn(text)
+            if (!matchesDisplay) continue
+            val isWallpaperWindow = text.contains("ty=WALLPAPER") ||
+                text.contains("mIsWallpaper=true") ||
+                low.contains("imagewallpaper") ||
+                low.contains("wallpaperservice")
+            if (!isWallpaperWindow) continue
+            if (low.contains("keyguard") || low.contains("lockscreen")) continue
+
+            val hidden = text.contains("isVisible=false") ||
+                text.contains("isOnScreen=false") ||
+                text.contains("mHasSurface=false") ||
+                text.contains("mShown=false") ||
+                text.contains("mViewVisibility=0x8") ||
+                text.contains("mViewVisibility=0x4")
+            if (hidden) return WallpaperVisibility.HIDDEN_OR_OCCLUDED
+
+            val visible = text.contains("isVisible=true") ||
+                (text.contains("isOnScreen=true") &&
+                    text.contains("mHasSurface=true") &&
+                    text.contains("mViewVisibility=0x0"))
+            if (visible) return WallpaperVisibility.VISIBLE
+        }
+        return WallpaperVisibility.UNKNOWN
+    }
+
+    /**
+     * Returns true only when the DeX display itself is confirmed ON (or wakefulness is Awake when
+     * per-display state is unavailable). Returns false if DeX display is OFF/DOZE or state is unreadable.
+     */
+    fun isDexScreenActive(dexDisplayState: String, wakefulness: String): Boolean {
+        val cleanDex = dexDisplayState.trim()
+        if (cleanDex.isNotEmpty()) {
+            return cleanDex.equals("ON", ignoreCase = true)
+        }
+        val cleanWake = wakefulness.trim()
+        if (cleanWake.isNotEmpty()) {
+            return cleanWake.equals("Awake", ignoreCase = true)
         }
         return false
     }
@@ -332,4 +474,25 @@ object FreezeDiagnostics {
 
     private fun sanitize(value: String): String =
         value.replace('\n', ' ').replace('\r', ' ').trim()
+}
+
+data class LatencyParseResult(
+    val validFormat: Boolean,
+    val refreshPeriodNs: Long,
+    val dataRowCount: Int,
+    val validFrames: Int,
+    val lastPresentNs: String,
+)
+
+enum class PlaybackCheckStatus {
+    PLAYING,
+    BASELINE_RECORDED,
+    STALLED,
+    INVALID_OR_UNAVAILABLE,
+}
+
+enum class WallpaperVisibility {
+    VISIBLE,
+    HIDDEN_OR_OCCLUDED,
+    UNKNOWN,
 }

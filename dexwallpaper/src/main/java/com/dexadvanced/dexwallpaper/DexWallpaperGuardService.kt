@@ -1,8 +1,6 @@
 package com.dexadvanced.dexwallpaper
 
 import android.content.Context
-import android.os.Bundle
-import android.os.IBinder
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
@@ -15,26 +13,52 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.system.exitProcess
 
 /**
- * Lightweight Shizuku UID 2000 daemon that watches the active DeX wallpaper layer
- * (`Wallpaper BBQ wrapper 9_desktop|system`) via `dumpsys SurfaceFlinger --latency`.
+ * Lightweight Shizuku UID 2000 daemon (`:dwp_guard_v2`) that monitors the active DeX wallpaper layer
+ * via `dumpsys SurfaceFlinger --latency` and recovers only after confirming a genuine frame stall.
  *
  * Design guarantees:
- * - Zero WakeLock, zero fake input, zero system power-saving overrides.
- * - Zero blind periodic 5-minute reapply timer: only recovers after confirming real frame stall.
- * - Reuses `/data/local/tmp/dexwallpaper_active.mp4` directly (no re-encode, no clearWallpaper(9), no flicker).
- * - Exits cleanly if DeX disconnects, user switches wallpaper in Settings, active MP4 is deleted, or stopGuard() is called.
+ * - Zero WakeLock, zero fake input, zero blind periodic reapply timer.
+ * - Uses [SamsungWallpaperCompat] and [WallpaperLogic.evaluateOwnership] so `dexType=-1` with a
+ *   verified managed DeX video path works reliably without false exits.
+ * - Never treats missing/invalid/unavailable SurfaceFlinger data, occluded wallpaper, or display-off
+ *   as a video stall.
+ * - Recovers via no-clear `setVideoWallpaper(which=9)` only, preserving phone wallpaper and confirming
+ *   subsequent frame progression after recovery.
+ * - Serializes recovery calls against [stopGuard] so controller and watchdog never overlap.
  */
 class DexWallpaperGuardService @JvmOverloads constructor(
     @Suppress("unused") private val context: Context? = null,
 ) : IDexWallpaperGuard.Stub() {
 
     private val running = AtomicBoolean(false)
+    private val operationLock = Any()
     private val targetDisplayId = AtomicInteger(-1)
     private val recoveryCount = AtomicInteger(0)
+    private val confirmedRecoveries = AtomicInteger(0)
+    private val unconfirmedRecoveriesCount = AtomicInteger(0)
     private val lastRecoveryMs = AtomicLong(0L)
     private val lastCheckMs = AtomicLong(0L)
+
     @Volatile
     private var lastStateNote: String = "idle"
+    @Volatile
+    private var lastPlaybackStatus: String = "idle"
+    @Volatile
+    private var lastVisibility: String = "UNKNOWN"
+    @Volatile
+    private var lastLayerName: String = ""
+    @Volatile
+    private var lastValidFrames: Int = 0
+    @Volatile
+    private var lastPresentNs: String = "none"
+    @Volatile
+    private var lastRecoveryReason: String = "none"
+    @Volatile
+    private var lastRecoveryBefore: String = "none"
+    @Volatile
+    private var lastRecoveryAfter: String = "none"
+    @Volatile
+    private var lastApiProfile: String = "unknown"
     @Volatile
     private var worker: Thread? = null
 
@@ -47,7 +71,7 @@ class DexWallpaperGuardService @JvmOverloads constructor(
         targetDisplayId.set(dexDisplayId)
         if (running.compareAndSet(false, true)) {
             appendLog("START displayId=$dexDisplayId")
-            worker = Thread({ monitorLoop() }, "dwp_guard_loop").apply {
+            worker = Thread({ monitorLoop() }, "dwp_guard_v2_loop").apply {
                 isDaemon = true
                 priority = Thread.MIN_PRIORITY
                 start()
@@ -59,20 +83,42 @@ class DexWallpaperGuardService @JvmOverloads constructor(
 
     override fun stopGuard(): String {
         running.set(false)
-        worker?.interrupt()
+        val currentWorker = worker
+        currentWorker?.interrupt()
+        // Wait for any in-flight recovery Binder call to finish before returning to controller.
+        synchronized(operationLock) {
+            lastStateNote = "stopped"
+        }
+        runCatching { currentWorker?.join(500L) }
         worker = null
-        lastStateNote = "stopped"
         appendLog("STOP")
-        return "OK:STOPPED|recoveries=${recoveryCount.get()}"
+        return "OK:STOPPED|recoveries=${recoveryCount.get()}|confirmed=${confirmedRecoveries.get()}"
     }
 
-    override fun readStatus(): String =
-        "running=${running.get()}|displayId=${targetDisplayId.get()}|recoveries=${recoveryCount.get()}|" +
-            "lastRecoveryMs=${lastRecoveryMs.get()}|lastCheckMs=${lastCheckMs.get()}|note=$lastStateNote"
+    override fun readStatus(): String = buildString {
+        append("running=").append(running.get())
+        append("|displayId=").append(targetDisplayId.get())
+        append("|recoveries=").append(recoveryCount.get())
+        append("|confirmed=").append(confirmedRecoveries.get())
+        append("|unconfirmed=").append(unconfirmedRecoveriesCount.get())
+        append("|lastRecoveryMs=").append(lastRecoveryMs.get())
+        append("|lastCheckMs=").append(lastCheckMs.get())
+        append("|playback=").append(sanitizeField(lastPlaybackStatus))
+        append("|vis=").append(sanitizeField(lastVisibility))
+        append("|layer=").append(sanitizeField(lastLayerName))
+        append("|frames=").append(lastValidFrames)
+        append("|ns=").append(sanitizeField(lastPresentNs))
+        append("|reason=").append(sanitizeField(lastRecoveryReason))
+        append("|before=").append(sanitizeField(lastRecoveryBefore))
+        append("|after=").append(sanitizeField(lastRecoveryAfter))
+        append("|api=").append(sanitizeField(lastApiProfile))
+        append("|note=").append(sanitizeField(lastStateNote))
+    }
 
     override fun destroy() {
         running.set(false)
         worker?.interrupt()
+        synchronized(operationLock) {}
         exitProcess(0)
     }
 
@@ -81,6 +127,8 @@ class DexWallpaperGuardService @JvmOverloads constructor(
         var prevPresentNs = ""
         var stallCount = 0
         var unconfirmedRecoveries = 0
+        var awaitingRecoveryConfirmation = false
+        var lastRecoveryResult = ""
         var lastCheckDisplayId = -1
 
         try {
@@ -103,55 +151,94 @@ class DexWallpaperGuardService @JvmOverloads constructor(
                     break
                 }
 
-                val wm = resolveIWallpaperManager()
+                val wm = SamsungWallpaperCompat.resolveIWallpaperManager()
                 if (wm == null) {
                     lastStateNote = "skip:no_wm"
                     continue
                 }
 
-                val isDesktop = callWpBool(wm, "isDesktopMode")
-                if (!isDesktop) {
+                val apiProfile = SamsungWallpaperCompat.detectCapabilities(wm)
+                lastApiProfile = apiProfile.toCompactSummary()
+                if (!apiProfile.setVideoWallpaperSupported) {
+                    lastStateNote = "exit:unsupported_api"
+                    appendLog("EXIT unsupported setVideoWallpaper: ${apiProfile.setVideoWallpaperDetail}")
+                    break
+                }
+
+                val desktopRes = SamsungWallpaperCompat.isDesktopMode(wm)
+                if (desktopRes.isOk && desktopRes.value == false) {
                     lastStateNote = "exit:desktop_mode_off"
                     appendLog("EXIT isDesktopMode=false")
                     break
                 }
 
-                val wpDisplayId = callWpInt1(wm, "getDisplayId", 9)
-                if (wpDisplayId <= 0) {
+                val wpDisplayIdRes = SamsungWallpaperCompat.getDisplayId(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+                val activeDisplayId = when {
+                    wpDisplayIdRes.isOk -> wpDisplayIdRes.value ?: -1
+                    else -> targetDisplayId.get()
+                }
+                if (activeDisplayId <= 0) {
                     lastStateNote = "skip:no_wp_display"
                     stallCount = 0
+                    prevPresentNs = ""
                     continue
                 }
-                if (wpDisplayId != lastCheckDisplayId) {
-                    lastCheckDisplayId = wpDisplayId
-                    targetDisplayId.set(wpDisplayId)
+                if (activeDisplayId != lastCheckDisplayId) {
+                    lastCheckDisplayId = activeDisplayId
+                    targetDisplayId.set(activeDisplayId)
                     cachedLayer = ""
                     prevPresentNs = ""
                     stallCount = 0
                     unconfirmedRecoveries = 0
+                    unconfirmedRecoveriesCount.set(0)
+                    awaitingRecoveryConfirmation = false
                 }
 
-                val dexType = callWpInt2(wm, "semGetWallpaperType", 9, 0)
-                val videoPath = callWpString(wm, "getVideoFilePath", 9)
-                if (dexType != 8 || !WallpaperLogic.isManagedVideoPath(videoPath)) {
-                    lastStateNote = "exit:not_owned(type=$dexType)"
-                    appendLog("EXIT wallpaper no longer managed type=$dexType path=$videoPath")
-                    break
+                val dexTypeRes = SamsungWallpaperCompat.semGetWallpaperType(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+                val videoPathRes = SamsungWallpaperCompat.getVideoFilePath(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+                val state = ActiveVideoState(
+                    dexType = dexTypeRes.value ?: -1,
+                    dexTypeStatus = dexTypeRes.status.wire,
+                    dexTypeSignature = dexTypeRes.signature,
+                    videoPath = videoPathRes.value?.takeIf { it.isNotBlank() && it != "null" },
+                    videoPathStatus = videoPathRes.status.wire,
+                    stagedExists = activeFile.isFile && activeFile.length() > 0L,
+                    stagedSize = activeFile.length(),
+                )
+                when (state.ownership) {
+                    WallpaperOwnership.NOT_MANAGED -> {
+                        lastStateNote = "exit:not_owned(type=${state.dexType},status=${state.dexTypeStatus})"
+                        appendLog("EXIT wallpaper no longer managed type=${state.dexType}(${state.dexTypeStatus}) path=${state.videoPath}")
+                        break
+                    }
+                    WallpaperOwnership.UNKNOWN_API_INCOMPATIBLE -> {
+                        lastStateNote = "skip:ownership_unknown"
+                        stallCount = 0
+                        continue
+                    }
+                    WallpaperOwnership.MANAGED_ACTIVE -> Unit
                 }
 
                 val powerDump = runShell(arrayOf("dumpsys", "power"), maxLines = 250, maxChars = 20000)
                 val wakefulness = FreezeDiagnostics.extractKeyValue(powerDump, "mWakefulness")
-                if (wakefulness.isNotBlank() && wakefulness != "Awake") {
-                    lastStateNote = "paused:wakefulness=$wakefulness"
+                val displayDump = runShell(arrayOf("dumpsys", "display"), maxLines = 1800, maxChars = 110000)
+                val dexState = FreezeDiagnostics.extractDisplayState(displayDump, activeDisplayId)
+                if (!FreezeDiagnostics.isDexScreenActive(dexState, wakefulness)) {
+                    lastStateNote = "paused:screen(dex=$dexState,wake=$wakefulness)"
+                    lastPlaybackStatus = "paused_screen"
                     stallCount = 0
+                    prevPresentNs = ""
                     continue
                 }
 
-                val displayDump = runShell(arrayOf("dumpsys", "display"), maxLines = 1800, maxChars = 110000)
-                val dexState = FreezeDiagnostics.extractDisplayState(displayDump, wpDisplayId)
-                if (dexState.isNotBlank() && dexState != "ON") {
-                    lastStateNote = "paused:display_$dexState"
+                val winDump = runShell(arrayOf("dumpsys", "window", "windows"), maxLines = 3500, maxChars = 180000)
+                val visibility = FreezeDiagnostics.extractWallpaperVisibility(winDump, activeDisplayId)
+                lastVisibility = visibility.name
+                if (visibility == WallpaperVisibility.HIDDEN_OR_OCCLUDED) {
+                    lastStateNote = "paused:wallpaper_hidden"
+                    lastPlaybackStatus = "paused_hidden"
                     stallCount = 0
+                    prevPresentNs = ""
                     continue
                 }
 
@@ -159,9 +246,12 @@ class DexWallpaperGuardService @JvmOverloads constructor(
                     val sfList = runShell(arrayOf("dumpsys", "SurfaceFlinger", "--list"), maxLines = 2500, maxChars = 120000)
                     cachedLayer = FreezeDiagnostics.extractWallpaperLayerName(sfList).orEmpty()
                 }
+                lastLayerName = cachedLayer
                 if (cachedLayer.isBlank()) {
                     lastStateNote = "skip:no_sf_layer"
+                    lastPlaybackStatus = "unavailable"
                     stallCount = 0
+                    prevPresentNs = ""
                     continue
                 }
 
@@ -170,26 +260,46 @@ class DexWallpaperGuardService @JvmOverloads constructor(
                     maxLines = 140,
                     maxChars = 16000,
                 )
-                if (latencyOut.isBlank()) {
-                    // Layer ID may have changed; re-discover on next cycle.
-                    cachedLayer = ""
-                    lastStateNote = "skip:empty_latency"
-                    stallCount = 0
-                    continue
-                }
+                val sample = FreezeDiagnostics.parseLatency(latencyOut)
+                val playback = FreezeDiagnostics.evaluatePlayback(prevPresentNs, sample)
+                lastValidFrames = sample.validFrames
+                lastPresentNs = sample.lastPresentNs
+                lastPlaybackStatus = playback.name
 
-                val (validFrames, currPresentNs) = FreezeDiagnostics.summarizeLatency(latencyOut)
-                val stalled = FreezeDiagnostics.isStallDetected(prevPresentNs, validFrames, currPresentNs)
-                if (!stalled) {
-                    prevPresentNs = currPresentNs
-                    stallCount = 0
-                    unconfirmedRecoveries = 0
-                    lastStateNote = "playing:frames=$validFrames"
-                    continue
+                when (playback) {
+                    PlaybackCheckStatus.INVALID_OR_UNAVAILABLE -> {
+                        if (!sample.validFormat) {
+                            cachedLayer = ""
+                        }
+                        stallCount = 0
+                        lastStateNote = "skip:sf_invalid(fmt=${sample.validFormat},rows=${sample.dataRowCount})"
+                        continue
+                    }
+                    PlaybackCheckStatus.BASELINE_RECORDED -> {
+                        prevPresentNs = sample.lastPresentNs
+                        stallCount = 0
+                        lastStateNote = "baseline:frames=${sample.validFrames}"
+                        continue
+                    }
+                    PlaybackCheckStatus.PLAYING -> {
+                        prevPresentNs = sample.lastPresentNs
+                        stallCount = 0
+                        unconfirmedRecoveries = 0
+                        unconfirmedRecoveriesCount.set(0)
+                        if (awaitingRecoveryConfirmation) {
+                            awaitingRecoveryConfirmation = false
+                            confirmedRecoveries.incrementAndGet()
+                            lastRecoveryAfter = "result=$lastRecoveryResult,confirmed=true,type=${state.dexType},layer=$cachedLayer,frames=${sample.validFrames},ns=${sample.lastPresentNs}"
+                            appendLog("RECOVER_CONFIRMED #${recoveryCount.get()} displayId=$activeDisplayId layer=$cachedLayer frames=${sample.validFrames} ns=${sample.lastPresentNs}")
+                        }
+                        lastStateNote = "playing:frames=${sample.validFrames}"
+                        continue
+                    }
+                    PlaybackCheckStatus.STALLED -> {
+                        stallCount++
+                        lastStateNote = "stall#$stallCount:frames=${sample.validFrames},ns=${sample.lastPresentNs}"
+                    }
                 }
-
-                stallCount++
-                lastStateNote = "stall#$stallCount:frames=$validFrames,ns=$currPresentNs"
 
                 val canRecover = FreezeDiagnostics.shouldTriggerRecovery(
                     stallCount = stallCount,
@@ -200,24 +310,41 @@ class DexWallpaperGuardService @JvmOverloads constructor(
                     cooldownMs = RECOVERY_COOLDOWN_MS,
                     maxUnconfirmed = MAX_UNCONFIRMED_RECOVERIES,
                 )
-                if (!canRecover) continue
-
-                // Capture real Samsung ImageWallpaper evidence right at stall detection before resuming!
-                if (recoveryCount.get() < MAX_DETAILED_CAPTURE_EVENTS) {
-                    captureStallEvidence(wpDisplayId, cachedLayer, validFrames, currPresentNs, prevPresentNs)
+                if (!canRecover) {
+                    if (unconfirmedRecoveries >= MAX_UNCONFIRMED_RECOVERIES) {
+                        lastStateNote = "paused:max_unconfirmed($unconfirmedRecoveries)"
+                    }
+                    continue
                 }
 
-                // All 5 semSendWallpaperCommand candidates returned OK with validFrames=0 on SM-S928B One UI 9.0,
-                // so recover immediately via no-clear setVideoWallpaper (~0.5s instead of 10s frozen).
-                val res = invokeNoClearResume(wm, activeFile)
+                if (recoveryCount.get() < MAX_DETAILED_CAPTURE_EVENTS) {
+                    captureStallEvidence(activeDisplayId, cachedLayer, sample.validFrames, sample.lastPresentNs, prevPresentNs)
+                }
+
+                val reason = "stall#$stallCount(frames=${sample.validFrames},prevNs=$prevPresentNs,currNs=${sample.lastPresentNs})"
+                val beforeDiag = "type=${state.dexType}(${state.dexTypeStatus}),path=managed,layer=$cachedLayer,frames=${sample.validFrames},ns=${sample.lastPresentNs}"
+
+                var res: String? = null
+                synchronized(operationLock) {
+                    if (!running.get()) return@synchronized
+                    res = invokeNoClearResume(wm, activeFile)
+                }
+                val finalRes = res ?: break
+
                 lastRecoveryMs.set(System.currentTimeMillis())
-                recoveryCount.incrementAndGet()
+                val count = recoveryCount.incrementAndGet()
+                lastRecoveryReason = reason
+                lastRecoveryBefore = beforeDiag
+                lastRecoveryResult = finalRes
+                awaitingRecoveryConfirmation = finalRes.startsWith("OK:")
+                unconfirmedRecoveries++
+                unconfirmedRecoveriesCount.set(unconfirmedRecoveries)
+                lastRecoveryAfter = "result=$finalRes,confirmed=${if (awaitingRecoveryConfirmation) "pending" else "failed"}"
                 cachedLayer = ""
                 stallCount = 0
                 prevPresentNs = ""
-                unconfirmedRecoveries++
-                lastStateNote = "recovered:$res"
-                appendLog("RECOVER #$recoveryCount displayId=$wpDisplayId result=$res")
+                lastStateNote = "recovered:$finalRes"
+                appendLog("RECOVER #$count displayId=$activeDisplayId reason=$reason result=$finalRes")
             }
         } catch (t: Throwable) {
             appendLog("LOOP_ERROR ${t.javaClass.simpleName}: ${t.message}")
@@ -232,38 +359,31 @@ class DexWallpaperGuardService @JvmOverloads constructor(
     }
 
     private fun invokeNoClearResume(wm: Any, activeFile: File): String {
-        val phoneBefore = readPhoneSummary(wm)
-        val setVideoMethod = wm.javaClass.methods.firstOrNull {
-            it.name == "setVideoWallpaper" && it.parameterTypes.size == 8
-        } ?: return "ERROR:NO_SET_VIDEO_METHOD"
-
-        val err = runCatching {
-            setVideoMethod.invoke(
-                wm,
-                activeFile.absolutePath,
-                "com.android.shell",
-                activeFile.name,
-                "com.android.shell",
-                0, // userId = 0
-                9, // which = FLAG_SYSTEM (1) | SEM_FLAG_DEX (8)
-                false, // isPreloaded
-                Bundle(),
-            )
-        }.exceptionOrNull()
-        if (err != null) {
-            val c = err.cause ?: err
-            return "ERROR:SET_VIDEO:${c.javaClass.simpleName}:${c.message}"
+        val phoneBefore = SamsungWallpaperCompat.readPhoneSummary(wm)
+        val setRes = SamsungWallpaperCompat.setVideoWallpaper(
+            wm = wm,
+            videoFilePath = activeFile.absolutePath,
+            themePackage = SamsungWallpaperCompat.CALLING_PACKAGE_SHELL,
+            videoFileName = activeFile.name,
+            callingPackage = SamsungWallpaperCompat.CALLING_PACKAGE_SHELL,
+            userId = SamsungWallpaperCompat.DEFAULT_USER_ID,
+            which = SamsungWallpaperCompat.WHICH_DEX_SYSTEM,
+            allowBackup = false,
+        )
+        if (!setRes.isOk) {
+            val code = if (setRes.isApiMissing) "NO_SET_VIDEO_METHOD" else "SET_VIDEO"
+            return "ERROR:$code:${setRes.error}"
         }
         Thread.sleep(500)
-        if (readPhoneSummary(wm) != phoneBefore) {
+        if (SamsungWallpaperCompat.readPhoneSummary(wm) != phoneBefore) {
             return "ERROR:PHONE_CHANGED"
         }
-        val afterType = callWpInt2(wm, "semGetWallpaperType", 9, 0)
-        val afterPath = callWpString(wm, "getVideoFilePath", 9)
-        return if (afterType == 8 && afterPath == activeFile.absolutePath) {
-            "OK:NO_CLEAR(size=${activeFile.length()})"
+        val afterType = SamsungWallpaperCompat.semGetWallpaperType(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+        val afterPath = SamsungWallpaperCompat.getVideoFilePath(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+        return if (SamsungWallpaperCompat.isVideoAppliedForDex(afterType, afterPath, activeFile.absolutePath)) {
+            "OK:NO_CLEAR(size=${activeFile.length()},type=${afterType.value ?: -1})"
         } else {
-            "ERROR:STATE_MISMATCH(type=$afterType)"
+            "ERROR:STATE_MISMATCH(type=${afterType.value ?: -1},status=${afterType.status.wire})"
         }
     }
 
@@ -346,41 +466,6 @@ class DexWallpaperGuardService @JvmOverloads constructor(
         }
     }
 
-    private fun resolveIWallpaperManager(): Any? = runCatching {
-        val binder = Class.forName("android.os.ServiceManager")
-            .getMethod("getService", String::class.java)
-            .invoke(null, "wallpaper") as? IBinder ?: return null
-        Class.forName("android.app.IWallpaperManager\$Stub")
-            .getMethod("asInterface", IBinder::class.java)
-            .invoke(null, binder)
-    }.getOrNull()
-
-    private fun callWpBool(wm: Any, name: String): Boolean = runCatching {
-        wm.javaClass.getMethod(name).invoke(wm) as? Boolean ?: false
-    }.getOrDefault(false)
-
-    private fun callWpInt1(wm: Any, name: String, arg0: Int): Int = runCatching {
-        wm.javaClass.getMethod(name, Int::class.javaPrimitiveType).invoke(wm, arg0) as? Int ?: -1
-    }.getOrDefault(-1)
-
-    private fun callWpInt2(wm: Any, name: String, arg0: Int, arg1: Int): Int = runCatching {
-        wm.javaClass.getMethod(name, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-            .invoke(wm, arg0, arg1) as? Int ?: -1
-    }.getOrDefault(-1)
-
-    private fun callWpString(wm: Any, name: String, arg0: Int): String = runCatching {
-        wm.javaClass.getMethod(name, Int::class.javaPrimitiveType).invoke(wm, arg0) as? String ?: ""
-    }.getOrDefault("")
-
-    private fun readPhoneSummary(wm: Any): String {
-        val t = callWpInt2(wm, "semGetWallpaperType", 5, 0)
-        val c = runCatching {
-            wm.javaClass.getMethod("semGetWallpaperComponent", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-                .invoke(wm, 5, 0)?.toString()
-        }.getOrNull().orEmpty()
-        return "type=$t comp=$c"
-    }
-
     private fun runShell(cmd: Array<String>, maxLines: Int = 200, maxChars: Int = 16000): String = runCatching {
         val proc = ProcessBuilder(*cmd).redirectErrorStream(true).start()
         val out = StringBuilder()
@@ -395,6 +480,9 @@ class DexWallpaperGuardService @JvmOverloads constructor(
         proc.destroy()
         out.toString().trimEnd()
     }.getOrDefault("")
+
+    private fun sanitizeField(value: String): String =
+        value.replace('|', ';').replace('\n', ' ').replace('\r', ' ').trim()
 
     companion object {
         internal val SYSUI_LOGCAT_SILENCED_TAGS = listOf(
@@ -416,11 +504,11 @@ class DexWallpaperGuardService @JvmOverloads constructor(
             "Bubbles",
         )
 
-        private const val HEALTHY_INTERVAL_MS = 15_000L
-        private const val CONFIRM_INTERVAL_MS = 4_000L
-        private const val REQUIRED_STALLS = 2
-        private const val RECOVERY_COOLDOWN_MS = 60_000L
-        private const val MAX_UNCONFIRMED_RECOVERIES = 2
+        internal const val HEALTHY_INTERVAL_MS = 15_000L
+        internal const val CONFIRM_INTERVAL_MS = 4_000L
+        internal const val REQUIRED_STALLS = 2
+        internal const val RECOVERY_COOLDOWN_MS = 60_000L
+        internal const val MAX_UNCONFIRMED_RECOVERIES = 2
         private const val MAX_DETAILED_CAPTURE_EVENTS = 3
         private const val MAX_LOG_BYTES = 32_768L
     }

@@ -103,7 +103,9 @@ fun DexWallpaperPanel(
                     onSettingsChanged(rollback)
                     actionIsError = true
                     actionMessage = "${context.getString(R.string.dwp_msg_apply_failed)}: ${result.code}\n${result.detail}"
-                    DiagnosticLog.detail(context, "dexwallpaper", "apply.error", "WallpaperApply", "${result.code}: ${result.detail}")
+                    if (result.code !in setOf("APPLY_FAILED", "RENDER_FAILED", "NO_MEDIA", "NO_DEX")) {
+                        DiagnosticLog.detail(context, "dexwallpaper", "apply.error", "WallpaperApply", "${result.code}: ${result.detail}")
+                    }
                 }
                 else -> {}
             }
@@ -140,7 +142,9 @@ fun DexWallpaperPanel(
                 is WallpaperApplyResult.Error -> {
                     actionIsError = true
                     actionMessage = "${context.getString(R.string.dwp_msg_restore_failed)}: ${result.code}"
-                    DiagnosticLog.detail(context, "dexwallpaper", "restore.error", "WallpaperRestore", "${result.code}: ${result.detail}")
+                    if (result.code != "CLEAR_FAILED") {
+                        DiagnosticLog.detail(context, "dexwallpaper", "restore.error", "WallpaperRestore", "${result.code}: ${result.detail}")
+                    }
                 }
                 else -> {}
             }

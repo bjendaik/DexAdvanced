@@ -90,8 +90,9 @@ class StayAwakeDemoPolicyTest {
     }
 
     @Test
-    fun watchdogIsDisabledAndLegacyPidParserMatchesOnlyGuard() {
-        assertFalse(WallpaperLogic.WATCHDOG_ENABLED)
+    fun watchdogIsControlledEnabledAndLegacyPidParserExcludesGuardV2() {
+        assertTrue(WallpaperLogic.WATCHDOG_ENABLED)
+        assertEquals("dwp_guard_v2", DexWallpaperGuardClient.PROCESS_SUFFIX)
         val psOut = """
             PID NAME
             1234 com.dexadvanced.app
@@ -99,6 +100,7 @@ class StayAwakeDemoPolicyTest {
             9012 com.dexadvanced.app:dwp_guard
             9013 com.other.app:dwp_guard
             9014 com.dexadvanced.app:dwp_guard_extra
+            9015 com.dexadvanced.app:dwp_guard_v2
         """.trimIndent()
         assertEquals(
             listOf(9012),

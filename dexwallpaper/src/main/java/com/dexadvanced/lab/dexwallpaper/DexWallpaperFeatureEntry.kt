@@ -72,6 +72,8 @@ class DexWallpaperFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
             if (result is WallpaperApplyResult.Applied) {
                 val refreshed = WallpaperPrefs.load(app)
                 withContext(Dispatchers.Main) { settings = refreshed }
+            } else if (forceVerify && currentSettings.enabled && ShizukuAccess.status() == ShizukuStatus.READY) {
+                DexWallpaperController.refreshWatchdogStatus(app)
             }
         }
     }
@@ -194,25 +196,41 @@ class DexWallpaperFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         val s = WallpaperPrefs.load(context)
         val j = StayAwakeJournalStore.load(context)
         val dex = DexWallpaperAppProbe.activeDexDisplay(context)?.displayId ?: -1
-        val lastErr = DexWallpaperController.lastErrorDetail.orEmpty()
+        val lastErr = DexWallpaperController.lastErrorDetail.orEmpty().lineSequence().firstOrNull().orEmpty().ifBlank { "none" }
+        val diag = DexWallpaperController.runtimeDiagnostics
+        val guard = DexWallpaperGuardClient.lastStatusSnapshot()
         val origVal = if (j.originalValue.isBlank()) "none" else j.originalValue
         val currVal = if (j.lastKnownValue.isBlank()) "unknown" else j.lastKnownValue
+        val apiInfo = diag.apiProfile.takeIf { it.isNotBlank() && it != "unknown" }
+            ?: guard?.api?.takeIf { it.isNotBlank() && it != "unknown" }
+            ?: "unknown"
+        val recoveryReason = guard?.reason?.takeIf { it != "none" } ?: diag.manualRecoveryReason
+        val recoveryBefore = guard?.before?.takeIf { it != "none" } ?: diag.manualRecoveryBefore
+        val recoveryAfter = guard?.after?.takeIf { it != "none" } ?: diag.manualRecoveryAfter
+        val playbackLine = if (guard != null) {
+            "status=${guard.playback},vis=${guard.visibility},layer=${guard.layer.ifBlank { "none" }},frames=${guard.frames},ns=${guard.presentNs}"
+        } else {
+            "status=unobserved"
+        }
+        val watchdogLine = if (guard != null) {
+            "enabled=${WallpaperLogic.WATCHDOG_ENABLED},running=${guard.running},recoveries=${guard.recoveries},confirmed=${guard.confirmed},unconfirmed=${guard.unconfirmed},reason=$recoveryReason,note=${guard.note}"
+        } else {
+            "enabled=${WallpaperLogic.WATCHDOG_ENABLED},running=false,recoveries=0,reason=$recoveryReason,note=idle"
+        }
         return buildList {
             // BugReport retains at most 12 observation lines per module.
-            add("dexwallpaper.mode=native-video-which9")
-            add("dexwallpaper.watchdog=${if (WallpaperLogic.WATCHDOG_ENABLED) "enabled" else "disabled"}")
-            add("dexwallpaper.stayAwake.original=$origVal")
-            add("dexwallpaper.stayAwake.current=$currVal")
-            add("dexwallpaper.stayAwake.backup=hasBackup=${j.hasBackup},owned=${j.owned},status=${j.recoveryStatus}")
-            add("dexwallpaper.stayAwake.writeResult=${j.lastWriteResult}")
+            add("dexwallpaper.mode=native-video-which9|enabled=${s.enabled}|dexDisplayId=$dex|media=${s.mediaMode.key}(vid:${!s.videoUri.isNullOrBlank()},img:${s.imageUris.size},scale:${s.scaleMode.key},size:${s.appliedVideoSize})")
+            add("dexwallpaper.api=$apiInfo")
+            add("dexwallpaper.wallpaper=${diag.wallpaperState}")
+            add("dexwallpaper.playback=$playbackLine")
+            add("dexwallpaper.watchdog=$watchdogLine")
+            add("dexwallpaper.recovery.before=$recoveryBefore")
+            add("dexwallpaper.recovery.after=$recoveryAfter")
+            add("dexwallpaper.stayAwake.state=orig=$origVal,curr=$currVal,hasBackup=${j.hasBackup},owned=${j.owned},status=${j.recoveryStatus}")
+            add("dexwallpaper.stayAwake.write=${j.lastWriteResult}")
             add("dexwallpaper.probeBind=${DexWallpaperProbeClient.lastBindDiagnostic()}")
-            add("dexwallpaper.mediaMode=${s.mediaMode.key}")
-            add("dexwallpaper.enabled=${s.enabled}")
-            add("dexwallpaper.dexDisplayId=$dex")
-            add("dexwallpaper.media=video:${!s.videoUri.isNullOrBlank()},images:${s.imageUris.size},scale:${s.scaleMode.key},size:${s.appliedVideoSize}")
-            if (lastErr.isNotBlank()) {
-                add("dexwallpaper.lastError=${lastErr.lineSequence().firstOrNull().orEmpty()}")
-            }
+            add("dexwallpaper.lastAction=${diag.lastAction}")
+            add("dexwallpaper.lastError=$lastErr")
         }
     }
 
