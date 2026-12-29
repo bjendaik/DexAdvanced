@@ -17,6 +17,7 @@ internal object SessionState {
     var penConnected = false
     var batteryPercent: Int? = null
     var batterySource: String? = null
+    var batteryReport: SpenBatteryProbeReport? = null
     var mouseId: Int? = null
     var pointerScale = 1f
     var scroll = false

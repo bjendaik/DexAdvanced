@@ -122,13 +122,180 @@ class ShellMouse(private val context: Context) : IShellMouse.Stub() {
 
     override fun readSpenBattery(): Int {
         verifyCaller()
-        val airCommand = runReadOnlyDump("activity", "service", "com.samsung.android.service.aircommand")
-        SpenBatteryParser.parseAirCommandDump(airCommand)?.let { return it }
-        val spenGesture = runReadOnlyDump("spengestureservice")
-        SpenBatteryParser.parseSpenGestureDump(spenGesture)?.let { return it }
-        val companion = runReadOnlyDump("battery")
-        SpenBatteryParser.parseCompanionBatteryDump(companion)?.let { return it }
-        return -1
+        return SpenBatteryProbeReport.deserialize(probeSpenBattery())?.percent ?: -1
+    }
+
+    override fun probeSpenBattery(): String {
+        verifyCaller()
+        val supported = mutableListOf<String>()
+        val details = mutableListOf<String>()
+        var spenFound = false
+        var percent: Int? = null
+        var source: String? = null
+        var reason = "spen_not_found"
+
+        fun recordDumpProbe(
+            tag: String,
+            sourceName: String,
+            dump: String?,
+            inspector: (String?) -> SpenDumpParseResult,
+        ): Boolean {
+            if (dump == null) {
+                details.add("$tag=unavailable")
+                return false
+            }
+            supported.add(sourceName)
+            val parsed = inspector(dump)
+            if (parsed.spenFound) spenFound = true
+            if (parsed.percent != null) {
+                percent = parsed.percent
+                source = sourceName
+                reason = "ok"
+                details.add("$tag=ok(${parsed.percent}%)")
+                return true
+            }
+            val status = when {
+                parsed.disconnectedFound -> {
+                    if (reason == "spen_not_found") reason = "${tag}_spen_disconnected"
+                    "spen_disconnected"
+                }
+                parsed.spenFound -> {
+                    if (reason == "spen_not_found") reason = "${tag}_spen_no_battery_field"
+                    "spen_no_battery_field"
+                }
+                else -> "no_spen_match"
+            }
+            details.add("$tag=$status")
+            return false
+        }
+
+        // 1. Discover Samsung battery / S Pen services without guessing a single firmware name
+        val serviceList = runReadOnlyDump("-l")
+        val discovered = SpenBatteryParser.filterCandidateSystemServices(serviceList)
+        val companionServices = discovered.filter { name ->
+            !name.equals("battery", ignoreCase = true) &&
+                !name.equals("spengestureservice", ignoreCase = true) &&
+                name.contains("battery", ignoreCase = true)
+        }
+
+        // 2. Try dedicated Samsung companion battery services (read-only reflection + dumpsys)
+        var resolved = false
+        for (svc in companionServices.take(4)) {
+            if (resolved) break
+            val reflected = tryReadCompanionServiceBinder(svc)
+            if (reflected != null) {
+                supported.add("companion_binder:$svc")
+                if (reflected.spenFound) spenFound = true
+                if (reflected.percent != null) {
+                    percent = reflected.percent
+                    source = "companion_binder:$svc"
+                    reason = "ok"
+                    details.add("binder:$svc=ok(${reflected.percent}%)")
+                    resolved = true
+                    break
+                } else {
+                    details.add("binder:$svc=${if (reflected.spenFound) "spen_no_level" else "no_spen"}")
+                }
+            }
+            val dump = runReadOnlyDump(svc)
+            if (recordDumpProbe("svc:$svc", "companion_dump:$svc", dump, SpenBatteryParser::inspectDedicatedCompanionServiceDump)) {
+                resolved = true
+                break
+            }
+        }
+
+        // 3. Samsung AirCommand services (service & app packages)
+        if (!resolved) {
+            val airService = runReadOnlyDump("activity", "service", "com.samsung.android.service.aircommand")
+            resolved = recordDumpProbe("aircommand_svc", "aircommand", airService, SpenBatteryParser::inspectAirCommandDump)
+        }
+        if (!resolved) {
+            val airApp = runReadOnlyDump("activity", "service", "com.samsung.android.app.aircommand")
+            resolved = recordDumpProbe("aircommand_app", "aircommand_app", airApp, SpenBatteryParser::inspectAirCommandDump)
+        }
+
+        // 4. Samsung spengestureservice
+        if (!resolved) {
+            val spenGesture = runReadOnlyDump("spengestureservice")
+            resolved = recordDumpProbe("spengesture", "spengestureservice", spenGesture, SpenBatteryParser::inspectSpenGestureDump)
+        }
+
+        // 5. Android bluetooth_manager (read-only dump, strictly S Pen–tagged entries)
+        if (!resolved) {
+            val btDump = runReadOnlyDump("bluetooth_manager")
+            resolved = recordDumpProbe("bt_mgr", "bluetooth_manager", btDump, SpenBatteryParser::inspectBluetoothManagerDump)
+        }
+
+        // 6. dumpsys battery companion section ONLY (strictly ignores phone battery level)
+        if (!resolved) {
+            val batteryDump = runReadOnlyDump("battery")
+            resolved = recordDumpProbe("battery_companion", "battery_companion", batteryDump, SpenBatteryParser::inspectCompanionBatteryDump)
+        }
+
+        return SpenBatteryProbeReport(
+            percent = percent,
+            source = source,
+            spenFound = spenFound,
+            supportedSources = supported.distinct(),
+            reason = reason,
+            discoveredServices = discovered,
+            probeDetails = details,
+        ).serialize()
+    }
+
+    private fun tryReadCompanionServiceBinder(serviceName: String): SpenDumpParseResult? {
+        return runCatching {
+            val binder = Class.forName("android.os.ServiceManager")
+                .getMethod("getService", String::class.java)
+                .invoke(null, serviceName) as? IBinder ?: return null
+            val descriptor = binder.interfaceDescriptor ?: return null
+            val stubClass = Class.forName("$descriptor\$Stub")
+            val service = stubClass.getMethod("asInterface", IBinder::class.java).invoke(null, binder) ?: return null
+            val getter = service.javaClass.methods.firstOrNull { method ->
+                method.parameterCount == 0 &&
+                    (method.name.equals("getDeviceBatteryInfos", ignoreCase = true) ||
+                        method.name.equals("getAllDeviceBatteryInfos", ignoreCase = true) ||
+                        method.name.equals("getCompanionDeviceBatteryInfos", ignoreCase = true))
+            } ?: return null
+            val result = getter.invoke(service) ?: return SpenDumpParseResult(null, spenFound = false, disconnectedFound = false)
+            val items: List<Any?> = when (result) {
+                is Iterable<*> -> result.toList()
+                is Array<*> -> result.toList()
+                else -> listOf(result)
+            }
+            var found = false
+            var disconnected = false
+            for (item in items) {
+                if (item == null) continue
+                val text = runCatching { item.toString() }.getOrDefault("")
+                val name = runCatching {
+                    item.javaClass.methods.firstOrNull {
+                        it.parameterCount == 0 && (it.name == "getDeviceName" || it.name == "getName")
+                    }?.invoke(item) as? String
+                }.getOrNull()
+                val isSpen = SpenBatteryParser.isSpenDeviceName(name) || SpenBatteryParser.isSpenDeviceName(text)
+                if (!isSpen) continue
+                found = true
+                val level = runCatching {
+                    item.javaClass.methods.firstOrNull {
+                        it.parameterCount == 0 && (it.name == "getBatteryLevel" || it.name == "getLevel")
+                    }?.invoke(item) as? Int
+                }.getOrNull()
+                val connected = runCatching {
+                    item.javaClass.methods.firstOrNull {
+                        it.parameterCount == 0 && it.name == "isConnected"
+                    }?.invoke(item) as? Boolean
+                }.getOrNull()
+                if (connected == false) {
+                    disconnected = true
+                    continue
+                }
+                if (level != null && level in 0..100) {
+                    return SpenDumpParseResult(level, spenFound = true, disconnectedFound = false)
+                }
+            }
+            SpenDumpParseResult(null, spenFound = found, disconnectedFound = disconnected)
+        }.getOrNull()
     }
 
     private fun runReadOnlyDump(vararg dumpArgs: String): String? {
@@ -144,8 +311,8 @@ class ShellMouse(private val context: Context) : IShellMouse.Stub() {
                         while (true) {
                             val n = br.read(chunk)
                             if (n <= 0) break
-                            if (out.length < 65536) {
-                                val take = minOf(n, 65536 - out.length)
+                            if (out.length < 131072) {
+                                val take = minOf(n, 131072 - out.length)
                                 out.append(chunk, 0, take)
                             }
                         }

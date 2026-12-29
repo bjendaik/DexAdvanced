@@ -893,25 +893,36 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
         val appContext = applicationContext
         batteryExecutor.execute {
             if (epoch != batteryEpoch) return@execute
-            val reading = SpenBatteryReader.readFromBluetooth(appContext)
-                ?: service?.let { activeService ->
-                    runCatching { activeService.readSpenBattery() }
-                        .getOrNull()
-                        ?.takeIf { it in 0..100 }
-                        ?.let { SpenBatteryReading(it, "samsung-service") }
-                }
+            val localReport = SpenBatteryReader.probeLocal(appContext)
+            val remoteReport = if (localReport.percent == null && service != null) {
+                runCatching { service.probeSpenBattery() }
+                    .getOrNull()
+                    ?.let(SpenBatteryProbeReport::deserialize)
+            } else {
+                null
+            }
+            val merged = SpenBatteryProbeReport.merge(
+                local = localReport,
+                remote = remoteReport ?: if (localReport.percent == null && service == null) {
+                    SpenBatteryProbeReport(
+                        percent = null,
+                        source = null,
+                        spenFound = false,
+                        supportedSources = emptyList(),
+                        reason = "shizuku_service_not_bound",
+                        probeDetails = listOf("shizuku=not_bound"),
+                    )
+                } else null,
+            )
             main.post {
                 if (instance !== this || epoch != batteryEpoch || !SessionState.running || !SessionState.penConnected) {
                     return@post
                 }
-                SessionState.updateBattery(reading)
-                if (!batteryProbeLogged) {
+                SessionState.batteryReport = merged
+                SessionState.updateBattery(merged.reading)
+                if (!batteryProbeLogged || merged.reading != null) {
                     batteryProbeLogged = true
-                    if (reading != null) {
-                        SessionState.log("Đọc pin S Pen: ${reading.percent}% (${reading.source}).")
-                    } else {
-                        SessionState.log("Không đọc được pin S Pen từ Bluetooth hoặc dịch vụ Samsung; đã ẩn chỉ báo pin.")
-                    }
+                    merged.diagnosticLines().forEach { line -> SessionState.log(line) }
                 }
             }
         }

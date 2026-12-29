@@ -95,4 +95,8 @@ internal object SpenStrings {
     }
 
     fun cancel(vi: Boolean): String = if (vi) "Hủy" else "Cancel"
+
+    fun dialogUnavailable(vi: Boolean): String =
+        if (vi) "Không thể mở danh sách lựa chọn lúc này; hãy thử lại."
+        else "Unable to open the action picker right now; please try again."
 }

@@ -11,9 +11,29 @@ class MotionMapperTest {
     @Test fun sensitivityAcceptsOneThroughFourTimesAndClampsLegacyValues() {
         assertEquals(100, normalizeSpenSensitivity(30))
         assertEquals(100, normalizeSpenSensitivity(100))
+        assertEquals(110, normalizeSpenSensitivity(105))
+        assertEquals(110, normalizeSpenSensitivity(114))
+        assertEquals(120, normalizeSpenSensitivity(115))
         assertEquals(250, normalizeSpenSensitivity(250))
         assertEquals(400, normalizeSpenSensitivity(400))
         assertEquals(400, normalizeSpenSensitivity(450))
+    }
+
+    @Test fun sensitivityStepsCoverAllTenthsFromOnePointZeroToFourPointZero() {
+        assertEquals(30, SPEN_SENSITIVITY_MAX_STEP)
+        for (step in 0..SPEN_SENSITIVITY_MAX_STEP) {
+            val expectedPercent = 100 + step * 10
+            assertEquals(expectedPercent, sensitivityPercentFromStep(step))
+            assertEquals(step, sensitivityStepFromPercent(expectedPercent))
+            val expectedLabel = "×${expectedPercent / 100}.${(expectedPercent % 100) / 10}"
+            assertEquals(expectedLabel, formatSpenSensitivity(expectedPercent))
+        }
+        assertEquals("×1.0", formatSpenSensitivity(100))
+        assertEquals("×1.1", formatSpenSensitivity(110))
+        assertEquals("×1.2", formatSpenSensitivity(120))
+        assertEquals("×1.3", formatSpenSensitivity(130))
+        assertEquals("×3.9", formatSpenSensitivity(390))
+        assertEquals("×4.0", formatSpenSensitivity(400))
     }
 
     @Test fun sdkCoordinatesAndInversion() {

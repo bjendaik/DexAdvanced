@@ -8,8 +8,27 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 
 internal val SPEN_SENSITIVITY_RANGE = 100..400
+internal const val SPEN_SENSITIVITY_STEP = 10
+internal const val SPEN_SENSITIVITY_MAX_STEP = 30
 
-internal fun normalizeSpenSensitivity(percent: Int): Int = percent.coerceIn(SPEN_SENSITIVITY_RANGE)
+internal fun normalizeSpenSensitivity(percent: Int): Int {
+    val clamped = percent.coerceIn(SPEN_SENSITIVITY_RANGE)
+    val offset = clamped - SPEN_SENSITIVITY_RANGE.first
+    val snapped = ((offset + SPEN_SENSITIVITY_STEP / 2) / SPEN_SENSITIVITY_STEP) *
+        SPEN_SENSITIVITY_STEP + SPEN_SENSITIVITY_RANGE.first
+    return snapped.coerceIn(SPEN_SENSITIVITY_RANGE)
+}
+
+internal fun sensitivityStepFromPercent(percent: Int): Int =
+    (normalizeSpenSensitivity(percent) - SPEN_SENSITIVITY_RANGE.first) / SPEN_SENSITIVITY_STEP
+
+internal fun sensitivityPercentFromStep(step: Int): Int =
+    SPEN_SENSITIVITY_RANGE.first + step.coerceIn(0, SPEN_SENSITIVITY_MAX_STEP) * SPEN_SENSITIVITY_STEP
+
+internal fun formatSpenSensitivity(percent: Int): String {
+    val normalized = normalizeSpenSensitivity(percent)
+    return "×${normalized / 100}.${(normalized % 100) / 10}"
+}
 
 internal class MouseSettings(val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.getSharedPreferences("mouse", Context.MODE_PRIVATE))

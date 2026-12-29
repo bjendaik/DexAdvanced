@@ -24,6 +24,7 @@ import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -32,12 +33,13 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
 import com.dexadvanced.notifications.HoverTooltips
-import java.text.NumberFormat
+import com.dexadvanced.shizuku.DiagnosticLog
 import kotlinx.coroutines.launch
 
 internal class SpenPanel(private val host: ComponentActivity, restoredScroll: Int) {
@@ -48,6 +50,7 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
     private var panelDark = false
     private var panelAccent = 0
     private var panelOnAccent = 0
+    private var panelSurface = 0
     private var vi = false
 
     private lateinit var statusDot: View
@@ -65,6 +68,7 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
     private lateinit var resetDefaultsButton: Button
     private val bindingValueViews = LinkedHashMap<PenButtonTrigger, TextView>()
 
+    private var activeDialog: AlertDialog? = null
     private var rendering = false
     private var page: ScrollView? = null
     private var pageScroll = restoredScroll
@@ -125,7 +129,7 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
     }
 
     fun createView(
-        context: Context, dark: Boolean, accent: Int, onAccent: Int,
+        context: Context, dark: Boolean, accent: Int, onAccent: Int, surfaceColor: Int = 0,
     ): View {
         page?.let(::releaseView)
         panelDark = dark
@@ -136,6 +140,7 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         val night = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
         config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
         panelContext = ContextThemeWrapper(context.createConfigurationContext(config), R.style.AppTheme)
+        panelSurface = if (surfaceColor != 0) surfaceColor else panelContext.getColor(R.color.panel)
 
         val (scroll, content) = scrollingPage()
         page = scroll
@@ -152,6 +157,7 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
             override fun onViewDetachedFromWindow(view: View) {
                 if (view !== page) return
                 attached = false
+                dismissActiveDialog()
                 updateVisibility()
             }
         })
@@ -166,10 +172,10 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         hero.addView(titleColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         content.addView(hero, item(bottom = 16))
 
-        // Card 1: S Pen Air Mouse
-        val mainCard = card(content, SpenStrings.cardMainTitle(vi))
-        mainCard.addView(buildStatusBanner(), item(top = 12, bottom = 6))
-        mainCard.addView(divider(), item(top = 8, bottom = 4))
+        // Card 1: Status & session controls
+        val statusCard = card(content, SpenStrings.cardMainTitle(vi))
+        statusCard.addView(buildStatusBanner(), item(top = 12, bottom = 6))
+        statusCard.addView(divider(), item(top = 8, bottom = 4))
 
         val (airRow, airSwitch, airSub) = buildSwitchRow(
             title = SpenStrings.switchAirMouseTitle(vi),
@@ -181,9 +187,9 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         sessionRow = airRow.apply { id = R.id.spen_tour_start_button }
         sessionSwitch = airSwitch
         sessionSummary = airSub
-        mainCard.addView(sessionRow, item(top = 2, bottom = 2))
+        statusCard.addView(sessionRow, item(top = 2, bottom = 2))
 
-        mainCard.addView(divider(), item(top = 4, bottom = 4))
+        statusCard.addView(divider(), item(top = 4, bottom = 4))
 
         val (autoSwitchRow, autoSwitchControl, _) = buildSwitchRow(
             title = SpenStrings.switchAutoConnectTitle(vi),
@@ -200,17 +206,18 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         )
         autoRow = autoSwitchRow
         autoPen = autoSwitchControl
-        mainCard.addView(autoRow, item(top = 2, bottom = 2))
+        statusCard.addView(autoRow, item(top = 2, bottom = 2))
 
         autoPenStatus = label("", 12, muted = true).apply {
-            setPadding(dp(2), 0, dp(2), dp(6))
+            setPadding(dp(2), 0, dp(2), dp(2))
         }
-        mainCard.addView(autoPenStatus, item(bottom = 2))
+        statusCard.addView(autoPenStatus, item(bottom = 2))
 
-        mainCard.addView(divider(), item(top = 4, bottom = 8))
-        sensitivitySlider(mainCard)
+        // Card 2: Pointer sensitivity (separate framed card matching Display Control)
+        val sensitivityCard = card(content)
+        sensitivitySlider(sensitivityCard)
 
-        // Card 2: S Pen button customization
+        // Card 3: S Pen button customization (separate framed card matching Display Control)
         val buttonCard = card(content, SpenStrings.cardButtonCustomizationTitle(vi))
         buttonCard.addView(
             label(SpenStrings.buttonCustomizationHint(vi), 13, muted = true),
@@ -244,8 +251,8 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
             setPadding(dp(14), dp(12), dp(14), dp(12))
             background = GradientDrawable().apply {
                 setColor(subtleSurfaceColor())
-                cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), colorWithAlpha(color(R.color.stroke), 140))
+                cornerRadius = dp(CARD_RADIUS_DP).toFloat()
+                setStroke(dp(1).coerceAtLeast(1), cardBorderColor())
             }
         }
 
@@ -282,7 +289,7 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         batteryBadge = horizontal().apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(5), dp(10), dp(5))
-            background = pillDrawable(subtleChipColor(), strokeColor = colorWithAlpha(color(R.color.stroke), 160))
+            background = pillDrawable(subtleChipColor(), strokeColor = cardBorderColor())
             visibility = View.GONE
         }
         batteryIcon = BatteryLevelIconView(panelContext)
@@ -385,11 +392,72 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         return row
     }
 
+    private fun canShowDialog(): Boolean {
+        if (!attached || host.isFinishing || host.isDestroyed) return false
+        val root = page ?: return false
+        if (!root.isAttachedToWindow || root.windowToken == null) return false
+        val display = host.display
+        return display != null && display.isValid
+    }
+
+    private fun dialogContext(): Context {
+        val themeRes = if (panelDark) {
+            android.R.style.Theme_DeviceDefault_Dialog_Alert
+        } else {
+            android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+        }
+        return ContextThemeWrapper(host, themeRes)
+    }
+
+    private fun dismissActiveDialog() {
+        val dialog = activeDialog ?: return
+        activeDialog = null
+        runCatching { if (dialog.isShowing) dialog.dismiss() }
+    }
+
+    private fun showSafeDialog(
+        builder: AlertDialog.Builder,
+        onUnavailable: () -> Unit = {},
+    ) {
+        dismissActiveDialog()
+        if (!canShowDialog()) {
+            onUnavailable()
+            return
+        }
+        try {
+            val dialog = builder.create()
+            dialog.setOnDismissListener {
+                if (activeDialog === dialog) activeDialog = null
+            }
+            activeDialog = dialog
+            dialog.show()
+        } catch (failure: WindowManager.BadTokenException) {
+            activeDialog = null
+            DiagnosticLog.record(host, "spen", "dialog.show", failure)
+            onUnavailable()
+            showDialogUnavailableToast()
+        } catch (failure: WindowManager.InvalidDisplayException) {
+            activeDialog = null
+            DiagnosticLog.record(host, "spen", "dialog.show", failure)
+            onUnavailable()
+            showDialogUnavailableToast()
+        }
+    }
+
+    private fun showDialogUnavailableToast() {
+        if (attached && !host.isFinishing && !host.isDestroyed) {
+            runCatching {
+                Toast.makeText(host, SpenStrings.dialogUnavailable(vi), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private fun showActionPicker(trigger: PenButtonTrigger) {
+        if (!canShowDialog()) return
         val actions = PenButtonAction.entries
         val labels = actions.map { SpenStrings.actionLabel(vi, it) }.toTypedArray()
         val currentIndex = actions.indexOf(settings.buttonAction(trigger)).coerceAtLeast(0)
-        AlertDialog.Builder(panelContext)
+        val builder = AlertDialog.Builder(dialogContext())
             .setTitle(SpenStrings.triggerLabel(vi, trigger))
             .setSingleChoiceItems(labels, currentIndex) { dialog, which ->
                 val chosen = actions.getOrNull(which) ?: return@setSingleChoiceItems
@@ -398,11 +466,12 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
                 dialog.dismiss()
             }
             .setNegativeButton(SpenStrings.cancel(vi), null)
-            .show()
+        showSafeDialog(builder)
     }
 
     fun releaseView(view: View) {
         if (view !== page) return
+        dismissActiveDialog()
         pageScroll = page?.scrollY ?: pageScroll
         page = null
         attached = false
@@ -463,6 +532,7 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
 
     fun destroy() {
         main.removeCallbacks(startGuardTimeout)
+        dismissActiveDialog()
         setHostStarted(false)
         page?.let(::releaseView)
         MouseSessionService.instance?.panelDestroyed(host)
@@ -475,18 +545,16 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         val missingNearby = !host.hasPenPermission()
         val nearby = Manifest.permission.BLUETOOTH_CONNECT
         if (missingNearby && host.shouldShowRequestPermissionRationale(nearby)) {
-            AlertDialog.Builder(panelContext)
+            val revert: () -> Unit = {
+                if (!automatic) SessionState.starting = false
+                renderState()
+            }
+            val builder = AlertDialog.Builder(dialogContext())
                 .setMessage(R.string.spen_nearby)
-                .setNegativeButton(android.R.string.cancel) { _, _ ->
-                    if (!automatic) SessionState.starting = false
-                    renderState()
-                }
-                .setOnCancelListener {
-                    if (!automatic) SessionState.starting = false
-                    renderState()
-                }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> revert() }
+                .setOnCancelListener { revert() }
                 .setPositiveButton(android.R.string.ok) { _, _ -> requestSessionPermissions(automatic) }
-                .show()
+            showSafeDialog(builder, onUnavailable = revert)
         } else if (missingNearby && settings.prefs.getBoolean("nearbyPermissionAsked", false)) {
             automaticAfterSettings = automatic
             runCatching {
@@ -628,7 +696,7 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         modeBadge.setTextColor(if (scrollActive) panelAccent else color(R.color.ink))
         modeBadge.background = pillDrawable(
             fillColor = if (scrollActive) colorWithAlpha(panelAccent, if (panelDark) 42 else 28) else subtleChipColor(),
-            strokeColor = if (scrollActive) colorWithAlpha(panelAccent, 120) else colorWithAlpha(color(R.color.stroke), 160),
+            strokeColor = if (scrollActive) colorWithAlpha(panelAccent, 120) else cardBorderColor(),
         )
 
         val battery = SpenUiStateResolver.resolveBatteryPercent(
@@ -670,7 +738,7 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
 
     private fun sensitivitySlider(section: LinearLayout) {
         val header = horizontal().apply { gravity = Gravity.CENTER_VERTICAL }
-        val name = label(getString(R.string.spen_sensitivity), 15, bold = true)
+        val name = label(getString(R.string.spen_sensitivity), 18, bold = true)
         val valueBadge = TextView(panelContext).apply {
             textSize = 13f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -686,39 +754,50 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
             valueBadge,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
-        section.addView(header, item(top = 4, bottom = 4))
+        section.addView(header, item(bottom = 8))
 
         val slider = SeekBar(panelContext).apply {
             contentDescription = getString(R.string.spen_sensitivity)
             HoverTooltips.bind(this, getString(R.string.tip_spen_sensitivity))
-            min = SPEN_SENSITIVITY_RANGE.first
-            max = SPEN_SENSITIVITY_RANGE.last
-            progress = settings.sensitivityPercent
+            min = 0
+            max = SPEN_SENSITIVITY_MAX_STEP
+            progress = sensitivityStepFromPercent(settings.sensitivityPercent)
             minimumHeight = dp(48)
             progressTintList = ColorStateList.valueOf(panelAccent)
             thumbTintList = ColorStateList.valueOf(panelAccent)
-            progressBackgroundTintList = ColorStateList.valueOf(color(R.color.stroke))
+            progressBackgroundTintList = ColorStateList.valueOf(cardBorderColor())
         }
-        val format = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }
         fun showMultiplier(percent: Int) {
-            val multiplier = "×${format.format(percent / 100.0)}"
+            val multiplier = formatSpenSensitivity(percent)
             valueBadge.setIfChanged(multiplier)
             slider.stateDescription = multiplier
         }
-        showMultiplier(slider.progress)
+        showMultiplier(sensitivityPercentFromStep(slider.progress))
         slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
-                showMultiplier(value)
-                if (fromUser) settings.prefs.edit().putInt("sensitivity", value).apply()
+            override fun onProgressChanged(bar: SeekBar, step: Int, fromUser: Boolean) {
+                val percent = sensitivityPercentFromStep(step)
+                showMultiplier(percent)
+                if (fromUser) settings.prefs.edit().putInt("sensitivity", percent).apply()
             }
 
             override fun onStartTrackingTouch(bar: SeekBar) = Unit
             override fun onStopTrackingTouch(bar: SeekBar) = Unit
         })
         section.addView(slider)
+
+        val scaleRow = horizontal().apply { gravity = Gravity.CENTER_VERTICAL }
+        val minTick = label(formatSpenSensitivity(SPEN_SENSITIVITY_RANGE.first), 11, muted = true)
+        val midTick = label(formatSpenSensitivity(250), 11, muted = true).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        val maxTick = label(formatSpenSensitivity(SPEN_SENSITIVITY_RANGE.last), 11, muted = true).apply { gravity = Gravity.END }
+        scaleRow.addView(minTick, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        scaleRow.addView(midTick, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        scaleRow.addView(maxTick, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        section.addView(scaleRow, item(top = 2))
+
         updateSensitivity = {
-            val latest = settings.sensitivityPercent
-            if (slider.progress != latest) slider.progress = latest
+            val latestStep = sensitivityStepFromPercent(settings.sensitivityPercent)
+            if (slider.progress != latestStep) slider.progress = latestStep
+            showMultiplier(sensitivityPercentFromStep(latestStep))
         }
     }
 
@@ -741,6 +820,8 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         R.color.on_accent -> panelOnAccent
         else -> panelContext.getColor(id)
     }
+
+    private fun cardBorderColor(): Int = if (panelDark) CARD_BORDER_DARK else CARD_BORDER_LIGHT
 
     private fun subtleSurfaceColor(): Int =
         if (panelDark) 0xFF172030.toInt() else 0xFFF5F8FD.toInt()
@@ -770,16 +851,21 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
     private fun column() = LinearLayout(panelContext).apply { orientation = LinearLayout.VERTICAL }
     private fun horizontal() = LinearLayout(panelContext).apply { orientation = LinearLayout.HORIZONTAL }
 
-    private fun card(parent: LinearLayout, title: String): LinearLayout = column().apply {
-        setPadding(dp(16), dp(15), dp(16), dp(16))
-        background = rounded(R.color.panel, 20, addStroke = true)
-        addView(label(title, 18, bold = true))
-        parent.addView(this, item(bottom = 14))
+    private fun card(parent: LinearLayout, title: String? = null): LinearLayout = column().apply {
+        val pad = dp(CARD_PADDING_DP)
+        setPadding(pad, pad, pad, pad)
+        background = GradientDrawable().apply {
+            setColor(panelSurface)
+            cornerRadius = dp(CARD_RADIUS_DP).toFloat()
+            setStroke(dp(1).coerceAtLeast(1), cardBorderColor())
+        }
+        if (title != null) addView(label(title, 18, bold = true))
+        parent.addView(this, item(bottom = CARD_MARGIN_BOTTOM_DP))
     }
 
     private fun divider(): View = View(panelContext).apply {
-        layoutParams = LinearLayout.LayoutParams(-1, dp(1))
-        setBackgroundColor(colorWithAlpha(color(R.color.stroke), if (panelDark) 130 else 170))
+        layoutParams = LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1))
+        setBackgroundColor(colorWithAlpha(cardBorderColor(), if (panelDark) 150 else 190))
     }
 
     private fun secondaryButton(title: String, click: () -> Unit): Button =
@@ -792,7 +878,7 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
             setTextColor(color(R.color.ink))
             background = RippleDrawable(
                 ColorStateList.valueOf(colorWithAlpha(panelAccent, 45)),
-                pillDrawable(subtleSurfaceColor(), strokeColor = color(R.color.stroke)),
+                pillDrawable(subtleSurfaceColor(), strokeColor = cardBorderColor()),
                 null,
             )
             setPadding(dp(16), dp(8), dp(16), dp(8))
@@ -804,7 +890,7 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         null,
         GradientDrawable().apply {
             setColor(Color.WHITE)
-            cornerRadius = dp(12).toFloat()
+            cornerRadius = dp(CARD_RADIUS_DP).toFloat()
         },
     )
 
@@ -812,7 +898,7 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         GradientDrawable().apply {
             setColor(fillColor)
             cornerRadius = dp(999).toFloat()
-            if (strokeColor != null) setStroke(dp(1), strokeColor)
+            if (strokeColor != null) setStroke(dp(1).coerceAtLeast(1), strokeColor)
         }
 
     private fun label(value: String, size: Int, bold: Boolean = false, muted: Boolean = false): TextView =
@@ -821,13 +907,6 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
             textSize = size.toFloat()
             setTextColor(color(if (muted) R.color.muted else R.color.ink))
             if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }
-
-    private fun rounded(colorRes: Int, radius: Int, addStroke: Boolean = false): GradientDrawable =
-        GradientDrawable().apply {
-            setColor(color(colorRes))
-            cornerRadius = dp(radius).toFloat()
-            if (addStroke) setStroke(dp(1), color(R.color.stroke))
         }
 
     private fun item(top: Int = 0, bottom: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply {
@@ -840,6 +919,11 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
 
     private companion object {
         const val START_GUARD_TIMEOUT_MS = 2_500L
+        const val CARD_RADIUS_DP = 12
+        const val CARD_PADDING_DP = 18
+        const val CARD_MARGIN_BOTTOM_DP = 14
+        val CARD_BORDER_LIGHT = Color.parseColor("#CBD5E1")
+        val CARD_BORDER_DARK = Color.parseColor("#3B4454")
     }
 }
 

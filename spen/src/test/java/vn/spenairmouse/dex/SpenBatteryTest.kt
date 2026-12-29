@@ -81,4 +81,80 @@ class SpenBatteryTest {
         throttle.reset()
         assertTrue(throttle.shouldQuery(nowMillis = 61_600L))
     }
+
+    @Test fun serviceDiscoveryFindsBatteryAndSpenServicesWhileExcludingStats() {
+        val list = """
+            Currently running services:
+              DeviceBatteryInfoService
+              activity
+              battery
+              batteryproperties
+              batterystats
+              bluetooth_manager
+              spengestureservice
+              window
+        """.trimIndent()
+        val found = SpenBatteryParser.filterCandidateSystemServices(list)
+        assertEquals(listOf("DeviceBatteryInfoService", "battery", "spengestureservice"), found)
+    }
+
+    @Test fun inputDeviceBatteryValidatesStylusPresenceAndRange() {
+        assertEquals(84, SpenBatteryParser.validateInputDeviceBattery("sec_e-pen", true, true, 0.84f))
+        assertEquals(100, SpenBatteryParser.validateInputDeviceBattery("S Pen", true, true, 1.0f))
+        assertNull(SpenBatteryParser.validateInputDeviceBattery("sec_e-pen", true, false, 0.84f))
+        assertNull(SpenBatteryParser.validateInputDeviceBattery("Wacom Intuos", true, true, 0.50f))
+        assertNull(SpenBatteryParser.validateInputDeviceBattery("sec_e-pen", true, true, Float.NaN))
+        assertNull(SpenBatteryParser.validateInputDeviceBattery("sec_e-pen", true, true, -0.1f))
+    }
+
+    @Test fun bluetoothManagerDumpReadsConnectedSpenAndIgnoresOthers() {
+        val dump = """
+            BluetoothDevice { deviceName=Galaxy Buds3 Pro, mBatteryLevel=90, connected=true }
+            BluetoothDevice { deviceName=S Pen, mBatteryLevel=73, connected=true }
+        """.trimIndent()
+        assertEquals(73, SpenBatteryParser.parseBluetoothManagerDump(dump))
+
+        val disconnected = """
+            BluetoothDevice { deviceName=S Pen, mBatteryLevel=73, state=DISCONNECTED }
+        """.trimIndent()
+        assertNull(SpenBatteryParser.parseBluetoothManagerDump(disconnected))
+    }
+
+    @Test fun sanitizerRedactsMacAddressesAndHexIdentifiers() {
+        val raw = "S Pen addr=AA:BB:CC:DD:EE:FF id=0123456789ABCDEF level=85"
+        val clean = SpenBatterySanitizer.redact(raw)
+        assertFalse(clean.contains("AA:BB:CC:DD:EE:FF"))
+        assertFalse(clean.contains("0123456789ABCDEF"))
+        assertTrue(clean.contains("[MAC]"))
+        assertTrue(clean.contains("[HEX]"))
+    }
+
+    @Test fun probeReportRoundTripsAndMergesLocalWithShizukuDiagnostics() {
+        val local = SpenBatteryProbeReport(
+            percent = null,
+            source = null,
+            spenFound = false,
+            supportedSources = listOf("bluetooth", "input_device"),
+            reason = "spen_not_found",
+            probeDetails = listOf("bt=no_spen(bonded=2,gatt=0)"),
+        )
+        val remote = SpenBatteryProbeReport(
+            percent = 88,
+            source = "companion_dump:DeviceBatteryInfoService",
+            spenFound = true,
+            supportedSources = listOf("companion_dump:DeviceBatteryInfoService"),
+            reason = "ok",
+            discoveredServices = listOf("DeviceBatteryInfoService", "spengestureservice"),
+            probeDetails = listOf("svc:DeviceBatteryInfoService=ok(88%)"),
+        )
+        val roundTripped = SpenBatteryProbeReport.deserialize(remote.serialize())
+        assertEquals(remote, roundTripped)
+
+        val merged = SpenBatteryProbeReport.merge(local, roundTripped)
+        assertEquals(88, merged.percent)
+        assertEquals("companion_dump:DeviceBatteryInfoService", merged.source)
+        assertTrue(merged.spenFound)
+        assertEquals("ok", merged.reason)
+        assertTrue(merged.diagnosticLines().any { it.contains("88%") && it.contains("spenFound=true") })
+    }
 }
