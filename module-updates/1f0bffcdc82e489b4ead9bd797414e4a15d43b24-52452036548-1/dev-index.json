@@ -192,6 +192,72 @@
       }
     },
     {
+      "id": "camera",
+      "title": "Camera Viewer",
+      "description": "View built-in cameras, USB UVC webcams, and HDMI capture cards directly or in a floating DeX window.",
+      "version": "0.2.0-dev.1",
+      "releaseState": "dev",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "overlay": 1,
+        "permissions": 1,
+        "resources": 2,
+        "diagnostics": 1
+      },
+      "resources": [
+        "camera.preview"
+      ],
+      "permissions": [
+        "CAMERA",
+        "SYSTEM_ALERT_WINDOW",
+        "FOREGROUND_SERVICE_CAMERA"
+      ],
+      "capabilities": [
+        "camera.front",
+        "camera.back",
+        "camera.floating_overlay"
+      ],
+      "entryClass": "com.dexadvanced.lab.camera.CameraFeatureEntry",
+      "filename": "DexAdvanced-camera.apk",
+      "size": 939481,
+      "sha256": "49b1bc7271f9967164e2d6069e7fb0d1387459663ef4cbaf3cd0f7c996c6499c",
+      "releaseNotes": {
+        "version": "0.2.0-dev.1",
+        "releaseDate": "2026-12-29",
+        "translations": {
+          "en": {
+            "features": [
+              "Redesigned Camera Viewer with the DexAdvanced Material 3 card layout: two-column wide DeX view and single-column phone view that preserves the live Surface across layout changes.",
+              "Replaced wide chip lists with compact bordered dropdown selectors for camera source, resolution, format (when supported), and FPS (when supported), plus a quick source-switch button.",
+              "Redesigned the DeX floating window with semi-transparent theme-aware top and bottom toolbars overlaid inside the 12 dp rounded camera frame and bilingual Hover Tooltips."
+            ],
+            "fixes": [
+              "Clicking X on the floating window now stops the camera cleanly and syncs the main screen to Stopped without auto-restarting the camera, while Expand returns to the main view."
+            ],
+            "improvements": [
+              "Synced floating window auto-hide behavior with Phone Mirroring: click to reveal controls, 2-second leave delay, and smooth 200 ms Fade In / 250 ms Fade Out without shifting or restarting the camera feed.",
+              "Standardized bilingual naming to Floating window (Cửa sổ nổi) across Camera Viewer."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Thiết kế lại Camera Viewer theo Design System Material 3 của DexAdvanced: bố cục hai cột trên màn hình rộng DeX và một cột trên điện thoại, không tạo lại Surface khi đổi bố cục.",
+              "Thay danh sách chip trải dài bằng bộ chọn dropdown có viền cho nguồn camera, độ phân giải, định dạng (khi được hỗ trợ) và FPS (khi được hỗ trợ), kèm nút chuyển nhanh nguồn camera.",
+              "Thiết kế lại cửa sổ nổi DeX với hai thanh công cụ trên và dưới phủ bán trong suốt theo theme ngay bên trong khung hình camera bo góc 12 dp cùng Hover Tooltip song ngữ."
+            ],
+            "fixes": [
+              "Bấm nút X trên cửa sổ nổi nay dừng hẳn phiên camera và đồng bộ giao diện chính về trạng thái Đã dừng (không tự mở lại camera), tách biệt với nút Mở rộng về giao diện chính."
+            ],
+            "improvements": [
+              "Đồng bộ cơ chế hiện/ẩn cửa sổ nổi với Phone Mirroring: bấm để hiện công cụ, đợi 2 giây sau khi chuột rời đi, hiệu ứng Fade In 200 ms / Fade Out 250 ms mượt mà và không làm dịch chuyển hay khởi động lại camera.",
+              "Chuẩn hóa tên gọi song ngữ thành Cửa sổ nổi (Floating window) trong toàn bộ giao diện Camera Viewer."
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "dexwallpaper",
       "title": "DeX Live Wallpaper",
       "description": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
