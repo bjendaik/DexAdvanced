@@ -1,0 +1,206 @@
+{
+  "schemaVersion": 3,
+  "hostId": "com.dexadvanced.app",
+  "sdkApiVersion": 1,
+  "buildId": "1f0bffcdc82e489b4ead9bd797414e4a15d43b24-52452036548-1",
+  "hostVersionCode": 122,
+  "hostVersionName": "0.4.37",
+  "hostSigningSha256": "a4be9f70d0deb65f9c732b2811a3e56a21d9eab29085e72c3fa3c146f04ad461",
+  "signingMode": "persistent",
+  "core": {
+    "coreVersion": "1.4.1",
+    "coreApiVersion": 2,
+    "capabilities": {
+      "shizuku": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "shizuku"
+      },
+      "display.management": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": ""
+      },
+      "display.dex_session": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "display.wired": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.virtual": {
+        "version": 1,
+        "minSdk": 34,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "display.power": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.injection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "input.virtual_mouse": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "shizuku"
+      },
+      "bluetooth": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "bluetooth",
+        "access": "bluetooth.connect"
+      },
+      "battery.telemetry": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "battery",
+        "access": ""
+      },
+      "battery.protection": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "samsung",
+        "access": "shizuku"
+      },
+      "overlay": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "display",
+        "access": "overlay"
+      },
+      "permissions": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "notifications": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": "notifications"
+      },
+      "resources": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "diagnostics": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "tutorial": {
+        "version": 1,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      },
+      "recovery": {
+        "version": 2,
+        "minSdk": 31,
+        "hardware": "",
+        "access": ""
+      }
+    }
+  },
+  "base": {
+    "filename": "DexAdvanced-base.apk",
+    "size": 19663754,
+    "sha256": "78bfea8306d12240332ee4728122be5c4abc713b5f1c8a3a75298f581ab8e01c"
+  },
+  "moduleUpdateProtocol": 1,
+  "modules": [
+    {
+      "id": "dexwallpaper",
+      "title": "DeX Live Wallpaper",
+      "description": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
+      "version": "0.2.4-dev.1",
+      "releaseState": "dev",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.management": 1,
+        "display.dex_session": 1,
+        "resources": 2,
+        "diagnostics": 1
+      },
+      "resources": [
+        "display.dex.wallpaper"
+      ],
+      "permissions": [
+        "Shizuku (UID 2000)"
+      ],
+      "capabilities": [
+        "dexwallpaper.poc_probe",
+        "dexwallpaper.video_preview"
+      ],
+      "category": "display",
+      "entryClass": "com.dexadvanced.lab.dexwallpaper.DexWallpaperFeatureEntry",
+      "iconName": "ic_dex_live_wallpaper",
+      "titleTranslations": {
+        "en": "DeX Live Wallpaper",
+        "vi": "Hình nền động DeX"
+      },
+      "descriptionTranslations": {
+        "en": "True separate video live wallpaper for Samsung DeX using Samsung native wallpaper slot (which=9), keeping phone wallpaper untouched.",
+        "vi": "Hình nền video riêng cho Samsung DeX qua khe hình nền gốc của Samsung (which=9), giữ nguyên hình nền điện thoại."
+      },
+      "filename": "DexAdvanced-dexwallpaper.apk",
+      "size": 577914,
+      "sha256": "30bafe1a5302b3ba227a42dc74f5e7faab14c90b099b7dbb529c16b759c4c146",
+      "releaseNotes": {
+        "version": "0.2.4-dev.1",
+        "releaseDate": "2026-12-29",
+        "translations": {
+          "en": {
+            "features": [
+              "Added SamsungWallpaperCompat to dynamically detect Samsung WallpaperManager API signatures across Android 12+ and One UI variants instead of assuming a single One UI layout."
+            ],
+            "fixes": [
+              "Fixed semGetWallpaperType compatibility by auto-detecting 1-argument (int) and 2-argument (int, int) signatures, and refined DeX wallpaper ownership checks when dexType is -1 with a verified DeX video path.",
+              "Validated exact setVideoWallpaper parameter types and order strictly for DeX (which=9), prioritizing direct apply without pre-clearing to avoid black flashes and keeping the previous wallpaper intact when firmware APIs are incompatible.",
+              "Restricted DiagnosticLog.detail() to real failures so successful apply, clear, recovery, and stay-awake actions are no longer logged as error records."
+            ],
+            "improvements": [
+              "Enabled a controlled background playback watchdog (:dwp_guard_v2) using SurfaceFlinger latency, wallpaper visibility/occlusion checks, display power checks, no-clear recovery, post-recovery frame verification, cooldowns, and safe stop before any wallpaper change or disconnect.",
+              "Expanded exported Bug Report observations with detected API signatures, wallpaper/SurfaceFlinger state before and after recovery, playback state, watchdog counters, and recovery reasons. DEV build pending real-device verification."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Bổ sung SamsungWallpaperCompat tự phát hiện chữ ký API Samsung WallpaperManager theo firmware thực tế từ Android 12 trở lên thay vì phụ thuộc cứng vào một phiên bản One UI."
+            ],
+            "fixes": [
+              "Khắc phục tương thích semGetWallpaperType bằng cách tự nhận diện chữ ký 1 tham số (int) và 2 tham số (int, int), đồng thời phân loại rõ quyền sở hữu hình nền DeX khi dexType=-1 nhưng đường dẫn video DeX hợp lệ.",
+              "Kiểm tra đầy đủ kiểu và thứ tự tham số của setVideoWallpaper chỉ cho DeX (which=9), ưu tiên áp dụng trực tiếp không clear trước để hạn chế chớp đen và giữ nguyên hình nền cũ nếu API firmware không hỗ trợ.",
+              "Chỉ ghi DiagnosticLog.detail() khi thao tác thực sự thất bại để không còn báo các lần áp dụng, xóa, phục hồi hoặc thiết lập stay_awake thành công thành lỗi."
+            ],
+            "improvements": [
+              "Bật lại watchdog giám sát phát hình nền có kiểm soát (:dwp_guard_v2) qua SurfaceFlinger latency, kiểm tra hiển thị/che khuất, trạng thái màn hình DeX, phục hồi không clear, xác nhận khung hình sau phục hồi, giữ cooldown và dừng an toàn trước mọi thao tác đổi hoặc tắt hình nền.",
+              "Bổ sung thông tin chữ ký API phát hiện được, trạng thái wallpaper và SurfaceFlinger trước/sau phục hồi, trạng thái phát và bộ đếm watchdog trong Báo cáo lỗi. Bản DEV đang chờ nghiệm thu thực tế trên thiết bị."
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
