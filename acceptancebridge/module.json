@@ -1,0 +1,58 @@
+{
+  "id": "acceptancebridge",
+  "title": "Acceptance Base Updater",
+  "titleTranslations": {
+    "en": "Acceptance Base Updater",
+    "vi": "Cập nhật Base Acceptance"
+  },
+  "version": "0.1.0-dev.1",
+  "releaseState": "dev",
+  "distributionApproved": true,
+  "category": "other",
+  "iconName": "ic_settings",
+  "description": "One-time DEV bridge for Base 0.4.36 to upgrade directly on-device to the official signed Acceptance Base (0.4.37+) while preserving all data and installed modules.",
+  "descriptionTranslations": {
+    "en": "One-time DEV bridge for Base 0.4.36 to upgrade directly on-device to the official signed Acceptance Base (0.4.37+) while preserving all data and installed modules.",
+    "vi": "Cầu nối DEV dùng một lần cho Base 0.4.36 để nâng cấp trực tiếp trên điện thoại lên bản Base Acceptance (0.4.37+) có chữ ký chính thức, giữ nguyên toàn bộ dữ liệu và module đang cài."
+  },
+  "minSdk": 31,
+  "minCoreApiVersion": 2,
+  "requiredCapabilities": {
+    "recovery": 2,
+    "diagnostics": 1
+  },
+  "resources": [],
+  "permissions": [],
+  "capabilities": [],
+  "entryClass": "com.dexadvanced.lab.acceptancebridge.AcceptanceBridgeFeatureEntry",
+  "releaseNotes": {
+    "version": "0.1.0-dev.1",
+    "releaseDate": "2026-12-29",
+    "translations": {
+      "en": {
+        "features": [
+          "Reads the official Acceptance Base pointer (acceptance.json) and catalog directly inside Base 0.4.36 when Developer Mode is enabled.",
+          "Verifies persistent signing certificate, SHA-256 digests, Core compatibility, pending system recovery, and anti-downgrade rules before upgrading.",
+          "Downloads Base 0.4.37 and every currently installed module split and installs them atomically via Android PackageInstaller MODE_FULL_INSTALL without ADB, USB, or uninstalling."
+        ],
+        "fixes": [],
+        "improvements": [
+          "Automatically removes itself during the atomic upgrade to Base 0.4.37, where Acceptance Base updates are supported natively.",
+          "Contains zero custom Android resources to prevent any resource package ID collision with installed splits."
+        ]
+      },
+      "vi": {
+        "features": [
+          "Đọc trực tiếp con trỏ Base Acceptance (acceptance.json) và catalog chính thức ngay bên trong Base 0.4.36 khi bật Chế độ nhà phát triển.",
+          "Xác minh chữ ký phát hành persistent, SHA-256, tương thích Core, trạng thái phục hồi hệ thống và chính sách chống hạ cấp module trước khi cập nhật.",
+          "Tải Base 0.4.37 cùng toàn bộ split module đang cài trên máy và cài đồng bộ bằng Android PackageInstaller MODE_FULL_INSTALL không cần ADB, USB hay gỡ ứng dụng."
+        ],
+        "fixes": [],
+        "improvements": [
+          "Tự động gỡ sạch sau khi nâng cấp lên Base 0.4.37 (nơi đã tích hợp sẵn cập nhật Base Acceptance).",
+          "Không chứa tài nguyên Android riêng để tránh mọi xung đột resource package ID với các split đang cài."
+        ]
+      }
+    }
+  }
+}
