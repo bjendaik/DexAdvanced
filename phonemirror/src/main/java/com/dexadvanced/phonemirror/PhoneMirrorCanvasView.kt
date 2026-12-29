@@ -2,12 +2,15 @@ package com.dexadvanced.phonemirror
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Outline
 import android.graphics.SurfaceTexture
 import android.view.Display
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
+import android.view.View
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 
 /** Interactive mirror surface capturing mouse/touch, scroll, and hardware keyboard input. */
@@ -30,9 +33,11 @@ class PhoneMirrorCanvasView(
     private var mirrorSurface: Surface? = null
     private var phoneWidth = 1080
     private var phoneHeight = 2340
+    private var cornerRadiusPx = 0f
     private var primaryTouchActive = false
     private var pendingSecondaryClick = false
     private var pendingTertiaryClick = false
+    var handleGenericScroll: Boolean = true
     var inputEnabled: Boolean = false
         set(value) {
             if (field == value) return
@@ -50,6 +55,31 @@ class PhoneMirrorCanvasView(
         descendantFocusability = FOCUS_BLOCK_DESCENDANTS
         textureView.surfaceTextureListener = this
         addView(textureView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    /** Clips both this canvas container and its hardware TextureView to [radiusPx] without recreating the Surface. */
+    fun setCornerRadius(radiusPx: Float) {
+        val clamped = radiusPx.coerceAtLeast(0f)
+        if (cornerRadiusPx == clamped) return
+        cornerRadiusPx = clamped
+        if (clamped > 0f) {
+            val provider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, clamped)
+                }
+            }
+            outlineProvider = provider
+            clipToOutline = true
+            textureView.outlineProvider = provider
+            textureView.clipToOutline = true
+        } else {
+            clipToOutline = false
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            textureView.clipToOutline = false
+            textureView.outlineProvider = ViewOutlineProvider.BACKGROUND
+        }
+        invalidateOutline()
+        textureView.invalidateOutline()
     }
 
     fun updatePhoneDimensions(width: Int, height: Int) {
@@ -181,7 +211,7 @@ class PhoneMirrorCanvasView(
         )
         when (event.actionMasked) {
             MotionEvent.ACTION_SCROLL -> {
-                if (point != null) {
+                if (handleGenericScroll && point != null) {
                     val hScroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
                     val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
                     onScrollMapped(point.x, point.y, hScroll, vScroll)
