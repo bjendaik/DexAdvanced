@@ -195,7 +195,7 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
         client = PhoneMirrorClient.shared(this).apply { acquire() }
         displayManager = getSystemService(DisplayManager::class.java)
         displayManager.registerDisplayListener(this, null)
-        rotationController = PhoneRotationController(this)
+        rotationController = PhoneRotationController.shared(this)
         appearancePrefs = applicationContext.getSharedPreferences(HoverTooltips.PREFS_NAME, Context.MODE_PRIVATE).also {
             it.registerOnSharedPreferenceChangeListener(appearanceListener)
         }
@@ -275,7 +275,13 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             if (!stoppingForExpand) {
                 notifyCloseStop()
             }
-            finishOverlay(applicationContext, client, rotationController, tasks)
+            finishOverlay(
+                app = applicationContext,
+                client = client,
+                rotationController = rotationController,
+                restoreAutoRotate = !stoppingForExpand,
+                tasks = tasks,
+            )
         } else {
             client.releaseRef()
         }
@@ -1763,13 +1769,16 @@ class PhoneMirrorOverlayService : Service(), DisplayManager.DisplayListener {
             app: Context,
             client: PhoneMirrorClient,
             rotationController: PhoneRotationController,
+            restoreAutoRotate: Boolean,
             tasks: List<Job>,
         ) {
             // Keep ownership visible until previous Binder work, auto-rotate restore, and teardown finish.
             cleanup.launch {
                 try {
                     tasks.joinAll()
-                    runCatching { rotationController.restoreAutoRotateIfNeeded() }
+                    if (restoreAutoRotate) {
+                        runCatching { rotationController.restoreAutoRotateIfNeeded() }
+                    }
                     client.stopMirror()
                 } catch (error: RuntimeException) {
                     DiagnosticLog.report(app, "phonemirror", "overlay.stop", error, "finishOverlay")

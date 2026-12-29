@@ -12,6 +12,8 @@ import com.dexadvanced.shizuku.DiagnosticLog
 import com.dexadvanced.shizuku.ShizukuAccess
 import com.dexadvanced.shizuku.ShizukuStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import rikka.shizuku.ShizukuBinderWrapper
 import rikka.shizuku.SystemServiceHelper
@@ -24,10 +26,11 @@ import kotlin.concurrent.thread
 /**
  * Toggles portrait/landscape orientation on the phone display (Display 0) via existing Shizuku
  * WindowManager IPC without modifying Base/Core or touching the DeX display.
- * Preserves the user's original auto-rotate preference and restores it when the PiP session ends.
+ * Preserves the user's original auto-rotate preference and restores it when mirroring ends.
  */
 internal class PhoneRotationController(context: Context) {
     private val appContext = context.applicationContext
+    private val lock = Mutex()
     private var snapshotCaptured = false
     private var originallyAutoRotate = false
     private var modifiedInSession = false
@@ -36,22 +39,32 @@ internal class PhoneRotationController(context: Context) {
         currentRotation: Int,
         phoneWidth: Int,
         phoneHeight: Int,
-    ): Boolean = withContext(Dispatchers.IO) {
-        if (ShizukuAccess.status() != ShizukuStatus.READY) return@withContext false
-        captureOriginalAutoRotateIfNeeded()
-        val targetRotation = computeTargetRotation(currentRotation, phoneWidth, phoneHeight)
-        val ok = applyLockedRotation(targetRotation)
-        if (ok) {
-            modifiedInSession = true
+    ): Boolean = lock.withLock {
+        withContext(Dispatchers.IO) {
+            if (ShizukuAccess.status() != ShizukuStatus.READY) return@withContext false
+            captureOriginalAutoRotateIfNeeded()
+            val targetRotation = computeTargetRotation(currentRotation, phoneWidth, phoneHeight)
+            val ok = applyLockedRotation(targetRotation)
+            if (ok) {
+                modifiedInSession = true
+            }
+            ok
         }
-        ok
     }
 
-    suspend fun restoreAutoRotateIfNeeded() = withContext(Dispatchers.IO) {
-        if (!modifiedInSession || !originallyAutoRotate) return@withContext
-        if (ShizukuAccess.status() != ShizukuStatus.READY) return@withContext
-        if (restoreFreeRotation()) {
-            modifiedInSession = false
+    suspend fun restoreAutoRotateIfNeeded() = lock.withLock {
+        withContext(Dispatchers.IO) {
+            if (!modifiedInSession) return@withContext
+            if (!originallyAutoRotate) {
+                modifiedInSession = false
+                snapshotCaptured = false
+                return@withContext
+            }
+            if (ShizukuAccess.status() != ShizukuStatus.READY) return@withContext
+            if (restoreFreeRotation()) {
+                modifiedInSession = false
+                snapshotCaptured = false
+            }
         }
     }
 
@@ -214,6 +227,16 @@ internal class PhoneRotationController(context: Context) {
         private const val CALLER_TAG = "PhoneMirrorPip"
         // Standard android.os.IBinder.SHELL_COMMAND_TRANSACTION ('_'<<24 | 'C'<<16 | 'M'<<8 | 'D')
         private const val SHELL_COMMAND_TRANSACTION = 0x5F434D44
+
+        @Volatile
+        private var sharedInstance: PhoneRotationController? = null
+
+        fun shared(context: Context): PhoneRotationController =
+            sharedInstance ?: synchronized(this) {
+                sharedInstance ?: PhoneRotationController(context.applicationContext).also {
+                    sharedInstance = it
+                }
+            }
 
         fun computeTargetRotation(currentRotation: Int, phoneWidth: Int, phoneHeight: Int): Int {
             val isLandscape = currentRotation == Surface.ROTATION_90 ||

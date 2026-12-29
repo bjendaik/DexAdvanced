@@ -69,6 +69,16 @@ object MirrorGeometry {
         )
     }
 
+    /**
+     * Converts Compose PointerInputChange.scrollDelta (x: right+, y: down+) back into
+     * Android MotionEvent scroll axes (AXIS_HSCROLL: right+, AXIS_VSCROLL: up+).
+     */
+    fun mapComposeScrollDelta(scrollDeltaX: Float, scrollDeltaY: Float): PhonePoint {
+        val h = if (scrollDeltaX.isFinite()) scrollDeltaX else 0f
+        val v = if (scrollDeltaY.isFinite()) -scrollDeltaY else 0f
+        return PhonePoint(h, v)
+    }
+
     fun shouldForwardKeyCode(keyCode: Int): Boolean = when (keyCode) {
         KeyEvent.KEYCODE_UNKNOWN,
         KeyEvent.KEYCODE_VOLUME_UP,

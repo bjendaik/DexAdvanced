@@ -309,4 +309,12 @@ class MirrorGeometryTest {
             PhoneRotationController.computeTargetRotation(android.view.Surface.ROTATION_270, 2340, 1080),
         )
     }
+
+    @Test
+    fun mapComposeScrollDeltaConvertsAxesAndSanitizesNonFinite() {
+        // Compose scrollDelta.y > 0 (scroll down) maps to Android AXIS_VSCROLL < 0; X keeps sign.
+        assertEquals(PhonePoint(1.5f, -2.0f), MirrorGeometry.mapComposeScrollDelta(1.5f, 2.0f))
+        assertEquals(PhonePoint(-1.0f, 3.0f), MirrorGeometry.mapComposeScrollDelta(-1.0f, -3.0f))
+        assertEquals(PhonePoint(0f, 0f), MirrorGeometry.mapComposeScrollDelta(Float.NaN, Float.POSITIVE_INFINITY))
+    }
 }

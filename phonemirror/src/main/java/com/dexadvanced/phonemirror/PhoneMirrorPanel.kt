@@ -25,10 +25,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,7 +47,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface as ComposeSurface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -65,12 +67,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,6 +123,7 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
         val hostView = LocalView.current
         val scope = rememberCoroutineScope()
         val displayManager = remember { context.getSystemService(DisplayManager::class.java) }
+        val rotationController = remember { PhoneRotationController.shared(context) }
         val cardBorder = if (dark) CARD_BORDER_DARK else CARD_BORDER_LIGHT
 
         var hostStarted by remember {
@@ -130,7 +138,9 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
         var phoneWidth by remember { mutableIntStateOf(1080) }
         var phoneHeight by remember { mutableIntStateOf(2340) }
         var phoneDpi by remember { mutableIntStateOf(420) }
+        var phoneRotation by remember { mutableIntStateOf(Surface.ROTATION_0) }
         var phoneState by remember { mutableIntStateOf(Display.STATE_ON) }
+        var rotatingScreen by remember { mutableStateOf(false) }
 
         var preferScreenshot by remember {
             mutableStateOf(prefs.getBoolean(KEY_PREFER_SCREENSHOT, false))
@@ -227,6 +237,7 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
             if (phone != null) {
                 val mode = phone.mode
                 val rot = phone.rotation
+                phoneRotation = rot
                 val rotated = rot == Surface.ROTATION_90 || rot == Surface.ROTATION_270
                 val w = if (rotated) mode.physicalHeight else mode.physicalWidth
                 val h = if (rotated) mode.physicalWidth else mode.physicalHeight
@@ -257,7 +268,10 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                 host.lifecycle.removeObserver(lifecycleObserver)
                 displayManager.unregisterDisplayListener(displayListener)
                 if (!PhoneMirrorOverlayService.activeFlow.value) {
-                    scope.launch { client.stopMirror() }
+                    scope.launch {
+                        runCatching { rotationController.restoreAutoRotateIfNeeded() }
+                        client.stopMirror()
+                    }
                 }
                 mirrorRunning = false
                 physicalScreenOffActive = false
@@ -293,6 +307,9 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                 hostDisplayId == Display.DEFAULT_DISPLAY || surface == null || !surface.isValid || userPaused || pipActive
             ) {
                 if (mirrorRunning) {
+                    if (!pipActive && !PhoneMirrorOverlayService.activeFlow.value) {
+                        runCatching { rotationController.restoreAutoRotateIfNeeded() }
+                    }
                     client.stopMirror()
                     mirrorRunning = false
                     physicalScreenOffActive = false
@@ -309,6 +326,7 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                 phoneWidth = info.width
                 phoneHeight = info.height
                 phoneDpi = info.dpi
+                phoneRotation = info.rotation
                 phoneState = info.state
                 canvasViewRef?.updatePhoneDimensions(info.width, info.height)
 
@@ -371,6 +389,7 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                         phoneHeight = info.height
                         phoneDpi = info.dpi
                     }
+                    phoneRotation = info.rotation
                     phoneState = info.state
                     physicalScreenOffActive = info.physicalScreenOff
                     detectedDexId = info.dexDisplayId
@@ -458,6 +477,45 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
             client.sendNavAction(action)
         }
 
+        val onRotateScreen: () -> Unit = {
+            if (!rotatingScreen && shizuku == ShizukuStatus.READY && ((mirrorRunning && !userPaused) || pipActive)) {
+                rotatingScreen = true
+                scope.launch {
+                    try {
+                        val ok = rotationController.togglePhoneOrientation(
+                            currentRotation = phoneRotation,
+                            phoneWidth = phoneWidth,
+                            phoneHeight = phoneHeight,
+                        )
+                        if (!ok) {
+                            errorMessage = context.getString(R.string.z_pm_pip_rotate_failed)
+                        } else {
+                            errorMessage = ""
+                            for (waitMs in longArrayOf(150L, 250L, 400L)) {
+                                delay(waitMs)
+                                runCatching {
+                                    val info = client.getPhoneDisplayInfo()
+                                    if (info.width > 0 && info.height > 0) {
+                                        phoneWidth = info.width
+                                        phoneHeight = info.height
+                                        phoneDpi = info.dpi
+                                    }
+                                    phoneRotation = info.rotation
+                                    phoneState = info.state
+                                    physicalScreenOffActive = info.physicalScreenOff
+                                }
+                            }
+                        }
+                    } finally {
+                        rotatingScreen = false
+                        if (canControlMirror) {
+                            canvasViewRef?.requestFocus()
+                        }
+                    }
+                }
+            }
+        }
+
         val pacingWarningVisible = phonePanelPacingNotice &&
             (keepPhoneScreenOff || dexAlwaysOff || phoneState != Display.STATE_ON || physicalScreenOffActive)
 
@@ -510,6 +568,9 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                         pipActive = pipActive,
                         pipEnabled = shizuku == ShizukuStatus.READY && (pipActive || detectedDexId > 0),
                         onTogglePip = onTogglePip,
+                        showRotate = pipActive,
+                        rotateEnabled = shizuku == ShizukuStatus.READY && pipActive && !rotatingScreen,
+                        onRotateScreen = onRotateScreen,
                         showPower = pipActive,
                         phoneState = phoneState,
                         powerEnabled = shizuku == ShizukuStatus.READY && pipActive && !dexAlwaysOff,
@@ -578,68 +639,105 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                                     canvasViewRef?.requestFocus()
                                 },
                                 canvasContent = {
-                                    AndroidView(
-                                        factory = { viewCtx ->
-                                            PhoneMirrorCanvasView(
-                                                context = viewCtx,
-                                                onSurfaceAvailable = { st, surface ->
-                                                    activeSurfaceTexture = st
-                                                    activeSurface = surface
-                                                },
-                                                onSurfaceSizeChanged = { st ->
-                                                    val maxEdge = if (activeBackend == BACKEND_CAPTURE) {
-                                                        MirrorGeometry.CAPTURE_MAX_LONG_EDGE
-                                                    } else {
-                                                        MirrorGeometry.VIRTUAL_MAX_LONG_EDGE
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .pointerInput(canControlMirror, phoneWidth, phoneHeight) {
+                                                if (!canControlMirror) return@pointerInput
+                                                awaitPointerEventScope {
+                                                    while (true) {
+                                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                        if (event.type == PointerEventType.Scroll) {
+                                                            val change = event.changes.firstOrNull() ?: continue
+                                                            val pos = change.position
+                                                            val delta = change.scrollDelta
+                                                            if (delta.x != 0f || delta.y != 0f) {
+                                                                val mapped = MirrorGeometry.mapPointer(
+                                                                    viewX = pos.x,
+                                                                    viewY = pos.y,
+                                                                    viewWidth = size.width,
+                                                                    viewHeight = size.height,
+                                                                    phoneWidth = phoneWidth,
+                                                                    phoneHeight = phoneHeight,
+                                                                )
+                                                                if (mapped != null) {
+                                                                    val scroll = MirrorGeometry.mapComposeScrollDelta(delta.x, delta.y)
+                                                                    client.sendScroll(mapped.x, mapped.y, scroll.x, scroll.y)
+                                                                }
+                                                            }
+                                                            // Consume scroll inside the mirror frame so outer verticalScroll does not also scroll.
+                                                            event.changes.forEach { it.consume() }
+                                                        }
                                                     }
-                                                    val size = MirrorGeometry.computeMirrorSize(phoneWidth, phoneHeight, maxEdge)
-                                                    st.setDefaultBufferSize(size.width, size.height)
-                                                },
-                                                onFrameRendered = {
-                                                    frameCount++
-                                                },
-                                                onSurfaceDestroyed = {
-                                                    activeSurface = null
-                                                    activeSurfaceTexture = null
-                                                    scope.launch { client.stopMirror() }
-                                                    mirrorRunning = false
-                                                    physicalScreenOffActive = false
-                                                },
-                                                onHostDisplayChanged = { newDisplayId ->
-                                                    if (hostDisplayId != newDisplayId) {
-                                                        hostDisplayId = newDisplayId
-                                                    }
-                                                },
-                                                onTouchMapped = { action, x, y ->
-                                                    client.sendTouch(action, x, y)
-                                                },
-                                                onScrollMapped = { x, y, h, v ->
-                                                    client.sendScroll(x, y, h, v)
-                                                },
-                                                onKeyForward = { keyEvent ->
-                                                    client.sendKeyEvent(keyEvent)
-                                                },
-                                                onNavAction = { action ->
-                                                    client.sendNavAction(action)
-                                                },
-                                                onFocusStateChanged = { focused ->
-                                                    hasKeyboardFocus = focused
-                                                },
-                                            ).also {
-                                                it.inputEnabled = canControlMirror
-                                                canvasViewRef = it
-                                            }
-                                        },
-                                        modifier = Modifier.fillMaxSize(),
-                                        update = { view ->
-                                            view.inputEnabled = canControlMirror
-                                        },
-                                        onReset = null,
-                                        onRelease = { view ->
-                                            view.inputEnabled = false
-                                            if (canvasViewRef === view) canvasViewRef = null
-                                        },
-                                    )
+                                                }
+                                            },
+                                    ) {
+                                        AndroidView(
+                                            factory = { viewCtx ->
+                                                PhoneMirrorCanvasView(
+                                                    context = viewCtx,
+                                                    onSurfaceAvailable = { st, surface ->
+                                                        activeSurfaceTexture = st
+                                                        activeSurface = surface
+                                                    },
+                                                    onSurfaceSizeChanged = { st ->
+                                                        val maxEdge = if (activeBackend == BACKEND_CAPTURE) {
+                                                            MirrorGeometry.CAPTURE_MAX_LONG_EDGE
+                                                        } else {
+                                                            MirrorGeometry.VIRTUAL_MAX_LONG_EDGE
+                                                        }
+                                                        val size = MirrorGeometry.computeMirrorSize(phoneWidth, phoneHeight, maxEdge)
+                                                        st.setDefaultBufferSize(size.width, size.height)
+                                                    },
+                                                    onFrameRendered = {
+                                                        frameCount++
+                                                    },
+                                                    onSurfaceDestroyed = {
+                                                        activeSurface = null
+                                                        activeSurfaceTexture = null
+                                                        scope.launch { client.stopMirror() }
+                                                        mirrorRunning = false
+                                                        physicalScreenOffActive = false
+                                                    },
+                                                    onHostDisplayChanged = { newDisplayId ->
+                                                        if (hostDisplayId != newDisplayId) {
+                                                            hostDisplayId = newDisplayId
+                                                        }
+                                                    },
+                                                    onTouchMapped = { action, x, y ->
+                                                        client.sendTouch(action, x, y)
+                                                    },
+                                                    onScrollMapped = { x, y, h, v ->
+                                                        client.sendScroll(x, y, h, v)
+                                                    },
+                                                    onKeyForward = { keyEvent ->
+                                                        client.sendKeyEvent(keyEvent)
+                                                    },
+                                                    onNavAction = { action ->
+                                                        client.sendNavAction(action)
+                                                    },
+                                                    onFocusStateChanged = { focused ->
+                                                        hasKeyboardFocus = focused
+                                                    },
+                                                ).also {
+                                                    // Compose pointerInput above owns ACTION_SCROLL inside the inline viewport.
+                                                    it.handleGenericScroll = false
+                                                    it.inputEnabled = canControlMirror
+                                                    canvasViewRef = it
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxSize(),
+                                            update = { view ->
+                                                view.handleGenericScroll = false
+                                                view.inputEnabled = canControlMirror
+                                            },
+                                            onReset = null,
+                                            onRelease = { view ->
+                                                view.inputEnabled = false
+                                                if (canvasViewRef === view) canvasViewRef = null
+                                            },
+                                        )
+                                    }
                                 },
                             )
                         },
@@ -657,6 +755,11 @@ class PhoneMirrorPanel(private val host: ComponentActivity) {
                                 pipActive = pipActive,
                                 pipEnabled = shizuku == ShizukuStatus.READY,
                                 onTogglePip = onTogglePip,
+                                showRotate = true,
+                                rotateEnabled = shizuku == ShizukuStatus.READY &&
+                                    ((mirrorRunning && !userPaused) || pipActive) &&
+                                    !rotatingScreen,
+                                onRotateScreen = onRotateScreen,
                                 showPower = true,
                                 phoneState = phoneState,
                                 powerEnabled = shizuku == ShizukuStatus.READY &&
@@ -892,6 +995,9 @@ private fun PhoneMirrorControlsCard(
     pipActive: Boolean,
     pipEnabled: Boolean,
     onTogglePip: () -> Unit,
+    showRotate: Boolean,
+    rotateEnabled: Boolean,
+    onRotateScreen: () -> Unit,
     showPower: Boolean,
     phoneState: Int,
     powerEnabled: Boolean,
@@ -1037,31 +1143,56 @@ private fun PhoneMirrorControlsCard(
                 }
             }
 
-            if (showPower) {
-                tooltip(stringResource(R.string.tip_pm_power)) {
-                    OutlinedButton(
-                        onClick = onPowerAction,
-                        enabled = powerEnabled,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .focusProperties { canFocus = false },
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_pm_power),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (phoneState != Display.STATE_ON) {
-                                stringResource(R.string.pm_wake_screen)
-                            } else {
-                                stringResource(R.string.pm_power_toggle)
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+            if (showRotate || showPower) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (showRotate) {
+                        val rotateLabel = stringResource(R.string.z_pm_pip_rotate)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        ) {
+                            tooltip(rotateLabel) {
+                                CompactActionTileButton(
+                                    iconRes = R.drawable.z_ic_pm_rotate,
+                                    label = rotateLabel,
+                                    enabled = rotateEnabled,
+                                    primaryContainerStyle = true,
+                                    cardBorder = cardBorder,
+                                    onClick = onRotateScreen,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                    }
+                    if (showPower) {
+                        val powerLabel = if (phoneState != Display.STATE_ON) {
+                            stringResource(R.string.pm_wake_screen)
+                        } else {
+                            stringResource(R.string.pm_power_toggle)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        ) {
+                            tooltip(stringResource(R.string.tip_pm_power)) {
+                                CompactActionTileButton(
+                                    iconRes = R.drawable.ic_pm_power,
+                                    label = powerLabel,
+                                    enabled = powerEnabled,
+                                    primaryContainerStyle = false,
+                                    cardBorder = cardBorder,
+                                    onClick = onPowerAction,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1081,6 +1212,71 @@ private fun PhoneMirrorControlsCard(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun CompactActionTileButton(
+    iconRes: Int,
+    label: String,
+    enabled: Boolean,
+    primaryContainerStyle: Boolean,
+    cardBorder: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val containerColor = when {
+        primaryContainerStyle && enabled -> MaterialTheme.colorScheme.primaryContainer
+        primaryContainerStyle -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        else -> Color.Transparent
+    }
+    val borderColor = when {
+        primaryContainerStyle && enabled -> MaterialTheme.colorScheme.primary
+        enabled -> cardBorder
+        else -> cardBorder.copy(alpha = 0.5f)
+    }
+    val contentColor = when {
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        primaryContainerStyle -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    ComposeSurface(
+        modifier = modifier
+            .heightIn(min = 68.dp)
+            .clip(RoundedCornerShape(CARD_CORNER))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label }
+            .focusProperties { canFocus = false },
+        shape = RoundedCornerShape(CARD_CORNER),
+        color = containerColor,
+        contentColor = contentColor,
+        border = BorderStroke(CARD_BORDER_WIDTH, borderColor),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                ),
+                color = contentColor,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

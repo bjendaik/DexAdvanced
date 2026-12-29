@@ -37,6 +37,7 @@ class PhoneMirrorCanvasView(
     private var primaryTouchActive = false
     private var pendingSecondaryClick = false
     private var pendingTertiaryClick = false
+    var handleGenericScroll: Boolean = true
     var inputEnabled: Boolean = false
         set(value) {
             if (field == value) return
@@ -210,7 +211,7 @@ class PhoneMirrorCanvasView(
         )
         when (event.actionMasked) {
             MotionEvent.ACTION_SCROLL -> {
-                if (point != null) {
+                if (handleGenericScroll && point != null) {
                     val hScroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
                     val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
                     onScrollMapped(point.x, point.y, hScroll, vScroll)
