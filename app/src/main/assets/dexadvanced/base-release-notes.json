@@ -6,11 +6,12 @@
       "features": [
         "Added dual-channel independent Module OTA supporting separate Stable (index.json) and DEV (dev-index.json) feeds per Base Build ID while keeping one installed version per module.",
         "Updated Module Center to display one card per module with explicit Stable and DEV version choices and per-channel release notes when Developer Mode is enabled.",
-        "Added a Report on GitHub flow in Bug Report that dynamically discovers Base/Core and all current or future modules (including init-failed and OTA-failed modules), exports a redacted full TXT report, and opens GitHub New Issue without any backend or token.",
+        "Added a streamlined Report on GitHub flow in Bug Report that shows only Base/Core, installed modules (Stable/DEV), init-failed modules, and uninstalled modules with OTA/diagnostic failures, previews the exact redacted TXT report, saves it, and opens GitHub New Issue without any backend or token.",
         "Added Developer Mode check for Acceptance Base candidates (acceptance.json) so future Base preview builds can be updated directly on-device."
       ],
       "fixes": [
         "Prevented DEV module releases from overwriting Stable module entries in OTA indexes, and prevented missing or unreadable dev-index.json from affecting Stable updates.",
+        "Removed duplicate Bug Report buttons so the outer panel keeps Preview and Clear and the preview dialog keeps only Close and Report on GitHub.",
         "Bundled accepted Stable modules (Display Control 1.2.0, Multi Monitor 1.2.1, DeX Live Wallpaper 0.2.3, Cursor Effects 0.1.2) so upgrading from 0.4.36 preserves all installed splits without downgrade."
       ],
       "improvements": [
@@ -22,11 +23,12 @@
       "features": [
         "Bổ sung kiến trúc Module OTA hai kênh độc lập hỗ trợ đồng thời kênh Stable (index.json) và kênh DEV (dev-index.json) theo từng Base Build ID, luôn giữ một bản cài duy nhất cho mỗi module.",
         "Cập nhật Module Center hiển thị một thẻ duy nhất cho mỗi module, cho phép chọn rõ bản Stable hoặc DEV và xem changelog từng kênh khi bật Chế độ nhà phát triển.",
-        "Bổ sung nút Báo cáo trên GitHub trong Báo cáo lỗi, tự nhận diện động Base/Core cùng mọi module hiện tại và tương lai (kể cả module lỗi khởi tạo hoặc lỗi OTA), xuất đầy đủ file TXT đã lọc dữ liệu nhạy cảm và mở trang tạo Issue trên GitHub mà không dùng backend hay token.",
+        "Bổ sung luồng Báo cáo trên GitHub tinh gọn trong Báo cáo lỗi: chỉ hiển thị Base/Core, module đang cài (Stable/DEV), module lỗi khởi tạo và module chưa cài có lỗi OTA/chẩn đoán, xem trước đúng nội dung file TXT đã lọc nhạy cảm rồi lưu file và mở trang tạo Issue trên GitHub mà không dùng backend hay token.",
         "Bổ sung kiểm tra bản Base Acceptance (acceptance.json) khi bật Chế độ nhà phát triển để các bản Base thử nghiệm sau này cập nhật trực tiếp trên điện thoại."
       ],
       "fixes": [
         "Ngăn bản module DEV ghi đè mục Stable trong index OTA, đồng thời bảo đảm lỗi hoặc thiếu dev-index.json không ảnh hưởng kênh Stable.",
+        "Loại bỏ các nút trùng chức năng trong Báo cáo lỗi: giao diện ngoài chỉ còn Xem trước báo cáo và Xóa báo cáo; hộp thoại xem trước chỉ giữ Đóng và Báo cáo trên GitHub.",
         "Đóng gói đầy đủ các bản module Stable đã nghiệm thu (Display Control 1.2.0, Multi Monitor 1.2.1, Hình nền động DeX 0.2.3, Hiệu ứng con trỏ 0.1.2) để nâng cấp từ 0.4.36 bảo toàn mọi split đang cài mà không hạ cấp."
       ],
       "improvements": [
