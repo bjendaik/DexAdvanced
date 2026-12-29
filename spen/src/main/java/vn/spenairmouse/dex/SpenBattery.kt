@@ -16,7 +16,10 @@ internal data class SpenBatteryReading(
 }
 
 internal object SpenBatteryParser {
-    private val SPEN_NAME_PATTERN = Regex("""(?i)\b(s[\s-]?pen|spen|ble[\s_]?spen|remote[\s_]?spen)\b""")
+    private val SPEN_NAME_PATTERN = Regex("""(?i)\b(s[\s-]?pen|spen)\b""")
+    private val SPEN_DUMP_PATTERN = Regex(
+        """(?i)(\bs[\s-]?pen\b|\bspen\b|\bble[\s_]?spen|\bremote[\s_]?spen|\bspen(?:battery|manager|service|driver|device|remote|gesture|info))"""
+    )
     private val DISCONNECTED_PATTERN = Regex(
         """(?i)(isConnected\s*[=:]\s*false|connected\s*[=:]\s*false|connectionState\s*[=:]\s*(0|DISCONNECTED)|state\s*[=:]\s*DISCONNECTED|\bdisconnected\b|\bunpaired\b|\boffline\b)"""
     )
@@ -100,7 +103,7 @@ internal object SpenBatteryParser {
                 blockHasSpen = !requireSpenKeyword
                 continue
             }
-            val mentionsSpen = SPEN_NAME_PATTERN.containsMatchIn(line)
+            val mentionsSpen = SPEN_DUMP_PATTERN.containsMatchIn(line)
             val startsNewDevice = DEVICE_HEADER_PATTERN.containsMatchIn(line)
             if (startsNewDevice && blockLines.isNotEmpty()) {
                 evaluateBlock()?.let { return it }
