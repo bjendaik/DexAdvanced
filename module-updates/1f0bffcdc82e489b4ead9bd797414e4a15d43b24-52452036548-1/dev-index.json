@@ -206,7 +206,7 @@
       "id": "dexweb",
       "title": "DeX Web",
       "description": "Stream a DeX session to a browser on your local network.",
-      "version": "1.0.3-dev.2",
+      "version": "1.0.4-dev.1",
       "releaseState": "dev",
       "minSdk": 34,
       "minCoreApiVersion": 2,
@@ -237,38 +237,28 @@
       ],
       "entryClass": "com.dexadvanced.lab.dexweb.DexWebFeatureEntry",
       "filename": "DexAdvanced-dexweb.apk",
-      "size": 287433,
-      "sha256": "efb5e0b996fc34c7dc42ed27dcad94bcc7fae5705ac4ef12565205a16c9ffb37",
+      "size": 283337,
+      "sha256": "2957e9cf6db168e3243e90feaaf5d1bda9eb41f8caf3deddc85f3ed3c38b562d",
       "releaseNotes": {
-        "version": "1.0.3-dev.2",
+        "version": "1.0.4-dev.1",
         "releaseDate": "2026-12-29",
         "translations": {
           "en": {
-            "features": [
-              "Aligned DeX Web cards, borders (1 dp #CBD5E1 Light / #3B4454 Dark), dropdown selectors (10 dp Display Control style), and Material 3 switches with Display Control and DexAdvanced while staying 100% Module-only OTA compatible on Base 0.4.37.",
-              "Enabled live toggling of Connect immediately (Direct Access) before starting a session, while waiting, when connected, and during an active DeX session without restarting or interrupting streaming.",
-              "Enabled authorized browsers to connect or reconnect and transfer files while the phone screen is off when Connect immediately is active, keeping the waiting session alive past the 60-second idle timeout while still blocking unauthorized browsers on a locked device."
-            ],
+            "features": [],
             "fixes": [
-              "Prevented Direct Access switch state synchronization loops and ensured disabling Direct Access restores normal pairing and the 60-second idle timeout cleanly without disconnecting an already-authorized session."
+              "Fixed horizontal spacing between the two columns in wide Samsung DeX layouts so the bordered cards are cleanly separated by 24 dp instead of touching, while preserving the 14 dp vertical spacing and single-column phone layout."
             ],
             "improvements": [
-              "Replaced legacy android.widget.Switch controls with Base Material 3 switches (androidx.compose.material3.Switch) with full Light/Dark theme, 48 dp touch targets, and Hover Tooltips.",
-              "Preserved all DEV1 responsive layouts, Wireless DeX, Virtual Display, Shizuku, pairing, revocation, bidirectional file transfer, and Guided Tutorial functionality. DEV2 build pending real-device verification."
+              "Simplified display mode labels from \"Virtual display (30 FPS)\" to \"Virtual display\" (and the fallback action button to \"Open virtual display\") without changing the 30 FPS capture/streaming limit or session FPS telemetry. DEV build pending real-device verification."
             ]
           },
           "vi": {
-            "features": [
-              "Đồng bộ viền thẻ (1 dp #CBD5E1 Light / #3B4454 Dark), bộ chọn dropdown (bo góc 10 dp theo chuẩn Display Control) và công tắc Material 3 với module Màn hình và DexAdvanced, giữ nguyên tương thích Module-only OTA trên Base 0.4.37.",
-              "Cho phép bật/tắt Kết nối ngay trực tiếp cả trước khi mở phiên, khi đang chờ kết nối, khi trình duyệt đã kết nối và trong khi phiên DeX đang chạy mà không phải dừng phiên hay làm gián đoạn streaming.",
-              "Cho phép trình duyệt đã được cấp quyền kết nối hoặc kết nối lại và truyền file khi màn hình điện thoại tắt nếu Kết nối ngay đang bật; duy trì phiên chờ không bị ngắt sau 60 giây trong khi vẫn chặn trình duyệt chưa cấp quyền khi điện thoại khóa."
-            ],
+            "features": [],
             "fixes": [
-              "Loại bỏ vòng lặp đồng bộ trạng thái công tắc Kết nối ngay và bảo đảm khi tắt Kết nối ngay sẽ khôi phục chính sách ghép nối thường cùng thời gian chờ 60 giây mà không ngắt phiên hợp lệ đang chạy."
+              "Khắc phục khoảng cách ngang giữa hai cột trên màn hình rộng Samsung DeX lên 24 dp để viền hai thẻ tách biệt rõ ràng thay vì sát nhau, đồng thời giữ nguyên khoảng cách dọc 14 dp và bố cục một cột trên điện thoại."
             ],
             "improvements": [
-              "Thay thế android.widget.Switch cũ bằng công tắc Material 3 chính chủ từ Base (androidx.compose.material3.Switch) hỗ trợ đầy đủ Light/Dark Mode, vùng chạm 48 dp và Hover Tooltip.",
-              "Giữ nguyên bố cục responsive của DEV1 cùng toàn bộ chức năng Wireless DeX, Màn hình ảo, Shizuku, ghép nối, thu hồi quyền, truyền file hai chiều và Guided Tutorial. Bản DEV2 đang chờ nghiệm thu thực tế trên thiết bị."
+              "Tinh giản tên chế độ hiển thị từ \"Màn hình ảo (30 FPS)\" thành \"Màn hình ảo\" (và nút mở tương ứng thành \"Mở màn hình ảo\") mà không thay đổi giới hạn 30 FPS, bộ mã hóa, luồng streaming hay thông số FPS đo được. Bản DEV đang chờ nghiệm thu thực tế trên thiết bị."
             ]
           }
         }
