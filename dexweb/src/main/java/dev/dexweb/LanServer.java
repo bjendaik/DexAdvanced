@@ -94,8 +94,9 @@ final class LanServer implements AutoCloseable {
     private String codec;
     private byte[] init;
     private volatile boolean captureFailed;
-    private final boolean directAccess;
+    private volatile boolean directAccess;
     private final Set<String> revokedAddresses = new HashSet<>();
+    private final Set<String> revokedFromDirectAccess = new HashSet<>();
 
     LanServer(NetworkChoice network, Context context, Desktop desktop, boolean directAccess,
               FileTransfers.Storage storage, SharedPreferences preferences) throws IOException {
@@ -273,11 +274,12 @@ final class LanServer implements AutoCloseable {
     }
 
     private synchronized boolean fileActive(Peer peer) {
-        return validFilePeer(peer) && desktop.canAuthorize();
+        return DirectAccessPolicy.canTransferFiles(validFilePeer(peer), desktop.canAuthorize(), directAccess);
     }
 
     private synchronized boolean canUpload(Peer peer) {
-        return validFilePeer(peer) && (autoReceiveFiles() || desktop.canAuthorize());
+        return DirectAccessPolicy.canReceiveUpload(
+                validFilePeer(peer), desktop.canAuthorize(), directAccess, autoReceiveFiles());
     }
 
     private boolean validFilePeer(Peer peer) {
@@ -500,6 +502,21 @@ final class LanServer implements AutoCloseable {
 
     boolean directAccessEnabled() { return directAccess; }
 
+    synchronized boolean hasController() { return controller != null; }
+
+    synchronized void setDirectAccess(boolean enabled) {
+        if (this.directAccess == enabled) return;
+        this.directAccess = enabled;
+        if (!enabled) {
+            String activeId = controller != null && controller.permission != null
+                    ? controller.permission.device.id : null;
+            allowed.values().removeIf(permission -> !permission.remembered
+                    && !permission.device.id.equals(activeId));
+            if (controller == null) uncontrolledSince = now();
+        }
+        Journal.add(enabled ? "Đã bật Kết nối ngay trong phiên." : "Đã tắt Kết nối ngay trong phiên.");
+    }
+
     String accessUrl() { return network.url(); }
 
     private void restorePermissions() {
@@ -533,6 +550,7 @@ final class LanServer implements AutoCloseable {
     synchronized void revoke(String id) {
         Permission permission = allowed.remove(id);
         if (permission != null) {
+            revokedFromDirectAccess.add(permission.device.address);
             if (directAccess) {
                 revokedAddresses.add(permission.device.address);
                 allowed.values().removeIf(other -> other.device.address.equals(permission.device.address));
@@ -610,13 +628,20 @@ final class LanServer implements AutoCloseable {
                 byte[] credential = json.optString("token").getBytes(StandardCharsets.US_ASCII);
                 for (Permission permission : allowed.values()) {
                     if (permission.device.address.equals(peer.address)
-                            && MessageDigest.isEqual(permission.token.getBytes(StandardCharsets.US_ASCII), credential)
-                            && attach(peer, permission)) return;
+                            && MessageDigest.isEqual(permission.token.getBytes(StandardCharsets.US_ASCII), credential)) {
+                        if (!DirectAccessPolicy.canAttachAuthorized(desktop.canAuthorize(), directAccess)) {
+                            peer.text("error", context.getString(R.string.web_unlock_required), "");
+                            return;
+                        }
+                        if (attach(peer, permission)) return;
+                    }
                 }
                 if (!directAccess) {
                     peer.text("pair-required", "", "");
-                } else if (!desktop.canAuthorize()) {
-                    peer.text("error", "Hãy mở khóa điện thoại trước khi kết nối một trình duyệt mới.", "");
+                } else if (revokedFromDirectAccess.contains(peer.address)) {
+                    peer.text("error", context.getString(R.string.web_browser_revoked), "");
+                } else if (!DirectAccessPolicy.canAuthorizeNewBrowser(desktop.canAuthorize(), directAccess, false)) {
+                    peer.text("error", context.getString(R.string.web_unlock_required), "");
                 } else if (!authorize(peer, false)) {
                     peer.text("error", context.getString(R.string.web_session_unavailable), "");
                 }
@@ -707,6 +732,10 @@ final class LanServer implements AutoCloseable {
         }
         if (controller == peer) {
             desktop.releaseInput();
+            if (peer.permission != null
+                    && !DirectAccessPolicy.shouldRetainOnDisconnect(peer.permission.remembered, directAccess)) {
+                allowed.remove(peer.permission.device.id);
+            }
             controller = null;
             uncontrolledSince = now();
             desktop.controllerChanged(false);
@@ -715,7 +744,8 @@ final class LanServer implements AutoCloseable {
     }
 
     synchronized boolean closeIfIdle(long timeoutMs) {
-        if (closed || controller != null || now() - uncontrolledSince < timeoutMs) return false;
+        if (!DirectAccessPolicy.shouldCloseIdleServer(!closed, directAccess, controller != null,
+                now() - uncontrolledSince, timeoutMs)) return false;
         close();
         return true;
     }

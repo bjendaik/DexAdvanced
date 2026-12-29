@@ -1,7 +1,7 @@
 {
   "id": "dexweb",
   "title": "DeX Web",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "releaseState": "stable",
   "distributionApproved": true,
   "minSdk": 34,
@@ -23,5 +23,41 @@
     "dexweb.lan_stream",
     "dexweb.virtual_display",
     "dexweb.file_transfer"
-  ]
+  ],
+  "releaseNotes": {
+    "version": "1.0.3",
+    "releaseDate": "2026-12-29",
+    "translations": {
+      "en": {
+        "features": [
+          "Redesigned the DeX Web Android interface to align with DexAdvanced and Display Control, featuring 1 dp card borders, Display Control style dropdown selectors, Material 3 switches, and full Light, Dark, and System theme support.",
+          "Added a responsive two-column layout for wide Samsung DeX windows while keeping a single-column layout on phones and narrow windows.",
+          "Enabled toggling Connect immediately (Direct Access) live before and during an active session without restarting or interrupting streaming.",
+          "Enabled authorized browsers to connect or reconnect and transfer files while the phone screen is off when Connect immediately is active, keeping the waiting session alive past the 60-second idle timeout while still blocking unauthorized browsers on a locked device."
+        ],
+        "fixes": [
+          "Prevented Direct Access switch state synchronization loops and restored normal pairing and the 60-second idle timeout cleanly when Connect immediately is turned off without interrupting an active authorized session."
+        ],
+        "improvements": [
+          "Organized controls into dedicated Session, Pairing (auto-hidden when empty), and File transfer cards, highlighted the active Chrome URL in a Primary Container block, and moved the HTTP port 8080 trusted-network note into Hover Tooltips for a cleaner layout.",
+          "Preserved all Wireless DeX, Virtual Display, Shizuku, pairing, revocation, bidirectional file transfer, Guided Tutorial, and Hover Tooltip functionality."
+        ]
+      },
+      "vi": {
+        "features": [
+          "Thiết kế lại giao diện Android của DeX Web đồng nhất với DexAdvanced và module Màn hình: viền thẻ 1 dp, bộ chọn dropdown chuẩn Display Control, công tắc Material 3 và hỗ trợ đầy đủ Light, Dark, System Theme.",
+          "Bổ sung bố cục thích ứng hai cột trên cửa sổ Samsung DeX màn hình rộng và giữ bố cục một cột gọn gàng trên điện thoại hoặc cửa sổ hẹp.",
+          "Cho phép bật/tắt Kết nối ngay trực tiếp cả trước khi mở phiên và trong khi phiên đang chạy mà không cần dừng phiên hay làm gián đoạn streaming.",
+          "Cho phép trình duyệt đã được cấp quyền kết nối hoặc kết nối lại và truyền file khi màn hình điện thoại tắt nếu Kết nối ngay đang bật; duy trì phiên chờ quá mốc 60 giây trong khi vẫn chặn trình duyệt chưa cấp quyền khi điện thoại đang khóa."
+        ],
+        "fixes": [
+          "Loại bỏ vòng lặp đồng bộ trạng thái công tắc Kết nối ngay và khôi phục chính sách ghép nối thường cùng thời gian chờ 60 giây khi tắt Kết nối ngay mà không ngắt phiên hợp lệ đang chạy."
+        ],
+        "improvements": [
+          "Tách rõ thành các thẻ Phiên DeX Web, Ghép nối (tự ẩn không để khoảng trống khi rỗng) và Truyền file; nổi bật địa chỉ truy cập Chrome trong khối Primary Container và đưa ghi chú HTTP cổng 8080 mạng riêng tin cậy vào Hover Tooltip để giao diện gọn hơn.",
+          "Giữ nguyên toàn bộ chức năng Wireless DeX, Màn hình ảo, Shizuku, ghép nối, thu hồi quyền, truyền file hai chiều, Guided Tutorial và Hover Tooltip."
+        ]
+      }
+    }
+  }
 }

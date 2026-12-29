@@ -67,7 +67,7 @@ public final class DexService extends Service implements LanServer.Desktop {
     private PowerManager.WakeLock wakeLock;
     private final Runnable stopIdle = () -> {
         LanServer active = server;
-        if (live && active != null && active.closeIfIdle(IDLE_TIMEOUT_MS)) {
+        if (live && active != null && !active.directAccessEnabled() && active.closeIfIdle(IDLE_TIMEOUT_MS)) {
             String reason = getString(R.string.web_idle_stop);
             if (lastFailure.isEmpty()) lastFailure = reason;
             finish(reason);
@@ -167,7 +167,7 @@ public final class DexService extends Service implements LanServer.Desktop {
                 if (!canShare()) return;
                 server = new LanServer(network, this, this, directAccess, new PhoneFileStorage(this),
                         getSharedPreferences(DexWeb.PREFERENCES, MODE_PRIVATE));
-                main.postDelayed(stopIdle, IDLE_TIMEOUT_MS);
+                main.post(this::syncIdleTimer);
                 Journal.add("HTTP lắng nghe tại " + network.url() + " · đang khởi tạo display.");
                 ActivityNotifications.update(this, Slot.WEB, notification(network.url()));
             }
@@ -415,9 +415,26 @@ public final class DexService extends Service implements LanServer.Desktop {
         return live && DexWeb.isPhoneUnlocked(this);
     }
 
-    @Override public void controllerChanged(boolean connected) {
+    void setDirectAccess(boolean enabled) {
+        synchronized (resources) {
+            if (!live || server == null) return;
+            server.setDirectAccess(enabled);
+        }
+        main.post(this::syncIdleTimer);
+        notifyObservers();
+    }
+
+    private void syncIdleTimer() {
         main.removeCallbacks(stopIdle);
-        if (!connected && live) main.postDelayed(stopIdle, IDLE_TIMEOUT_MS);
+        LanServer active = server;
+        if (active != null && DirectAccessPolicy.shouldScheduleIdleStop(
+                live, active.directAccessEnabled(), active.hasController())) {
+            main.postDelayed(stopIdle, IDLE_TIMEOUT_MS);
+        }
+    }
+
+    @Override public void controllerChanged(boolean connected) {
+        main.post(this::syncIdleTimer);
         notifyObservers();
     }
 
