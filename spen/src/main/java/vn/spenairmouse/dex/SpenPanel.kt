@@ -178,7 +178,7 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         // Left column · Card 1: Status & session controls
         val statusCard = card(columns.left, SpenStrings.cardMainTitle(vi))
         statusCard.addView(buildStatusBanner(), item(top = 12, bottom = 6))
-        statusCard.addView(divider(), item(top = 8, bottom = 4))
+        statusCard.addView(divider(), dividerParams(top = 8, bottom = 4))
 
         val (airRow, airSwitch, airSub) = buildSwitchRow(
             title = SpenStrings.switchAirMouseTitle(vi),
@@ -192,7 +192,7 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         sessionSummary = airSub
         statusCard.addView(sessionRow, item(top = 2, bottom = 2))
 
-        statusCard.addView(divider(), item(top = 4, bottom = 4))
+        statusCard.addView(divider(), dividerParams(top = 4, bottom = 4))
 
         val (autoSwitchRow, autoSwitchControl, _) = buildSwitchRow(
             title = SpenStrings.switchAutoConnectTitle(vi),
@@ -228,7 +228,7 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         )
         bindingValueViews.clear()
         PenButtonTrigger.entries.forEachIndexed { index, trigger ->
-            if (index > 0) buttonCard.addView(divider(), item(top = 2, bottom = 2))
+            if (index > 0) buttonCard.addView(divider(), dividerParams(top = 2, bottom = 2))
             buttonCard.addView(buildTriggerRow(trigger), item(top = 2, bottom = 2))
         }
         val footerRow = horizontal().apply {
@@ -860,9 +860,20 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         parent.addView(this, item(bottom = CARD_MARGIN_BOTTOM_DP))
     }
 
-    private fun divider(): View = View(panelContext).apply {
-        layoutParams = LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1))
-        setBackgroundColor(colorWithAlpha(cardBorderColor(), if (panelDark) 150 else 190))
+    private fun divider(): View {
+        val heightPx = SpenColumns.dividerHeightPx(panelContext.resources.displayMetrics.density)
+        return DividerView(panelContext, heightPx).apply {
+            layoutParams = dividerParams()
+            setBackgroundColor(colorWithAlpha(cardBorderColor(), if (panelDark) 150 else 190))
+        }
+    }
+
+    private fun dividerParams(top: Int = 0, bottom: Int = 0): LinearLayout.LayoutParams {
+        val heightPx = SpenColumns.dividerHeightPx(panelContext.resources.displayMetrics.density)
+        return LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heightPx).apply {
+            topMargin = dp(top)
+            bottomMargin = dp(bottom)
+        }
     }
 
     private fun secondaryButton(title: String, click: () -> Unit): Button =
@@ -921,6 +932,13 @@ internal class SpenPanel(private val host: ComponentActivity, restoredScroll: In
         const val CARD_MARGIN_BOTTOM_DP = 14
         val CARD_BORDER_LIGHT = Color.parseColor("#CBD5E1")
         val CARD_BORDER_DARK = Color.parseColor("#3B4454")
+    }
+}
+
+private class DividerView(context: Context, private val thicknessPx: Int) : View(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = getDefaultSize(suggestedMinimumWidth, widthMeasureSpec)
+        setMeasuredDimension(width, thicknessPx)
     }
 }
 
