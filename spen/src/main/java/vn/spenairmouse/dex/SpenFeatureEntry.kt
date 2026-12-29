@@ -79,13 +79,34 @@ class SpenFeatureEntry : ModularFeature {
             it.setHostStarted(host.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
             panel = it
         }
-        key(currentPanel, dark, LocalDensity.current, primaryColor, onPrimaryColor) {
+        key(currentPanel, dark, LocalDensity.current, primaryColor, onPrimaryColor, surfaceColor) {
             AndroidView(
-                factory = { currentPanel.createView(it, dark, primaryColor, onPrimaryColor) },
+                factory = { currentPanel.createView(it, dark, primaryColor, onPrimaryColor, surfaceColor) },
                 modifier = Modifier.fillMaxSize(),
                 onReset = null,
                 onRelease = currentPanel::releaseView,
             )
+        }
+    }
+
+    override fun collectDiagnostics(context: Context): List<String> = buildList {
+        val settings = MouseSettings(context)
+        val bindings = settings.buttonBindings
+        add(
+            "state running=${SessionState.running} starting=${SessionState.starting} " +
+                "penConnected=${SessionState.penConnected} mode=${if (SessionState.scroll) "scroll" else "pointer"} " +
+                "power=${SessionState.penPowerMode} sensitivity=${formatSpenSensitivity(settings.sensitivityPercent)}"
+        )
+        add(
+            "buttons single=${bindings.singleClick.key} double=${bindings.doubleClick.key} " +
+                "triple=${bindings.tripleClick.key} long=${bindings.longPress.key}"
+        )
+        val report = SessionState.batteryReport
+        if (report != null) {
+            addAll(report.diagnosticLines())
+        } else {
+            val local = SpenBatteryReader.probeLocal(context)
+            addAll(local.diagnosticLines())
         }
     }
 

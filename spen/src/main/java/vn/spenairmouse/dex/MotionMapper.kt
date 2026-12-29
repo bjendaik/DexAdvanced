@@ -8,11 +8,30 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 
 internal val SPEN_SENSITIVITY_RANGE = 100..400
+internal const val SPEN_SENSITIVITY_STEP = 10
+internal const val SPEN_SENSITIVITY_MAX_STEP = 30
 
-internal fun normalizeSpenSensitivity(percent: Int): Int = percent.coerceIn(SPEN_SENSITIVITY_RANGE)
+internal fun normalizeSpenSensitivity(percent: Int): Int {
+    val clamped = percent.coerceIn(SPEN_SENSITIVITY_RANGE)
+    val offset = clamped - SPEN_SENSITIVITY_RANGE.first
+    val snapped = ((offset + SPEN_SENSITIVITY_STEP / 2) / SPEN_SENSITIVITY_STEP) *
+        SPEN_SENSITIVITY_STEP + SPEN_SENSITIVITY_RANGE.first
+    return snapped.coerceIn(SPEN_SENSITIVITY_RANGE)
+}
 
-internal class MouseSettings(context: Context) {
-    val prefs: SharedPreferences = context.getSharedPreferences("mouse", Context.MODE_PRIVATE)
+internal fun sensitivityStepFromPercent(percent: Int): Int =
+    (normalizeSpenSensitivity(percent) - SPEN_SENSITIVITY_RANGE.first) / SPEN_SENSITIVITY_STEP
+
+internal fun sensitivityPercentFromStep(step: Int): Int =
+    SPEN_SENSITIVITY_RANGE.first + step.coerceIn(0, SPEN_SENSITIVITY_MAX_STEP) * SPEN_SENSITIVITY_STEP
+
+internal fun formatSpenSensitivity(percent: Int): String {
+    val normalized = normalizeSpenSensitivity(percent)
+    return "×${normalized / 100}.${(normalized % 100) / 10}"
+}
+
+internal class MouseSettings(val prefs: SharedPreferences) {
+    constructor(context: Context) : this(context.getSharedPreferences("mouse", Context.MODE_PRIVATE))
     val invertX get() = prefs.getBoolean("invertX", false)
     val invertY get() = prefs.getBoolean("invertY", false)
     val autoPenSession get() = prefs.getBoolean("autoPenSession", true)
@@ -31,6 +50,29 @@ internal class MouseSettings(context: Context) {
         biasY = biasY,
         sweep90 = sweep90
     )
+
+    val buttonBindings: PenButtonBindings
+        get() = PenButtonBindings(
+            singleClick = buttonAction(PenButtonTrigger.SINGLE_CLICK),
+            doubleClick = buttonAction(PenButtonTrigger.DOUBLE_CLICK),
+            tripleClick = buttonAction(PenButtonTrigger.TRIPLE_CLICK),
+            longPress = buttonAction(PenButtonTrigger.LONG_PRESS),
+        )
+
+    fun buttonAction(trigger: PenButtonTrigger): PenButtonAction =
+        PenButtonAction.fromKey(prefs.getString(trigger.prefKey, null), trigger.defaultAction)
+
+    fun setButtonAction(trigger: PenButtonTrigger, action: PenButtonAction) {
+        prefs.edit().putString(trigger.prefKey, action.key).apply()
+    }
+
+    fun resetButtonBindings() {
+        val editor = prefs.edit()
+        for (trigger in PenButtonTrigger.entries) {
+            editor.putString(trigger.prefKey, trigger.defaultAction.key)
+        }
+        editor.apply()
+    }
 
     fun center(x: Float, y: Float) {
         prefs.edit().putFloat("biasX", x).putFloat("biasY", y).apply()

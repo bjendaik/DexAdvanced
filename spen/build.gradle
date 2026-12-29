@@ -17,7 +17,7 @@ android {
     defaultConfig {
         minSdk 31
         buildConfigField 'boolean', 'HAS_SPEN_SDK', (sdkDir != null).toString()
-        buildConfigField 'int', 'USER_SERVICE_VERSION', '16'
+        buildConfigField 'int', 'USER_SERVICE_VERSION', '18'
     }
     if (sdkDir != null) externalNativeBuild.ndkBuild.path = file('src/main/jni/Android.mk')
     buildFeatures {
