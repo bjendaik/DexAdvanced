@@ -1402,11 +1402,6 @@ public final class DisplayPanel implements DisplayManager.DisplayListener {
         boolean phone = phoneSelected();
         pacingSize.setEnabled(phone && idle && pacingSizes.size() > 1);
         pacingRate.setEnabled(idle && pacingRates.size() > 1);
-        boolean foreignPacing = !phone && selected != null
-                && selected.getInt("type") == DisplayDetectionManager.EXTERNAL
-                && "EXTERNAL".equals(state.getString("pacingOwnership"))
-                && state.getBoolean("externalPacing");
-        updateExternalPacingStatus(state, foreignPacing);
         DexScaleController.Info scale = currentExternalScaleInfo();
         boolean externalScaleAvailable = !phone && verifiedExternal && scale != null && app.shizuku.connected();
         if (pacingApply != null) {
