@@ -175,6 +175,16 @@ def module_version_key(module):
     return int(major), int(minor), int(patch), STAGE_RANK[stage], int(number or 0)
 
 
+def channel_for_release_state(state):
+    if state not in RELEASE_STATES:
+        raise ValueError(f"Invalid releaseState: {state}")
+    return "stable" if state == "stable" else "dev"
+
+
+def index_filename_for_state(state):
+    return "index.json" if channel_for_release_state(state) == "stable" else "dev-index.json"
+
+
 def check_module_revision(old, new, allow_preview=False):
     for field in CONTRACT_FIELDS:
         a, b = old.get(field), new.get(field)
@@ -188,15 +198,23 @@ def check_module_revision(old, new, allow_preview=False):
         raise ValueError(f"{new['id']}: a Stable module cannot be replaced by a preview")
 
 
-def approved_preview_apk(apk_path, module_id, module):
-    state = module.get("releaseState")
-    if state not in RELEASE_STATES or state == "stable" or not zipfile.is_zipfile(apk_path):
-        return False
+def read_embedded_module_metadata(apk_path, module_id):
+    if not zipfile.is_zipfile(apk_path):
+        return None
     metadata_path = f"assets/dexadvanced/modules/{module_id}.json"
     with zipfile.ZipFile(apk_path) as archive:
         if metadata_path not in archive.namelist():
-            return False
-        embedded = json.loads(archive.read(metadata_path).decode("utf-8"))
+            return None
+        return json.loads(archive.read(metadata_path).decode("utf-8"))
+
+
+def approved_preview_apk(apk_path, module_id, module):
+    state = module.get("releaseState")
+    if state not in RELEASE_STATES or state == "stable":
+        return False
+    embedded = read_embedded_module_metadata(apk_path, module_id)
+    if embedded is None:
+        return False
     return (
         (embedded.get("id") or embedded.get("moduleId")) == module_id
         and embedded.get("version") == module.get("version")
@@ -361,25 +379,40 @@ def publish_module(source, target, build, module_id, signer):
     module = modules[0]
     optional_release_notes(module, module["version"], module_id)
     filename = f"DexAdvanced-{module_id}.apk"
+    apk_path = source / filename
     verify_apk(source, module, filename)
-    allow_preview = approved_preview_apk(source / filename, module_id, module)
-    if old is None:
-        if module["releaseState"] != "stable" and not allow_preview:
-            raise ValueError(f"{module_id}: non-stable module APK is missing distributionApproved")
+    channel = channel_for_release_state(module["releaseState"])
+    is_dev_channel = channel == "dev"
+    if is_dev_channel:
+        if not approved_preview_apk(apk_path, module_id, module):
+            raise ValueError(f"{module_id}: non-stable module APK is missing distributionApproved or metadata mismatch")
     else:
-        check_module_revision(old, module, allow_preview=allow_preview)
+        embedded = read_embedded_module_metadata(apk_path, module_id)
+        if embedded is not None and (
+            (embedded.get("id") or embedded.get("moduleId")) != module_id
+            or embedded.get("version") != module.get("version")
+            or embedded.get("releaseState") != "stable"
+        ):
+            raise ValueError(f"{module_id}: stable module APK metadata does not match index")
+    if old is not None:
+        check_module_revision(old, module, allow_preview=is_dev_channel)
     dest = target / "module-updates" / build
-    pointer = dest / "index.json"
+    pointer = dest / index_filename_for_state(module["releaseState"])
+    other_pointer = dest / ("dev-index.json" if not is_dev_channel else "index.json")
     entries = {}
     if pointer.exists():
         previous = load_metadata(pointer)
         if previous != module_index(base, previous["modules"]):
-            raise ValueError("Existing module OTA index has a different Base")
+            raise ValueError(f"Existing module OTA {pointer.name} has a different Base")
         entries = {entry["id"]: entry for entry in previous["modules"]}
     last = entries.get(module_id)
     if last is not None and last != module:
-        check_module_revision(last, module, allow_preview=allow_preview)
+        check_module_revision(last, module, allow_preview=is_dev_channel)
     known_ids = {m["id"] for m in base["modules"]} | set(entries)
+    if is_dev_channel and other_pointer.exists():
+        stable_index = load_metadata(other_pointer)
+        if stable_index == module_index(base, stable_index["modules"]):
+            known_ids |= {entry["id"] for entry in stable_index["modules"]}
     missing_deps = [dep for dep in module.get("dependencies", []) if dep not in known_ids]
     if missing_deps:
         raise ValueError(f"{module_id}: unresolved module dependencies: {', '.join(missing_deps)}")
@@ -390,8 +423,10 @@ def publish_module(source, target, build, module_id, signer):
         verify_apk(apk_dir, module, filename)
     else:
         apk_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source / filename, apk_dir / filename)
+        shutil.copyfile(apk_path, apk_dir / filename)
     pointer.write_bytes(payload)
+    print(f"Published {module_id} {module['version']} ({module['releaseState']}) -> {pointer.name}")
+    return pointer
 
 
 def module_entry(folder, module_id, core):

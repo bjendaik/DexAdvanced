@@ -23,6 +23,7 @@ internal data class LabUpdateInfo(
     val message: String,
     val catalog: ModuleCatalog.CatalogSnapshot? = null,
     val releaseNotes: ReleaseNotes? = null,
+    val isAcceptance: Boolean = false,
 )
 
 internal object LabUpdateManager {
@@ -30,39 +31,81 @@ internal object LabUpdateManager {
 
     /** Called from an IO dispatcher; permission checks for feature use are intentionally separate. */
     fun fetchLatest(context: Context, refresh: Boolean = false): LabUpdateInfo {
-        val raw = String(ModuleCatalog.readMetadata(CatalogPolicy.LATEST_URL, refresh), StandardCharsets.UTF_8)
+        val stable = fetchFromPointer(context, CatalogPolicy.LATEST_URL, "pointer", "catalog", isAcceptance = false, refresh = refresh)
+        if (!ExperimentalMode.enabled(context)) {
+            return stable
+        }
+        val acceptance = runCatching {
+            fetchFromPointer(context, CatalogPolicy.ACCEPTANCE_URL, "acceptance_pointer", "acceptance_catalog", isAcceptance = true, refresh = refresh)
+        }.getOrNull()
+        return if (acceptance != null && acceptance.versionCode > stable.versionCode &&
+            (acceptance.available || !stable.available)
+        ) {
+            acceptance
+        } else {
+            stable
+        }
+    }
+
+    private fun fetchFromPointer(
+        context: Context,
+        pointerUrl: String,
+        pointerKey: String,
+        catalogKey: String,
+        isAcceptance: Boolean,
+        refresh: Boolean,
+    ): LabUpdateInfo {
+        val raw = String(ModuleCatalog.readMetadata(pointerUrl, refresh), StandardCharsets.UTF_8)
         val latest = JSONObject(raw)
         if (latest.optString("signingMode") != "persistent") {
-            cache(context).edit().clear().apply()
+            cache(context).edit().remove(pointerKey).remove(catalogKey).apply()
             return LabUpdateInfo(false, "", "", 0, 0, "", emptyList(), emptyList(),
-                context.getString(R.string.update_channel_unavailable))
+                context.getString(R.string.update_channel_unavailable), isAcceptance = isAcceptance)
         }
         val buildId = latest.getString("buildId")
         require(CatalogPolicy.validBuildId(buildId)) { "Build ID không hợp lệ." }
         val catalogJson = JSONObject(String(
             ModuleCatalog.readMetadata(CatalogPolicy.location(buildId, "catalog.json"), refresh), StandardCharsets.UTF_8,
         ))
-        val result = evaluate(context, latest, catalogJson)
+        val result = evaluate(context, latest, catalogJson, isAcceptance)
         val catalog = result.catalog
         if (catalog != null && catalog.hostSigningSha256 == ModuleCatalog.installedSigner(context)) {
-            cache(context).edit().putString("pointer", raw).putString("catalog", catalogJson.toString()).apply()
+            cache(context).edit().putString(pointerKey, raw).putString(catalogKey, catalogJson.toString()).apply()
             ReleaseNotesStore.archive(context, catalog, result.releaseNotes)
         } else {
-            cache(context).edit().clear().apply()
+            cache(context).edit().remove(pointerKey).remove(catalogKey).apply()
         }
         return result
     }
 
     fun cachedLatest(context: Context): LabUpdateInfo? {
         val cache = cache(context)
-        val pointer = cache.getString("pointer", null) ?: return null
-        val catalog = cache.getString("catalog", null) ?: return null
-        return evaluate(context, JSONObject(pointer), JSONObject(catalog))
+        val stable = run {
+            val pointer = cache.getString("pointer", null)
+            val catalog = cache.getString("catalog", null)
+            if (pointer != null && catalog != null) {
+                runCatching { evaluate(context, JSONObject(pointer), JSONObject(catalog), isAcceptance = false) }.getOrNull()
+            } else null
+        }
+        if (!ExperimentalMode.enabled(context)) return stable
+        val acceptance = run {
+            val pointer = cache.getString("acceptance_pointer", null)
+            val catalog = cache.getString("acceptance_catalog", null)
+            if (pointer != null && catalog != null) {
+                runCatching { evaluate(context, JSONObject(pointer), JSONObject(catalog), isAcceptance = true) }.getOrNull()
+            } else null
+        }
+        return when {
+            acceptance == null -> stable
+            stable == null -> acceptance
+            acceptance.versionCode > stable.versionCode && (acceptance.available || !stable.available) -> acceptance
+            else -> stable
+        }
     }
 
     private fun cache(context: Context) = context.getSharedPreferences("verified_update_catalog", Context.MODE_PRIVATE)
 
-    private fun evaluate(context: Context, latest: JSONObject, catalogJson: JSONObject): LabUpdateInfo {
+    private fun evaluate(context: Context, latest: JSONObject, catalogJson: JSONObject, isAcceptance: Boolean = false): LabUpdateInfo {
         val signer = ModuleCatalog.installedSigner(context)
         val buildId = latest.getString("buildId")
         require(CatalogPolicy.validBuildId(buildId) && latest.optString("signingMode") == "persistent")
@@ -109,6 +152,7 @@ internal object LabUpdateManager {
             },
             catalog = catalog,
             releaseNotes = catalog.releaseNotes ?: ReleaseNotes.parse(latest.optJSONObject("releaseNotes"), catalog.hostVersionName),
+            isAcceptance = isAcceptance,
         )
     }
 
@@ -156,7 +200,14 @@ internal object LabUpdateManager {
             try {
                 ModulePackageChange.ensureRunning()
                 check(c.packageManager.canRequestPackageInstalls())
-                val fresh = fetchLatest(c, refresh = true)
+                if (info.isAcceptance) {
+                    check(ExperimentalMode.enabled(c)) { "Developer mode is disabled" }
+                }
+                val fresh = if (info.isAcceptance) {
+                    fetchFromPointer(c, CatalogPolicy.ACCEPTANCE_URL, "acceptance_pointer", "acceptance_catalog", isAcceptance = true, refresh = true)
+                } else {
+                    fetchFromPointer(c, CatalogPolicy.LATEST_URL, "pointer", "catalog", isAcceptance = false, refresh = true)
+                }
                 check(fresh.available && fresh.buildId == info.buildId && fresh.versionCode == info.versionCode &&
                     fresh.baseSha256 == info.baseSha256) { fresh.message }
                 val catalog = checkNotNull(fresh.catalog)

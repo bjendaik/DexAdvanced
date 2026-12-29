@@ -139,9 +139,21 @@ internal fun ModuleCenterPage(
         val visibleSpecs = ModuleRegistry.visibleSpecs(context).filter { spec ->
             val installed = spec.id in installedIds
             val local = current?.modules?.get(spec.id)
+            val stableEntry = offers.stableCatalog[spec.id]
+            val devEntry = if (experimental) offers.devCatalog[spec.id] else null
             spec.id == operation?.moduleId ||
-                ModuleRegistry.isVisibleInCatalog(spec, offers.installed[spec.id]?.releaseState()
-                    ?: offers.installs[spec.id]?.releaseState ?: local?.releaseState ?: spec.releaseState(), experimental, installed) ||
+                installed ||
+                (stableEntry != null && stableEntry.releaseState.visible(experimental, false)) ||
+                (devEntry != null && devEntry.releaseState.visible(experimental, false)) ||
+                ModuleRegistry.isVisibleInCatalog(
+                    spec,
+                    offers.installed[spec.id]?.releaseState()
+                        ?: offers.installs[spec.id]?.releaseState
+                        ?: local?.releaseState
+                        ?: spec.releaseState(),
+                    experimental,
+                    installed,
+                ) ||
                 remote?.modules?.get(spec.id)?.releaseState?.visible(experimental, installed) == true
         }
         val remoteModules = remote?.modules?.values.orEmpty().filter { entry ->
@@ -172,6 +184,8 @@ internal fun ModuleCenterPage(
             }
         }
 
+        val stableLabel = stringResource(R.string.module_channel_stable)
+        val devLabel = stringResource(R.string.module_channel_dev)
         val matchingSpecs = visibleSpecs.filter { spec ->
             (activeCategory == ModuleCategory.ALL || ModuleCategory.of(spec) == activeCategory) &&
                 matchesModuleSearch(query, spec.title(context), spec.title, spec.id)
@@ -186,19 +200,30 @@ internal fun ModuleCenterPage(
             val local = current?.modules?.get(spec.id)?.takeIf {
                 ModuleRegistry.isPrincipal(spec.id) || it.releaseState.visible(experimental, installed)
             }
-            val independent = offers.installs[spec.id]?.takeIf { local == null || ModuleVersion.newer(it.version, local.version) }
-            val canInstall = missingDependencies.isEmpty() && (independent != null || current != null && local
-                ?.installableOn(current, requirements, spec.resources, CoreContract.CURRENT, sdk) == true)
+            val stableEntry = offers.stableCatalog[spec.id]
+                ?: local?.takeIf { it.releaseState == ModuleReleaseState.STABLE }
+            val devEntry = if (experimental) offers.devCatalog[spec.id] else null
+            val stableInstallOffer = offers.stableInstalls[spec.id]
+                ?: local?.takeIf {
+                    !installed && it.releaseState == ModuleReleaseState.STABLE && current != null &&
+                        it.installableOn(current, requirements, spec.resources, CoreContract.CURRENT, sdk)
+                }
+            val devInstallOffer = if (experimental && !installed) offers.devInstalls[spec.id] else null
+            val canInstallStable = !installed && missingDependencies.isEmpty() && stableInstallOffer != null
+            val canInstallDev = !installed && missingDependencies.isEmpty() && devInstallOffer != null
+            val canInstall = canInstallStable || canInstallDev
             val next = remote?.modules?.get(spec.id)?.takeIf {
                 ModuleRegistry.isPrincipal(spec.id) || it.releaseState.visible(experimental, installed)
             }
             val update = newerBuild?.takeIf {
                 !installed && !canInstall && it.available && remote != null && next?.compatibleWith(remote, sdk) == true
             }
-            val displayed = independent ?: if (installed || canInstall || next == null) local else next
+            val displayed = stableInstallOffer ?: devInstallOffer ?: if (installed || canInstall || next == null) local else next
             val revision = offers.installed[spec.id]
+            val stableUpdateEntry = offers.stableUpdates[spec.id]
+            val devUpdateEntry = if (experimental) offers.devUpdates[spec.id] else null
             val paired = next?.takeIf { entry ->
-                revision != null && offers.updates[spec.id] == null && newerBuild?.available == true &&
+                revision != null && stableUpdateEntry == null && devUpdateEntry == null && newerBuild?.available == true &&
                     entry.releaseState.visible(experimental, false) && ModuleVersion.newer(entry.version, revision.version())
             }
             val updateVersion = offers.updates[spec.id] ?: paired?.version
@@ -215,32 +240,77 @@ internal fun ModuleCenterPage(
                     stringResource(R.string.z_module_missing_dependencies, missingDependencies.joinToString())
                 else -> null
             }
+            val channelNotes = buildList {
+                if (stableEntry != null) {
+                    add(ReleaseOfferNote(stableEntry.version, stableLabel, stableEntry.releaseNotes))
+                }
+                if (devEntry != null) {
+                    val label = if (devEntry.releaseState == ModuleReleaseState.DEV) devLabel else devEntry.releaseState.name
+                    add(ReleaseOfferNote(devEntry.version, label, devEntry.releaseNotes))
+                }
+                if (paired != null) {
+                    val label = if (paired.releaseState == ModuleReleaseState.STABLE) stableLabel else paired.releaseState.name
+                    add(ReleaseOfferNote(paired.version, label, paired.releaseNotes))
+                }
+            }
             ModuleCard(
                 spec = spec,
                 releaseState = revision?.releaseState() ?: displayed?.releaseState ?: spec.releaseState(),
                 version = if (installed) revision?.version().orEmpty() else displayed?.version.orEmpty(),
+                stableVersion = stableEntry?.version,
+                devVersion = devEntry?.version,
                 installed = installed,
                 broken = installed && spec.entryClass != null && feature == null,
                 pinned = spec.id in pinnedIds,
                 canOpen = spec.activityClass != null || feature != null,
-                canInstall = canInstall,
+                canInstallStable = canInstallStable,
+                stableInstallVersion = stableInstallOffer?.version,
+                canInstallDev = canInstallDev,
+                devInstallVersion = devInstallOffer?.version,
                 installStatus = installStatusMessage,
                 onInstallWithUpdate = update?.let { { installUpdate(it, spec.id) } },
                 updateVersion = updateVersion,
+                stableUpdateVersion = stableUpdateEntry?.version,
+                devUpdateVersion = devUpdateEntry?.version,
                 availableNotes = offers.updateNotes[spec.id] ?: paired?.releaseNotes ?:
                     displayed?.takeIf {
                         !installed && it.releaseState.visible(experimental, false) &&
-                            (it == local || it == independent || newerBuild?.available == true)
+                            (it == local || it == stableInstallOffer || it == devInstallOffer || newerBuild?.available == true)
                     }?.releaseNotes,
+                channelNotes = channelNotes,
                 experimental = experimental,
-                onUpdate = offers.updates[spec.id]?.let { version ->
+                onUpdateStable = stableUpdateEntry?.let { entry ->
                     {
                         withInstallPermission {
-                            ModuleInstaller.updateSplit(context, spec, version)
+                            ModuleInstaller.updateSplit(context, spec, entry.version, false)
                             onRefresh()
                         }
                     }
                 } ?: paired?.let { { installUpdate(checkNotNull(newerBuild), spec.id) } },
+                onUpdateDev = devUpdateEntry?.let { entry ->
+                    {
+                        withInstallPermission {
+                            ModuleInstaller.updateSplit(context, spec, entry.version, true)
+                            onRefresh()
+                        }
+                    }
+                },
+                onInstallStable = stableInstallOffer?.let { entry ->
+                    {
+                        withInstallPermission {
+                            ModuleInstaller.install(context, spec, entry.version, false)
+                            onRefresh()
+                        }
+                    }
+                },
+                onInstallDev = devInstallOffer?.let { entry ->
+                    {
+                        withInstallPermission {
+                            ModuleInstaller.install(context, spec, entry.version, true)
+                            onRefresh()
+                        }
+                    }
+                },
                 tourSample = spec.id == sampleInstalled,
                 busy = busy,
                 operation = operation?.takeIf { it.moduleId == spec.id },
@@ -301,6 +371,15 @@ internal fun OperationLabel(idleLabel: Int, operation: ModulePackageChange.Opera
 }
 
 @Composable
+internal fun OperationTextLabel(idleText: String, operation: ModulePackageChange.Operation?) {
+    if (operation == null) {
+        Text(idleText)
+        return
+    }
+    OperationLabel(R.string.module_update, operation)
+}
+
+@Composable
 private fun releaseTitle(title: String, state: ModuleReleaseState): String =
     if (state == ModuleReleaseState.STABLE) title else stringResource(R.string.module_release_label, title, state.name)
 
@@ -324,17 +403,28 @@ private fun ModuleCard(
     spec: ModuleRegistry.Spec,
     releaseState: ModuleReleaseState,
     version: String,
+    stableVersion: String?,
+    devVersion: String?,
     installed: Boolean,
     broken: Boolean,
     pinned: Boolean,
     canOpen: Boolean,
-    canInstall: Boolean,
+    canInstallStable: Boolean,
+    stableInstallVersion: String?,
+    canInstallDev: Boolean,
+    devInstallVersion: String?,
     installStatus: String?,
     onInstallWithUpdate: (() -> Unit)?,
     updateVersion: String?,
+    stableUpdateVersion: String?,
+    devUpdateVersion: String?,
     availableNotes: ReleaseNotes?,
+    channelNotes: List<ReleaseOfferNote>,
     experimental: Boolean,
-    onUpdate: (() -> Unit)?,
+    onUpdateStable: (() -> Unit)?,
+    onUpdateDev: (() -> Unit)?,
+    onInstallStable: (() -> Unit)?,
+    onInstallDev: (() -> Unit)?,
     tourSample: Boolean,
     busy: Boolean,
     operation: ModulePackageChange.Operation?,
@@ -357,10 +447,36 @@ private fun ModuleCard(
     }
     val specTitle = spec.title(context)
     val title = releaseTitle(specTitle, releaseState)
+    val installedChannelLabel = if (releaseState == ModuleReleaseState.STABLE) {
+        stringResource(R.string.module_channel_stable)
+    } else {
+        releaseState.name
+    }
+    val hasDualChannelChoices = experimental && (devVersion != null || devUpdateVersion != null || devInstallVersion != null)
     Panel("$title · $badge$pinSuffix", spec.iconRes(context), updateAvailable = updateVersion != null) {
         Text(spec.description(context), style = MaterialTheme.typography.bodySmall)
-        if (version.isNotBlank()) Text(stringResource(R.string.module_version_label, version), style = MaterialTheme.typography.labelMedium)
-        if (updateVersion != null) Text(stringResource(R.string.release_notes_available, updateVersion))
+        if (installed && version.isNotBlank()) {
+            if (experimental) {
+                Text(
+                    stringResource(R.string.module_installed_channel_label, version, installedChannelLabel),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            } else {
+                Text(stringResource(R.string.module_version_label, version), style = MaterialTheme.typography.labelMedium)
+            }
+        } else if (!experimental && version.isNotBlank()) {
+            Text(stringResource(R.string.module_version_label, version), style = MaterialTheme.typography.labelMedium)
+        }
+        if (experimental) {
+            if (stableVersion != null) {
+                Text(stringResource(R.string.module_stable_version_label, stableVersion), style = MaterialTheme.typography.bodySmall)
+            }
+            if (devVersion != null) {
+                Text(stringResource(R.string.module_dev_version_label, devVersion), style = MaterialTheme.typography.bodySmall)
+            }
+        } else if (updateVersion != null) {
+            Text(stringResource(R.string.release_notes_available, updateVersion))
+        }
         if (broken && InstallStatusReceiver.pendingOpen(context) == spec.id) {
             Text(stringResource(R.string.module_open_after_restart, specTitle))
         }
@@ -378,6 +494,7 @@ private fun ModuleCard(
                     !installed && releaseState.visible(experimental, false) && it.isNotBlank()
                 },
                 availableNotes = availableNotes,
+                extraOffers = if (experimental) channelNotes else emptyList(),
             )
             if (installed) {
                 OutlinedButton(
@@ -396,11 +513,24 @@ private fun ModuleCard(
                 ) {
                     Text(stringResource(if (pinned) R.string.module_unpin else R.string.module_pin))
                 }
-                if (onUpdate != null) {
-                    OutlinedButton(enabled = !busy, onClick = onUpdate) {
-                        OperationLabel(R.string.module_update_action, operation?.takeIf {
-                            it.action == ModulePackageChange.Action.SPLIT_UPDATE || it.action == ModulePackageChange.Action.UPDATE
-                        })
+                if (onUpdateStable != null) {
+                    val updateOp = operation?.takeIf {
+                        it.action == ModulePackageChange.Action.SPLIT_UPDATE || it.action == ModulePackageChange.Action.UPDATE
+                    }
+                    OutlinedButton(enabled = !busy, onClick = onUpdateStable) {
+                        if (hasDualChannelChoices && stableUpdateVersion != null) {
+                            OperationTextLabel(stringResource(R.string.module_update_stable, stableUpdateVersion), updateOp)
+                        } else {
+                            OperationLabel(R.string.module_update_action, updateOp)
+                        }
+                    }
+                }
+                if (experimental && onUpdateDev != null && devUpdateVersion != null) {
+                    val updateOp = operation?.takeIf {
+                        it.action == ModulePackageChange.Action.SPLIT_UPDATE || it.action == ModulePackageChange.Action.UPDATE
+                    }
+                    Button(enabled = !busy, onClick = onUpdateDev) {
+                        OperationTextLabel(stringResource(R.string.module_update_dev, devUpdateVersion), updateOp)
                     }
                 }
                 OutlinedButton(
@@ -426,11 +556,22 @@ private fun ModuleCard(
                 Button(enabled = !busy, onClick = onInstallWithUpdate) {
                     OperationLabel(R.string.module_update_and_install, operation)
                 }
+            } else if (hasDualChannelChoices) {
+                if (canInstallStable && onInstallStable != null && stableInstallVersion != null) {
+                    Button(enabled = !busy, onClick = onInstallStable) {
+                        OperationTextLabel(stringResource(R.string.module_install_stable, stableInstallVersion), operation)
+                    }
+                }
+                if (canInstallDev && onInstallDev != null && devInstallVersion != null) {
+                    OutlinedButton(enabled = !busy, onClick = onInstallDev) {
+                        OperationTextLabel(stringResource(R.string.module_install_dev, devInstallVersion), operation)
+                    }
+                }
             } else {
                 Button(
-                    enabled = !busy && canInstall,
+                    enabled = !busy && canInstallStable,
                     onClick = {
-                        withInstallPermission {
+                        onInstallStable?.invoke() ?: withInstallPermission {
                             ModuleInstaller.install(context, spec)
                             onRefresh()
                         }

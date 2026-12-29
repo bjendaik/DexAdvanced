@@ -341,6 +341,16 @@ public final class ModuleRegistry {
                 }
             }
         }
+        if (ExperimentalMode.INSTANCE.enabled(context)) {
+            ModuleCatalog.UpdateIndex devIndex = ModuleCatalog.cachedDevModuleIndex(context);
+            if (devIndex != null) {
+                for (ModuleCatalog.Entry entry : devIndex.catalog().modules.values()) {
+                    if (!merged.containsKey(entry.id)) {
+                        merged.put(entry.id, fromCatalogEntry(entry));
+                    }
+                }
+            }
+        }
         return List.copyOf(merged.values());
     }
 

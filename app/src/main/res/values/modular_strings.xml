@@ -120,4 +120,26 @@
     <string name="migration_dismiss">Hide reminder</string>
     <string name="z_module_missing_dependencies">Requires installed module(s): %1$s</string>
     <string name="z_package_update_failed">%1$s: update stopped at %2$s. See Bug report.</string>
+    <string name="module_channel_stable">Stable</string>
+    <string name="module_channel_dev">DEV</string>
+    <string name="module_installed_channel_label">Installed: %1$s (%2$s)</string>
+    <string name="module_stable_version_label">Stable: %1$s</string>
+    <string name="module_dev_version_label">DEV: %1$s</string>
+    <string name="module_install_stable">Install Stable (%1$s)</string>
+    <string name="module_install_dev">Install DEV (%1$s)</string>
+    <string name="module_update_stable">Update Stable (%1$s)</string>
+    <string name="module_update_dev">Update DEV (%1$s)</string>
+    <string name="release_notes_offer_channel">%1$s (%2$s)</string>
+    <string name="update_acceptance_available">Acceptance build %1$s is available</string>
+    <string name="bug_report_github">Report on GitHub</string>
+    <string name="bug_report_module_selector">Module / component</string>
+    <string name="bug_report_target_host">Base / Core</string>
+    <string name="bug_report_public_warning">GitHub Issues are public. Review the report below for any sensitive information before saving and attaching it.</string>
+    <string name="bug_report_github_steps">1. Tap Report on GitHub to save the full TXT report to your device.\n2. GitHub will open so you can write your title, describe what happened, attach the saved TXT file, and submit the issue yourself.</string>
+    <string name="bug_report_github_saved_opening">Report saved (%1$s). Opening GitHub so you can describe the issue and attach this TXT file.</string>
+    <string name="bug_report_github_save_cancelled">Report was not saved. GitHub was not opened.</string>
+    <string name="bug_report_github_save_failed">Could not save report file: %1$s</string>
+    <string name="bug_report_github_no_browser">Report saved (%1$s), but no browser app could open GitHub. Open %2$s manually and attach the saved TXT file.</string>
+    <string name="bug_report_status_init_failed">init failed</string>
+    <string name="bug_report_status_not_installed">not installed</string>
 </resources>

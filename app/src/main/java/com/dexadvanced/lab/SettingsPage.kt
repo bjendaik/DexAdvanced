@@ -204,7 +204,12 @@ private fun SettingsUpdate(withInstallPermission: (() -> Unit) -> Unit) {
             if (taps.tap(SystemClock.elapsedRealtime())) {
                 val enabled = ExperimentalMode.toggle(context)
                 experimental = enabled
-                scope.launch { withContext(Dispatchers.IO) { ModuleUpdates.policyChanged(context) } }
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        ModuleUpdates.policyChanged(context)
+                        if (enabled) runCatching { ModuleUpdates.check(context, force = true) }
+                    }
+                }
                 Toast.makeText(context, if (enabled) R.string.experimental_enabled else R.string.experimental_disabled,
                     Toast.LENGTH_SHORT).show()
             }
@@ -219,6 +224,7 @@ private fun SettingsUpdate(withInstallPermission: (() -> Unit) -> Unit) {
         val status = when {
             update != null -> ""
             checking -> stringResource(R.string.update_checking)
+            info != null && info.isAcceptance -> stringResource(R.string.update_acceptance_available, info.versionName)
             info != null -> stringResource(R.string.update_available, info.versionName)
             else -> message.ifEmpty { latest?.message.orEmpty() }
         }

@@ -13,6 +13,7 @@ final class CatalogPolicy {
     static final String FILE = "DexAdvanced-testmodule.apk";
     static final String ROOT = "https://raw.githubusercontent.com/bjendaik/DexAdvanced/ota-catalog/catalog/";
     static final String LATEST_URL = "https://raw.githubusercontent.com/bjendaik/DexAdvanced/ota-catalog/latest.json";
+    static final String ACCEPTANCE_URL = "https://raw.githubusercontent.com/bjendaik/DexAdvanced/ota-catalog/acceptance.json";
     private static final String MODULE_ROOT =
             "https://raw.githubusercontent.com/bjendaik/DexAdvanced/ota-catalog/module-updates/";
 
@@ -40,6 +41,11 @@ final class CatalogPolicy {
     static String moduleIndex(String buildId) {
         if (!validBuildId(buildId)) throw new IllegalArgumentException("Invalid module OTA Base");
         return MODULE_ROOT + buildId + "/index.json";
+    }
+
+    static String devModuleIndex(String buildId) {
+        if (!validBuildId(buildId)) throw new IllegalArgumentException("Invalid module OTA Base");
+        return MODULE_ROOT + buildId + "/dev-index.json";
     }
 
     static String moduleApk(String buildId, String id, String hash) {
