@@ -105,8 +105,12 @@ class DualChannelOtaTest {
         assertEquals(listOf("Stable 0.2.3 fix"), stableEntry.releaseNotes.localized(java.util.Locale.ENGLISH).fixes)
 
         // Fresh install can explicitly choose either Stable or DEV without creating two IDs.
-        val chosenStable = ModuleCatalog.chooseInstallForChannel(ctx, baseline, dual, signer, spec, "0.2.3", false)
-        val chosenDev = ModuleCatalog.chooseInstallForChannel(ctx, baseline, dual, signer, spec, "0.2.4-dev.1", true)
+        val chosenStable = ModuleCatalog.chooseInstallForChannel(
+            ctx, baseline, dual, buildId, BuildConfig.VERSION_CODE, signer, spec, "0.2.3", false,
+        )
+        val chosenDev = ModuleCatalog.chooseInstallForChannel(
+            ctx, baseline, dual, buildId, BuildConfig.VERSION_CODE, signer, spec, "0.2.4-dev.1", true,
+        )
         assertEquals("0.2.3", chosenStable.entry().version)
         assertEquals("0.2.4-dev.1", chosenDev.entry().version)
         assertEquals(chosenStable.entry().id, chosenDev.entry().id)

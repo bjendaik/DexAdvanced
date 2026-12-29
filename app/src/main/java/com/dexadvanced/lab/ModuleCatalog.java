@@ -394,6 +394,14 @@ final class ModuleCatalog {
     static InstallOffer chooseInstallForChannel(Context context, CatalogSnapshot baseline, DualUpdateIndex dual,
                                                 String signer, ModuleRegistry.Spec spec,
                                                 String expectedVersion, boolean devChannel) throws Exception {
+        return chooseInstallForChannel(context, baseline, dual, BuildConfig.LAB_BUILD_ID, BuildConfig.VERSION_CODE,
+                signer, spec, expectedVersion, devChannel);
+    }
+
+    static InstallOffer chooseInstallForChannel(Context context, CatalogSnapshot baseline, DualUpdateIndex dual,
+                                                String expectedBuildId, int expectedVersionCode,
+                                                String signer, ModuleRegistry.Spec spec,
+                                                String expectedVersion, boolean devChannel) throws Exception {
         InstallOffer offer = devChannel
                 ? devOffer(context, baseline, dual, spec, null)
                 : stableOffer(context, baseline, dual, spec, null);
@@ -403,13 +411,10 @@ final class ModuleCatalog {
         if (expectedVersion != null && !expectedVersion.equals(offer.entry().version)) {
             throw new IOException("The selected module version is no longer available: " + expectedVersion);
         }
-        if (offer.index() == null) {
-            verifyInstallableEntry(context, baseline, signer, spec);
-        } else {
-            CatalogPolicy.validate(BuildConfig.LAB_BUILD_ID, BuildConfig.VERSION_CODE, signer,
-                    offer.index().catalog().buildId, offer.index().catalog().hostVersionCode,
-                    offer.entry().signingSha256, offer.entry().sha256, offer.entry().size);
-        }
+        CatalogSnapshot source = offer.index() == null ? baseline : offer.index().catalog();
+        CatalogPolicy.validate(expectedBuildId, expectedVersionCode, signer,
+                source.buildId, source.hostVersionCode,
+                offer.entry().signingSha256, offer.entry().sha256, offer.entry().size);
         return offer;
     }
 
