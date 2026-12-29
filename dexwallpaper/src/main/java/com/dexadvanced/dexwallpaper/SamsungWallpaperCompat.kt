@@ -17,7 +17,7 @@ enum class ApiCallStatus(val wire: String) {
 }
 
 /** Structured diagnostic result distinguishing API absence, invocation failure, and genuine return values. */
-data class ApiCallResult<T>(
+data class ApiCallResult<out T>(
     val status: ApiCallStatus,
     val value: T? = null,
     val signature: String = "none",
