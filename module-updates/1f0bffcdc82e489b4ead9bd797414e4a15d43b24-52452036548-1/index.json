@@ -194,7 +194,7 @@
       "id": "spen",
       "title": "S Pen Air Mouse",
       "description": "Use a compatible Samsung S Pen as a pointer.",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "releaseState": "stable",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -218,28 +218,28 @@
       "capabilities": [],
       "entryClass": "vn.spenairmouse.dex.SpenFeatureEntry",
       "filename": "DexAdvanced-spen.apk",
-      "size": 319992,
-      "sha256": "ad1ca785a1c7819855abf4c30311fb4e8e85734491cdb3f3d002a10ff0e10164",
+      "size": 324088,
+      "sha256": "123cb4482e71cfd142675f3074856163c3bd187e16a71b90a67ba5fb8f632357",
       "releaseNotes": {
-        "version": "1.0.2",
+        "version": "1.0.3",
         "releaseDate": "2026-12-29",
         "translations": {
           "en": {
-            "features": [
-              "Added responsive two-column layout for Samsung DeX and wide windows (Status, Air Mouse/Auto-connect switches, and Sensitivity on the left; S Pen Button Actions and Reset defaults on the right), automatically switching to a single vertical column on phones or narrow windows as the window resizes."
+            "features": [],
+            "fixes": [
+              "Fixed oversized colored blocks appearing in the two-column Samsung DeX layout by giving every divider a dedicated 1dp LayoutParams and fixed-height DividerView instead of overwriting height with WRAP_CONTENT."
             ],
-            "fixes": [],
             "improvements": [
-              "Matched Display Control responsive column behavior without interrupting active S Pen sessions or losing settings when resizing windows, while keeping all existing controls, light/dark framing, and optional S Pen battery behavior unchanged."
+              "Aligned the responsive two-column layout with Display Control using a 1:1.2 left/right column ratio and top-aligned WRAP_CONTENT cards that adapt smoothly when resizing DeX windows without restarting active S Pen sessions or losing settings."
             ]
           },
           "vi": {
-            "features": [
-              "Bổ sung bố cục hai cột tự thích ứng trên Samsung DeX và cửa sổ rộng (cột trái gồm trạng thái kết nối, công tắc Air Mouse, tự động kết nối và độ nhạy con trỏ; cột phải gồm tùy chỉnh nút S Pen và khôi phục mặc định), tự chuyển về một cột dọc trên điện thoại hoặc cửa sổ hẹp khi thay đổi kích thước."
+            "features": [],
+            "fixes": [
+              "Khắc phục lỗi xuất hiện các khối màu lớn trong bố cục hai cột trên Samsung DeX bằng cách cấp LayoutParams riêng cố định chiều cao 1dp và DividerView khóa đúng 1dp cho mọi đường phân cách thay vì ghi đè bằng WRAP_CONTENT."
             ],
-            "fixes": [],
             "improvements": [
-              "Đồng bộ hành vi bố cục hai cột theo phong cách Display Control mà không khởi động lại phiên S Pen hay làm mất cấu hình khi thay đổi kích thước cửa sổ, giữ nguyên toàn bộ chức năng điều khiển, khung giao diện sáng/tối và cơ chế pin tùy chọn hiện có."
+              "Đồng bộ tỷ lệ hai cột 1:1.2 tương tự Display Control với card tự co theo nội dung và tự thích ứng mượt khi thay đổi kích thước cửa sổ DeX mà không khởi động lại phiên S Pen hay làm mất cấu hình."
             ]
           }
         }
