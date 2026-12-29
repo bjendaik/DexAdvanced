@@ -1,8 +1,8 @@
 {
   "id": "dexweb",
   "title": "DeX Web",
-  "version": "1.0.4-dev.1",
-  "releaseState": "dev",
+  "version": "1.0.4",
+  "releaseState": "stable",
   "distributionApproved": true,
   "minSdk": 34,
   "description": "Stream a DeX session to a browser on your local network.",
@@ -25,25 +25,25 @@
     "dexweb.file_transfer"
   ],
   "releaseNotes": {
-    "version": "1.0.4-dev.1",
+    "version": "1.0.4",
     "releaseDate": "2026-12-29",
     "translations": {
       "en": {
         "features": [],
         "fixes": [
-          "Fixed horizontal spacing between the two columns in wide Samsung DeX layouts so the bordered cards are cleanly separated by 24 dp instead of touching, while preserving the 14 dp vertical spacing and single-column phone layout."
+          "Increased horizontal spacing between the two columns in wide Samsung DeX layouts to 24 dp so card borders are clearly separated instead of touching, while keeping 14 dp vertical spacing and the single-column phone layout."
         ],
         "improvements": [
-          "Simplified display mode labels from \"Virtual display (30 FPS)\" to \"Virtual display\" (and the fallback action button to \"Open virtual display\") without changing the 30 FPS capture/streaming limit or session FPS telemetry. DEV build pending real-device verification."
+          "Simplified display mode labels from \"Virtual display (30 FPS)\" to \"Virtual display\" (and the fallback button to \"Open virtual display\") without changing the 30 FPS capture/streaming limit or session FPS telemetry."
         ]
       },
       "vi": {
         "features": [],
         "fixes": [
-          "Khắc phục khoảng cách ngang giữa hai cột trên màn hình rộng Samsung DeX lên 24 dp để viền hai thẻ tách biệt rõ ràng thay vì sát nhau, đồng thời giữ nguyên khoảng cách dọc 14 dp và bố cục một cột trên điện thoại."
+          "Tăng khoảng cách ngang giữa hai cột trên màn hình rộng Samsung DeX lên 24 dp để viền hai thẻ tách biệt rõ ràng thay vì sát nhau, đồng thời giữ nguyên khoảng cách dọc 14 dp và bố cục một cột trên điện thoại."
         ],
         "improvements": [
-          "Tinh giản tên chế độ hiển thị từ \"Màn hình ảo (30 FPS)\" thành \"Màn hình ảo\" (và nút mở tương ứng thành \"Mở màn hình ảo\") mà không thay đổi giới hạn 30 FPS, bộ mã hóa, luồng streaming hay thông số FPS đo được. Bản DEV đang chờ nghiệm thu thực tế trên thiết bị."
+          "Tinh giản tên chế độ hiển thị từ \"Màn hình ảo (30 FPS)\" thành \"Màn hình ảo\" (và nút mở tương ứng thành \"Mở màn hình ảo\") mà không thay đổi giới hạn 30 FPS, bộ mã hóa, luồng streaming hay thông số FPS phiên."
         ]
       }
     }
