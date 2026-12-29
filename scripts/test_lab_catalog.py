@@ -130,7 +130,7 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         published = self.target / "catalog" / build / "catalog.json"
         before = published.read_bytes()
-        _, result = self.publish(31, 1, "persistent", self.signer, self.signer, "1.0.1", "acceptance")
+        _, result = self.publish(31, 1, "persistent", self.signer, self.signer, "9.9.9", "acceptance")
         self.assertNotEqual(0, result.returncode)
         self.assertEqual(before, published.read_bytes())
         self.assertFalse((self.target / "acceptance.json").exists())
