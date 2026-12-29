@@ -5,37 +5,35 @@
     "en": "DeX Live Wallpaper",
     "vi": "Hình nền động DeX"
   },
-  "version": "0.2.4-dev.1",
+  "version": "0.2.4-dev.2",
   "releaseNotes": {
-    "version": "0.2.4-dev.1",
+    "version": "0.2.4-dev.2",
     "releaseDate": "2026-12-29",
     "translations": {
       "en": {
         "features": [
-          "Added SamsungWallpaperCompat to dynamically detect Samsung WallpaperManager API signatures across Android 12+ and One UI variants instead of assuming a single One UI layout."
+          "Split DeX wallpaper playback policy by One UI Platform version: One UI 9+ (platform >= 180000) preserves continuous native playback with zero periodic resets and zero watchdog; One UI below 9 (0 < platform < 180000) automatically runs a 270-second monotonic periodic reinitialization plus fallback watchdog when Samsung which=9 APIs are verified compatible."
         ],
         "fixes": [
-          "Fixed semGetWallpaperType compatibility by auto-detecting 1-argument (int) and 2-argument (int, int) signatures, and refined DeX wallpaper ownership checks when dexType is -1 with a verified DeX video path.",
-          "Validated exact setVideoWallpaper parameter types and order strictly for DeX (which=9), prioritizing direct apply without pre-clearing to avoid black flashes and keeping the previous wallpaper intact when firmware APIs are incompatible.",
-          "Restricted DiagnosticLog.detail() to real failures so successful apply, clear, recovery, and stay-awake actions are no longer logged as error records."
+          "Replaced animated in-app video MediaPlayer/TextureView and slideshow timer previews with off-UI-thread static thumbnails (MediaMetadataRetriever + LRU cache) across all One UI versions so Samsung SystemUI is the sole active video decoder.",
+          "Fixed pre-One UI 9 stall recovery by verifying actual SurfaceFlinger frame progression instead of trusting API return codes, escalating from NO_CLEAR to safe which=9 CLEAR + REAPPLY with retry-on-apply-failure and synchronized 270s timer reset.",
+          "Improved SurfaceFlinger layer tracking to select the newest active DeX layer and re-baseline cleanly when SystemUI recreates the layer."
         ],
         "improvements": [
-          "Enabled a controlled background playback watchdog (:dwp_guard_v2) using SurfaceFlinger latency, wallpaper visibility/occlusion checks, display power checks, no-clear recovery, post-recovery frame verification, cooldowns, and safe stop before any wallpaper change or disconnect.",
-          "Expanded exported Bug Report observations with detected API signatures, wallpaper/SurfaceFlinger state before and after recovery, playback state, watchdog counters, and recovery reasons. DEV build pending real-device verification."
+          "Expanded Bug Report observations with One UI platform/policy, static preview status, video stream metadata (codec, resolution, FPS, bitrate, rotation), 270s reset countdown/counters, live Settings.Global stay_awake_demo_enabled value, host lifecycle state, and BufferQueue/auto-release logcat summaries. DEV build pending real-device verification."
         ]
       },
       "vi": {
         "features": [
-          "Bổ sung SamsungWallpaperCompat tự phát hiện chữ ký API Samsung WallpaperManager theo firmware thực tế từ Android 12 trở lên thay vì phụ thuộc cứng vào một phiên bản One UI."
+          "Phân chia chính sách phát hình nền theo phiên bản One UI Platform: One UI 9 trở lên (platform >= 180000) giữ nguyên cơ chế phát liên tục gốc không reset định kỳ và không chạy watchdog; các bản dưới One UI 9 (0 < platform < 180000) tự động tái khởi tạo hình nền định kỳ mỗi 270 giây theo thời gian monotonic kết hợp watchdog dự phòng khi API Samsung which=9 tương thích an toàn."
         ],
         "fixes": [
-          "Khắc phục tương thích semGetWallpaperType bằng cách tự nhận diện chữ ký 1 tham số (int) và 2 tham số (int, int), đồng thời phân loại rõ quyền sở hữu hình nền DeX khi dexType=-1 nhưng đường dẫn video DeX hợp lệ.",
-          "Kiểm tra đầy đủ kiểu và thứ tự tham số của setVideoWallpaper chỉ cho DeX (which=9), ưu tiên áp dụng trực tiếp không clear trước để hạn chế chớp đen và giữ nguyên hình nền cũ nếu API firmware không hỗ trợ.",
-          "Chỉ ghi DiagnosticLog.detail() khi thao tác thực sự thất bại để không còn báo các lần áp dụng, xóa, phục hồi hoặc thiết lập stay_awake thành công thành lỗi."
+          "Thay thế hoàn toàn preview video MediaPlayer/TextureView và slideshow tự chạy trong giao diện bằng ảnh tĩnh trích xuất ngoài luồng UI (MediaMetadataRetriever + bộ nhớ đệm) trên mọi phiên bản One UI để chỉ Samsung SystemUI giải mã video hình nền thực tế.",
+          "Sửa cơ chế phục hồi treo trên One UI dưới 9: xác nhận tiến triển khung hình thực tế qua SurfaceFlinger thay vì chỉ tin mã trả về của API, tự động nâng cấp từ NO_CLEAR sang CLEAR + REAPPLY an toàn chỉ cho which=9 (có thử lại nếu apply sau clear lỗi) và đồng bộ đặt lại chu kỳ 270 giây.",
+          "Cải thiện nhận diện layer SurfaceFlinger mới nhất và tự đồng bộ lại baseline khi SystemUI tái tạo layer."
         ],
         "improvements": [
-          "Bật lại watchdog giám sát phát hình nền có kiểm soát (:dwp_guard_v2) qua SurfaceFlinger latency, kiểm tra hiển thị/che khuất, trạng thái màn hình DeX, phục hồi không clear, xác nhận khung hình sau phục hồi, giữ cooldown và dừng an toàn trước mọi thao tác đổi hoặc tắt hình nền.",
-          "Bổ sung thông tin chữ ký API phát hiện được, trạng thái wallpaper và SurfaceFlinger trước/sau phục hồi, trạng thái phát và bộ đếm watchdog trong Báo cáo lỗi. Bản DEV đang chờ nghiệm thu thực tế trên thiết bị."
+          "Bổ sung thông tin One UI Platform, chính sách playback, trạng thái preview tĩnh, metadata video (codec, độ phân giải, FPS, bitrate, xoay), bộ đếm thời gian reset 270 giây, giá trị live thực tế của stay_awake_demo_enabled, vòng đời ứng dụng và tóm tắt log BufferQueue/auto-release trong Báo cáo lỗi. Bản DEV đang chờ nghiệm thu thực tế."
         ]
       }
     }

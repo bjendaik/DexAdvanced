@@ -26,19 +26,23 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         val elapsedMs = android.os.SystemClock.elapsedRealtime()
         val uptimeMs = android.os.SystemClock.uptimeMillis()
 
-        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.4-dev.1) ===")
+        val platformVersion = OneUiPlaybackPolicy.readPlatformVersion()
+        val wm = SamsungWallpaperCompat.resolveIWallpaperManager()
+        val apiProfile = wm?.let { SamsungWallpaperCompat.detectCapabilities(it) }
+        val policy = OneUiPlaybackPolicy.resolve(platformVersion, apiProfile)
+
+        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.4-dev.2) ===")
         sb.appendLine("timestamp=$nowWall elapsedRealtimeMs=$elapsedMs uptimeMs=$uptimeMs")
         sb.appendLine("uid=${Process.myUid()} pid=${Process.myPid()} sdk=${Build.VERSION.SDK_INT}")
         sb.appendLine("desktopmode=${SamsungDexSession.state()}")
-        sb.appendLine("oneui=${readProp("ro.build.version.oneui")}")
+        sb.appendLine("oneui=${readProp("ro.build.version.oneui")} platform=$platformVersion")
+        sb.appendLine("policy=${policy.toCompactSummary()}")
         sb.appendLine("displayId.requested=$dexDisplayId")
-        sb.appendLine("watchdog.enabled=${WallpaperLogic.WATCHDOG_ENABLED}")
+        sb.appendLine("watchdog.enabled=${policy.watchdogEnabled} periodicReset=${policy.periodicResetEnabled}")
 
         val liveStayAwake = readGlobalSettingRaw(StayAwakeDemoPolicy.SETTING_KEY)
         sb.appendLine("stay_awake_demo_enabled.live=$liveStayAwake")
 
-        val wm = SamsungWallpaperCompat.resolveIWallpaperManager()
-        val apiProfile = wm?.let { SamsungWallpaperCompat.detectCapabilities(it) }
         sb.appendLine("api.profile=${apiProfile?.toCompactSummary() ?: "NO_WM"}")
         sb.appendLine("api.setVideoDetail=${apiProfile?.setVideoWallpaperDetail ?: "NO_WM"}")
 
@@ -765,8 +769,13 @@ class DexWallpaperProbeService @JvmOverloads constructor(
 
     override fun recoverActiveVideo(dexDisplayId: Int, preferNoClear: Boolean): String {
         if (dexDisplayId <= 0) return "ERROR:NO_DEX_DISPLAY"
+        val platformVersion = OneUiPlaybackPolicy.readPlatformVersion()
         val wm = SamsungWallpaperCompat.resolveIWallpaperManager() ?: return "ERROR:NO_WALLPAPER_MANAGER"
         val apiProfile = SamsungWallpaperCompat.detectCapabilities(wm)
+        val policy = OneUiPlaybackPolicy.resolve(platformVersion, apiProfile)
+        if (policy.mode != OneUiPlaybackMode.PRE_ONE_UI_9_COMPAT) {
+            return "SKIPPED:${policy.reason}|platform=$platformVersion"
+        }
         if (!apiProfile.setVideoWallpaperSupported) {
             return "ERROR:UNSUPPORTED_SET_VIDEO_API|sigs=${apiProfile.setVideoWallpaperDetail}|api=${apiProfile.toCompactSummary()}"
         }
@@ -798,7 +807,11 @@ class DexWallpaperProbeService @JvmOverloads constructor(
                 val afterType = SamsungWallpaperCompat.semGetWallpaperType(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
                 val afterPath = SamsungWallpaperCompat.getVideoFilePath(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
                 if (SamsungWallpaperCompat.isVideoAppliedForDex(afterType, afterPath, activeFile.absolutePath)) {
-                    return "OK:RECOVERED_NO_CLEAR|size=${activeFile.length()}|beforeType=${beforeState.dexType}|afterType=${afterType.value ?: -1}|typeStatus=${afterType.status.wire}|typeSig=${afterType.signature}|path=${afterPath.value.orEmpty()}|api=${apiProfile.toCompactSummary()}"
+                    val frameCheck = verifyPlaybackFrames()
+                    if (frameCheck.confirmed) {
+                        return "OK:RECOVERED_NO_CLEAR|confirmed=true|advMs=${frameCheck.advanceMs}|layer=${frameCheck.layer}|frames=${frameCheck.validFrames}|ns=${frameCheck.secondPresentNs}|size=${activeFile.length()}|beforeType=${beforeState.dexType}|afterType=${afterType.value ?: -1}|typeStatus=${afterType.status.wire}|typeSig=${afterType.signature}|path=${afterPath.value.orEmpty()}|api=${apiProfile.toCompactSummary()}"
+                    }
+                    // API returned OK but frames did NOT advance — fall through to safe CLEAR + REAPPLY.
                 }
             } else if (noClearRes.isApiMissing) {
                 return "ERROR:UNSUPPORTED_SET_VIDEO_API:${noClearRes.error}|api=${apiProfile.toCompactSummary()}"
@@ -819,12 +832,12 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         if (!clearRes.isOk) {
             return "ERROR:RECOVER_CLEAR:${clearRes.error}|sig=${clearRes.signature}"
         }
-        Thread.sleep(450)
+        Thread.sleep(DexWallpaperGuardService.REINIT_CLEAR_SETTLE_MS)
         if (readPhoneSummary(wm) != phoneBefore) {
             return "ERROR:PHONE_CHANGED_AFTER_RECOVER_CLEAR"
         }
 
-        val setRes = SamsungWallpaperCompat.setVideoWallpaper(
+        var setRes = SamsungWallpaperCompat.setVideoWallpaper(
             wm = wm,
             videoFilePath = activeFile.absolutePath,
             themePackage = SamsungWallpaperCompat.CALLING_PACKAGE_SHELL,
@@ -835,19 +848,77 @@ class DexWallpaperProbeService @JvmOverloads constructor(
             allowBackup = false,
         )
         if (!setRes.isOk) {
-            return "ERROR:RECOVER_SET_VIDEO:${setRes.error}|sig=${setRes.signature}"
+            Thread.sleep(DexWallpaperGuardService.REINIT_APPLY_RETRY_DELAY_MS)
+            setRes = SamsungWallpaperCompat.setVideoWallpaper(
+                wm = wm,
+                videoFilePath = activeFile.absolutePath,
+                themePackage = SamsungWallpaperCompat.CALLING_PACKAGE_SHELL,
+                videoFileName = activeFile.name,
+                callingPackage = SamsungWallpaperCompat.CALLING_PACKAGE_SHELL,
+                userId = SamsungWallpaperCompat.DEFAULT_USER_ID,
+                which = SamsungWallpaperCompat.WHICH_DEX_SYSTEM,
+                allowBackup = false,
+            )
         }
-        Thread.sleep(800)
+        if (!setRes.isOk) {
+            return "ERROR:RECOVER_SET_VIDEO_AFTER_CLEAR:${setRes.error}|sig=${setRes.signature}"
+        }
+        Thread.sleep(DexWallpaperGuardService.REINIT_POST_APPLY_SETTLE_MS)
         if (readPhoneSummary(wm) != phoneBefore) {
             return "ERROR:PHONE_CHANGED_AFTER_RECOVER_APPLY"
         }
         val afterType = SamsungWallpaperCompat.semGetWallpaperType(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
         val afterPath = SamsungWallpaperCompat.getVideoFilePath(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
-        return if (SamsungWallpaperCompat.isVideoAppliedForDex(afterType, afterPath, activeFile.absolutePath)) {
-            "OK:RECOVERED_WITH_CLEAR|size=${activeFile.length()}|beforeType=${beforeState.dexType}|beforePath=${beforeState.videoPath.orEmpty()}|afterType=${afterType.value ?: -1}|typeStatus=${afterType.status.wire}|typeSig=${afterType.signature}|path=${afterPath.value.orEmpty()}|api=${apiProfile.toCompactSummary()}"
-        } else {
-            "ERROR:RECOVER_NOT_APPLIED|afterType=${afterType.value ?: -1}|typeStatus=${afterType.status.wire}|path=${afterPath.value.orEmpty()}|api=${apiProfile.toCompactSummary()}"
+        if (!SamsungWallpaperCompat.isVideoAppliedForDex(afterType, afterPath, activeFile.absolutePath)) {
+            return "ERROR:RECOVER_NOT_APPLIED|afterType=${afterType.value ?: -1}|typeStatus=${afterType.status.wire}|path=${afterPath.value.orEmpty()}|api=${apiProfile.toCompactSummary()}"
         }
+        val frameCheck = verifyPlaybackFrames()
+        return if (frameCheck.confirmed) {
+            "OK:RECOVERED_WITH_CLEAR|confirmed=true|advMs=${frameCheck.advanceMs}|layer=${frameCheck.layer}|frames=${frameCheck.validFrames}|ns=${frameCheck.secondPresentNs}|size=${activeFile.length()}|beforeType=${beforeState.dexType}|beforePath=${beforeState.videoPath.orEmpty()}|afterType=${afterType.value ?: -1}|typeStatus=${afterType.status.wire}|typeSig=${afterType.signature}|path=${afterPath.value.orEmpty()}|api=${apiProfile.toCompactSummary()}"
+        } else {
+            "ERROR:RECOVER_UNCONFIRMED_FRAMES|frameReason=${frameCheck.reason}|layer=${frameCheck.layer}|frames=${frameCheck.validFrames}|ns=${frameCheck.secondPresentNs}|afterType=${afterType.value ?: -1}|api=${apiProfile.toCompactSummary()}"
+        }
+    }
+
+    private fun verifyPlaybackFrames(): PostRecoveryFrameCheck {
+        var layer = FreezeDiagnostics.extractWallpaperLayerName(
+            runShell(arrayOf("dumpsys", "SurfaceFlinger", "--list"), maxLines = 2500, maxChars = 120000),
+        ).orEmpty()
+        if (layer.isBlank()) {
+            Thread.sleep(DexWallpaperGuardService.FRAME_VERIFY_INTERVAL_MS)
+            layer = FreezeDiagnostics.extractWallpaperLayerName(
+                runShell(arrayOf("dumpsys", "SurfaceFlinger", "--list"), maxLines = 2500, maxChars = 120000),
+            ).orEmpty()
+        }
+        if (layer.isBlank()) {
+            return FreezeDiagnostics.verifyPostRecoveryFrames(
+                afterLayer = "",
+                sample1 = LatencyParseResult(false, -1L, 0, 0, "none"),
+                sample2 = LatencyParseResult(false, -1L, 0, 0, "none"),
+            )
+        }
+        val s1 = FreezeDiagnostics.parseLatency(
+            runShell(arrayOf("dumpsys", "SurfaceFlinger", "--latency", layer), maxLines = 140, maxChars = 16000),
+        )
+        Thread.sleep(DexWallpaperGuardService.FRAME_VERIFY_INTERVAL_MS)
+        val layer2 = FreezeDiagnostics.extractWallpaperLayerName(
+            runShell(arrayOf("dumpsys", "SurfaceFlinger", "--list"), maxLines = 2500, maxChars = 120000),
+        ).orEmpty().ifBlank { layer }
+        val s2 = FreezeDiagnostics.parseLatency(
+            runShell(arrayOf("dumpsys", "SurfaceFlinger", "--latency", layer2), maxLines = 140, maxChars = 16000),
+        )
+        var check = FreezeDiagnostics.verifyPostRecoveryFrames(layer2, s1, s2)
+        if (!check.confirmed && (check.reason == "awaiting_second_frame" || check.reason == "timestamp_regressed")) {
+            Thread.sleep(DexWallpaperGuardService.FRAME_VERIFY_INTERVAL_MS)
+            val layer3 = FreezeDiagnostics.extractWallpaperLayerName(
+                runShell(arrayOf("dumpsys", "SurfaceFlinger", "--list"), maxLines = 2500, maxChars = 120000),
+            ).orEmpty().ifBlank { layer2 }
+            val s3 = FreezeDiagnostics.parseLatency(
+                runShell(arrayOf("dumpsys", "SurfaceFlinger", "--latency", layer3), maxLines = 140, maxChars = 16000),
+            )
+            check = FreezeDiagnostics.verifyPostRecoveryFrames(layer3, s2, s3)
+        }
+        return check
     }
 
     override fun readGlobalSetting(key: String?): String {
@@ -914,7 +985,14 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         if (psExit != 0 && psOut.isBlank()) {
             return "ERROR:PS_FAILED(exit=$psExit)"
         }
-        val pids = StayAwakeDemoPolicy.parseWatchdogPids(psOut, pkg, selfPid = Process.myPid())
+        val platformVersion = OneUiPlaybackPolicy.readPlatformVersion()
+        val stopGuardV2Too = platformVersion >= OneUiPlaybackPolicy.ONE_UI_9_PLATFORM_MIN || platformVersion <= 0
+        val pids = StayAwakeDemoPolicy.parseWatchdogPids(
+            psOutput = psOut,
+            hostPackage = pkg,
+            selfPid = Process.myPid(),
+            includeGuardV2 = stopGuardV2Too,
+        )
         if (pids.isEmpty()) {
             return "OK:NOT_RUNNING"
         }

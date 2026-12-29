@@ -54,40 +54,61 @@ object FreezeDiagnostics {
                 low.contains("5_phone") ||
                 low.contains("7_phone")
         }
-        val preferred = lines.firstOrNull { line ->
-            line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
-                line.contains("9_desktop", ignoreCase = true) &&
-                !isExcluded(line)
-        } ?: lines.firstOrNull { line ->
-            line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
-                line.contains("desktop|system", ignoreCase = true) &&
-                !isExcluded(line)
-        } ?: lines.firstOrNull { line ->
-            line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
-                line.contains("desktop", ignoreCase = true) &&
-                !isExcluded(line)
-        } ?: lines.firstOrNull { line ->
-            line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
-                line.contains("9_", ignoreCase = true) &&
-                !isExcluded(line)
-        } ?: lines.firstOrNull { line ->
-            val low = line.lowercase()
-            low.contains("desktop") &&
-                (low.contains("wallpaper") || low.contains("videowallpaper")) &&
-                !low.contains("launcher") &&
-                !low.contains("taskbar") &&
-                !isExcluded(line)
-        } ?: return null
+        val tiers: List<(String) -> Boolean> = listOf(
+            { line ->
+                line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
+                    line.contains("9_desktop", ignoreCase = true) &&
+                    !isExcluded(line)
+            },
+            { line ->
+                line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
+                    line.contains("desktop|system", ignoreCase = true) &&
+                    !isExcluded(line)
+            },
+            { line ->
+                line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
+                    line.contains("desktop", ignoreCase = true) &&
+                    !isExcluded(line)
+            },
+            { line ->
+                line.contains("Wallpaper BBQ wrapper", ignoreCase = true) &&
+                    line.contains("9_", ignoreCase = true) &&
+                    !isExcluded(line)
+            },
+            { line ->
+                val low = line.lowercase()
+                low.contains("desktop") &&
+                    (low.contains("wallpaper") || low.contains("videowallpaper")) &&
+                    !low.contains("launcher") &&
+                    !low.contains("taskbar") &&
+                    !isExcluded(line)
+            },
+        )
+
+        var preferred: String? = null
+        for (predicate in tiers) {
+            val matches = lines.filter(predicate)
+            if (matches.isNotEmpty()) {
+                preferred = matches.maxByOrNull { extractLayerNumericId(it) } ?: matches.last()
+                break
+            }
+        }
+        val selected = preferred ?: return null
 
         // Format is typically: RequestedLayerState{<LayerName>#<id> parentId=...}
-        val start = preferred.indexOf('{')
+        val start = selected.indexOf('{')
         if (start >= 0) {
-            val inner = preferred.substring(start + 1)
+            val inner = selected.substring(start + 1)
             val parentIdx = inner.indexOf(" parentId=")
             val candidate = (if (parentIdx > 0) inner.substring(0, parentIdx) else inner.substringBefore('}')).trim()
             if (candidate.isNotBlank()) return candidate
         }
-        return preferred.takeIf { it.isNotBlank() }
+        return selected.takeIf { it.isNotBlank() }
+    }
+
+    private fun extractLayerNumericId(line: String): Long {
+        val m = Regex("""#(\d+)\b""").find(line)
+        return m?.groupValues?.getOrNull(1)?.toLongOrNull() ?: -1L
     }
 
     /** Extracts PID from `dumpsys activity service` header (`SERVICE ... pid=4373 user=0`). */
@@ -460,6 +481,125 @@ object FreezeDiagnostics {
             consecutiveUnconfirmedRecoveries < maxUnconfirmed &&
             (lastRecoveryMs <= 0L || nowMs - lastRecoveryMs >= cooldownMs)
 
+    /**
+     * Verifies whether video frames are ACTUALLY advancing after a reset/recovery using two
+     * consecutive SurfaceFlinger latency samples on the current active DeX wallpaper layer.
+     *
+     * Never accepts API success or a single stagnant frame timestamp as proof of resumed playback.
+     */
+    fun verifyPostRecoveryFrames(
+        afterLayer: String,
+        sample1: LatencyParseResult,
+        sample2: LatencyParseResult,
+    ): PostRecoveryFrameCheck {
+        if (afterLayer.isBlank()) {
+            return PostRecoveryFrameCheck(
+                confirmed = false,
+                reason = "layer_missing",
+                layer = "",
+                validFrames = 0,
+                firstPresentNs = "none",
+                secondPresentNs = "none",
+                advanceMs = 0L,
+            )
+        }
+        if (!sample2.validFormat) {
+            return PostRecoveryFrameCheck(
+                confirmed = false,
+                reason = "sf_invalid_after",
+                layer = afterLayer,
+                validFrames = sample2.validFrames,
+                firstPresentNs = sample1.lastPresentNs,
+                secondPresentNs = sample2.lastPresentNs,
+                advanceMs = 0L,
+            )
+        }
+        val ns2 = sample2.lastPresentNs.toLongOrNull()
+        if (sample2.validFrames <= 0 || ns2 == null || ns2 <= 0L) {
+            return PostRecoveryFrameCheck(
+                confirmed = false,
+                reason = "no_valid_frames",
+                layer = afterLayer,
+                validFrames = sample2.validFrames,
+                firstPresentNs = sample1.lastPresentNs,
+                secondPresentNs = sample2.lastPresentNs,
+                advanceMs = 0L,
+            )
+        }
+        val ns1 = if (sample1.validFormat && sample1.validFrames > 0) sample1.lastPresentNs.toLongOrNull() else null
+        if (ns1 == null || ns1 <= 0L) {
+            return PostRecoveryFrameCheck(
+                confirmed = false,
+                reason = "awaiting_second_frame",
+                layer = afterLayer,
+                validFrames = sample2.validFrames,
+                firstPresentNs = sample1.lastPresentNs,
+                secondPresentNs = sample2.lastPresentNs,
+                advanceMs = 0L,
+            )
+        }
+        val deltaMs = (ns2 - ns1) / 1_000_000L
+        return when {
+            ns2 > ns1 -> PostRecoveryFrameCheck(
+                confirmed = true,
+                reason = "frames_advancing",
+                layer = afterLayer,
+                validFrames = sample2.validFrames,
+                firstPresentNs = sample1.lastPresentNs,
+                secondPresentNs = sample2.lastPresentNs,
+                advanceMs = deltaMs,
+            )
+            ns2 == ns1 -> PostRecoveryFrameCheck(
+                confirmed = false,
+                reason = "frames_stalled",
+                layer = afterLayer,
+                validFrames = sample2.validFrames,
+                firstPresentNs = sample1.lastPresentNs,
+                secondPresentNs = sample2.lastPresentNs,
+                advanceMs = 0L,
+            )
+            else -> PostRecoveryFrameCheck(
+                confirmed = false,
+                reason = "timestamp_regressed",
+                layer = afterLayer,
+                validFrames = sample2.validFrames,
+                firstPresentNs = sample1.lastPresentNs,
+                secondPresentNs = sample2.lastPresentNs,
+                advanceMs = deltaMs,
+            )
+        }
+    }
+
+    /** Summarizes BufferQueueProducer timeout/detach and ImageWallpaper auto-release lines from logcat. */
+    fun summarizeBufferQueueAndAutoRelease(logcatOutput: String): String {
+        if (logcatOutput.isBlank()) return "none"
+        var bqTimeout = 0
+        var bqDetach = 0
+        var autoRelease = 0
+        var playerReleased = 0
+        var lastEvent = ""
+        for (raw in logcatOutput.lineSequence()) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            val low = line.lowercase()
+            if (low.contains("bufferqueueproducer") && low.contains("waitforfreeslotthenrelock")) {
+                bqTimeout++
+                lastEvent = "bq_timeout"
+            } else if (low.contains("bufferqueueproducer") && low.contains("detachbuffer")) {
+                bqDetach++
+                lastEvent = "bq_detach"
+            } else if (low.contains("auto release timer expired") || low.contains("mautoreleasehandler")) {
+                autoRelease++
+                lastEvent = "auto_release_expired"
+            } else if (low.contains("player_ready -> released") || low.contains("semmediaplayer.release")) {
+                playerReleased++
+                lastEvent = "player_released"
+            }
+        }
+        if (bqTimeout == 0 && bqDetach == 0 && autoRelease == 0 && playerReleased == 0) return "none"
+        return "bqTimeout=$bqTimeout,bqDetach=$bqDetach,autoRelease=$autoRelease,released=$playerReleased,last=$lastEvent"
+    }
+
     /** Extracts a single value after `key=` on the first matching line, stopping at whitespace/comma/semicolon. */
     fun extractKeyValue(text: String, key: String): String {
         val regex = Regex("""\b${Regex.escape(key)}=([^\s,;\)]+)""")
@@ -475,6 +615,16 @@ object FreezeDiagnostics {
     private fun sanitize(value: String): String =
         value.replace('\n', ' ').replace('\r', ' ').trim()
 }
+
+data class PostRecoveryFrameCheck(
+    val confirmed: Boolean,
+    val reason: String,
+    val layer: String,
+    val validFrames: Int,
+    val firstPresentNs: String,
+    val secondPresentNs: String,
+    val advanceMs: Long,
+)
 
 data class LatencyParseResult(
     val validFormat: Boolean,

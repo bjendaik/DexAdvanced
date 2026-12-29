@@ -3,11 +3,13 @@ package com.dexadvanced.dexwallpaper
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.Settings
 import com.dexadvanced.shizuku.DiagnosticLog
 import com.dexadvanced.shizuku.ShizukuAccess
 import com.dexadvanced.shizuku.ShizukuStatus
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -26,14 +28,18 @@ data class WallpaperRuntimeDiagnostics(
     val apiProfile: String = "unknown",
     val wallpaperState: String = "unknown",
     val lastAction: String = "idle",
+    val lastLifecycleEvent: String = "init",
+    val hostResumeCount: Int = 0,
+    val policySummary: String = "",
     val manualRecoveryBefore: String = "none",
     val manualRecoveryAfter: String = "none",
     val manualRecoveryReason: String = "none",
+    val lastFailureReason: String = "none",
 )
 
 /**
  * Coordinates scaling (Fit/Stretch video via GPU MediaCodec), multi-image smooth-crossfade
- * slideshow rendering, atomic handoff to Shizuku UID 2000, controlled watchdog lifecycle,
+ * slideshow rendering, atomic handoff to Shizuku UID 2000, One UI version-gated guard lifecycle,
  * auto-apply on DeX connect, and safe restoration.
  */
 object DexWallpaperController {
@@ -45,6 +51,7 @@ object DexWallpaperController {
     private val mutex = Mutex()
     private val legacyWatchdogChecked = AtomicBoolean(false)
     private val watchdogMayBeRunning = AtomicBoolean(false)
+    private val resumeCounter = AtomicInteger(0)
 
     @Volatile
     private var lastVerifiedDisplayId: Int = -1
@@ -68,9 +75,36 @@ object DexWallpaperController {
         legacyWatchdogChecked.set(false)
     }
 
+    fun recordLifecycleEvent(event: String, displayId: Int, isResume: Boolean = false) {
+        val count = if (isResume) resumeCounter.incrementAndGet() else resumeCounter.get()
+        updateDiagnostics {
+            copy(
+                lastLifecycleEvent = "$event(d=$displayId)",
+                hostResumeCount = count,
+            )
+        }
+    }
+
+    fun onShizukuLost() {
+        watchdogMayBeRunning.set(false)
+        DexWallpaperGuardClient.clearCachedStatus()
+    }
+
     /**
-     * Stops lingering 0.2.2 legacy watchdog processes strictly matching `<hostPkg>:dwp_guard`.
-     * Never touches the new `:dwp_guard_v2` watchdog process.
+     * Reads the real live `Settings.Global.stay_awake_demo_enabled` value directly from Android Settings.
+     * Never substitutes `StayAwakeJournal.lastKnownValue` when unreadable.
+     */
+    fun readLiveStayAwakeGlobal(context: Context): String = runCatching {
+        val raw = Settings.Global.getString(
+            (context.applicationContext ?: context).contentResolver,
+            StayAwakeDemoPolicy.SETTING_KEY,
+        )
+        StayAwakeDemoPolicy.normalizeSettingValue(raw)
+    }.getOrElse { "unreadable(${it.javaClass.simpleName})" }
+
+    /**
+     * Stops lingering legacy `:dwp_guard` processes (and on One UI 9+, any leftover `:dwp_guard_v2`
+     * process from 0.2.4-dev.1) without spawning a new guard daemon.
      */
     private fun stopLegacyWatchdogOnceUsing(context: Context, service: IDexWallpaperProbe) {
         if (!legacyWatchdogChecked.compareAndSet(false, true)) return
@@ -95,11 +129,16 @@ object DexWallpaperController {
     }
 
     /**
-     * Safely stops the active `:dwp_guard_v2` watchdog before any wallpaper change, disable,
-     * disconnect, package change, or uninstall so watchdog and controller never mutate simultaneously.
+     * Safely stops the active `:dwp_guard_v2` daemon (270s periodic reset + fallback watchdog) before any
+     * wallpaper change, disable, disconnect, package change, or uninstall.
+     * On One UI 9+ (`>= 180000`) or unknown platform (`<= 0`), skips binding if no guard was started.
      */
     private suspend fun stopWatchdogSafely(context: Context, force: Boolean = false) {
         if (!WallpaperLogic.WATCHDOG_ENABLED) return
+        val policy = OneUiPlaybackPolicy.resolveCurrent()
+        if (!policy.shouldRunGuardDaemon && !watchdogMayBeRunning.get()) {
+            return
+        }
         if (!force && !watchdogMayBeRunning.get()) return
         if (ShizukuAccess.status() != ShizukuStatus.READY) {
             watchdogMayBeRunning.set(false)
@@ -114,7 +153,12 @@ object DexWallpaperController {
     }
 
     private suspend fun startWatchdogSafely(context: Context, dexDisplayId: Int) {
-        if (!WallpaperLogic.WATCHDOG_ENABLED || dexDisplayId <= 0) return
+        val policy = OneUiPlaybackPolicy.resolveCurrent()
+        updateDiagnostics { copy(policySummary = policy.toCompactSummary()) }
+        if (!WallpaperLogic.WATCHDOG_ENABLED || !policy.shouldRunGuardDaemon || dexDisplayId <= 0) {
+            watchdogMayBeRunning.set(false)
+            return
+        }
         if (ShizukuAccess.status() != ShizukuStatus.READY) return
         val resp = runCatching { DexWallpaperGuardClient.start(context, dexDisplayId) }
             .getOrElse { "ERROR:${it.javaClass.simpleName}:${it.message}" }
@@ -126,13 +170,22 @@ object DexWallpaperController {
                     updateDiagnostics { copy(apiProfile = snap.api) }
                 }
             }
+        } else if (resp.startsWith("SKIPPED:")) {
+            watchdogMayBeRunning.set(false)
+            updateDiagnostics { copy(lastFailureReason = resp) }
         } else if (resp.startsWith("ERROR:") || resp.startsWith("BIND_") || resp.startsWith("IPC_")) {
+            watchdogMayBeRunning.set(false)
+            updateDiagnostics { copy(lastFailureReason = resp) }
             DiagnosticLog.detail(context, "dexwallpaper", "watchdog.start-error", "WatchdogStart", "$resp | displayId=$dexDisplayId")
         }
     }
 
     suspend fun refreshWatchdogStatus(context: Context): GuardStatusSnapshot? {
-        if (!WallpaperLogic.WATCHDOG_ENABLED || !watchdogMayBeRunning.get()) {
+        val policy = OneUiPlaybackPolicy.resolveCurrent()
+        if (!WallpaperLogic.WATCHDOG_ENABLED || !policy.shouldRunGuardDaemon) {
+            return null
+        }
+        if (!watchdogMayBeRunning.get()) {
             return DexWallpaperGuardClient.lastStatusSnapshot()
         }
         if (ShizukuAccess.status() != ShizukuStatus.READY) {
@@ -498,6 +551,7 @@ object DexWallpaperController {
         runCatching { File(dir, STAGING_FILENAME).delete() }
         runCatching { File(dir, LEGACY_CACHE_FILENAME).delete() }
         runCatching { baselineFile(context).delete() }
+        StaticPreviewCache.clearAll()
     }
 
     fun hasSelectedMedia(settings: WallpaperSettings): Boolean = when (settings.mediaMode) {
@@ -760,8 +814,9 @@ object DexWallpaperController {
         preferNoClear: Boolean = true,
         reason: String = "manual_or_resume",
     ): String = mutex.withLock {
-        if (!WallpaperLogic.WATCHDOG_ENABLED) {
-            return@withLock "SKIPPED:WATCHDOG_DISABLED"
+        val policy = OneUiPlaybackPolicy.resolveCurrent()
+        if (!WallpaperLogic.WATCHDOG_ENABLED || policy.mode != OneUiPlaybackMode.PRE_ONE_UI_9_COMPAT) {
+            return@withLock "SKIPPED:${policy.reason}"
         }
         if (dexDisplayId <= 0) return@withLock "ERROR:NO_DEX_DISPLAY"
         if (ShizukuAccess.status() != ShizukuStatus.READY) return@withLock "ERROR:NO_SHIZUKU"
@@ -782,13 +837,18 @@ object DexWallpaperController {
             lastErrorDetail = null
             val afterType = extractField(response, "afterType").orEmpty()
             val afterStatus = extractField(response, "typeStatus").orEmpty()
+            val confirmed = extractField(response, "confirmed") ?: "false"
+            val afterLayer = extractField(response, "layer").orEmpty()
+            val afterFrames = extractField(response, "frames").orEmpty()
+            val afterNs = extractField(response, "ns").orEmpty()
             extractField(response, "api")?.let { api -> updateDiagnostics { copy(apiProfile = api) } }
             DiagnosticLog.event("dexwallpaper", "media.recover.ok")
             updateDiagnostics {
                 copy(
                     manualRecoveryReason = reason,
                     manualRecoveryBefore = beforeDesc,
-                    manualRecoveryAfter = "${response.substringBefore('|')},type=$afterType($afterStatus)",
+                    manualRecoveryAfter = "${response.substringBefore('|')},confirmed=$confirmed,type=$afterType($afterStatus),layer=$afterLayer,frames=$afterFrames,ns=$afterNs",
+                    lastFailureReason = "none",
                     lastAction = "recover_ok($reason)",
                 )
             }
@@ -800,6 +860,7 @@ object DexWallpaperController {
                     manualRecoveryReason = reason,
                     manualRecoveryBefore = beforeDesc,
                     manualRecoveryAfter = "failed:${response.substringBefore('|')}",
+                    lastFailureReason = response.substringBefore('|'),
                     lastAction = "recover_failed($reason)",
                 )
             }
@@ -810,6 +871,7 @@ object DexWallpaperController {
                 "RecoverActiveMedia",
                 "$response | reason=$reason preferNoClear=$preferNoClear displayId=$dexDisplayId",
             )
+            startWatchdogSafely(context, dexDisplayId)
         }
         response
     }
@@ -844,15 +906,20 @@ object DexWallpaperController {
             val remote = readState(context) ?: return WallpaperApplyResult.Skipped
             when (remote.ownership) {
                 WallpaperOwnership.MANAGED_ACTIVE -> {
+                    val policy = OneUiPlaybackPolicy.resolveCurrent()
+                    if (!policy.shouldRunGuardDaemon) {
+                        // One UI 9+ (or unknown platform): preserve continuous native playback with zero restarts or watchdog.
+                        return WallpaperApplyResult.Skipped
+                    }
                     val guardSnap = refreshWatchdogStatus(context)
                     if (guardSnap == null || !guardSnap.running) {
                         startWatchdogSafely(context, dexDisplayId)
                     } else if (shouldRecoverOnHostResume(guardSnap)) {
-                        // Preserve user-initiated resume recovery when watchdog confirmed a stall or hit its auto-recovery limit.
+                        // On One UI < 9, recover via CLEAR + REAPPLY if watchdog reported a stall or hit its cap.
                         val res = recoverActiveVideo(
                             context = context,
                             dexDisplayId = dexDisplayId,
-                            preferNoClear = true,
+                            preferNoClear = false,
                             reason = "host_resume:${guardSnap.note}",
                         )
                         if (res.startsWith("OK:")) {
@@ -874,11 +941,16 @@ object DexWallpaperController {
         return applySelectedVideo(context, dexDisplayId, settings, forceReapply = false)
     }
 
-    internal fun shouldRecoverOnHostResume(guardSnap: GuardStatusSnapshot?): Boolean {
-        if (guardSnap == null) return false
+    internal fun shouldRecoverOnHostResume(
+        guardSnap: GuardStatusSnapshot?,
+        policy: PlaybackPolicyDecision = OneUiPlaybackPolicy.resolveCurrent(),
+    ): Boolean {
+        if (!policy.shouldRunGuardDaemon || guardSnap == null) return false
         return guardSnap.playback.equals(PlaybackCheckStatus.STALLED.name, ignoreCase = true) ||
             guardSnap.note.startsWith("paused:max_unconfirmed") ||
-            guardSnap.note.startsWith("recovered:ERROR:")
+            guardSnap.note.startsWith("paused:max_reset_failures") ||
+            guardSnap.note.startsWith("recovered:ERROR:") ||
+            guardSnap.note.startsWith("recovered_unconfirmed:")
     }
 
     suspend fun cleanupForRemoval(context: Context) {

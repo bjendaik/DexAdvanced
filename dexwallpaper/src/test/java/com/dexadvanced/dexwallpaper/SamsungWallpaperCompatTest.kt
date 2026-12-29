@@ -366,9 +366,14 @@ class SamsungWallpaperCompatTest {
         assertEquals("stopped", parsed.note)
         assertEquals(77, parsed.displayId)
 
-        // Host resume recovery triggers only when watchdog reports stalled/failed, never while playing
-        assertFalse(DexWallpaperController.shouldRecoverOnHostResume(GuardStatusSnapshot(running = true, playback = "PLAYING", note = "playing:frames=60")))
-        assertTrue(DexWallpaperController.shouldRecoverOnHostResume(GuardStatusSnapshot(running = true, playback = "STALLED", note = "stall#2:frames=0")))
-        assertTrue(DexWallpaperController.shouldRecoverOnHostResume(GuardStatusSnapshot(running = true, playback = "STALLED", note = "paused:max_unconfirmed(2)")))
+        // Host resume recovery triggers ONLY on One UI < 9 when watchdog reports stalled/failed, never while playing or on One UI 9+
+        val oneUi8Policy = OneUiPlaybackPolicy.resolve(170_000)
+        val oneUi9Policy = OneUiPlaybackPolicy.resolve(180_000)
+        val unknownPolicy = OneUiPlaybackPolicy.resolve(0)
+        assertFalse(DexWallpaperController.shouldRecoverOnHostResume(GuardStatusSnapshot(running = true, playback = "PLAYING", note = "playing:frames=60"), oneUi8Policy))
+        assertTrue(DexWallpaperController.shouldRecoverOnHostResume(GuardStatusSnapshot(running = true, playback = "STALLED", note = "stall#2:frames=0"), oneUi8Policy))
+        assertTrue(DexWallpaperController.shouldRecoverOnHostResume(GuardStatusSnapshot(running = true, playback = "STALLED", note = "paused:max_unconfirmed(2)"), oneUi8Policy))
+        assertFalse(DexWallpaperController.shouldRecoverOnHostResume(GuardStatusSnapshot(running = true, playback = "STALLED", note = "stall#2:frames=0"), oneUi9Policy))
+        assertFalse(DexWallpaperController.shouldRecoverOnHostResume(GuardStatusSnapshot(running = true, playback = "STALLED", note = "stall#2:frames=0"), unknownPolicy))
     }
 }

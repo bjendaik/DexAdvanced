@@ -29,6 +29,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,6 +62,7 @@ fun DexWallpaperPanel(
     var actionMessage by remember { mutableStateOf<String?>(null) }
     var actionIsError by remember { mutableStateOf(false) }
     var appendImagesNext by remember { mutableStateOf(false) }
+    var selectedImageIndex by remember(settings.imageUris) { mutableIntStateOf(0) }
 
     val hasMedia = DexWallpaperController.hasSelectedMedia(settings)
 
@@ -332,8 +334,6 @@ fun DexWallpaperPanel(
                             VideoWallpaperPreview(
                                 videoUri = settings.videoUri,
                                 scaleMode = settings.scaleMode,
-                                fpsCap = settings.fpsCap,
-                                muted = true,
                             )
 
                             if (settings.videoName.isNotBlank()) {
@@ -391,13 +391,15 @@ fun DexWallpaperPanel(
                             ImageSlideshowPreview(
                                 imageUris = settings.imageUris,
                                 scaleMode = settings.scaleMode,
-                                intervalSec = settings.slideIntervalSec,
+                                selectedIndex = selectedImageIndex,
                             )
 
                             if (settings.imageUris.isNotEmpty()) {
                                 SelectedImagesStrip(
                                     imageUris = settings.imageUris,
                                     enabled = !busy,
+                                    selectedIndex = selectedImageIndex,
+                                    onSelect = { idx -> selectedImageIndex = idx },
                                     onRemove = { idx ->
                                         val remaining = settings.imageUris.toMutableList().apply {
                                             if (idx in indices) removeAt(idx)
