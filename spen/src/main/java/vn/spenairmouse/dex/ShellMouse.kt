@@ -120,6 +120,56 @@ class ShellMouse(private val context: Context) : IShellMouse.Stub() {
         }
     }
 
+    override fun readSpenBattery(): Int {
+        verifyCaller()
+        val airCommand = runReadOnlyDump("activity", "service", "com.samsung.android.service.aircommand")
+        SpenBatteryParser.parseAirCommandDump(airCommand)?.let { return it }
+        val spenGesture = runReadOnlyDump("spengestureservice")
+        SpenBatteryParser.parseSpenGestureDump(spenGesture)?.let { return it }
+        val companion = runReadOnlyDump("battery")
+        SpenBatteryParser.parseCompanionBatteryDump(companion)?.let { return it }
+        return -1
+    }
+
+    private fun runReadOnlyDump(vararg dumpArgs: String): String? {
+        return runCatching {
+            val process = ProcessBuilder(listOf("/system/bin/dumpsys") + dumpArgs)
+                .redirectErrorStream(true)
+                .start()
+            val out = StringBuilder()
+            val reader = Thread {
+                runCatching {
+                    process.inputStream.bufferedReader().use { br ->
+                        val chunk = CharArray(4096)
+                        while (true) {
+                            val n = br.read(chunk)
+                            if (n <= 0) break
+                            if (out.length < 65536) {
+                                val take = minOf(n, 65536 - out.length)
+                                out.append(chunk, 0, take)
+                            }
+                        }
+                    }
+                }
+            }.apply {
+                isDaemon = true
+                start()
+            }
+            try {
+                if (!process.waitFor(1500L, TimeUnit.MILLISECONDS)) {
+                    process.destroyForcibly()
+                    reader.join(200L)
+                    return null
+                }
+                reader.join(300L)
+                if (process.exitValue() != 0 || out.isEmpty()) return null
+                out.toString()
+            } finally {
+                process.destroy()
+            }
+        }.getOrNull()
+    }
+
     @Synchronized
     override fun closeDevice() {
         verifyCaller()

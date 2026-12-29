@@ -55,6 +55,10 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
     SharedPreferences.OnSharedPreferenceChangeListener {
     private val main = Handler(Looper.getMainLooper())
     private val output = Executors.newSingleThreadExecutor()
+    private val batteryExecutor = Executors.newSingleThreadExecutor()
+    private val batteryThrottle = SpenBatteryThrottle()
+    @Volatile private var batteryEpoch = 0
+    private var batteryProbeLogged = false
     private val destroyed = CountDownLatch(1)
     private lateinit var settings: MouseSettings
     private lateinit var pen: SpenSource
@@ -94,6 +98,16 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
     private val centers = mutableListOf<Pair<Float, Float>>()
     private var angularSweep: AngularSweep? = null
     private val routeUpdate = Runnable { updateRoute() }
+    private val multiClickTimeout = Runnable {
+        if (instance === this && SessionState.running && pointerInteractive()) {
+            applyGestureEvent(penGesture.onTimeout(SystemClock.uptimeMillis(), settings.buttonBindings))
+        }
+    }
+    private val secondLeftClick = Runnable {
+        if (instance === this && SessionState.running && !SessionState.dragging && pointerInteractive()) {
+            click(1)
+        }
+    }
     private val revealPointer = Runnable {
         if (initialPointerMotionPending && !SessionState.dragging && pointerInteractive()) send(x = 1)
     }
@@ -140,6 +154,9 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
                 SessionState.log("Đã kết nối UserService. Đang kiểm tra UID và thiết bị.")
                 openNextBackend()
                 requestAutomaticPenHost()
+                if (SessionState.penConnected && SessionState.batteryPercent == null) {
+                    refreshBatteryIfConnected(force = true)
+                }
             }
         }
 
@@ -172,6 +189,9 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
             }
         }
         pen = SpenSource(this, main, ::penStatus, ::onPenConnectionLost, ::onMotion, ::onButton, ::onPenPowerModeChanged) {
+            SessionState.penConnected = true
+            SessionState.notifyChanged()
+            refreshBatteryIfConnected(force = true)
             (penHost as? PenConnectionActivity)?.penSubscribed()
         }
     }
@@ -180,6 +200,8 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (CoreServices.packageChange().isPreparingFor("spen") || !hasSpenHardware() || !SpenSource.packaged() || !hasPenPermission()) {
+            SessionState.starting = false
+            SessionState.notifyChanged()
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -195,14 +217,23 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
                     if (settings.autoPenSession && SpenSource.packaged()) startWatchingPen()
                     if (intent?.action == ACTION_START && !SessionState.running) {
                         startSession(Backend.valueOf(intent.getStringExtra(EXTRA_BACKEND) ?: Backend.AUTO.name))
+                    } else if (intent?.action == ACTION_START) {
+                        SessionState.starting = false
+                        SessionState.notifyChanged()
                     }
                 } catch (failure: Exception) {
+                    SessionState.starting = false
+                    SessionState.notifyChanged()
                     autoPenStatus(R.string.spen_watch_start_failed, failure.message ?: failure.javaClass.simpleName)
                     stopSelf()
                 }
             }
         }
-        if (!SessionState.running && !SessionState.watchingPen) stopSelf(startId)
+        if (!SessionState.running && !SessionState.watchingPen) {
+            SessionState.starting = false
+            SessionState.notifyChanged()
+            stopSelf(startId)
+        }
         return if (SessionState.watchingPen) START_STICKY else START_NOT_STICKY
     }
 
@@ -269,6 +300,7 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
     private fun autoPenStatus(message: String) {
         SessionState.autoPenStatus = message
         SessionState.log(message)
+        SessionState.notifyChanged()
         refreshNotification()
     }
 
@@ -276,14 +308,27 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
         autoPenStatus(AppLocales.localizedContext(this).getString(messageRes, *args))
 
     private fun startSession(backend: Backend, automatic: Boolean = false) {
-        if (CoreServices.packageChange().isPreparingFor("spen")) return
-        val conflict = CoreServices.resources().acquire("spen", setOf(ResourceCatalog.BLUETOOTH_SPEN, ResourceCatalog.INPUT_VIRTUAL_MOUSE))
-        if (conflict != null) {
-            autoPenStatus(conflict)
-            penStatus(conflict)
+        if (CoreServices.packageChange().isPreparingFor("spen")) {
+            SessionState.starting = false
+            SessionState.notifyChanged()
             return
         }
+        val conflict = CoreServices.resources().acquire("spen", setOf(ResourceCatalog.BLUETOOTH_SPEN, ResourceCatalog.INPUT_VIRTUAL_MOUSE))
+        if (conflict != null) {
+            SessionState.starting = false
+            autoPenStatus(conflict)
+            penStatus(conflict)
+            SessionState.notifyChanged()
+            return
+        }
+        SessionState.starting = false
         SessionState.running = true
+        SessionState.penConnected = false
+        batteryEpoch++
+        batteryThrottle.reset()
+        batteryProbeLogged = false
+        SessionState.updateBattery(null)
+        SessionState.notifyChanged()
         automaticSession = automatic
         if (automatic) {
             autoPenStatus(R.string.spen_watch_session_started)
@@ -327,6 +372,8 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
             connectPen(SessionState.visibleActivity())
         } else {
             penStatus("APK thiếu thư viện Samsung S Pen Remote SDK.")
+            endSession(preservePenStatus = true)
+            return
         }
         refreshNotification()
     }
@@ -396,6 +443,7 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
             pendingPenHost = null
             connectPen(activity)
         }
+        refreshBatteryIfConnected(force = false)
     }
 
     internal fun panelDestroyed(activity: Activity, allowReconnect: Boolean = true) {
@@ -420,14 +468,22 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
 
     private fun onPenConnectionLost(retryable: Boolean) {
         penDisconnected()
-        if (!retryable || !SessionState.running) {
+        if (!SessionState.running) {
             waitingForReconnectedPenData = false
+            return
+        }
+        if (!retryable) {
+            waitingForReconnectedPenData = false
+            endSession(preservePenStatus = true)
+            if (!SessionState.watchingPen) stopSelf()
             return
         }
         val delay = penReconnectBackoff.nextDelayMillis()
         if (delay == null) {
             waitingForReconnectedPenData = false
             penStatus("Đã hết lượt kết nối tự động. Dừng rồi bật lại Air Mouse để thử tiếp.")
+            endSession(preservePenStatus = true)
+            if (!SessionState.watchingPen) stopSelf()
             return
         }
         penStatus("Sẽ thử kết nối lại S Pen sau ${delay / 1000}s.")
@@ -443,6 +499,11 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
 
     private fun onPenData() {
         penReconnectBackoff.reset()
+        if (!SessionState.penConnected) {
+            SessionState.penConnected = true
+            SessionState.notifyChanged()
+            refreshBatteryIfConnected(force = false)
+        }
         if (waitingForReconnectedPenData) {
             waitingForReconnectedPenData = false
             penStatus("Đã nhận lại dữ liệu S Pen.")
@@ -606,13 +667,22 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
     private fun penStatus(message: String) {
         SessionState.pen = message
         SessionState.log(message)
+        SessionState.notifyChanged()
     }
 
     private fun penDisconnected() {
+        SessionState.penConnected = false
+        batteryEpoch++
+        SessionState.updateBattery(null)
         SessionState.penPowerMode = PenPowerMode.ACTIVE
         if (SessionState.calibrating) finishCalibration("Hiệu chỉnh dừng vì mất kết nối S Pen.")
         resetInputGesture()
         setDrag(false)
+        if (buttons != 0) {
+            buttons = 0
+            send(buttons = 0)
+        }
+        SessionState.notifyChanged()
     }
 
     private fun onPenPowerModeChanged(mode: PenPowerMode) {
@@ -623,15 +693,21 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
             PenPowerMode.DEEP_STANDBY -> {
                 setDrag(false)
                 resetInputGesture()
+                batteryEpoch++
+                SessionState.updateBattery(null)
                 SessionState.log("Chờ sâu sau 15 giây. Đã hủy đăng ký nhận chuyển động S Pen.")
             }
             PenPowerMode.ACTIVE -> if (previous == PenPowerMode.DEEP_STANDBY) {
                 penStatus("Đã yêu cầu bật lại cảm biến chuyển động S Pen.")
+                refreshBatteryIfConnected(force = false)
             }
         }
+        SessionState.notifyChanged()
     }
 
     private fun resetInputGesture() {
+        main.removeCallbacks(multiClickTimeout)
+        main.removeCallbacks(secondLeftClick)
         penGesture.reset()
         scrollNavigationGesture.reset()
         suppressedPress = false
@@ -725,22 +801,50 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
             return
         }
         val now = SystemClock.uptimeMillis()
+        val bindings = settings.buttonBindings
         if (down) {
-            if (!penGesture.press(now, scroll = SessionState.scroll)) return
+            main.removeCallbacks(multiClickTimeout)
+            val pressed = penGesture.press(now, scroll = SessionState.scroll, bindings = bindings)
+            if (pressed.flushed != PenGestureEvent.None) {
+                applyGestureEvent(pressed.flushed)
+            }
+            if (!pressed.accepted) return
             scrollNavigationGesture.reset()
         } else if (penGesture.isPressed) {
-            applyPenAction(penGesture.release(now))
+            val released = penGesture.release(now, bindings = bindings)
             scrollNavigationGesture.reset()
+            applyGestureEvent(released.event)
+            released.timeoutDelayMillis?.let { delay ->
+                main.postDelayed(multiClickTimeout, delay)
+            }
         }
     }
 
-    private fun applyPenAction(action: PenAction) {
-        when (action) {
-            PenAction.NONE -> Unit
-            PenAction.LEFT_CLICK -> click(1)
-            PenAction.LEFT_UP -> setDrag(false)
-            PenAction.RIGHT_CLICK -> click(2)
+    private fun applyGestureEvent(event: PenGestureEvent) {
+        when (event) {
+            PenGestureEvent.None -> Unit
+            PenGestureEvent.DragEnd -> setDrag(false)
+            is PenGestureEvent.Triggered -> executeButtonAction(event.action)
         }
+    }
+
+    private fun executeButtonAction(action: PenButtonAction) {
+        when (action) {
+            PenButtonAction.LEFT_CLICK -> click(1)
+            PenButtonAction.DOUBLE_CLICK -> doubleClick()
+            PenButtonAction.RIGHT_CLICK -> click(2)
+            PenButtonAction.MIDDLE_CLICK -> click(4)
+            PenButtonAction.TOGGLE_SCROLL -> setScroll(!SessionState.scroll)
+            PenButtonAction.BACK -> click(8)
+            PenButtonAction.FORWARD -> click(16)
+            PenButtonAction.NONE -> Unit
+        }
+    }
+
+    private fun doubleClick() {
+        main.removeCallbacks(secondLeftClick)
+        click(1)
+        main.postDelayed(secondLeftClick, DOUBLE_CLICK_GAP_MS)
     }
 
     private fun click(button: Int) {
@@ -750,6 +854,10 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
 
     private fun setDrag(active: Boolean) {
         if (active && !pointerInteractive()) return
+        if (active) {
+            main.removeCallbacks(multiClickTimeout)
+            main.removeCallbacks(secondLeftClick)
+        }
         if (active == SessionState.dragging) return
         SessionState.dragging = active
         buttons = if (active) 1 else 0
@@ -764,11 +872,49 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
     }
 
     internal fun setScroll(active: Boolean) {
-        if (instance !== this || !SessionState.running || SessionState.mouseId == null) return
+        if (instance !== this || !SessionState.running) return
         setDrag(false)
         resetInputGesture()
         SessionState.scroll = active
+        SessionState.notifyChanged()
         ActivityNotifications.update(this, Slot.SPEN, notification())
+    }
+
+    internal fun refreshBatteryIfConnected(force: Boolean = false) {
+        if (instance !== this || !SessionState.running || !SessionState.penConnected ||
+            SessionState.penPowerMode == PenPowerMode.DEEP_STANDBY
+        ) {
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        if (!batteryThrottle.shouldQuery(now, force = force)) return
+        val epoch = batteryEpoch
+        val service = shell
+        val appContext = applicationContext
+        batteryExecutor.execute {
+            if (epoch != batteryEpoch) return@execute
+            val reading = SpenBatteryReader.readFromBluetooth(appContext)
+                ?: service?.let { activeService ->
+                    runCatching { activeService.readSpenBattery() }
+                        .getOrNull()
+                        ?.takeIf { it in 0..100 }
+                        ?.let { SpenBatteryReading(it, "samsung-service") }
+                }
+            main.post {
+                if (instance !== this || epoch != batteryEpoch || !SessionState.running || !SessionState.penConnected) {
+                    return@post
+                }
+                SessionState.updateBattery(reading)
+                if (!batteryProbeLogged) {
+                    batteryProbeLogged = true
+                    if (reading != null) {
+                        SessionState.log("Đọc pin S Pen: ${reading.percent}% (${reading.source}).")
+                    } else {
+                        SessionState.log("Không đọc được pin S Pen từ Bluetooth hoặc dịch vụ Samsung; đã ẩn chỉ báo pin.")
+                    }
+                }
+            }
+        }
     }
 
     internal fun calibrate() {
@@ -905,10 +1051,18 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
         if (deviceId == SessionState.mouseId) loseOutput("Android đã gỡ chuột ảo khỏi danh sách thiết bị.")
     }
 
-    private fun endSession() {
-        if (!SessionState.running) return
+    private fun endSession(preservePenStatus: Boolean = false) {
+        SessionState.starting = false
+        if (!SessionState.running) {
+            SessionState.notifyChanged()
+            return
+        }
         SessionState.running = false
+        SessionState.penConnected = false
         outputEpoch++
+        batteryEpoch++
+        batteryThrottle.reset()
+        batteryProbeLogged = false
         pen.stop()
         val autoHost = penHost as? PenConnectionActivity
         penHost = null
@@ -946,10 +1100,14 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
         SessionState.mouseId = null
         SessionState.pointerScale = 1f
         SessionState.displayInches = null
+        SessionState.updateBattery(null)
         SessionState.backend = "Phiên đã dừng"
-        SessionState.pen = getString(R.string.spen_read_stopped)
+        if (!preservePenStatus) {
+            SessionState.pen = getString(R.string.spen_read_stopped)
+        }
         SessionState.routing = "Phiên định tuyến đã dừng"
         SessionState.log("Đã dừng phiên và yêu cầu đóng chuột ảo.")
+        SessionState.notifyChanged()
         refreshNotification()
     }
 
@@ -963,8 +1121,10 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
         settings.prefs.unregisterOnSharedPreferenceChangeListener(this)
         input.unregisterInputDeviceListener(this)
         displayManager.unregisterDisplayListener(this)
+        batteryExecutor.shutdownNow()
         output.shutdown()
         ActivityNotifications.stop(this, Slot.SPEN)
+        SessionState.notifyChanged()
         super.onDestroy()
         destroyed.countDown()
     }
@@ -1002,6 +1162,7 @@ class MouseSessionService : Service(), DisplayManager.DisplayListener, InputMana
     }
 
     companion object {
+        private const val DOUBLE_CLICK_GAP_MS = 40L
         internal const val ACTION_START = "vn.spenairmouse.dex.START"
         internal const val ACTION_WATCH = "vn.spenairmouse.dex.WATCH"
         internal const val ACTION_STOP = "vn.spenairmouse.dex.STOP"

@@ -12,7 +12,11 @@ internal object SessionState {
     var routing = "Chưa có chuột để định tuyến"
     var watchingPen = false
     var autoPenStatus = "Chưa bật theo dõi khe S Pen."
+    var starting = false
     var running = false
+    var penConnected = false
+    var batteryPercent: Int? = null
+    var batterySource: String? = null
     var mouseId: Int? = null
     var pointerScale = 1f
     var scroll = false
@@ -23,6 +27,29 @@ internal object SessionState {
     var displayInches: Float? = null
     private val history = ArrayDeque<String>()
     private val visibleWindows = mutableSetOf<Activity>()
+    private val listeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
+
+    fun addListener(listener: () -> Unit) {
+        listeners.add(listener)
+    }
+
+    fun removeListener(listener: () -> Unit) {
+        listeners.remove(listener)
+    }
+
+    fun notifyChanged() {
+        listeners.forEach { runCatching { it() } }
+    }
+
+    fun updateBattery(reading: SpenBatteryReading?) {
+        val nextPercent = reading?.percent?.takeIf { it in 0..100 }
+        val nextSource = if (nextPercent != null) reading.source else null
+        if (batteryPercent != nextPercent || batterySource != nextSource) {
+            batteryPercent = nextPercent
+            batterySource = nextSource
+            notifyChanged()
+        }
+    }
 
     fun visibility(window: Activity, visible: Boolean) {
         if (visible) visibleWindows.add(window) else visibleWindows.remove(window)

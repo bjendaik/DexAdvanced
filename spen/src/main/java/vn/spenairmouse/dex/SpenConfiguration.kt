@@ -4,37 +4,72 @@ import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONObject
 
-class SpenConfiguration(context: Context) {
-    private val settings = MouseSettings(context)
-    private val prefs = settings.prefs
+class SpenConfiguration(private val prefs: SharedPreferences) {
+    constructor(context: Context) : this(MouseSettings(context).prefs)
+
+    private val sensitivityPercent: Int
+        get() = normalizeSpenSensitivity(prefs.getInt("sensitivity", SPEN_SENSITIVITY_RANGE.first))
 
     fun export(): JSONObject = JSONObject().apply {
+        exportMap().forEach { (key, value) -> put(key, value) }
+    }
+
+    internal fun exportMap(): Map<String, Any> = LinkedHashMap<String, Any>().apply {
         val saved = prefs.all
         (booleanKeys + intRanges.keys + floatRanges.keys).forEach { key ->
-            if (key in saved) put(key, if (key == "sensitivity") settings.sensitivityPercent else saved.getValue(key))
+            if (key in saved) {
+                val value = if (key == "sensitivity") sensitivityPercent else saved[key]
+                if (value != null) put(key, value)
+            }
+        }
+        for (trigger in PenButtonTrigger.entries) {
+            val raw = saved[trigger.prefKey] as? String ?: continue
+            val valid = PenButtonAction.fromKeyOrNull(raw) ?: continue
+            put(trigger.prefKey, valid.key)
         }
     }
 
     fun prepareRestore(data: JSONObject): SharedPreferences.Editor {
+        val map = LinkedHashMap<String, Any?>()
+        val keys = data.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            map[key] = data.get(key)
+        }
+        return prepareRestoreMap(map)
+    }
+
+    internal fun prepareRestoreMap(data: Map<String, Any?>): SharedPreferences.Editor {
         val editor = prefs.edit()
         for (key in booleanKeys) {
-            if (!data.has(key)) editor.remove(key)
-            else editor.putBoolean(key, data.get(key) as? Boolean ?: invalid(key))
+            if (key !in data) editor.remove(key)
+            else editor.putBoolean(key, data[key] as? Boolean ?: invalid(key))
         }
         for ((key, range) in intRanges) {
-            if (!data.has(key)) editor.remove(key)
+            if (key !in data) editor.remove(key)
             else {
-                val value = data.get(key) as? Int ?: invalid(key)
+                val value = data[key] as? Int ?: invalid(key)
                 require(value in range) { "Giá trị S Pen nằm ngoài phạm vi: $key" }
                 editor.putInt(key, if (key == "sensitivity") normalizeSpenSensitivity(value) else value)
             }
         }
         for ((key, range) in floatRanges) {
-            if (!data.has(key)) editor.remove(key)
+            if (key !in data) editor.remove(key)
             else {
-                val value = (data.get(key) as? Number)?.toFloat() ?: invalid(key)
+                val value = (data[key] as? Number)?.toFloat() ?: invalid(key)
                 require(value.isFinite() && value in range) { "Giá trị S Pen nằm ngoài phạm vi: $key" }
                 editor.putFloat(key, value)
+            }
+        }
+        for (trigger in PenButtonTrigger.entries) {
+            val key = trigger.prefKey
+            if (key !in data) {
+                editor.remove(key)
+            } else {
+                val raw = data[key] as? String ?: invalid(key)
+                val action = PenButtonAction.fromKeyOrNull(raw)
+                    ?: throw IllegalArgumentException("Giá trị S Pen nằm ngoài phạm vi: $key")
+                editor.putString(key, action.key)
             }
         }
         return editor

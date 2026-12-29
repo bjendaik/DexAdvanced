@@ -53,7 +53,10 @@ class PublishTest(unittest.TestCase):
         data = catalog.load_json(self.source / "catalog.json")
         data["hostVersionCode"] = code
         if spen_version is not None:
-            next(module for module in data["modules"] if module["id"] == "spen")["version"] = spen_version
+            spen_module = next(module for module in data["modules"] if module["id"] == "spen")
+            spen_module["version"] = spen_version
+            if "releaseNotes" in spen_module:
+                spen_module["releaseNotes"]["version"] = spen_version
         catalog.write_json(self.source / "catalog.json", data)
         args = [sys.executable, spec.origin, "publish", self.source, self.target, build]
         if channel:
