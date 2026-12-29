@@ -99,7 +99,7 @@ class BypassFeatureEntry : ModularFeature {
         heading: @Composable () -> Unit,
     ) {
         val currentPanel = panel ?: ChargingPanel(host.activity).also { panel = it }
-        currentPanel.Content(tooltip = tooltip, heading = heading) { enabled ->
+        currentPanel.Content(dark = dark, tooltip = tooltip, heading = heading) { enabled ->
             val feature = ChargingFeature.from(host.activity)
             feature.applySettings(feature.settings.value.copy(autoWithWiredDisplay = enabled))
             feature.onWiredDisplayStatus(host.activity)
