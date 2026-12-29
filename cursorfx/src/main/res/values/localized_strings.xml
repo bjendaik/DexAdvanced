@@ -297,7 +297,7 @@
     <string name="cfx_guide_step5_title">Choose effects and colors</string>
     <string name="cfx_guide_step5_desc">Open Effects and use the HSV Color Picker to choose quick presets or fine-tune custom colors.</string>
     <string name="cfx_guide_step6_title">Adjust cursor size in Samsung Settings</string>
-    <string name="cfx_guide_step6_desc">Change pointer size in Samsung Settings; CursorFX automatically syncs at a fixed 90% factor.</string>
+    <string name="cfx_guide_step6_desc" formatted="false">Change pointer size in Samsung Settings; CursorFX automatically syncs at a fixed 90% factor.</string>
 
     <!-- Tooltips -->
     <string name="cfx_tip_tab_theme">Import, manage, and apply cursor themes.</string>
