@@ -278,7 +278,7 @@
       "id": "spen",
       "title": "S Pen Air Mouse",
       "description": "Use a compatible Samsung S Pen as a pointer.",
-      "version": "1.0.1-dev.2",
+      "version": "1.0.3-dev.1",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -302,34 +302,28 @@
       "capabilities": [],
       "entryClass": "vn.spenairmouse.dex.SpenFeatureEntry",
       "filename": "DexAdvanced-spen.apk",
-      "size": 319992,
-      "sha256": "1b069065035293e6b7c3377851f9da4dda014e94583263c62b8c5f5a0f706756",
+      "size": 324088,
+      "sha256": "3a97006a7d44f64196e3cfa36181b677d6fea6d269e4bb2c2c268fa9afccab7d",
       "releaseNotes": {
-        "version": "1.0.1-dev.2",
+        "version": "1.0.3-dev.1",
         "releaseDate": "2026-12-29",
         "translations": {
           "en": {
-            "features": [
-              "Added 0.1x pointer sensitivity steps from ×1.0 to ×4.0 with consistent one-decimal display (×1.0, ×1.1, ×1.2 ... ×4.0) while keeping the pointer motion algorithm unchanged.",
-              "Added expanded read-only S Pen battery probes across Bluetooth, Android InputDevice batteryState, and discovered Samsung companion/AirCommand/Bluetooth system services via Shizuku, plus redacted battery probe diagnostics in DexAdvanced Bug Report."
-            ],
+            "features": [],
             "fixes": [
-              "Fixed crash (WindowManager.BadTokenException) when tapping S Pen button customization rows by creating AlertDialogs from the active ComponentActivity context with lifecycle guards and safe dismiss handling."
+              "Fixed oversized colored blocks appearing in the two-column Samsung DeX layout by giving every divider a dedicated 1dp LayoutParams and fixed-height DividerView instead of overwriting height with WRAP_CONTENT."
             ],
             "improvements": [
-              "Split Status & Controls, Pointer Sensitivity, and S Pen Button Actions into separate framed cards matching Display Control styling (12dp radius, 1dp border #CBD5E1 light / #3B4454 dark). DEV2 build pending real-device verification."
+              "Aligned the responsive two-column layout with Display Control using a 1:1.2 left/right column ratio and top-aligned WRAP_CONTENT cards that adapt smoothly when resizing DeX windows without restarting active S Pen sessions. DEV build pending real-device verification."
             ]
           },
           "vi": {
-            "features": [
-              "Bổ sung bước chỉnh độ nhạy con trỏ mỗi ×0.1 từ ×1.0 đến ×4.0, luôn hiển thị một chữ số thập phân (×1.0, ×1.1, ×1.2 ... ×4.0) và giữ nguyên thuật toán điều khiển con trỏ.",
-              "Mở rộng dò pin S Pen an toàn chỉ đọc qua Bluetooth, InputDevice.batteryState và tự phát hiện dịch vụ pin phụ kiện/AirCommand/Bluetooth của Samsung qua Shizuku, kèm chẩn đoán đã lọc dữ liệu nhạy cảm trong Báo cáo lỗi."
-            ],
+            "features": [],
             "fixes": [
-              "Khắc phục lỗi crash (WindowManager.BadTokenException) khi nhấn chọn hành động tùy chỉnh nút S Pen bằng cách tạo hộp thoại từ Activity context hợp lệ có kiểm tra vòng đời và đóng an toàn."
+              "Khắc phục lỗi xuất hiện các khối màu lớn trong bố cục hai cột trên Samsung DeX bằng cách cấp LayoutParams riêng cố định chiều cao 1dp và DividerView khóa đúng 1dp cho mọi đường phân cách thay vì ghi đè bằng WRAP_CONTENT."
             ],
             "improvements": [
-              "Tách riêng 3 khung thẻ Trạng thái/Điều khiển, Độ nhạy con trỏ và Tùy chỉnh nút S Pen đồng bộ phong cách Display Control (bo góc 12dp, viền 1dp sáng #CBD5E1 / tối #3B4454). Bản DEV2 đang chờ nghiệm thu thực tế trên thiết bị."
+              "Đồng bộ tỷ lệ hai cột 1:1.2 tương tự Display Control với card tự co theo nội dung và tự thích ứng mượt khi thay đổi kích thước cửa sổ DeX mà không khởi động lại phiên S Pen. Bản DEV đang chờ nghiệm thu thực tế trên thiết bị."
             ]
           }
         }
