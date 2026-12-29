@@ -67,4 +67,5 @@
     <string name="dwp_copy_report">Sao chép báo cáo</string>
     <string name="dwp_copied">Đã sao chép báo cáo chẩn đoán vào bộ nhớ tạm.</string>
     <string name="dwp_probe_empty">Nhấn “Lưu mốc trước” khi đang chạy bình thường, sau đó nhấn “Chạy chẩn đoán” khi đứng hình.</string>
+    <string name="z_dwp_hold_to_preview">Nhấn giữ để xem trước</string>
 </resources>

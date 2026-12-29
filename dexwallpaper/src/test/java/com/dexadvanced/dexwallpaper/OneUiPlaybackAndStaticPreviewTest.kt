@@ -317,4 +317,84 @@ class OneUiPlaybackAndStaticPreviewTest {
             StayAwakeDemoPolicy.parseWatchdogPids(psOut, "com.dexadvanced.app", includeGuardV2 = true),
         )
     }
+
+    @Test
+    fun holdToPreviewSupportsLeftMouseAndTouchAndStopsOnReleaseExitOrFocusLoss() {
+        // Samsung DeX left mouse button starts hold; right/middle button (primary=false) must NOT start
+        assertTrue(HoldPreviewPolicy.isValidHoldStart(isMouse = true, isPrimaryButtonPressed = true, isEnabled = true, hasMedia = true))
+        assertFalse(HoldPreviewPolicy.isValidHoldStart(isMouse = true, isPrimaryButtonPressed = false, isEnabled = true, hasMedia = true))
+        assertFalse(HoldPreviewPolicy.isValidHoldStart(isMouse = true, isPrimaryButtonPressed = true, isEnabled = false, hasMedia = true))
+        assertFalse(HoldPreviewPolicy.isValidHoldStart(isMouse = true, isPrimaryButtonPressed = true, isEnabled = true, hasMedia = false))
+
+        // Touchscreen hold starts when enabled and media exists
+        assertTrue(HoldPreviewPolicy.isValidHoldStart(isMouse = false, isPrimaryButtonPressed = false, isEnabled = true, hasMedia = true))
+        assertFalse(HoldPreviewPolicy.isValidHoldStart(isMouse = false, isPrimaryButtonPressed = false, isEnabled = false, hasMedia = true))
+
+        // Bounds checks
+        assertTrue(HoldPreviewPolicy.isInsideBounds(0f, 0f, 400f, 225f))
+        assertTrue(HoldPreviewPolicy.isInsideBounds(200f, 100f, 400f, 225f))
+        assertFalse(HoldPreviewPolicy.isInsideBounds(-1f, 100f, 400f, 225f))
+        assertFalse(HoldPreviewPolicy.isInsideBounds(401f, 100f, 400f, 225f))
+        assertFalse(HoldPreviewPolicy.isInsideBounds(200f, -1f, 400f, 225f))
+        assertFalse(HoldPreviewPolicy.isInsideBounds(200f, 226f, 400f, 225f))
+
+        // Active continuation & immediate stop triggers
+        assertTrue(HoldPreviewPolicy.shouldContinueHold(isMouse = true, isPressed = true, isPrimaryButtonPressed = true, isInsideBounds = true, isExitOrCancel = false, isWindowFocused = true, isLifecycleResumed = true))
+        assertTrue(HoldPreviewPolicy.shouldContinueHold(isMouse = false, isPressed = true, isPrimaryButtonPressed = false, isInsideBounds = true, isExitOrCancel = false, isWindowFocused = true, isLifecycleResumed = true))
+        // Mouse left button released
+        assertFalse(HoldPreviewPolicy.shouldContinueHold(isMouse = true, isPressed = true, isPrimaryButtonPressed = false, isInsideBounds = true, isExitOrCancel = false))
+        // Touch finger lifted
+        assertFalse(HoldPreviewPolicy.shouldContinueHold(isMouse = false, isPressed = false, isPrimaryButtonPressed = false, isInsideBounds = true, isExitOrCancel = false))
+        // Pointer left preview bounds
+        assertFalse(HoldPreviewPolicy.shouldContinueHold(isMouse = true, isPressed = true, isPrimaryButtonPressed = true, isInsideBounds = false, isExitOrCancel = false))
+        // Exit / cancel event
+        assertFalse(HoldPreviewPolicy.shouldContinueHold(isMouse = true, isPressed = true, isPrimaryButtonPressed = true, isInsideBounds = true, isExitOrCancel = true))
+        // App lost focus (e.g. switched DeX window)
+        assertFalse(HoldPreviewPolicy.shouldContinueHold(isMouse = true, isPressed = true, isPrimaryButtonPressed = true, isInsideBounds = true, isExitOrCancel = false, isWindowFocused = false))
+        // App minimized / paused
+        assertFalse(HoldPreviewPolicy.shouldContinueHold(isMouse = false, isPressed = true, isPrimaryButtonPressed = false, isInsideBounds = true, isExitOrCancel = false, isLifecycleResumed = false))
+    }
+
+    @Test
+    fun holdToPreviewSlideshowKeepsSingleImageStaticAndCyclesMultipleImages() {
+        assertFalse(HoldPreviewPolicy.shouldRunSlideshowWhileHolding(isHolding = false, imageCount = 3))
+        assertFalse(HoldPreviewPolicy.shouldRunSlideshowWhileHolding(isHolding = true, imageCount = 0))
+        assertFalse(HoldPreviewPolicy.shouldRunSlideshowWhileHolding(isHolding = true, imageCount = 1))
+        assertTrue(HoldPreviewPolicy.shouldRunSlideshowWhileHolding(isHolding = true, imageCount = 2))
+        assertTrue(HoldPreviewPolicy.shouldRunSlideshowWhileHolding(isHolding = true, imageCount = 5))
+
+        assertEquals(0, HoldPreviewPolicy.nextSlideshowIndex(0, 1))
+        assertEquals(1, HoldPreviewPolicy.nextSlideshowIndex(0, 3))
+        assertEquals(2, HoldPreviewPolicy.nextSlideshowIndex(1, 3))
+        assertEquals(0, HoldPreviewPolicy.nextSlideshowIndex(2, 3))
+    }
+
+    @Test
+    fun previewSessionGuardPreventsStalePreparedStartAndZeroesActiveCountOnRelease() {
+        val guard = PreviewSessionGuard()
+        assertEquals(0, guard.activeCount)
+
+        val token1 = guard.beginSession()
+        assertEquals(1, guard.activeCount)
+        assertTrue(guard.isCurrentActive(token1))
+
+        // User releases before onPrepared fires -> token1 must no longer be active and count returns to 0
+        guard.endSession()
+        assertEquals(0, guard.activeCount)
+        assertFalse(guard.isCurrentActive(token1))
+
+        // Idempotent repeated release never goes negative
+        guard.endSession()
+        assertEquals(0, guard.activeCount)
+
+        // New hold starts clean session with distinct token
+        val token2 = guard.beginSession()
+        assertEquals(1, guard.activeCount)
+        assertFalse(guard.isCurrentActive(token1))
+        assertTrue(guard.isCurrentActive(token2))
+
+        guard.endSession()
+        assertEquals(0, guard.activeCount)
+        assertEquals(0, StaticPreviewCache.livePreviewMediaPlayers)
+    }
 }

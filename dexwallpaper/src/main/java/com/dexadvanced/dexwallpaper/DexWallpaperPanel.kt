@@ -334,6 +334,7 @@ fun DexWallpaperPanel(
                             VideoWallpaperPreview(
                                 videoUri = settings.videoUri,
                                 scaleMode = settings.scaleMode,
+                                enabled = !busy,
                             )
 
                             if (settings.videoName.isNotBlank()) {
@@ -392,6 +393,8 @@ fun DexWallpaperPanel(
                                 imageUris = settings.imageUris,
                                 scaleMode = settings.scaleMode,
                                 selectedIndex = selectedImageIndex,
+                                intervalSec = settings.slideIntervalSec,
+                                enabled = !busy,
                             )
 
                             if (settings.imageUris.isNotEmpty()) {

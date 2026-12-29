@@ -2,6 +2,8 @@ package com.dexadvanced.dexwallpaper
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,8 +26,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** Pure JVM-testable helper for static image preview index normalization. */
@@ -52,14 +61,22 @@ internal object StaticImagePreviewPolicy {
 }
 
 /**
- * Static image preview for multi-image DeX slideshow mode.
- * Displays the first or user-selected image without any auto-advancing timer or crossfade loop.
+ * Static image preview by default for multi-image DeX slideshow mode, with Hold-to-Preview
+ * slideshow playback ONLY while pressing and holding left mouse button (DeX) or touching and holding.
+ *
+ * - Default: displays the first or user-selected image with zero timers or animations.
+ * - While holding (when 2+ images are selected): advances according to [intervalSec].
+ * - On release, pointer exit, cancel, focus loss, pause, or dispose: stops immediately and returns
+ *   to the static selected image.
+ * - Single image: stays static with no slideshow timer.
  */
 @Composable
 fun ImageSlideshowPreview(
     imageUris: List<String>,
     scaleMode: WallpaperScaleMode,
     selectedIndex: Int = 0,
+    intervalSec: Int = 10,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     if (imageUris.isEmpty()) {
@@ -82,45 +99,88 @@ fun ImageSlideshowPreview(
         return
     }
 
-    val safeIndex = StaticImagePreviewPolicy.resolveDisplayIndex(imageUris.size, selectedIndex)
-    val activeUri = imageUris[safeIndex]
-    val cacheKey = StaticImagePreviewPolicy.cacheKey(activeUri, 1024)
-    val contentScale = StaticPreviewCache.scaleModeToContentScale(scaleMode)
-    val context = LocalContext.current
+    val safeSelectedIndex = StaticImagePreviewPolicy.resolveDisplayIndex(imageUris.size, selectedIndex)
+    val environmentActive = rememberPreviewEnvironmentActive()
+    var isHolding by remember(imageUris) { mutableStateOf(false) }
 
-    val bmp by produceState<Bitmap?>(
-        initialValue = StaticPreviewCache.getCachedImage(cacheKey),
-        key1 = cacheKey,
-    ) {
-        val cached = StaticPreviewCache.getCachedImage(cacheKey)
-        if (cached != null) {
-            value = cached
-        } else {
-            val decoded = withContext(Dispatchers.IO) {
-                runCatching { SlideshowRenderer.decodeOrientedBitmap(context, Uri.parse(activeUri), 1024) }.getOrNull()
-            }
-            if (decoded != null) {
-                StaticPreviewCache.putCachedImage(cacheKey, decoded)
-            }
-            value = decoded
+    LaunchedEffect(enabled, environmentActive, imageUris) {
+        if (!enabled || !environmentActive || imageUris.size < 2) {
+            isHolding = false
         }
     }
+    DisposableEffect(imageUris) {
+        onDispose { isHolding = false }
+    }
+
+    val activeSlideshow = HoldPreviewPolicy.shouldRunSlideshowWhileHolding(
+        isHolding = isHolding && enabled && environmentActive,
+        imageCount = imageUris.size,
+    )
+
+    var slideshowIndex by remember(imageUris, safeSelectedIndex) { mutableIntStateOf(safeSelectedIndex) }
+    val safeIntervalMs = (WallpaperLogic.normalizeSlideInterval(intervalSec) * 1000L).coerceAtLeast(3_000L)
+
+    LaunchedEffect(activeSlideshow, imageUris, safeIntervalMs, safeSelectedIndex) {
+        if (!activeSlideshow) {
+            slideshowIndex = safeSelectedIndex
+            return@LaunchedEffect
+        }
+        slideshowIndex = safeSelectedIndex
+        while (true) {
+            delay(safeIntervalMs)
+            slideshowIndex = HoldPreviewPolicy.nextSlideshowIndex(slideshowIndex, imageUris.size)
+        }
+    }
+
+    val displayIndex = if (activeSlideshow) {
+        StaticImagePreviewPolicy.resolveDisplayIndex(imageUris.size, slideshowIndex)
+    } else {
+        safeSelectedIndex
+    }
+    val activeUri = imageUris[displayIndex]
+    val contentScale = StaticPreviewCache.scaleModeToContentScale(scaleMode)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.Black),
+            .background(Color.Black)
+            .holdToPreviewGesture(
+                key = imageUris,
+                enabled = enabled && imageUris.size >= 2,
+                hasMedia = imageUris.size >= 2,
+                environmentActive = environmentActive,
+                onHoldChanged = { holding -> isHolding = holding },
+            ),
     ) {
-        val loaded = bmp
-        if (loaded != null && !loaded.isRecycled) {
-            Image(
-                bitmap = loaded.asImageBitmap(),
-                contentDescription = null,
-                contentScale = contentScale,
-                modifier = Modifier.fillMaxSize(),
-            )
+        if (activeSlideshow) {
+            Crossfade(
+                targetState = activeUri,
+                animationSpec = tween(durationMillis = 700),
+                label = "dwp_hold_slideshow_fade",
+            ) { uriStr ->
+                CachedPreviewImage(uriStr = uriStr, contentScale = contentScale)
+            }
+        } else {
+            CachedPreviewImage(uriStr = activeUri, contentScale = contentScale)
+        }
+
+        if (imageUris.size >= 2 && !activeSlideshow) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(8.dp),
+                shape = RoundedCornerShape(6.dp),
+                color = Color.Black.copy(alpha = 0.55f),
+            ) {
+                Text(
+                    text = stringResource(R.string.z_dwp_hold_to_preview),
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
         }
 
         if (imageUris.size >= 2) {
@@ -132,13 +192,48 @@ fun ImageSlideshowPreview(
                 color = Color.Black.copy(alpha = 0.55f),
             ) {
                 Text(
-                    text = "${safeIndex + 1}/${imageUris.size}",
+                    text = "${displayIndex + 1}/${imageUris.size}",
                     color = Color.White,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun CachedPreviewImage(
+    uriStr: String,
+    contentScale: ContentScale,
+) {
+    val context = LocalContext.current
+    val cacheKey = StaticImagePreviewPolicy.cacheKey(uriStr, 1024)
+    val bmp by produceState<Bitmap?>(
+        initialValue = StaticPreviewCache.getCachedImage(cacheKey),
+        key1 = cacheKey,
+    ) {
+        val cached = StaticPreviewCache.getCachedImage(cacheKey)
+        if (cached != null) {
+            value = cached
+        } else {
+            val decoded = withContext(Dispatchers.IO) {
+                runCatching { SlideshowRenderer.decodeOrientedBitmap(context, Uri.parse(uriStr), 1024) }.getOrNull()
+            }
+            if (decoded != null) {
+                StaticPreviewCache.putCachedImage(cacheKey, decoded)
+            }
+            value = decoded
+        }
+    }
+    val loaded = bmp
+    if (loaded != null && !loaded.isRecycled) {
+        Image(
+            bitmap = loaded.asImageBitmap(),
+            contentDescription = null,
+            contentScale = contentScale,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 

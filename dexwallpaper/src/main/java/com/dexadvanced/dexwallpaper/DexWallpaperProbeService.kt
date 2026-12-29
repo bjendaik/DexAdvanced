@@ -31,7 +31,7 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         val apiProfile = wm?.let { SamsungWallpaperCompat.detectCapabilities(it) }
         val policy = OneUiPlaybackPolicy.resolve(platformVersion, apiProfile)
 
-        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.4-dev.2) ===")
+        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.4-dev.3) ===")
         sb.appendLine("timestamp=$nowWall elapsedRealtimeMs=$elapsedMs uptimeMs=$uptimeMs")
         sb.appendLine("uid=${Process.myUid()} pid=${Process.myPid()} sdk=${Build.VERSION.SDK_INT}")
         sb.appendLine("desktopmode=${SamsungDexSession.state()}")
