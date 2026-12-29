@@ -158,7 +158,7 @@ object StaticPreviewCache {
             "vidStatus=$lastVideoStatus,imgStatus=$lastImageStatus"
     }
 
-    fun extractVideoPreviewAndMetadata(context: Context, uriString: String): CachedVideoPreview {
+    internal fun extractVideoPreviewAndMetadata(context: Context, uriString: String): CachedVideoPreview {
         getCachedVideo(uriString)?.let { return it }
         videoExtractCount++
         val app = context.applicationContext ?: context
