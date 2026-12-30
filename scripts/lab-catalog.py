@@ -129,21 +129,17 @@ def render_release_notes(catalog_path, output):
     notes = verify_catalog_release_notes(catalog_path.parent, catalog).get("releaseNotes")
     lines = []
     if notes:
-        translations = notes["translations"]
-        titles = {"vi": "Tiếng Việt", "en": "English"}
-        headings = {"vi": ("Tính năng", "Sửa lỗi", "Cải tiến"), "en": ("Features", "Fixes", "Improvements")}
-        tags = [tag for tag in ("vi", "en") if tag in translations] + sorted(translations.keys() - titles.keys())
-        for tag in tags:
-            label = "Ngày phát hành" if tag == "vi" else "Release date"
-            lines.extend([f"## {titles.get(tag, tag)}", "", f"{label}: {notes['releaseDate']}", ""])
-            for section, heading in zip(NOTES_SECTIONS, headings.get(tag, headings["en"])):
-                bullets = translations[tag].get(section, [])
-                if bullets:
-                    lines.extend([f"### {heading}", ""])
-                    for bullet in bullets:
-                        escaped = re.sub(r"([\\`*_\[\]<>~])", r"\\\1", bullet.strip())
-                        lines.append(f"- {escaped}")
-                    lines.append("")
+        # GitHub Releases use English only; the verified catalog retains all locales.
+        english = notes["translations"]["en"]
+        lines.extend([f"Release date: {notes['releaseDate']}", ""])
+        for section, heading in zip(NOTES_SECTIONS, ("Features", "Fixes", "Improvements")):
+            bullets = english.get(section, [])
+            if bullets:
+                lines.extend([f"## {heading}", ""])
+                for bullet in bullets:
+                    escaped = re.sub(r"([\\`*_\[\]<>~])", r"\\\1", bullet.strip())
+                    lines.append(f"- {escaped}")
+                lines.append("")
     output.write_text("\n".join(lines), encoding="utf-8")
 
 
