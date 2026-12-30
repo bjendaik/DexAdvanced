@@ -501,7 +501,7 @@ private fun ProfilesListCard(
     onToggleAutoLaunch: (profileId: String, enabled: Boolean) -> Unit,
     onCreateProfile: () -> Unit,
 ) {
-    val autoLaunchLabel = stringResource(R.string.ws_auto_launch_dex)
+    val autoLaunchLabel = stringResource(R.string.ws_auto_launch_dex_tooltip)
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(CARD_CORNER),
@@ -1134,67 +1134,75 @@ private fun ProfileDetailCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Button(
-                    onClick = onLaunchWorkspace,
-                    enabled = !isLaunching && profile.apps.isNotEmpty(),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                ) {
-                    if (isLaunching) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        val progressLabel = if (launchProgressTotal > 0 && launchProgressIndex > 0) {
-                            "${stringResource(R.string.ws_launching)} ($launchProgressIndex/$launchProgressTotal)"
-                        } else {
-                            stringResource(R.string.ws_launching)
+                Box(modifier = Modifier.weight(1f)) {
+                    tooltip(stringResource(R.string.ws_launch_workspace_tooltip)) {
+                        Button(
+                            onClick = onLaunchWorkspace,
+                            enabled = !isLaunching && profile.apps.isNotEmpty(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) {
+                            if (isLaunching) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                val progressLabel = if (launchProgressTotal > 0 && launchProgressIndex > 0) {
+                                    "${stringResource(R.string.ws_launching)} ($launchProgressIndex/$launchProgressTotal)"
+                                } else {
+                                    stringResource(R.string.ws_launching)
+                                }
+                                Text(
+                                    text = progressLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            } else {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_ws_launch),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.ws_launch_workspace),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        Text(
-                            text = progressLabel,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    } else {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_ws_launch),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.ws_launch_workspace),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
 
-                OutlinedButton(
-                    onClick = onSaveLayout,
-                    enabled = !isLaunching,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_ws_save),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.ws_save_layout),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                Box(modifier = Modifier.weight(1f)) {
+                    tooltip(stringResource(R.string.ws_save_layout_tooltip)) {
+                        OutlinedButton(
+                            onClick = onSaveLayout,
+                            enabled = !isLaunching,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_ws_save),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.ws_save_layout),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }

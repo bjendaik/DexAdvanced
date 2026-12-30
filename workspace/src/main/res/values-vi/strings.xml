@@ -50,6 +50,9 @@
     <string name="ws_move_down_tooltip">Di chuyển xuống</string>
     <string name="ws_drag_reorder_tooltip">Kéo để sắp xếp</string>
     <string name="ws_edit_bounds_tooltip">Chỉnh vùng cửa sổ</string>
+    <string name="ws_auto_launch_dex_tooltip">Tự mở không gian khi vào DeX</string>
+    <string name="ws_launch_workspace_tooltip">Thu nhỏ các cửa sổ và mở không gian đã lưu</string>
+    <string name="ws_save_layout_tooltip">Lưu bố cục hiện tại</string>
 
     <string name="ws_delete_confirm_title">Xóa hồ sơ</string>
     <string name="ws_delete_confirm_body">Xóa hồ sơ \"%1$s\"? Thao tác này chỉ xóa cấu hình của Không gian làm việc, không gỡ cài đặt hay xóa dữ liệu ứng dụng khác.</string>

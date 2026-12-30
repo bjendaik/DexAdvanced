@@ -747,4 +747,15 @@ internal object WorkspaceMinimizePolicy {
         Long::class.javaPrimitiveType, java.lang.Long::class.java -> (returnValue as? Long ?: -1L) >= 0L
         else -> false
     }
+
+    /**
+     * DEV12 shared gate for manual and automatic workspace launches:
+     * runs Minimize-All once per launch session on secondary DeX displays only (never phone display 0,
+     * never twice when a report is already supplied, and never when no installable app exists).
+     */
+    fun shouldMinimizeBeforeLaunch(
+        existingMinimizeReport: MinimizeAllReport?,
+        targetDisplayId: Int,
+        hasInstallableApp: Boolean,
+    ): Boolean = existingMinimizeReport == null && targetDisplayId > 0 && hasInstallableApp
 }

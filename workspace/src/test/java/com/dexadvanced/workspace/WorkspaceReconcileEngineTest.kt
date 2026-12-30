@@ -734,4 +734,47 @@ class WorkspaceReconcileEngineTest {
         assertFalse(WorkspaceMinimizePolicy.isBinderReturnAccepted(Long::class.javaPrimitiveType!!, -2L))
         assertFalse(WorkspaceMinimizePolicy.isBinderReturnAccepted(String::class.java, "ok"))
     }
+
+    @Test
+    fun minimizePolicySharedLaunchGatePreventsDoubleMinimizeAndPhoneMinimize() {
+        // Fresh secondary DeX display launch with installable app -> minimizes once
+        assertTrue(
+            WorkspaceMinimizePolicy.shouldMinimizeBeforeLaunch(
+                existingMinimizeReport = null,
+                targetDisplayId = 410,
+                hasInstallableApp = true,
+            ),
+        )
+        // Already has a MinimizeAllReport -> MUST NOT minimize a second time in the same session
+        assertFalse(
+            WorkspaceMinimizePolicy.shouldMinimizeBeforeLaunch(
+                existingMinimizeReport = MinimizeAllReport(displayId = 410, status = "completed"),
+                targetDisplayId = 410,
+                hasInstallableApp = true,
+            ),
+        )
+        // Phone display (0) or invalid display (-1) -> MUST NEVER minimize
+        assertFalse(
+            WorkspaceMinimizePolicy.shouldMinimizeBeforeLaunch(
+                existingMinimizeReport = null,
+                targetDisplayId = 0,
+                hasInstallableApp = true,
+            ),
+        )
+        assertFalse(
+            WorkspaceMinimizePolicy.shouldMinimizeBeforeLaunch(
+                existingMinimizeReport = null,
+                targetDisplayId = -1,
+                hasInstallableApp = true,
+            ),
+        )
+        // No installable app in profile -> don't minimize user's open windows for nothing
+        assertFalse(
+            WorkspaceMinimizePolicy.shouldMinimizeBeforeLaunch(
+                existingMinimizeReport = null,
+                targetDisplayId = 410,
+                hasInstallableApp = false,
+            ),
+        )
+    }
 }

@@ -149,6 +149,7 @@ object WorkspaceLauncher {
         profile: WorkspaceProfile,
         isAutoLaunch: Boolean = false,
         minimizeReport: MinimizeAllReport? = null,
+        shouldAbort: (() -> String?)? = null,
         onProgress: (index: Int, total: Int, appLabel: String) -> Unit = { _, _, _ -> },
     ): LaunchExecutionResult {
         if (!isAutoLaunch) {
@@ -198,9 +199,46 @@ object WorkspaceLauncher {
                 val reconcileSpecs = mutableListOf<Pair<Int, WorkspaceClient.ReconcileItemSpec>>()
                 var detectedDeskId = -1
                 var abortedReason = ""
+                var effectiveMinimizeReport = minimizeReport
+
+                // --- Stage 1.5 (DEV12): Shared Minimize-All for both manual and auto-launch (no phone display, never twice) ---
+                val hasInstallableApp = assignments.any { slot ->
+                    val entry = slot.app ?: return@any false
+                    statuses[entry.componentKey] != AppInstallStatus.UNINSTALLED
+                }
+                if (
+                    WorkspaceMinimizePolicy.shouldMinimizeBeforeLaunch(
+                        existingMinimizeReport = effectiveMinimizeReport,
+                        targetDisplayId = targetDisplay.displayId,
+                        hasInstallableApp = hasInstallableApp,
+                    )
+                ) {
+                    val preMinAbort = shouldAbort?.invoke() ?: checkMidFlightSafety(context, targetDisplay.displayId)
+                    if (preMinAbort != null) {
+                        abortedReason = preMinAbort
+                    } else {
+                        val minTag = if (isAutoLaunch) "autolaunch.minimize" else "manual.minimize"
+                        DiagnosticLog.event(WorkspaceClient.MODULE_ID, "$minTag.start@d${targetDisplay.displayId}")
+                        effectiveMinimizeReport = WorkspaceClient.minimizeVisibleTasks(context, targetDisplay.displayId)
+                        DiagnosticLog.event(
+                            WorkspaceClient.MODULE_ID,
+                            "$minTag.done:status=${effectiveMinimizeReport.status}," +
+                                "before=${effectiveMinimizeReport.visibleCount}," +
+                                "after=${effectiveMinimizeReport.remainingVisibleCount}," +
+                                "ok=${effectiveMinimizeReport.minimizedCount}," +
+                                "fail=${effectiveMinimizeReport.failedCount}," +
+                                "m=${effectiveMinimizeReport.method}",
+                        )
+                        val postMinAbort = shouldAbort?.invoke() ?: checkMidFlightSafety(context, targetDisplay.displayId)
+                        if (postMinAbort != null) {
+                            abortedReason = postMinAbort
+                        }
+                    }
+                }
 
                 // --- Stage 2: Launch / reuse all profile apps with mid-flight Shizuku & display safety checks ---
                 for (idx in assignments.indices) {
+                    if (abortedReason.isNotEmpty()) break
                     val slot = assignments[idx]
                     val app = slot.app ?: continue
                     onProgress(idx + 1, total, app.label)
@@ -522,7 +560,7 @@ object WorkspaceLauncher {
                         warmPassVerificationStatus = warmPassVerificationStatus,
                         restoredTaskCount = restoredTaskCount,
                         freshLaunchCount = freshLaunchCount,
-                        minimizeReport = minimizeReport,
+                        minimizeReport = effectiveMinimizeReport,
                     ),
                 )
             } finally {

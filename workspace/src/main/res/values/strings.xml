@@ -50,6 +50,9 @@
     <string name="ws_move_down_tooltip">Move down</string>
     <string name="ws_drag_reorder_tooltip">Drag to reorder</string>
     <string name="ws_edit_bounds_tooltip">Adjust window region</string>
+    <string name="ws_auto_launch_dex_tooltip">Auto-launch workspace on DeX entry</string>
+    <string name="ws_launch_workspace_tooltip">Minimize windows and launch the saved workspace</string>
+    <string name="ws_save_layout_tooltip">Save current layout</string>
 
     <string name="ws_delete_confirm_title">Delete profile</string>
     <string name="ws_delete_confirm_body">Delete profile \"%1$s\"? This only removes Workspace Manager settings and will not uninstall apps or delete app data.</string>

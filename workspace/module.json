@@ -5,33 +5,27 @@
     "en": "Workspace Manager",
     "vi": "Không gian làm việc"
   },
-  "version": "0.1.0-dev.11",
+  "version": "0.1.0-dev.12",
   "releaseNotes": {
-    "version": "0.1.0-dev.11",
+    "version": "0.1.0-dev.12",
     "releaseDate": "2026-12-30",
     "translations": {
       "en": {
         "features": [],
-        "fixes": [
-          "Fixed WMShell minimize command detection and removed false-positive substring matching before auto-launch.",
-          "Validated Binder return values and shell command outputs so rejected calls fall back cleanly instead of reporting false success."
-        ],
+        "fixes": [],
         "improvements": [
-          "Probes system batch and single-task minimize APIs across ActivityTaskManager, Samsung MultiTaskingBinder, MultiWindowManager, and WMShell.",
-          "Added bounded post-minimize verification and split diagnostic lines for discovered APIs, WMShell commands, before/after counts, and failure reasons.",
-          "Preserves DEV8 Dual-pass launch, DEV9 3-second DeX settle delay, and unchanged manual launch behavior."
+          "Unified DeX Minimize-All across both manual and automatic workspace launches under the same single-flight session without double-minimizing or adding delay to manual launch.",
+          "Completed bilingual VI/EN tooltips using DexAdvanced's shared tooltip helper on icon buttons, the auto-launch switch, Launch workspace, and Save layout.",
+          "Preserves DEV11 verified minimize-all behavior, DEV9 3-second auto-launch DeX settle delay, DEV8 Dual-pass placement, and existing UI layout."
         ]
       },
       "vi": {
         "features": [],
-        "fixes": [
-          "Sửa lỗi nhận diện lệnh thu nhỏ WMShell và loại bỏ so khớp chuỗi sai trước khi tự động mở không gian.",
-          "Kiểm tra nghiêm ngặt giá trị trả về của Binder và kết quả lệnh shell để chuyển phương án dự phòng thay vì báo thành công giả."
-        ],
+        "fixes": [],
         "improvements": [
-          "Dò tìm API thu nhỏ hàng loạt và từng cửa sổ trên ActivityTaskManager, Samsung MultiTaskingBinder, MultiWindowManager và WMShell.",
-          "Xác minh sau thu nhỏ trong giới hạn thời gian/lượt đọc và tách dòng chẩn đoán cho API phát hiện, lệnh WMShell, số cửa sổ trước/sau và nguyên nhân lỗi.",
-          "Giữ nguyên cơ chế mở hai lượt DEV8, delay 3 giây của DEV9 và hành vi mở thủ công."
+          "Đồng nhất cơ chế thu nhỏ cửa sổ (Minimize All) của DEV11 cho cả mở không gian thủ công và tự động trong cùng phiên xử lý, không thu nhỏ hai lần và không thêm delay cho mở thủ công.",
+          "Hoàn thiện tooltip song ngữ VI/EN qua cơ chế dùng chung của DexAdvanced cho các nút biểu tượng, công tắc tự mở, nút Mở không gian và Lưu bố cục.",
+          "Giữ nguyên cơ chế Minimize All đã nghiệm thu ở DEV11, delay 3 giây của DEV9, mở hai lượt DEV8 và toàn bộ giao diện hiện có."
         ]
       }
     }

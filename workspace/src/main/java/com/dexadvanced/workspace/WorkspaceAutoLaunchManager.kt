@@ -555,30 +555,16 @@ object WorkspaceAutoLaunchManager {
             return
         }
 
-        // Step 4.5 (DEV10): Minimize all visible user windows on the target DeX display before auto-launch.
-        DiagnosticLog.event(WorkspaceClient.MODULE_ID, "autolaunch.minimize_start:s$sessionId@d${finalTarget.displayId}")
-        val minimizeReport = WorkspaceClient.minimizeVisibleTasks(app, finalTarget.displayId)
-        DiagnosticLog.event(
-            WorkspaceClient.MODULE_ID,
-            "autolaunch.minimize_done:status=${minimizeReport.status},vis=${minimizeReport.visibleCount}," +
-                "ok=${minimizeReport.minimizedCount},fail=${minimizeReport.failedCount},m=${minimizeReport.method}",
-        )
-        if (isAutoLaunchAborted(app, sessionId, finalProfile.id)) return
-        if (WorkspaceLauncher.isLaunching()) {
-            synchronized(lock) {
-                tracker.markSessionCompleted(sessionId)
-                lastAutoLaunchEvent = "skipped:launch_already_active"
-            }
-            return
-        }
-
-        // Step 5: Execute the exact unchanged DEV8 Dual-pass Workspace Launch (restores profile tasks, launches missing).
+        // Step 5 (DEV12): Shared Minimize-All (DEV11) + Dual-pass Workspace Launch (DEV8) under single-flight mutex.
         DiagnosticLog.event(WorkspaceClient.MODULE_ID, "autolaunch.start:s$sessionId,delayMs=$AUTO_LAUNCH_READY_DELAY_MS")
         val exec = WorkspaceLauncher.launchProfile(
             context = app,
             profile = finalProfile,
             isAutoLaunch = true,
-            minimizeReport = minimizeReport,
+            minimizeReport = null,
+            shouldAbort = {
+                if (isAutoLaunchAborted(app, sessionId, finalProfile.id)) "aborted_autolaunch_cancelled" else null
+            },
         )
         synchronized(lock) {
             tracker.markSessionCompleted(sessionId)
