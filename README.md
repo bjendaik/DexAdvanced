@@ -1,6 +1,10 @@
 # DeX Advanced
 
-**DeX Advanced** (`com.dexadvanced.app`) is an Android app built for **non-rooted devices** running **Android 12 (API 31) or later** (`arm64-v8a` and `x86_64`). Install the Base APK, then choose features in **Module Center**.
+**DeX Advanced** (`com.dexadvanced.app`) is a modular Android toolkit for **Samsung DeX** and One UI on non-rooted devices. Customize external displays, manage app workspaces, mirror your phone, stream DeX to a browser, monitor battery health and charging, and personalize your desktop.
+
+Install the Base APK on **Android 12 (API 31) or later** (`arm64-v8a` and `x86_64`), then install or update individual features in **Module Center**. System-level controls use Shizuku in ADB shell mode; root is not required. The app supports English and Vietnamese.
+
+**Current Stable:** Base `0.4.37` (versionCode `122`), Core `1.4.1` (API `2`), **10 Stable modules** via bundled splits and independent OTA updates.
 
 [Download the latest stable APK from GitHub Releases](https://github.com/bjendaik/DexAdvanced/releases/latest)
 
@@ -27,10 +31,14 @@ The Samsung S Pen Remote SDK is not licensed under GPL-3.0 by this project. The 
 |---|---|---|
 | **Display Control** (`:displaycontrol`) | Android 12+, Samsung device with **wired Samsung DeX** | Uses `SamsungHighRefresh` (`IMultiTaskingBinder`), `SurfaceFlinger`, and `IDisplayManager`. Reading/changing **Qualcomm** display timings requires a Qualcomm Snapdragon device exposing `vendor.qti.hardware.display.config.IDisplayConfig`. Exynos/MediaTek devices or firmware that restricts `requestDisplayModes` / `RESTRICT_DISPLAY_MODES` for shell UID `2000` cannot force external display modes. Wireless DeX reports Android Miracast modes only. |
 | **Multi Monitor** (`:multimonitor`) | Samsung Wireless DeX, a compatible **Miracast receiver**, and Shizuku | Samsung firmware determines whether wired and wireless DeX can run together. Pointer movement between screens uses the display topology exposed by Android. |
-| **PhoneMirror** (`:phonemirror`) | Android 12+, active **Samsung DeX** session (wired, wireless, or DeX Web) | Mirrors and controls your phone screen inside DeX (in-app panel or bottom-right floating PiP window). Includes a switch to keep the physical phone screen off during DeX while automatically waking for biometric prompts (`BiometricPrompt`). Floating PiP requires the "Display over other apps" permission. |
+| **Phone Mirroring** (`:phonemirror`) | Android 12+, active **Samsung DeX** session (wired, wireless, or DeX Web) | Mirrors and controls your phone in an in-app panel or resizable floating window. Supports mouse scrolling and screen rotation, and can keep the physical phone screen off during DeX while waking for biometric prompts (`BiometricPrompt`). Floating mode needs the "Display over other apps" permission. |
 | **DeX Web** (`:dexweb`) | **Android 14 (API 34) or later** | **Internal Wireless DeX** mode requires a Samsung device with Wireless DeX (`SemWifiDisplayConfig`). It streams H.264 to Chrome over LAN. |
 | **S Pen Air Mouse** (`:spen`) | Android 12+, Samsung device with `com.sec.feature.spen_usp` and an **Air Actions (BLE) S Pen** | The **S Pen** menu appears only on devices reporting Samsung's S Pen feature flag (hidden automatically on non-S Pen devices). Requires an APK built with the two Samsung S Pen Remote SDK JARs, **Air actions** enabled in One UI, plus **Nearby devices** and **Notifications** permissions. |
-| **Battery protection** (`:bypass`) | Android 12+, Samsung One UI with **Maximum battery protection** settings | Reads/writes Samsung's Battery protection settings (`protect_battery`, `battery_protection_threshold`, `battery_protection_recharge_level`) from **20% to 100%** (1% steps). **Live Updates** notifications require Android 16 (API 36) or later. Custom charge thresholds do not apply on non-Samsung devices without these One UI settings. |
+| **Battery Protection** (`:bypass`) | Android 12+, Samsung One UI with **Maximum battery protection** settings | Reads/writes Samsung's Battery protection settings (`protect_battery`, `battery_protection_threshold`, `battery_protection_recharge_level`) from **20% to 100%** (1% steps). **Live Updates** notifications require Android 16 (API 36) or later. Custom charge thresholds do not apply on non-Samsung devices without these One UI settings. Battery level, charge/discharge power, voltage, cycle count, temperature and state of health (SOH) depend on device-reported telemetry. |
+| **Camera Viewer** (`:camera`) | Android 12+, camera permission; compatible USB/HDMI capture hardware for external video | Preview built-in cameras, USB UVC webcams or HDMI capture cards in-app or in a floating window. External camera compatibility depends on hardware and firmware; floating mode requires overlay permission. |
+| **DeX Live Wallpaper** (`:dexwallpaper`) | Android 12+, supported Samsung DeX firmware, Shizuku | Set a separate video live wallpaper for DeX using the Samsung-native wallpaper slot; phone wallpaper remains unchanged. |
+| **Cursor Effects** (`:cursorfx`) | Android 12+, Samsung DeX, Shizuku | Customize cursor themes (CUR/ANI/ZIP), pointer size and motion effects. System cursor behavior depends on firmware. |
+| **Workspace Manager** (`:workspace`) | Android 12+, active Samsung DeX, Shizuku | Save up to five apps in a workspace profile with a target display and window layout. Launch manually or automatically when DeX starts; window behavior depends on the app and firmware. |
 
 ---
 
@@ -43,11 +51,12 @@ You **do not need root** to use DeX Advanced. Instead, privileged system actions
 - **Without Shizuku:** You can still open **Overview**, view basic display/battery info, and access **Settings**, while system-level controls stay disabled.
 
 ### What Each Feature Uses Shizuku For
-- **DeX Auto Hz:** Calls `SurfaceFlinger`, `IDisplayManager`, `IMultiTaskingBinder`, Qualcomm `IDisplayConfig`, and automatically restores phone/external settings on disconnect.
-- **PhoneMirror:** Mirrors `Display.DEFAULT_DISPLAY`, keeps the phone screen off while DeX is active, and injects touch/mouse/keyboard events (`InputManager.injectInputEvent`) to the phone.
+- **Display Control:** Calls `SurfaceFlinger`, `IDisplayManager`, `IMultiTaskingBinder`, Qualcomm `IDisplayConfig`, and automatically restores phone/external settings on disconnect.
+- **Phone Mirroring:** Mirrors `Display.DEFAULT_DISPLAY`, keeps the phone screen off while DeX is active, and injects touch/mouse/keyboard events (`InputManager.injectInputEvent`) to the phone.
 - **DeX Web:** Starts Wireless DeX / Virtual Display sessions and forwards mouse and keyboard input from Chrome to the target `Display ID`.
 - **S Pen Air Mouse:** Creates a virtual UHID / `uinput` mouse under shell `UID 2000` (`ShellMouse`).
-- **Battery protection:** Safely reads and updates Samsung Battery protection settings with a recovery journal that restores original values when unplugging or stopping.
+- **Battery Protection:** Safely reads and updates Samsung Battery protection settings with a recovery journal that restores original values when unplugging or stopping.
+- **Multi Monitor, DeX Live Wallpaper, Cursor Effects and Workspace Manager:** Use shell-level display, wallpaper, pointer and window-management capabilities as needed.
 
 ### Quick Setup on a Non-Rooted Phone
 1. In DeX Advanced, open **Overview → Shizuku → Set up Shizuku**. If Shizuku is missing, the button opens the official download page. Install Shizuku v13 or later. [Official Shizuku downloads](https://shizuku.rikka.app/download)
@@ -77,11 +86,17 @@ Use **Display → Choose display** to switch between the phone, wired screens, a
 | **DeX Web virtual display** | While the session is active, set resolution and aspect ratio. Refresh rate and DPI are read-only. |
 | **Internal Wireless DeX** | View resolution, aspect ratio, DPI, and refresh rate as negotiated by the session. |
 
+### Workspace, Camera, and Phone Controls
+
+- **Workspace Manager:** Create a profile with up to five apps, select the target display and window layout, then launch the workspace. Enable its auto-launch switch to restore it after DeX is ready. Existing windows are minimized to the taskbar rather than closed before launch.
+- **Phone Mirroring:** Control the phone with a mouse and keyboard, scroll, rotate, and use the compact navigation controls. The resizable floating window hides controls after two seconds outside the window; click the preview to reveal them. Expand returns to the in-app view; close ends the session.
+- **Camera Viewer:** Choose an available camera and start its preview, or open the floating window. Expand returns to the app without stopping the camera; close ends the session.
+
 ### Overview and Bug Reports
 
-**Overview** shows display information, Shizuku status, and cards for PhoneMirror, Multi Monitor, DeX Web, and S Pen on supported devices. Swipe the bottom navigation horizontally on compact screens to see the remaining tabs. Hover explanations are managed in **Settings → Hover tooltips**.
+**Overview** provides display information and Shizuku status. Use **Module Center** to manage installed features, and the navigation to open available modules. Hover explanations are managed in **Settings → Hover tooltips**.
 
-If something fails, open **Settings → Report a bug → Analyze problems on this device**. Review the detected feature errors and the app's last recorded crash. Select **Copy report** or **Open GitHub issue** to fill in a draft, then add the steps to reproduce before submitting it. [GitHub Issues](https://github.com/bjendaik/DexAdvanced/issues)
+If something fails, open **Settings → Report a bug**. Analyze the device, select Base/Core or the affected module, and preview the redacted TXT report. **Report on GitHub** saves the report and opens the GitHub New Issue page; review the contents, attach the saved TXT if needed, and describe how to reproduce the issue before submitting. No account token or backend is required by the app. [GitHub Issues](https://github.com/bjendaik/DexAdvanced/issues)
 
 ---
 
@@ -89,7 +104,7 @@ If something fails, open **Settings → Report a bug → Analyze problems on thi
 
 Based on test logs and documentation in this repository:
 
-- **Samsung Galaxy S24 Ultra (`SM-S928B`):** Primary real-device test hardware for **DeX Auto Hz**, **Multi Monitor** with a wired display and Miracast receiver on Android 17, **PhoneMirror** (in-app view, floating PiP, phone screen-off, and biometric wake), **S Pen Air Mouse**, **Battery protection**, and **DeX Web**.
+- **Samsung Galaxy S24 Ultra (`SM-S928B`):** Primary real-device test hardware for **Display Control**, **Multi Monitor** with a wired display and Miracast receiver on Android 17, **Phone Mirroring**, **S Pen Air Mouse**, **Battery Protection**, **DeX Web**, and **Workspace Manager**. The owner has also approved the Camera Viewer interface; external camera models are not universally verified.
 - **Variant reference:** Qualcomm `IDisplayConfig` AIDL handling also references research documented for the **Galaxy S24 Ultra (`SM-S928U`)**.
 - **Other Samsung Galaxy / Android devices:** No direct on-device test results are recorded in this repository yet. Other Galaxy devices (One UI 5.1+ / Android 12+) may work partially depending on firmware, SoC, and permissions granted to `UID 2000`.
 
@@ -97,12 +112,15 @@ Based on test logs and documentation in this repository:
 
 ## Automated Modular Releases & OTA Catalog
 
-Base `0.4.34` (`109`) uses Core `1.4.1` (API `2`). **Settings → Software update** checks for Base updates. **Module Center** checks for individual module updates. Both read [release notes](docs/release-notes.md) from OTA metadata. Tap the current version seven times in Software update to enable Experimental Mode; Camera Viewer is optional and available on the Stable channel.
+Base `0.4.37` (`122`) uses Core `1.4.1` (API `2`). **Settings → Software update** checks for Base updates; **Module Center** independently checks for module updates. Both use [bilingual release notes](docs/release-notes.md) from OTA metadata.
 
-1. **Stage a Base build** with `modular-build.yml`, `mode=base`, and `channel=catalog-only` or `acceptance`. CI runs tests and lint, then publishes signed APKs at `ota-catalog/catalog/<buildId>/`. The Base catalog is immutable.
-2. **Verify on real Samsung hardware.** The project owner downloads/updates the signed DEV or Acceptance build directly on a Galaxy S24 Ultra SM-S928B and tests on the physical device. Follow the [mandatory owner acceptance rules](AGENTS.md). No emulator, computer ADB or USB connection to a PC is required. Historical checklists (such as [Base 109](docs/releases/0.4.34.md)) are references; use in-app diagnostics and await the owner's explicit approval before Stable.
-3. **Publish a Base release** with `publish-apk.yml` on `main`, passing the accepted `build_id`. The workflow verifies and reuses the accepted APKs, promotes `latest.json` for a stable release, and attaches only `DeX-Advanced-<version>.apk` (Base) to GitHub Releases. Paired Base OTA retains installed modules and blocks downgrades. GitHub release notes can be supplied in `docs/releases/<version>.md` without changing the accepted Base APK.
-4. **Publish a compatible module update** with `modular-build.yml`, `mode=module-only`, `moduleId`, and `targetBaseBuildId`. Use `publishModule=false` to build an artifact for review, then `publishModule=true` to publish only the selected split to `ota-catalog/module-updates/<targetBaseBuildId>/`. Base and Core versions and `latest.json` stay unchanged.
+- **Stable** is the default channel, with no DEV notifications. Tap the current version seven times in Software update to enable **Developer Mode** and opt into approved DEV module and Base Acceptance builds. DEV is never installed automatically. Turning Developer Mode off does not uninstall or downgrade a DEV module.
+- Each Base Build ID has separate Stable (`index.json`) and DEV (`dev-index.json`) module indexes on `ota-catalog`. Each module has only one installed version; updating a compatible split preserves its data and does not require reinstalling the Base.
+
+1. **Stage a Base build** with [modular-build.yml](.github/workflows/modular-build.yml), `mode=base` and `channel=catalog-only` or `acceptance`. CI publishes verified signed APKs to the immutable Base catalog.
+2. **Verify on real Samsung hardware.** The project owner tests the signed DEV or Acceptance build directly on a Galaxy S24 Ultra SM-S928B and explicitly approves Stable. Follow [AGENTS.md](AGENTS.md); no emulator, computer ADB or USB connection to a PC is required for acceptance.
+3. **Publish a compatible module** with `modular-build.yml`, `mode=module-only` (or `add-module` for a new split), the correct `moduleId`, `targetBaseBuildId` and `publishModule=true`. Use `publishModule=false` only when explicitly required for review or a justified preflight. The publisher routes Stable to `index.json` and approved DEV builds to `dev-index.json`. Base, Core, unrelated modules and `latest.json` stay unchanged. Verify the index, APK URL and SHA-256; an Actions artifact alone is not an OTA release.
+4. **Publish Stable from verified source on `main`.** For a Base release, use `publish-apk.yml` with the accepted `build_id` to promote `latest.json` and attach the Base APK to GitHub Releases. Confirm the correct version, artifact and OTA catalog. For both Base and module releases, synchronize the approved Stable code, retain all Stable tags, and safely clean only the corresponding completed DEV branches and tags after successful publication, as specified in [AGENTS.md](AGENTS.md). Preserve Releases, APKs and OTA indexes.
 
 Run the one-time setup below using the GitHub CLI (signed in with permission to manage repository Actions secrets). Use the same keystore that signed earlier DeX Advanced releases so updates can install over existing builds, and point the last argument to the folder containing the two Samsung S Pen SDK JARs:
 
@@ -116,15 +134,24 @@ bash scripts/configure-github-release.sh bjendaik/DexAdvanced /path/to/signing.k
 
 Base owns the app shell, navigation, module management, and OTA. Core exposes shared APIs and capabilities. Each module owns its logical version (`module.json`), data, and lifecycle; modules must use Core contracts rather than depend directly on one another.
 
-| Module | Source | Version on Base 0.4.34 |
-|---|---|---|
-| Battery Protection | [`bypass/`](bypass/) | `1.0.0` · Stable |
-| Display Control | [`displaycontrol/`](displaycontrol/) | `1.0.1` · Stable |
-| PhoneMirror | [`phonemirror/`](phonemirror/) | `1.0.0` · Stable |
-| Multi Monitor | [`multimonitor/`](multimonitor/) | `1.0.0` · Stable |
-| DeX Web | [`dexweb/`](dexweb/) | `1.0.2` · Stable |
-| S Pen Air Mouse | [`spen/`](spen/) | `1.0.0` · Stable |
-| Camera Viewer | [`camera/`](camera/) | `0.1.0` · Stable |
+The latest Stable versions for Base `0.4.37` are listed below, combining the immutable Base catalog and its Stable module OTA index (rather than counting only the APKs bundled with the Base).
+
+| Module | Source | Stable version | Features |
+|---|---|---|---|
+| Battery Protection | [`bypass/`](bypass/) | `1.1.0` | Battery level, charge/discharge power, voltage, temperature, cycles, SOH and charging threshold automation. |
+| Display Control | [`displaycontrol/`](displaycontrol/) | `1.2.0` | Resolution, DPI, scaling, refresh rate and brightness control on compatible displays. |
+| Phone Mirroring | [`phonemirror/`](phonemirror/) | `1.1.0` | Interactive phone mirroring with a resizable floating view, rotation and screen-off control. |
+| Multi Monitor | [`multimonitor/`](multimonitor/) | `1.2.1` | Discover and arrange external displays, with saved pointer layout. |
+| DeX Web | [`dexweb/`](dexweb/) | `1.0.4` | Stream DeX to a local-network browser and control it with mouse and keyboard. |
+| S Pen Air Mouse | [`spen/`](spen/) | `1.0.3` | Use a supported BLE S Pen as a customizable pointer. |
+| Camera Viewer | [`camera/`](camera/) | `0.2.0` | Built-in camera and compatible USB/UVC or HDMI capture preview with floating window. |
+| DeX Live Wallpaper | [`dexwallpaper/`](dexwallpaper/) | `0.2.3` | Separate DeX video wallpaper without changing the phone wallpaper. |
+| Cursor Effects | [`cursorfx/`](cursorfx/) | `0.1.2` | Cursor themes, sizes and motion effects. |
+| Workspace Manager | [`workspace/`](workspace/) | `0.1.0` | Saved app profiles, target displays, window layouts and auto-launch in DeX. |
+
+**In development:** Game Mapper (keyboard/mouse mapping to touch controls for games) is available as a DEV-only preview (`0.1.0-dev.1`); it is not yet Stable. DeX Live Wallpaper also has a newer DEV build, while its Stable release remains `0.2.3`. DEV builds are available separately only with Developer Mode enabled.
+
+Version sources: [latest Base](https://github.com/bjendaik/DexAdvanced/blob/ota-catalog/latest.json) · [bundled Base catalog](https://github.com/bjendaik/DexAdvanced/blob/ota-catalog/catalog/1f0bffcdc82e489b4ead9bd797414e4a15d43b24-52452036548-1/catalog.json) · [Stable module OTA](https://github.com/bjendaik/DexAdvanced/blob/ota-catalog/module-updates/1f0bffcdc82e489b4ead9bd797414e4a15d43b24-52452036548-1/index.json) · [DEV module OTA](https://github.com/bjendaik/DexAdvanced/blob/ota-catalog/module-updates/1f0bffcdc82e489b4ead9bd797414e4a15d43b24-52452036548-1/dev-index.json).
 
 For work on modules or OTA, read [AGENTS.md](AGENTS.md) and the [module OTA guide](docs/module-only-ota.md). A module's logical version is independent of Android `versionCode`. Its split still needs the target Base's package, split ID, version code, signing certificate, and compatible resources, SDK, Core API, and capabilities. Reassess compatibility before changing a shared contract or raising Base/Core.
 
@@ -132,7 +159,7 @@ For work on modules or OTA, read [AGENTS.md](AGENTS.md) and the [module OTA guid
 
 - **Display Control (`:displaycontrol`):** Identifies displays by Display ID and hardware ID; supports Samsung High Refresh, Android display modes, or Qualcomm `IDisplayConfig` depending on firmware, with SurfaceFlinger pacing and automatic rollback on wired disconnect or after the 15-second confirmation timeout. Includes `TelemetryWidget`, `FloatingWidgetService`, and `BootReceiver`.
 - **S Pen Air Mouse (`:spen`):** Supports ×1–×4 sensitivity (100%–400%), quick press for left-click, 500 ms hold-still + release for right-click, hold + move for drag, scroll, Back/Next gestures, center/90° calibration, auto-reconnect, and auto-start on pen removal via `MouseSessionService` and `ShellMouse` (UHID/`uinput` under `UID 2000`).
-- **Battery protection (`:bypass`):** Sets charge limits from 20% to 100% manually or automatically when a wired external display is connected (when DeX Advanced is open and Shizuku is ready), logs changes before applying, and restores prior Samsung settings when unplugging or stopping via **Restore charging settings**.
+- **Battery Protection (`:bypass`):** Sets charge limits from 20% to 100% manually or automatically when a wired external display is connected (when DeX Advanced is open and Shizuku is ready), logs changes before applying, and restores prior Samsung settings when unplugging or stopping via **Restore charging settings**.
 - **App shell (`:app`, `:core-shizuku`, `:core-notifications`):** Compose Material 3 UI with responsive bottom/left navigation (switches at `840dp`), side-by-side panels on **Display** (`≥ 560dp` content width), Light/Dark/System themes, Vietnamese & English UI, JSON settings backup/restore, and shared Shizuku state.
 
 ---
@@ -174,4 +201,8 @@ Gradle expects `sdk-v1.0.0.jar` and `spenremote-v1.0.1.jar` in that directory (s
 6. On the primary Android user, test **Battery protection** limits (20%, 40%, an odd percentage, and 100%) across USB plug/unplug and monitor-only disconnect while a dock still supplies power.
 7. With wired DeX active, search for and connect a Miracast receiver from **Multi Monitor**. Check pointer movement, rearrange the screens, then verify that reconnecting restores the saved layout.
 8. In **DeX Web**, start a virtual display and change its resolution from **Display**. Test **Internal Wireless DeX** after ending Miracast, then verify wired output recovers when the wireless session ends.
-9. Check Shizuku setup and permission buttons in **Overview**, and preview a bug report from **Settings**.
+9. Check Shizuku setup and permission buttons in **Overview**; preview and save a redacted TXT report from **Settings → Report a bug**.
+10. Test Phone Mirroring scrolling, rotation, floating-window resize and controls; close the floating view to end the session.
+11. Check Camera Viewer preview, floating-window expansion without stopping playback, and close-to-stop behavior for supported cameras.
+12. Verify Workspace Manager launches selected apps into their saved positions manually and automatically after DeX is ready, minimizing existing windows first.
+13. Verify both OTA channels in Module Center, including Developer Mode off/on, matching APK versions, and preserving installed module data. These are suggested checks, not claims that every device or hardware combination has been tested.
