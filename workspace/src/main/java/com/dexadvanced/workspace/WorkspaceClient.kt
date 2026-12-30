@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object WorkspaceClient {
     const val MODULE_ID = "workspace"
     private const val PROCESS_SUFFIX = "workspace"
-    private const val SERVICE_VERSION = 5
+    private const val SERVICE_VERSION = 6
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val MAX_BIND_ATTEMPTS = 2
     private const val RETRY_SETTLE_MS = 250L
@@ -413,6 +413,14 @@ object WorkspaceClient {
                         r.optInt("windowFrameBottom", 0),
                     ).takeIf { it.isValid }
                 } else null
+                val pass1BeforeBounds = if (r.has("pass1BeforeLeft") && r.has("pass1BeforeRight")) {
+                    PixelRect(
+                        r.optInt("pass1BeforeLeft", 0),
+                        r.optInt("pass1BeforeTop", 0),
+                        r.optInt("pass1BeforeRight", 0),
+                        r.optInt("pass1BeforeBottom", 0),
+                    ).takeIf { it.isValid }
+                } else null
                 val reqModeName = if (spec.targetWindowingMode == WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM) {
                     "freeform"
                 } else {
@@ -456,6 +464,11 @@ object WorkspaceClient {
                         finalVerificationStatus = r.optString("finalVerificationStatus", ""),
                         classificationReason = r.optString("classificationReason", ""),
                         detail = r.optString("detail", ""),
+                        pass1TaskId = r.optInt("taskId", -1),
+                        pass1RootTaskId = r.optInt("actualRootTaskId", -1),
+                        pass1DisplayId = r.optInt("actualDisplayId", -1),
+                        pass1BeforeBounds = pass1BeforeBounds,
+                        pass1AfterBounds = actualBounds,
                     ),
                 )
             }
@@ -477,6 +490,200 @@ object WorkspaceClient {
             )
         }.getOrElse {
             ReconcileGroupResult(ok = false)
+        }
+    }
+
+    data class WarmPassItemSpec(
+        val app: WorkspaceAppEntry,
+        val targetWindowingMode: Int,
+        val requestedBounds: PixelRect?,
+        val stage2: LaunchAppStageResult,
+        val pass1Result: AppLaunchResult,
+    )
+
+    data class WarmPassGroupResult(
+        val ok: Boolean,
+        val targetDeskId: Int = -1,
+        val deskSource: String = "none",
+        val deskCountOnDisplay: Int = 0,
+        val deskAmbiguous: Boolean = false,
+        val focusedComponent: String = "",
+        val windowReadStatus: String = "not_checked",
+        val displayTransitionActive: Boolean? = null,
+        val warmPassExecuted: Boolean = false,
+        val warmPassActivatedTasks: Int = 0,
+        val warmPassPlacedTasks: Int = 0,
+        val warmPassFailedTasks: Int = 0,
+        val warmPassSettleExtraMs: Long = 0L,
+        val finalVerificationStatus: String = "",
+        val abortedReason: String = "",
+        val results: List<AppLaunchResult> = emptyList(),
+    )
+
+    /** DEV8 Pass 2: executes mandatory warm activation & forced bounds re-application via Shizuku. */
+    suspend fun warmPlaceWorkspaceApps(
+        context: Context,
+        targetDisplayId: Int,
+        targetDeskId: Int,
+        workArea: PixelRect,
+        items: List<WarmPassItemSpec>,
+    ): WarmPassGroupResult {
+        val itemsArray = JSONArray()
+        items.forEach { spec ->
+            val obj = JSONObject()
+                .put("packageName", spec.app.packageName)
+                .put("className", spec.app.className)
+                .put("targetWindowingMode", spec.targetWindowingMode)
+                .put("applyBounds", spec.requestedBounds != null)
+                .put("started", spec.stage2.started)
+                .put("reusedExistingTask", spec.stage2.reusedExistingTask)
+                .put("beforeTaskId", spec.stage2.beforeTaskId)
+                .put("beforeRootTaskId", spec.stage2.beforeRootTaskId)
+                .put("pass1TaskId", spec.pass1Result.taskId)
+                .put("pass1RootTaskId", spec.pass1Result.actualRootTaskId)
+                .put("preLaunchTaskIds", JSONArray().apply { spec.stage2.preLaunchTaskIds.forEach { put(it) } })
+            spec.requestedBounds?.let { b ->
+                obj.put("left", b.left)
+                    .put("top", b.top)
+                    .put("right", b.right)
+                    .put("bottom", b.bottom)
+            }
+            itemsArray.put(obj)
+        }
+
+        val req = JSONObject()
+            .put("passMode", "warm_placement")
+            .put("targetDisplayId", targetDisplayId)
+            .put("targetDeskId", targetDeskId)
+            .put("workLeft", workArea.left)
+            .put("workTop", workArea.top)
+            .put("workRight", workArea.right)
+            .put("workBottom", workArea.bottom)
+            .put("items", itemsArray)
+
+        val raw = callString(context) { it.reconcileWorkspaceApps(req.toString()) }
+            ?: return WarmPassGroupResult(ok = false)
+
+        return runCatching {
+            val json = JSONObject(raw)
+            if (!json.optBoolean("ok", false)) return@runCatching WarmPassGroupResult(ok = false)
+            val arr = json.optJSONArray("results") ?: JSONArray()
+            val parsed = ArrayList<AppLaunchResult>(items.size)
+            for (i in 0 until arr.length()) {
+                val r = arr.optJSONObject(i) ?: continue
+                val idx = r.optInt("index", i)
+                val spec = items.getOrNull(idx) ?: continue
+                val p1 = spec.pass1Result
+                val outcomeName = r.optString("outcome", AppLaunchOutcome.LAUNCHED_UNVERIFIED.name)
+                val outcome = AppLaunchOutcome.entries.firstOrNull { it.name == outcomeName }
+                    ?: AppLaunchOutcome.LAUNCHED_UNVERIFIED
+                val actualBounds = if (r.has("actualLeft") && r.has("actualRight")) {
+                    PixelRect(
+                        r.optInt("actualLeft", 0),
+                        r.optInt("actualTop", 0),
+                        r.optInt("actualRight", 0),
+                        r.optInt("actualBottom", 0),
+                    ).takeIf { it.isValid }
+                } else null
+                val p2Before = if (r.has("pass2BeforeLeft") && r.has("pass2BeforeRight")) {
+                    PixelRect(
+                        r.optInt("pass2BeforeLeft", 0),
+                        r.optInt("pass2BeforeTop", 0),
+                        r.optInt("pass2BeforeRight", 0),
+                        r.optInt("pass2BeforeBottom", 0),
+                    ).takeIf { it.isValid }
+                } else null
+                val windowFrame = if (r.has("windowFrameLeft") && r.has("windowFrameRight")) {
+                    PixelRect(
+                        r.optInt("windowFrameLeft", 0),
+                        r.optInt("windowFrameTop", 0),
+                        r.optInt("windowFrameRight", 0),
+                        r.optInt("windowFrameBottom", 0),
+                    ).takeIf { it.isValid }
+                } else null
+                val reqModeName = if (spec.targetWindowingMode == WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM) {
+                    "freeform"
+                } else {
+                    "fullscreen"
+                }
+                val combinedActMethod = listOf(p1.activationMethod, r.optString("activationMethod", ""))
+                    .filter { it.isNotBlank() }.distinct().joinToString(",")
+                val combinedResizeMethods = listOf(p1.resizeMethods, r.optString("resizeMethods", ""))
+                    .flatMap { it.split(",") }.filter { it.isNotBlank() }.distinct().joinToString(",")
+                val combinedNotes = listOf(p1.detail, r.optString("detail", ""))
+                    .filter { it.isNotBlank() }.joinToString(" | ").take(260)
+
+                parsed.add(
+                    AppLaunchResult(
+                        app = spec.app,
+                        outcome = outcome,
+                        taskId = r.optInt("taskId", -1),
+                        beforeTaskId = p1.beforeTaskId,
+                        beforeRootTaskId = p1.beforeRootTaskId,
+                        actualRootTaskId = r.optInt("actualRootTaskId", -1),
+                        rootTaskChanges = p1.rootTaskChanges + r.optInt("rootTaskChanges", 0),
+                        rootTaskHistory = p1.rootTaskHistory,
+                        deskId = r.optInt("deskId", -1),
+                        reusedExistingTask = p1.reusedExistingTask,
+                        actualComponent = r.optString("actualComponent", p1.actualComponent),
+                        actualDisplayId = r.optInt("actualDisplayId", -1),
+                        requestedWindowingMode = reqModeName,
+                        actualWindowingMode = r.optString("actualWindowingMode", "unknown"),
+                        requestedBounds = spec.requestedBounds,
+                        actualBounds = actualBounds,
+                        windowFrame = windowFrame,
+                        windowFrameStatus = r.optString("windowFrameStatus", "unreadable"),
+                        windowFocused = if (r.has("windowFocused")) r.optBoolean("windowFocused") else null,
+                        windowTransitionActive = if (r.has("windowTransitionActive")) r.optBoolean("windowTransitionActive") else null,
+                        activationMethod = combinedActMethod,
+                        activationCount = p1.activationCount + r.optInt("activationCount", 0),
+                        resizeMethod = r.optString("resizeMethod", p1.resizeMethod),
+                        resizeMethods = combinedResizeMethods,
+                        fallbackResult = r.optString("fallbackResult", p1.fallbackResult),
+                        stabilizeWaitMs = p1.stabilizeWaitMs,
+                        taskIdChanges = p1.taskIdChanges,
+                        componentChanges = p1.componentChanges,
+                        stabilityResetReasons = p1.stabilityResetReasons,
+                        postPlacementStable = r.optBoolean("postPlacementStable", false),
+                        postPlacementResetReasons = p1.postPlacementResetReasons,
+                        boundsHistory = p1.boundsHistory,
+                        reconcileResult = r.optString("reconcileResult", ""),
+                        finalVerificationStatus = r.optString("finalVerificationStatus", ""),
+                        classificationReason = r.optString("classificationReason", ""),
+                        detail = combinedNotes,
+                        pass1TaskId = p1.taskId,
+                        pass1RootTaskId = p1.actualRootTaskId,
+                        pass1DisplayId = p1.actualDisplayId,
+                        pass1BeforeBounds = p1.pass1BeforeBounds,
+                        pass1AfterBounds = p1.actualBounds,
+                        pass2BeforeBounds = p2Before,
+                        pass2AfterBounds = actualBounds,
+                        warmPassActivated = r.optBoolean("warmPassActivated", false),
+                        warmPassPlaced = r.optBoolean("warmPassPlaced", false),
+                        warmPassResult = r.optString("warmPassResult", "unknown"),
+                    ),
+                )
+            }
+            WarmPassGroupResult(
+                ok = true,
+                targetDeskId = json.optInt("targetDeskId", targetDeskId),
+                deskSource = json.optString("deskSource", "none"),
+                deskCountOnDisplay = json.optInt("deskCountOnDisplay", 0),
+                deskAmbiguous = json.optBoolean("deskAmbiguous", false),
+                focusedComponent = json.optString("focusedComponent", ""),
+                windowReadStatus = json.optString("windowReadStatus", "not_checked"),
+                displayTransitionActive = if (json.has("displayTransitionActive")) json.optBoolean("displayTransitionActive") else null,
+                warmPassExecuted = json.optBoolean("warmPassExecuted", false),
+                warmPassActivatedTasks = json.optInt("warmPassActivatedTasks", 0),
+                warmPassPlacedTasks = json.optInt("warmPassPlacedTasks", 0),
+                warmPassFailedTasks = json.optInt("warmPassFailedTasks", 0),
+                warmPassSettleExtraMs = json.optLong("warmPassSettleExtraMs", 0L),
+                finalVerificationStatus = json.optString("finalVerificationStatus", ""),
+                abortedReason = json.optString("abortedReason", ""),
+                results = parsed,
+            )
+        }.getOrElse {
+            WarmPassGroupResult(ok = false)
         }
     }
 

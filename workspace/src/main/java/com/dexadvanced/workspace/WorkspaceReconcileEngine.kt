@@ -472,3 +472,85 @@ internal object WorkspaceReconcilePolicy {
         return Stage6RecoveryAction.NONE
     }
 }
+
+/**
+ * Pure policy helpers for DEV8 Dual-pass Workspace Launch:
+ * - Pass 1: Cold/Warm Launch (launch/reuse all profile apps, place, and reconcile).
+ * - Settle Wait: non-blocking 1,000–1,500 ms transition settle between passes.
+ * - Pass 2: Mandatory Warm Placement (runs unconditionally even when Pass 1 reported all windows
+ *   placed, using its own independent budget; activates each existing task and re-applies bounds
+ *   without skipping even when task bounds appear to match).
+ */
+internal object WorkspaceDualPassPolicy {
+    const val WARM_PASS_INITIAL_SETTLE_MS = 1_000L
+    const val WARM_PASS_MAX_SETTLE_MS = 1_500L
+    const val WARM_PASS_SETTLE_POLL_MS = 180L
+    const val WARM_PASS_BUDGET_MS = 10_000L
+    const val WARM_PASS_POST_ACTIVATE_DELAY_MS = 120L
+    const val WARM_PASS_POST_GROUP_DELAY_MS = 280L
+    const val WARM_PASS_PER_APP_RESIZE_WAIT_MS = 380L
+
+    data class WarmPassAppStatus(
+        val eligible: Boolean,
+        val activated: Boolean,
+        val placed: Boolean,
+        val outcome: AppLaunchOutcome,
+    )
+
+    data class WarmPassSummary(
+        val activatedTasks: Int,
+        val placedTasks: Int,
+        val failedTasks: Int,
+    )
+
+    /**
+     * Mandatory warm pass executes whenever Pass 1 was not aborted (e.g. DeX disconnect /
+     * Shizuku loss) and at least one app is eligible — NEVER skipped just because Pass 1
+     * reported all windows as LAUNCHED_AND_PLACED.
+     */
+    fun shouldRunWarmPass(
+        abortedReason: String,
+        eligibleAppCount: Int,
+    ): Boolean = abortedReason.isEmpty() && eligibleAppCount > 0
+
+    /**
+     * Keeps the transition settle wait inside [minWaitMs]..[maxWaitMs]: finishes at [minWaitMs]
+     * when idle, and extends only while the display still reports an active window transition.
+     */
+    fun shouldExtendWarmSettle(
+        elapsedSettleMs: Long,
+        transitionActive: Boolean,
+        minWaitMs: Long = WARM_PASS_INITIAL_SETTLE_MS,
+        maxWaitMs: Long = WARM_PASS_MAX_SETTLE_MS,
+    ): Boolean {
+        if (elapsedSettleMs < minWaitMs) return true
+        return elapsedSettleMs < maxWaitMs && transitionActive
+    }
+
+    /**
+     * In Pass 2 (Mandatory Warm Placement), always re-apply freeform bounds even when
+     * ActivityTaskManager already reports matching bounds, to force WMShell/One UI commit.
+     */
+    fun shouldForceReapplyInWarmPass(
+        requestedMode: Int,
+        requestedBounds: PixelRect?,
+    ): Boolean = requestedMode == WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM && requestedBounds != null
+
+    /** Computes honest aggregate Pass 2 counters across all profile apps. */
+    fun summarizeWarmPass(statuses: List<WarmPassAppStatus>): WarmPassSummary {
+        var activated = 0
+        var placed = 0
+        var failed = 0
+        for (s in statuses) {
+            if (!s.eligible) continue
+            if (s.activated) activated++
+            if (s.placed) placed++
+            if (s.outcome != AppLaunchOutcome.LAUNCHED_AND_PLACED) failed++
+        }
+        return WarmPassSummary(
+            activatedTasks = activated,
+            placedTasks = placed,
+            failedTasks = failed,
+        )
+    }
+}

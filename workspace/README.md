@@ -2,14 +2,14 @@
 
 Independent dynamic feature module for **DexAdvanced** providing Samsung DeX application workspace profiles, target display verification, window layout management, grouped launching, and optional auto-launch on Samsung DeX entry via Shizuku (`UID 2000`).
 
-## Scope (`0.1.0-dev.7`)
+## Scope (`0.1.0-dev.8`)
 
 - Create, rename, change icon, duplicate, delete, and remember selected workspace profiles.
 - Exclusive **Auto-launch on DeX entry** (`Tự mở khi vào DeX`) Material 3 switch per profile: at most one profile can be enabled at a time, saved immediately without affecting unsaved layout drafts, launching once per new Samsung DeX session while the DexAdvanced process is active.
 - Three-card responsive layout: wide Samsung DeX screens stack **Profiles** and **Apps** in the left column next to the **Profile Detail & Preview** card on the right; narrow phone screens display **Profiles → Apps → Profile Detail** vertically with full-page scrolling.
 - Dedicated **Apps** card with `0/5`–`5/5` counter, real icons & labels (stored by `packageName` + `className`), smooth animated drag-to-reorder and arrow-button reordering using measured row heights, region editing, removal, uninstalled-app detection, and a centralized `MAX_APPS_PER_PROFILE = 5` cap enforced in UI and core logic without mutating legacy profiles exceeding 5 apps.
 - Side-by-side **Target display** and **Window layout** dropdown selectors in a 50:50 row (responsive stack on very narrow widths or large font scales), supporting all six window layouts (`Fullscreen`, `Two columns`, `Three columns`, `One main, two secondary`, `Four windows`, and `Custom`) with aspect-ratio-accurate interactive preview and normalized `[0..1]` bounds.
-- Six-stage single-flight workspace launch (shared by manual launch and DeX auto-launch): preflight snapshot → group app launch/reuse → adaptive initial stabilization → selective system task activation (`moveTaskToFront` / optional `WCT.reorder`) and placement-only adjustment → post-placement group verification & bounded reconciliation (fresh `dumpsys activity activities` + read-only `dumpsys window windows` frame/focus correlation, root-task change tracking, consecutive post-placement stability) → expanded Stage 6 recovery (late, misplaced, root-task-changed, and frame-offset tasks) with multi-line TXT diagnostics.
+- Single-flight **Dual-pass Workspace Launch** (shared by manual launch and DeX auto-launch): **Pass 1** (Cold/Warm launch, stabilization, initial placement, and reconciliation) → non-blocking transition settle wait (`1000–1500 ms`) → **Pass 2** (mandatory warm placement with its own independent budget: refreshes live tasks/Desks/window frames, re-activates existing tasks via system APIs without duplicating or restarting apps, unconditionally re-applies bounds even when ATM already reports matching bounds, and verifies final state) with non-truncated multi-line TXT diagnostics.
 - Optional **Capture current layout** shown only when runtime capability checks verify live task bounds can be read on the target display, with a selection dialog when more than 5 windows are open.
 
 ## Samsung DeX Technical Architecture (Android 12–17 / One UI 180000 / Shell UID 2000)

@@ -578,4 +578,58 @@ class WorkspaceReconcileEngineTest {
         assertTrue(tracker.observe(t, 4, true, 450L, targetDeskId = -1, windowFrame = null, windowFrameStatus = "unreadable").stabilized)
         assertEquals("unreadable", tracker.lastWindowFrameStatus)
     }
+
+    @Test
+    fun dualPassAlwaysRunsWarmPassWhenPass1NotAbortedAndStopsOnDisconnect() {
+        // Must run unconditionally even when all 5 apps passed Pass 1 cleanly
+        assertTrue(WorkspaceDualPassPolicy.shouldRunWarmPass(abortedReason = "", eligibleAppCount = 5))
+        assertTrue(WorkspaceDualPassPolicy.shouldRunWarmPass(abortedReason = "", eligibleAppCount = 1))
+
+        // Must NOT run when DeX disconnected / Shizuku lost / no eligible apps
+        assertFalse(WorkspaceDualPassPolicy.shouldRunWarmPass(abortedReason = "aborted_display_disconnected", eligibleAppCount = 5))
+        assertFalse(WorkspaceDualPassPolicy.shouldRunWarmPass(abortedReason = "aborted_shizuku_lost", eligibleAppCount = 3))
+        assertFalse(WorkspaceDualPassPolicy.shouldRunWarmPass(abortedReason = "", eligibleAppCount = 0))
+    }
+
+    @Test
+    fun dualPassSettleWaitStaysWithin800To1500MsRangeAndExtendsOnlyWhenTransitionActive() {
+        assertTrue(WorkspaceDualPassPolicy.WARM_PASS_INITIAL_SETTLE_MS in 800L..1_500L)
+        assertTrue(WorkspaceDualPassPolicy.WARM_PASS_MAX_SETTLE_MS in 800L..1_500L)
+        assertTrue(WorkspaceDualPassPolicy.shouldExtendWarmSettle(elapsedSettleMs = 600L, transitionActive = false))
+        assertFalse(WorkspaceDualPassPolicy.shouldExtendWarmSettle(elapsedSettleMs = 1_000L, transitionActive = false))
+        assertTrue(WorkspaceDualPassPolicy.shouldExtendWarmSettle(elapsedSettleMs = 1_100L, transitionActive = true))
+        assertFalse(WorkspaceDualPassPolicy.shouldExtendWarmSettle(elapsedSettleMs = 1_500L, transitionActive = true))
+    }
+
+    @Test
+    fun dualPassForcesReapplyForFreeformBoundsAndSummarizesFiveAppProfileAccurately() {
+        val bounds = PixelRect(1043, 104, 1693, 502)
+        assertTrue(
+            WorkspaceDualPassPolicy.shouldForceReapplyInWarmPass(
+                requestedMode = WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM,
+                requestedBounds = bounds,
+            ),
+        )
+        assertFalse(
+            WorkspaceDualPassPolicy.shouldForceReapplyInWarmPass(
+                requestedMode = WorkspaceLayoutEngine.WINDOWING_MODE_FULLSCREEN,
+                requestedBounds = null,
+            ),
+        )
+
+        // 5-app profile: 4 placed cleanly, 1 unverified/failed, plus 1 ineligible entry ignored
+        val summary = WorkspaceDualPassPolicy.summarizeWarmPass(
+            listOf(
+                WorkspaceDualPassPolicy.WarmPassAppStatus(eligible = true, activated = true, placed = true, outcome = AppLaunchOutcome.LAUNCHED_AND_PLACED),
+                WorkspaceDualPassPolicy.WarmPassAppStatus(eligible = true, activated = true, placed = true, outcome = AppLaunchOutcome.LAUNCHED_AND_PLACED),
+                WorkspaceDualPassPolicy.WarmPassAppStatus(eligible = true, activated = true, placed = true, outcome = AppLaunchOutcome.LAUNCHED_AND_PLACED),
+                WorkspaceDualPassPolicy.WarmPassAppStatus(eligible = true, activated = true, placed = true, outcome = AppLaunchOutcome.LAUNCHED_AND_PLACED),
+                WorkspaceDualPassPolicy.WarmPassAppStatus(eligible = true, activated = false, placed = false, outcome = AppLaunchOutcome.LAUNCHED_UNVERIFIED),
+                WorkspaceDualPassPolicy.WarmPassAppStatus(eligible = false, activated = false, placed = false, outcome = AppLaunchOutcome.NOT_INSTALLED),
+            ),
+        )
+        assertEquals(4, summary.activatedTasks)
+        assertEquals(4, summary.placedTasks)
+        assertEquals(1, summary.failedTasks)
+    }
 }

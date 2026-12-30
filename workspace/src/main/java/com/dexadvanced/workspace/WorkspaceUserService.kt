@@ -712,6 +712,7 @@ class WorkspaceUserService @JvmOverloads constructor(
         var reconcileStatus: String = "pending",
         var adjustmentCount: Int = 0,
         var everMatchedBounds: Boolean = false,
+        var pass1BeforeBounds: PixelRect? = null,
         var lastBoundsAfterAdjust: PixelRect? = null,
         var repeatedUnchangedResizeBounds: Boolean = false,
         var lastWindowFrame: PixelRect? = null,
@@ -737,20 +738,22 @@ class WorkspaceUserService @JvmOverloads constructor(
     }
 
     /**
-     * Stages 3-6 (DEV7):
+     * Stages 3-6 (DEV7/DEV8):
      * - Adaptive initial stabilization (fast exit for healthy apps; tracks rootTask/desk/mode/bounds).
      * - Selective system task activation (`moveTaskToFront` / optional `WCT.reorder`) only for tasks
      *   whose transition is incomplete (never simulated click/touch; never steals focus needlessly).
      * - Placement-only pass that resets post-placement stability after every edit or activation.
      * - Group reconciliation with fresh `dumpsys activity activities` + once-per-pass read-only
-     *   `dumpsys window windows` correlation (task bounds vs window frame, focus, transition state),
-     *   requiring consecutive stable post-placement snapshots before concluding `VERIFIED_OK`.
-     * - Expanded Stage 6 recovery covering late tasks, misplaced existing tasks, rootTaskId changes,
-     *   reverted bounds, frame-offset desync after focus, and unstabilized tasks.
+     *   `dumpsys window windows` correlation.
+     * - When `passMode == "warm_placement"`, executes DEV8 Pass 2 (Mandatory Warm Placement) with its
+     *   own independent budget: activates existing tasks and unconditionally re-applies bounds.
      */
     override fun reconcileWorkspaceApps(requestJson: String?): String = withShellIdentity {
         val req = runCatching { JSONObject(requestJson.orEmpty()) }.getOrNull()
             ?: return@withShellIdentity errorReply("INVALID_REQUEST", "Malformed reconcile request JSON")
+        if (req.optString("passMode", "") == "warm_placement") {
+            return@withShellIdentity runWarmPlacementPass(req)
+        }
         val targetDisplayId = req.optInt("targetDisplayId", -1)
         val itemsArr = req.optJSONArray("items")
         if (targetDisplayId < 0 || itemsArr == null) {
@@ -1003,6 +1006,7 @@ class WorkspaceUserService @JvmOverloads constructor(
                 }
                 if (remainingBudgetMs() < 600L) break
                 val task = s.currentTask ?: continue
+                if (s.pass1BeforeBounds == null) s.pass1BeforeBounds = task.bounds
                 val beforeMode = task.windowingMode
                 val beforeRoot = task.rootTaskId
                 applyPlacementForState(s, task, targetDisplayId, targetDeskId, isReconcilePass = false)
@@ -1509,6 +1513,12 @@ class WorkspaceUserService @JvmOverloads constructor(
                     put("actualRight", b.right)
                     put("actualBottom", b.bottom)
                 }
+                s.pass1BeforeBounds?.let { b0 ->
+                    put("pass1BeforeLeft", b0.left)
+                    put("pass1BeforeTop", b0.top)
+                    put("pass1BeforeRight", b0.right)
+                    put("pass1BeforeBottom", b0.bottom)
+                }
                 put("detail", s.notes.joinToString(";").take(320))
             }
             resultsArray.put(itemJson)
@@ -1526,6 +1536,466 @@ class WorkspaceUserService @JvmOverloads constructor(
             put("reconcilePasses", reconcilePasses)
             put("reconcileAdjustedCount", reconcileAdjustedCount)
             put("reconcileStopReason", reconcileStopReason)
+            put("finalVerificationStatus", finalVerificationStatus)
+            put("abortedReason", abortedReason)
+            put("results", resultsArray)
+        }.toString()
+    }
+
+    /**
+     * DEV8 Pass 2: Mandatory Warm Placement.
+     * Runs with its own independent budget (`WARM_PASS_BUDGET_MS`), reproducing the exact effect
+     * of pressing "Open workspace" a second time on already-running tasks without relaunching apps,
+     * force-stopping, creating duplicates, or simulating clicks/touches.
+     *
+     * Key behaviors:
+     * - Checks DeX display connectivity before starting and before every app.
+     * - Reads fresh tasks, root tasks, Desks, and WindowManager snapshot.
+     * - Activates each existing task via legitimate system API (`moveTaskToFront` / `WCT.reorder`).
+     * - Unconditionally re-applies requested freeform bounds (`forceReapply = true`) — NEVER skips
+     *   simply because ActivityTaskManager currently reports matching bounds.
+     * - Performs a fresh final authoritative read after all warm placements complete.
+     */
+    private fun runWarmPlacementPass(req: JSONObject): String {
+        val targetDisplayId = req.optInt("targetDisplayId", -1)
+        val itemsArr = req.optJSONArray("items")
+        if (targetDisplayId < 0 || itemsArr == null) {
+            return errorReply("INVALID_PARAMS", "Missing displayId or items")
+        }
+
+        val workArea = if (req.has("workLeft") && req.has("workRight")) {
+            PixelRect(
+                req.optInt("workLeft", 0),
+                req.optInt("workTop", 0),
+                req.optInt("workRight", 0),
+                req.optInt("workBottom", 0),
+            ).takeIf { it.isValid }
+        } else null
+
+        val passStartNs = System.nanoTime()
+        val passDeadlineNs = passStartNs + WorkspaceDualPassPolicy.WARM_PASS_BUDGET_MS * 1_000_000L
+        fun remainingMs(): Long = ((passDeadlineNs - System.nanoTime()) / 1_000_000L).coerceAtLeast(0L)
+
+        var targetDeskId = req.optInt("targetDeskId", -1)
+        var deskSource = if (targetDeskId > 0) "pass1" else "none"
+        var deskCountOnDisplay = if (targetDeskId > 0) 1 else 0
+        var deskAmbiguous = false
+        var abortedReason = ""
+        var settleExtraMs = 0L
+
+        fun updateDesks(dumpOutput: String) {
+            val res = WorkspaceTaskParser.parseDesksDetailed(dumpOutput, targetDisplayId)
+            if (res.source != "none") deskSource = res.source
+            deskCountOnDisplay = res.displayDeskCount
+            deskAmbiguous = res.ambiguous
+            val resolved = WorkspaceTaskParser.resolveDeskIdForDisplay(res.desks, targetDisplayId)
+            if (resolved > 0) targetDeskId = resolved
+        }
+
+        // Optional bounded extension of the settle wait (1000ms already elapsed in launcher) up to 1500ms
+        // ONLY while WindowManager reports an active display transition.
+        var winSnap = readWindowSnapshot(null)
+        val extraCapMs = (WorkspaceDualPassPolicy.WARM_PASS_MAX_SETTLE_MS - WorkspaceDualPassPolicy.WARM_PASS_INITIAL_SETTLE_MS)
+            .coerceAtLeast(0L)
+        while (settleExtraMs < extraCapMs &&
+            winSnap.readable &&
+            winSnap.transitionActiveByDisplay[targetDisplayId] == true
+        ) {
+            if (!isDisplayActive(targetDisplayId)) {
+                abortedReason = "aborted_display_disconnected"
+                break
+            }
+            val step = minOf(WorkspaceDualPassPolicy.WARM_PASS_SETTLE_POLL_MS, extraCapMs - settleExtraMs)
+            sleepQuietly(step)
+            settleExtraMs += step
+            winSnap = readWindowSnapshot(null)
+        }
+
+        data class WarmItemState(
+            val index: Int,
+            val pkg: String,
+            val cls: String,
+            val requestedMode: Int,
+            val requestedBounds: PixelRect?,
+            val started: Boolean,
+            val reused: Boolean,
+            val beforeTaskId: Int,
+            val beforeRootTaskId: Int,
+            val pass1TaskId: Int,
+            val pass1RootTaskId: Int,
+            val preLaunchTaskIds: Set<Int>,
+            val notes: MutableList<String> = mutableListOf(),
+            var trackedTaskId: Int = if (pass1TaskId > 0) pass1TaskId else beforeTaskId,
+            var p2BeforeBounds: PixelRect? = null,
+            var p2BeforeRootTaskId: Int = -1,
+            var activated: Boolean = false,
+            var activationMethod: String = "",
+            var activationCount: Int = 0,
+            var placed: Boolean = false,
+            var resizeAttempted: Boolean = false,
+            var resizeMethod: String = "none",
+            val resizeMethodsUsed: LinkedHashSet<String> = LinkedHashSet(),
+            var fallbackResult: String = "not_needed",
+            var lastBoundsAfterAdjust: PixelRect? = null,
+            var repeatedUnchangedResizeBounds: Boolean = false,
+            var warmResult: String = "pending",
+        )
+
+        val states = buildList(itemsArr.length()) {
+            for (i in 0 until itemsArr.length()) {
+                val it = itemsArr.optJSONObject(i) ?: continue
+                val pkg = it.optString("packageName", "").trim()
+                val cls = it.optString("className", "").trim()
+                val reqMode = it.optInt("targetWindowingMode", WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM)
+                val reqBounds = if (it.optBoolean("applyBounds", false) && it.has("left") && it.has("right")) {
+                    PixelRect(
+                        it.optInt("left", 0),
+                        it.optInt("top", 0),
+                        it.optInt("right", 0),
+                        it.optInt("bottom", 0),
+                    ).takeIf { r -> r.isValid }
+                } else null
+                val preIds = HashSet<Int>()
+                val preArr = it.optJSONArray("preLaunchTaskIds")
+                if (preArr != null) {
+                    for (j in 0 until preArr.length()) {
+                        val id = preArr.optInt(j, -1)
+                        if (id > 0) preIds.add(id)
+                    }
+                }
+                add(
+                    WarmItemState(
+                        index = i,
+                        pkg = pkg,
+                        cls = cls,
+                        requestedMode = reqMode,
+                        requestedBounds = reqBounds,
+                        started = it.optBoolean("started", false),
+                        reused = it.optBoolean("reusedExistingTask", false),
+                        beforeTaskId = it.optInt("beforeTaskId", -1),
+                        beforeRootTaskId = it.optInt("beforeRootTaskId", -1),
+                        pass1TaskId = it.optInt("pass1TaskId", -1),
+                        pass1RootTaskId = it.optInt("pass1RootTaskId", -1),
+                        preLaunchTaskIds = preIds,
+                    ),
+                )
+            }
+        }
+
+        // Read fresh live tasks, root tasks, Desks, and WindowManager state before Pass 2 begins.
+        var initialReadable = false
+        var initialTasks: List<WorkspaceTaskParser.ParsedTask> = emptyList()
+        if (abortedReason.isEmpty()) {
+            if (!isDisplayActive(targetDisplayId)) {
+                abortedReason = "aborted_display_disconnected"
+            } else {
+                val initDump = runShell(4, "/system/bin/dumpsys", "activity", "activities")
+                if (initDump.exitCode == 0 && initDump.output.isNotBlank()) {
+                    initialReadable = true
+                    initialTasks = WorkspaceTaskParser.parseActiveTasks(initDump.output)
+                    updateDesks(initDump.output)
+                } else {
+                    abortedReason = "warm_initial_dumpsys_unreadable"
+                }
+            }
+        }
+
+        var anyPlacementSent = false
+        if (abortedReason.isEmpty() && initialReadable) {
+            for (s in states) {
+                if (!isDisplayActive(targetDisplayId)) {
+                    abortedReason = "aborted_display_disconnected"
+                    break
+                }
+                if (remainingMs() < 450L) {
+                    s.warmResult = "budget_exhausted"
+                    continue
+                }
+                val liveTask = WorkspaceTaskParser.selectBestTask(
+                    tasks = initialTasks,
+                    packageName = s.pkg,
+                    className = s.cls,
+                    preferredDisplayId = targetDisplayId,
+                    preferredTaskId = s.trackedTaskId,
+                    preLaunchTaskIds = s.preLaunchTaskIds,
+                    targetDeskId = targetDeskId,
+                )
+                if (liveTask == null) {
+                    s.warmResult = "task_missing"
+                    s.notes.add("p2_task_missing")
+                    continue
+                }
+
+                s.trackedTaskId = liveTask.taskId
+                s.p2BeforeBounds = liveTask.bounds
+                s.p2BeforeRootTaskId = liveTask.rootTaskId
+
+                val wantsFreeform = s.requestedMode == WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM
+                val expectedModeName = if (wantsFreeform) "freeform" else "fullscreen"
+                var active = liveTask
+
+                // 1. Reproduce warm second-launch activation on existing task (NO restart, NO force-stop, NO click).
+                val actMethod = activateTask(active.taskId, s.notes, allowWctReorder = true)
+                if (actMethod != null) {
+                    s.activated = true
+                    s.activationMethod = actMethod
+                    s.activationCount++
+                    sleepQuietly(WorkspaceDualPassPolicy.WARM_PASS_POST_ACTIVATE_DELAY_MS)
+                } else {
+                    s.notes.add("p2_activate_failed")
+                }
+
+                // 2. Ensure target display & active Desk (restore from MinimizedDesk or move to active Desk).
+                val wrongDesk = wantsFreeform && targetDeskId > 0 && active.rootTaskId > 0 && active.rootTaskId != targetDeskId
+                if (active.displayId != targetDisplayId || active.isMinimizedDesk || wrongDesk) {
+                    if (moveExistingTaskToDisplay(active, targetDisplayId, targetDeskId, s.notes)) {
+                        active = awaitTaskOnDisplay(
+                            pkg = s.pkg,
+                            cls = s.cls,
+                            preferredTaskId = active.taskId,
+                            preLaunchTaskIds = s.preLaunchTaskIds,
+                            targetDisplayId = targetDisplayId,
+                            maxWaitMs = 600L,
+                            targetDeskId = targetDeskId,
+                        ) ?: active
+                        s.trackedTaskId = active.taskId
+                        anyPlacementSent = true
+                    }
+                }
+
+                if (active.displayId != targetDisplayId || active.isMinimizedDesk || !active.isLeafStandardTask) {
+                    s.warmResult = "wrong_display_or_minimized"
+                    continue
+                }
+
+                // 3. Ensure target windowing mode before applying bounds.
+                if (!active.windowingMode.equals(expectedModeName, ignoreCase = true)) {
+                    active = ensureWindowingModeVerified(
+                        task = active,
+                        targetDisplayId = targetDisplayId,
+                        targetDeskId = targetDeskId,
+                        requestedMode = s.requestedMode,
+                        expectedModeName = expectedModeName,
+                        notes = s.notes,
+                        cls = s.cls,
+                        preLaunchTaskIds = s.preLaunchTaskIds,
+                    )
+                    s.trackedTaskId = active.taskId
+                    anyPlacementSent = true
+                }
+
+                // 4. Unconditionally re-apply requested freeform bounds (NEVER skip even if ATM reports matched!).
+                val reqBounds = s.requestedBounds
+                if (WorkspaceDualPassPolicy.shouldForceReapplyInWarmPass(s.requestedMode, reqBounds) &&
+                    reqBounds != null &&
+                    active.displayId == targetDisplayId &&
+                    !active.isMinimizedDesk &&
+                    active.windowingMode.equals("freeform", ignoreCase = true)
+                ) {
+                    val res = applyAndVerifyTaskBoundsDetailed(
+                        initialTask = active,
+                        pkg = s.pkg,
+                        cls = s.cls,
+                        preLaunchTaskIds = s.preLaunchTaskIds,
+                        targetDisplayId = targetDisplayId,
+                        requestedBounds = reqBounds,
+                        notes = s.notes,
+                        skipPostSettleRetry = true,
+                        targetDeskId = targetDeskId,
+                        forceReapply = true,
+                        reorderOnWct = true,
+                        perStrategyWaitMs = WorkspaceDualPassPolicy.WARM_PASS_PER_APP_RESIZE_WAIT_MS,
+                    )
+                    s.trackedTaskId = res.task.taskId
+                    s.resizeAttempted = res.resizeAttempted
+                    s.placed = res.resizeAttempted
+                    s.resizeMethodsUsed.addAll(res.methodsTried)
+                    s.resizeMethod = res.method
+                    s.fallbackResult = res.fallbackResult
+                    s.lastBoundsAfterAdjust = res.task.bounds
+                    if (res.resizeAttempted && liveTask.bounds == res.task.bounds &&
+                        !WorkspaceTaskParser.boundsMatches(reqBounds, res.task.bounds)
+                    ) {
+                        s.repeatedUnchangedResizeBounds = true
+                    }
+                    anyPlacementSent = true
+                    s.warmResult = if (res.resizeAttempted) "reapplied" else "reapply_not_sent"
+                } else if (!wantsFreeform && active.windowingMode.equals("fullscreen", ignoreCase = true)) {
+                    s.placed = s.activated
+                    s.warmResult = "fullscreen_activated"
+                } else {
+                    s.warmResult = "mode_not_ready:${active.windowingMode}"
+                }
+            }
+        }
+
+        // Wait briefly for WMShell/One UI to settle all Pass 2 transactions, then perform fresh final verification.
+        if (abortedReason.isEmpty() && anyPlacementSent) {
+            sleepQuietly(WorkspaceDualPassPolicy.WARM_PASS_POST_GROUP_DELAY_MS)
+        }
+
+        var finalReadable = false
+        var finalTasks: List<WorkspaceTaskParser.ParsedTask> = emptyList()
+        var finalVerificationStatus = if (abortedReason.isNotEmpty()) "aborted:$abortedReason" else "dumpsys_unreadable"
+
+        if (abortedReason.isEmpty() || abortedReason == "warm_initial_dumpsys_unreadable") {
+            for (attempt in 1..2) {
+                val dump = runShell(4, "/system/bin/dumpsys", "activity", "activities")
+                if (dump.exitCode == 0 && dump.output.isNotBlank()) {
+                    finalReadable = true
+                    finalTasks = WorkspaceTaskParser.parseActiveTasks(dump.output)
+                    updateDesks(dump.output)
+                    winSnap = readWindowSnapshot(null)
+                    finalVerificationStatus = if (attempt == 1) "warm_verified_live" else "warm_verified_retry_$attempt"
+                    break
+                }
+                if (attempt < 2 && remainingMs() >= 250L) sleepQuietly(180L)
+            }
+        }
+
+        val focusedComponent = winSnap.focusedByDisplay[targetDisplayId].orEmpty()
+        val displayTransitionActive = winSnap.transitionActiveByDisplay[targetDisplayId]
+        val windowReadStatus = if (winSnap.readable) "ok" else "unreadable"
+
+        val resultsArray = JSONArray()
+        val summaryInputs = mutableListOf<WorkspaceDualPassPolicy.WarmPassAppStatus>()
+
+        for (s in states) {
+            // Never fall back to stale snapshots when final dumpsys read failed!
+            val verifiedTask = if (finalReadable) {
+                WorkspaceTaskParser.selectBestTask(
+                    tasks = finalTasks,
+                    packageName = s.pkg,
+                    className = s.cls,
+                    preferredDisplayId = targetDisplayId,
+                    preferredTaskId = s.trackedTaskId,
+                    preLaunchTaskIds = s.preLaunchTaskIds,
+                    targetDeskId = targetDeskId,
+                )
+            } else null
+
+            val winState = if (verifiedTask != null) {
+                WorkspaceTaskParser.findWindowForTask(winSnap, verifiedTask, targetDisplayId)
+            } else null
+            val frameEval = if (verifiedTask != null) {
+                WorkspaceTaskParser.evaluateWindowFrameSync(
+                    taskBounds = verifiedTask.bounds,
+                    windowState = winState,
+                    taskDisplayId = verifiedTask.displayId,
+                    snapshotReadable = winSnap.readable,
+                )
+            } else {
+                WorkspaceTaskParser.WindowFrameEvaluation(if (winSnap.readable) "not_found" else "unreadable")
+            }
+
+            val classification = if (abortedReason.isNotEmpty() && !finalReadable) {
+                WorkspaceTaskParser.PlacementClassification(
+                    outcome = if (s.started) AppLaunchOutcome.LAUNCHED_UNVERIFIED else AppLaunchOutcome.LAUNCH_FAILED,
+                    reason = abortedReason,
+                )
+            } else {
+                WorkspaceTaskParser.classifyPlacementOutcomeDetailed(
+                    started = s.started,
+                    targetDisplayId = targetDisplayId,
+                    requestedWindowingMode = s.requestedMode,
+                    requestedBounds = s.requestedBounds,
+                    verifiedTask = verifiedTask,
+                    dumpsysReadable = finalReadable,
+                    resizeAttempted = s.resizeAttempted,
+                    workArea = workArea,
+                    repeatedUnchangedResizeBounds = s.repeatedUnchangedResizeBounds,
+                )
+            }
+
+            val finalWarmResult = when {
+                !finalReadable -> "final_unreadable"
+                classification.outcome == AppLaunchOutcome.LAUNCHED_AND_PLACED && s.placed -> "ok_reapplied"
+                classification.outcome == AppLaunchOutcome.LAUNCHED_AND_PLACED -> "ok_verified"
+                else -> "${s.warmResult}:${classification.reason}"
+            }
+
+            summaryInputs.add(
+                WorkspaceDualPassPolicy.WarmPassAppStatus(
+                    eligible = true,
+                    activated = s.activated,
+                    placed = s.placed,
+                    outcome = classification.outcome,
+                ),
+            )
+
+            val rootChanged = (s.pass1RootTaskId > 0 && verifiedTask != null && verifiedTask.rootTaskId > 0 &&
+                s.pass1RootTaskId != verifiedTask.rootTaskId) ||
+                (s.p2BeforeRootTaskId > 0 && verifiedTask != null && verifiedTask.rootTaskId > 0 &&
+                    s.p2BeforeRootTaskId != verifiedTask.rootTaskId)
+
+            val itemJson = JSONObject().apply {
+                put("index", s.index)
+                put("outcome", classification.outcome.name)
+                put("classificationReason", classification.reason)
+                put("taskId", verifiedTask?.taskId ?: -1)
+                put("beforeTaskId", s.beforeTaskId)
+                put("beforeRootTaskId", s.beforeRootTaskId)
+                put("actualRootTaskId", verifiedTask?.rootTaskId ?: -1)
+                put("rootTaskChanges", if (rootChanged) 1 else 0)
+                put("deskId", verifiedTask?.rootTaskId ?: targetDeskId)
+                put("reusedExistingTask", s.reused)
+                put("actualComponent", verifiedTask?.component.orEmpty())
+                put("actualDisplayId", verifiedTask?.displayId ?: -1)
+                put("actualWindowingMode", verifiedTask?.windowingMode ?: "unknown")
+                put("windowFrameStatus", frameEval.status)
+                winState?.frame?.let { wf ->
+                    put("windowFrameLeft", wf.left)
+                    put("windowFrameTop", wf.top)
+                    put("windowFrameRight", wf.right)
+                    put("windowFrameBottom", wf.bottom)
+                }
+                winState?.focused?.let { put("windowFocused", it) }
+                if (winSnap.readable) {
+                    put("windowTransitionActive", (displayTransitionActive == true) || frameEval.status == "transitioning")
+                }
+                put("activationMethod", s.activationMethod)
+                put("activationCount", s.activationCount)
+                put("warmPassActivated", s.activated)
+                put("warmPassPlaced", s.placed)
+                put("warmPassResult", finalWarmResult)
+                put("resizeMethod", s.resizeMethod)
+                put("resizeMethods", s.resizeMethodsUsed.joinToString(","))
+                put("fallbackResult", s.fallbackResult)
+                put("postPlacementStable", finalReadable && classification.outcome == AppLaunchOutcome.LAUNCHED_AND_PLACED)
+                put("reconcileResult", finalWarmResult)
+                put("finalVerificationStatus", finalVerificationStatus)
+                s.p2BeforeBounds?.let { b0 ->
+                    put("pass2BeforeLeft", b0.left)
+                    put("pass2BeforeTop", b0.top)
+                    put("pass2BeforeRight", b0.right)
+                    put("pass2BeforeBottom", b0.bottom)
+                }
+                verifiedTask?.bounds?.let { b1 ->
+                    put("actualLeft", b1.left)
+                    put("actualTop", b1.top)
+                    put("actualRight", b1.right)
+                    put("actualBottom", b1.bottom)
+                }
+                put("detail", s.notes.joinToString(";").take(260))
+            }
+            resultsArray.put(itemJson)
+        }
+
+        val summary = WorkspaceDualPassPolicy.summarizeWarmPass(summaryInputs)
+        return JSONObject().apply {
+            put("ok", true)
+            put("targetDeskId", targetDeskId)
+            put("deskSource", deskSource)
+            put("deskCountOnDisplay", deskCountOnDisplay)
+            put("deskAmbiguous", deskAmbiguous)
+            put("focusedComponent", focusedComponent)
+            put("windowReadStatus", windowReadStatus)
+            if (displayTransitionActive != null) put("displayTransitionActive", displayTransitionActive)
+            put("warmPassExecuted", true)
+            put("warmPassActivatedTasks", summary.activatedTasks)
+            put("warmPassPlacedTasks", summary.placedTasks)
+            put("warmPassFailedTasks", summary.failedTasks)
+            put("warmPassSettleExtraMs", settleExtraMs)
             put("finalVerificationStatus", finalVerificationStatus)
             put("abortedReason", abortedReason)
             put("results", resultsArray)
@@ -2031,11 +2501,17 @@ class WorkspaceUserService @JvmOverloads constructor(
         notes: MutableList<String>,
         skipPostSettleRetry: Boolean,
         targetDeskId: Int = -1,
+        forceReapply: Boolean = false,
+        reorderOnWct: Boolean = false,
+        perStrategyWaitMs: Long = 420L,
     ): ResizeExecutionResult {
         var current = initialTask
-        if (WorkspaceTaskParser.boundsMatches(requestedBounds, current.bounds)) {
+        if (!forceReapply && WorkspaceTaskParser.boundsMatches(requestedBounds, current.bounds)) {
             notes.add("bounds_already_matched")
             return ResizeExecutionResult(current, "already_matched", "not_needed", resizeAttempted = false)
+        }
+        if (forceReapply && WorkspaceTaskParser.boundsMatches(requestedBounds, current.bounds)) {
+            notes.add("force_reapply_matched")
         }
 
         var lastMethod = "none"
@@ -2049,12 +2525,13 @@ class WorkspaceUserService @JvmOverloads constructor(
             windowingMode = WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM,
             bounds = requestedBounds,
             notes = notes,
+            reorderToTop = reorderOnWct,
         )
         if (wctSent) {
             attempted = true
             lastMethod = "wct"
             methodsTried.add("wct")
-            current = awaitBoundsMatchOrSettle(pkg, cls, preLaunchTaskIds, current, targetDisplayId, requestedBounds, maxWaitMs = 420L, targetDeskId = targetDeskId)
+            current = awaitBoundsMatchOrSettle(pkg, cls, preLaunchTaskIds, current, targetDisplayId, requestedBounds, maxWaitMs = perStrategyWaitMs, targetDeskId = targetDeskId)
             if (WorkspaceTaskParser.boundsMatches(requestedBounds, current.bounds)) {
                 notes.add("verified=wct")
                 return ResizeExecutionResult(current, "wct", "primary_ok", resizeAttempted = true, methodsTried = methodsTried)
@@ -2067,7 +2544,7 @@ class WorkspaceUserService @JvmOverloads constructor(
             attempted = true
             lastMethod = "atm_user_forced"
             methodsTried.add("atm_user_forced")
-            current = awaitBoundsMatchOrSettle(pkg, cls, preLaunchTaskIds, current, targetDisplayId, requestedBounds, maxWaitMs = 420L, targetDeskId = targetDeskId)
+            current = awaitBoundsMatchOrSettle(pkg, cls, preLaunchTaskIds, current, targetDisplayId, requestedBounds, maxWaitMs = perStrategyWaitMs, targetDeskId = targetDeskId)
             if (WorkspaceTaskParser.boundsMatches(requestedBounds, current.bounds)) {
                 notes.add("verified=atm_user_forced")
                 return ResizeExecutionResult(current, "atm_user_forced", "fallback_atm_ok", resizeAttempted = true, methodsTried = methodsTried)
@@ -2080,7 +2557,7 @@ class WorkspaceUserService @JvmOverloads constructor(
             attempted = true
             lastMethod = "am_resize"
             methodsTried.add("am_resize")
-            current = awaitBoundsMatchOrSettle(pkg, cls, preLaunchTaskIds, current, targetDisplayId, requestedBounds, maxWaitMs = 420L, targetDeskId = targetDeskId)
+            current = awaitBoundsMatchOrSettle(pkg, cls, preLaunchTaskIds, current, targetDisplayId, requestedBounds, maxWaitMs = perStrategyWaitMs, targetDeskId = targetDeskId)
             if (WorkspaceTaskParser.boundsMatches(requestedBounds, current.bounds)) {
                 notes.add("verified=am_resize")
                 return ResizeExecutionResult(current, "am_resize", "fallback_am_ok", resizeAttempted = true, methodsTried = methodsTried)
@@ -2116,7 +2593,7 @@ class WorkspaceUserService @JvmOverloads constructor(
                     attempted = true
                     lastMethod = if (retriedWct) "wct_retry" else "am_resize_retry"
                     methodsTried.add(lastMethod)
-                    current = awaitBoundsMatchOrSettle(pkg, cls, preLaunchTaskIds, current, targetDisplayId, requestedBounds, maxWaitMs = 420L, targetDeskId = targetDeskId)
+                    current = awaitBoundsMatchOrSettle(pkg, cls, preLaunchTaskIds, current, targetDisplayId, requestedBounds, maxWaitMs = perStrategyWaitMs, targetDeskId = targetDeskId)
                     if (WorkspaceTaskParser.boundsMatches(requestedBounds, current.bounds)) {
                         return ResizeExecutionResult(current, lastMethod, "retry_ok", resizeAttempted = true, methodsTried = methodsTried)
                     }

@@ -277,7 +277,7 @@ object WorkspaceLauncher {
                     }
                 }
 
-                // --- Stages 3-6: Stabilize windows, activate selectively, apply layout, verify post-placement ---
+                // --- Pass 1: Cold/Warm Launch + stabilization + initial placement + reconciliation ---
                 var reconcilePasses = 0
                 var reconcileAdjustedCount = 0
                 var reconcileStopReason = ""
@@ -288,6 +288,8 @@ object WorkspaceLauncher {
                 var focusedComponent = ""
                 var windowReadStatus = "not_checked"
                 var displayTransitionActive: Boolean? = null
+                var pass1CompletedOk = false
+                val pass1ResultsBySlot = mutableMapOf<Int, AppLaunchResult>()
 
                 if (abortedReason.isEmpty() && reconcileSpecs.isNotEmpty()) {
                     val preReconcileAbort = checkMidFlightSafety(context, targetDisplay.displayId)
@@ -305,6 +307,7 @@ object WorkspaceLauncher {
                             items = reconcileSpecs.map { it.second },
                         )
                         if (groupRes.ok && groupRes.results.size == reconcileSpecs.size) {
+                            pass1CompletedOk = true
                             if (groupRes.targetDeskId > 0) detectedDeskId = groupRes.targetDeskId
                             deskSource = groupRes.deskSource
                             deskCountOnDisplay = groupRes.deskCountOnDisplay
@@ -320,12 +323,13 @@ object WorkspaceLauncher {
                                 abortedReason = groupRes.abortedReason
                             }
                             reconcileSpecs.forEachIndexed { specIdx, (slotIdx, _) ->
-                                finalBySlot[slotIdx] = groupRes.results[specIdx]
+                                val res = groupRes.results[specIdx]
+                                finalBySlot[slotIdx] = res
+                                pass1ResultsBySlot[slotIdx] = res
                             }
                         } else {
                             reconcileStopReason = "reconcile_ipc_failed"
                             finalVerificationStatus = "ipc_failed"
-                            // Reconcile IPC failed after apps were already launched: report honestly as unverified/failed.
                             reconcileSpecs.forEach { (slotIdx, spec) ->
                                 finalBySlot[slotIdx] = AppLaunchResult(
                                     app = spec.app,
@@ -347,6 +351,94 @@ object WorkspaceLauncher {
                             }
                         }
                     }
+                }
+                val firstPassDurationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+
+                // --- Settle Wait + Pass 2: Mandatory Warm Placement (runs EVEN if Pass 1 reported all placed!) ---
+                var launchPassCount = 1
+                var secondPassDurationMs = 0L
+                var warmPassExecuted = false
+                var warmPassActivatedTasks = 0
+                var warmPassPlacedTasks = 0
+                var warmPassFailedTasks = 0
+                var warmPassSettleWaitMs = 0L
+                var warmPassVerificationStatus = "not_run"
+
+                val warmCandidates = if (pass1CompletedOk) {
+                    reconcileSpecs.mapNotNull { (slotIdx, spec) ->
+                        val p1 = pass1ResultsBySlot[slotIdx] ?: return@mapNotNull null
+                        if (!spec.stage2.started && p1.taskId <= 0) return@mapNotNull null
+                        slotIdx to WorkspaceClient.WarmPassItemSpec(
+                            app = spec.app,
+                            targetWindowingMode = spec.targetWindowingMode,
+                            requestedBounds = spec.requestedBounds,
+                            stage2 = spec.stage2,
+                            pass1Result = p1,
+                        )
+                    }
+                } else {
+                    emptyList()
+                }
+
+                if (WorkspaceDualPassPolicy.shouldRunWarmPass(abortedReason, warmCandidates.size)) {
+                    val pass2StartMs = System.currentTimeMillis()
+                    // Non-blocking settle delay on coroutine dispatcher so Samsung DeX finishes window transitions.
+                    delay(WorkspaceDualPassPolicy.WARM_PASS_INITIAL_SETTLE_MS)
+                    val preWarmAbort = checkMidFlightSafety(context, targetDisplay.displayId)
+                    if (preWarmAbort != null) {
+                        abortedReason = preWarmAbort
+                        warmPassVerificationStatus = "aborted:$preWarmAbort"
+                        warmPassSettleWaitMs = (System.currentTimeMillis() - pass2StartMs).coerceAtLeast(0L)
+                    } else {
+                        launchPassCount = 2
+                        onProgress(total, total, snapshot.name)
+                        val warmRes = WorkspaceClient.warmPlaceWorkspaceApps(
+                            context = context,
+                            targetDisplayId = targetDisplay.displayId,
+                            targetDeskId = detectedDeskId,
+                            workArea = targetDisplay.workArea,
+                            items = warmCandidates.map { it.second },
+                        )
+                        if (warmRes.ok && warmRes.results.size == warmCandidates.size) {
+                            warmPassExecuted = warmRes.warmPassExecuted
+                            warmPassActivatedTasks = warmRes.warmPassActivatedTasks
+                            warmPassPlacedTasks = warmRes.warmPassPlacedTasks
+                            warmPassFailedTasks = warmRes.warmPassFailedTasks
+                            warmPassSettleWaitMs = WorkspaceDualPassPolicy.WARM_PASS_INITIAL_SETTLE_MS + warmRes.warmPassSettleExtraMs
+                            warmPassVerificationStatus = warmRes.finalVerificationStatus
+                            if (warmRes.targetDeskId > 0) detectedDeskId = warmRes.targetDeskId
+                            if (warmRes.deskSource != "none") deskSource = warmRes.deskSource
+                            deskCountOnDisplay = warmRes.deskCountOnDisplay
+                            deskAmbiguous = warmRes.deskAmbiguous
+                            if (warmRes.focusedComponent.isNotEmpty()) focusedComponent = warmRes.focusedComponent
+                            windowReadStatus = warmRes.windowReadStatus
+                            displayTransitionActive = warmRes.displayTransitionActive
+                            finalVerificationStatus = warmRes.finalVerificationStatus
+                            if (warmRes.abortedReason.isNotEmpty()) {
+                                abortedReason = warmRes.abortedReason
+                            }
+                            warmCandidates.forEachIndexed { idx, (slotIdx, _) ->
+                                finalBySlot[slotIdx] = warmRes.results[idx]
+                            }
+                        } else {
+                            warmPassExecuted = false
+                            warmPassFailedTasks = warmCandidates.size
+                            warmPassSettleWaitMs = WorkspaceDualPassPolicy.WARM_PASS_INITIAL_SETTLE_MS
+                            warmPassVerificationStatus = "warm_ipc_failed"
+                            finalVerificationStatus = "warm_ipc_failed"
+                            warmCandidates.forEach { (slotIdx, spec) ->
+                                finalBySlot[slotIdx] = spec.pass1Result.copy(
+                                    outcome = AppLaunchOutcome.LAUNCHED_UNVERIFIED,
+                                    classificationReason = "warm_pass_ipc_failed",
+                                    warmPassActivated = false,
+                                    warmPassPlaced = false,
+                                    warmPassResult = "ipc_failed",
+                                    finalVerificationStatus = "warm_ipc_failed",
+                                )
+                            }
+                        }
+                    }
+                    secondPassDurationMs = (System.currentTimeMillis() - pass2StartMs).coerceAtLeast(0L)
                 }
 
                 // Fill any remaining slots if aborted mid-flight (never misclassify already-started apps as launch failed).
@@ -379,7 +471,9 @@ object WorkspaceLauncher {
                 val results = finalBySlot.filterNotNull()
                 DiagnosticLog.event(
                     WorkspaceClient.MODULE_ID,
-                    "launch.completed:${results.size},passes=$reconcilePasses,adj=$reconcileAdjustedCount,stop=$reconcileStopReason",
+                    "launch.completed:${results.size},dual=$launchPassCount,p1Ms=$firstPassDurationMs," +
+                        "p2Ms=$secondPassDurationMs,wAct=$warmPassActivatedTasks,wPlaced=$warmPassPlacedTasks," +
+                        "wFail=$warmPassFailedTasks,stop=$reconcileStopReason",
                 )
                 return LaunchExecutionResult.Completed(
                     WorkspaceLaunchReport(
@@ -401,6 +495,15 @@ object WorkspaceLauncher {
                         reconcileStopReason = reconcileStopReason,
                         finalVerificationStatus = finalVerificationStatus,
                         abortedReason = abortedReason,
+                        launchPassCount = launchPassCount,
+                        firstPassDurationMs = firstPassDurationMs,
+                        secondPassDurationMs = secondPassDurationMs,
+                        warmPassExecuted = warmPassExecuted,
+                        warmPassActivatedTasks = warmPassActivatedTasks,
+                        warmPassPlacedTasks = warmPassPlacedTasks,
+                        warmPassFailedTasks = warmPassFailedTasks,
+                        warmPassSettleWaitMs = warmPassSettleWaitMs,
+                        warmPassVerificationStatus = warmPassVerificationStatus,
                     ),
                 )
             } finally {

@@ -431,6 +431,16 @@ data class AppLaunchResult(
     val finalVerificationStatus: String = "",
     val classificationReason: String = "",
     val detail: String = "",
+    val pass1TaskId: Int = -1,
+    val pass1RootTaskId: Int = -1,
+    val pass1DisplayId: Int = -1,
+    val pass1BeforeBounds: PixelRect? = null,
+    val pass1AfterBounds: PixelRect? = null,
+    val pass2BeforeBounds: PixelRect? = null,
+    val pass2AfterBounds: PixelRect? = null,
+    val warmPassActivated: Boolean = false,
+    val warmPassPlaced: Boolean = false,
+    val warmPassResult: String = "not_run",
 )
 
 data class WorkspaceLaunchReport(
@@ -452,6 +462,15 @@ data class WorkspaceLaunchReport(
     val reconcileStopReason: String = "",
     val finalVerificationStatus: String = "",
     val abortedReason: String = "",
+    val launchPassCount: Int = 1,
+    val firstPassDurationMs: Long = 0L,
+    val secondPassDurationMs: Long = 0L,
+    val warmPassExecuted: Boolean = false,
+    val warmPassActivatedTasks: Int = 0,
+    val warmPassPlacedTasks: Int = 0,
+    val warmPassFailedTasks: Int = 0,
+    val warmPassSettleWaitMs: Long = 0L,
+    val warmPassVerificationStatus: String = "not_run",
 ) {
     val allPlacedCleanly: Boolean
         get() = abortedReason.isEmpty() &&

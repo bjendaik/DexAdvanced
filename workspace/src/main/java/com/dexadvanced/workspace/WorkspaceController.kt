@@ -422,7 +422,7 @@ object WorkspaceController {
         val caps = state.capabilities
         val report = state.lastLaunchReport
         return buildList {
-            add("workspace.version=0.1.0-dev.7")
+            add("workspace.version=0.1.0-dev.8")
             add(
                 "workspace.profiles=${state.store.profiles.size}," +
                     "selectedApps=${state.selectedProfile?.apps?.size ?: 0}," +
@@ -455,6 +455,17 @@ object WorkspaceController {
                         "aborted=${report.abortedReason.ifEmpty { "none" }},outcomes={$summary}",
                 )
                 add(
+                    "workspace.dualPass=launchPassCount=${report.launchPassCount}," +
+                        "firstPassDurationMs=${report.firstPassDurationMs}," +
+                        "secondPassDurationMs=${report.secondPassDurationMs}," +
+                        "settleWaitMs=${report.warmPassSettleWaitMs}," +
+                        "warmPassExecuted=${report.warmPassExecuted}," +
+                        "warmPassActivatedTasks=${report.warmPassActivatedTasks}," +
+                        "warmPassPlacedTasks=${report.warmPassPlacedTasks}," +
+                        "warmPassFailedTasks=${report.warmPassFailedTasks}," +
+                        "warmVerify=${report.warmPassVerificationStatus}",
+                )
+                add(
                     "workspace.deskInfo=target=${report.targetDeskId},source=${report.deskSource}," +
                         "count=${report.deskCountOnDisplay},ambiguous=${report.deskAmbiguous}," +
                         "winRead=${report.windowReadStatus}," +
@@ -476,6 +487,13 @@ object WorkspaceController {
                             "rootChg=${r.rootTaskChanges},rootHist=${r.rootTaskHistory.ifEmpty { "none" }}," +
                             "desk=${r.deskId},reused=${r.reusedExistingTask}," +
                             "taskIdChg=${r.taskIdChanges},compChg=${r.componentChanges}",
+                    )
+                    add(
+                        "workspace.appDual=pkg=${r.app.packageName}," +
+                            "p1T=${r.pass1TaskId}(r=${r.pass1RootTaskId},d=${r.pass1DisplayId})," +
+                            "p1B=${r.pass1BeforeBounds?.toShortString() ?: "none"}->${r.pass1AfterBounds?.toShortString() ?: "none"}," +
+                            "p2B=${r.pass2BeforeBounds?.toShortString() ?: "none"}->${r.pass2AfterBounds?.toShortString() ?: "none"}," +
+                            "wAct=${r.warmPassActivated},wPlaced=${r.warmPassPlaced},wRes=${r.warmPassResult}",
                     )
                     add(
                         "workspace.appWin=pkg=${r.app.packageName},disp=${r.actualDisplayId}," +
