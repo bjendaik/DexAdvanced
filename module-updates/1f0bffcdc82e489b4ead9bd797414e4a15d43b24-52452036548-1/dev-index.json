@@ -506,7 +506,7 @@
       "id": "workspace",
       "title": "Workspace Manager",
       "description": "Create and launch Samsung DeX application workspaces with saved target displays and window layouts.",
-      "version": "0.1.0-dev.6",
+      "version": "0.1.0-dev.7",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -537,32 +537,32 @@
         "vi": "Tạo và mở các không gian làm việc trên Samsung DeX với màn hình đích và bố cục cửa sổ đã lưu."
       },
       "filename": "DexAdvanced-workspace.apk",
-      "size": 854122,
-      "sha256": "b386db0b270ab39e87ded4bcad15561d407b7f991c3f31cd59c234c2d3d35c4f",
+      "size": 911466,
+      "sha256": "a7ffee43dd969c6a8e6fa9cc3aa815bd99d2f1e3a0aa6e3a6d19c444a8a1ea56",
       "releaseNotes": {
-        "version": "0.1.0-dev.6",
+        "version": "0.1.0-dev.7",
         "releaseDate": "2026-12-30",
         "translations": {
           "en": {
             "features": [],
             "fixes": [
-              "Improved placement of windows that were incorrectly positioned after launching a workspace."
+              "Improved window placement synchronization without requiring manual window interaction."
             ],
             "improvements": [
-              "Improved application and window stabilization.",
-              "Enhanced workspace-wide layout reconciliation and final verification.",
-              "Improved launch result reporting accuracy."
+              "Improved window state, root task, and focus synchronization on Samsung DeX.",
+              "Enhanced post-launch placement verification, WindowManager frame checks, and Desk detection.",
+              "Split launch diagnostics into multiple concise lines to prevent truncation."
             ]
           },
           "vi": {
             "features": [],
             "fixes": [
-              "Sửa lỗi một số cửa sổ chưa được đặt đúng vị trí sau khi mở không gian."
+              "Cải thiện đồng bộ vị trí cửa sổ để không cần chạm hoặc nhấp vào từng cửa sổ sau khi mở."
             ],
             "improvements": [
-              "Cải thiện cơ chế chờ ứng dụng và cửa sổ ổn định.",
-              "Hoàn thiện cơ chế tự điều chỉnh và xác minh bố cục toàn nhóm.",
-              "Cải thiện độ chính xác của báo cáo kết quả khởi chạy."
+              "Cải thiện đồng bộ trạng thái cửa sổ, root task và focus trên Samsung DeX.",
+              "Hoàn thiện cơ chế xác minh sau placement, đối chiếu window frame và nhận diện Desk.",
+              "Tách các dòng chẩn đoán khởi chạy để tránh bị cắt thông tin."
             ]
           }
         }
