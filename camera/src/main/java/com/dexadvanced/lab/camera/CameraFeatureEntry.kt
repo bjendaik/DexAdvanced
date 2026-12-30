@@ -3,17 +3,26 @@ package com.dexadvanced.lab.camera
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.provider.Settings
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dexadvanced.bridge.HostContext
 import com.dexadvanced.bridge.ModularFeature
 import com.dexadvanced.bridge.OverviewCardState
@@ -26,7 +35,6 @@ import com.dexadvanced.camera.CameraOwnerMode
 import com.dexadvanced.camera.CameraPanel
 import com.dexadvanced.camera.CameraStreamStatus
 import com.dexadvanced.camera.R
-import com.dexadvanced.lab.R as AppR
 import com.dexadvanced.sdk.CoreServices
 import com.dexadvanced.shizuku.ShizukuStatus
 import kotlinx.coroutines.flow.first
@@ -43,7 +51,7 @@ class CameraFeatureEntry : ModularFeature {
         steps = listOf(
             TutorialStep(
                 id = "camera-pip",
-                title = AppR.string.nav_camera,
+                title = R.string.z_cam_module_title,
                 description = R.string.cam_tour_overlay,
                 anchor = "camera:pip",
             ),
@@ -111,12 +119,12 @@ class CameraFeatureEntry : ModularFeature {
             else -> stringResource(R.string.cam_overview_idle)
         }
         return OverviewCardState(
-            title = stringResource(AppR.string.nav_camera),
+            title = stringResource(R.string.z_cam_module_title),
             lines = listOf(
                 OverviewItem(stringResource(R.string.cam_overview_status), statusValue),
                 OverviewItem(stringResource(R.string.cam_overview_source), sourceTitle),
             ),
-            openPageLabel = stringResource(AppR.string.open_camera),
+            openPageLabel = stringResource(R.string.z_cam_open_module),
         )
     }
 
@@ -133,19 +141,44 @@ class CameraFeatureEntry : ModularFeature {
         heading: @Composable () -> Unit,
     ) {
         val currentPanel = panel ?: CameraPanel(host.activity).also { panel = it }
-        Column(modifier = Modifier.padding(horizontal = 4.dp)) {
-            if (!Settings.canDrawOverlays(host.activity)) {
-                Text(
-                    text = stringResource(R.string.cam_pip_need_permission),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 6.dp),
+        currentPanel.Content(
+            dark = dark,
+            tooltip = tooltip,
+            heading = {
+                CameraPageHeading(
+                    title = stringResource(R.string.z_cam_module_title),
+                    iconRes = iconRes,
                 )
-            }
-            currentPanel.Content(
-                tooltip = tooltip,
-                heading = heading,
+            },
+        )
+    }
+}
+
+@Composable
+private fun CameraPageHeading(title: String, iconRes: Int) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(26.dp),
+                tint = MaterialTheme.colorScheme.onPrimary,
             )
         }
+        Text(
+            text = title,
+            color = MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp),
+            fontWeight = FontWeight.Bold,
+        )
     }
 }

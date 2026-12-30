@@ -10,18 +10,30 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.Outline
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.StateListDrawable
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.util.DisplayMetrics
 import android.util.TypedValue
 import android.view.Display
@@ -32,14 +44,18 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.dexadvanced.lab.R as AppR
 import com.dexadvanced.notifications.AppLocales
+import com.dexadvanced.notifications.HoverTooltips
 import com.dexadvanced.sdk.CoreServices
 import com.dexadvanced.sdk.ResourceCatalog
 import com.dexadvanced.shizuku.CorePlatform
@@ -53,32 +69,78 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
  * Always-on-top floating Camera Viewer overlay on Samsung DeX.
- * Supports free independent 4-edge & 4-corner resizing, Fit/Fill/Stretch scale modes,
- * click-to-reveal controls on hover, and automatic 1.5-second fade-out after the pointer leaves
- * without altering image size/ratio.
+ * - Both top and bottom toolbars stay INSIDE the 12 dp rounded camera frame with semi-transparent
+ *   theme-aware backdrops so showing/hiding controls never alters window size, position, or Surface.
+ * - Click-to-reveal controls (hovering when hidden does not reveal chrome; first click reveals only).
+ * - Waits 2 seconds after pointer leaves, then fades out smoothly (200 ms Fade In / 250 ms Fade Out).
+ * - Free independent 4-edge & 4-corner resizing with Fit/Fill/Stretch scale modes and system cursors.
+ * - Close (X) stops the camera cleanly and leaves main UI Stopped; Expand returns to main UI to resume.
  */
 class CameraOverlayService : Service(), DisplayManager.DisplayListener {
+    private data class CameraOverlayPalette(
+        val dark: Boolean,
+        val surface: Int,
+        val primary: Int,
+        val onSurface: Int,
+        val onSurfaceVariant: Int,
+        val border: Int,
+        val barBackdrop: Int,
+        val barDivider: Int,
+        val activePillBg: Int,
+        val activePillBorder: Int,
+        val tooltipBg: Int,
+        val tooltipFg: Int,
+        val frameBackdrop: Int,
+    )
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val hideHandler = Handler(Looper.getMainLooper())
 
     private lateinit var engine: CameraEngine
     private lateinit var prefs: CameraPreferences
     private lateinit var displayManager: DisplayManager
+    private var appearancePrefs: SharedPreferences? = null
+    private val appearanceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == "theme" || key == HoverTooltips.KEY_ENABLED) {
+            if (key == HoverTooltips.KEY_ENABLED && !HoverTooltips.isEnabled(this)) {
+                tooltipManager?.dismiss()
+            }
+            applyThemePalette()
+        }
+    }
+
     private var windowManager: WindowManager? = null
     private var windowContext: Context? = null
     private var overlayRoot: OverlayRootLayout? = null
     private var overlayParams: WindowManager.LayoutParams? = null
     private var chromeOverlay: FrameLayout? = null
+    private var borderView: View? = null
+    private var headerBar: LinearLayout? = null
+    private var controlBar: LinearLayout? = null
+    private var dragGripDrawable: DragGripDrawable? = null
+    private var dragHandleView: LinearLayout? = null
     private var previewView: CameraPreviewView? = null
     private var titleView: TextView? = null
     private var statusText: TextView? = null
+    private var expandButton: ImageButton? = null
+    private var closeButton: ImageButton? = null
+    private var switchButton: ImageButton? = null
+    private var rotateButton: ImageButton? = null
     private var flipHButton: ImageButton? = null
     private var flipVButton: ImageButton? = null
-    private var scaleModeButton: TextView? = null
+    private var scaleModeButton: LinearLayout? = null
+    private var scaleModeIcon: ImageView? = null
+    private var scaleModeLabelView: TextView? = null
+    private var tooltipManager: CameraOverlayTooltipManager? = null
+    private var palette: CameraOverlayPalette? = null
 
     private var targetDisplayId = Display.INVALID_DISPLAY
 
@@ -94,8 +156,10 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
     private var sessionJob: Job? = null
 
     private var chromeVisible = true
+    private var isFadingOut = false
     private var pointerInsideWindow = false
     private var activeInteractions = 0
+    private var stoppingForExpand = false
 
     private val hideChromeRunnable = Runnable {
         if (activeInteractions == 0 && !pointerInsideWindow) {
@@ -111,7 +175,16 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         prefs = CameraPreferences(this)
         displayManager = getSystemService(DisplayManager::class.java)
         displayManager.registerDisplayListener(this, null)
+        appearancePrefs = applicationContext
+            .getSharedPreferences(HoverTooltips.PREFS_NAME, Context.MODE_PRIVATE)
+            .also { it.registerOnSharedPreferenceChangeListener(appearanceListener) }
         foregroundStarted = ensureForeground()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyThemePalette()
+        updateHeaderAndTransform()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -120,7 +193,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
             CoreServices.packageChange().isPreparingFor(CameraEngine.MODULE_ID) ||
             (_active.value && activeService !== this)
         ) {
-            closeOverlay()
+            closeOverlay(forExpand = false)
             return START_NOT_STICKY
         }
 
@@ -157,6 +230,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         loadSourceSettings(chosenSource)
 
         activeService = this
+        stoppingForExpand = false
         _active.value = true
         if (overlayRoot == null || targetDisplayId != resolvedDisplay.displayId) {
             targetDisplayId = resolvedDisplay.displayId
@@ -177,6 +251,9 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
 
     override fun onDestroy() {
         hideHandler.removeCallbacksAndMessages(null)
+        tooltipManager?.dismiss()
+        runCatching { appearancePrefs?.unregisterOnSharedPreferenceChangeListener(appearanceListener) }
+        appearancePrefs = null
         val tasks = serviceScope.coroutineContext[Job]?.children?.toList().orEmpty()
         serviceScope.cancel()
         runCatching { displayManager.unregisterDisplayListener(this) }
@@ -201,7 +278,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
 
     override fun onDisplayRemoved(displayId: Int) {
         if (displayId == targetDisplayId) {
-            closeOverlay()
+            closeOverlay(forExpand = false)
         }
     }
 
@@ -299,36 +376,51 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         windowManager = wm
 
         val initialBounds = resolveInitialBounds(winCtx)
+        val initialPalette = resolvePalette(winCtx)
+        palette = initialPalette
         val cornerRadiusPx = dp(winCtx, 12).toFloat()
+        val borderWidthPx = dp(winCtx, 1)
+
+        val tips = CameraOverlayTooltipManager(
+            contextProvider = { windowContext ?: this },
+            paletteProvider = { palette ?: resolvePalette(winCtx) },
+            metricsProvider = { currentDisplayMetrics(windowContext ?: winCtx) },
+        )
+        tooltipManager = tips
 
         val root = OverlayRootLayout(
             context = winCtx,
-            isChromeVisible = { chromeVisible },
+            isChromeVisible = { chromeVisible && !isFadingOut },
             onPointerEnteredOrMoved = {
                 pointerInsideWindow = true
-                if (chromeVisible) {
+                if (chromeVisible || isFadingOut) {
                     cancelHideTimer()
+                    if (isFadingOut) {
+                        setChromeVisible(visible = true, animate = true)
+                    }
                 }
             },
             onPointerExited = {
                 pointerInsideWindow = false
-                if (activeInteractions == 0) {
+                tooltipManager?.dismiss()
+                if (activeInteractions == 0 && (chromeVisible || isFadingOut)) {
                     scheduleHideTimer()
                 }
             },
             onTouchWakeChrome = {
                 cancelHideTimer()
+                tooltipManager?.dismiss()
                 setChromeVisible(visible = true, animate = true)
             },
             onTouchEnded = { insideWithMouse ->
                 pointerInsideWindow = insideWithMouse
-                if (activeInteractions == 0 && !pointerInsideWindow) {
+                if (activeInteractions == 0 && !pointerInsideWindow && chromeVisible) {
                     scheduleHideTimer()
                 }
             },
         ).apply {
-            setBackgroundColor(Color.parseColor("#0A0E17"))
-            elevation = dp(winCtx, 12).toFloat()
+            setBackgroundColor(initialPalette.frameBackdrop)
+            elevation = dp(winCtx, 8).toFloat()
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
                     outline.setRoundRect(0, 0, view.width, view.height, cornerRadiusPx)
@@ -337,19 +429,23 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
             clipToOutline = true
         }
 
-        // Camera preview ALWAYS occupies 100% of the window bounds so showing/hiding chrome never shifts it.
+        // Camera preview ALWAYS fills 100% of the 12 dp rounded window so showing/hiding toolbars
+        // never shifts, shrinks, or recreates the Surface.
         val preview = CameraPreviewView(
             context = winCtx,
             onSurfaceAvailable = { _, _ -> startCameraSession() },
             onSurfaceSizeChanged = { _ ->
-                // Update GPU Matrix only; do not reallocate buffer or restart Camera2 during drag resize.
+                // Update GPU Matrix only; do not reallocate buffer or restart Camera2 during resize.
                 applyPreviewTransform()
             },
             onFrameRendered = { texture ->
                 engine.notifyFrameRendered(CameraOwnerMode.OVERLAY, texture)
                 val state = engine.state.value
-                if (previewView?.currentPreviewTarget()?.first === texture && state.owner == CameraOwnerMode.OVERLAY &&
-                    state.status == CameraStreamStatus.STREAMING && !state.signalLost) {
+                if (previewView?.currentPreviewTarget()?.first === texture &&
+                    state.owner == CameraOwnerMode.OVERLAY &&
+                    state.status == CameraStreamStatus.STREAMING &&
+                    !state.signalLost
+                ) {
                     statusText?.visibility = View.GONE
                 }
             },
@@ -375,9 +471,9 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
                 currentSource?.localizedTitle(localizedStrings).orEmpty(),
             )
             textSize = 11f
-            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextColor(Color.parseColor("#E2E8F0"))
             gravity = Gravity.CENTER
-            setPadding(dp(winCtx, 12), dp(winCtx, 12), dp(winCtx, 12), dp(winCtx, 12))
+            setPadding(dp(winCtx, 14), dp(winCtx, 14), dp(winCtx, 14), dp(winCtx, 14))
         }
         statusText = overlayStatus
         root.addView(
@@ -388,72 +484,76 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
             ),
         )
 
-        // Chrome overlay layer (border + top drag/header bar + bottom control bar + 8 resize zones)
+        // In-frame overlaid chrome layer: 1 dp outer frame border + top bar + bottom bar + 8 resize zones.
         val chrome = FrameLayout(winCtx).apply {
             alpha = 1f
             visibility = View.VISIBLE
         }
         chromeOverlay = chrome
 
-        val borderView = View(winCtx).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = cornerRadiusPx
-                setColor(Color.TRANSPARENT)
-                setStroke(dp(winCtx, 2), Color.parseColor("#9960A5FA"))
-            }
-        }
+        val frameBorder = View(winCtx)
+        borderView = frameBorder
         chrome.addView(
-            borderView,
+            frameBorder,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
 
-        val edgeHit = dp(winCtx, 10)
-        val cornerHit = dp(winCtx, 18)
-        val barHorizontalMargin = dp(winCtx, 10)
-        val barVerticalMargin = dp(winCtx, 8)
+        val edgeHit = dp(winCtx, 6)
+        val cornerHit = dp(winCtx, 12)
 
-        // Top floating header bar: [Drag Title] [Expand] [Close]
+        // Top in-frame bar overlaid softly on the top edge: [≡ Source name (drag)] [↗ Expand] [× Close]
         val header = LinearLayout(winCtx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            val padH = dp(winCtx, 8)
-            setPadding(padH, dp(winCtx, 2), padH, dp(winCtx, 2))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(winCtx, 10).toFloat()
-                setColor(Color.parseColor("#CC101624"))
-                setStroke(dp(winCtx, 1), Color.parseColor("#4D5E7CE2"))
+            setPadding(dp(winCtx, 10), dp(winCtx, 4), dp(winCtx, 10), dp(winCtx, 4))
+        }
+        headerBar = header
+
+        val gripDrawable = DragGripDrawable(initialPalette.onSurfaceVariant)
+        dragGripDrawable = gripDrawable
+        val gripView = ImageView(winCtx).apply {
+            setImageDrawable(gripDrawable)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(winCtx, 14), dp(winCtx, 14)).apply {
+                marginEnd = dp(winCtx, 6)
             }
         }
         val title = TextView(winCtx).apply {
             text = currentTitleText(localizedStrings)
-            textSize = 12f
-            setTextColor(Color.parseColor("#E6ECF8"))
-            setPadding(dp(winCtx, 4), 0, dp(winCtx, 4), 0)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 1
-            pointerIcon = PointerIcon.getSystemIcon(winCtx, PointerIcon.TYPE_GRAB)
+            ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         titleView = title
-        header.addView(title)
-        header.addView(headerIconButton(winCtx, R.drawable.ic_cam_expand, R.string.cam_pip_expand) {
-            expandToFullApp()
-        })
-        header.addView(headerIconButton(winCtx, R.drawable.ic_cam_close, R.string.cam_pip_close) {
-            closeOverlay()
-        })
+
+        val dragHandle = LinearLayout(winCtx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = false
+            setPadding(dp(winCtx, 2), dp(winCtx, 2), dp(winCtx, 6), dp(winCtx, 2))
+            pointerIcon = PointerIcon.getSystemIcon(winCtx, PointerIcon.TYPE_GRAB)
+            contentDescription = localizedStrings.getString(R.string.z_cam_overlay_drag)
+            layoutParams = LinearLayout.LayoutParams(0, dp(winCtx, 28), 1f)
+            addView(gripView)
+            addView(title)
+        }
+        dragHandleView = dragHandle
+        tips.bindHover(dragHandle) { localizedString(R.string.z_cam_overlay_drag) }
 
         var dragStartRawX = 0f
         var dragStartRawY = 0f
         var dragStartBounds = initialBounds
-        title.setOnTouchListener { _, event ->
+        dragHandle.setOnTouchListener { _, event ->
             val lp = overlayParams ?: return@setOnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    tooltipManager?.dismiss()
                     beginInteraction()
                     dragStartRawX = event.rawX
                     dragStartRawY = event.rawY
@@ -482,75 +582,123 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
                 else -> false
             }
         }
+        header.addView(dragHandle)
+
+        val expandBtn = headerIconButton(
+            ctx = winCtx,
+            iconRes = R.drawable.ic_cam_expand,
+            descRes = R.string.z_cam_overlay_expand_tip,
+        ) { expandToFullApp() }
+        expandButton = expandBtn
+        tips.bindHover(expandBtn) { localizedString(R.string.z_cam_overlay_expand_tip) }
+        header.addView(expandBtn)
+
+        val closeBtn = headerIconButton(
+            ctx = winCtx,
+            iconRes = R.drawable.ic_cam_close,
+            descRes = R.string.z_cam_overlay_close_tip,
+        ) {
+            stoppingForExpand = false
+            closeOverlay(forExpand = false)
+        }
+        closeButton = closeBtn
+        tips.bindHover(closeBtn) { localizedString(R.string.z_cam_overlay_close_tip) }
+        header.addView(closeBtn)
+
         chrome.addView(
             header,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(winCtx, 32)).apply {
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(winCtx, 38)).apply {
                 gravity = Gravity.TOP
-                setMargins(barHorizontalMargin, barVerticalMargin, barHorizontalMargin, 0)
+                setMargins(borderWidthPx, borderWidthPx, borderWidthPx, 0)
             },
         )
 
-        // Bottom floating control bar: [Switch] [Rotate] [Flip H] [Flip V] [Fit/Fill/Stretch]
-        val controlBar = LinearLayout(winCtx).apply {
+        // Bottom in-frame bar overlaid softly on the bottom edge: [Switch] [Rotate] [Flip H] [Flip V] [Fit/Fill/Stretch]
+        val bottomBar = LinearLayout(winCtx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            val padH = dp(winCtx, 6)
-            setPadding(padH, dp(winCtx, 2), padH, dp(winCtx, 2))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(winCtx, 10).toFloat()
-                setColor(Color.parseColor("#CC101624"))
-                setStroke(dp(winCtx, 1), Color.parseColor("#4D5E7CE2"))
-            }
+            setPadding(dp(winCtx, 10), dp(winCtx, 4), dp(winCtx, 10), dp(winCtx, 4))
         }
-        controlBar.addView(barIconButton(winCtx, R.drawable.ic_cam_switch, R.string.cam_switch) {
+        controlBar = bottomBar
+
+        val switchBtn = barIconButton(winCtx, R.drawable.ic_cam_switch, R.string.cam_switch) {
             switchToNextSource()
-        })
-        controlBar.addView(barIconButton(winCtx, R.drawable.ic_cam_rotate, R.string.tip_cam_rotate) {
+        }
+        switchButton = switchBtn
+        tips.bindHover(switchBtn) { localizedString(R.string.cam_switch) }
+        bottomBar.addView(switchBtn)
+
+        val rotateBtn = barIconButton(winCtx, R.drawable.ic_cam_rotate, R.string.tip_cam_rotate) {
             rotateNext()
-        })
+        }
+        rotateButton = rotateBtn
+        tips.bindHover(rotateBtn) { localizedString(R.string.tip_cam_rotate) }
+        bottomBar.addView(rotateBtn)
+
         val fhBtn = barIconButton(winCtx, R.drawable.ic_cam_flip_h, R.string.cam_flip_h) {
             toggleFlipH()
         }
         flipHButton = fhBtn
-        controlBar.addView(fhBtn)
+        tips.bindHover(fhBtn) { localizedString(R.string.cam_flip_h) }
+        bottomBar.addView(fhBtn)
+
         val fvBtn = barIconButton(winCtx, R.drawable.ic_cam_flip_v, R.string.cam_flip_v) {
             toggleFlipV()
         }
         flipVButton = fvBtn
-        controlBar.addView(fvBtn)
+        tips.bindHover(fvBtn) { localizedString(R.string.cam_flip_v) }
+        bottomBar.addView(fvBtn)
 
-        val scaleBtn = TextView(winCtx).apply {
+        val scaleIcon = ImageView(winCtx).apply {
+            setImageResource(R.drawable.ic_cam_resize)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            layoutParams = LinearLayout.LayoutParams(dp(winCtx, 15), dp(winCtx, 15))
+        }
+        scaleModeIcon = scaleIcon
+
+        val scaleText = TextView(winCtx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(Color.parseColor("#E6ECF8"))
-            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 1
-            val padH = dp(winCtx, 8)
-            val padV = dp(winCtx, 4)
-            setPadding(padH, padV, padH, padV)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(winCtx, 8).toFloat()
-                setColor(Color.parseColor("#FF22304A"))
-                setStroke(dp(winCtx, 1), Color.parseColor("#6688B4FF"))
-            }
+            ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply {
+                marginStart = dp(winCtx, 5)
+            }
+        }
+        scaleModeLabelView = scaleText
+
+        val scaleBtn = LinearLayout(winCtx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = false
+            setPadding(dp(winCtx, 8), dp(winCtx, 4), dp(winCtx, 8), dp(winCtx, 4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(winCtx, 28),
+            ).apply {
                 marginStart = dp(winCtx, 4)
             }
             pointerIcon = PointerIcon.getSystemIcon(winCtx, PointerIcon.TYPE_HAND)
+            addView(scaleIcon)
+            addView(scaleText)
             setOnClickListener { cycleScaleMode() }
         }
+        bindInteractionTracking(scaleBtn)
         scaleModeButton = scaleBtn
-        controlBar.addView(scaleBtn)
+        tips.bindHover(scaleBtn) {
+            "${localizedString(R.string.tip_cam_scale_mode)} (${scaleModeLabel(AppLocales.localizedContext(this), scaleMode)})"
+        }
+        bottomBar.addView(scaleBtn)
 
         chrome.addView(
-            controlBar,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(winCtx, 34)).apply {
+            bottomBar,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(winCtx, 40)).apply {
                 gravity = Gravity.BOTTOM
-                setMargins(barHorizontalMargin, 0, barHorizontalMargin, barVerticalMargin)
+                setMargins(borderWidthPx, 0, borderWidthPx, borderWidthPx)
             },
         )
 
@@ -582,6 +730,10 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         overlayRoot = root
         overlayParams = params
         chromeVisible = true
+        isFadingOut = false
+        pointerInsideWindow = false
+        activeInteractions = 0
+        applyThemePalette()
         wm.addView(root, params)
         updateHeaderAndTransform()
         observeEngineErrors()
@@ -595,24 +747,9 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         edgeHit: Int,
         cornerHit: Int,
     ) {
-        fun addHandle(edge: ResizeEdge, params: FrameLayout.LayoutParams, pointerType: Int, cornerVisual: Boolean = false) {
+        fun addHandle(edge: ResizeEdge, params: FrameLayout.LayoutParams, pointerType: Int) {
             val handle = View(winCtx).apply {
                 pointerIcon = PointerIcon.getSystemIcon(winCtx, pointerType)
-                if (cornerVisual) {
-                    val dotSize = dp(winCtx, 6)
-                    foreground = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setSize(dotSize, dotSize)
-                        setColor(Color.parseColor("#99E6ECF8"))
-                    }
-                    foregroundGravity = when (edge) {
-                        ResizeEdge.TOP_LEFT -> Gravity.TOP or Gravity.START
-                        ResizeEdge.TOP_RIGHT -> Gravity.TOP or Gravity.END
-                        ResizeEdge.BOTTOM_LEFT -> Gravity.BOTTOM or Gravity.START
-                        ResizeEdge.BOTTOM_RIGHT -> Gravity.BOTTOM or Gravity.END
-                        else -> Gravity.CENTER
-                    }
-                }
             }
             var startRawX = 0f
             var startRawY = 0f
@@ -621,6 +758,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
                 val lp = overlayParams ?: return@setOnTouchListener false
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        tooltipManager?.dismiss()
                         beginInteraction()
                         startRawX = event.rawX
                         startRawY = event.rawY
@@ -689,32 +827,234 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
             PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW,
         )
 
-        // 4 Corners
+        // 4 Corners (clean invisible grab zones with desktop diagonal resize cursors)
         addHandle(
             ResizeEdge.TOP_LEFT,
             FrameLayout.LayoutParams(cornerHit, cornerHit, Gravity.TOP or Gravity.START),
             PointerIcon.TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW,
-            cornerVisual = true,
         )
         addHandle(
             ResizeEdge.TOP_RIGHT,
             FrameLayout.LayoutParams(cornerHit, cornerHit, Gravity.TOP or Gravity.END),
             PointerIcon.TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW,
-            cornerVisual = true,
         )
         addHandle(
             ResizeEdge.BOTTOM_LEFT,
             FrameLayout.LayoutParams(cornerHit, cornerHit, Gravity.BOTTOM or Gravity.START),
             PointerIcon.TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW,
-            cornerVisual = true,
         )
         addHandle(
             ResizeEdge.BOTTOM_RIGHT,
             FrameLayout.LayoutParams(cornerHit, cornerHit, Gravity.BOTTOM or Gravity.END),
             PointerIcon.TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW,
-            cornerVisual = true,
         )
     }
+
+    private fun resolvePalette(context: Context): CameraOverlayPalette {
+        val shared = context.applicationContext
+            .getSharedPreferences(HoverTooltips.PREFS_NAME, Context.MODE_PRIVATE)
+        val themePref = shared.getString("theme", null)
+        val dark = when (themePref) {
+            "DARK", "AMOLED" -> true
+            "LIGHT" -> false
+            else -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        }
+        val config = Configuration(context.resources.configuration).apply {
+            val nightMode = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightMode
+        }
+        val themed = context.createConfigurationContext(config)
+        val surface = themed.getColor(AppR.color.dex_surface)
+        val primary = themed.getColor(AppR.color.dex_primary)
+        val onSurface = themed.getColor(AppR.color.dex_on_surface)
+        val onSurfaceVariant = themed.getColor(AppR.color.dex_on_surface_variant)
+        val border = if (dark) Color.parseColor("#3B4454") else Color.parseColor("#CBD5E1")
+        return CameraOverlayPalette(
+            dark = dark,
+            surface = surface,
+            primary = primary,
+            onSurface = onSurface,
+            onSurfaceVariant = onSurfaceVariant,
+            border = border,
+            barBackdrop = withAlpha(surface, if (dark) 212 else 228),
+            barDivider = withAlpha(border, if (dark) 175 else 195),
+            activePillBg = withAlpha(primary, if (dark) 56 else 38),
+            activePillBorder = withAlpha(primary, if (dark) 145 else 120),
+            tooltipBg = if (dark) Color.parseColor("#E6E1E5") else Color.parseColor("#313033"),
+            tooltipFg = if (dark) Color.parseColor("#1C1B1F") else Color.parseColor("#F4EFF4"),
+            frameBackdrop = Color.parseColor("#0A0E17"),
+        )
+    }
+
+    private fun applyThemePalette() {
+        val ctx = windowContext ?: return
+        val p = resolvePalette(ctx)
+        palette = p
+
+        val outerRadius = dp(ctx, 12).toFloat()
+        val innerRadius = dp(ctx, 11).toFloat()
+        val borderPx = dp(ctx, 1)
+
+        overlayRoot?.setBackgroundColor(p.frameBackdrop)
+        borderView?.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = outerRadius
+            setColor(Color.TRANSPARENT)
+            setStroke(borderPx, p.border)
+        }
+
+        // Top in-frame bar: semi-transparent surface + subtle bottom separator inside the frame
+        headerBar?.background = inFrameBarDrawable(
+            bgColor = p.barBackdrop,
+            dividerColor = p.barDivider,
+            radii = floatArrayOf(innerRadius, innerRadius, innerRadius, innerRadius, 0f, 0f, 0f, 0f),
+            dividerOnTop = false,
+            dividerPx = borderPx,
+        )
+        // Bottom in-frame bar: semi-transparent surface + subtle top separator inside the frame
+        controlBar?.background = inFrameBarDrawable(
+            bgColor = p.barBackdrop,
+            dividerColor = p.barDivider,
+            radii = floatArrayOf(0f, 0f, 0f, 0f, innerRadius, innerRadius, innerRadius, innerRadius),
+            dividerOnTop = true,
+            dividerPx = borderPx,
+        )
+
+        dragGripDrawable?.setGripColor(p.onSurfaceVariant)
+        titleView?.setTextColor(p.onSurface)
+
+        val iconTint = iconTintStateList(p.onSurface, p.primary)
+        expandButton?.apply {
+            imageTintList = iconTint
+            background = interactiveIconBackground(ctx, p)
+        }
+        closeButton?.apply {
+            imageTintList = iconTint
+            background = interactiveIconBackground(ctx, p)
+        }
+        switchButton?.apply {
+            imageTintList = iconTint
+            background = interactiveIconBackground(ctx, p)
+        }
+        rotateButton?.apply {
+            imageTintList = iconTint
+            background = interactiveIconBackground(ctx, p)
+        }
+        scaleModeIcon?.imageTintList = ColorStateList.valueOf(p.onSurface)
+        scaleModeLabelView?.setTextColor(p.onSurface)
+        scaleModeButton?.background = scaleModePillBackground(ctx, p)
+        updateFlipButtonStyles()
+    }
+
+    private fun updateFlipButtonStyles() {
+        val ctx = windowContext ?: return
+        val p = palette ?: resolvePalette(ctx)
+        fun applyFlipStyle(button: ImageButton?, active: Boolean) {
+            button ?: return
+            button.imageTintList = ColorStateList.valueOf(if (active) p.primary else p.onSurface)
+            button.background = if (active) activeToggleBackground(ctx, p) else interactiveIconBackground(ctx, p)
+        }
+        applyFlipStyle(flipHButton, flipH)
+        applyFlipStyle(flipVButton, flipV)
+    }
+
+    private fun inFrameBarDrawable(
+        bgColor: Int,
+        dividerColor: Int,
+        radii: FloatArray,
+        dividerOnTop: Boolean,
+        dividerPx: Int,
+    ): Drawable {
+        val fill = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadii = radii
+            setColor(bgColor)
+        }
+        val divider = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(dividerColor)
+        }
+        return LayerDrawable(arrayOf(fill, divider)).apply {
+            setLayerGravity(1, if (dividerOnTop) Gravity.TOP else Gravity.BOTTOM)
+            setLayerHeight(1, dividerPx)
+        }
+    }
+
+    private fun interactiveIconBackground(ctx: Context, p: CameraOverlayPalette): StateListDrawable {
+        val radius = dp(ctx, 8).toFloat()
+        fun pill(alpha: Int, baseColor: Int): GradientDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(withAlpha(baseColor, alpha))
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), pill(46, p.onSurface))
+            addState(intArrayOf(android.R.attr.state_hovered), pill(26, p.onSurface))
+            addState(intArrayOf(android.R.attr.state_focused), pill(34, p.primary))
+            addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
+        }
+    }
+
+    private fun activeToggleBackground(ctx: Context, p: CameraOverlayPalette): StateListDrawable {
+        val radius = dp(ctx, 8).toFloat()
+        val borderPx = dp(ctx, 1)
+        fun pill(fillColor: Int, strokeColor: Int): GradientDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(fillColor)
+            setStroke(borderPx, strokeColor)
+        }
+        return StateListDrawable().apply {
+            addState(
+                intArrayOf(android.R.attr.state_pressed),
+                pill(withAlpha(p.primary, if (p.dark) 82 else 60), p.activePillBorder),
+            )
+            addState(
+                intArrayOf(android.R.attr.state_hovered),
+                pill(withAlpha(p.primary, if (p.dark) 70 else 48), p.activePillBorder),
+            )
+            addState(intArrayOf(), pill(p.activePillBg, p.activePillBorder))
+        }
+    }
+
+    private fun scaleModePillBackground(ctx: Context, p: CameraOverlayPalette): StateListDrawable {
+        val radius = dp(ctx, 8).toFloat()
+        val borderPx = dp(ctx, 1)
+        fun pill(bgColor: Int): GradientDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(bgColor)
+            setStroke(borderPx, withAlpha(p.border, if (p.dark) 210 else 230))
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), pill(withAlpha(p.onSurface, 42)))
+            addState(intArrayOf(android.R.attr.state_hovered), pill(withAlpha(p.onSurface, 24)))
+            addState(intArrayOf(), pill(withAlpha(p.onSurface, if (p.dark) 16 else 12)))
+        }
+    }
+
+    private fun iconTintStateList(normalColor: Int, activeColor: Int): ColorStateList {
+        val disabledColor = withAlpha(normalColor, 97)
+        return ColorStateList(
+            arrayOf(
+                intArrayOf(-android.R.attr.state_enabled),
+                intArrayOf(android.R.attr.state_pressed),
+                intArrayOf(),
+            ),
+            intArrayOf(disabledColor, activeColor, normalColor),
+        )
+    }
+
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
+
+    private fun localizedString(resId: Int): String =
+        AppLocales.localizedContext(this).getString(resId)
+
+    private fun areAnimationsEnabled(ctx: Context): Boolean = runCatching {
+        Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    }.getOrDefault(true)
 
     private fun beginInteraction() {
         activeInteractions++
@@ -724,7 +1064,7 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
 
     private fun endInteraction() {
         if (activeInteractions > 0) activeInteractions--
-        if (activeInteractions == 0 && !pointerInsideWindow) {
+        if (activeInteractions == 0 && !pointerInsideWindow && chromeVisible) {
             scheduleHideTimer()
         }
     }
@@ -740,40 +1080,57 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
 
     private fun setChromeVisible(visible: Boolean, animate: Boolean) {
         val chrome = chromeOverlay ?: return
-        if (chromeVisible == visible &&
-            ((visible && chrome.visibility == View.VISIBLE && chrome.alpha >= 0.99f) ||
-                (!visible && chrome.visibility == View.GONE))
-        ) {
+        val ctx = windowContext ?: this
+        val shouldAnimate = animate && areAnimationsEnabled(ctx)
+        if (visible && chromeVisible && !isFadingOut && chrome.visibility == View.VISIBLE && chrome.alpha >= 0.99f) {
             return
         }
-        chromeVisible = visible
+        if (!visible && !chromeVisible && !isFadingOut && chrome.visibility == View.GONE) {
+            return
+        }
+
         chrome.animate().cancel()
         if (visible) {
+            chromeVisible = true
+            isFadingOut = false
             if (chrome.visibility != View.VISIBLE) {
                 chrome.alpha = 0f
                 chrome.visibility = View.VISIBLE
             }
-            if (animate) {
+            if (shouldAnimate) {
+                val remaining = ((1f - chrome.alpha).coerceIn(0f, 1f) * FADE_IN_MS)
+                    .roundToLong()
+                    .coerceAtLeast(1L)
                 chrome.animate()
                     .alpha(1f)
-                    .setDuration(FADE_IN_MS)
+                    .setDuration(remaining)
+                    .setInterpolator(DecelerateInterpolator())
                     .setListener(null)
                     .start()
             } else {
                 chrome.alpha = 1f
             }
         } else {
-            if (animate) {
+            tooltipManager?.dismiss()
+            chromeVisible = false
+            if (shouldAnimate && chrome.visibility == View.VISIBLE && chrome.alpha > 0.001f) {
+                isFadingOut = true
+                val remaining = (chrome.alpha.coerceIn(0f, 1f) * FADE_OUT_MS)
+                    .roundToLong()
+                    .coerceAtLeast(1L)
                 chrome.animate()
                     .alpha(0f)
-                    .setDuration(FADE_OUT_MS)
+                    .setDuration(remaining)
+                    .setInterpolator(DecelerateInterpolator())
                     .withEndAction {
-                        if (!chromeVisible) {
+                        if (!chromeVisible && isFadingOut) {
+                            isFadingOut = false
                             chrome.visibility = View.GONE
                         }
                     }
                     .start()
             } else {
+                isFadingOut = false
                 chrome.alpha = 0f
                 chrome.visibility = View.GONE
             }
@@ -837,9 +1194,15 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
                 val canRetryUsb = state.status == CameraStreamStatus.ERROR &&
                     state.error?.code?.isUsbRetryable == true
                 statusText?.apply {
-                    setOnClickListener(if (canRetryUsb) View.OnClickListener {
-                        serviceScope.launch { engine.retryUsb(CameraOwnerMode.OVERLAY) }
-                    } else null)
+                    setOnClickListener(
+                        if (canRetryUsb) {
+                            View.OnClickListener {
+                                serviceScope.launch { engine.retryUsb(CameraOwnerMode.OVERLAY) }
+                            }
+                        } else {
+                            null
+                        },
+                    )
                     isClickable = canRetryUsb
                 }
                 when {
@@ -855,19 +1218,27 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
                             text = if (canRetryUsb) {
                                 val label = if (state.error.code.isUsbPermissionError) {
                                     R.string.uvc_grant_usb_permission
-                                } else R.string.cam_retry
+                                } else {
+                                    R.string.cam_retry
+                                }
                                 "$message\n${strings.getString(label)}"
-                            } else message
+                            } else {
+                                message
+                            }
                             visibility = View.VISIBLE
                         }
                     }
-                    state.owner == CameraOwnerMode.OVERLAY && state.status == CameraStreamStatus.STREAMING && state.signalLost -> {
+                    state.owner == CameraOwnerMode.OVERLAY &&
+                        state.status == CameraStreamStatus.STREAMING &&
+                        state.signalLost -> {
                         statusText?.apply {
                             text = strings.getString(R.string.uvc_hdmi_signal_lost_hint)
                             visibility = View.VISIBLE
                         }
                     }
-                    state.owner == CameraOwnerMode.OVERLAY && state.status == CameraStreamStatus.STREAMING && !state.signalLost -> {
+                    state.owner == CameraOwnerMode.OVERLAY &&
+                        state.status == CameraStreamStatus.STREAMING &&
+                        !state.signalLost -> {
                         statusText?.visibility = View.GONE
                     }
                 }
@@ -965,36 +1336,118 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
     private fun updateHeaderAndTransform() {
         val strings = AppLocales.localizedContext(this)
         titleView?.text = currentTitleText(strings)
-        flipHButton?.setColorFilter(Color.parseColor(if (flipH) "#60A5FA" else "#E6ECF8"))
-        flipVButton?.setColorFilter(Color.parseColor(if (flipV) "#60A5FA" else "#E6ECF8"))
-        scaleModeButton?.apply {
-            text = scaleModeLabel(strings, scaleMode)
-            contentDescription = strings.getString(R.string.tip_cam_scale_mode)
-        }
+        dragHandleView?.contentDescription = strings.getString(R.string.z_cam_overlay_drag)
+        expandButton?.contentDescription = strings.getString(R.string.z_cam_overlay_expand_tip)
+        closeButton?.contentDescription = strings.getString(R.string.z_cam_overlay_close_tip)
+        switchButton?.contentDescription = strings.getString(R.string.cam_switch)
+        rotateButton?.contentDescription = strings.getString(R.string.tip_cam_rotate)
+        flipHButton?.contentDescription = strings.getString(R.string.cam_flip_h)
+        flipVButton?.contentDescription = strings.getString(R.string.cam_flip_v)
+        scaleModeLabelView?.text = scaleModeLabel(strings, scaleMode)
+        scaleModeButton?.contentDescription = strings.getString(R.string.tip_cam_scale_mode)
+        updateFlipButtonStyles()
         applyPreviewTransform()
     }
 
-    private fun currentTitleText(strings: Context): String {
-        val sourceName = currentSource?.localizedTitle(strings) ?: "Camera"
-        return strings.getString(R.string.cam_pip_title, sourceName)
-    }
+    private fun currentTitleText(strings: Context): String =
+        currentSource?.localizedTitle(strings) ?: strings.getString(R.string.z_cam_card_controls_title)
 
     private fun expandToFullApp() {
+        val source = currentSource
+        val engineState = engine.state.value
+        val liveRes = engineState.activeResolution?.takeIf { engineState.owner == CameraOwnerMode.OVERLAY }
+            ?: currentResolution
+        val liveFormat = engineState.activeFormat?.takeIf { engineState.owner == CameraOwnerMode.OVERLAY }
+            ?: currentFormat
+        val liveFps = engineState.activeFps?.takeIf { engineState.owner == CameraOwnerMode.OVERLAY }
+            ?: currentFps
+
+        if (source != null) {
+            val key = source.preferenceKey
+            prefs.setSelectedSourceId(source.sourceId)
+            prefs.saveFormat(key, liveFormat)
+            prefs.saveResolution(key, liveRes)
+            liveFps?.let { prefs.saveFps(key, it) }
+            prefs.saveRotationDegrees(key, userRotation)
+            prefs.saveFlipHorizontal(key, flipH)
+            prefs.saveFlipVertical(key, flipV)
+            prefs.saveScaleMode(scaleMode)
+        }
+
+        val handoff = source?.let {
+            CameraExpandHandoff(
+                id = nextExpandHandoffId(),
+                sourceId = it.sourceId,
+                preferenceKey = it.preferenceKey,
+                resolution = liveRes,
+                format = liveFormat,
+                fpsRange = liveFps,
+                userRotation = userRotation,
+                flipH = flipH,
+                flipV = flipV,
+                scaleMode = scaleMode,
+            )
+        }
+
+        stoppingForExpand = true
+        tooltipManager?.dismiss()
+        if (handoff != null) {
+            beginExpandHandoff(handoff)
+        } else {
+            notifyExpandResume()
+        }
+
         val displayId = targetDisplayId
-        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+        val launcherIntent = packageManager.getLaunchIntentForPackage(packageName)
+        val launchIntent = launcherIntent?.component?.let { component ->
+            Intent().apply {
+                setComponent(component)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP,
+                )
+                putExtra(CameraPanel.OPEN_PAGE, true)
+            }
+        } ?: launcherIntent?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(CameraPanel.OPEN_PAGE, true)
         }
-        closeOverlay()
-        if (launchIntent != null) {
-            val options = ActivityOptions.makeBasic().apply {
-                if (displayId > Display.DEFAULT_DISPLAY) setLaunchDisplayId(displayId)
-            }
-            runCatching { startActivity(launchIntent, options.toBundle()) }
+
+        if (launchIntent == null) {
+            stoppingForExpand = false
+            cancelExpandHandoff(handoff?.id)
+            return
+        }
+
+        val options = ActivityOptions.makeBasic().apply {
+            if (displayId > Display.DEFAULT_DISPLAY) setLaunchDisplayId(displayId)
+        }
+        val launched = runCatching { startActivity(launchIntent, options.toBundle()) }.isSuccess
+        if (!launched) {
+            stoppingForExpand = false
+            cancelExpandHandoff(handoff?.id)
+            return
+        }
+        if (handoff == null) {
+            closeOverlay(forExpand = true)
         }
     }
 
-    private fun closeOverlay() {
+    private fun finishExpandHandoffClose() {
+        stoppingForExpand = true
+        hideHandler.removeCallbacksAndMessages(null)
+        tooltipManager?.dismiss()
+        sessionJob?.cancel()
+        removeOverlayView()
+        stopSelf()
+    }
+
+    private fun closeOverlay(forExpand: Boolean = false) {
+        if (!forExpand && !stoppingForExpand) {
+            notifyCloseStop()
+        }
+        tooltipManager?.dismiss()
         serviceScope.launch {
             sessionJob?.cancel()
             if (activeService === this@CameraOverlayService) engine.stopIfOwner(CameraOwnerMode.OVERLAY)
@@ -1003,21 +1456,52 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
     }
 
     private fun removeOverlayView() {
+        tooltipManager?.dismiss()
+        tooltipManager = null
         previewView?.releaseResources()
         chromeOverlay?.animate()?.cancel()
         val root = overlayRoot ?: return
         overlayRoot = null
         overlayParams = null
         chromeOverlay = null
+        borderView = null
+        headerBar = null
+        controlBar = null
+        dragGripDrawable = null
+        dragHandleView = null
         previewView = null
         titleView = null
         statusText = null
+        expandButton = null
+        closeButton = null
+        switchButton = null
+        rotateButton = null
         flipHButton = null
         flipVButton = null
         scaleModeButton = null
+        scaleModeIcon = null
+        scaleModeLabelView = null
+        palette = null
+        isFadingOut = false
         runCatching { windowManager?.removeViewImmediate(root) }
         windowManager = null
         windowContext = null
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun bindInteractionTracking(view: View) {
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    tooltipManager?.dismiss()
+                    beginInteraction()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    endInteraction()
+                }
+            }
+            false
+        }
     }
 
     private fun headerIconButton(
@@ -1027,14 +1511,16 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         onClick: () -> Unit,
     ): ImageButton = ImageButton(ctx).apply {
         setImageResource(iconRes)
-        contentDescription = AppLocales.localizedContext(this@CameraOverlayService).getString(descRes)
-        setColorFilter(Color.parseColor("#CBD5E1"))
-        background = null
+        contentDescription = localizedString(descRes)
         scaleType = ImageView.ScaleType.CENTER_INSIDE
         val pad = dp(ctx, 5)
         setPadding(pad, pad, pad, pad)
-        layoutParams = LinearLayout.LayoutParams(dp(ctx, 28), dp(ctx, 28))
+        layoutParams = LinearLayout.LayoutParams(dp(ctx, 28), dp(ctx, 28)).apply {
+            marginStart = dp(ctx, 2)
+        }
+        pointerIcon = PointerIcon.getSystemIcon(ctx, PointerIcon.TYPE_HAND)
         setOnClickListener { onClick() }
+        bindInteractionTracking(this)
     }
 
     private fun barIconButton(
@@ -1044,14 +1530,16 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         onClick: () -> Unit,
     ): ImageButton = ImageButton(ctx).apply {
         setImageResource(iconRes)
-        contentDescription = AppLocales.localizedContext(this@CameraOverlayService).getString(descRes)
-        setColorFilter(Color.parseColor("#E6ECF8"))
-        background = null
+        contentDescription = localizedString(descRes)
         scaleType = ImageView.ScaleType.CENTER_INSIDE
-        val pad = dp(ctx, 6)
+        val pad = dp(ctx, 5)
         setPadding(pad, pad, pad, pad)
-        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+        layoutParams = LinearLayout.LayoutParams(0, dp(ctx, 28), 1f).apply {
+            marginEnd = dp(ctx, 2)
+        }
+        pointerIcon = PointerIcon.getSystemIcon(ctx, PointerIcon.TYPE_HAND)
         setOnClickListener { onClick() }
+        bindInteractionTracking(this)
     }
 
     private fun currentDisplayMetrics(ctx: Context): DisplayMetrics {
@@ -1143,22 +1631,231 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
     private fun dp(ctx: Context, value: Int): Int =
         (value * ctx.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
 
+    /**
+     * Crisp 3-bar drag grip (`≡`) drawn programmatically so no additional drawable resource IDs
+     * are introduced into the published split APK resource table.
+     */
+    private class DragGripDrawable(color: Int) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            this.color = color
+        }
+
+        fun setGripColor(color: Int) {
+            if (paint.color != color) {
+                paint.color = color
+                invalidateSelf()
+            }
+        }
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.isEmpty) return
+            val w = b.width().toFloat()
+            val h = b.height().toFloat()
+            val strokeH = (h * 0.13f).coerceAtLeast(1.5f)
+            val radius = strokeH / 2f
+            val padX = w * 0.12f
+            val left = b.left + padX
+            val right = b.right - padX
+            val centers = floatArrayOf(b.top + h * 0.25f, b.top + h * 0.50f, b.top + h * 0.75f)
+            for (cy in centers) {
+                canvas.drawRoundRect(left, cy - radius, right, cy + radius, radius, radius, paint)
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+            invalidateSelf()
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            paint.colorFilter = colorFilter
+            invalidateSelf()
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    /**
+     * Non-blocking screen-anchored Hover Tooltip manager for floating TYPE_APPLICATION_OVERLAY controls.
+     * Respects HoverTooltips preference and anchors directly next to hovered overlay buttons on DeX.
+     */
+    private class CameraOverlayTooltipManager(
+        private val contextProvider: () -> Context,
+        private val paletteProvider: () -> CameraOverlayPalette,
+        private val metricsProvider: () -> DisplayMetrics,
+    ) {
+        private var popup: PopupWindow? = null
+        private var pendingAnchor: View? = null
+        private var pendingRunnable: Runnable? = null
+
+        fun bindHover(anchor: View, textSupplier: () -> CharSequence) {
+            anchor.tooltipText = null
+            anchor.setOnHoverListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_HOVER_ENTER -> schedule(v, textSupplier)
+                    MotionEvent.ACTION_HOVER_EXIT -> dismiss()
+                }
+                false
+            }
+        }
+
+        private fun schedule(anchor: View, textSupplier: () -> CharSequence) {
+            dismiss()
+            val ctx = contextProvider()
+            if (!HoverTooltips.isEnabled(ctx) || !anchor.isAttachedToWindow) return
+            val runnable = Runnable {
+                if (!anchor.isAttachedToWindow || !anchor.isShown || !HoverTooltips.isEnabled(contextProvider())) {
+                    return@Runnable
+                }
+                val tip = textSupplier()
+                if (tip.isNotEmpty()) {
+                    show(anchor, tip)
+                }
+            }
+            pendingAnchor = anchor
+            pendingRunnable = runnable
+            anchor.postDelayed(runnable, HoverTooltips.HOVER_DELAY_MS)
+        }
+
+        private fun show(anchor: View, tip: CharSequence) {
+            dismiss()
+            val ctx = contextProvider()
+            val p = paletteProvider()
+            val density = ctx.resources.displayMetrics.density.coerceAtLeast(1f)
+            fun px(dpVal: Int) = (dpVal * density).roundToInt().coerceAtLeast(1)
+
+            val tv = TextView(ctx).apply {
+                text = tip
+                setTextColor(p.tooltipFg)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                maxWidth = px(240)
+                setPadding(px(10), px(6), px(10), px(6))
+                background = GradientDrawable().apply {
+                    setColor(p.tooltipBg)
+                    cornerRadius = px(8).toFloat()
+                }
+            }
+
+            val metrics = metricsProvider()
+            val margin = px(8)
+            val maxMeasureW = max(px(120), minOf(px(240), metrics.widthPixels - margin * 2))
+            tv.measure(
+                View.MeasureSpec.makeMeasureSpec(maxMeasureW, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            val tipW = tv.measuredWidth
+            val tipH = tv.measuredHeight
+
+            val loc = IntArray(2)
+            anchor.getLocationOnScreen(loc)
+            val gap = px(6)
+            val rawX = loc[0] + (anchor.width - tipW) / 2
+            val minX = margin
+            val maxX = max(minX, metrics.widthPixels - margin - tipW)
+            val x = rawX.coerceIn(minX, maxX)
+
+            val aboveY = loc[1] - tipH - gap
+            val belowY = loc[1] + anchor.height + gap
+            val minY = margin
+            val maxY = max(minY, metrics.heightPixels - margin - tipH)
+            val y = if (aboveY >= minY) aboveY else belowY.coerceAtMost(maxY)
+
+            val window = PopupWindow(
+                tv,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                false,
+            ).apply {
+                isTouchable = false
+                isFocusable = false
+                isOutsideTouchable = false
+                isClippingEnabled = true
+                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                elevation = px(4).toFloat()
+            }
+            runCatching {
+                window.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
+                popup = window
+            }
+        }
+
+        fun dismiss() {
+            pendingRunnable?.let { pendingAnchor?.removeCallbacks(it) }
+            pendingRunnable = null
+            pendingAnchor = null
+            popup?.let {
+                runCatching { if (it.isShowing) it.dismiss() }
+            }
+            popup = null
+        }
+    }
+
     companion object {
         private const val CHANNEL_ID = "camera_viewer_overlay"
         private const val NOTIF_ID = 4201
         private const val ACTION_STOP = "com.dexadvanced.camera.STOP_OVERLAY"
         private const val EXTRA_DISPLAY_ID = "display_id"
         private const val EXTRA_SOURCE_ID = "source_id"
-        internal const val AUTO_HIDE_DELAY_MS = 1_500L
-        private const val FADE_IN_MS = 160L
-        private const val FADE_OUT_MS = 240L
+        internal const val AUTO_HIDE_DELAY_MS = 2_000L
+        internal const val FADE_IN_MS = 200L
+        internal const val FADE_OUT_MS = 250L
 
         private val _active = MutableStateFlow(false)
         val activeFlow: StateFlow<Boolean> = _active
         private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+        private val _closeStopNonce = MutableStateFlow(0L)
+        val closeStopNonceFlow: StateFlow<Long> = _closeStopNonce
+
+        private val _expandResumeNonce = MutableStateFlow(0L)
+        val expandResumeNonceFlow: StateFlow<Long> = _expandResumeNonce
+
+        private val pendingExpandResume = AtomicBoolean(false)
+        private val expandHandoffIds = AtomicLong(0L)
+        private val _pendingExpandHandoff = MutableStateFlow<CameraExpandHandoff?>(null)
+        internal val pendingExpandHandoffFlow: StateFlow<CameraExpandHandoff?> = _pendingExpandHandoff
+
         @Volatile
         private var activeService: CameraOverlayService? = null
+
+        internal fun nextExpandHandoffId(): Long = expandHandoffIds.incrementAndGet()
+
+        internal fun notifyCloseStop() {
+            _pendingExpandHandoff.value = null
+            pendingExpandResume.set(false)
+            _closeStopNonce.value = _closeStopNonce.value + 1L
+        }
+
+        internal fun notifyExpandResume() {
+            pendingExpandResume.set(true)
+            _expandResumeNonce.value = _expandResumeNonce.value + 1L
+        }
+
+        internal fun beginExpandHandoff(handoff: CameraExpandHandoff) {
+            _pendingExpandHandoff.value = handoff
+            pendingExpandResume.set(true)
+            _expandResumeNonce.value = _expandResumeNonce.value + 1L
+        }
+
+        internal fun completeExpandHandoff(handoffId: Long) {
+            if (_pendingExpandHandoff.value?.id == handoffId) {
+                _pendingExpandHandoff.value = null
+            }
+            pendingExpandResume.set(false)
+            activeService?.finishExpandHandoffClose()
+        }
+
+        internal fun cancelExpandHandoff(handoffId: Long? = null) {
+            if (handoffId == null || _pendingExpandHandoff.value?.id == handoffId) {
+                _pendingExpandHandoff.value = null
+                pendingExpandResume.set(false)
+            }
+        }
+
+        fun consumePendingExpandResume(): Boolean = pendingExpandResume.getAndSet(false)
 
         private fun finishOverlay(app: Context, engine: CameraEngine, tasks: List<Job>) {
             cleanup.launch {
@@ -1196,11 +1893,28 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
 
         fun stop(context: Context) {
             val service = activeService
-            if (service == null) context.stopService(Intent(context, CameraOverlayService::class.java))
-            else service.closeOverlay()
+            if (service == null) {
+                notifyCloseStop()
+                context.stopService(Intent(context, CameraOverlayService::class.java))
+            } else {
+                service.closeOverlay(forExpand = false)
+            }
         }
     }
 }
+
+internal data class CameraExpandHandoff(
+    val id: Long,
+    val sourceId: String,
+    val preferenceKey: String,
+    val resolution: CameraResolution,
+    val format: CameraStreamFormat,
+    val fpsRange: CameraFpsRange?,
+    val userRotation: Int,
+    val flipH: Boolean,
+    val flipV: Boolean,
+    val scaleMode: CameraScaleMode,
+)
 
 /**
  * Root non-focusable container tracking pointer hover & touch to reveal/hide overlay chrome.

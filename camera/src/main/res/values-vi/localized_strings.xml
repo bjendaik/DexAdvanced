@@ -26,18 +26,18 @@
     <string name="cam_pip_drag_resize">Kéo để đổi kích thước đúng tỉ lệ</string>
     <string name="cam_pip_expand">Phóng to</string>
     <string name="cam_pip_close">Đóng</string>
-    <string name="cam_pip_running_title">Camera Viewer đang chạy ở cửa sổ nổi trên DeX</string>
+    <string name="cam_pip_running_title">Trình xem camera đang chạy ở cửa sổ nổi trên DeX</string>
     <string name="cam_pip_running_desc">Bạn có thể chuyển sang ứng dụng khác trên DeX mà không làm gián đoạn camera hay mất tiêu điểm bàn phím, chuột.</string>
     <string name="cam_pip_need_permission">Cần cấp quyền Hiển thị trên ứng dụng khác để mở cửa sổ camera nổi.</string>
     <string name="cam_pip_dex_required">Hãy kết nối hoặc mở màn hình Samsung DeX để dùng cửa sổ camera nổi.</string>
-    <string name="cam_pip_notif_title">Camera Viewer · Cửa sổ nổi</string>
+    <string name="cam_pip_notif_title">Trình xem camera · Cửa sổ nổi</string>
     <string name="cam_pip_notif_body">Đang hiển thị %1$s trên DeX</string>
     <string name="cam_overlay_unavailable">Không thể mở cửa sổ camera nổi.</string>
     <string name="cam_status_idle">Camera đang dừng</string>
     <string name="cam_status_starting">Đang khởi động %1$s…</string>
     <string name="cam_status_streaming">%1$s · %2$d × %3$d · %4$d°</string>
     <string name="cam_status_overlay">Cửa sổ nổi · %1$s</string>
-    <string name="cam_idle_title">Camera Viewer đang dừng</string>
+    <string name="cam_idle_title">Trình xem camera đang dừng</string>
     <string name="cam_idle_desc">Chọn camera và nhấn Bắt đầu (không tự mở camera).</string>
     <string name="cam_need_permission_title">Cần quyền truy cập Camera</string>
     <string name="cam_need_permission_desc">Cấp quyền Camera để xem trực tiếp camera trước hoặc camera sau trên DeX.</string>
@@ -57,7 +57,7 @@
     <string name="cam_overview_streaming">Đang phát (%1$s)</string>
     <string name="cam_overview_floating">Cửa sổ nổi (%1$s)</string>
     <string name="tip_cam_start_stop">Bắt đầu hoặc dừng hiển thị camera trực tiếp.</string>
-    <string name="tip_cam_pip">Mở Camera Viewer dưới dạng cửa sổ luôn nổi trên DeX.</string>
+    <string name="tip_cam_pip">Mở Trình xem camera dưới dạng cửa sổ luôn nổi trên DeX.</string>
     <string name="tip_cam_switch">Chuyển sang camera tiếp theo.</string>
     <string name="tip_cam_rotate">Xoay hình ảnh theo các góc 0°, 90°, 180°, 270°.</string>
     <string name="tip_cam_flip_h">Lật ngang hình ảnh camera.</string>
@@ -96,4 +96,19 @@
     <string name="uvc_warning_usb_permission_timeout">Android chưa trả về kết quả cấp quyền USB. Hãy thử lại.</string>
     <string name="uvc_warning_usb_teardown_blocked">Không thể đóng phiên camera USB trước. Hình ảnh USB sẽ tiếp tục nếu giải phóng xong. Bạn vẫn có thể dùng camera trước hoặc sau.</string>
     <string name="uvc_warning_usb_worker_stopped">Camera USB không phản hồi hoặc đã dừng đột ngột.</string>
+    <!-- Camera Viewer 0.2.0 strings sorted after existing names to preserve split resource IDs. -->
+    <string name="z_cam_card_controls_title">Camera</string>
+    <string name="z_cam_format_title">Định dạng</string>
+    <string name="z_cam_fps_title">FPS</string>
+    <string name="z_cam_module_title">Trình xem camera</string>
+    <string name="z_cam_open_floating">Mở cửa sổ nổi</string>
+    <string name="z_cam_open_module">Mở Trình xem camera</string>
+    <string name="z_cam_overlay_close_tip">Đóng cửa sổ nổi và dừng camera</string>
+    <string name="z_cam_overlay_drag">Kéo để di chuyển</string>
+    <string name="z_cam_overlay_expand_tip">Mở rộng về giao diện chính</string>
+    <string name="z_cam_resolution_title">Độ phân giải</string>
+    <string name="z_cam_start_camera">Bắt đầu camera</string>
+    <string name="z_cam_status_playing">Đang phát</string>
+    <string name="z_cam_status_stopped">Đã dừng</string>
+    <string name="z_cam_stop_camera">Dừng camera</string>
 </resources>

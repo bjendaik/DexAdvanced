@@ -20,7 +20,7 @@
     <string name="cam_zoom_in">Expand</string>
     <string name="cam_zoom_out">Restore</string>
     <string name="cam_pip_button">Floating window</string>
-    <string name="cam_pip_active_button">Close floating</string>
+    <string name="cam_pip_active_button">Close floating window</string>
     <string name="cam_pip_title">Camera · %1$s</string>
     <string name="cam_pip_resize">Quick resize</string>
     <string name="cam_pip_drag_resize">Drag to resize proportionally</string>
@@ -97,4 +97,19 @@
     <string name="uvc_warning_usb_permission_timeout">Android did not return a USB permission result. Try again.</string>
     <string name="uvc_warning_usb_teardown_blocked">The previous USB camera session could not close. USB preview will resume if cleanup completes. Built-in cameras are available.</string>
     <string name="uvc_warning_usb_worker_stopped">The USB camera stopped responding or closed unexpectedly.</string>
+    <!-- Camera Viewer 0.2.0 strings sorted after existing names to preserve split resource IDs. -->
+    <string name="z_cam_card_controls_title">Camera</string>
+    <string name="z_cam_format_title">Format</string>
+    <string name="z_cam_fps_title">FPS</string>
+    <string name="z_cam_module_title">Camera Viewer</string>
+    <string name="z_cam_open_floating">Open floating window</string>
+    <string name="z_cam_open_module">Open Camera Viewer</string>
+    <string name="z_cam_overlay_close_tip">Close floating window and stop camera</string>
+    <string name="z_cam_overlay_drag">Drag to move</string>
+    <string name="z_cam_overlay_expand_tip">Return to main view</string>
+    <string name="z_cam_resolution_title">Resolution</string>
+    <string name="z_cam_start_camera">Start camera</string>
+    <string name="z_cam_status_playing">Streaming</string>
+    <string name="z_cam_status_stopped">Stopped</string>
+    <string name="z_cam_stop_camera">Stop camera</string>
 </resources>

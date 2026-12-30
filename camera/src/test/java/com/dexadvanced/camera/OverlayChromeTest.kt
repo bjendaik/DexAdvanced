@@ -62,10 +62,64 @@ class OverlayChromeTest {
         assertEquals(true, touchEndedInside)
     }
 
-    @Test fun pointerExitIsReportedAndAutoHideDelayIsOnePointFiveSeconds() {
+    @Test fun pointerExitIsReportedAndAutoHideTimingMatchesDesignSpec() {
         dispatch(mouseEvent(MotionEvent.ACTION_HOVER_EXIT))
         assertEquals(1, pointerExited)
-        assertEquals(1_500L, CameraOverlayService.AUTO_HIDE_DELAY_MS)
+        assertEquals(2_000L, CameraOverlayService.AUTO_HIDE_DELAY_MS)
+        assertEquals(200L, CameraOverlayService.FADE_IN_MS)
+        assertEquals(250L, CameraOverlayService.FADE_OUT_MS)
+    }
+
+    @Test fun closeStopAndExpandResumeSignalsAreDistinct() {
+        val initialClose = CameraOverlayService.closeStopNonceFlow.value
+        val initialExpand = CameraOverlayService.expandResumeNonceFlow.value
+
+        CameraOverlayService.notifyExpandResume()
+        assertEquals(initialExpand + 1L, CameraOverlayService.expandResumeNonceFlow.value)
+        assertEquals(initialClose, CameraOverlayService.closeStopNonceFlow.value)
+        assertTrue(CameraOverlayService.consumePendingExpandResume())
+        assertFalse(CameraOverlayService.consumePendingExpandResume())
+
+        CameraOverlayService.notifyExpandResume()
+        CameraOverlayService.notifyCloseStop()
+        assertEquals(initialClose + 1L, CameraOverlayService.closeStopNonceFlow.value)
+        assertFalse(CameraOverlayService.consumePendingExpandResume())
+    }
+
+    @Test fun expandHandoffPreservesConfigUntilCompletedAndClearsOnCloseStop() {
+        val handoff = CameraExpandHandoff(
+            id = CameraOverlayService.nextExpandHandoffId(),
+            sourceId = "usb:uvc:1",
+            preferenceKey = "usb:vid:pid",
+            resolution = CameraResolution(1920, 1080),
+            format = CameraStreamFormat.MJPEG,
+            fpsRange = CameraFpsRange(30, 30),
+            userRotation = 90,
+            flipH = true,
+            flipV = false,
+            scaleMode = CameraScaleMode.FILL,
+        )
+        CameraOverlayService.beginExpandHandoff(handoff)
+
+        // Survives multiple reads (e.g. recomposition / Activity recreation) until explicitly completed.
+        assertEquals(handoff, CameraOverlayService.pendingExpandHandoffFlow.value)
+        assertEquals(handoff, CameraOverlayService.pendingExpandHandoffFlow.value)
+
+        // Completing a stale ID does not drop the active handoff.
+        CameraOverlayService.completeExpandHandoff(handoff.id - 1L)
+        assertEquals(handoff, CameraOverlayService.pendingExpandHandoffFlow.value)
+
+        // Completing the matching ID clears it cleanly.
+        CameraOverlayService.completeExpandHandoff(handoff.id)
+        assertEquals(null, CameraOverlayService.pendingExpandHandoffFlow.value)
+        assertFalse(CameraOverlayService.consumePendingExpandResume())
+
+        // Clicking X (notifyCloseStop) clears any pending expand handoff so camera never auto-starts.
+        val second = handoff.copy(id = CameraOverlayService.nextExpandHandoffId())
+        CameraOverlayService.beginExpandHandoff(second)
+        CameraOverlayService.notifyCloseStop()
+        assertEquals(null, CameraOverlayService.pendingExpandHandoffFlow.value)
+        assertFalse(CameraOverlayService.consumePendingExpandResume())
     }
 
     private fun dispatch(event: MotionEvent) {
