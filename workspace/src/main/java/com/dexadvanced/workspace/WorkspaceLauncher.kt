@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * and honest post-launch reporting without overlapping runs.
  */
 object WorkspaceLauncher {
-    private const val SEQUENTIAL_SETTLE_MS = 220L
+    private const val STAGE2_LAUNCH_GAP_MS = 180L
 
     private val launching = AtomicBoolean(false)
     private val mutex = Mutex()
@@ -158,9 +158,11 @@ object WorkspaceLauncher {
                 return LaunchExecutionResult.Blocked(LaunchPreflightResult.AlreadyRunning)
             }
             try {
+                // --- Stage 1: Prepare immutable profile snapshot, Shizuku, target display, and full bounds plan ---
+                val snapshot = profile.copy(apps = profile.apps.toList())
                 val shizukuReady = ShizukuAccess.status() == ShizukuStatus.READY
                 val liveDisplays = readLiveDisplays(context)
-                val preflight = evaluatePreflight(profile, shizukuReady, liveDisplays)
+                val preflight = evaluatePreflight(snapshot, shizukuReady, liveDisplays)
                 if (preflight !is LaunchPreflightResult.Ready) {
                     return LaunchExecutionResult.Blocked(preflight)
                 }
@@ -168,33 +170,58 @@ object WorkspaceLauncher {
                 val targetDisplay = preflight.targetDisplay
                 val assignments = preflight.plan.assignedApps
                 val targetWindowingMode = WorkspaceLayoutEngine.targetWindowingMode(
-                    layoutType = profile.layoutType,
+                    layoutType = snapshot.layoutType,
                     targetDisplayKind = targetDisplay.kind,
                 )
+                val requestedModeName = if (targetWindowingMode == WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM) {
+                    "freeform"
+                } else {
+                    "fullscreen"
+                }
 
                 // Verify installed catalog right before launching so uninstalled apps are handled cleanly.
                 val catalog = WorkspaceAppCatalog.loadLaunchableApps(context)
                 val statuses = WorkspaceAppCatalog.checkInstallStatuses(
-                    apps = profile.apps,
+                    apps = snapshot.apps,
                     installedCatalog = catalog.apps,
                     catalogComplete = catalog.completeViaShizuku,
                     context = context,
                 )
 
-                val results = mutableListOf<AppLaunchResult>()
                 val total = assignments.size
-                assignments.forEachIndexed { idx, slot ->
-                    val app = slot.app ?: return@forEachIndexed
+                val finalBySlot = arrayOfNulls<AppLaunchResult>(total)
+                val reconcileSpecs = mutableListOf<Pair<Int, WorkspaceClient.ReconcileItemSpec>>()
+                var detectedDeskId = -1
+                var abortedReason = ""
+
+                // --- Stage 2: Launch / reuse all profile apps with mid-flight Shizuku & display safety checks ---
+                for (idx in assignments.indices) {
+                    val slot = assignments[idx]
+                    val app = slot.app ?: continue
                     onProgress(idx + 1, total, app.label)
+
                     if (statuses[app.componentKey] == AppInstallStatus.UNINSTALLED) {
-                        results.add(
-                            AppLaunchResult(
-                                app = app,
-                                outcome = AppLaunchOutcome.NOT_INSTALLED,
-                                detail = "uninstalled_before_launch",
-                            ),
+                        finalBySlot[idx] = AppLaunchResult(
+                            app = app,
+                            outcome = AppLaunchOutcome.NOT_INSTALLED,
+                            requestedWindowingMode = requestedModeName,
+                            classificationReason = "uninstalled_before_launch",
+                            detail = "uninstalled_before_launch",
                         )
-                        return@forEachIndexed
+                        continue
+                    }
+
+                    val abortCheck = checkMidFlightSafety(context, targetDisplay.displayId)
+                    if (abortCheck != null) {
+                        abortedReason = abortCheck
+                        finalBySlot[idx] = AppLaunchResult(
+                            app = app,
+                            outcome = AppLaunchOutcome.LAUNCH_FAILED,
+                            requestedWindowingMode = requestedModeName,
+                            classificationReason = abortCheck,
+                            detail = abortCheck,
+                        )
+                        break
                     }
 
                     val pixelBounds = if (targetWindowingMode == WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM) {
@@ -202,28 +229,141 @@ object WorkspaceLauncher {
                     } else {
                         null
                     }
-                    val outcome = WorkspaceClient.launchAndPlaceApp(
+
+                    val stage2 = WorkspaceClient.launchAppOnly(
                         context = context,
                         app = app,
                         targetDisplayId = targetDisplay.displayId,
                         targetWindowingMode = targetWindowingMode,
                         requestedBounds = pixelBounds,
                     )
-                    results.add(outcome)
+                    if (stage2.targetDeskId > 0) detectedDeskId = stage2.targetDeskId
+
+                    when {
+                        !stage2.serviceReachable -> {
+                            finalBySlot[idx] = AppLaunchResult(
+                                app = app,
+                                outcome = AppLaunchOutcome.LAUNCH_FAILED,
+                                requestedWindowingMode = requestedModeName,
+                                requestedBounds = pixelBounds,
+                                classificationReason = "shizuku_service_unavailable",
+                                detail = stage2.detail,
+                            )
+                        }
+                        stage2.notInstalled -> {
+                            finalBySlot[idx] = AppLaunchResult(
+                                app = app,
+                                outcome = AppLaunchOutcome.NOT_INSTALLED,
+                                requestedWindowingMode = requestedModeName,
+                                requestedBounds = pixelBounds,
+                                classificationReason = "component_not_installed",
+                                detail = stage2.detail,
+                            )
+                        }
+                        else -> {
+                            reconcileSpecs.add(
+                                idx to WorkspaceClient.ReconcileItemSpec(
+                                    app = app,
+                                    targetWindowingMode = targetWindowingMode,
+                                    requestedBounds = pixelBounds,
+                                    stage2 = stage2,
+                                ),
+                            )
+                        }
+                    }
+
                     if (idx < total - 1) {
-                        delay(SEQUENTIAL_SETTLE_MS)
+                        delay(STAGE2_LAUNCH_GAP_MS)
                     }
                 }
 
-                DiagnosticLog.event(WorkspaceClient.MODULE_ID, "launch.completed:${results.size}")
+                // --- Stages 3-6: Stabilize windows, apply layout, run mandatory group reconciliation, & verify ---
+                var reconcilePasses = 0
+                var reconcileAdjustedCount = 0
+
+                if (abortedReason.isEmpty() && reconcileSpecs.isNotEmpty()) {
+                    val preReconcileAbort = checkMidFlightSafety(context, targetDisplay.displayId)
+                    if (preReconcileAbort != null) {
+                        abortedReason = preReconcileAbort
+                    } else {
+                        onProgress(total, total, snapshot.name)
+                        val groupRes = WorkspaceClient.reconcileWorkspaceApps(
+                            context = context,
+                            targetDisplayId = targetDisplay.displayId,
+                            targetDeskId = detectedDeskId,
+                            workArea = targetDisplay.workArea,
+                            items = reconcileSpecs.map { it.second },
+                        )
+                        if (groupRes.ok && groupRes.results.size == reconcileSpecs.size) {
+                            if (groupRes.targetDeskId > 0) detectedDeskId = groupRes.targetDeskId
+                            reconcilePasses = groupRes.reconcilePasses
+                            reconcileAdjustedCount = groupRes.reconcileAdjustedCount
+                            reconcileSpecs.forEachIndexed { specIdx, (slotIdx, _) ->
+                                finalBySlot[slotIdx] = groupRes.results[specIdx]
+                            }
+                        } else {
+                            // Reconcile IPC failed after apps were already launched: report honestly as unverified/failed.
+                            reconcileSpecs.forEach { (slotIdx, spec) ->
+                                finalBySlot[slotIdx] = AppLaunchResult(
+                                    app = spec.app,
+                                    outcome = if (spec.stage2.started) {
+                                        AppLaunchOutcome.LAUNCHED_UNVERIFIED
+                                    } else {
+                                        AppLaunchOutcome.LAUNCH_FAILED
+                                    },
+                                    beforeTaskId = spec.stage2.beforeTaskId,
+                                    reusedExistingTask = spec.stage2.reusedExistingTask,
+                                    requestedWindowingMode = requestedModeName,
+                                    requestedBounds = spec.requestedBounds,
+                                    reconcileResult = "ipc_failed",
+                                    classificationReason = if (spec.stage2.started) "reconcile_ipc_failed" else "start_command_failed",
+                                    detail = spec.stage2.detail,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Fill any remaining slots if aborted mid-flight (never misclassify already-started apps as launch failed).
+                if (abortedReason.isNotEmpty()) {
+                    for (idx in assignments.indices) {
+                        if (finalBySlot[idx] != null) continue
+                        val app = assignments[idx].app ?: continue
+                        val spec = reconcileSpecs.firstOrNull { it.first == idx }?.second
+                        finalBySlot[idx] = AppLaunchResult(
+                            app = app,
+                            outcome = if (spec?.stage2?.started == true) {
+                                AppLaunchOutcome.LAUNCHED_UNVERIFIED
+                            } else {
+                                AppLaunchOutcome.LAUNCH_FAILED
+                            },
+                            beforeTaskId = spec?.stage2?.beforeTaskId ?: -1,
+                            requestedWindowingMode = requestedModeName,
+                            requestedBounds = spec?.requestedBounds,
+                            reconcileResult = "aborted:$abortedReason",
+                            classificationReason = abortedReason,
+                            detail = spec?.stage2?.detail.orEmpty(),
+                        )
+                    }
+                }
+
+                val results = finalBySlot.filterNotNull()
+                DiagnosticLog.event(
+                    WorkspaceClient.MODULE_ID,
+                    "launch.completed:${results.size},passes=$reconcilePasses,adj=$reconcileAdjustedCount",
+                )
                 return LaunchExecutionResult.Completed(
                     WorkspaceLaunchReport(
-                        profileId = profile.id,
-                        profileName = profile.name,
+                        profileId = snapshot.id,
+                        profileName = snapshot.name,
                         targetDisplayName = targetDisplay.name,
                         targetDisplayId = targetDisplay.displayId,
+                        targetDeskId = detectedDeskId,
                         results = results,
                         durationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L),
+                        reconcilePasses = reconcilePasses,
+                        reconcileAdjustedCount = reconcileAdjustedCount,
+                        abortedReason = abortedReason,
                     ),
                 )
             } finally {
@@ -232,6 +372,21 @@ object WorkspaceLauncher {
         } finally {
             launching.set(false)
         }
+    }
+
+    /** Verifies Shizuku permission and target display remain alive during a multi-stage launch. */
+    private fun checkMidFlightSafety(context: Context, targetDisplayId: Int): String? {
+        if (ShizukuAccess.status() != ShizukuStatus.READY) {
+            return "aborted_shizuku_lost"
+        }
+        val localDisplays = CorePlatform.publicDisplays(context)
+        if (localDisplays.isNotEmpty()) {
+            val match = localDisplays.firstOrNull { it.displayId == targetDisplayId }
+            if (match == null || match.state != Display.STATE_ON) {
+                return "aborted_display_disconnected"
+            }
+        }
+        return null
     }
 
     /**

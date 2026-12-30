@@ -374,26 +374,36 @@ data class WorkspaceCapabilities(
 
 enum class AppLaunchOutcome {
     LAUNCHED_AND_PLACED,
-    LAUNCHED_BOUNDS_ADJUSTED,
-    LAUNCHED_FREEFORM_UNSUPPORTED,
+    LAUNCHED_MISPLACED,
+    LAUNCHED_SIZE_CONSTRAINED,
     LAUNCHED_WRONG_DISPLAY,
+    LAUNCHED_UNVERIFIED,
     NOT_INSTALLED,
     LAUNCH_FAILED;
 
     val isSuccess: Boolean get() = this == LAUNCHED_AND_PLACED
     val isPartialSuccess: Boolean
-        get() = this == LAUNCHED_BOUNDS_ADJUSTED || this == LAUNCHED_FREEFORM_UNSUPPORTED
+        get() = this == LAUNCHED_MISPLACED || this == LAUNCHED_SIZE_CONSTRAINED
 }
 
 data class AppLaunchResult(
     val app: WorkspaceAppEntry,
     val outcome: AppLaunchOutcome,
     val taskId: Int = -1,
+    val beforeTaskId: Int = -1,
+    val deskId: Int = -1,
     val reusedExistingTask: Boolean = false,
+    val actualComponent: String = "",
     val actualDisplayId: Int = -1,
+    val requestedWindowingMode: String = "",
     val actualWindowingMode: String = "",
     val requestedBounds: PixelRect? = null,
     val actualBounds: PixelRect? = null,
+    val resizeMethod: String = "",
+    val fallbackResult: String = "",
+    val stabilizeWaitMs: Long = 0L,
+    val reconcileResult: String = "",
+    val classificationReason: String = "",
     val detail: String = "",
 )
 
@@ -402,11 +412,17 @@ data class WorkspaceLaunchReport(
     val profileName: String,
     val targetDisplayName: String,
     val targetDisplayId: Int,
+    val targetDeskId: Int = -1,
     val results: List<AppLaunchResult>,
     val durationMs: Long,
+    val reconcilePasses: Int = 0,
+    val reconcileAdjustedCount: Int = 0,
+    val abortedReason: String = "",
 ) {
     val allPlacedCleanly: Boolean
-        get() = results.isNotEmpty() && results.all { it.outcome == AppLaunchOutcome.LAUNCHED_AND_PLACED }
+        get() = abortedReason.isEmpty() &&
+            results.isNotEmpty() &&
+            results.all { it.outcome == AppLaunchOutcome.LAUNCHED_AND_PLACED }
 
     val warningOrFailureCount: Int
         get() = results.count { it.outcome != AppLaunchOutcome.LAUNCHED_AND_PLACED }

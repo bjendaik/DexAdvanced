@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import java.util.concurrent.atomic.AtomicBoolean
@@ -27,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object WorkspaceClient {
     const val MODULE_ID = "workspace"
     private const val PROCESS_SUFFIX = "workspace"
-    private const val SERVICE_VERSION = 2
+    private const val SERVICE_VERSION = 3
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val MAX_BIND_ATTEMPTS = 2
     private const val RETRY_SETTLE_MS = 250L
@@ -231,11 +232,16 @@ object WorkspaceClient {
                 app = app,
                 outcome = outcome,
                 taskId = json.optInt("taskId", -1),
+                beforeTaskId = json.optInt("beforeTaskId", -1),
+                deskId = json.optInt("deskId", -1),
                 reusedExistingTask = json.optBoolean("reusedExistingTask", false),
+                actualComponent = json.optString("actualComponent", ""),
                 actualDisplayId = json.optInt("actualDisplayId", -1),
+                requestedWindowingMode = if (targetWindowingMode == WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM) "freeform" else "fullscreen",
                 actualWindowingMode = json.optString("actualWindowingMode", ""),
                 requestedBounds = requestedBounds,
                 actualBounds = actualBounds,
+                classificationReason = json.optString("classificationReason", ""),
                 detail = json.optString("detail", ""),
             )
         }.getOrElse {
@@ -243,8 +249,187 @@ object WorkspaceClient {
                 app = app,
                 outcome = AppLaunchOutcome.LAUNCH_FAILED,
                 requestedBounds = requestedBounds,
+                classificationReason = "malformed_service_reply",
                 detail = "malformed_service_reply",
             )
+        }
+    }
+
+    data class LaunchAppStageResult(
+        val serviceReachable: Boolean,
+        val notInstalled: Boolean = false,
+        val started: Boolean = false,
+        val reusedExistingTask: Boolean = false,
+        val launchViaOptsOnly: Boolean = false,
+        val beforeTaskId: Int = -1,
+        val targetDeskId: Int = -1,
+        val preLaunchTaskIds: List<Int> = emptyList(),
+        val detail: String = "",
+    )
+
+    data class ReconcileItemSpec(
+        val app: WorkspaceAppEntry,
+        val targetWindowingMode: Int,
+        val requestedBounds: PixelRect?,
+        val stage2: LaunchAppStageResult,
+    )
+
+    data class ReconcileGroupResult(
+        val ok: Boolean,
+        val targetDeskId: Int = -1,
+        val reconcilePasses: Int = 0,
+        val reconcileAdjustedCount: Int = 0,
+        val results: List<AppLaunchResult> = emptyList(),
+    )
+
+    suspend fun launchAppOnly(
+        context: Context,
+        app: WorkspaceAppEntry,
+        targetDisplayId: Int,
+        targetWindowingMode: Int,
+        requestedBounds: PixelRect?,
+    ): LaunchAppStageResult {
+        val req = JSONObject()
+            .put("packageName", app.packageName)
+            .put("className", app.className)
+            .put("targetDisplayId", targetDisplayId)
+            .put("targetWindowingMode", targetWindowingMode)
+            .put("applyBounds", requestedBounds != null)
+            .apply {
+                if (requestedBounds != null) {
+                    put("left", requestedBounds.left)
+                    put("top", requestedBounds.top)
+                    put("right", requestedBounds.right)
+                    put("bottom", requestedBounds.bottom)
+                }
+            }
+        val raw = callString(context) { it.launchAppOnly(req.toString()) }
+            ?: return LaunchAppStageResult(serviceReachable = false, detail = "shizuku_service_unavailable")
+
+        return runCatching {
+            val json = JSONObject(raw)
+            val preIds = mutableListOf<Int>()
+            val arr = json.optJSONArray("preLaunchTaskIds")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val id = arr.optInt(i, -1)
+                    if (id > 0) preIds.add(id)
+                }
+            }
+            LaunchAppStageResult(
+                serviceReachable = true,
+                notInstalled = json.optBoolean("notInstalled", false),
+                started = json.optBoolean("started", false),
+                reusedExistingTask = json.optBoolean("reusedExistingTask", false),
+                launchViaOptsOnly = json.optBoolean("launchViaOptsOnly", false),
+                beforeTaskId = json.optInt("beforeTaskId", -1),
+                targetDeskId = json.optInt("targetDeskId", -1),
+                preLaunchTaskIds = preIds,
+                detail = json.optString("detail", ""),
+            )
+        }.getOrElse {
+            LaunchAppStageResult(serviceReachable = false, detail = "malformed_launch_stage_reply")
+        }
+    }
+
+    suspend fun reconcileWorkspaceApps(
+        context: Context,
+        targetDisplayId: Int,
+        targetDeskId: Int,
+        workArea: PixelRect,
+        items: List<ReconcileItemSpec>,
+    ): ReconcileGroupResult {
+        val itemsArray = JSONArray()
+        items.forEach { spec ->
+            val obj = JSONObject()
+                .put("packageName", spec.app.packageName)
+                .put("className", spec.app.className)
+                .put("targetWindowingMode", spec.targetWindowingMode)
+                .put("applyBounds", spec.requestedBounds != null)
+                .put("started", spec.stage2.started)
+                .put("reusedExistingTask", spec.stage2.reusedExistingTask)
+                .put("launchViaOptsOnly", spec.stage2.launchViaOptsOnly)
+                .put("beforeTaskId", spec.stage2.beforeTaskId)
+                .put("launchDetail", spec.stage2.detail)
+                .put("preLaunchTaskIds", JSONArray().apply { spec.stage2.preLaunchTaskIds.forEach { put(it) } })
+            spec.requestedBounds?.let { b ->
+                obj.put("left", b.left)
+                    .put("top", b.top)
+                    .put("right", b.right)
+                    .put("bottom", b.bottom)
+            }
+            itemsArray.put(obj)
+        }
+
+        val req = JSONObject()
+            .put("targetDisplayId", targetDisplayId)
+            .put("targetDeskId", targetDeskId)
+            .put("workLeft", workArea.left)
+            .put("workTop", workArea.top)
+            .put("workRight", workArea.right)
+            .put("workBottom", workArea.bottom)
+            .put("items", itemsArray)
+
+        val raw = callString(context) { it.reconcileWorkspaceApps(req.toString()) }
+            ?: return ReconcileGroupResult(ok = false)
+
+        return runCatching {
+            val json = JSONObject(raw)
+            if (!json.optBoolean("ok", false)) return@runCatching ReconcileGroupResult(ok = false)
+            val arr = json.optJSONArray("results") ?: JSONArray()
+            val parsed = ArrayList<AppLaunchResult>(items.size)
+            for (i in 0 until arr.length()) {
+                val r = arr.optJSONObject(i) ?: continue
+                val idx = r.optInt("index", i)
+                val spec = items.getOrNull(idx) ?: continue
+                val outcomeName = r.optString("outcome", AppLaunchOutcome.LAUNCHED_UNVERIFIED.name)
+                val outcome = AppLaunchOutcome.entries.firstOrNull { it.name == outcomeName }
+                    ?: AppLaunchOutcome.LAUNCHED_UNVERIFIED
+                val actualBounds = if (r.has("actualLeft") && r.has("actualRight")) {
+                    PixelRect(
+                        r.optInt("actualLeft", 0),
+                        r.optInt("actualTop", 0),
+                        r.optInt("actualRight", 0),
+                        r.optInt("actualBottom", 0),
+                    ).takeIf { it.isValid }
+                } else null
+                val reqModeName = if (spec.targetWindowingMode == WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM) {
+                    "freeform"
+                } else {
+                    "fullscreen"
+                }
+                parsed.add(
+                    AppLaunchResult(
+                        app = spec.app,
+                        outcome = outcome,
+                        taskId = r.optInt("taskId", -1),
+                        beforeTaskId = r.optInt("beforeTaskId", spec.stage2.beforeTaskId),
+                        deskId = r.optInt("deskId", -1),
+                        reusedExistingTask = r.optBoolean("reusedExistingTask", spec.stage2.reusedExistingTask),
+                        actualComponent = r.optString("actualComponent", ""),
+                        actualDisplayId = r.optInt("actualDisplayId", -1),
+                        requestedWindowingMode = reqModeName,
+                        actualWindowingMode = r.optString("actualWindowingMode", "unknown"),
+                        requestedBounds = spec.requestedBounds,
+                        actualBounds = actualBounds,
+                        resizeMethod = r.optString("resizeMethod", ""),
+                        fallbackResult = r.optString("fallbackResult", ""),
+                        stabilizeWaitMs = r.optLong("stabilizeWaitMs", 0L),
+                        reconcileResult = r.optString("reconcileResult", ""),
+                        classificationReason = r.optString("classificationReason", ""),
+                        detail = r.optString("detail", ""),
+                    ),
+                )
+            }
+            ReconcileGroupResult(
+                ok = true,
+                targetDeskId = json.optInt("targetDeskId", targetDeskId),
+                reconcilePasses = json.optInt("reconcilePasses", 0),
+                reconcileAdjustedCount = json.optInt("reconcileAdjustedCount", 0),
+                results = parsed,
+            )
+        }.getOrElse {
+            ReconcileGroupResult(ok = false)
         }
     }
 

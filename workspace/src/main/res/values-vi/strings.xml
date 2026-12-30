@@ -104,12 +104,13 @@
     <string name="ws_launch_already_running">Đang mở không gian làm việc</string>
     <string name="ws_launch_all_success">Đã mở %1$d ứng dụng trên %2$s</string>
     <string name="ws_launch_report_title">Kết quả mở không gian</string>
-    <string name="ws_outcome_placed">Đã đặt đúng bố cục</string>
-    <string name="ws_outcome_bounds_adjusted">Đã mở (hệ thống đã điều chỉnh kích thước)</string>
-    <string name="ws_outcome_freeform_unsupported">Đã mở (không hỗ trợ cửa sổ tự do)</string>
-    <string name="ws_outcome_wrong_display">Đã mở trên màn hình khác</string>
+    <string name="ws_outcome_placed">Thành công</string>
+    <string name="ws_outcome_misplaced">Đã mở, chưa đúng bố cục</string>
+    <string name="ws_outcome_size_constrained">Kích thước bị giới hạn</string>
+    <string name="ws_outcome_wrong_display">Sai màn hình đích</string>
+    <string name="ws_outcome_unverified">Chưa xác minh được</string>
     <string name="ws_outcome_not_installed">Chưa được cài đặt</string>
-    <string name="ws_outcome_failed">Không thể mở</string>
+    <string name="ws_outcome_failed">Không mở được</string>
 
     <string name="ws_app_limit_message">Mỗi hồ sơ hỗ trợ tối đa 5 ứng dụng.</string>
     <string name="ws_app_limit_launch_body">Hồ sơ này đang có %1$d ứng dụng. Vui lòng giảm xuống tối đa %2$d ứng dụng trước khi mở không gian.</string>

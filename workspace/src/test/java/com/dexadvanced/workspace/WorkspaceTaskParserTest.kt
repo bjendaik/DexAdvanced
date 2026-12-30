@@ -77,11 +77,12 @@ class WorkspaceTaskParserTest {
     @Test
     fun classifiesPlacementOutcomesHonestly() {
         val requested = PixelRect(0, 0, 960, 1024)
+        val workArea = PixelRect(0, 0, 1920, 1024)
         val exactTask = WorkspaceTaskParser.ParsedTask(
             taskId = 10, displayId = 4, rootTaskId = 54421,
             packageName = "pkg.a", className = "pkg.a.Main", component = "pkg.a/.Main",
             type = "standard", windowingMode = "freeform",
-            bounds = PixelRect(0, 12, 960, 1024), // within 48px tolerance
+            bounds = PixelRect(0, 12, 960, 1024), // within 56px tolerance
             visible = true, resizeMode = "", isDeskOrContainer = false, isMinimizedDesk = false,
         )
         assertEquals(
@@ -89,24 +90,57 @@ class WorkspaceTaskParserTest {
             WorkspaceTaskParser.classifyPlacementOutcome(true, 4, WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM, requested, exactTask),
         )
 
-        val clampedTask = exactTask.copy(bounds = PixelRect(0, 0, 1200, 1024))
+        // Anchored at requested origin, expanded wider due to explicit minWidth -> SIZE_CONSTRAINED
+        val minClampedTask = exactTask.copy(bounds = PixelRect(0, 0, 1200, 1024), minWidth = 1180)
         assertEquals(
-            AppLaunchOutcome.LAUNCHED_BOUNDS_ADJUSTED,
-            WorkspaceTaskParser.classifyPlacementOutcome(true, 4, WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM, requested, clampedTask),
+            AppLaunchOutcome.LAUNCHED_SIZE_CONSTRAINED,
+            WorkspaceTaskParser.classifyPlacementOutcome(
+                started = true,
+                targetDisplayId = 4,
+                requestedWindowingMode = WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM,
+                requestedBounds = requested,
+                verifiedTask = minClampedTask,
+                resizeAttempted = true,
+                workArea = workArea,
+            ),
         )
 
+        // Wrong position & smaller/shifted bounds -> MISPLACED (not size constrained)
+        val misplacedTask = exactTask.copy(bounds = PixelRect(320, 160, 1100, 900))
+        assertEquals(
+            AppLaunchOutcome.LAUNCHED_MISPLACED,
+            WorkspaceTaskParser.classifyPlacementOutcome(
+                started = true,
+                targetDisplayId = 4,
+                requestedWindowingMode = WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM,
+                requestedBounds = requested,
+                verifiedTask = misplacedTask,
+                resizeAttempted = true,
+                workArea = workArea,
+            ),
+        )
+
+        // Non-freeform mode -> MISPLACED
         val nonFreeformTask = exactTask.copy(windowingMode = "fullscreen")
         assertEquals(
-            AppLaunchOutcome.LAUNCHED_FREEFORM_UNSUPPORTED,
+            AppLaunchOutcome.LAUNCHED_MISPLACED,
             WorkspaceTaskParser.classifyPlacementOutcome(true, 4, WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM, requested, nonFreeformTask),
         )
 
+        // Wrong display -> WRONG_DISPLAY
         val wrongDisplayTask = exactTask.copy(displayId = 0)
         assertEquals(
             AppLaunchOutcome.LAUNCHED_WRONG_DISPLAY,
             WorkspaceTaskParser.classifyPlacementOutcome(true, 4, WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM, requested, wrongDisplayTask),
         )
 
+        // Started cleanly, task unreadable/unverified -> UNVERIFIED (NEVER LAUNCH_FAILED!)
+        assertEquals(
+            AppLaunchOutcome.LAUNCHED_UNVERIFIED,
+            WorkspaceTaskParser.classifyPlacementOutcome(true, 4, WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM, requested, null),
+        )
+
+        // Really failed to start -> LAUNCH_FAILED
         assertEquals(
             AppLaunchOutcome.LAUNCH_FAILED,
             WorkspaceTaskParser.classifyPlacementOutcome(false, 4, WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM, requested, null),
@@ -140,6 +174,70 @@ class WorkspaceTaskParserTest {
         assertEquals(PixelRect(0, 0, 960, 1024), settings.bounds)
         assertEquals(420, settings.minWidth)
         assertTrue(WorkspaceTaskParser.boundsMatches(PixelRect(0, 0, 960, 1024), settings.bounds))
+    }
+
+    @Test
+    fun resolvesTaskWhenTaskAffinityDiffersFromPackageNameOrTypeOmitted() {
+        val affinityMismatchDump = """
+            Display #4 (activities from top to bottom):
+              * Task{82832df #54421 name=Desk type=undefined mode=freeform visible=true sz=2}
+                * Task{aaa1111 #60101 rootTaskId=54421 mode=freeform visible=false A=10245:custom.affinity.browser}
+                  mBounds=Rect(0, 0 - 960, 1024)
+                  realActivity=com.sec.android.app.sbrowser/.SBrowserMainActivity
+                * Task{bbb2222 #60102 rootTaskId=54421 mode=freeform visible=true A=10300:docs_affinity}
+                  mBounds=Rect(960, 0 - 1920, 1024)
+                  * ActivityRecord{9999 u0 com.example.editor/.MainEditorActivity t60102}
+        """.trimIndent()
+
+        val tasks = WorkspaceTaskParser.parseActiveTasks(affinityMismatchDump)
+        // Occluded window (visible=false) with custom affinity & omitted type=standard must still be found!
+        val browser = WorkspaceTaskParser.selectBestTask(
+            tasks = tasks,
+            packageName = "com.sec.android.app.sbrowser",
+            preferredDisplayId = 4,
+        )
+        assertNotNull(browser)
+        assertEquals(60101, browser!!.taskId)
+        assertEquals("com.sec.android.app.sbrowser", browser.packageName)
+
+        // Task whose real package appears only in child ActivityRecord must still resolve without corrupting parent bounds!
+        val editor = WorkspaceTaskParser.selectBestTask(
+            tasks = tasks,
+            packageName = "com.example.editor",
+            preferredDisplayId = 4,
+        )
+        assertNotNull(editor)
+        assertEquals(60102, editor!!.taskId)
+        assertEquals(PixelRect(960, 0, 1920, 1024), editor.bounds)
+    }
+
+    @Test
+    fun selectBestTaskPrefersNewActiveTaskOnTargetDisplayOverStalePreferredTaskId() {
+        val stalePhoneTask = WorkspaceTaskParser.ParsedTask(
+            taskId = 200, displayId = 0, rootTaskId = 200,
+            packageName = "com.example.mail", className = "com.example.mail.Splash", component = "com.example.mail/.Splash",
+            type = "standard", windowingMode = "fullscreen",
+            bounds = PixelRect(0, 0, 1440, 3120),
+            visible = false, resizeMode = "", isDeskOrContainer = false, isMinimizedDesk = false,
+        )
+        val newDexTask = WorkspaceTaskParser.ParsedTask(
+            taskId = 54999, displayId = 4, rootTaskId = 54421,
+            packageName = "com.example.mail", className = "com.example.mail.Inbox", component = "com.example.mail/.Inbox",
+            type = "standard", windowingMode = "freeform",
+            bounds = PixelRect(0, 0, 960, 1024),
+            visible = true, resizeMode = "", isDeskOrContainer = false, isMinimizedDesk = false,
+        )
+
+        val chosen = WorkspaceTaskParser.selectBestTask(
+            tasks = listOf(stalePhoneTask, newDexTask),
+            packageName = "com.example.mail",
+            preferredDisplayId = 4,
+            preferredTaskId = 200,
+            preLaunchTaskIds = setOf(200),
+        )
+        assertNotNull(chosen)
+        assertEquals(54999, chosen!!.taskId)
+        assertEquals(4, chosen.displayId)
     }
 
     @Test

@@ -105,9 +105,10 @@
     <string name="ws_launch_all_success">Launched %1$d app(s) on %2$s</string>
     <string name="ws_launch_report_title">Launch summary</string>
     <string name="ws_outcome_placed">Placed as configured</string>
-    <string name="ws_outcome_bounds_adjusted">Opened (bounds adjusted by system)</string>
-    <string name="ws_outcome_freeform_unsupported">Opened (freeform or resize not supported)</string>
-    <string name="ws_outcome_wrong_display">Opened on a different display</string>
+    <string name="ws_outcome_misplaced">Opened, layout not applied</string>
+    <string name="ws_outcome_size_constrained">Size limited by system</string>
+    <string name="ws_outcome_wrong_display">Wrong target display</string>
+    <string name="ws_outcome_unverified">Could not verify window</string>
     <string name="ws_outcome_not_installed">Not installed</string>
     <string name="ws_outcome_failed">Failed to launch</string>
 

@@ -7,5 +7,7 @@ interface IWorkspaceService {
     String listDisplays();
     String listActiveTasks(int displayId);
     String launchAndPlaceApp(String requestJson);
+    String launchAppOnly(String requestJson);
+    String reconcileWorkspaceApps(String requestJson);
     void destroy();
 }

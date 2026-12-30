@@ -665,16 +665,18 @@ internal fun LaunchSummaryDialog(
                 items(report.results, key = { it.app.componentKey }) { res ->
                     val statusText = when (res.outcome) {
                         AppLaunchOutcome.LAUNCHED_AND_PLACED -> stringResource(R.string.ws_outcome_placed)
-                        AppLaunchOutcome.LAUNCHED_BOUNDS_ADJUSTED -> stringResource(R.string.ws_outcome_bounds_adjusted)
-                        AppLaunchOutcome.LAUNCHED_FREEFORM_UNSUPPORTED -> stringResource(R.string.ws_outcome_freeform_unsupported)
+                        AppLaunchOutcome.LAUNCHED_MISPLACED -> stringResource(R.string.ws_outcome_misplaced)
+                        AppLaunchOutcome.LAUNCHED_SIZE_CONSTRAINED -> stringResource(R.string.ws_outcome_size_constrained)
                         AppLaunchOutcome.LAUNCHED_WRONG_DISPLAY -> stringResource(R.string.ws_outcome_wrong_display)
+                        AppLaunchOutcome.LAUNCHED_UNVERIFIED -> stringResource(R.string.ws_outcome_unverified)
                         AppLaunchOutcome.NOT_INSTALLED -> stringResource(R.string.ws_outcome_not_installed)
                         AppLaunchOutcome.LAUNCH_FAILED -> stringResource(R.string.ws_outcome_failed)
                     }
                     val statusColor = when (res.outcome) {
                         AppLaunchOutcome.LAUNCHED_AND_PLACED -> MaterialTheme.colorScheme.primary
-                        AppLaunchOutcome.LAUNCHED_BOUNDS_ADJUSTED,
-                        AppLaunchOutcome.LAUNCHED_FREEFORM_UNSUPPORTED -> MaterialTheme.colorScheme.tertiary
+                        AppLaunchOutcome.LAUNCHED_MISPLACED,
+                        AppLaunchOutcome.LAUNCHED_SIZE_CONSTRAINED,
+                        AppLaunchOutcome.LAUNCHED_UNVERIFIED -> MaterialTheme.colorScheme.tertiary
                         AppLaunchOutcome.LAUNCHED_WRONG_DISPLAY,
                         AppLaunchOutcome.NOT_INSTALLED,
                         AppLaunchOutcome.LAUNCH_FAILED -> MaterialTheme.colorScheme.error

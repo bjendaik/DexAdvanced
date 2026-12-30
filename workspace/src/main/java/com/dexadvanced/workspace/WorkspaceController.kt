@@ -422,7 +422,7 @@ object WorkspaceController {
         val caps = state.capabilities
         val report = state.lastLaunchReport
         return buildList {
-            add("workspace.version=0.1.0-dev.4")
+            add("workspace.version=0.1.0-dev.5")
             add(
                 "workspace.profiles=${state.store.profiles.size}," +
                     "selectedApps=${state.selectedProfile?.apps?.size ?: 0}," +
@@ -442,12 +442,24 @@ object WorkspaceController {
             if (report != null) {
                 val summary = report.results.groupingBy { it.outcome.name }.eachCount()
                     .entries.joinToString(",") { "${it.key}:${it.value}" }
-                add("workspace.lastLaunch=d${report.targetDisplayId},ms=${report.durationMs},outcomes={$summary}")
-                report.results.filter { it.outcome != AppLaunchOutcome.LAUNCHED_AND_PLACED }.take(6).forEach { r ->
+                add(
+                    "workspace.lastLaunch=d${report.targetDisplayId},desk=${report.targetDeskId}," +
+                        "ms=${report.durationMs},reconcilePasses=${report.reconcilePasses}," +
+                        "reconcileAdjusted=${report.reconcileAdjustedCount}," +
+                        "aborted=${report.abortedReason.ifEmpty { "none" }},outcomes={$summary}",
+                )
+                report.results.take(MAX_APPS_PER_PROFILE).forEach { r ->
                     add(
-                        "workspace.appDetail=${r.app.packageName}:${r.outcome.name}," +
-                            "mode=${r.actualWindowingMode},req=${r.requestedBounds?.toShortString() ?: "none"}," +
-                            "act=${r.actualBounds?.toShortString() ?: "none"},note=${r.detail.take(120)}",
+                        "workspace.appDetail=pkg=${r.app.packageName},comp=${r.app.className}," +
+                            "actualComp=${r.actualComponent.ifEmpty { "none" }}," +
+                            "outcome=${r.outcome.name},reason=${r.classificationReason.ifEmpty { "none" }}," +
+                            "taskBefore=${r.beforeTaskId},taskAfter=${r.taskId},reused=${r.reusedExistingTask}," +
+                            "disp=${r.actualDisplayId},desk=${r.deskId}," +
+                            "modeReq=${r.requestedWindowingMode.ifEmpty { "unknown" }},modeAct=${r.actualWindowingMode.ifEmpty { "unknown" }}," +
+                            "req=${r.requestedBounds?.toShortString() ?: "none"},act=${r.actualBounds?.toShortString() ?: "none"}," +
+                            "resize=${r.resizeMethod.ifEmpty { "none" }},fb=${r.fallbackResult.ifEmpty { "none" }}," +
+                            "waitMs=${r.stabilizeWaitMs},reconcile=${r.reconcileResult.ifEmpty { "none" }}," +
+                            "note=${r.detail.take(140)}",
                     )
                 }
             }
