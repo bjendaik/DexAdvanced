@@ -425,21 +425,25 @@ object InputDeviceDiscovery {
             }
             if (currentEvent == null) continue
 
-            GETEVENT_NAME_REGEX.find(rawLine)?.let { m ->
-                currentName = m.groupValues[1].trim().ifEmpty { null }
+            val nameMatch = GETEVENT_NAME_REGEX.find(rawLine)
+            if (nameMatch != null) {
+                currentName = nameMatch.groupValues[1].trim().ifEmpty { null }
                 currentSection = ""
                 continue
             }
-            GETEVENT_BUS_REGEX.find(rawLine)?.let { m ->
-                currentBus = parseHexOrInt(m.groupValues[1])
+            val busMatch = GETEVENT_BUS_REGEX.find(rawLine)
+            if (busMatch != null) {
+                currentBus = parseHexOrInt(busMatch.groupValues[1])
                 continue
             }
-            GETEVENT_VENDOR_REGEX.find(rawLine)?.let { m ->
-                currentVendor = parseHexOrInt(m.groupValues[1])
+            val vendorMatch = GETEVENT_VENDOR_REGEX.find(rawLine)
+            if (vendorMatch != null) {
+                currentVendor = parseHexOrInt(vendorMatch.groupValues[1])
                 continue
             }
-            GETEVENT_PRODUCT_REGEX.find(rawLine)?.let { m ->
-                currentProduct = parseHexOrInt(m.groupValues[1])
+            val productMatch = GETEVENT_PRODUCT_REGEX.find(rawLine)
+            if (productMatch != null) {
+                currentProduct = parseHexOrInt(productMatch.groupValues[1])
                 continue
             }
 
