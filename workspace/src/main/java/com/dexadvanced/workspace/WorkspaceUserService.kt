@@ -2003,149 +2003,362 @@ class WorkspaceUserService @JvmOverloads constructor(
         }.toString()
     }
 
+    private data class MinimizeBinderTarget(
+        val label: String,
+        val instance: Any,
+        val method: java.lang.reflect.Method,
+        val isBatch: Boolean,
+        val argKind: MinimizeBinderArgKind,
+    )
+
+    private enum class MinimizeBinderArgKind {
+        TASK_ID,
+        TASK_ID_BOOL_TRUE,
+        TASK_ID_MIN_DESK,
+        DISPLAY_ID,
+        DESK_ID,
+    }
+
+    private data class MinimizeProbeResult(
+        val batchTargets: List<MinimizeBinderTarget>,
+        val singleTargets: List<MinimizeBinderTarget>,
+        val discoveredMethodHints: List<String>,
+    )
+
     /**
-     * DEV10: Minimizes all visible standard user app windows on the target DeX display before
-     * automatic workspace launch (NEVER closes, kills, removes tasks, finishes activities,
-     * sends input events, or touches the phone/other displays/launcher/SystemUI).
+     * DEV11: Minimizes all visible standard user app windows on the target DeX display before
+     * automatic workspace launch with strict API signature/return validation, batch-first
+     * execution, exact-token WMShell command probing, bounded verification reads, and honest
+     * failure reporting. Never closes, kills, removes tasks, finishes activities, moves tasks
+     * to back, sets hidden, sends input events, or touches phone/other displays/launcher/SystemUI.
      */
     private fun runMinimizeVisibleTasks(req: JSONObject): String {
         val startNs = System.nanoTime()
         fun elapsedMs(): Long = (System.nanoTime() - startNs) / 1_000_000L
+        fun remainingBudgetMs(): Long =
+            (WorkspaceMinimizePolicy.MINIMIZE_TOTAL_BUDGET_MS - elapsedMs()).coerceAtLeast(0L)
         val targetDisplayId = req.optInt("targetDisplayId", -1)
 
+        fun replyJson(
+            status: String,
+            visibleCount: Int = 0,
+            remainingVisibleCount: Int = 0,
+            minimizedCount: Int = 0,
+            minDeskCount: Int = 0,
+            hiddenCount: Int = 0,
+            failedCount: Int = 0,
+            missingCount: Int = 0,
+            method: String = "none",
+            availableApis: String = "",
+            wmShellCommands: String = "",
+            failureReason: String = "",
+            detail: String = "",
+        ): String = JSONObject()
+            .put("ok", true)
+            .put("displayId", targetDisplayId)
+            .put("status", status)
+            .put("visibleCount", visibleCount)
+            .put("remainingVisibleCount", remainingVisibleCount)
+            .put("minimizedCount", minimizedCount)
+            .put("minDeskCount", minDeskCount)
+            .put("hiddenCount", hiddenCount)
+            .put("failedCount", failedCount)
+            .put("missingCount", missingCount)
+            .put("method", method)
+            .put("availableApis", availableApis.take(220))
+            .put("wmShellCommands", wmShellCommands.take(180))
+            .put("failureReason", failureReason.take(160))
+            .put("durationMs", elapsedMs())
+            .put("detail", detail.take(200))
+            .toString()
+
         if (targetDisplayId <= 0) {
-            return JSONObject()
-                .put("ok", true)
-                .put("displayId", targetDisplayId)
-                .put("status", "refused_invalid_display")
-                .put("visibleCount", 0)
-                .put("minimizedCount", 0)
-                .put("failedCount", 0)
-                .put("method", "none")
-                .put("durationMs", elapsedMs())
-                .put("detail", "display_must_be_secondary")
-                .toString()
+            return replyJson(
+                status = "refused_invalid_display",
+                failureReason = "display_must_be_secondary",
+            )
         }
 
         if (!isDisplayActive(targetDisplayId)) {
-            return JSONObject()
-                .put("ok", true)
-                .put("displayId", targetDisplayId)
-                .put("status", "aborted_display_disconnected")
-                .put("visibleCount", 0)
-                .put("minimizedCount", 0)
-                .put("failedCount", 0)
-                .put("method", "none")
-                .put("durationMs", elapsedMs())
-                .put("detail", "display_inactive")
-                .toString()
+            return replyJson(
+                status = "aborted_display_disconnected",
+                failureReason = "display_inactive",
+            )
         }
 
         val initDump = runShell(4, "/system/bin/dumpsys", "activity", "activities")
         if (initDump.exitCode != 0 || initDump.output.isBlank()) {
-            return JSONObject()
-                .put("ok", true)
-                .put("displayId", targetDisplayId)
-                .put("status", "dumpsys_unreadable")
-                .put("visibleCount", 0)
-                .put("minimizedCount", 0)
-                .put("failedCount", 0)
-                .put("method", "none")
-                .put("durationMs", elapsedMs())
-                .put("detail", "initial_dumpsys_failed")
-                .toString()
+            return replyJson(
+                status = "dumpsys_unreadable",
+                failureReason = "initial_dumpsys_exit_${initDump.exitCode}",
+            )
         }
 
         val initialTasks = WorkspaceTaskParser.parseActiveTasks(initDump.output)
         val candidates = WorkspaceMinimizePolicy.selectTasksToMinimize(initialTasks, targetDisplayId)
         if (candidates.isEmpty()) {
-            return JSONObject()
-                .put("ok", true)
-                .put("displayId", targetDisplayId)
-                .put("status", "none_visible")
-                .put("visibleCount", 0)
-                .put("minimizedCount", 0)
-                .put("failedCount", 0)
-                .put("method", "none")
-                .put("durationMs", elapsedMs())
-                .put("detail", "no_visible_user_tasks")
-                .toString()
+            return replyJson(
+                status = "none_visible",
+                detail = "no_visible_user_tasks",
+            )
         }
 
-        // Probe real device capabilities for legitimate task minimization (no destructive fallbacks).
-        val atm = getActivityTaskManager()
-        val atmMinimizeMethod = atm?.let { findAtmMinimizeMethod(it.javaClass) }
-        val helpOut = runShell(2, "/system/bin/dumpsys", "activity", "service", "SystemUIService", "WMShell", "desktopmode", "help")
-        val wmShellCmd = if (helpOut.exitCode == 0) {
-            WorkspaceMinimizePolicy.detectSupportedWmShellMinimizeCommand(helpOut.output)
-        } else {
-            null
-        }
+        val activeDeskId = WorkspaceTaskParser.resolveDeskIdForDisplay(
+            WorkspaceTaskParser.parseDesks(initDump.output),
+            targetDisplayId,
+        )
         val minimizedDeskId = WorkspaceTaskParser.parseMinimizedDeskIdForDisplay(initDump.output, targetDisplayId)
 
-        val methodsAvailable = mutableListOf<String>()
-        if (atmMinimizeMethod != null) methodsAvailable.add("atm:${atmMinimizeMethod.name}/${atmMinimizeMethod.parameterCount}")
-        if (wmShellCmd != null) methodsAvailable.add("wmshell:$wmShellCmd")
-        if (minimizedDeskId > 0) methodsAvailable.add("minDesk:#$minimizedDeskId")
+        // Probe real device capabilities across ATM, Samsung MultiTaskingBinder, and MultiWindowManager.
+        val binderProbe = probeMinimizeBinders()
 
-        if (methodsAvailable.isEmpty()) {
-            return JSONObject()
-                .put("ok", true)
-                .put("displayId", targetDisplayId)
-                .put("status", "unsupported")
-                .put("visibleCount", candidates.size)
-                .put("minimizedCount", 0)
-                .put("failedCount", candidates.size)
-                .put("method", "none_supported")
-                .put("durationMs", elapsedMs())
-                .put("detail", "no_minimize_api_detected")
-                .toString()
+        // Probe WMShell desktopmode help strictly; if empty/unrecognized, fall back once to WMShell help for diagnostics.
+        val dmHelpOut = runShell(2, "/system/bin/dumpsys", "activity", "service", "SystemUIService", "WMShell", "desktopmode", "help")
+        val dmProbe = if (dmHelpOut.exitCode == 0 && dmHelpOut.output.isNotBlank()) {
+            WorkspaceMinimizePolicy.parseWmShellMinimizeCommands(dmHelpOut.output)
+        } else {
+            WorkspaceMinimizePolicy.WmShellCommandProbe(null, null, emptyList())
+        }
+        val wmRootDiscovered = if (
+            dmProbe.batchCommand == null &&
+            dmProbe.singleTaskCommand == null &&
+            dmProbe.discoveredCommandNames.isEmpty()
+        ) {
+            val rootHelpOut = runShell(2, "/system/bin/dumpsys", "activity", "service", "SystemUIService", "WMShell", "help")
+            if (rootHelpOut.exitCode == 0 && rootHelpOut.output.isNotBlank()) {
+                WorkspaceMinimizePolicy.parseWmShellMinimizeCommands(rootHelpOut.output)
+                    .discoveredCommandNames
+                    .map { "root:$it" }
+            } else {
+                emptyList()
+            }
+        } else {
+            emptyList()
         }
 
-        val methodsUsed = LinkedHashSet<String>()
+        val wmShellCmdSummary = when {
+            dmProbe.discoveredCommandNames.isNotEmpty() -> dmProbe.discoveredCommandNames.joinToString(",")
+            wmRootDiscovered.isNotEmpty() -> wmRootDiscovered.joinToString(",")
+            dmHelpOut.exitCode != 0 -> "help_exit_${dmHelpOut.exitCode}"
+            else -> "empty"
+        }
+
+        val usableSingleTargets = binderProbe.singleTargets.filter {
+            it.argKind != MinimizeBinderArgKind.TASK_ID_MIN_DESK || minimizedDeskId > 0
+        }
+        val usableBatchTargets = binderProbe.batchTargets.filter {
+            it.argKind != MinimizeBinderArgKind.DESK_ID || activeDeskId > 0
+        }
+        val wmBatchUsable = dmProbe.batchCommand?.takeIf {
+            when (it.argKind) {
+                WorkspaceMinimizePolicy.WmShellArgKind.NONE -> true
+                WorkspaceMinimizePolicy.WmShellArgKind.DISPLAY_ID -> targetDisplayId > 0
+                WorkspaceMinimizePolicy.WmShellArgKind.DESK_ID -> activeDeskId > 0
+                else -> false
+            }
+        }
+        val wmSingleUsable = dmProbe.singleTaskCommand?.takeIf {
+            when (it.argKind) {
+                WorkspaceMinimizePolicy.WmShellArgKind.TASK_ID -> true
+                WorkspaceMinimizePolicy.WmShellArgKind.TASK_AND_DESK -> activeDeskId > 0
+                else -> false
+            }
+        }
+
+        val availList = mutableListOf<String>()
+        usableBatchTargets.forEach { availList.add(it.label) }
+        usableSingleTargets.forEach { availList.add(it.label) }
+        if (wmBatchUsable != null) availList.add("wmBatch:${wmBatchUsable.name}(${wmBatchUsable.argKind.name.lowercase(Locale.ROOT)})")
+        if (wmSingleUsable != null) availList.add("wm:${wmSingleUsable.name}(${wmSingleUsable.argKind.name.lowercase(Locale.ROOT)})")
+        if (minimizedDeskId > 0) availList.add("minDesk:#$minimizedDeskId")
+        if (availList.isEmpty() && binderProbe.discoveredMethodHints.isNotEmpty()) {
+            availList.addAll(binderProbe.discoveredMethodHints.map { "hint:$it" })
+        }
+        val availSummary = availList.distinct().joinToString(",")
+
+        if (
+            usableBatchTargets.isEmpty() &&
+            usableSingleTargets.isEmpty() &&
+            wmBatchUsable == null &&
+            wmSingleUsable == null &&
+            minimizedDeskId <= 0
+        ) {
+            return replyJson(
+                status = "unsupported",
+                visibleCount = candidates.size,
+                remainingVisibleCount = candidates.size,
+                failedCount = candidates.size,
+                method = "none_supported",
+                availableApis = availSummary,
+                wmShellCommands = wmShellCmdSummary,
+                failureReason = "no_minimize_api_detected",
+                detail = if (binderProbe.discoveredMethodHints.isNotEmpty()) {
+                    "hints=${binderProbe.discoveredMethodHints.joinToString(",")}"
+                } else {
+                    "no_batch_or_single_api"
+                },
+            )
+        }
+
+        val methodsAccepted = LinkedHashSet<String>()
+        val failureReasons = LinkedHashSet<String>()
         val notes = mutableListOf<String>()
-        val attemptedTaskIds = mutableListOf<Int>()
+        var verifyReadsUsed = 0
+        var verifiedReadable = false
+        var verifiedTasks: List<WorkspaceTaskParser.ParsedTask> = emptyList()
         var abortedReason = ""
 
-        for (task in candidates) {
+        fun performBoundedVerifyRead(): Boolean {
+            if (verifyReadsUsed >= WorkspaceMinimizePolicy.MAX_MINIMIZE_VERIFY_READS) return false
+            if (!isDisplayActive(targetDisplayId)) {
+                abortedReason = "aborted_display_disconnected"
+                return false
+            }
+            sleepQuietly(WorkspaceMinimizePolicy.MINIMIZE_SETTLE_DELAY_MS)
+            val dump = runShell(4, "/system/bin/dumpsys", "activity", "activities")
+            verifyReadsUsed++
+            if (dump.exitCode != 0 || dump.output.isBlank()) {
+                failureReasons.add("verify_exit_${dump.exitCode}")
+                return false
+            }
+            verifiedReadable = true
+            verifiedTasks = WorkspaceTaskParser.parseActiveTasks(dump.output)
+            return true
+        }
+
+        fun remainingVisibleCandidates(): List<WorkspaceTaskParser.ParsedTask> {
+            if (!verifiedReadable) return candidates
+            return candidates.filter { cand ->
+                val after = WorkspaceTaskParser.findLeafTaskById(verifiedTasks, cand.taskId)
+                after != null && !WorkspaceMinimizePolicy.isTaskConfirmedMinimized(after)
+            }
+        }
+
+        // Phase A: Batch-first system Minimize-All API (at most one verify read after batch phase).
+        var batchAccepted = false
+        for (target in usableBatchTargets) {
+            if (remainingBudgetMs() < 400L) break
             if (!isDisplayActive(targetDisplayId)) {
                 abortedReason = "aborted_display_disconnected"
                 break
             }
-            val methodUsed = tryMinimizeSingleTask(
-                task = task,
-                atm = atm,
-                atmMinimizeMethod = atmMinimizeMethod,
-                wmShellCmd = wmShellCmd,
+            val accepted = invokeMinimizeBinderTarget(
+                target = target,
+                taskId = -1,
+                targetDisplayId = targetDisplayId,
+                activeDeskId = activeDeskId,
                 minimizedDeskId = minimizedDeskId,
+                failureReasons = failureReasons,
                 notes = notes,
             )
-            attemptedTaskIds.add(task.taskId)
-            if (methodUsed != null) {
-                methodsUsed.add(methodUsed)
+            if (accepted) {
+                methodsAccepted.add(target.label)
+                batchAccepted = true
+                break
             }
         }
 
-        // Wait for Samsung DeX taskbar minimize transition, then independently verify task state.
-        var verifiedReadable = false
-        var verifiedTasks: List<WorkspaceTaskParser.ParsedTask> = emptyList()
-        if (abortedReason.isEmpty() && methodsUsed.isNotEmpty()) {
-            sleepQuietly(WorkspaceMinimizePolicy.MINIMIZE_SETTLE_DELAY_MS)
-            val deadlineNs = System.nanoTime() + WorkspaceMinimizePolicy.MINIMIZE_WAIT_BUDGET_MS * 1_000_000L
-            for (attempt in 1..2) {
-                val dump = runShell(4, "/system/bin/dumpsys", "activity", "activities")
-                if (dump.exitCode == 0 && dump.output.isNotBlank()) {
-                    verifiedReadable = true
-                    verifiedTasks = WorkspaceTaskParser.parseActiveTasks(dump.output)
-                    val allDone = attemptedTaskIds.all { id ->
-                        WorkspaceMinimizePolicy.isTaskConfirmedMinimized(
-                            WorkspaceTaskParser.findLeafTaskById(verifiedTasks, id),
-                        )
+        if (abortedReason.isEmpty() && !batchAccepted && wmBatchUsable != null && remainingBudgetMs() >= 400L) {
+            if (!isDisplayActive(targetDisplayId)) {
+                abortedReason = "aborted_display_disconnected"
+            } else {
+                val cmdArgs = buildWmShellMinimizeArgs(wmBatchUsable, taskId = -1, targetDisplayId = targetDisplayId, activeDeskId = activeDeskId)
+                if (cmdArgs != null) {
+                    val cmd = runShell(3, *cmdArgs)
+                    if (WorkspaceMinimizePolicy.isShellCommandAccepted(cmd.exitCode, cmd.output)) {
+                        methodsAccepted.add("wmBatch:${wmBatchUsable.name}")
+                        batchAccepted = true
+                    } else {
+                        val reason = if (cmd.exitCode != 0) "wmBatch_exit_${cmd.exitCode}" else "wmBatch_rejected"
+                        failureReasons.add(reason)
+                        notes.add("${wmBatchUsable.name}:$reason")
                     }
-                    if (allDone || System.nanoTime() >= deadlineNs) break
                 }
-                if (attempt < 2 && System.nanoTime() < deadlineNs) {
-                    sleepQuietly(250L)
+            }
+        }
+
+        if (abortedReason.isEmpty() && batchAccepted) {
+            performBoundedVerifyRead()
+        }
+
+        // Phase B: Single-task fallback ONLY for tasks still visible after Phase A.
+        var remaining = remainingVisibleCandidates()
+        val strategies = buildList {
+            usableSingleTargets.forEach { add("binder:${it.label}") }
+            if (wmSingleUsable != null) add("wmshell")
+            if (minimizedDeskId > 0) add("minDesk")
+        }
+        val attemptedStrategies = HashSet<String>()
+        var singleAcceptedInAttempt = false
+
+        if (abortedReason.isEmpty() && remaining.isNotEmpty() && strategies.isNotEmpty()) {
+            // Pass 1 across remaining tasks using the first accepted strategy per task.
+            for (task in remaining) {
+                if (remainingBudgetMs() < 400L) {
+                    failureReasons.add("budget_exhausted")
+                    break
+                }
+                if (!isDisplayActive(targetDisplayId)) {
+                    abortedReason = "aborted_display_disconnected"
+                    break
+                }
+                val used = tryMinimizeSingleTaskStrict(
+                    task = task,
+                    singleTargets = usableSingleTargets,
+                    wmSingleCmd = wmSingleUsable,
+                    activeDeskId = activeDeskId,
+                    minimizedDeskId = minimizedDeskId,
+                    skipStrategies = emptySet(),
+                    failureReasons = failureReasons,
+                    notes = notes,
+                )
+                if (used != null) {
+                    methodsAccepted.add(used)
+                    attemptedStrategies.add(used)
+                    singleAcceptedInAttempt = true
+                }
+            }
+
+            if (abortedReason.isEmpty() && singleAcceptedInAttempt && verifyReadsUsed < WorkspaceMinimizePolicy.MAX_MINIMIZE_VERIFY_READS) {
+                performBoundedVerifyRead()
+                remaining = remainingVisibleCandidates()
+            }
+
+            // Bounded single fallback: if verify showed accepted strategy left tasks visible, try untried strategy once.
+            if (
+                abortedReason.isEmpty() &&
+                remaining.isNotEmpty() &&
+                attemptedStrategies.isNotEmpty() &&
+                verifyReadsUsed < WorkspaceMinimizePolicy.MAX_MINIMIZE_VERIFY_READS &&
+                remainingBudgetMs() >= 700L
+            ) {
+                var fallbackAccepted = false
+                for (task in remaining) {
+                    if (remainingBudgetMs() < 400L) {
+                        failureReasons.add("budget_exhausted")
+                        break
+                    }
+                    if (!isDisplayActive(targetDisplayId)) {
+                        abortedReason = "aborted_display_disconnected"
+                        break
+                    }
+                    val used = tryMinimizeSingleTaskStrict(
+                        task = task,
+                        singleTargets = usableSingleTargets,
+                        wmSingleCmd = wmSingleUsable,
+                        activeDeskId = activeDeskId,
+                        minimizedDeskId = minimizedDeskId,
+                        skipStrategies = attemptedStrategies,
+                        failureReasons = failureReasons,
+                        notes = notes,
+                    )
+                    if (used != null) {
+                        methodsAccepted.add(used)
+                        fallbackAccepted = true
+                    }
+                }
+                if (abortedReason.isEmpty() && fallbackAccepted) {
+                    performBoundedVerifyRead()
                 }
             }
         }
@@ -2155,10 +2368,12 @@ class WorkspaceUserService @JvmOverloads constructor(
         var hiddenCount = 0
         var failedCount = 0
         var missingCount = 0
+        var remainingVisibleCount = 0
 
         for (task in candidates) {
             if (!verifiedReadable) {
                 failedCount++
+                remainingVisibleCount++
                 continue
             }
             val after = WorkspaceTaskParser.findLeafTaskById(verifiedTasks, task.taskId)
@@ -2175,110 +2390,289 @@ class WorkspaceUserService @JvmOverloads constructor(
                     minimizedCount++
                     hiddenCount++
                 }
-                else -> failedCount++
+                else -> {
+                    failedCount++
+                    remainingVisibleCount++
+                }
             }
         }
 
         val status = when {
             abortedReason.isNotEmpty() -> abortedReason
-            methodsUsed.isEmpty() -> "minimize_failed_no_cmd_accepted"
+            methodsAccepted.isEmpty() -> "minimize_failed_no_cmd_accepted"
             !verifiedReadable -> "verify_dumpsys_unreadable"
             failedCount == 0 -> "completed"
             minimizedCount > 0 -> "partial"
             else -> "failed"
         }
 
-        val detailParts = mutableListOf<String>()
-        detailParts.add("avail=${methodsAvailable.joinToString(",")}")
-        if (verifiedReadable) detailParts.add("minDesk=$minDeskCount,hidden=$hiddenCount,missing=$missingCount")
-        if (notes.isNotEmpty()) detailParts.add(notes.take(4).joinToString(";"))
-
-        return JSONObject()
-            .put("ok", true)
-            .put("displayId", targetDisplayId)
-            .put("status", status)
-            .put("visibleCount", candidates.size)
-            .put("minimizedCount", minimizedCount)
-            .put("failedCount", failedCount)
-            .put("method", if (methodsUsed.isNotEmpty()) methodsUsed.joinToString(",") else "none_accepted")
-            .put("durationMs", elapsedMs())
-            .put("detail", detailParts.joinToString("|").take(260))
-            .toString()
-    }
-
-    private fun findAtmMinimizeMethod(clazz: Class<*>): java.lang.reflect.Method? {
-        val preferredNames = listOf("minimizeTask", "minimizeTaskById", "moveTaskToMinimizedDesk")
-        for (name in preferredNames) {
-            val m1 = clazz.methods.firstOrNull {
-                it.name == name && it.parameterCount == 1 &&
-                    it.parameterTypes[0] == Int::class.javaPrimitiveType
-            }
-            if (m1 != null) return m1
-            val m2 = clazz.methods.firstOrNull {
-                it.name == name && it.parameterCount == 2 &&
-                    it.parameterTypes[0] == Int::class.javaPrimitiveType &&
-                    (it.parameterTypes[1] == Boolean::class.javaPrimitiveType || it.parameterTypes[1] == Int::class.javaPrimitiveType)
-            }
-            if (m2 != null) return m2
+        if (status == "failed" || status == "partial") {
+            if (remainingVisibleCount > 0) failureReasons.add("still_visible:$remainingVisibleCount")
+            if (missingCount > 0) failureReasons.add("task_missing:$missingCount")
         }
-        return null
+
+        val primaryReason = when {
+            abortedReason.isNotEmpty() -> abortedReason
+            status == "completed" -> ""
+            failureReasons.isNotEmpty() -> failureReasons.take(4).joinToString(",")
+            else -> status
+        }
+
+        return replyJson(
+            status = status,
+            visibleCount = candidates.size,
+            remainingVisibleCount = remainingVisibleCount,
+            minimizedCount = minimizedCount,
+            minDeskCount = minDeskCount,
+            hiddenCount = hiddenCount,
+            failedCount = failedCount,
+            missingCount = missingCount,
+            method = if (methodsAccepted.isNotEmpty()) methodsAccepted.joinToString(",") else "none_accepted",
+            availableApis = availSummary,
+            wmShellCommands = wmShellCmdSummary,
+            failureReason = primaryReason,
+            detail = notes.take(4).joinToString(";"),
+        )
     }
 
-    private fun tryMinimizeSingleTask(
-        task: WorkspaceTaskParser.ParsedTask,
-        atm: Any?,
-        atmMinimizeMethod: java.lang.reflect.Method?,
-        wmShellCmd: String?,
+    private fun getSystemServiceBinder(serviceName: String, stubClassNames: List<String>): Any? = runCatching {
+        val sm = Class.forName("android.os.ServiceManager")
+        val binder = sm.getMethod("getService", String::class.java).invoke(null, serviceName) as? IBinder
+            ?: return null
+        for (stubName in stubClassNames) {
+            val proxy = runCatching {
+                val stub = Class.forName(stubName)
+                stub.getMethod("asInterface", IBinder::class.java).invoke(null, binder)
+            }.getOrNull()
+            if (proxy != null) return proxy
+        }
+        null
+    }.getOrNull()
+
+    private fun isValidMinimizeReturnType(returnType: Class<*>): Boolean = when (returnType) {
+        Void.TYPE, Void::class.java,
+        Boolean::class.javaPrimitiveType, java.lang.Boolean::class.java,
+        Int::class.javaPrimitiveType, java.lang.Integer::class.java,
+        Long::class.javaPrimitiveType, java.lang.Long::class.java -> true
+        else -> false
+    }
+
+    private fun probeMinimizeBinders(): MinimizeProbeResult {
+        val batchTargets = mutableListOf<MinimizeBinderTarget>()
+        val singleTargets = mutableListOf<MinimizeBinderTarget>()
+        val hints = LinkedHashSet<String>()
+
+        val sources = listOf(
+            "atm" to getActivityTaskManager(),
+            "mtb" to getSystemServiceBinder(
+                "multi_tasking",
+                listOf("com.samsung.android.multiwindow.IMultiTaskingBinder\$Stub"),
+            ),
+            "mwm" to getSystemServiceBinder(
+                "multiwindow",
+                listOf(
+                    "android.view.IMultiWindowManager\$Stub",
+                    "com.samsung.android.multiwindow.IMultiWindowManager\$Stub",
+                ),
+            ),
+        )
+
+        val displayBatchNames = listOf(
+            "minimizeAllTasksOnDisplay",
+            "minimizeAllTasks",
+            "minimizeAllFreeformTasks",
+            "minimizeAllTasksPane",
+        )
+        val deskBatchNames = listOf("minimizeAllDeskTasks")
+        val singleIntNames = listOf("minimizeTask", "minimizeTaskById", "moveTaskToMinimizedDesk")
+        val singleBoolNames = listOf("minimizeTask", "minimizeTaskById")
+
+        for ((prefix, instance) in sources) {
+            if (instance == null) continue
+            val methods = instance.javaClass.methods
+
+            for (name in displayBatchNames) {
+                val m = methods.firstOrNull {
+                    it.name == name && it.parameterCount == 1 &&
+                        it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                        isValidMinimizeReturnType(it.returnType)
+                }
+                if (m != null) {
+                    batchTargets.add(MinimizeBinderTarget("$prefix:${m.name}(int)", instance, m, true, MinimizeBinderArgKind.DISPLAY_ID))
+                }
+            }
+            for (name in deskBatchNames) {
+                val m = methods.firstOrNull {
+                    it.name == name && it.parameterCount == 1 &&
+                        it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                        isValidMinimizeReturnType(it.returnType)
+                }
+                if (m != null) {
+                    batchTargets.add(MinimizeBinderTarget("$prefix:${m.name}(desk)", instance, m, true, MinimizeBinderArgKind.DESK_ID))
+                }
+            }
+            for (name in singleIntNames) {
+                val m = methods.firstOrNull {
+                    it.name == name && it.parameterCount == 1 &&
+                        it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                        isValidMinimizeReturnType(it.returnType)
+                }
+                if (m != null) {
+                    singleTargets.add(MinimizeBinderTarget("$prefix:${m.name}(int)", instance, m, false, MinimizeBinderArgKind.TASK_ID))
+                }
+            }
+            for (name in singleBoolNames) {
+                val m = methods.firstOrNull {
+                    it.name == name && it.parameterCount == 2 &&
+                        it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                        it.parameterTypes[1] == Boolean::class.javaPrimitiveType &&
+                        isValidMinimizeReturnType(it.returnType)
+                }
+                if (m != null) {
+                    singleTargets.add(MinimizeBinderTarget("$prefix:${m.name}(int,bool)", instance, m, false, MinimizeBinderArgKind.TASK_ID_BOOL_TRUE))
+                }
+            }
+            val moveMinDesk2 = methods.firstOrNull {
+                it.name == "moveTaskToMinimizedDesk" && it.parameterCount == 2 &&
+                    it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    it.parameterTypes[1] == Int::class.javaPrimitiveType &&
+                    isValidMinimizeReturnType(it.returnType)
+            }
+            if (moveMinDesk2 != null) {
+                singleTargets.add(MinimizeBinderTarget("$prefix:moveTaskToMinimizedDesk(int,int)", instance, moveMinDesk2, false, MinimizeBinderArgKind.TASK_ID_MIN_DESK))
+            }
+
+            // Read-only signature discovery for diagnostics (never invokes unknown/ambiguous methods).
+            for (m in methods) {
+                if (hints.size >= 8) break
+                val lower = m.name.lowercase(Locale.ROOT)
+                if (!lower.contains("minimize")) continue
+                if (
+                    lower.contains("unminimize") || lower.contains("restore") ||
+                    lower.contains("listener") || lower.contains("callback") ||
+                    lower.contains("register") || lower.contains("observer") ||
+                    lower.contains("notify")
+                ) continue
+                hints.add("$prefix:${m.name}/${m.parameterCount}")
+            }
+        }
+
+        return MinimizeProbeResult(
+            batchTargets = batchTargets,
+            singleTargets = singleTargets,
+            discoveredMethodHints = hints.toList(),
+        )
+    }
+
+    private fun invokeMinimizeBinderTarget(
+        target: MinimizeBinderTarget,
+        taskId: Int,
+        targetDisplayId: Int,
+        activeDeskId: Int,
         minimizedDeskId: Int,
+        failureReasons: MutableSet<String>,
+        notes: MutableList<String>,
+    ): Boolean {
+        val result = runCatching {
+            val ret = when (target.argKind) {
+                MinimizeBinderArgKind.DISPLAY_ID -> target.method.invoke(target.instance, targetDisplayId)
+                MinimizeBinderArgKind.DESK_ID -> {
+                    if (activeDeskId <= 0) return false
+                    target.method.invoke(target.instance, activeDeskId)
+                }
+                MinimizeBinderArgKind.TASK_ID -> target.method.invoke(target.instance, taskId)
+                MinimizeBinderArgKind.TASK_ID_BOOL_TRUE -> target.method.invoke(target.instance, taskId, true)
+                MinimizeBinderArgKind.TASK_ID_MIN_DESK -> {
+                    if (minimizedDeskId <= 0) return false
+                    target.method.invoke(target.instance, taskId, minimizedDeskId)
+                }
+            }
+            WorkspaceMinimizePolicy.isBinderReturnAccepted(target.method.returnType, ret) to ret
+        }.getOrElse { err ->
+            val cause = err.cause ?: err
+            val reason = "${target.label}:err:${cause.javaClass.simpleName}"
+            failureReasons.add("err:${cause.javaClass.simpleName}")
+            notes.add(reason)
+            return false
+        }
+
+        if (!result.first) {
+            val reason = when (result.second) {
+                is Boolean -> "ret_false"
+                is Int, is Long -> "ret_neg"
+                else -> "ret_rejected"
+            }
+            failureReasons.add(reason)
+            notes.add("${target.label}:$reason")
+            return false
+        }
+        return true
+    }
+
+    private fun buildWmShellMinimizeArgs(
+        spec: WorkspaceMinimizePolicy.WmShellCommandSpec,
+        taskId: Int,
+        targetDisplayId: Int,
+        activeDeskId: Int,
+    ): Array<String>? {
+        val prefix = arrayOf("/system/bin/dumpsys", "activity", "service", "SystemUIService", "WMShell", "desktopmode", spec.name)
+        return when (spec.argKind) {
+            WorkspaceMinimizePolicy.WmShellArgKind.NONE -> prefix
+            WorkspaceMinimizePolicy.WmShellArgKind.DISPLAY_ID ->
+                if (targetDisplayId > 0) prefix + targetDisplayId.toString() else null
+            WorkspaceMinimizePolicy.WmShellArgKind.DESK_ID ->
+                if (activeDeskId > 0) prefix + activeDeskId.toString() else null
+            WorkspaceMinimizePolicy.WmShellArgKind.TASK_ID ->
+                if (taskId > 0) prefix + taskId.toString() else null
+            WorkspaceMinimizePolicy.WmShellArgKind.TASK_AND_DESK ->
+                if (taskId > 0 && activeDeskId > 0) prefix + arrayOf(taskId.toString(), activeDeskId.toString()) else null
+            WorkspaceMinimizePolicy.WmShellArgKind.UNKNOWN -> null
+        }
+    }
+
+    private fun tryMinimizeSingleTaskStrict(
+        task: WorkspaceTaskParser.ParsedTask,
+        singleTargets: List<MinimizeBinderTarget>,
+        wmSingleCmd: WorkspaceMinimizePolicy.WmShellCommandSpec?,
+        activeDeskId: Int,
+        minimizedDeskId: Int,
+        skipStrategies: Set<String>,
+        failureReasons: MutableSet<String>,
         notes: MutableList<String>,
     ): String? {
-        // 1. Official ATM minimize binder method when present on this firmware.
-        if (atm != null && atmMinimizeMethod != null) {
-            val ok = runCatching {
-                when (atmMinimizeMethod.parameterCount) {
-                    1 -> atmMinimizeMethod.invoke(atm, task.taskId)
-                    2 -> if (atmMinimizeMethod.parameterTypes[1] == Boolean::class.javaPrimitiveType) {
-                        atmMinimizeMethod.invoke(atm, task.taskId, true)
-                    } else {
-                        atmMinimizeMethod.invoke(atm, task.taskId, 0)
-                    }
-                }
-                true
-            }.getOrElse { err ->
-                val cause = err.cause ?: err
-                notes.add("atmMin_err=${cause.javaClass.simpleName}")
-                false
-            }
-            if (ok) return "atm_${atmMinimizeMethod.name}"
+        // 1. Probed Binder minimize methods (strict return-value validation; tries next on false/neg/error).
+        for (target in singleTargets) {
+            if (target.label in skipStrategies) continue
+            val accepted = invokeMinimizeBinderTarget(
+                target = target,
+                taskId = task.taskId,
+                targetDisplayId = task.displayId,
+                activeDeskId = activeDeskId,
+                minimizedDeskId = minimizedDeskId,
+                failureReasons = failureReasons,
+                notes = notes,
+            )
+            if (accepted) return target.label
         }
 
-        // 2. Samsung/Android WMShell desktopmode minimizeTask command (if advertised by help).
-        if (wmShellCmd != null) {
-            val cmd = runShell(
-                3,
-                "/system/bin/dumpsys",
-                "activity",
-                "service",
-                "SystemUIService",
-                "WMShell",
-                "desktopmode",
-                wmShellCmd,
-                task.taskId.toString(),
-            )
-            val lower = cmd.output.lowercase(Locale.ROOT)
-            val rejected = lower.contains("invalid command") ||
-                lower.contains("unknown command") ||
-                lower.contains("not implemented") ||
-                lower.contains("permission denial") ||
-                lower.contains("securityexception")
-            if (cmd.exitCode == 0 && !rejected) {
-                return "wmshell_$wmShellCmd"
+        // 2. Exact-token WMShell desktopmode single-task minimize command (if advertised by help).
+        val wmLabel = wmSingleCmd?.let { "wm:${it.name}" }
+        if (wmSingleCmd != null && wmLabel != null && wmLabel !in skipStrategies) {
+            val args = buildWmShellMinimizeArgs(wmSingleCmd, taskId = task.taskId, targetDisplayId = task.displayId, activeDeskId = activeDeskId)
+            if (args != null) {
+                val cmd = runShell(3, *args)
+                if (WorkspaceMinimizePolicy.isShellCommandAccepted(cmd.exitCode, cmd.output)) {
+                    return wmLabel
+                }
+                val reason = if (cmd.exitCode != 0) "wm_exit_${cmd.exitCode}" else "wm_rejected"
+                failureReasons.add(reason)
+                notes.add("$wmLabel:$reason")
             }
-            notes.add("wmMin_err=${cmd.exitCode}")
         }
 
         // 3. Explicit MinimizedDesk move via WMShell desktopmode moveTaskToDesk.
-        if (minimizedDeskId > 0) {
+        val minDeskLabel = "wm:moveTaskToMinDesk"
+        if (minimizedDeskId > 0 && minDeskLabel !in skipStrategies) {
             val cmd = runShell(
                 3,
                 "/system/bin/dumpsys",
@@ -2291,16 +2685,12 @@ class WorkspaceUserService @JvmOverloads constructor(
                 task.taskId.toString(),
                 minimizedDeskId.toString(),
             )
-            val lower = cmd.output.lowercase(Locale.ROOT)
-            val rejected = lower.contains("invalid command") ||
-                lower.contains("unknown command") ||
-                lower.contains("not implemented") ||
-                lower.contains("permission denial") ||
-                lower.contains("securityexception")
-            if (cmd.exitCode == 0 && !rejected) {
-                return "wmshell_move_to_min_desk"
+            if (WorkspaceMinimizePolicy.isShellCommandAccepted(cmd.exitCode, cmd.output)) {
+                return minDeskLabel
             }
-            notes.add("minDesk_err=${cmd.exitCode}")
+            val reason = if (cmd.exitCode != 0) "minDesk_exit_${cmd.exitCode}" else "minDesk_rejected"
+            failureReasons.add(reason)
+            notes.add("$minDeskLabel:$reason")
         }
 
         return null

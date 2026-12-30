@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object WorkspaceClient {
     const val MODULE_ID = "workspace"
     private const val PROCESS_SUFFIX = "workspace"
-    private const val SERVICE_VERSION = 7
+    private const val SERVICE_VERSION = 8
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val MAX_BIND_ATTEMPTS = 2
     private const val RETRY_SETTLE_MS = 250L
@@ -713,9 +713,16 @@ object WorkspaceClient {
                 displayId = json.optInt("displayId", targetDisplayId),
                 status = json.optString("status", "unknown"),
                 visibleCount = json.optInt("visibleCount", 0),
+                remainingVisibleCount = json.optInt("remainingVisibleCount", 0),
                 minimizedCount = json.optInt("minimizedCount", 0),
+                minDeskCount = json.optInt("minDeskCount", 0),
+                hiddenCount = json.optInt("hiddenCount", 0),
                 failedCount = json.optInt("failedCount", 0),
+                missingCount = json.optInt("missingCount", 0),
                 method = json.optString("method", "none"),
+                availableApis = json.optString("availableApis", ""),
+                wmShellCommands = json.optString("wmShellCommands", ""),
+                failureReason = json.optString("failureReason", ""),
                 durationMs = json.optLong("durationMs", 0L),
                 detail = json.optString("detail", ""),
             )

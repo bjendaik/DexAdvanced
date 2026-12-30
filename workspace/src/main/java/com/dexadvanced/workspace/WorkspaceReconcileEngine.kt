@@ -562,7 +562,42 @@ internal object WorkspaceDualPassPolicy {
  */
 internal object WorkspaceMinimizePolicy {
     const val MINIMIZE_WAIT_BUDGET_MS = 2_000L
+    const val MINIMIZE_TOTAL_BUDGET_MS = 4_500L
     const val MINIMIZE_SETTLE_DELAY_MS = 250L
+    const val MAX_MINIMIZE_VERIFY_READS = 2
+
+    enum class WmShellArgKind {
+        NONE,
+        TASK_ID,
+        DESK_ID,
+        DISPLAY_ID,
+        TASK_AND_DESK,
+        UNKNOWN,
+    }
+
+    data class WmShellCommandSpec(
+        val name: String,
+        val argKind: WmShellArgKind,
+    )
+
+    data class WmShellCommandProbe(
+        val batchCommand: WmShellCommandSpec?,
+        val singleTaskCommand: WmShellCommandSpec?,
+        val discoveredCommandNames: List<String>,
+    )
+
+    private val COMMAND_LINE_PATTERN = Regex("""^([a-zA-Z][a-zA-Z0-9_-]*)(?:\s+(.*))?$""")
+    private val PROSE_FIRST_TOKENS = setOf(
+        "usage", "note", "notes", "example", "examples", "warning", "error",
+        "available", "options", "commands", "command", "service", "help",
+        "desktopmode", "wmshell", "syntax", "arguments", "args", "description",
+    )
+    private val SHELL_REJECTION_TOKENS = listOf(
+        "invalid", "unknown", "not implemented", "not supported", "unsupported",
+        "permission denial", "securityexception", "exception", "error:", "failed",
+        "usage:", "no task", "no desk", "cannot ", "could not", "unable to",
+        "missing ", "expected ", "help:",
+    )
 
     private val PROTECTED_PACKAGES = setOf(
         "android",
@@ -619,13 +654,97 @@ internal object WorkspaceMinimizePolicy {
         return taskAfter.isMinimizedDesk || (!taskAfter.visible && !taskAfter.visibleRequested)
     }
 
-    /** Extracts safe WMShell desktopmode minimize command hint from `dumpsys ... WMShell ... help` text. */
-    fun detectSupportedWmShellMinimizeCommand(helpOutput: String): String? {
-        val lower = helpOutput.lowercase(java.util.Locale.ROOT)
-        return when {
-            lower.contains("minimizetask") -> "minimizeTask"
-            lower.contains("minimizetasks") -> "minimizeTasks"
-            else -> null
+    /**
+     * Strictly parses WMShell `desktopmode` help output by matching ONLY the exact leading
+     * command token of each line (never substring `.contains()`!). Distinguishes batch commands
+     * (`minimizeAll`, `minimizeAllTasks`, `minimizeTasks`, `minimizeDesk`) from single-task
+     * `minimizeTask`, rejects `unminimize*` / prose lines, and captures expected arg kind.
+     */
+    fun parseWmShellMinimizeCommands(helpOutput: String): WmShellCommandProbe {
+        if (helpOutput.isBlank()) {
+            return WmShellCommandProbe(batchCommand = null, singleTaskCommand = null, discoveredCommandNames = emptyList())
         }
+        var batchCmd: WmShellCommandSpec? = null
+        var singleCmd: WmShellCommandSpec? = null
+        val discovered = LinkedHashSet<String>()
+
+        for (rawLine in helpOutput.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            val match = COMMAND_LINE_PATTERN.matchEntire(line) ?: continue
+            val token = match.groupValues[1]
+            val lowerToken = token.lowercase(java.util.Locale.ROOT)
+            if (lowerToken in PROSE_FIRST_TOKENS) continue
+            // Reject headers/labels where token is followed immediately by ':' (e.g. "Note: ...").
+            if (line.length > token.length && line[token.length] == ':') continue
+
+            val rest = match.groupValues.getOrNull(2).orEmpty()
+            // Ignore description tail after " - " or " : " when determining parameter syntax.
+            val argsPart = rest.substringBefore(" - ").substringBefore("\t").trim().lowercase(java.util.Locale.ROOT)
+
+            if (discovered.size < 16 && lowerToken != "service" && !lowerToken.startsWith("com")) {
+                discovered.add(token)
+            }
+
+            if (lowerToken.contains("unminimize") || lowerToken.contains("restore")) continue
+
+            when (lowerToken) {
+                "minimizetask" -> {
+                    val argKind = classifyWmShellArgKind(argsPart, defaultKind = WmShellArgKind.TASK_ID)
+                    if (argKind == WmShellArgKind.TASK_ID || argKind == WmShellArgKind.TASK_AND_DESK) {
+                        singleCmd = WmShellCommandSpec(name = token, argKind = argKind)
+                    }
+                }
+                "minimizealltasks", "minimizeall", "minimizetasks", "minimizedesk" -> {
+                    val argKind = classifyWmShellArgKind(
+                        argsPart,
+                        defaultKind = if (lowerToken == "minimizedesk") WmShellArgKind.DESK_ID else WmShellArgKind.UNKNOWN,
+                    )
+                    if (argKind != WmShellArgKind.UNKNOWN && batchCmd == null) {
+                        batchCmd = WmShellCommandSpec(name = token, argKind = argKind)
+                    }
+                }
+            }
+        }
+        return WmShellCommandProbe(
+            batchCommand = batchCmd,
+            singleTaskCommand = singleCmd,
+            discoveredCommandNames = discovered.toList(),
+        )
+    }
+
+    private fun classifyWmShellArgKind(argsPart: String, defaultKind: WmShellArgKind): WmShellArgKind {
+        if (argsPart.isEmpty()) return if (defaultKind == WmShellArgKind.UNKNOWN) WmShellArgKind.NONE else defaultKind
+        val hasTask = argsPart.contains("taskid") || argsPart.contains("<task>") || argsPart.contains("[taskid]")
+        val hasDesk = argsPart.contains("deskid") || argsPart.contains("<desk>") || argsPart.contains("[deskid]")
+        val hasDisplay = argsPart.contains("displayid") || argsPart.contains("<display>") || argsPart.contains("[displayid]")
+        return when {
+            hasTask && hasDesk -> WmShellArgKind.TASK_AND_DESK
+            hasTask -> WmShellArgKind.TASK_ID
+            hasDisplay && !hasDesk -> WmShellArgKind.DISPLAY_ID
+            hasDesk && !hasDisplay -> WmShellArgKind.DESK_ID
+            argsPart.startsWith("-") -> defaultKind
+            else -> WmShellArgKind.UNKNOWN
+        }
+    }
+
+    /** Backwards-compatible exact single-task command lookup (never substring-matches!). */
+    fun detectSupportedWmShellMinimizeCommand(helpOutput: String): String? =
+        parseWmShellMinimizeCommands(helpOutput).singleTaskCommand?.name
+
+    /** Strictly validates shell command exit code and output (rejects usage/help/error text even on exit 0). */
+    fun isShellCommandAccepted(exitCode: Int, output: String): Boolean {
+        if (exitCode != 0) return false
+        val lower = output.lowercase(java.util.Locale.ROOT)
+        return SHELL_REJECTION_TOKENS.none { lower.contains(it) }
+    }
+
+    /** Strictly validates reflective Binder return values (never ignores false or negative status codes). */
+    fun isBinderReturnAccepted(returnType: Class<*>, returnValue: Any?): Boolean = when (returnType) {
+        Void.TYPE, Void::class.java -> true
+        Boolean::class.javaPrimitiveType, java.lang.Boolean::class.java -> returnValue == true
+        Int::class.javaPrimitiveType, java.lang.Integer::class.java -> (returnValue as? Int ?: -1) >= 0
+        Long::class.javaPrimitiveType, java.lang.Long::class.java -> (returnValue as? Long ?: -1L) >= 0L
+        else -> false
     }
 }

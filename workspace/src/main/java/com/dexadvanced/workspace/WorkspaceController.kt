@@ -422,7 +422,7 @@ object WorkspaceController {
         val caps = state.capabilities
         val report = state.lastLaunchReport
         return buildList {
-            add("workspace.version=0.1.0-dev.10")
+            add("workspace.version=0.1.0-dev.11")
             add(
                 "workspace.profiles=${state.store.profiles.size}," +
                     "selectedApps=${state.selectedProfile?.apps?.size ?: 0}," +
@@ -459,10 +459,21 @@ object WorkspaceController {
                 if (min != null) {
                     add(
                         "workspace.autoMinimize=d${min.displayId},status=${min.status}," +
-                            "visible=${min.visibleCount},minimized=${min.minimizedCount},failed=${min.failedCount}," +
-                            "method=${min.method},ms=${min.durationMs}," +
-                            "detail=${min.detail.ifEmpty { "none" }.take(180)}",
+                            "before=${min.visibleCount},after=${min.remainingVisibleCount}," +
+                            "ok=${min.minimizedCount},fail=${min.failedCount},missing=${min.missingCount}," +
+                            "minDesk=${min.minDeskCount},hidden=${min.hiddenCount},ms=${min.durationMs}",
                     )
+                    add(
+                        "workspace.autoMinimizeApi=used=${min.method.take(120)}," +
+                            "avail=${min.availableApis.ifEmpty { "none" }.take(220)}",
+                    )
+                    add(
+                        "workspace.autoMinimizeWm=cmds=${min.wmShellCommands.ifEmpty { "none" }.take(180)}," +
+                            "reason=${min.failureReason.ifEmpty { "none" }.take(160)}",
+                    )
+                    if (min.detail.isNotEmpty()) {
+                        add("workspace.autoMinimizeNote=${min.detail.take(200)}")
+                    }
                 }
                 add(
                     "workspace.dualPass=launchPassCount=${report.launchPassCount}," +

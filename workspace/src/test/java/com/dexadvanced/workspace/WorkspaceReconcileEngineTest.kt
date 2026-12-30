@@ -674,4 +674,64 @@ class WorkspaceReconcileEngineTest {
         assertEquals("minimizeTask", WorkspaceMinimizePolicy.detectSupportedWmShellMinimizeCommand("  minimizeTask <taskId>"))
         assertEquals(null, WorkspaceMinimizePolicy.detectSupportedWmShellMinimizeCommand("  moveTaskToDesk <taskId> <deskId>"))
     }
+
+    @Test
+    fun minimizePolicyParsesExactWmShellTokensWithoutSubstringFalsePositives() {
+        val help = """
+            Desktop mode commands:
+              Usage: desktopmode <command>
+              Note: cannot minimizeTask when locked
+              unminimizeTask <taskId> - restores minimized task
+              restoreTask <taskId>
+              minimizeTasks <deskId> - minimize all tasks in desk
+              minimizeAllTasks <displayId>
+              moveTaskToDesk <taskId> <deskId>
+        """.trimIndent()
+        val probe = WorkspaceMinimizePolicy.parseWmShellMinimizeCommands(help)
+        // Must NOT falsely report single-task "minimizeTask" from "minimizeTasks" or prose lines!
+        assertEquals(null, probe.singleTaskCommand)
+        assertEquals(null, WorkspaceMinimizePolicy.detectSupportedWmShellMinimizeCommand(help))
+        // Must recognize batch command "minimizeTasks" with DESK_ID arg kind
+        assertEquals("minimizeTasks", probe.batchCommand?.name)
+        assertEquals(WorkspaceMinimizePolicy.WmShellArgKind.DESK_ID, probe.batchCommand?.argKind)
+        assertTrue(probe.discoveredCommandNames.contains("moveTaskToDesk"))
+        assertTrue(probe.discoveredCommandNames.contains("minimizeTasks"))
+        assertTrue(probe.discoveredCommandNames.contains("minimizeAllTasks"))
+
+        val singleHelp = """
+            minimizeTask <taskId> <deskId>
+            unminimizeAllTasks <deskId>
+        """.trimIndent()
+        val singleProbe = WorkspaceMinimizePolicy.parseWmShellMinimizeCommands(singleHelp)
+        assertEquals("minimizeTask", singleProbe.singleTaskCommand?.name)
+        assertEquals(WorkspaceMinimizePolicy.WmShellArgKind.TASK_AND_DESK, singleProbe.singleTaskCommand?.argKind)
+        assertEquals(null, singleProbe.batchCommand)
+
+        val displayBatchHelp = "  minimizeAllTasks <displayId>"
+        val displayBatchProbe = WorkspaceMinimizePolicy.parseWmShellMinimizeCommands(displayBatchHelp)
+        assertEquals("minimizeAllTasks", displayBatchProbe.batchCommand?.name)
+        assertEquals(WorkspaceMinimizePolicy.WmShellArgKind.DISPLAY_ID, displayBatchProbe.batchCommand?.argKind)
+    }
+
+    @Test
+    fun minimizePolicyStrictlyValidatesShellOutputAndBinderReturnValues() {
+        assertTrue(WorkspaceMinimizePolicy.isShellCommandAccepted(0, ""))
+        assertTrue(WorkspaceMinimizePolicy.isShellCommandAccepted(0, "Minimized task 57255"))
+        assertFalse(WorkspaceMinimizePolicy.isShellCommandAccepted(1, ""))
+        assertFalse(WorkspaceMinimizePolicy.isShellCommandAccepted(0, "Unknown command: minimizeTask"))
+        assertFalse(WorkspaceMinimizePolicy.isShellCommandAccepted(0, "Usage: dumpsys activity service ..."))
+        assertFalse(WorkspaceMinimizePolicy.isShellCommandAccepted(0, "Error: permission denial"))
+        assertFalse(WorkspaceMinimizePolicy.isShellCommandAccepted(0, "No task found for 57255"))
+        assertFalse(WorkspaceMinimizePolicy.isShellCommandAccepted(0, "Cannot minimize pinned task"))
+        assertFalse(WorkspaceMinimizePolicy.isShellCommandAccepted(0, "Failed to minimize"))
+
+        assertTrue(WorkspaceMinimizePolicy.isBinderReturnAccepted(Void.TYPE, null))
+        assertTrue(WorkspaceMinimizePolicy.isBinderReturnAccepted(Boolean::class.javaPrimitiveType!!, true))
+        assertFalse(WorkspaceMinimizePolicy.isBinderReturnAccepted(Boolean::class.javaPrimitiveType!!, false))
+        assertTrue(WorkspaceMinimizePolicy.isBinderReturnAccepted(Int::class.javaPrimitiveType!!, 0))
+        assertFalse(WorkspaceMinimizePolicy.isBinderReturnAccepted(Int::class.javaPrimitiveType!!, -1))
+        assertTrue(WorkspaceMinimizePolicy.isBinderReturnAccepted(Long::class.javaPrimitiveType!!, 1L))
+        assertFalse(WorkspaceMinimizePolicy.isBinderReturnAccepted(Long::class.javaPrimitiveType!!, -2L))
+        assertFalse(WorkspaceMinimizePolicy.isBinderReturnAccepted(String::class.java, "ok"))
+    }
 }
