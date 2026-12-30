@@ -195,7 +195,7 @@
       "id": "camera",
       "title": "Camera Viewer",
       "description": "View built-in cameras, USB UVC webcams, and HDMI capture cards directly or in a floating DeX window.",
-      "version": "0.2.0-dev.3",
+      "version": "0.2.0-dev.4",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -221,29 +221,23 @@
       "entryClass": "com.dexadvanced.lab.camera.CameraFeatureEntry",
       "filename": "DexAdvanced-camera.apk",
       "size": 951769,
-      "sha256": "bc797bb3e2ff6d8148b98ceb143d015fd0890fd0d4c97420d207b730675c6a77",
+      "sha256": "18b63f2403d3932e4d2895ed9448dcd58fdefd0c32ef5b95ea4a25402cfbb792",
       "releaseNotes": {
-        "version": "0.2.0-dev.3",
+        "version": "0.2.0-dev.4",
         "releaseDate": "2026-12-30",
         "translations": {
           "en": {
             "features": [],
-            "fixes": [
-              "Fixed camera playback stopping when expanding the floating window back to the main interface."
-            ],
+            "fixes": [],
             "improvements": [
-              "Preserved camera source and settings during display transitions.",
-              "Removed the redundant \"Stopped\" status label."
+              "Streamlined the interface by removing the camera status line and placing the two control buttons on the same row."
             ]
           },
           "vi": {
             "features": [],
-            "fixes": [
-              "Sửa lỗi camera bị dừng khi mở rộng cửa sổ nổi về giao diện chính."
-            ],
+            "fixes": [],
             "improvements": [
-              "Giữ nguyên nguồn camera và cấu hình hình ảnh khi chuyển chế độ hiển thị.",
-              "Loại bỏ dòng trạng thái \"Đã dừng\" không cần thiết."
+              "Tinh gọn giao diện bằng cách loại bỏ dòng trạng thái camera và bố trí hai nút điều khiển trên cùng một hàng."
             ]
           }
         }
