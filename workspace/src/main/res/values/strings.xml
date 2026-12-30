@@ -84,7 +84,6 @@
     <string name="ws_bounds_top">Top (%1$d%%)</string>
     <string name="ws_bounds_width">Width (%1$d%%)</string>
     <string name="ws_bounds_height">Height (%1$d%%)</string>
-    <string name="ws_custom_hint_drag">Drag windows to move or drag the corner handle to resize</string>
 
     <string name="ws_overflow_notice">%1$d app(s) exceed the %2$d regions in this layout.</string>
     <string name="ws_overflow_switch_layout">Switch layout</string>

@@ -242,4 +242,81 @@ class WorkspaceStoreTest {
         val trimmed = WorkspaceStore.removeAppFromProfile(legacy, "pkg.6/pkg.6.Main")
         assertEquals(MAX_APPS_PER_PROFILE, trimmed.apps.size)
     }
+
+    @Test
+    fun reorderAppsByKeysCommitsAtomicallyAndRejectsInvalidLists() {
+        val (_, profile) = WorkspaceStore.createProfile(WorkspaceStoreState(), "Order", WorkspaceIcon.WORK)
+        val populated = WorkspaceStore.addAppsToProfile(
+            profile,
+            listOf(
+                InstalledAppInfo("pkg.a", "pkg.a.Main", "A"),
+                InstalledAppInfo("pkg.b", "pkg.b.Main", "B"),
+                InstalledAppInfo("pkg.c", "pkg.c.Main", "C"),
+                InstalledAppInfo("pkg.d", "pkg.d.Main", "D"),
+            ),
+        ).copy(layoutType = WindowLayoutType.FOUR_WINDOWS)
+
+        val reordered = WorkspaceStore.reorderAppsByKeys(
+            populated,
+            listOf("pkg.d/pkg.d.Main", "pkg.a/pkg.a.Main", "pkg.c/pkg.c.Main", "pkg.b/pkg.b.Main"),
+        )
+        assertEquals(listOf("pkg.d", "pkg.a", "pkg.c", "pkg.b"), reordered.apps.map { it.packageName })
+        assertEquals(listOf(0, 1, 2, 3), reordered.apps.map { it.slotIndex })
+
+        // Duplicate or unknown keys must be ignored without losing or duplicating apps
+        val dupAttempt = WorkspaceStore.reorderAppsByKeys(
+            reordered,
+            listOf("pkg.d/pkg.d.Main", "pkg.d/pkg.d.Main", "pkg.c/pkg.c.Main", "pkg.b/pkg.b.Main"),
+        )
+        assertEquals(reordered.apps, dupAttempt.apps)
+
+        val missingAttempt = WorkspaceStore.reorderAppsByKeys(
+            reordered,
+            listOf("pkg.d/pkg.d.Main", "pkg.x/pkg.x.Main", "pkg.c/pkg.c.Main", "pkg.b/pkg.b.Main"),
+        )
+        assertEquals(reordered.apps, missingAttempt.apps)
+    }
+
+    @Test
+    fun appReorderMathUsesMeasuredRowHeightsAcrossMultiplePositions() {
+        val order = listOf("a", "b", "c", "d")
+        val heights = mapOf("a" to 60, "b" to 80, "c" to 60, "d" to 70)
+        val spacing = 8f
+
+        val tops = AppReorderMath.computeTopOffsets(order, heights, fallbackHeightPx = 54, spacingPx = spacing)
+        assertEquals(0f, tops["a"]!!, 0.01f)
+        assertEquals(68f, tops["b"]!!, 0.01f)
+        assertEquals(156f, tops["c"]!!, 0.01f)
+        assertEquals(224f, tops["d"]!!, 0.01f)
+
+        // Dragging "a" (top=0, height=60, center=30) down by 165px -> center=195 > c center (186) => moves past b and c
+        val movedDown = AppReorderMath.computeTargetOrder(
+            currentOrder = order,
+            draggedKey = "a",
+            baseTopPx = tops["a"]!!,
+            dragOffsetY = 165f,
+            heightsPx = heights,
+            fallbackHeightPx = 54,
+            spacingPx = spacing,
+        )
+        assertEquals(listOf("b", "c", "a", "d"), movedDown)
+
+        // Dragging "d" (top=224, height=70, center=259) up by -240px -> center=19 < a center (30) => moves to top
+        val movedUp = AppReorderMath.computeTargetOrder(
+            currentOrder = order,
+            draggedKey = "d",
+            baseTopPx = tops["d"]!!,
+            dragOffsetY = -240f,
+            heightsPx = heights,
+            fallbackHeightPx = 54,
+            spacingPx = spacing,
+        )
+        assertEquals(listOf("d", "a", "b", "c"), movedUp)
+
+        // Consecutive arrow steps stay exact and clamped at edges
+        val s1 = AppReorderMath.moveOrderByDelta(order, "c", -1)
+        val s2 = AppReorderMath.moveOrderByDelta(s1, "c", -1)
+        val s3 = AppReorderMath.moveOrderByDelta(s2, "c", -1) // already at index 0
+        assertEquals(listOf("c", "a", "b", "d"), s3)
+    }
 }

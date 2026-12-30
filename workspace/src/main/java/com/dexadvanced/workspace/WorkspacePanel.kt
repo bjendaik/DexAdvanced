@@ -1,5 +1,8 @@
 package com.dexadvanced.workspace
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,7 +44,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -66,7 +72,9 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dexadvanced.bridge.HostContext
 import com.dexadvanced.shizuku.ShizukuStatus
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val CARD_BORDER_LIGHT = Color(0xFFCBD5E1)
@@ -235,7 +243,9 @@ internal fun WorkspacePanel(
                     appStatuses = state.appInstallStatuses,
                     cardBorder = cardBorder,
                     tooltip = tooltip,
-                    onReorderApp = { from, to -> WorkspaceController.reorderApp(context, from, to) },
+                    onCommitAppOrder = { orderedKeys ->
+                        WorkspaceController.reorderAppsByKeys(context, orderedKeys)
+                    },
                     onSlotClick = { slotIdx -> assigningSlotIndex = slotIdx },
                     onEditCustomBounds = { app -> editingCustomBoundsApp = app },
                     onRemoveApp = { key -> WorkspaceController.removeApp(context, key) },
@@ -646,7 +656,7 @@ private fun WorkspaceAppsCard(
     appStatuses: Map<String, AppInstallStatus>,
     cardBorder: Color,
     tooltip: @Composable (String, @Composable () -> Unit) -> Unit,
-    onReorderApp: (fromIndex: Int, toIndex: Int) -> Unit,
+    onCommitAppOrder: (orderedKeys: List<String>) -> Unit,
     onSlotClick: (slotIndex: Int) -> Unit,
     onEditCustomBounds: (WorkspaceAppEntry) -> Unit,
     onRemoveApp: (componentKey: String) -> Unit,
@@ -777,13 +787,14 @@ private fun WorkspaceAppsCard(
                             .orEmpty()
                     }
                     ReorderableAppList(
+                        profileId = profile.id,
                         apps = profile.apps,
                         layoutType = profile.layoutType,
                         slotIndexByKey = slotIndexByKey,
                         appStatuses = appStatuses,
                         cardBorder = cardBorder,
                         tooltip = tooltip,
-                        onReorder = onReorderApp,
+                        onCommitOrder = onCommitAppOrder,
                         onEditRegion = { app ->
                             if (profile.layoutType == WindowLayoutType.CUSTOM) {
                                 onEditCustomBounds(app)
@@ -1446,202 +1457,551 @@ private fun WindowLayoutSelector(
     }
 }
 
+private val REORDER_ROW_SPACING = 8.dp
+private val REORDER_SPRING = spring<Float>(
+    dampingRatio = 0.88f,
+    stiffness = 540f,
+)
+
+internal object AppReorderMath {
+    fun computeTopOffsets(
+        order: List<String>,
+        heightsPx: Map<String, Int>,
+        fallbackHeightPx: Int,
+        spacingPx: Float,
+    ): Map<String, Float> {
+        val out = LinkedHashMap<String, Float>(order.size)
+        val safeFallback = fallbackHeightPx.coerceAtLeast(1)
+        var y = 0f
+        for (i in order.indices) {
+            val key = order[i]
+            out[key] = y
+            y += (heightsPx[key] ?: safeFallback).coerceAtLeast(1)
+            if (i < order.lastIndex) y += spacingPx
+        }
+        return out
+    }
+
+    fun totalHeightPx(
+        order: List<String>,
+        heightsPx: Map<String, Int>,
+        fallbackHeightPx: Int,
+        spacingPx: Float,
+    ): Float {
+        if (order.isEmpty()) return 0f
+        val safeFallback = fallbackHeightPx.coerceAtLeast(1)
+        var total = 0f
+        for (i in order.indices) {
+            total += (heightsPx[order[i]] ?: safeFallback).coerceAtLeast(1)
+            if (i < order.lastIndex) total += spacingPx
+        }
+        return total
+    }
+
+    fun clampDragOffset(
+        draggedKey: String,
+        baseTopPx: Float,
+        rawOffsetY: Float,
+        order: List<String>,
+        heightsPx: Map<String, Int>,
+        fallbackHeightPx: Int,
+        spacingPx: Float,
+        overshootPx: Float = 8f,
+    ): Float {
+        val draggedH = (heightsPx[draggedKey] ?: fallbackHeightPx).coerceAtLeast(1).toFloat()
+        val listHeight = totalHeightPx(order, heightsPx, fallbackHeightPx, spacingPx)
+        val minOffset = -baseTopPx - overshootPx
+        val maxOffset = (listHeight - (baseTopPx + draggedH)).coerceAtLeast(0f) + overshootPx
+        return rawOffsetY.coerceIn(minOffset, maxOffset)
+    }
+
+    fun computeTargetOrder(
+        currentOrder: List<String>,
+        draggedKey: String,
+        baseTopPx: Float,
+        dragOffsetY: Float,
+        heightsPx: Map<String, Int>,
+        fallbackHeightPx: Int,
+        spacingPx: Float,
+    ): List<String> {
+        val startIdx = currentOrder.indexOf(draggedKey)
+        if (startIdx < 0 || currentOrder.size <= 1) return currentOrder
+        val safeFallback = fallbackHeightPx.coerceAtLeast(1)
+        val draggedH = (heightsPx[draggedKey] ?: safeFallback).coerceAtLeast(1).toFloat()
+        val draggedCenterY = baseTopPx + dragOffsetY + draggedH / 2f
+
+        val working = currentOrder.toMutableList()
+        var idx = startIdx
+
+        while (idx < working.lastIndex) {
+            val tops = computeTopOffsets(working, heightsPx, safeFallback, spacingPx)
+            val nextKey = working[idx + 1]
+            val nextH = (heightsPx[nextKey] ?: safeFallback).coerceAtLeast(1).toFloat()
+            val nextCenterY = (tops[nextKey] ?: 0f) + nextH / 2f
+            if (draggedCenterY > nextCenterY) {
+                working[idx] = nextKey
+                working[idx + 1] = draggedKey
+                idx++
+            } else {
+                break
+            }
+        }
+
+        while (idx > 0) {
+            val tops = computeTopOffsets(working, heightsPx, safeFallback, spacingPx)
+            val prevKey = working[idx - 1]
+            val prevH = (heightsPx[prevKey] ?: safeFallback).coerceAtLeast(1).toFloat()
+            val prevCenterY = (tops[prevKey] ?: 0f) + prevH / 2f
+            if (draggedCenterY < prevCenterY) {
+                working[idx] = prevKey
+                working[idx - 1] = draggedKey
+                idx--
+            } else {
+                break
+            }
+        }
+
+        return working
+    }
+
+    fun moveOrderByDelta(order: List<String>, key: String, deltaIndex: Int): List<String> {
+        val from = order.indexOf(key)
+        if (from < 0 || order.size <= 1) return order
+        val to = (from + deltaIndex).coerceIn(0, order.lastIndex)
+        if (to == from) return order
+        val next = order.toMutableList()
+        val item = next.removeAt(from)
+        next.add(to, item)
+        return next
+    }
+}
+
 @Composable
 private fun ReorderableAppList(
+    profileId: String,
     apps: List<WorkspaceAppEntry>,
     layoutType: WindowLayoutType,
     slotIndexByKey: Map<String, Int>,
     appStatuses: Map<String, AppInstallStatus>,
     cardBorder: Color,
     tooltip: @Composable (String, @Composable () -> Unit) -> Unit,
-    onReorder: (fromIndex: Int, toIndex: Int) -> Unit,
+    onCommitOrder: (orderedKeys: List<String>) -> Unit,
     onEditRegion: (WorkspaceAppEntry) -> Unit,
     onRemove: (componentKey: String) -> Unit,
 ) {
     val density = LocalDensity.current
-    val rowStepPx = with(density) { 62.dp.toPx() }
-    var draggingKey by remember { mutableStateOf<String?>(null) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    val latestApps by rememberUpdatedState(apps)
-    val latestOnReorder by rememberUpdatedState(onReorder)
+    val spacingPx = with(density) { REORDER_ROW_SPACING.toPx() }
+    val fallbackRowHeightPx = with(density) { 54.dp.roundToPx() }
+    val scope = rememberCoroutineScope()
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val currentKeys = remember(apps) { apps.map { it.componentKey } }
+    val latestKeys by rememberUpdatedState(currentKeys)
+    val latestOnCommitOrder by rememberUpdatedState(onCommitOrder)
+
+    val itemHeightsPx = remember(profileId) { mutableStateMapOf<String, Int>() }
+    val itemOffsets = remember(profileId) { mutableMapOf<String, Animatable<Float, AnimationVector1D>>() }
+    fun animFor(componentKey: String): Animatable<Float, AnimationVector1D> =
+        itemOffsets.getOrPut(componentKey) { Animatable(0f) }
+
+    var draggingKey by remember(profileId) { mutableStateOf<String?>(null) }
+    var settlingKey by remember(profileId) { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember(profileId) { mutableFloatStateOf(0f) }
+    var targetOrder by remember(profileId) { mutableStateOf<List<String>>(emptyList()) }
+    var pendingCommitOrder by remember(profileId) { mutableStateOf<List<String>?>(null) }
+    var pendingArrowOrder by remember(profileId) { mutableStateOf<List<String>?>(null) }
+    var pendingArrowDeltas by remember(profileId) { mutableStateOf<Map<String, Float>>(emptyMap()) }
+    var settleJob by remember(profileId) { mutableStateOf<Job?>(null) }
+
+    // Clean up removed keys or external list mutations safely.
+    LaunchedEffect(profileId, currentKeys) {
+        val keySet = currentKeys.toSet()
+        itemHeightsPx.keys.retainAll(keySet)
+        itemOffsets.keys.retainAll(keySet)
+        if (draggingKey != null && draggingKey !in keySet) {
+            draggingKey = null
+            dragOffsetY = 0f
+            targetOrder = emptyList()
+        }
+    }
+
+    // Animate non-dragged rows smoothly into their temporary positions while dragging.
+    LaunchedEffect(draggingKey, targetOrder) {
+        val activeKey = draggingKey ?: return@LaunchedEffect
+        val baseKeys = latestKeys
+        if (targetOrder.size != baseKeys.size) return@LaunchedEffect
+        val baseTops = AppReorderMath.computeTopOffsets(baseKeys, itemHeightsPx, fallbackRowHeightPx, spacingPx)
+        val targetTops = AppReorderMath.computeTopOffsets(targetOrder, itemHeightsPx, fallbackRowHeightPx, spacingPx)
+        baseKeys.forEach { key ->
+            if (key != activeKey) {
+                val desired = (targetTops[key] ?: 0f) - (baseTops[key] ?: 0f)
+                launch {
+                    animFor(key).animateTo(desired, REORDER_SPRING)
+                }
+            }
+        }
+    }
+
+    // Zero-flicker handoff right after drag commit arrives in `apps`.
+    val justCommittedDrag = pendingCommitOrder != null && pendingCommitOrder == currentKeys
+    LaunchedEffect(currentKeys, pendingCommitOrder) {
+        if (pendingCommitOrder != null && pendingCommitOrder == currentKeys) {
+            itemOffsets.values.forEach { it.snapTo(0f) }
+            pendingCommitOrder = null
+            settlingKey = null
+            targetOrder = emptyList()
+            dragOffsetY = 0f
+        }
+    }
+
+    // Zero-flicker spring slide animation when arrow buttons reorder items.
+    LaunchedEffect(currentKeys, pendingArrowOrder) {
+        if (pendingArrowOrder != null && pendingArrowOrder == currentKeys) {
+            val deltas = pendingArrowDeltas
+            pendingArrowOrder = null
+            pendingArrowDeltas = emptyMap()
+            deltas.forEach { (key, delta) ->
+                launch {
+                    val anim = animFor(key)
+                    anim.snapTo(anim.value + delta)
+                    anim.animateTo(0f, REORDER_SPRING)
+                }
+            }
+        }
+    }
+
+    fun moveByArrow(componentKey: String, deltaIndex: Int) {
+        if (draggingKey != null) return
+        val baseKeys = if (settlingKey != null) {
+            settleJob?.cancel()
+            settleJob = null
+            val resolved = pendingCommitOrder
+                ?: targetOrder.takeIf { it.size == latestKeys.size }
+                ?: latestKeys
+            settlingKey = null
+            pendingCommitOrder = null
+            targetOrder = emptyList()
+            dragOffsetY = 0f
+            scope.launch { itemOffsets.values.forEach { it.snapTo(0f) } }
+            resolved
+        } else {
+            pendingArrowOrder?.takeIf { it.size == latestKeys.size } ?: latestKeys
+        }
+
+        val nextOrder = AppReorderMath.moveOrderByDelta(baseKeys, componentKey, deltaIndex)
+        if (nextOrder == baseKeys) return
+
+        val oldTops = AppReorderMath.computeTopOffsets(baseKeys, itemHeightsPx, fallbackRowHeightPx, spacingPx)
+        val newTops = AppReorderMath.computeTopOffsets(nextOrder, itemHeightsPx, fallbackRowHeightPx, spacingPx)
+        val stepDeltas = HashMap<String, Float>()
+        for (k in nextOrder) {
+            val d = (oldTops[k] ?: 0f) - (newTops[k] ?: 0f)
+            if (abs(d) > 0.5f) {
+                stepDeltas[k] = d
+            }
+        }
+        val merged = HashMap<String, Float>(pendingArrowDeltas)
+        stepDeltas.forEach { (k, d) -> merged[k] = (merged[k] ?: 0f) + d }
+        pendingArrowOrder = nextOrder
+        pendingArrowDeltas = merged
+        latestOnCommitOrder(nextOrder)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(REORDER_ROW_SPACING)) {
         apps.forEachIndexed { index, app ->
-            val status = appStatuses[app.componentKey] ?: AppInstallStatus.INSTALLED
-            val unavailable = status == AppInstallStatus.UNINSTALLED
-            val isDragging = draggingKey == app.componentKey
-            val assignedSlot = slotIndexByKey[app.componentKey]
+            key(app.componentKey) {
+                val status = appStatuses[app.componentKey] ?: AppInstallStatus.INSTALLED
+                val unavailable = status == AppInstallStatus.UNINSTALLED
+                val isDragging = draggingKey == app.componentKey
+                val isSettling = settlingKey == app.componentKey && !justCommittedDrag
+                val isElevated = isDragging || isSettling
+                val assignedSlot = slotIndexByKey[app.componentKey]
+                val rowAnim = animFor(app.componentKey)
 
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .zIndex(if (isDragging) 1f else 0f)
-                    .graphicsLayer {
-                        translationY = if (isDragging) dragOffsetY else 0f
-                    },
-                shape = RoundedCornerShape(10.dp),
-                color = when {
-                    unavailable -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
-                    isDragging -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                },
-                border = BorderStroke(
-                    width = if (isDragging) 1.5.dp else 1.dp,
-                    color = when {
-                        unavailable -> MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
-                        isDragging -> MaterialTheme.colorScheme.primary
-                        else -> cardBorder
-                    },
-                ),
-            ) {
-                Row(
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .onSizeChanged { size ->
+                            if (size.height > 0 && itemHeightsPx[app.componentKey] != size.height) {
+                                itemHeightsPx[app.componentKey] = size.height
+                            }
+                        }
+                        .zIndex(
+                            when {
+                                isElevated -> 2f
+                                abs(rowAnim.value) > 0.5f -> 1f
+                                else -> 0f
+                            },
+                        )
+                        .graphicsLayer {
+                            translationY = when {
+                                justCommittedDrag -> 0f
+                                isDragging -> dragOffsetY
+                                else -> {
+                                    val arrowOffset = if (pendingArrowOrder == currentKeys) {
+                                        pendingArrowDeltas[app.componentKey] ?: 0f
+                                    } else {
+                                        0f
+                                    }
+                                    rowAnim.value + arrowOffset
+                                }
+                            }
+                        },
+                    shape = RoundedCornerShape(10.dp),
+                    shadowElevation = if (isElevated) 6.dp else 0.dp,
+                    color = when {
+                        unavailable -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                        isElevated -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                    },
+                    border = BorderStroke(
+                        width = if (isElevated) 1.5.dp else 1.dp,
+                        color = when {
+                            unavailable -> MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+                            isElevated -> MaterialTheme.colorScheme.primary
+                            else -> cardBorder
+                        },
+                    ),
                 ) {
-                    // Drag-to-reorder handle
-                    tooltip(stringResource(R.string.ws_drag_reorder_tooltip)) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .pointerInput(app.componentKey) {
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            draggingKey = app.componentKey
-                                            dragOffsetY = 0f
-                                        },
-                                        onDragEnd = {
-                                            draggingKey = null
-                                            dragOffsetY = 0f
-                                        },
-                                        onDragCancel = {
-                                            draggingKey = null
-                                            dragOffsetY = 0f
-                                        },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            dragOffsetY += dragAmount.y
-                                            val currentIdx = latestApps.indexOfFirst { it.componentKey == app.componentKey }
-                                            if (currentIdx >= 0) {
-                                                val steps = (dragOffsetY / rowStepPx).roundToInt()
-                                                if (steps != 0) {
-                                                    val targetIdx = (currentIdx + steps).coerceIn(0, latestApps.lastIndex)
-                                                    if (targetIdx != currentIdx) {
-                                                        latestOnReorder(currentIdx, targetIdx)
-                                                        dragOffsetY -= (targetIdx - currentIdx) * rowStepPx
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        // Drag-to-reorder handle (claims drag before parent verticalScroll)
+                        tooltip(stringResource(R.string.ws_drag_reorder_tooltip)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 32.dp, height = 36.dp)
+                                    .pointerInput(profileId, app.componentKey) {
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                settleJob?.cancel()
+                                                settleJob = null
+                                                if (pendingCommitOrder != null) {
+                                                    pendingCommitOrder = null
+                                                }
+                                                settlingKey = null
+                                                pendingArrowOrder = null
+                                                pendingArrowDeltas = emptyMap()
+                                                scope.launch {
+                                                    itemOffsets.values.forEach { it.snapTo(0f) }
+                                                }
+                                                draggingKey = app.componentKey
+                                                dragOffsetY = 0f
+                                                targetOrder = latestKeys
+                                            },
+                                            onDragEnd = {
+                                                val activeKey = draggingKey ?: return@detectDragGestures
+                                                val baseKeys = latestKeys
+                                                val finalOrder = targetOrder.takeIf { it.size == baseKeys.size } ?: baseKeys
+                                                val baseTops = AppReorderMath.computeTopOffsets(
+                                                    baseKeys,
+                                                    itemHeightsPx,
+                                                    fallbackRowHeightPx,
+                                                    spacingPx,
+                                                )
+                                                val targetTops = AppReorderMath.computeTopOffsets(
+                                                    finalOrder,
+                                                    itemHeightsPx,
+                                                    fallbackRowHeightPx,
+                                                    spacingPx,
+                                                )
+                                                val finalDelta = (targetTops[activeKey] ?: 0f) - (baseTops[activeKey] ?: 0f)
+                                                val startOffset = dragOffsetY
+                                                settlingKey = activeKey
+                                                draggingKey = null
+                                                dragOffsetY = 0f
+
+                                                settleJob = scope.launch {
+                                                    val dragAnim = animFor(activeKey)
+                                                    dragAnim.snapTo(startOffset)
+                                                    // Ensure sibling animations reach their exact targets before handoff
+                                                    baseKeys.forEach { k ->
+                                                        if (k != activeKey) {
+                                                            val desired = (targetTops[k] ?: 0f) - (baseTops[k] ?: 0f)
+                                                            launch { animFor(k).animateTo(desired, REORDER_SPRING) }
+                                                        }
+                                                    }
+                                                    dragAnim.animateTo(finalDelta, REORDER_SPRING)
+                                                    if (finalOrder != latestKeys) {
+                                                        pendingCommitOrder = finalOrder
+                                                        latestOnCommitOrder(finalOrder)
+                                                    } else {
+                                                        itemOffsets.values.forEach { it.snapTo(0f) }
+                                                        settlingKey = null
+                                                        targetOrder = emptyList()
                                                     }
                                                 }
-                                            }
-                                        },
-                                    )
+                                            },
+                                            onDragCancel = {
+                                                val activeKey = draggingKey ?: return@detectDragGestures
+                                                val baseKeys = latestKeys
+                                                val startOffset = dragOffsetY
+                                                targetOrder = baseKeys
+                                                settlingKey = activeKey
+                                                draggingKey = null
+                                                dragOffsetY = 0f
+
+                                                settleJob = scope.launch {
+                                                    val dragAnim = animFor(activeKey)
+                                                    dragAnim.snapTo(startOffset)
+                                                    baseKeys.forEach { k ->
+                                                        if (k != activeKey) {
+                                                            launch { animFor(k).animateTo(0f, REORDER_SPRING) }
+                                                        }
+                                                    }
+                                                    dragAnim.animateTo(0f, REORDER_SPRING)
+                                                    itemOffsets.values.forEach { it.snapTo(0f) }
+                                                    settlingKey = null
+                                                    targetOrder = emptyList()
+                                                }
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                val activeKey = draggingKey ?: return@detectDragGestures
+                                                val baseKeys = latestKeys
+                                                val baseTops = AppReorderMath.computeTopOffsets(
+                                                    baseKeys,
+                                                    itemHeightsPx,
+                                                    fallbackRowHeightPx,
+                                                    spacingPx,
+                                                )
+                                                val baseTop = baseTops[activeKey] ?: 0f
+                                                val clamped = AppReorderMath.clampDragOffset(
+                                                    draggedKey = activeKey,
+                                                    baseTopPx = baseTop,
+                                                    rawOffsetY = dragOffsetY + dragAmount.y,
+                                                    order = baseKeys,
+                                                    heightsPx = itemHeightsPx,
+                                                    fallbackHeightPx = fallbackRowHeightPx,
+                                                    spacingPx = spacingPx,
+                                                )
+                                                dragOffsetY = clamped
+                                                val currentWorking = targetOrder.takeIf { it.size == baseKeys.size } ?: baseKeys
+                                                val nextTarget = AppReorderMath.computeTargetOrder(
+                                                    currentOrder = currentWorking,
+                                                    draggedKey = activeKey,
+                                                    baseTopPx = baseTop,
+                                                    dragOffsetY = clamped,
+                                                    heightsPx = itemHeightsPx,
+                                                    fallbackHeightPx = fallbackRowHeightPx,
+                                                    spacingPx = spacingPx,
+                                                )
+                                                if (nextTarget != targetOrder) {
+                                                    targetOrder = nextTarget
+                                                }
+                                            },
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_ws_drag),
+                                    contentDescription = stringResource(R.string.ws_drag_reorder_tooltip),
+                                    modifier = Modifier.size(18.dp),
+                                    tint = if (isElevated) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        AppIconImage(
+                            packageName = app.packageName,
+                            className = app.className,
+                            label = app.label,
+                            size = 30.dp,
+                            unavailable = unavailable,
+                        )
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = app.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (unavailable) MaterialTheme.colorScheme.onErrorContainer
+                                else MaterialTheme.colorScheme.onSurface,
+                            )
+                            val subtitle = when {
+                                unavailable -> stringResource(R.string.ws_app_unavailable)
+                                layoutType.isPreset && assignedSlot != null ->
+                                    stringResource(R.string.ws_slot_label, assignedSlot + 1)
+                                layoutType.isPreset ->
+                                    stringResource(R.string.ws_slot_unassigned)
+                                else -> {
+                                    val r = app.customBounds ?: WorkspaceLayoutEngine.defaultCustomRectForIndex(index, apps.size)
+                                    "${(r.width * 100).roundToInt()}% × ${(r.height * 100).roundToInt()}%"
+                                }
+                            }
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (unavailable || (layoutType.isPreset && assignedSlot == null)) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_ws_drag),
-                                contentDescription = stringResource(R.string.ws_drag_reorder_tooltip),
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
 
-                    AppIconImage(
-                        packageName = app.packageName,
-                        className = app.className,
-                        label = app.label,
-                        size = 30.dp,
-                        unavailable = unavailable,
-                    )
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = app.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (unavailable) MaterialTheme.colorScheme.onErrorContainer
-                            else MaterialTheme.colorScheme.onSurface,
-                        )
-                        val subtitle = when {
-                            unavailable -> stringResource(R.string.ws_app_unavailable)
-                            layoutType.isPreset && assignedSlot != null ->
-                                stringResource(R.string.ws_slot_label, assignedSlot + 1)
-                            layoutType.isPreset ->
-                                stringResource(R.string.ws_slot_unassigned)
-                            else -> {
-                                val r = app.customBounds ?: WorkspaceLayoutEngine.defaultCustomRectForIndex(index, apps.size)
-                                "${(r.width * 100).roundToInt()}% × ${(r.height * 100).roundToInt()}%"
+                        if (apps.size > 1) {
+                            tooltip(stringResource(R.string.ws_move_up_tooltip)) {
+                                IconButton(
+                                    onClick = { moveByArrow(app.componentKey, -1) },
+                                    enabled = index > 0 && draggingKey == null,
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_ws_arrow_up),
+                                        contentDescription = stringResource(R.string.ws_move_up_tooltip),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            tooltip(stringResource(R.string.ws_move_down_tooltip)) {
+                                IconButton(
+                                    onClick = { moveByArrow(app.componentKey, +1) },
+                                    enabled = index < apps.lastIndex && draggingKey == null,
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_ws_arrow_down),
+                                        contentDescription = stringResource(R.string.ws_move_down_tooltip),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (unavailable || (layoutType.isPreset && assignedSlot == null)) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
 
-                    if (apps.size > 1) {
-                        tooltip(stringResource(R.string.ws_move_up_tooltip)) {
+                        tooltip(stringResource(R.string.ws_edit_bounds_tooltip)) {
                             IconButton(
-                                onClick = { onReorder(index, index - 1) },
-                                enabled = index > 0,
+                                onClick = { onEditRegion(app) },
                                 modifier = Modifier.size(32.dp),
                             ) {
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_ws_arrow_up),
-                                    contentDescription = stringResource(R.string.ws_move_up_tooltip),
+                                    painter = painterResource(R.drawable.ic_ws_layout),
+                                    contentDescription = stringResource(R.string.ws_edit_bounds_tooltip),
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
-                        tooltip(stringResource(R.string.ws_move_down_tooltip)) {
+
+                        tooltip(stringResource(R.string.ws_remove_app_tooltip)) {
                             IconButton(
-                                onClick = { onReorder(index, index + 1) },
-                                enabled = index < apps.lastIndex,
+                                onClick = { onRemove(app.componentKey) },
                                 modifier = Modifier.size(32.dp),
                             ) {
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_ws_arrow_down),
-                                    contentDescription = stringResource(R.string.ws_move_down_tooltip),
+                                    painter = painterResource(R.drawable.ic_ws_close),
+                                    contentDescription = stringResource(R.string.ws_remove_app_tooltip),
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
-                        }
-                    }
-
-                    tooltip(stringResource(R.string.ws_edit_bounds_tooltip)) {
-                        IconButton(
-                            onClick = { onEditRegion(app) },
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_ws_layout),
-                                contentDescription = stringResource(R.string.ws_edit_bounds_tooltip),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-
-                    tooltip(stringResource(R.string.ws_remove_app_tooltip)) {
-                        IconButton(
-                            onClick = { onRemove(app.componentKey) },
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_ws_close),
-                                contentDescription = stringResource(R.string.ws_remove_app_tooltip),
-                                modifier = Modifier.size(18.dp),
-                            )
                         }
                     }
                 }

@@ -277,6 +277,32 @@ object WorkspaceStore {
         return profile.copy(apps = updated)
     }
 
+    /**
+     * Reorders [profile] apps atomically to match [orderedKeys] in a single update.
+     * Refuses mismatched sizes, unknown keys, or duplicates so apps are never lost or duplicated.
+     */
+    fun reorderAppsByKeys(profile: WorkspaceProfile, orderedKeys: List<String>): WorkspaceProfile {
+        if (orderedKeys.size != profile.apps.size || profile.apps.size <= 1) return profile
+        val currentKeys = profile.apps.map { it.componentKey }
+        if (orderedKeys == currentKeys) return profile
+        val byKey = profile.apps.associateBy { it.componentKey }
+        val seen = HashSet<String>(orderedKeys.size)
+        val reordered = ArrayList<WorkspaceAppEntry>(orderedKeys.size)
+        for (key in orderedKeys) {
+            if (!seen.add(key)) return profile
+            val entry = byKey[key] ?: return profile
+            reordered.add(entry)
+        }
+        val updated = if (profile.layoutType.isPreset) {
+            reordered.mapIndexed { idx, entry ->
+                entry.copy(slotIndex = if (idx < profile.layoutType.slotCount) idx else null)
+            }
+        } else {
+            reordered
+        }
+        return profile.copy(apps = updated)
+    }
+
     private fun storeFile(context: Context): AtomicFile {
         val dir = File(context.applicationContext.filesDir, DIR_NAME)
         return AtomicFile(File(dir, FILE_NAME))

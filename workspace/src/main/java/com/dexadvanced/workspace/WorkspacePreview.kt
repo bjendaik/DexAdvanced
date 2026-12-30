@@ -117,10 +117,11 @@ internal fun AppIconImage(
         }
     }
 
+    val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
     val shape = RoundedCornerShape(6.dp)
-    if (bitmap != null) {
+    if (imageBitmap != null) {
         Image(
-            bitmap = bitmap!!.asImageBitmap(),
+            bitmap = imageBitmap,
             contentDescription = label,
             modifier = Modifier
                 .size(size)
@@ -169,221 +170,211 @@ internal fun WorkspaceLayoutPreview(
     val safeRatio = aspectRatio.coerceIn(0.45f, 2.5f)
     val isCustom = profile.layoutType == WindowLayoutType.CUSTOM
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 180.dp, max = 340.dp),
-            contentAlignment = Alignment.Center,
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 180.dp, max = 340.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val availW = maxWidth
+        val availH = maxHeight.coerceAtMost(340.dp)
+        val fittedW: Dp
+        val fittedH: Dp
+        if (availW / availH > safeRatio) {
+            fittedH = availH
+            fittedW = (availH * safeRatio).coerceAtMost(availW)
+        } else {
+            fittedW = availW
+            fittedH = (availW / safeRatio).coerceAtMost(availH)
+        }
+
+        Surface(
+            modifier = Modifier.size(fittedW, fittedH),
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            border = BorderStroke(1.dp, cardBorder),
         ) {
-            val availW = maxWidth
-            val availH = maxHeight.coerceAtMost(340.dp)
-            val fittedW: Dp
-            val fittedH: Dp
-            if (availW / availH > safeRatio) {
-                fittedH = availH
-                fittedW = (availH * safeRatio).coerceAtMost(availW)
-            } else {
-                fittedW = availW
-                fittedH = (availW / safeRatio).coerceAtMost(availH)
-            }
-
-            Surface(
-                modifier = Modifier.size(fittedW, fittedH),
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                border = BorderStroke(1.dp, cardBorder),
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(6.dp),
             ) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(6.dp),
-                ) {
-                    val density = LocalDensity.current
-                    val canvasWidthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
-                    val canvasHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
+                val density = LocalDensity.current
+                val canvasWidthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
+                val canvasHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
 
-                    if (plan.slots.isEmpty()) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = stringResource(R.string.ws_empty_apps),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                if (plan.slots.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(R.string.ws_empty_apps),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    plan.slots.forEach { slot ->
+                        val rect = slot.normalizedRect
+                        val leftPx = (rect.left * canvasWidthPx).roundToInt()
+                        val topPx = (rect.top * canvasHeightPx).roundToInt()
+                        val widthDp = with(density) { (rect.width * canvasWidthPx).toDp().coerceAtLeast(28.dp) }
+                        val heightDp = with(density) { (rect.height * canvasHeightPx).toDp().coerceAtLeast(28.dp) }
+
+                        val app = slot.app
+                        val unavailable = app != null && appStatuses[app.componentKey] == AppInstallStatus.UNINSTALLED
+                        val latestRect by rememberUpdatedState(rect)
+                        val latestOnBoundsChange by rememberUpdatedState(onCustomBoundsChange)
+
+                        var activeDragRect by remember(app?.componentKey, isCustom) { mutableStateOf<NormalizedRect?>(null) }
+                        val renderRect = activeDragRect ?: rect
+                        val renderLeftPx = (renderRect.left * canvasWidthPx).roundToInt()
+                        val renderTopPx = (renderRect.top * canvasHeightPx).roundToInt()
+                        val renderWidthDp = with(density) { (renderRect.width * canvasWidthPx).toDp().coerceAtLeast(28.dp) }
+                        val renderHeightDp = with(density) { (renderRect.height * canvasHeightPx).toDp().coerceAtLeast(28.dp) }
+
+                        val boxModifier = Modifier
+                            .offset { IntOffset(if (isCustom) renderLeftPx else leftPx, if (isCustom) renderTopPx else topPx) }
+                            .size(if (isCustom) renderWidthDp else widthDp, if (isCustom) renderHeightDp else heightDp)
+                            .padding(2.dp)
+
+                        val containerColor = when {
+                            unavailable -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
+                            app != null -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                            else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)
                         }
-                    } else {
-                        plan.slots.forEach { slot ->
-                            val rect = slot.normalizedRect
-                            val leftPx = (rect.left * canvasWidthPx).roundToInt()
-                            val topPx = (rect.top * canvasHeightPx).roundToInt()
-                            val widthDp = with(density) { (rect.width * canvasWidthPx).toDp().coerceAtLeast(28.dp) }
-                            val heightDp = with(density) { (rect.height * canvasHeightPx).toDp().coerceAtLeast(28.dp) }
+                        val borderColor = when {
+                            unavailable -> MaterialTheme.colorScheme.error
+                            app != null -> MaterialTheme.colorScheme.primary
+                            else -> cardBorder
+                        }
 
-                            val app = slot.app
-                            val unavailable = app != null && appStatuses[app.componentKey] == AppInstallStatus.UNINSTALLED
-                            val latestRect by rememberUpdatedState(rect)
-                            val latestOnBoundsChange by rememberUpdatedState(onCustomBoundsChange)
-
-                            var activeDragRect by remember(app?.componentKey, isCustom) { mutableStateOf<NormalizedRect?>(null) }
-                            val renderRect = activeDragRect ?: rect
-                            val renderLeftPx = (renderRect.left * canvasWidthPx).roundToInt()
-                            val renderTopPx = (renderRect.top * canvasHeightPx).roundToInt()
-                            val renderWidthDp = with(density) { (renderRect.width * canvasWidthPx).toDp().coerceAtLeast(28.dp) }
-                            val renderHeightDp = with(density) { (renderRect.height * canvasHeightPx).toDp().coerceAtLeast(28.dp) }
-
-                            val boxModifier = Modifier
-                                .offset { IntOffset(if (isCustom) renderLeftPx else leftPx, if (isCustom) renderTopPx else topPx) }
-                                .size(if (isCustom) renderWidthDp else widthDp, if (isCustom) renderHeightDp else heightDp)
-                                .padding(2.dp)
-
-                            val containerColor = when {
-                                unavailable -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
-                                app != null -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-                                else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)
-                            }
-                            val borderColor = when {
-                                unavailable -> MaterialTheme.colorScheme.error
-                                app != null -> MaterialTheme.colorScheme.primary
-                                else -> cardBorder
-                            }
-
-                            Box(
-                                modifier = boxModifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(containerColor)
-                                    .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-                                    .then(
-                                        if (isCustom && app != null) {
-                                            Modifier.pointerInput(app.componentKey, canvasWidthPx, canvasHeightPx) {
-                                                detectDragGestures(
-                                                    onDragStart = { activeDragRect = latestRect },
-                                                    onDragEnd = {
-                                                        activeDragRect?.let { latestOnBoundsChange(app.componentKey, it) }
-                                                        activeDragRect = null
-                                                    },
-                                                    onDragCancel = { activeDragRect = null },
-                                                    onDrag = { change, dragAmount ->
-                                                        change.consume()
-                                                        val base = activeDragRect ?: latestRect
-                                                        val moved = WorkspaceLayoutEngine.moveCustomRect(
-                                                            base,
-                                                            dxFrac = dragAmount.x / canvasWidthPx,
-                                                            dyFrac = dragAmount.y / canvasHeightPx,
-                                                        )
-                                                        activeDragRect = moved
-                                                    },
-                                                )
-                                            }
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
-                                    .clickable {
-                                        if (isCustom && app != null) {
-                                            onCustomAppClick(app)
-                                        } else if (!isCustom) {
-                                            onSlotClick(slot.slotIndex)
-                                        }
-                                    },
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(6.dp),
-                                    verticalArrangement = Arrangement.Center,
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    if (app != null) {
-                                        AppIconImage(
-                                            packageName = app.packageName,
-                                            className = app.className,
-                                            label = app.label,
-                                            size = if (renderHeightDp < 72.dp || renderWidthDp < 72.dp) 18.dp else 24.dp,
-                                            unavailable = unavailable,
-                                        )
-                                        if (renderHeightDp >= 52.dp) {
-                                            Spacer(Modifier.height(3.dp))
-                                            Text(
-                                                text = app.label,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                color = if (unavailable) MaterialTheme.colorScheme.onErrorContainer
-                                                else MaterialTheme.colorScheme.onPrimaryContainer,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = TextAlign.Center,
+                        Box(
+                            modifier = boxModifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(containerColor)
+                                .border(1.dp, borderColor, RoundedCornerShape(8.dp))
+                                .then(
+                                    if (isCustom && app != null) {
+                                        Modifier.pointerInput(app.componentKey, canvasWidthPx, canvasHeightPx) {
+                                            detectDragGestures(
+                                                onDragStart = { activeDragRect = latestRect },
+                                                onDragEnd = {
+                                                    activeDragRect?.let { latestOnBoundsChange(app.componentKey, it) }
+                                                    activeDragRect = null
+                                                },
+                                                onDragCancel = { activeDragRect = null },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    val base = activeDragRect ?: latestRect
+                                                    val moved = WorkspaceLayoutEngine.moveCustomRect(
+                                                        base,
+                                                        dxFrac = dragAmount.x / canvasWidthPx,
+                                                        dyFrac = dragAmount.y / canvasHeightPx,
+                                                    )
+                                                    activeDragRect = moved
+                                                },
                                             )
                                         }
                                     } else {
+                                        Modifier
+                                    },
+                                )
+                                .clickable {
+                                    if (isCustom && app != null) {
+                                        onCustomAppClick(app)
+                                    } else if (!isCustom) {
+                                        onSlotClick(slot.slotIndex)
+                                    }
+                                },
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(6.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                if (app != null) {
+                                    AppIconImage(
+                                        packageName = app.packageName,
+                                        className = app.className,
+                                        label = app.label,
+                                        size = if (renderHeightDp < 72.dp || renderWidthDp < 72.dp) 18.dp else 24.dp,
+                                        unavailable = unavailable,
+                                    )
+                                    if (renderHeightDp >= 52.dp) {
+                                        Spacer(Modifier.height(3.dp))
                                         Text(
-                                            text = stringResource(R.string.ws_slot_label, slot.slotIndex + 1),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            text = app.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = if (unavailable) MaterialTheme.colorScheme.onErrorContainer
+                                            else MaterialTheme.colorScheme.onPrimaryContainer,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
                                         )
-                                        if (renderHeightDp >= 56.dp) {
-                                            Text(
-                                                text = stringResource(R.string.ws_slot_empty),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                                maxLines = 1,
-                                            )
-                                        }
+                                    }
+                                } else {
+                                    Text(
+                                        text = stringResource(R.string.ws_slot_label, slot.slotIndex + 1),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (renderHeightDp >= 56.dp) {
+                                        Text(
+                                            text = stringResource(R.string.ws_slot_empty),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                            maxLines = 1,
+                                        )
                                     }
                                 }
+                            }
 
-                                // Bottom-right resize handle in Custom layout mode
-                                if (isCustom && app != null) {
+                            // Bottom-right resize handle in Custom layout mode
+                            if (isCustom && app != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(18.dp)
+                                        .padding(2.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .pointerInput(app.componentKey, canvasWidthPx, canvasHeightPx) {
+                                            detectDragGestures(
+                                                onDragStart = { activeDragRect = latestRect },
+                                                onDragEnd = {
+                                                    activeDragRect?.let { latestOnBoundsChange(app.componentKey, it) }
+                                                    activeDragRect = null
+                                                },
+                                                onDragCancel = { activeDragRect = null },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    val base = activeDragRect ?: latestRect
+                                                    val resized = WorkspaceLayoutEngine.resizeCustomRect(
+                                                        base,
+                                                        dRightFrac = dragAmount.x / canvasWidthPx,
+                                                        dBottomFrac = dragAmount.y / canvasHeightPx,
+                                                    )
+                                                    activeDragRect = resized
+                                                },
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     Box(
                                         modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .size(18.dp)
-                                            .padding(2.dp)
+                                            .size(6.dp)
                                             .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary)
-                                            .pointerInput(app.componentKey, canvasWidthPx, canvasHeightPx) {
-                                                detectDragGestures(
-                                                    onDragStart = { activeDragRect = latestRect },
-                                                    onDragEnd = {
-                                                        activeDragRect?.let { latestOnBoundsChange(app.componentKey, it) }
-                                                        activeDragRect = null
-                                                    },
-                                                    onDragCancel = { activeDragRect = null },
-                                                    onDrag = { change, dragAmount ->
-                                                        change.consume()
-                                                        val base = activeDragRect ?: latestRect
-                                                        val resized = WorkspaceLayoutEngine.resizeCustomRect(
-                                                            base,
-                                                            dRightFrac = dragAmount.x / canvasWidthPx,
-                                                            dBottomFrac = dragAmount.y / canvasHeightPx,
-                                                        )
-                                                        activeDragRect = resized
-                                                    },
-                                                )
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.onPrimary),
-                                        )
-                                    }
+                                            .background(MaterialTheme.colorScheme.onPrimary),
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-
-        if (isCustom && profile.apps.isNotEmpty()) {
-            Text(
-                text = stringResource(R.string.ws_custom_hint_drag),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

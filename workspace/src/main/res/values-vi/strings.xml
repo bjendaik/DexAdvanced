@@ -84,7 +84,6 @@
     <string name="ws_bounds_top">Trên (%1$d%%)</string>
     <string name="ws_bounds_width">Rộng (%1$d%%)</string>
     <string name="ws_bounds_height">Cao (%1$d%%)</string>
-    <string name="ws_custom_hint_drag">Kéo cửa sổ để di chuyển hoặc kéo góc dưới phải để đổi kích thước</string>
 
     <string name="ws_overflow_notice">Có %1$d ứng dụng vượt quá %2$d vùng của bố cục này.</string>
     <string name="ws_overflow_switch_layout">Đổi bố cục</string>

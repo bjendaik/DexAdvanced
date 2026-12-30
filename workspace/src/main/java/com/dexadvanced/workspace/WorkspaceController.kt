@@ -251,8 +251,11 @@ object WorkspaceController {
         val app = context.applicationContext ?: context
         val currentDraft = _uiState.value.selectedProfile ?: return
         val nextDraft = transform(currentDraft)
+        if (nextDraft == currentDraft) return
         _uiState.update { it.copy(draftProfile = nextDraft) }
-        if (nextDraft.apps != currentDraft.apps) {
+        val currentKeys = currentDraft.apps.mapTo(HashSet(currentDraft.apps.size)) { it.componentKey }
+        val nextKeys = nextDraft.apps.mapTo(HashSet(nextDraft.apps.size)) { it.componentKey }
+        if (nextKeys != currentKeys) {
             recomputeStatuses(app, nextDraft)
         }
     }
@@ -287,6 +290,10 @@ object WorkspaceController {
 
     fun reorderApp(context: Context, fromIndex: Int, toIndex: Int) {
         updateDraft(context) { WorkspaceStore.reorderApp(it, fromIndex, toIndex) }
+    }
+
+    fun reorderAppsByKeys(context: Context, orderedKeys: List<String>) {
+        updateDraft(context) { WorkspaceStore.reorderAppsByKeys(it, orderedKeys) }
     }
 
     fun assignAppToSlot(context: Context, slotIndex: Int, componentKey: String?) {
@@ -415,7 +422,7 @@ object WorkspaceController {
         val caps = state.capabilities
         val report = state.lastLaunchReport
         return buildList {
-            add("workspace.version=0.1.0-dev.3")
+            add("workspace.version=0.1.0-dev.4")
             add(
                 "workspace.profiles=${state.store.profiles.size}," +
                     "selectedApps=${state.selectedProfile?.apps?.size ?: 0}," +
