@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "hostId": "com.dexadvanced.app",
+  "buildId": "1f0bffcdc82e489b4ead9bd797414e4a15d43b24-52452036548-1",
+  "basePackageId": "0x7f",
+  "allocations": {
+    "bypass": {
+      "packageId": "0x80",
+      "resourcePackage": "com.dexadvanced.app.bypass",
+      "source": "base-catalog"
+    },
+    "camera": {
+      "packageId": "0x85",
+      "resourcePackage": "com.dexadvanced.app.camera",
+      "source": "base-catalog"
+    },
+    "cursorfx": {
+      "packageId": "0x87",
+      "resourcePackage": "com.dexadvanced.app.cursorfx",
+      "source": "base-catalog"
+    },
+    "dexwallpaper": {
+      "packageId": "0x86",
+      "resourcePackage": "com.dexadvanced.app.dexwallpaper",
+      "source": "base-catalog"
+    },
+    "dexweb": {
+      "packageId": "0x84",
+      "resourcePackage": "com.dexadvanced.app.dexweb",
+      "source": "base-catalog"
+    },
+    "displaycontrol": {
+      "packageId": "0x81",
+      "resourcePackage": "com.dexadvanced.app.displaycontrol",
+      "source": "base-catalog"
+    },
+    "gamemapper": {
+      "packageId": "0x8a",
+      "resourcePackage": "com.dexadvanced.app.gamemapper",
+      "source": "ota",
+      "note": "One-time DEV3 repair moving gamemapper from colliding 0x89 (owned by workspace) to 0x8a."
+    },
+    "multimonitor": {
+      "packageId": "0x83",
+      "resourcePackage": "com.dexadvanced.app.multimonitor",
+      "source": "base-catalog"
+    },
+    "phonemirror": {
+      "packageId": "0x82",
+      "resourcePackage": "com.dexadvanced.app.phonemirror",
+      "source": "base-catalog"
+    },
+    "spen": {
+      "packageId": "0x88",
+      "resourcePackage": "com.dexadvanced.app.spen",
+      "source": "base-catalog"
+    },
+    "workspace": {
+      "packageId": "0x89",
+      "resourcePackage": "com.dexadvanced.app.workspace",
+      "source": "ota"
+    }
+  },
+  "retiredPackageIds": {}
+}
