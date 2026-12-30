@@ -49,7 +49,7 @@ object EvdevInputParser {
         val value: Int,
     )
 
-    /** Parses Linux `/sys/class/input/eventN/device/capabilities/*` hex bitmask (MSB word first). */
+    /** Parses Linux `/sys/class/input/eventN/device/capabilities` hex bitmasks (MSB word first). */
     fun hasCapabilityBit(capsHex: String?, bitCode: Int, wordBits: Int = 64): Boolean {
         if (capsHex.isNullOrBlank() || bitCode < 0) return false
         val words = capsHex.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
