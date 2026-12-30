@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object WorkspaceClient {
     const val MODULE_ID = "workspace"
     private const val PROCESS_SUFFIX = "workspace"
-    private const val SERVICE_VERSION = 6
+    private const val SERVICE_VERSION = 7
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val MAX_BIND_ATTEMPTS = 2
     private const val RETRY_SETTLE_MS = 250L
@@ -684,6 +684,47 @@ object WorkspaceClient {
             )
         }.getOrElse {
             WarmPassGroupResult(ok = false)
+        }
+    }
+
+    /** DEV10: Minimizes all visible standard user windows on [targetDisplayId] (auto-launch only). */
+    suspend fun minimizeVisibleTasks(context: Context, targetDisplayId: Int): MinimizeAllReport {
+        val req = JSONObject()
+            .put("passMode", "minimize_visible")
+            .put("targetDisplayId", targetDisplayId)
+        val raw = callString(context) { it.reconcileWorkspaceApps(req.toString()) }
+            ?: return MinimizeAllReport(
+                displayId = targetDisplayId,
+                status = "ipc_failed",
+                method = "none",
+                detail = "shizuku_service_unavailable",
+            )
+        return runCatching {
+            val json = JSONObject(raw)
+            if (!json.optBoolean("ok", false)) {
+                return@runCatching MinimizeAllReport(
+                    displayId = targetDisplayId,
+                    status = "service_rejected",
+                    method = "none",
+                    detail = json.optString("detail", ""),
+                )
+            }
+            MinimizeAllReport(
+                displayId = json.optInt("displayId", targetDisplayId),
+                status = json.optString("status", "unknown"),
+                visibleCount = json.optInt("visibleCount", 0),
+                minimizedCount = json.optInt("minimizedCount", 0),
+                failedCount = json.optInt("failedCount", 0),
+                method = json.optString("method", "none"),
+                durationMs = json.optLong("durationMs", 0L),
+                detail = json.optString("detail", ""),
+            )
+        }.getOrElse {
+            MinimizeAllReport(
+                displayId = targetDisplayId,
+                status = "malformed_reply",
+                method = "none",
+            )
         }
     }
 

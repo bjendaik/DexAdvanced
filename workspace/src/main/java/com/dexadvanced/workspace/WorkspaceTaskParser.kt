@@ -667,6 +667,76 @@ object WorkspaceTaskParser {
     }
 
     /**
+     * Parses the explicit `MinimizedDesk` container ID on [targetDisplayId] (if exposed by One UI),
+     * or returns `-1`. Never infers or hardcodes an ID and never alters active Desk detection.
+     */
+    fun parseMinimizedDeskIdForDisplay(dumpsysOutput: String, targetDisplayId: Int): Int {
+        if (dumpsysOutput.isBlank() || targetDisplayId < 0) return -1
+        var currentDisplay = -1
+        var curTaskId = -1
+        var curTaskDisplay = -1
+        var curIsMinimizedDesk = false
+        var curIsContainer = false
+
+        fun flush(): Int? {
+            val disp = if (curTaskDisplay >= 0) curTaskDisplay else currentDisplay
+            return if (curTaskId > 0 && disp == targetDisplayId && curIsMinimizedDesk && curIsContainer) {
+                curTaskId
+            } else {
+                null
+            }
+        }
+
+        for (raw in dumpsysOutput.lineSequence()) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            if (NON_HIERARCHY_SECTION.matcher(line).find()) {
+                flush()?.let { return it }
+                curTaskId = -1
+                curTaskDisplay = -1
+                curIsMinimizedDesk = false
+                curIsContainer = false
+                currentDisplay = -1
+                continue
+            }
+            val dm = DISPLAY_HEADER.matcher(line)
+            if (dm.find()) {
+                flush()?.let { return it }
+                curTaskId = -1
+                curTaskDisplay = -1
+                curIsMinimizedDesk = false
+                curIsContainer = false
+                currentDisplay = dm.group(1)?.toIntOrNull() ?: -1
+                continue
+            }
+            val tm = TASK_HEADER.matcher(line)
+            if (tm.find() && (line.startsWith("* Task{") || line.startsWith("Task{"))) {
+                flush()?.let { return it }
+                curTaskId = tm.group(1)?.toIntOrNull() ?: -1
+                val rest = tm.group(2).orEmpty()
+                curTaskDisplay = extractInt(TASK_DISPLAY_ID_PATTERN, rest, -1)
+                val name = extractString(NAME_PATTERN, rest)
+                val type = extractString(TYPE_PATTERN, rest).lowercase(Locale.ROOT)
+                curIsMinimizedDesk = name.equals("minimizeddesk", ignoreCase = true) ||
+                    DESK_MINIMIZED_FLAG_PATTERN.matcher(rest).find()
+                curIsContainer = name.equals("minimizeddesk", ignoreCase = true) ||
+                    type == "undefined" ||
+                    rest.lowercase(Locale.ROOT).contains("isdesktask=false")
+                continue
+            }
+            if (curTaskId <= 0) continue
+            if (curTaskDisplay < 0) {
+                val attrDisp = extractInt(TASK_DISPLAY_ID_PATTERN, line, -1)
+                if (attrDisp >= 0) curTaskDisplay = attrDisp
+            }
+            if (DESK_MINIMIZED_FLAG_PATTERN.matcher(line).find()) {
+                curIsMinimizedDesk = true
+            }
+        }
+        return flush() ?: -1
+    }
+
+    /**
      * Parses read-only WindowManager state from `dumpsys window windows` (and optionally
      * `dumpsys window displays`) to inspect actual window frames, focus, and transition flags.
      * Sanitizes all window titles to package/component identifiers only — never logs private text.

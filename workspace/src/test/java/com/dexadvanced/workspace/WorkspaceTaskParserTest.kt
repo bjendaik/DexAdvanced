@@ -394,4 +394,18 @@ class WorkspaceTaskParserTest {
         val eval = WorkspaceTaskParser.evaluateWindowFrameSync(task.bounds, win, 410, snap.readable)
         assertEquals("transitioning", eval.status)
     }
+
+    @Test
+    fun parsesExplicitMinimizedDeskIdScopedToTargetDisplay() {
+        val dump = """
+            Display #0 (activities from top to bottom):
+              * Task{100 #51001 name=MinimizedDesk type=undefined mode=freeform visible=false}
+            Display #410 (activities from top to bottom):
+              * Task{200 #57258 name=Desk type=undefined mode=freeform visible=true}
+              * Task{300 #57299 name=MinimizedDesk type=undefined mode=freeform visible=false}
+        """.trimIndent()
+        assertEquals(57299, WorkspaceTaskParser.parseMinimizedDeskIdForDisplay(dump, 410))
+        assertEquals(51001, WorkspaceTaskParser.parseMinimizedDeskIdForDisplay(dump, 0))
+        assertEquals(-1, WorkspaceTaskParser.parseMinimizedDeskIdForDisplay(dump, 999))
+    }
 }

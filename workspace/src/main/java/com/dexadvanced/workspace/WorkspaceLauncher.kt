@@ -148,6 +148,7 @@ object WorkspaceLauncher {
         context: Context,
         profile: WorkspaceProfile,
         isAutoLaunch: Boolean = false,
+        minimizeReport: MinimizeAllReport? = null,
         onProgress: (index: Int, total: Int, appLabel: String) -> Unit = { _, _, _ -> },
     ): LaunchExecutionResult {
         if (!isAutoLaunch) {
@@ -473,10 +474,21 @@ object WorkspaceLauncher {
                 }
 
                 val results = finalBySlot.filterNotNull()
+                val restoredTaskCount = results.count {
+                    it.reusedExistingTask &&
+                        it.outcome != AppLaunchOutcome.NOT_INSTALLED &&
+                        it.outcome != AppLaunchOutcome.LAUNCH_FAILED
+                }
+                val freshLaunchCount = results.count {
+                    !it.reusedExistingTask &&
+                        it.outcome != AppLaunchOutcome.NOT_INSTALLED &&
+                        it.outcome != AppLaunchOutcome.LAUNCH_FAILED
+                }
                 DiagnosticLog.event(
                     WorkspaceClient.MODULE_ID,
-                    "launch.completed:${results.size},dual=$launchPassCount,p1Ms=$firstPassDurationMs," +
-                        "p2Ms=$secondPassDurationMs,wAct=$warmPassActivatedTasks,wPlaced=$warmPassPlacedTasks," +
+                    "launch.completed:${results.size},dual=$launchPassCount,restored=$restoredTaskCount," +
+                        "fresh=$freshLaunchCount,p1Ms=$firstPassDurationMs,p2Ms=$secondPassDurationMs," +
+                        "wAct=$warmPassActivatedTasks,wPlaced=$warmPassPlacedTasks," +
                         "wFail=$warmPassFailedTasks,stop=$reconcileStopReason",
                 )
                 return LaunchExecutionResult.Completed(
@@ -508,6 +520,9 @@ object WorkspaceLauncher {
                         warmPassFailedTasks = warmPassFailedTasks,
                         warmPassSettleWaitMs = warmPassSettleWaitMs,
                         warmPassVerificationStatus = warmPassVerificationStatus,
+                        restoredTaskCount = restoredTaskCount,
+                        freshLaunchCount = freshLaunchCount,
+                        minimizeReport = minimizeReport,
                     ),
                 )
             } finally {

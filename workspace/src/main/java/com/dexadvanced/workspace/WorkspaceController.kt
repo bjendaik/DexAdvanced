@@ -422,7 +422,7 @@ object WorkspaceController {
         val caps = state.capabilities
         val report = state.lastLaunchReport
         return buildList {
-            add("workspace.version=0.1.0-dev.9")
+            add("workspace.version=0.1.0-dev.10")
             add(
                 "workspace.profiles=${state.store.profiles.size}," +
                     "selectedApps=${state.selectedProfile?.apps?.size ?: 0}," +
@@ -448,12 +448,22 @@ object WorkspaceController {
                     .entries.joinToString(",") { "${it.key}:${it.value}" }
                 add(
                     "workspace.lastLaunch=d${report.targetDisplayId},desk=${report.targetDeskId}," +
-                        "ms=${report.durationMs},reconcilePasses=${report.reconcilePasses}," +
+                        "ms=${report.durationMs},restored=${report.restoredTaskCount},fresh=${report.freshLaunchCount}," +
+                        "reconcilePasses=${report.reconcilePasses}," +
                         "reconcileAdjusted=${report.reconcileAdjustedCount}," +
                         "reconcileStop=${report.reconcileStopReason.ifEmpty { "none" }}," +
                         "finalVerify=${report.finalVerificationStatus.ifEmpty { "none" }}," +
                         "aborted=${report.abortedReason.ifEmpty { "none" }},outcomes={$summary}",
                 )
+                val min = report.minimizeReport
+                if (min != null) {
+                    add(
+                        "workspace.autoMinimize=d${min.displayId},status=${min.status}," +
+                            "visible=${min.visibleCount},minimized=${min.minimizedCount},failed=${min.failedCount}," +
+                            "method=${min.method},ms=${min.durationMs}," +
+                            "detail=${min.detail.ifEmpty { "none" }.take(180)}",
+                    )
+                }
                 add(
                     "workspace.dualPass=launchPassCount=${report.launchPassCount}," +
                         "firstPassDurationMs=${report.firstPassDurationMs}," +

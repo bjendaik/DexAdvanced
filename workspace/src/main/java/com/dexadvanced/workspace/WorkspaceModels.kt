@@ -443,6 +443,17 @@ data class AppLaunchResult(
     val warmPassResult: String = "not_run",
 )
 
+data class MinimizeAllReport(
+    val displayId: Int = -1,
+    val status: String = "not_run",
+    val visibleCount: Int = 0,
+    val minimizedCount: Int = 0,
+    val failedCount: Int = 0,
+    val method: String = "none",
+    val durationMs: Long = 0L,
+    val detail: String = "",
+)
+
 data class WorkspaceLaunchReport(
     val profileId: String,
     val profileName: String,
@@ -471,6 +482,9 @@ data class WorkspaceLaunchReport(
     val warmPassFailedTasks: Int = 0,
     val warmPassSettleWaitMs: Long = 0L,
     val warmPassVerificationStatus: String = "not_run",
+    val restoredTaskCount: Int = 0,
+    val freshLaunchCount: Int = 0,
+    val minimizeReport: MinimizeAllReport? = null,
 ) {
     val allPlacedCleanly: Boolean
         get() = abortedReason.isEmpty() &&

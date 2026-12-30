@@ -554,3 +554,78 @@ internal object WorkspaceDualPassPolicy {
         )
     }
 }
+
+/**
+ * Pure policy for DEV10 DeX Minimize-All before automatic workspace launch.
+ * Never targets phone display (0), other displays, Desk containers, already-minimized tasks,
+ * DeX Launcher, System UI, or core Android/Samsung system components.
+ */
+internal object WorkspaceMinimizePolicy {
+    const val MINIMIZE_WAIT_BUDGET_MS = 2_000L
+    const val MINIMIZE_SETTLE_DELAY_MS = 250L
+
+    private val PROTECTED_PACKAGES = setOf(
+        "android",
+        "com.android.systemui",
+        "com.sec.android.app.launcher",
+        "com.sec.android.app.desktoplauncher",
+        "com.sec.android.desktopmode.uiservice",
+        "com.samsung.android.desktopmode",
+        "com.samsung.android.app.cocktailbarservice",
+        "com.samsung.android.app.taskedge",
+        "com.samsung.android.honeyboard",
+        "com.samsung.android.app.spage",
+        "com.google.android.apps.nexuslauncher",
+        "com.android.launcher",
+        "com.android.launcher2",
+        "com.android.launcher3",
+    )
+
+    fun isProtectedSystemPackage(packageName: String): Boolean {
+        val pkg = packageName.trim().lowercase(java.util.Locale.ROOT)
+        if (pkg.isEmpty()) return true
+        if (pkg in PROTECTED_PACKAGES) return true
+        if (pkg.startsWith("com.sec.android.app.desktoplauncher")) return true
+        if (pkg.startsWith("com.sec.android.desktopmode.")) return true
+        if (pkg.startsWith("com.android.systemui")) return true
+        return false
+    }
+
+    /**
+     * Selects visible leaf standard user app tasks strictly on [targetDisplayId] (must be > 0,
+     * never the phone screen or another display).
+     */
+    fun selectTasksToMinimize(
+        tasks: List<WorkspaceTaskParser.ParsedTask>,
+        targetDisplayId: Int,
+    ): List<WorkspaceTaskParser.ParsedTask> {
+        if (targetDisplayId <= 0) return emptyList()
+        return tasks.filter { task ->
+            task.displayId == targetDisplayId &&
+                task.isStandardUserTask &&
+                !task.isMinimizedDesk &&
+                (task.visible || task.visibleRequested) &&
+                !isProtectedSystemPackage(task.packageName)
+        }
+    }
+
+    /**
+     * Independently verifies that a task was minimized (NOT closed/removed) on the target display.
+     * Requires the task to still exist in `dumpsys activity activities` and be inside MinimizedDesk
+     * or no longer visible/visibleRequested.
+     */
+    fun isTaskConfirmedMinimized(taskAfter: WorkspaceTaskParser.ParsedTask?): Boolean {
+        if (taskAfter == null) return false
+        return taskAfter.isMinimizedDesk || (!taskAfter.visible && !taskAfter.visibleRequested)
+    }
+
+    /** Extracts safe WMShell desktopmode minimize command hint from `dumpsys ... WMShell ... help` text. */
+    fun detectSupportedWmShellMinimizeCommand(helpOutput: String): String? {
+        val lower = helpOutput.lowercase(java.util.Locale.ROOT)
+        return when {
+            lower.contains("minimizetask") -> "minimizeTask"
+            lower.contains("minimizetasks") -> "minimizeTasks"
+            else -> null
+        }
+    }
+}

@@ -632,4 +632,46 @@ class WorkspaceReconcileEngineTest {
         assertEquals(4, summary.placedTasks)
         assertEquals(1, summary.failedTasks)
     }
+
+    @Test
+    fun minimizePolicyTargetsOnlyVisibleUserTasksOnDexDisplayAndProtectsSystemComponents() {
+        val dexVisibleUser = task(taskId = 1, displayId = 4, pkg = "com.example.browser", visible = true)
+        val dexHiddenUser = task(taskId = 2, displayId = 4, pkg = "com.example.notes", visible = false)
+        val dexMinimizedUser = task(taskId = 3, displayId = 4, pkg = "com.example.music", visible = true, minimized = true)
+        val phoneVisibleUser = task(taskId = 4, displayId = 0, pkg = "com.example.chat", visible = true)
+        val otherDisplayUser = task(taskId = 5, displayId = 7, pkg = "com.example.maps", visible = true)
+        val dexLauncher = task(taskId = 6, displayId = 4, pkg = "com.sec.android.app.desktoplauncher", visible = true)
+        val systemUi = task(taskId = 7, displayId = 4, pkg = "com.android.systemui", visible = true)
+        val deskModeService = task(taskId = 8, displayId = 4, pkg = "com.sec.android.desktopmode.uiservice", visible = true)
+
+        val all = listOf(
+            dexVisibleUser, dexHiddenUser, dexMinimizedUser,
+            phoneVisibleUser, otherDisplayUser,
+            dexLauncher, systemUi, deskModeService,
+        )
+
+        // Display 0 (phone) MUST NEVER return any tasks to minimize
+        assertTrue(WorkspaceMinimizePolicy.selectTasksToMinimize(all, targetDisplayId = 0).isEmpty())
+        assertTrue(WorkspaceMinimizePolicy.selectTasksToMinimize(all, targetDisplayId = -1).isEmpty())
+
+        // On target DeX display 4, only the visible standard user task is selected
+        val selected = WorkspaceMinimizePolicy.selectTasksToMinimize(all, targetDisplayId = 4)
+        assertEquals(listOf(1), selected.map { it.taskId })
+    }
+
+    @Test
+    fun minimizePolicyVerifiesTaskRemainedAliveAndDetectsWmShellCommand() {
+        // Closed/missing task (null) MUST NOT count as minimized!
+        assertFalse(WorkspaceMinimizePolicy.isTaskConfirmedMinimized(null))
+        // Still visible task is NOT minimized
+        assertFalse(WorkspaceMinimizePolicy.isTaskConfirmedMinimized(task(taskId = 10, displayId = 4, visible = true, minimized = false)))
+        // Task moved to MinimizedDesk is confirmed minimized
+        assertTrue(WorkspaceMinimizePolicy.isTaskConfirmedMinimized(task(taskId = 10, displayId = 4, visible = true, minimized = true)))
+        // Task still alive and no longer visible/visibleRequested is confirmed minimized
+        assertTrue(WorkspaceMinimizePolicy.isTaskConfirmedMinimized(task(taskId = 10, displayId = 4, visible = false, minimized = false)))
+
+        // WMShell help detection
+        assertEquals("minimizeTask", WorkspaceMinimizePolicy.detectSupportedWmShellMinimizeCommand("  minimizeTask <taskId>"))
+        assertEquals(null, WorkspaceMinimizePolicy.detectSupportedWmShellMinimizeCommand("  moveTaskToDesk <taskId> <deskId>"))
+    }
 }
