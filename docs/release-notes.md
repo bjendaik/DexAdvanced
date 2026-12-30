@@ -47,6 +47,15 @@ no `releaseNotes` is valid; the UI shows that no notes are available.
 Release notes are optional metadata for readers. They do not participate in
 version selection, APK authorization, or module compatibility checks.
 
+## Public GitHub Releases
+
+Public GitHub Release titles and bodies are English-only for Stable releases
+and prereleases. The publisher renders only the verified `translations.en`
+from the accepted Base catalog. Any manually authored
+`docs/releases/<version>.md` fallback must also be English-only. This policy does
+not remove or change Vietnamese or other translations in the bundled APKs,
+OTA catalogs or module indexes; the app continues to display localized notes.
+
 ## Installed versions, offers, and history
 
 The app records notes by Base or module ID, logical version, and build ID
