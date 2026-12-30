@@ -400,9 +400,15 @@ data class AppLaunchResult(
     val requestedBounds: PixelRect? = null,
     val actualBounds: PixelRect? = null,
     val resizeMethod: String = "",
+    val resizeMethods: String = "",
     val fallbackResult: String = "",
     val stabilizeWaitMs: Long = 0L,
+    val taskIdChanges: Int = 0,
+    val componentChanges: Int = 0,
+    val stabilityResetReasons: String = "",
+    val boundsHistory: String = "",
     val reconcileResult: String = "",
+    val finalVerificationStatus: String = "",
     val classificationReason: String = "",
     val detail: String = "",
 )
@@ -417,6 +423,8 @@ data class WorkspaceLaunchReport(
     val durationMs: Long,
     val reconcilePasses: Int = 0,
     val reconcileAdjustedCount: Int = 0,
+    val reconcileStopReason: String = "",
+    val finalVerificationStatus: String = "",
     val abortedReason: String = "",
 ) {
     val allPlacedCleanly: Boolean

@@ -280,11 +280,15 @@ object WorkspaceLauncher {
                 // --- Stages 3-6: Stabilize windows, apply layout, run mandatory group reconciliation, & verify ---
                 var reconcilePasses = 0
                 var reconcileAdjustedCount = 0
+                var reconcileStopReason = ""
+                var finalVerificationStatus = ""
 
                 if (abortedReason.isEmpty() && reconcileSpecs.isNotEmpty()) {
                     val preReconcileAbort = checkMidFlightSafety(context, targetDisplay.displayId)
                     if (preReconcileAbort != null) {
                         abortedReason = preReconcileAbort
+                        reconcileStopReason = preReconcileAbort
+                        finalVerificationStatus = "aborted:$preReconcileAbort"
                     } else {
                         onProgress(total, total, snapshot.name)
                         val groupRes = WorkspaceClient.reconcileWorkspaceApps(
@@ -298,10 +302,17 @@ object WorkspaceLauncher {
                             if (groupRes.targetDeskId > 0) detectedDeskId = groupRes.targetDeskId
                             reconcilePasses = groupRes.reconcilePasses
                             reconcileAdjustedCount = groupRes.reconcileAdjustedCount
+                            reconcileStopReason = groupRes.reconcileStopReason
+                            finalVerificationStatus = groupRes.finalVerificationStatus
+                            if (groupRes.abortedReason.isNotEmpty()) {
+                                abortedReason = groupRes.abortedReason
+                            }
                             reconcileSpecs.forEachIndexed { specIdx, (slotIdx, _) ->
                                 finalBySlot[slotIdx] = groupRes.results[specIdx]
                             }
                         } else {
+                            reconcileStopReason = "reconcile_ipc_failed"
+                            finalVerificationStatus = "ipc_failed"
                             // Reconcile IPC failed after apps were already launched: report honestly as unverified/failed.
                             reconcileSpecs.forEach { (slotIdx, spec) ->
                                 finalBySlot[slotIdx] = AppLaunchResult(
@@ -316,6 +327,7 @@ object WorkspaceLauncher {
                                     requestedWindowingMode = requestedModeName,
                                     requestedBounds = spec.requestedBounds,
                                     reconcileResult = "ipc_failed",
+                                    finalVerificationStatus = "ipc_failed",
                                     classificationReason = if (spec.stage2.started) "reconcile_ipc_failed" else "start_command_failed",
                                     detail = spec.stage2.detail,
                                 )
@@ -326,6 +338,8 @@ object WorkspaceLauncher {
 
                 // Fill any remaining slots if aborted mid-flight (never misclassify already-started apps as launch failed).
                 if (abortedReason.isNotEmpty()) {
+                    if (reconcileStopReason.isEmpty()) reconcileStopReason = abortedReason
+                    if (finalVerificationStatus.isEmpty()) finalVerificationStatus = "aborted:$abortedReason"
                     for (idx in assignments.indices) {
                         if (finalBySlot[idx] != null) continue
                         val app = assignments[idx].app ?: continue
@@ -341,6 +355,7 @@ object WorkspaceLauncher {
                             requestedWindowingMode = requestedModeName,
                             requestedBounds = spec?.requestedBounds,
                             reconcileResult = "aborted:$abortedReason",
+                            finalVerificationStatus = "aborted:$abortedReason",
                             classificationReason = abortedReason,
                             detail = spec?.stage2?.detail.orEmpty(),
                         )
@@ -350,7 +365,7 @@ object WorkspaceLauncher {
                 val results = finalBySlot.filterNotNull()
                 DiagnosticLog.event(
                     WorkspaceClient.MODULE_ID,
-                    "launch.completed:${results.size},passes=$reconcilePasses,adj=$reconcileAdjustedCount",
+                    "launch.completed:${results.size},passes=$reconcilePasses,adj=$reconcileAdjustedCount,stop=$reconcileStopReason",
                 )
                 return LaunchExecutionResult.Completed(
                     WorkspaceLaunchReport(
@@ -363,6 +378,8 @@ object WorkspaceLauncher {
                         durationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L),
                         reconcilePasses = reconcilePasses,
                         reconcileAdjustedCount = reconcileAdjustedCount,
+                        reconcileStopReason = reconcileStopReason,
+                        finalVerificationStatus = finalVerificationStatus,
                         abortedReason = abortedReason,
                     ),
                 )

@@ -642,6 +642,7 @@ object WorkspaceTaskParser {
         dumpsysReadable: Boolean = true,
         resizeAttempted: Boolean = false,
         workArea: PixelRect? = null,
+        repeatedUnchangedResizeBounds: Boolean = false,
     ): AppLaunchOutcome = classifyPlacementOutcomeDetailed(
         started = started,
         targetDisplayId = targetDisplayId,
@@ -652,6 +653,7 @@ object WorkspaceTaskParser {
         dumpsysReadable = dumpsysReadable,
         resizeAttempted = resizeAttempted,
         workArea = workArea,
+        repeatedUnchangedResizeBounds = repeatedUnchangedResizeBounds,
     ).outcome
 
     fun classifyPlacementOutcomeDetailed(
@@ -664,12 +666,20 @@ object WorkspaceTaskParser {
         dumpsysReadable: Boolean = true,
         resizeAttempted: Boolean = false,
         workArea: PixelRect? = null,
+        repeatedUnchangedResizeBounds: Boolean = false,
     ): PlacementClassification {
+        if (!dumpsysReadable && verifiedTask == null) {
+            return if (started) {
+                PlacementClassification(AppLaunchOutcome.LAUNCHED_UNVERIFIED, "final_dumpsys_unreadable")
+            } else {
+                PlacementClassification(AppLaunchOutcome.LAUNCH_FAILED, "start_command_failed")
+            }
+        }
         if (verifiedTask == null) {
             return if (!started) {
                 PlacementClassification(AppLaunchOutcome.LAUNCH_FAILED, "start_command_failed")
             } else {
-                val reason = if (dumpsysReadable) "task_not_found_after_start" else "dumpsys_unreadable"
+                val reason = if (dumpsysReadable) "task_not_found_after_start" else "final_dumpsys_unreadable"
                 PlacementClassification(AppLaunchOutcome.LAUNCHED_UNVERIFIED, reason)
             }
         }
@@ -684,7 +694,15 @@ object WorkspaceTaskParser {
         }
 
         if (requestedWindowingMode == WorkspaceLayoutEngine.WINDOWING_MODE_FULLSCREEN) {
-            return PlacementClassification(AppLaunchOutcome.LAUNCHED_AND_PLACED, "ok_fullscreen")
+            val isFullscreen = verifiedTask.windowingMode.equals("fullscreen", ignoreCase = true)
+            return if (isFullscreen) {
+                PlacementClassification(AppLaunchOutcome.LAUNCHED_AND_PLACED, "ok_fullscreen")
+            } else {
+                PlacementClassification(
+                    AppLaunchOutcome.LAUNCHED_MISPLACED,
+                    "mode_${verifiedTask.windowingMode}_expected_fullscreen",
+                )
+            }
         }
 
         val isFreeform = verifiedTask.windowingMode.equals("freeform", ignoreCase = true)
@@ -704,7 +722,16 @@ object WorkspaceTaskParser {
             return PlacementClassification(AppLaunchOutcome.LAUNCHED_AND_PLACED, "ok")
         }
 
-        if (isFirmwareSizeConstrained(verifiedTask, requestedBounds, actualBounds, tolerancePx, resizeAttempted, workArea)) {
+        if (isFirmwareSizeConstrained(
+                task = verifiedTask,
+                requested = requestedBounds,
+                actual = actualBounds,
+                tolerancePx = tolerancePx,
+                resizeAttempted = resizeAttempted,
+                workArea = workArea,
+                repeatedUnchangedResizeBounds = repeatedUnchangedResizeBounds,
+            )
+        ) {
             return PlacementClassification(AppLaunchOutcome.LAUNCHED_SIZE_CONSTRAINED, "system_min_size_clamp")
         }
 
@@ -712,8 +739,9 @@ object WorkspaceTaskParser {
     }
 
     /**
-     * Detects when One UI / Android clamped a resized freeform window to a minimum window size
+     * Detects when One UI / Android genuinely clamped a resized freeform window to a minimum window size
      * while honoring the target region as closely as the firmware allows.
+     * Never assumes arbitrary size mismatches are firmware-clamped without concrete evidence.
      */
     fun isFirmwareSizeConstrained(
         task: ParsedTask,
@@ -722,6 +750,7 @@ object WorkspaceTaskParser {
         tolerancePx: Int = BOUNDS_TOLERANCE_PX,
         resizeAttempted: Boolean = false,
         workArea: PixelRect? = null,
+        repeatedUnchangedResizeBounds: Boolean = false,
     ): Boolean {
         val tol = tolerancePx.coerceAtLeast(16)
         val widthExpanded = actual.width > requested.width + tol
@@ -738,18 +767,19 @@ object WorkspaceTaskParser {
         val topAligned = kotlin.math.abs(actual.top - requested.top) <= tol ||
             (workArea != null && heightExpanded && kotlin.math.abs(actual.bottom - workArea.bottom) <= tol)
 
+        val widthConsistent = kotlin.math.abs(actual.width - requested.width) <= tol || widthExpanded
+        val heightConsistent = kotlin.math.abs(actual.height - requested.height) <= tol || heightExpanded
+        if (!widthConsistent || !heightConsistent) return false
+
         if ((hitExplicitMinW || hitExplicitMinH) && leftAligned && topAligned) {
             return true
         }
 
-        // If resize was attempted and only the non-expanded axis matched (or both axes were pushed
-        // strictly larger than requested while anchored at the requested slot corner), classify as size-constrained.
-        if (resizeAttempted && leftAligned && topAligned) {
-            val wOkOrClamped = kotlin.math.abs(actual.width - requested.width) <= tol || widthExpanded
-            val hOkOrClamped = kotlin.math.abs(actual.height - requested.height) <= tol || heightExpanded
-            if (wOkOrClamped && hOkOrClamped) {
-                return true
-            }
+        // Without explicit minWidth/minHeight metadata, only classify as size-constrained when
+        // repeated resize strategies converged on the exact same anchored, strictly-expanded bounds
+        // (proving a firmware floor rather than a missed or reverted resize).
+        if (resizeAttempted && repeatedUnchangedResizeBounds && leftAligned && topAligned) {
+            return true
         }
         return false
     }
@@ -757,7 +787,8 @@ object WorkspaceTaskParser {
     /**
      * Selects the best live leaf standard task matching [packageName] (and optionally [className]).
      * Never blindly sticks to a stale [preferredTaskId] when a healthier/newer task for the same
-     * app is already active on [preferredDisplayId], and never treats occluded windows on DeX as missing.
+     * app is already active on [preferredDisplayId] / [targetDeskId], and never treats occluded
+     * windows on DeX as missing.
      */
     fun selectBestTask(
         tasks: List<ParsedTask>,
@@ -766,6 +797,7 @@ object WorkspaceTaskParser {
         preferredDisplayId: Int,
         preferredTaskId: Int = -1,
         preLaunchTaskIds: Set<Int> = emptySet(),
+        targetDeskId: Int = -1,
     ): ParsedTask? {
         val matches = tasks.filter { it.isLeafStandardTask && it.matchesApp(packageName) }
         if (matches.isEmpty()) return null
@@ -777,18 +809,27 @@ object WorkspaceTaskParser {
             if (activeOnTarget) s += 1000
             else if (onTarget) s += 120
 
+            if (activeOnTarget && targetDeskId > 0 && task.rootTaskId == targetDeskId) {
+                s += 180
+            }
+
             val isNewPostLaunch = preLaunchTaskIds.isNotEmpty() && task.taskId !in preLaunchTaskIds
-            if (isNewPostLaunch && activeOnTarget) s += 220
-            else if (isNewPostLaunch && !task.isMinimizedDesk) s += 60
+            if (isNewPostLaunch && activeOnTarget) s += 260
+            else if (isNewPostLaunch && !task.isMinimizedDesk) s += 70
 
             if (preferredTaskId > 0 && task.taskId == preferredTaskId) {
-                s += if (activeOnTarget) 150 else 35
+                val isStalePreLaunch = preferredTaskId in preLaunchTaskIds
+                s += when {
+                    activeOnTarget && !isStalePreLaunch -> 160
+                    activeOnTarget -> 90
+                    else -> 25
+                }
             }
 
             if (className.isNotBlank() && task.matchesComponent(packageName, className)) {
-                s += 80
+                s += 110
             }
-            if (task.visible || task.visibleRequested) s += 50
+            if (task.visible || task.visibleRequested) s += 45
             if (task.bounds != null) s += 25
             if (!task.isMinimizedDesk) s += 20
             if (task.packageName == packageName) s += 15
@@ -808,11 +849,13 @@ object WorkspaceTaskParser {
         packageName: String,
         preferredDisplayId: Int,
         className: String = "",
+        targetDeskId: Int = -1,
     ): ParsedTask? = selectBestTask(
         tasks = tasks,
         packageName = packageName,
         className = className,
         preferredDisplayId = preferredDisplayId,
+        targetDeskId = targetDeskId,
     )
 
     /** Finds a specific leaf standard task by exact [taskId], never matching a Desk container. */

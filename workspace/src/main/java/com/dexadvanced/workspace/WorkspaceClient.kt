@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object WorkspaceClient {
     const val MODULE_ID = "workspace"
     private const val PROCESS_SUFFIX = "workspace"
-    private const val SERVICE_VERSION = 3
+    private const val SERVICE_VERSION = 4
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val MAX_BIND_ATTEMPTS = 2
     private const val RETRY_SETTLE_MS = 250L
@@ -279,6 +279,9 @@ object WorkspaceClient {
         val targetDeskId: Int = -1,
         val reconcilePasses: Int = 0,
         val reconcileAdjustedCount: Int = 0,
+        val reconcileStopReason: String = "",
+        val finalVerificationStatus: String = "",
+        val abortedReason: String = "",
         val results: List<AppLaunchResult> = emptyList(),
     )
 
@@ -413,9 +416,15 @@ object WorkspaceClient {
                         requestedBounds = spec.requestedBounds,
                         actualBounds = actualBounds,
                         resizeMethod = r.optString("resizeMethod", ""),
+                        resizeMethods = r.optString("resizeMethods", ""),
                         fallbackResult = r.optString("fallbackResult", ""),
                         stabilizeWaitMs = r.optLong("stabilizeWaitMs", 0L),
+                        taskIdChanges = r.optInt("taskIdChanges", 0),
+                        componentChanges = r.optInt("componentChanges", 0),
+                        stabilityResetReasons = r.optString("stabilityResetReasons", ""),
+                        boundsHistory = r.optString("boundsHistory", ""),
                         reconcileResult = r.optString("reconcileResult", ""),
+                        finalVerificationStatus = r.optString("finalVerificationStatus", ""),
                         classificationReason = r.optString("classificationReason", ""),
                         detail = r.optString("detail", ""),
                     ),
@@ -426,6 +435,9 @@ object WorkspaceClient {
                 targetDeskId = json.optInt("targetDeskId", targetDeskId),
                 reconcilePasses = json.optInt("reconcilePasses", 0),
                 reconcileAdjustedCount = json.optInt("reconcileAdjustedCount", 0),
+                reconcileStopReason = json.optString("reconcileStopReason", ""),
+                finalVerificationStatus = json.optString("finalVerificationStatus", ""),
+                abortedReason = json.optString("abortedReason", ""),
                 results = parsed,
             )
         }.getOrElse {

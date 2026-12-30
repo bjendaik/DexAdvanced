@@ -5,29 +5,31 @@
     "en": "Workspace Manager",
     "vi": "Không gian làm việc"
   },
-  "version": "0.1.0-dev.5",
+  "version": "0.1.0-dev.6",
   "releaseNotes": {
-    "version": "0.1.0-dev.5",
+    "version": "0.1.0-dev.6",
     "releaseDate": "2026-12-30",
     "translations": {
       "en": {
         "features": [],
         "fixes": [
-          "Improved task detection and launch result reporting."
+          "Improved placement of windows that were incorrectly positioned after launching a workspace."
         ],
         "improvements": [
-          "Improved workspace launching accuracy.",
-          "Added final workspace layout verification and window placement reconciliation."
+          "Improved application and window stabilization.",
+          "Enhanced workspace-wide layout reconciliation and final verification.",
+          "Improved launch result reporting accuracy."
         ]
       },
       "vi": {
         "features": [],
         "fixes": [
-          "Cải thiện nhận diện task và báo cáo kết quả khởi chạy."
+          "Sửa lỗi một số cửa sổ chưa được đặt đúng vị trí sau khi mở không gian."
         ],
         "improvements": [
-          "Cải thiện độ chính xác khi mở không gian làm việc.",
-          "Bổ sung cơ chế xác minh và tự điều chỉnh bố cục cửa sổ sau khi mở nhóm ứng dụng."
+          "Cải thiện cơ chế chờ ứng dụng và cửa sổ ổn định.",
+          "Hoàn thiện cơ chế tự điều chỉnh và xác minh bố cục toàn nhóm.",
+          "Cải thiện độ chính xác của báo cáo kết quả khởi chạy."
         ]
       }
     }

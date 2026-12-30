@@ -422,7 +422,7 @@ object WorkspaceController {
         val caps = state.capabilities
         val report = state.lastLaunchReport
         return buildList {
-            add("workspace.version=0.1.0-dev.5")
+            add("workspace.version=0.1.0-dev.6")
             add(
                 "workspace.profiles=${state.store.profiles.size}," +
                     "selectedApps=${state.selectedProfile?.apps?.size ?: 0}," +
@@ -446,6 +446,8 @@ object WorkspaceController {
                     "workspace.lastLaunch=d${report.targetDisplayId},desk=${report.targetDeskId}," +
                         "ms=${report.durationMs},reconcilePasses=${report.reconcilePasses}," +
                         "reconcileAdjusted=${report.reconcileAdjustedCount}," +
+                        "reconcileStop=${report.reconcileStopReason.ifEmpty { "none" }}," +
+                        "finalVerify=${report.finalVerificationStatus.ifEmpty { "none" }}," +
                         "aborted=${report.abortedReason.ifEmpty { "none" }},outcomes={$summary}",
                 )
                 report.results.take(MAX_APPS_PER_PROFILE).forEach { r ->
@@ -454,11 +456,16 @@ object WorkspaceController {
                             "actualComp=${r.actualComponent.ifEmpty { "none" }}," +
                             "outcome=${r.outcome.name},reason=${r.classificationReason.ifEmpty { "none" }}," +
                             "taskBefore=${r.beforeTaskId},taskAfter=${r.taskId},reused=${r.reusedExistingTask}," +
+                            "taskIdChg=${r.taskIdChanges},compChg=${r.componentChanges}," +
+                            "resetReasons=${r.stabilityResetReasons.ifEmpty { "none" }}," +
                             "disp=${r.actualDisplayId},desk=${r.deskId}," +
                             "modeReq=${r.requestedWindowingMode.ifEmpty { "unknown" }},modeAct=${r.actualWindowingMode.ifEmpty { "unknown" }}," +
                             "req=${r.requestedBounds?.toShortString() ?: "none"},act=${r.actualBounds?.toShortString() ?: "none"}," +
-                            "resize=${r.resizeMethod.ifEmpty { "none" }},fb=${r.fallbackResult.ifEmpty { "none" }}," +
-                            "waitMs=${r.stabilizeWaitMs},reconcile=${r.reconcileResult.ifEmpty { "none" }}," +
+                            "boundsHist=${r.boundsHistory.ifEmpty { "none" }}," +
+                            "resize=${r.resizeMethod.ifEmpty { "none" }},methods=${r.resizeMethods.ifEmpty { "none" }}," +
+                            "fb=${r.fallbackResult.ifEmpty { "none" }},waitMs=${r.stabilizeWaitMs}," +
+                            "reconcile=${r.reconcileResult.ifEmpty { "none" }}," +
+                            "finalVerify=${r.finalVerificationStatus.ifEmpty { "none" }}," +
                             "note=${r.detail.take(140)}",
                     )
                 }
