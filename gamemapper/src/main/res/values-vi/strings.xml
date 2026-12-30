@@ -1,0 +1,108 @@
+<resources>
+    <string name="gm_title">Ánh xạ phím chơi game</string>
+    <string name="gm_profiles">Hồ sơ</string>
+    <string name="gm_create_profile">Tạo hồ sơ</string>
+    <string name="gm_rename_profile">Đổi tên hồ sơ</string>
+    <string name="gm_delete_profile">Xóa hồ sơ</string>
+    <string name="gm_delete_profile_confirm">Xóa hồ sơ \"%1$s\" và toàn bộ điểm ánh xạ đã lưu?</string>
+    <string name="gm_profile_name">Tên hồ sơ</string>
+    <string name="gm_profiles_empty">Chưa có hồ sơ nào. Tạo hồ sơ để chọn trò chơi.</string>
+    <string name="gm_no_game_selected">Chưa chọn trò chơi</string>
+    <string name="gm_mapping_count">%1$d điểm ánh xạ</string>
+
+    <string name="gm_game">Trò chơi</string>
+    <string name="gm_select_game">Chọn trò chơi</string>
+    <string name="gm_search_games">Tìm ứng dụng đã cài đặt</string>
+    <string name="gm_controls">Điều khiển</string>
+    <string name="gm_target_display">Màn hình đích</string>
+    <string name="gm_display_dex_auto">DeX</string>
+    <string name="gm_display_kind_wired">DeX có dây</string>
+    <string name="gm_display_kind_wireless">DeX không dây</string>
+    <string name="gm_display_kind_virtual">Màn hình ảo</string>
+    <string name="gm_display_kind_phone">Điện thoại</string>
+    <string name="gm_start">Bắt đầu</string>
+    <string name="gm_stop">Dừng</string>
+    <string name="gm_edit_mappings">Chỉnh ánh xạ</string>
+
+    <string name="gm_add_control">Thêm nút</string>
+    <string name="gm_edit_control">Chỉnh nút</string>
+    <string name="gm_remove_control">Xóa nút</string>
+    <string name="gm_type_wasd">Di chuyển WASD</string>
+    <string name="gm_type_tap_hold">Chạm/Giữ</string>
+    <string name="gm_type_look">Góc nhìn</string>
+    <string name="gm_type_swipe">Vuốt</string>
+    <string name="gm_badge_look">Góc nhìn</string>
+
+    <string name="gm_settings">Cài đặt</string>
+    <string name="gm_mouse_sensitivity">Độ nhạy chuột</string>
+    <string name="gm_show_key_mappings">Hiển thị phím ánh xạ</string>
+    <string name="gm_lock_cursor">Khóa con trỏ khi chơi</string>
+    <string name="gm_cursor_lock_unsupported">Thiết bị không hỗ trợ</string>
+    <string name="gm_cursor_lock_requires_shizuku">Cần kết nối Shizuku</string>
+    <string name="gm_cursor_released_paused">Đã nhả chuột (tạm dừng ánh xạ chuột)</string>
+
+    <string name="gm_shortcuts">Phím tắt</string>
+    <string name="gm_shortcut_toggle">Bật/tắt</string>
+    <string name="gm_release_cursor">Nhả con trỏ chuột</string>
+    <string name="gm_shortcut_conflict_warning">Phím tắt trùng với phím đã ánh xạ: %1$s</string>
+    <string name="gm_shortcut_conflict_inline">Phím %1$s trùng với phím tắt của hồ sơ.</string>
+
+    <string name="gm_save_layout">Lưu bố cục</string>
+    <string name="gm_save">Lưu</string>
+    <string name="gm_create">Tạo</string>
+    <string name="gm_delete">Xóa</string>
+    <string name="gm_cancel">Hủy</string>
+    <string name="gm_close">Đóng</string>
+
+    <string name="gm_wasd_up">Tiến</string>
+    <string name="gm_wasd_down">Lùi</string>
+    <string name="gm_wasd_left">Sang trái</string>
+    <string name="gm_wasd_right">Sang phải</string>
+    <string name="gm_editor_bind_key">Phím / Nút chuột</string>
+    <string name="gm_editor_radius">Bán kính joystick</string>
+    <string name="gm_editor_size">Kích thước vùng</string>
+    <string name="gm_editor_area_width">Chiều rộng vùng</string>
+    <string name="gm_editor_area_height">Chiều cao vùng</string>
+    <string name="gm_editor_look_scale">Hệ số góc nhìn</string>
+    <string name="gm_editor_swipe_direction">Hướng vuốt</string>
+    <string name="gm_editor_swipe_duration">Thời lượng vuốt</string>
+    <string name="gm_press_key_prompt">Nhấn phím…</string>
+    <string name="gm_press_physical_key_hint">Nhấn phím vật lý hoặc chọn bên dưới</string>
+    <string name="gm_editor_hint_tap_to_place">Chạm vào vị trí bất kỳ trên màn hình trò chơi để đặt nút</string>
+    <string name="gm_editor_hint_press_key">Nhấn phím bàn phím hoặc nút chuột muốn gán…</string>
+
+    <string name="gm_overview_status">Phiên</string>
+    <string name="gm_overview_open">Mở Ánh xạ phím chơi game</string>
+    <string name="gm_status_idle">Đã dừng</string>
+    <string name="gm_status_active">Đang hoạt động</string>
+    <string name="gm_status_paused_user">Tạm dừng (phím tắt)</string>
+    <string name="gm_status_paused_focus">Đang chờ trò chơi</string>
+    <string name="gm_status_paused_editing">Đang chỉnh ánh xạ</string>
+    <string name="gm_status_paused_bounds">Chưa xác định vùng game</string>
+
+    <string name="gm_msg_create_profile_first">Hãy tạo hồ sơ trước.</string>
+    <string name="gm_msg_select_game_first">Hãy chọn trò chơi cho hồ sơ trước.</string>
+    <string name="gm_msg_display_unavailable">Màn hình đích đã chọn hiện chưa kết nối.</string>
+    <string name="gm_msg_start_failed">Không thể bắt đầu phiên (%1$s).</string>
+
+    <string name="gm_shizuku_required_title">Cần cấp quyền Shizuku</string>
+    <string name="gm_shizuku_required_body">Ánh xạ phím chơi game cần Shizuku (ADB shell UID 2000) để nhận bàn phím/chuột vật lý và gửi cảm ứng đa điểm tới màn hình đích.</string>
+    <string name="gm_open_shizuku">Quản lý Shizuku</string>
+
+    <string name="gm_overlay_required_title">Cần quyền hiển thị trên ứng dụng khác</string>
+    <string name="gm_overlay_required_body">Cấp quyền vẽ lớp phủ cho DexAdvanced để mở trình chỉnh sửa ánh xạ và hiển thị ký hiệu phím trên màn hình trò chơi.</string>
+    <string name="gm_grant_permission">Cấp quyền</string>
+
+    <string name="gm_tip_start">Bắt đầu ánh xạ bàn phím và chuột thành cảm ứng cho trò chơi và màn hình đích</string>
+    <string name="gm_tip_stop">Dừng phiên, giải phóng toàn bộ điểm cảm ứng và nhả khóa chuột</string>
+    <string name="gm_tip_edit_mappings">Mở trình chỉnh sửa ánh xạ trực tiếp trên màn hình trò chơi</string>
+    <string name="gm_tip_show_mappings">Bật hoặc ẩn ký hiệu phím ánh xạ lúc chơi mà không chặn cảm ứng</string>
+    <string name="gm_tip_lock_cursor">Ẩn và giữ con trỏ trong cửa sổ game khi thiết bị hỗ trợ</string>
+    <string name="gm_tip_rebind_shortcut">Đổi phím tắt</string>
+    <string name="gm_tip_rebind_key">Nhấn phím bàn phím hoặc nút chuột để gán lại</string>
+    <string name="gm_tip_editor_add">Thêm điểm ánh xạ mới lên màn hình trò chơi</string>
+    <string name="gm_tip_editor_edit">Chỉnh phím gán, kích thước và thông số của điểm đang chọn</string>
+    <string name="gm_tip_editor_remove">Chỉ xóa điểm ánh xạ đang chọn</string>
+    <string name="gm_tip_editor_save">Lưu toàn bộ thay đổi vào hồ sơ hiện tại</string>
+    <string name="gm_tip_editor_cancel">Hủy thay đổi chưa lưu và giữ nguyên bố cục trước đó</string>
+</resources>

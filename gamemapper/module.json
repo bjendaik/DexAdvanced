@@ -1,0 +1,67 @@
+{
+  "id": "gamemapper",
+  "title": "Game Mapper",
+  "titleTranslations": {
+    "en": "Game Mapper",
+    "vi": "Ánh xạ phím chơi game"
+  },
+  "version": "0.1.0-dev.1",
+  "releaseNotes": {
+    "version": "0.1.0-dev.1",
+    "releaseDate": "2026-12-30",
+    "translations": {
+      "en": {
+        "features": [
+          "Initial DEV1 release of Game Mapper for playing Android games on Samsung DeX with physical keyboard and mouse via Shizuku (UID 2000) without root.",
+          "Per-game profile management with real installed app picker, app icons, target display selection, independent settings, and custom shortcuts.",
+          "Live Overlay Mapping Editor directly over the game screen with Add, Edit, Drag, Resize, Rebind, Remove, Save, and Cancel workflows.",
+          "Multi-touch engine supporting simultaneous WASD virtual joystick, Tap/Hold keys and mouse buttons, relative Mouse Look with boundary reset, and single-execution Swipe.",
+          "Configurable mouse sensitivity (0.1x to 3.0x), non-blocking key mapping HUD toggle, honest capability-gated cursor lock with instant F9 release, F8 gameplay toggle, and TXT diagnostic reporting."
+        ],
+        "fixes": [],
+        "improvements": []
+      },
+      "vi": {
+        "features": [
+          "Phiên bản thử nghiệm DEV1 đầu tiên của Ánh xạ phím chơi game giúp chơi game Android trên Samsung DeX bằng bàn phím và chuột vật lý qua Shizuku (UID 2000), không cần root.",
+          "Quản lý hồ sơ riêng theo từng trò chơi với danh sách ứng dụng đã cài đặt thực tế, biểu tượng thật, màn hình đích, cài đặt và phím tắt độc lập.",
+          "Trình chỉnh sửa ánh xạ trực tiếp trên màn hình trò chơi với đầy đủ Thêm nút, Chỉnh nút, Kéo/đổi kích thước, Gán lại phím/nút chuột, Xóa nút, Lưu bố cục và Hủy.",
+          "Bộ xử lý cảm ứng đa điểm đồng thời hỗ trợ Di chuyển WASD, Chạm/Giữ phím và nút chuột, điều khiển Góc nhìn bằng chuột tương đối có quản lý biên và Vuốt một lượt.",
+          "Tùy chỉnh độ nhạy chuột (0.1× đến 3.0×), bật/tắt hiển thị phím ánh xạ xuyên cảm ứng, khóa con trỏ theo đúng khả năng thiết bị với nhả nhanh F9, bật/tắt F8 và xuất báo cáo chẩn đoán TXT."
+        ],
+        "fixes": [],
+        "improvements": []
+      }
+    }
+  },
+  "releaseState": "dev",
+  "distributionApproved": true,
+  "category": "display",
+  "iconName": "ic_gamemapper",
+  "description": "Map physical keyboard and mouse input to multi-touch game controls on Samsung DeX via Shizuku.",
+  "descriptionTranslations": {
+    "en": "Map physical keyboard and mouse input to multi-touch game controls on Samsung DeX via Shizuku.",
+    "vi": "Ánh xạ bàn phím và chuột vật lý thành thao tác cảm ứng đa điểm cho trò chơi trên Samsung DeX qua Shizuku."
+  },
+  "minSdk": 31,
+  "minCoreApiVersion": 2,
+  "requiredCapabilities": {
+    "shizuku": 1,
+    "display.management": 1,
+    "display.dex_session": 1,
+    "input.injection": 1,
+    "overlay": 1,
+    "diagnostics": 1
+  },
+  "resources": [],
+  "permissions": [
+    "SHIZUKU",
+    "SYSTEM_ALERT_WINDOW"
+  ],
+  "entryClass": "com.dexadvanced.lab.gamemapper.GameMapperFeatureEntry",
+  "capabilities": [
+    "gamemapper.profiles",
+    "gamemapper.overlay_editor",
+    "gamemapper.multitouch_injection"
+  ]
+}

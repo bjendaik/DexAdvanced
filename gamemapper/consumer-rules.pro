@@ -1,0 +1,4 @@
+-keep class com.dexadvanced.lab.gamemapper.GameMapperFeatureEntry { *; }
+-keep class com.dexadvanced.gamemapper.GameMapperUserService { *; }
+-keep class com.dexadvanced.gamemapper.IGameMapperService$Stub { *; }
+-keep class com.dexadvanced.gamemapper.IGameMapperCallback$Stub { *; }
