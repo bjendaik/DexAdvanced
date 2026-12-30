@@ -506,7 +506,7 @@
       "id": "workspace",
       "title": "Workspace Manager",
       "description": "Create and launch Samsung DeX application workspaces with saved target displays and window layouts.",
-      "version": "0.1.0-dev.9",
+      "version": "0.1.0-dev.10",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -537,32 +537,32 @@
         "vi": "Tạo và mở các không gian làm việc trên Samsung DeX với màn hình đích và bố cục cửa sổ đã lưu."
       },
       "filename": "DexAdvanced-workspace.apk",
-      "size": 968810,
-      "sha256": "c10be007ef300d5e784faf42aad3b086b962e8d813e7c187ee218fe6614cbf2e",
+      "size": 985194,
+      "sha256": "81366faa8bb7cd13e79a8d6a91747c3940b26041dc298c612692aa71ee283a5d",
       "releaseNotes": {
-        "version": "0.1.0-dev.9",
+        "version": "0.1.0-dev.10",
         "releaseDate": "2026-12-30",
         "translations": {
           "en": {
-            "features": [],
-            "fixes": [
-              "Delayed DeX auto-launch by 3 seconds after the target display is ready so windows launch reliably."
+            "features": [
+              "Minimizes visible app windows on the target DeX display before auto-launching your workspace."
             ],
+            "fixes": [],
             "improvements": [
-              "Re-checks DeX state, target display size, profile, and toggle after the settle delay.",
-              "Cancels pending auto-launch if DeX disconnects, auto-launch is disabled, or you launch manually.",
-              "Preserves DEV8 Dual-pass Workspace Launch with zero extra delay on manual launch."
+              "Keeps non-profile apps minimized on the taskbar without closing or killing them.",
+              "Preserves DEV9 3-second DeX settle delay and DEV8 Dual-pass launch with zero changes to manual launch.",
+              "Added minimize-all, restored task, and fresh launch diagnostics."
             ]
           },
           "vi": {
-            "features": [],
-            "fixes": [
-              "Hoãn tự động mở khi vào DeX thêm 3 giây sau khi màn hình đích sẵn sàng để cửa sổ mở ổn định."
+            "features": [
+              "Thu nhỏ các cửa sổ ứng dụng đang hiển thị trên màn hình DeX đích trước khi tự động mở không gian."
             ],
+            "fixes": [],
             "improvements": [
-              "Kiểm tra lại trạng thái DeX, kích thước màn hình đích, hồ sơ và công tắc trước khi tự mở.",
-              "Hủy tác vụ chờ nếu ngắt DeX, tắt công tắc hoặc người dùng chủ động mở thủ công.",
-              "Giữ nguyên cơ chế mở hai lượt DEV8 và không thêm độ trễ cho thao tác mở thủ công."
+              "Giữ các ứng dụng ngoài hồ sơ thu nhỏ trên thanh tác vụ mà không đóng hay kết thúc ứng dụng.",
+              "Giữ nguyên delay 3 giây của DEV9 và mở hai lượt DEV8; không đổi hành vi mở thủ công.",
+              "Bổ sung chẩn đoán kết quả thu nhỏ, số task khôi phục và số ứng dụng mở mới."
             ]
           }
         }
