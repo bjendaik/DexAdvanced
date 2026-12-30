@@ -9,14 +9,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,7 +29,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -110,6 +108,12 @@ internal fun WorkspacePanel(
     var overflowDialogState by remember {
         mutableStateOf<WorkspaceLauncher.LaunchPreflightResult.LayoutOverflow?>(null)
     }
+    var appLimitDialogState by remember {
+        mutableStateOf<WorkspaceLauncher.LaunchPreflightResult.AppLimitExceeded?>(null)
+    }
+    var captureSelectionApps by remember {
+        mutableStateOf<List<WorkspaceAppEntry>?>(null)
+    }
     var showShizukuDialog by remember { mutableStateOf(false) }
     var launchSummaryReport by remember { mutableStateOf<WorkspaceLaunchReport?>(null) }
 
@@ -130,6 +134,8 @@ internal fun WorkspacePanel(
                     when (val reason = exec.reason) {
                         WorkspaceLauncher.LaunchPreflightResult.NoApps ->
                             host.showMessage(context.getString(R.string.ws_launch_no_apps))
+                        is WorkspaceLauncher.LaunchPreflightResult.AppLimitExceeded ->
+                            appLimitDialogState = reason
                         WorkspaceLauncher.LaunchPreflightResult.AlreadyRunning ->
                             host.showMessage(context.getString(R.string.ws_launch_already_running))
                         WorkspaceLauncher.LaunchPreflightResult.ShizukuRequired ->
@@ -179,6 +185,8 @@ internal fun WorkspacePanel(
                 }
                 WorkspaceLauncher.CaptureLayoutResult.NoActiveWindows ->
                     host.showMessage(context.getString(R.string.ws_capture_empty))
+                is WorkspaceLauncher.CaptureLayoutResult.TooManyWindows ->
+                    captureSelectionApps = result.capturedApps
                 is WorkspaceLauncher.CaptureLayoutResult.Captured ->
                     host.showMessage(context.getString(R.string.ws_capture_success, result.apps.size))
             }
@@ -219,6 +227,30 @@ internal fun WorkspacePanel(
                 )
             }
 
+            val appsPane: @Composable (Modifier) -> Unit = { paneModifier ->
+                WorkspaceAppsCard(
+                    modifier = paneModifier,
+                    profile = selectedProfile,
+                    layoutPlan = layoutPlan,
+                    appStatuses = state.appInstallStatuses,
+                    cardBorder = cardBorder,
+                    tooltip = tooltip,
+                    onReorderApp = { from, to -> WorkspaceController.reorderApp(context, from, to) },
+                    onSlotClick = { slotIdx -> assigningSlotIndex = slotIdx },
+                    onEditCustomBounds = { app -> editingCustomBoundsApp = app },
+                    onRemoveApp = { key -> WorkspaceController.removeApp(context, key) },
+                    onOpenAppPicker = {
+                        val current = state.selectedProfile ?: return@WorkspaceAppsCard
+                        if (current.apps.size >= MAX_APPS_PER_PROFILE) {
+                            host.showMessage(context.getString(R.string.ws_app_limit_message))
+                            return@WorkspaceAppsCard
+                        }
+                        WorkspaceController.refreshInstalledCatalog(context)
+                        showAppPicker = true
+                    },
+                )
+            }
+
             val detailPane: @Composable (Modifier) -> Unit = { paneModifier ->
                 ProfileDetailCard(
                     modifier = paneModifier,
@@ -247,12 +279,6 @@ internal fun WorkspacePanel(
                     onCustomBoundsChange = { key, rect ->
                         WorkspaceController.updateCustomBounds(context, key, rect)
                     },
-                    onReorderApp = { from, to -> WorkspaceController.reorderApp(context, from, to) },
-                    onRemoveApp = { key -> WorkspaceController.removeApp(context, key) },
-                    onOpenAppPicker = {
-                        WorkspaceController.refreshInstalledCatalog(context)
-                        showAppPicker = true
-                    },
                     onLaunchWorkspace = ::triggerLaunch,
                     onSaveLayout = ::triggerSaveLayout,
                 )
@@ -264,8 +290,14 @@ internal fun WorkspacePanel(
                     horizontalArrangement = Arrangement.spacedBy(COLUMN_HORIZONTAL_SPACING),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    profilesPane(Modifier.weight(0.32f))
-                    detailPane(Modifier.weight(0.68f))
+                    Column(
+                        modifier = Modifier.weight(0.38f),
+                        verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING),
+                    ) {
+                        profilesPane(Modifier.fillMaxWidth())
+                        appsPane(Modifier.fillMaxWidth())
+                    }
+                    detailPane(Modifier.weight(0.62f))
                 }
             } else {
                 Column(
@@ -273,6 +305,7 @@ internal fun WorkspacePanel(
                     verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING),
                 ) {
                     profilesPane(Modifier.fillMaxWidth())
+                    appsPane(Modifier.fillMaxWidth())
                     detailPane(Modifier.fillMaxWidth())
                 }
             }
@@ -324,11 +357,13 @@ internal fun WorkspacePanel(
         val existingKeys = remember(selectedProfile.apps) {
             selectedProfile.apps.mapTo(HashSet()) { it.componentKey }
         }
+        val remainingSlots = WorkspaceStore.remainingAppCapacity(selectedProfile)
         AppPickerDialog(
             catalog = state.installedCatalog,
             loading = state.loadingCatalog,
             catalogComplete = state.catalogComplete,
             existingKeys = existingKeys,
+            remainingSlots = remainingSlots,
             cardBorder = cardBorder,
             onManageShizuku = { host.manageShizuku() },
             onDismiss = { showAppPicker = false },
@@ -399,6 +434,28 @@ internal fun WorkspacePanel(
             onSwitchToCustom = {
                 WorkspaceController.setLayoutType(context, WindowLayoutType.CUSTOM)
                 overflowDialogState = null
+            },
+        )
+    }
+
+    appLimitDialogState?.let { limitErr ->
+        AppLimitExceededDialog(
+            appCount = limitErr.appCount,
+            maxAllowed = limitErr.maxAllowed,
+            onDismiss = { appLimitDialogState = null },
+        )
+    }
+
+    captureSelectionApps?.let { capturedList ->
+        CaptureWindowSelectionDialog(
+            capturedApps = capturedList,
+            maxAllowed = MAX_APPS_PER_PROFILE,
+            onDismiss = { captureSelectionApps = null },
+            onConfirm = { chosen ->
+                if (WorkspaceController.applyCapturedApps(context, chosen)) {
+                    host.showMessage(context.getString(R.string.ws_capture_success, chosen.size))
+                }
+                captureSelectionApps = null
             },
         )
     }
@@ -581,7 +638,189 @@ private fun ProfilesListCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WorkspaceAppsCard(
+    modifier: Modifier,
+    profile: WorkspaceProfile?,
+    layoutPlan: WorkspaceLayoutEngine.LayoutPlan?,
+    appStatuses: Map<String, AppInstallStatus>,
+    cardBorder: Color,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit,
+    onReorderApp: (fromIndex: Int, toIndex: Int) -> Unit,
+    onSlotClick: (slotIndex: Int) -> Unit,
+    onEditCustomBounds: (WorkspaceAppEntry) -> Unit,
+    onRemoveApp: (componentKey: String) -> Unit,
+    onOpenAppPicker: () -> Unit,
+) {
+    val appCount = profile?.apps?.size ?: 0
+    val exceedsLimit = appCount > MAX_APPS_PER_PROFILE
+    val canAddApps = profile != null && appCount < MAX_APPS_PER_PROFILE
+
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(CARD_CORNER),
+        border = BorderStroke(CARD_BORDER_WIDTH, cardBorder),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(CARD_PADDING),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.ws_apps),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "$appCount/$MAX_APPS_PER_PROFILE",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (exceedsLimit) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                )
+            }
+
+            if (exceedsLimit) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_ws_warning),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                        Text(
+                            text = stringResource(R.string.ws_app_limit_message),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+            }
+
+            when {
+                profile == null -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                        border = BorderStroke(1.dp, cardBorder),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 20.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.ws_select_profile_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                profile.apps.isEmpty() -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                        border = BorderStroke(1.dp, cardBorder),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 18.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.ws_empty_apps),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                else -> {
+                    val slotIndexByKey = remember(layoutPlan) {
+                        layoutPlan?.assignedApps
+                            ?.mapNotNull { slot -> slot.app?.componentKey?.let { it to slot.slotIndex } }
+                            ?.toMap()
+                            .orEmpty()
+                    }
+                    ReorderableAppList(
+                        apps = profile.apps,
+                        layoutType = profile.layoutType,
+                        slotIndexByKey = slotIndexByKey,
+                        appStatuses = appStatuses,
+                        cardBorder = cardBorder,
+                        tooltip = tooltip,
+                        onReorder = onReorderApp,
+                        onEditRegion = { app ->
+                            if (profile.layoutType == WindowLayoutType.CUSTOM) {
+                                onEditCustomBounds(app)
+                            } else {
+                                val currentSlot = slotIndexByKey[app.componentKey] ?: 0
+                                onSlotClick(currentSlot)
+                            }
+                        },
+                        onRemove = onRemoveApp,
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = onOpenAppPicker,
+                enabled = canAddApps,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_ws_add),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.ws_add_apps),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ProfileDetailCard(
     modifier: Modifier,
@@ -605,9 +844,6 @@ private fun ProfileDetailCard(
     onSlotClick: (slotIndex: Int) -> Unit,
     onEditCustomBounds: (WorkspaceAppEntry) -> Unit,
     onCustomBoundsChange: (componentKey: String, NormalizedRect) -> Unit,
-    onReorderApp: (fromIndex: Int, toIndex: Int) -> Unit,
-    onRemoveApp: (componentKey: String) -> Unit,
-    onOpenAppPicker: () -> Unit,
     onLaunchWorkspace: () -> Unit,
     onSaveLayout: () -> Unit,
 ) {
@@ -661,7 +897,7 @@ private fun ProfileDetailCard(
                 .padding(CARD_PADDING),
             verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING),
         ) {
-            // 1 & 2. Profile name + Edit name button + Options menu
+            // 1. Profile name + Edit name button + Options menu
             var menuExpanded by remember { mutableStateOf(false) }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -782,41 +1018,56 @@ private fun ProfileDetailCard(
                 }
             }
 
-            // 3. Target display selector
-            TargetDisplaySelector(
-                config = profile.targetDisplay,
-                resolved = resolvedDisplay,
-                liveDisplays = liveDisplays,
-                cardBorder = cardBorder,
-                onSelect = onSelectDisplayConfig,
-            )
-
-            // 4. Window layout selector & aspect-ratio-accurate preview
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = stringResource(R.string.ws_window_layout),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    WindowLayoutType.entries.forEach { layoutType ->
-                        FilterChip(
-                            selected = profile.layoutType == layoutType,
-                            onClick = { onSelectLayoutType(layoutType) },
-                            label = {
-                                Text(
-                                    text = stringResource(layoutType.labelRes()),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
+            // 2. Target display (left) + Window layout dropdown (right) in one 50:50 row
+            val fontScale = LocalDensity.current.fontScale
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val sideBySide = maxWidth >= 320.dp && fontScale < 1.35f
+                if (sideBySide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        TargetDisplaySelector(
+                            modifier = Modifier.weight(1f),
+                            config = profile.targetDisplay,
+                            resolved = resolvedDisplay,
+                            liveDisplays = liveDisplays,
+                            cardBorder = cardBorder,
+                            onSelect = onSelectDisplayConfig,
+                        )
+                        WindowLayoutSelector(
+                            modifier = Modifier.weight(1f),
+                            layoutType = profile.layoutType,
+                            cardBorder = cardBorder,
+                            onSelect = onSelectLayoutType,
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        TargetDisplaySelector(
+                            modifier = Modifier.fillMaxWidth(),
+                            config = profile.targetDisplay,
+                            resolved = resolvedDisplay,
+                            liveDisplays = liveDisplays,
+                            cardBorder = cardBorder,
+                            onSelect = onSelectDisplayConfig,
+                        )
+                        WindowLayoutSelector(
+                            modifier = Modifier.fillMaxWidth(),
+                            layoutType = profile.layoutType,
+                            cardBorder = cardBorder,
+                            onSelect = onSelectLayoutType,
                         )
                     }
                 }
+            }
 
+            // 3. Aspect-ratio-accurate window layout preview
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 WorkspaceLayoutPreview(
                     profile = profile,
                     plan = layoutPlan,
@@ -866,83 +1117,7 @@ private fun ProfileDetailCard(
                 }
             }
 
-            // 5. App list (drag-to-reorder + slot/bounds edit + remove + uninstalled badge)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(R.string.ws_apps),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                if (profile.apps.isEmpty()) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                        border = BorderStroke(1.dp, cardBorder),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 18.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.ws_empty_apps),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                } else {
-                    val slotIndexByKey = remember(layoutPlan) {
-                        layoutPlan.assignedApps
-                            .mapNotNull { slot -> slot.app?.componentKey?.let { it to slot.slotIndex } }
-                            .toMap()
-                    }
-                    ReorderableAppList(
-                        apps = profile.apps,
-                        layoutType = profile.layoutType,
-                        slotIndexByKey = slotIndexByKey,
-                        appStatuses = appStatuses,
-                        cardBorder = cardBorder,
-                        tooltip = tooltip,
-                        onReorder = onReorderApp,
-                        onEditRegion = { app ->
-                            if (profile.layoutType == WindowLayoutType.CUSTOM) {
-                                onEditCustomBounds(app)
-                            } else {
-                                val currentSlot = slotIndexByKey[app.componentKey] ?: 0
-                                onSlotClick(currentSlot)
-                            }
-                        },
-                        onRemove = onRemoveApp,
-                    )
-                }
-            }
-
-            // 6. Add apps button
-            OutlinedButton(
-                onClick = onOpenAppPicker,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp),
-                shape = RoundedCornerShape(10.dp),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_ws_add),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.ws_add_apps),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            // 7. Action button row: Launch workspace (primary) + Save layout (outlined), equal width in one row
+            // 4. Action button row: Launch workspace (primary) + Save layout (outlined), equal width in one row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1017,6 +1192,7 @@ private fun ProfileDetailCard(
 
 @Composable
 private fun TargetDisplaySelector(
+    modifier: Modifier = Modifier,
     config: TargetDisplayConfig,
     resolved: WorkspaceDisplayResolver.ResolveOutcome,
     liveDisplays: List<LiveDisplayInfo>,
@@ -1048,16 +1224,22 @@ private fun TargetDisplaySelector(
     val isDisconnected = config.policy == TargetDisplayPolicy.SPECIFIC_DISPLAY &&
         resolved.status != WorkspaceDisplayResolver.ResolveStatus.RESOLVED
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         Text(
             text = stringResource(R.string.ws_target_display),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Box(modifier = Modifier.fillMaxWidth()) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 46.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { expanded = true },
                 shape = RoundedCornerShape(10.dp),
@@ -1070,7 +1252,7 @@ private fun TargetDisplaySelector(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -1159,6 +1341,105 @@ private fun TargetDisplaySelector(
                             },
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WindowLayoutSelector(
+    modifier: Modifier = Modifier,
+    layoutType: WindowLayoutType,
+    cardBorder: Color,
+    onSelect: (WindowLayoutType) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.ws_window_layout),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 46.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { expanded = true },
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = cardBorder,
+                ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_ws_layout),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = stringResource(layoutType.labelRes()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        painter = painterResource(R.drawable.ic_ws_arrow_down),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+            ) {
+                WindowLayoutType.entries.forEach { option ->
+                    val selected = option == layoutType
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(option.labelRes()),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        },
+                        trailingIcon = if (selected) {
+                            {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_ws_check),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        } else null,
+                        onClick = {
+                            expanded = false
+                            onSelect(option)
+                        },
+                    )
                 }
             }
         }

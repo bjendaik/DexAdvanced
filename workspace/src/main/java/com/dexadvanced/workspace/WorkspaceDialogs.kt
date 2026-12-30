@@ -174,6 +174,7 @@ internal fun AppPickerDialog(
     loading: Boolean,
     catalogComplete: Boolean,
     existingKeys: Set<String>,
+    remainingSlots: Int,
     cardBorder: Color,
     onManageShizuku: () -> Unit,
     onDismiss: () -> Unit,
@@ -181,6 +182,8 @@ internal fun AppPickerDialog(
 ) {
     var query by remember { mutableStateOf("") }
     val selectedKeys = remember { mutableStateListOf<String>() }
+    val safeRemaining = remainingSlots.coerceAtLeast(0)
+    val reachedSelectionLimit = selectedKeys.size >= safeRemaining
 
     val filtered = remember(catalog, query) {
         val q = query.trim()
@@ -192,7 +195,21 @@ internal fun AppPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.ws_app_picker_title), fontWeight = FontWeight.SemiBold) },
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.ws_app_picker_title), fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "${selectedKeys.size}/$safeRemaining",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (reachedSelectionLimit) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -212,6 +229,14 @@ internal fun AppPickerDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                if (reachedSelectionLimit) {
+                    Text(
+                        text = stringResource(R.string.ws_app_limit_message),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
 
                 if (!catalogComplete && !loading) {
                     Surface(
@@ -281,15 +306,17 @@ internal fun AppPickerDialog(
                             ) {
                                 items(filtered, key = { it.componentKey }) { app ->
                                     val alreadyAdded = app.componentKey in existingKeys
-                                    val checked = alreadyAdded || app.componentKey in selectedKeys
+                                    val isNewlySelected = app.componentKey in selectedKeys
+                                    val checked = alreadyAdded || isNewlySelected
+                                    val canToggle = !alreadyAdded && (isNewlySelected || !reachedSelectionLimit)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(8.dp))
-                                            .clickable(enabled = !alreadyAdded) {
-                                                if (app.componentKey in selectedKeys) {
+                                            .clickable(enabled = canToggle) {
+                                                if (isNewlySelected) {
                                                     selectedKeys.remove(app.componentKey)
-                                                } else {
+                                                } else if (selectedKeys.size < safeRemaining) {
                                                     selectedKeys.add(app.componentKey)
                                                 }
                                             }
@@ -298,10 +325,12 @@ internal fun AppPickerDialog(
                                     ) {
                                         Checkbox(
                                             checked = checked,
-                                            enabled = !alreadyAdded,
+                                            enabled = canToggle,
                                             onCheckedChange = { isChecked ->
                                                 if (isChecked) {
-                                                    if (app.componentKey !in selectedKeys) selectedKeys.add(app.componentKey)
+                                                    if (!isNewlySelected && selectedKeys.size < safeRemaining) {
+                                                        selectedKeys.add(app.componentKey)
+                                                    }
                                                 } else {
                                                     selectedKeys.remove(app.componentKey)
                                                 }
@@ -313,12 +342,15 @@ internal fun AppPickerDialog(
                                             className = app.className,
                                             label = app.label,
                                             size = 30.dp,
+                                            unavailable = !canToggle && !checked,
                                         )
                                         Spacer(Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = app.label,
                                                 style = MaterialTheme.typography.bodyMedium,
+                                                color = if (canToggle || checked) MaterialTheme.colorScheme.onSurface
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -340,9 +372,9 @@ internal fun AppPickerDialog(
         },
         confirmButton = {
             Button(
-                enabled = selectedKeys.isNotEmpty(),
+                enabled = selectedKeys.isNotEmpty() && selectedKeys.size <= safeRemaining,
                 onClick = {
-                    val chosen = catalog.filter { it.componentKey in selectedKeys }
+                    val chosen = catalog.filter { it.componentKey in selectedKeys }.take(safeRemaining)
                     onConfirm(chosen)
                 },
             ) {
@@ -684,3 +716,135 @@ internal fun LaunchSummaryDialog(
         },
     )
 }
+
+@Composable
+internal fun AppLimitExceededDialog(
+    appCount: Int,
+    maxAllowed: Int,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.ws_app_limit_message), fontWeight = FontWeight.SemiBold) },
+        text = { Text(stringResource(R.string.ws_app_limit_launch_body, appCount, maxAllowed)) },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text(stringResource(R.string.ws_close))
+            }
+        },
+    )
+}
+
+@Composable
+internal fun CaptureWindowSelectionDialog(
+    capturedApps: List<WorkspaceAppEntry>,
+    maxAllowed: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (List<WorkspaceAppEntry>) -> Unit,
+) {
+    val selectedKeys = remember(capturedApps) { mutableStateListOf<String>() }
+    val reachedLimit = selectedKeys.size >= maxAllowed
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.ws_capture_select_title, maxAllowed),
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "${selectedKeys.size}/$maxAllowed",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (reachedLimit) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.ws_capture_select_body, capturedApps.size, maxAllowed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 300.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(capturedApps, key = { it.componentKey }) { app ->
+                        val checked = app.componentKey in selectedKeys
+                        val canToggle = checked || !reachedLimit
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = canToggle) {
+                                    if (checked) {
+                                        selectedKeys.remove(app.componentKey)
+                                    } else if (selectedKeys.size < maxAllowed) {
+                                        selectedKeys.add(app.componentKey)
+                                    }
+                                }
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                enabled = canToggle,
+                                onCheckedChange = { isChecked ->
+                                    if (isChecked) {
+                                        if (!checked && selectedKeys.size < maxAllowed) {
+                                            selectedKeys.add(app.componentKey)
+                                        }
+                                    } else {
+                                        selectedKeys.remove(app.componentKey)
+                                    }
+                                },
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            AppIconImage(
+                                packageName = app.packageName,
+                                className = app.className,
+                                label = app.label,
+                                size = 28.dp,
+                                unavailable = !canToggle && !checked,
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = app.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (canToggle || checked) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = selectedKeys.isNotEmpty() && selectedKeys.size <= maxAllowed,
+                onClick = {
+                    val chosen = capturedApps.filter { it.componentKey in selectedKeys }.take(maxAllowed)
+                    onConfirm(chosen)
+                },
+            ) {
+                Text(stringResource(R.string.ws_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.ws_cancel))
+            }
+        },
+    )
+}
+

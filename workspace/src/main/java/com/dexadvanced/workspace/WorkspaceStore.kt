@@ -217,14 +217,20 @@ object WorkspaceStore {
         return state.copy(autoLaunchProfileId = nextId)
     }
 
+    fun remainingAppCapacity(profile: WorkspaceProfile): Int =
+        (MAX_APPS_PER_PROFILE - profile.apps.size).coerceAtLeast(0)
+
     fun addAppsToProfile(
         profile: WorkspaceProfile,
         additions: List<InstalledAppInfo>,
     ): WorkspaceProfile {
         if (additions.isEmpty()) return profile
+        val remaining = remainingAppCapacity(profile)
+        if (remaining <= 0) return profile
         val existingKeys = profile.apps.mapTo(HashSet()) { it.componentKey }
         val newEntries = mutableListOf<WorkspaceAppEntry>()
         for (app in additions) {
+            if (newEntries.size >= remaining) break
             if (existingKeys.add(app.componentKey)) {
                 newEntries.add(
                     WorkspaceAppEntry(

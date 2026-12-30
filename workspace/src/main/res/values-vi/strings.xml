@@ -112,6 +112,11 @@
     <string name="ws_outcome_not_installed">Chưa được cài đặt</string>
     <string name="ws_outcome_failed">Không thể mở</string>
 
+    <string name="ws_app_limit_message">Mỗi hồ sơ hỗ trợ tối đa 5 ứng dụng.</string>
+    <string name="ws_app_limit_launch_body">Hồ sơ này đang có %1$d ứng dụng. Vui lòng giảm xuống tối đa %2$d ứng dụng trước khi mở không gian.</string>
+    <string name="ws_capture_select_title">Chọn tối đa %1$d cửa sổ</string>
+    <string name="ws_capture_select_body">Phát hiện %1$d cửa sổ đang mở. Mỗi hồ sơ hỗ trợ tối đa %2$d ứng dụng.</string>
+
     <string name="ws_icon_work">Làm việc</string>
     <string name="ws_icon_code">Lập trình</string>
     <string name="ws_icon_media">Giải trí</string>

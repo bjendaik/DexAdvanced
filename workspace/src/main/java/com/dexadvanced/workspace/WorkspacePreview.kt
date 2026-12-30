@@ -173,11 +173,11 @@ internal fun WorkspaceLayoutPreview(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 140.dp, max = 260.dp),
+                .heightIn(min = 180.dp, max = 340.dp),
             contentAlignment = Alignment.Center,
         ) {
             val availW = maxWidth
-            val availH = maxHeight.coerceAtMost(260.dp)
+            val availH = maxHeight.coerceAtMost(340.dp)
             val fittedW: Dp
             val fittedH: Dp
             if (availW / availH > safeRatio) {

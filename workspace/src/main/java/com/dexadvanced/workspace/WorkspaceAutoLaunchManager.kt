@@ -493,7 +493,9 @@ object WorkspaceAutoLaunchManager {
     private fun loadSavedAutoLaunchProfile(app: Context): WorkspaceProfile? {
         val state = WorkspaceStore.load(app)
         val id = state.autoLaunchProfileId ?: return null
-        return state.profiles.firstOrNull { it.id == id && it.apps.isNotEmpty() }
+        return state.profiles.firstOrNull {
+            it.id == id && it.apps.isNotEmpty() && it.apps.size <= MAX_APPS_PER_PROFILE
+        }
     }
 
     /**

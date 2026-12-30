@@ -272,8 +272,13 @@ object WorkspaceController {
         }
     }
 
-    fun addApps(context: Context, additions: List<InstalledAppInfo>) {
+    fun addApps(context: Context, additions: List<InstalledAppInfo>): Boolean {
+        val current = _uiState.value.selectedProfile ?: return false
+        val beforeCount = current.apps.size
+        if (beforeCount >= MAX_APPS_PER_PROFILE) return false
         updateDraft(context) { WorkspaceStore.addAppsToProfile(it, additions) }
+        val afterCount = _uiState.value.selectedProfile?.apps?.size ?: beforeCount
+        return afterCount > beforeCount
     }
 
     fun removeApp(context: Context, componentKey: String) {
@@ -306,6 +311,12 @@ object WorkspaceController {
         val app = context.applicationContext ?: context
         val draft = _uiState.value.selectedProfile
             ?: return Result.failure(IllegalStateException("No profile selected"))
+        val previouslySavedCount = _uiState.value.store.profiles
+            .firstOrNull { it.id == draft.id }
+            ?.apps?.size ?: 0
+        if (draft.apps.size > MAX_APPS_PER_PROFILE && draft.apps.size > previouslySavedCount) {
+            return Result.failure(IllegalArgumentException("Profile exceeds MAX_APPS_PER_PROFILE"))
+        }
         val nextStore = WorkspaceStore.updateProfile(_uiState.value.store, draft)
         return WorkspaceStore.save(app, nextStore).onSuccess {
             val savedProfile = nextStore.profiles.firstOrNull { it.id == draft.id } ?: draft
@@ -356,14 +367,21 @@ object WorkspaceController {
             ?: return WorkspaceLauncher.CaptureLayoutResult.Unsupported
         val res = WorkspaceLauncher.captureCurrentLayout(app, profile.targetDisplay)
         if (res is WorkspaceLauncher.CaptureLayoutResult.Captured) {
-            updateDraft(app) { current ->
-                current.copy(
-                    layoutType = WindowLayoutType.CUSTOM,
-                    apps = res.apps,
-                )
-            }
+            applyCapturedApps(app, res.apps)
         }
         return res
+    }
+
+    fun applyCapturedApps(context: Context, capturedApps: List<WorkspaceAppEntry>): Boolean {
+        if (capturedApps.isEmpty() || capturedApps.size > MAX_APPS_PER_PROFILE) return false
+        val app = context.applicationContext ?: context
+        updateDraft(app) { current ->
+            current.copy(
+                layoutType = WindowLayoutType.CUSTOM,
+                apps = capturedApps,
+            )
+        }
+        return true
     }
 
     fun exportBackup(context: Context): JSONObject {
@@ -397,7 +415,7 @@ object WorkspaceController {
         val caps = state.capabilities
         val report = state.lastLaunchReport
         return buildList {
-            add("workspace.version=0.1.0-dev.2")
+            add("workspace.version=0.1.0-dev.3")
             add(
                 "workspace.profiles=${state.store.profiles.size}," +
                     "selectedApps=${state.selectedProfile?.apps?.size ?: 0}," +

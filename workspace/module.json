@@ -5,31 +5,33 @@
     "en": "Workspace Manager",
     "vi": "Không gian làm việc"
   },
-  "version": "0.1.0-dev.2",
+  "version": "0.1.0-dev.3",
   "releaseNotes": {
-    "version": "0.1.0-dev.2",
+    "version": "0.1.0-dev.3",
     "releaseDate": "2026-12-30",
     "translations": {
       "en": {
         "features": [
-          "Added an option to automatically launch a workspace profile when entering Samsung DeX."
+          "Separated the application list into a dedicated management card.",
+          "Replaced window layout chips with a dropdown selector."
         ],
-        "fixes": [
-          "Improved application window positioning and resizing for system apps such as Samsung Settings."
-        ],
+        "fixes": [],
         "improvements": [
-          "Improved window-state verification, TaskFragment isolation, and workspace layout placement on Samsung DeX."
+          "Improved responsive layouts for phones and wide Samsung DeX displays.",
+          "Aligned target display and window layout selectors in a single row.",
+          "Limited each workspace profile to a maximum of five applications."
         ]
       },
       "vi": {
         "features": [
-          "Thêm công tắc tự động mở hồ sơ khi vào Samsung DeX."
+          "Tách danh sách ứng dụng thành layout quản lý riêng.",
+          "Thay bộ chọn bố cục cửa sổ bằng menu xổ xuống."
         ],
-        "fixes": [
-          "Cải thiện khả năng điều chỉnh vị trí và kích thước cửa sổ cho các ứng dụng hệ thống như Cài đặt Samsung."
-        ],
+        "fixes": [],
         "improvements": [
-          "Cải thiện xác minh trạng thái cửa sổ, tách biệt TaskFragment và khả năng áp dụng bố cục trên Samsung DeX."
+          "Tối ưu bố cục trên điện thoại và màn hình rộng Samsung DeX.",
+          "Bố trí bộ chọn màn hình đích và bố cục cửa sổ cùng một hàng.",
+          "Giới hạn tối đa 5 ứng dụng mỗi hồ sơ."
         ]
       }
     }

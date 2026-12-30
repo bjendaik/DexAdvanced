@@ -26,6 +26,7 @@ object WorkspaceLauncher {
 
     sealed interface LaunchPreflightResult {
         data object NoApps : LaunchPreflightResult
+        data class AppLimitExceeded(val appCount: Int, val maxAllowed: Int) : LaunchPreflightResult
         data object AlreadyRunning : LaunchPreflightResult
         data object ShizukuRequired : LaunchPreflightResult
         data class LayoutOverflow(val appCount: Int, val slotCount: Int) : LaunchPreflightResult
@@ -49,6 +50,7 @@ object WorkspaceLauncher {
         data object Unsupported : CaptureLayoutResult
         data class DisplayUnavailable(val status: WorkspaceDisplayResolver.ResolveStatus) : CaptureLayoutResult
         data object NoActiveWindows : CaptureLayoutResult
+        data class TooManyWindows(val capturedApps: List<WorkspaceAppEntry>, val maxAllowed: Int) : CaptureLayoutResult
         data class Captured(val apps: List<WorkspaceAppEntry>) : CaptureLayoutResult
     }
 
@@ -61,6 +63,12 @@ object WorkspaceLauncher {
         activeDisplays: List<LiveDisplayInfo>,
     ): LaunchPreflightResult {
         if (profile.apps.isEmpty()) return LaunchPreflightResult.NoApps
+        if (profile.apps.size > MAX_APPS_PER_PROFILE) {
+            return LaunchPreflightResult.AppLimitExceeded(
+                appCount = profile.apps.size,
+                maxAllowed = MAX_APPS_PER_PROFILE,
+            )
+        }
         val plan = WorkspaceLayoutEngine.buildPlan(profile)
         if (plan.hasOverflow) {
             return LaunchPreflightResult.LayoutOverflow(
@@ -272,6 +280,12 @@ object WorkspaceLauncher {
             )
         }
         if (captured.isEmpty()) return CaptureLayoutResult.NoActiveWindows
+        if (captured.size > MAX_APPS_PER_PROFILE) {
+            return CaptureLayoutResult.TooManyWindows(
+                capturedApps = captured,
+                maxAllowed = MAX_APPS_PER_PROFILE,
+            )
+        }
         return CaptureLayoutResult.Captured(captured)
     }
 }

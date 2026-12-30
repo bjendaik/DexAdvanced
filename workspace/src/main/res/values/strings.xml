@@ -112,6 +112,11 @@
     <string name="ws_outcome_not_installed">Not installed</string>
     <string name="ws_outcome_failed">Failed to launch</string>
 
+    <string name="ws_app_limit_message">Each profile supports up to 5 apps.</string>
+    <string name="ws_app_limit_launch_body">This profile has %1$d apps. Remove extra apps so the profile has at most %2$d apps before launching.</string>
+    <string name="ws_capture_select_title">Select up to %1$d windows</string>
+    <string name="ws_capture_select_body">%1$d active windows were found. Each profile supports up to %2$d apps.</string>
+
     <string name="ws_icon_work">Work</string>
     <string name="ws_icon_code">Coding</string>
     <string name="ws_icon_media">Media</string>

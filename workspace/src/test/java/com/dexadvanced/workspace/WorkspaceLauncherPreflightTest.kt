@@ -98,4 +98,35 @@ class WorkspaceLauncherPreflightTest {
         assertEquals(4, ready.targetDisplay.displayId)
         assertEquals(2, ready.plan.assignedApps.size)
     }
+
+    @Test
+    fun blocksLegacyProfileExceedingMaxAppsBeforeLaunch() {
+        val profile = WorkspaceProfile(
+            name = "Legacy 6",
+            apps = (1..6).map { app(it) },
+            targetDisplay = WorkspaceDisplayResolver.toConfig(dexDisplay),
+            layoutType = WindowLayoutType.CUSTOM,
+        )
+        val result = WorkspaceLauncher.evaluatePreflight(profile, shizukuReady = true, activeDisplays = listOf(dexDisplay))
+        assertTrue(result is WorkspaceLauncher.LaunchPreflightResult.AppLimitExceeded)
+        val exceeded = result as WorkspaceLauncher.LaunchPreflightResult.AppLimitExceeded
+        assertEquals(6, exceeded.appCount)
+        assertEquals(MAX_APPS_PER_PROFILE, exceeded.maxAllowed)
+    }
+
+    @Test
+    fun allowsFiveAppsInCustomLayoutAndRecommendsCustomForFiveApps() {
+        assertEquals(WindowLayoutType.CUSTOM, WorkspaceLayoutEngine.recommendedLayoutForCount(MAX_APPS_PER_PROFILE))
+
+        val profile = WorkspaceProfile(
+            name = "Five Custom",
+            apps = (1..MAX_APPS_PER_PROFILE).map { app(it) },
+            targetDisplay = WorkspaceDisplayResolver.toConfig(dexDisplay),
+            layoutType = WindowLayoutType.CUSTOM,
+        )
+        val result = WorkspaceLauncher.evaluatePreflight(profile, shizukuReady = true, activeDisplays = listOf(dexDisplay))
+        assertTrue(result is WorkspaceLauncher.LaunchPreflightResult.Ready)
+        val ready = result as WorkspaceLauncher.LaunchPreflightResult.Ready
+        assertEquals(MAX_APPS_PER_PROFILE, ready.plan.assignedApps.size)
+    }
 }

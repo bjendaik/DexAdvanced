@@ -6,6 +6,8 @@ import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
 
+const val MAX_APPS_PER_PROFILE = 5
+
 enum class WorkspaceIcon(val key: String) {
     WORK("work"),
     CODE("code"),
@@ -28,7 +30,7 @@ enum class WindowLayoutType(val key: String, val slotCount: Int) {
     THREE_COLUMNS("three_columns", 3),
     ONE_MAIN_TWO_SECONDARY("one_main_two_secondary", 3),
     FOUR_WINDOWS("four_windows", 4),
-    CUSTOM("custom", Int.MAX_VALUE);
+    CUSTOM("custom", MAX_APPS_PER_PROFILE);
 
     val isPreset: Boolean get() = this != CUSTOM
 
