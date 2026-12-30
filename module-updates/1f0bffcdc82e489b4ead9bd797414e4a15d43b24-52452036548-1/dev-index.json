@@ -506,7 +506,7 @@
       "id": "workspace",
       "title": "Workspace Manager",
       "description": "Create and launch Samsung DeX application workspaces with saved target displays and window layouts.",
-      "version": "0.1.0-dev.10",
+      "version": "0.1.0-dev.11",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -537,32 +537,34 @@
         "vi": "Tạo và mở các không gian làm việc trên Samsung DeX với màn hình đích và bố cục cửa sổ đã lưu."
       },
       "filename": "DexAdvanced-workspace.apk",
-      "size": 985194,
-      "sha256": "81366faa8bb7cd13e79a8d6a91747c3940b26041dc298c612692aa71ee283a5d",
+      "size": 1013866,
+      "sha256": "1b2b42afcdb5139cf4028965dd465b5b64efd32c5de00651aaadc7e03d069019",
       "releaseNotes": {
-        "version": "0.1.0-dev.10",
+        "version": "0.1.0-dev.11",
         "releaseDate": "2026-12-30",
         "translations": {
           "en": {
-            "features": [
-              "Minimizes visible app windows on the target DeX display before auto-launching your workspace."
+            "features": [],
+            "fixes": [
+              "Fixed WMShell minimize command detection and removed false-positive substring matching before auto-launch.",
+              "Validated Binder return values and shell command outputs so rejected calls fall back cleanly instead of reporting false success."
             ],
-            "fixes": [],
             "improvements": [
-              "Keeps non-profile apps minimized on the taskbar without closing or killing them.",
-              "Preserves DEV9 3-second DeX settle delay and DEV8 Dual-pass launch with zero changes to manual launch.",
-              "Added minimize-all, restored task, and fresh launch diagnostics."
+              "Probes system batch and single-task minimize APIs across ActivityTaskManager, Samsung MultiTaskingBinder, MultiWindowManager, and WMShell.",
+              "Added bounded post-minimize verification and split diagnostic lines for discovered APIs, WMShell commands, before/after counts, and failure reasons.",
+              "Preserves DEV8 Dual-pass launch, DEV9 3-second DeX settle delay, and unchanged manual launch behavior."
             ]
           },
           "vi": {
-            "features": [
-              "Thu nhỏ các cửa sổ ứng dụng đang hiển thị trên màn hình DeX đích trước khi tự động mở không gian."
+            "features": [],
+            "fixes": [
+              "Sửa lỗi nhận diện lệnh thu nhỏ WMShell và loại bỏ so khớp chuỗi sai trước khi tự động mở không gian.",
+              "Kiểm tra nghiêm ngặt giá trị trả về của Binder và kết quả lệnh shell để chuyển phương án dự phòng thay vì báo thành công giả."
             ],
-            "fixes": [],
             "improvements": [
-              "Giữ các ứng dụng ngoài hồ sơ thu nhỏ trên thanh tác vụ mà không đóng hay kết thúc ứng dụng.",
-              "Giữ nguyên delay 3 giây của DEV9 và mở hai lượt DEV8; không đổi hành vi mở thủ công.",
-              "Bổ sung chẩn đoán kết quả thu nhỏ, số task khôi phục và số ứng dụng mở mới."
+              "Dò tìm API thu nhỏ hàng loạt và từng cửa sổ trên ActivityTaskManager, Samsung MultiTaskingBinder, MultiWindowManager và WMShell.",
+              "Xác minh sau thu nhỏ trong giới hạn thời gian/lượt đọc và tách dòng chẩn đoán cho API phát hiện, lệnh WMShell, số cửa sổ trước/sau và nguyên nhân lỗi.",
+              "Giữ nguyên cơ chế mở hai lượt DEV8, delay 3 giây của DEV9 và hành vi mở thủ công."
             ]
           }
         }
