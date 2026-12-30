@@ -49,6 +49,14 @@ Từ nay hãy tối ưu mức sử dụng hạn mức Codex cho dự án này:
 - Trước khi báo hoàn thành Stable, đọc lại `main` trên GitHub để xác minh mã nguồn, phiên bản/metadata và commit Stable đã đồng bộ; đồng thời xác minh workflow phát hành, artifact và catalog/đường cập nhật chính thức (Module Stable: `index.json` đúng Base Build ID, Base Stable: luồng phát hành riêng). Báo nhánh, commit SHA trên `main`, Actions Run ID/link và trạng thái xác minh OTA. Nếu thiếu quyền, kiểm tra tương thích không đạt hoặc có xung đột chưa giải quyết an toàn, báo blocker rõ ràng; chưa được tuyên bố hoàn tất.
 - Các kênh OTA DEV và Stable tiếp tục độc lập: không ghi đè/xóa `dev-index.json`, không cập nhật `latest.json` khi chỉ phát hành module, không nâng Base/Core hoặc phát hành lại module không liên quan. Việc merge/đồng bộ mã nguồn, cập nhật tài liệu hoặc push lên `main` không tự nó là phê duyệt phát hành Stable hoặc lý do để tự build APK mới.
 
+## Quy định bắt buộc: dọn nhánh DEV sau phát hành Stable
+
+- Khi Base, Core hoặc module đã được chủ dự án nghiệm thu, phát hành Stable thành công và đồng bộ mã nguồn về `main`, bắt buộc rà soát và dọn nhánh DEV tương ứng. Chỉ xóa nhánh đã hoàn thành, không xóa nhánh chỉ vì tên phiên bản cũ.
+- Trước khi xóa, xác minh bản Stable chính thức và commit nguồn, kiểm tra head nhánh đã nằm trong lịch sử `main` (không còn commit chưa đồng bộ), không có Pull Request đang mở hoặc workflow đang sử dụng nhánh, không còn thay đổi DEV/chưa nghiệm thu hoặc công việc tiếp tục trên nhánh. Nếu bất kỳ điều kiện nào chưa rõ, giữ nhánh và ghi lý do.
+- Đối với mỗi bản Stable mới, tạo hoặc xác minh Git tag phiên bản có tên không xung đột cho Base/Core/module, trỏ đúng commit mã nguồn Stable đã phát hành; giữ nguyên các tag hiện có và lịch sử Git. Không tạo tag suy đoán cho bản cũ hoặc di chuyển tag đã phát hành.
+- Chỉ xóa ref nhánh phát triển trên GitHub sau khi đã kiểm tra lại head và các điều kiện trên. Không force-push, không xóa `main`, `ota-catalog`, các nhánh đang sử dụng hoặc nhánh có commit chưa merge. Không xóa APK, tag, release, lịch sử commit, `index.json`, `dev-index.json` hoặc `latest.json` nhân danh dọn nhánh.
+- Sau khi dọn nhánh, xác minh nhánh đã biến mất khỏi danh sách trên GitHub, mã nguồn Stable còn trên `main`, tag phiên bản và đường OTA không bị ảnh hưởng; báo danh sách nhánh đã xóa, nhánh được giữ lại và lý do. Không build hoặc phát hành lại APK chỉ để dọn nhánh. Nếu thiếu quyền hoặc công cụ không hỗ trợ xóa nhánh, báo rõ blocker, không tuyên bố đã xóa.
+
 ## SDK S Pen
 
 - Mã tích hợp S Pen nằm trong `spen/src/main/java/vn/spenairmouse/dex/`. Bắt đầu với `SpenSource.kt` để đọc kết nối Samsung SDK và `MouseSessionService.kt` để đọc luồng xử lý sự kiện.
