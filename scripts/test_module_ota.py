@@ -22,6 +22,22 @@ INDEX_KEYS = {
 }
 
 
+def write_baseline_apks(folder, base):
+    for entry in [{"id": "base"}, *base["modules"]]:
+        filename = f"DexAdvanced-{entry['id']}.apk"
+        with zipfile.ZipFile(folder / filename, "w") as apk:
+            apk.writestr("classes.dex", f"baseline-{entry['id']}")
+        metadata = catalog.apk_metadata(folder, filename)
+        if entry["id"] == "base":
+            base["base"] = metadata
+        else:
+            entry.update(metadata)
+
+
+def resource_table(package, package_id):
+    return f"Package name={package} id={package_id:02x}\n  resource 0x{package_id:02x}010001 string/title\n"
+
+
 class ModuleOtaTest(unittest.TestCase):
     def test_display_control_can_update_with_same_base(self):
         old = {"id": "displaycontrol", "version": "1.0.0", "releaseState": "stable", "resources": ["display.external.mode"]}
@@ -60,6 +76,7 @@ class ModuleOtaTest(unittest.TestCase):
                         hostVersionCode=107, hostVersionName="0.4.32", hostSigningSha256=signer,
                         signingMode="persistent", core={"coreApiVersion": 2, "coreVersion": "1.4.1"},
                         base={"sha256": "d" * 64}, modules=[original_camera, original_display], releaseNotes=BASE_NOTES)
+            write_baseline_apks(published, base)
             catalog.write_json(published / "catalog.json", base)
             original_catalog = (published / "catalog.json").read_bytes()
             (root / "latest.json").write_bytes(b"original latest pointer")
@@ -72,7 +89,7 @@ class ModuleOtaTest(unittest.TestCase):
                     return "Package name=com.dexadvanced.app.camera id=85\n  resource 0x85010001 string/cam\n"
                 if "displaycontrol" in apk_name:
                     return "Package name=com.dexadvanced.app.displaycontrol id=81\n  resource 0x81010001 string/dc\n"
-                return "Package name=com.dexadvanced.app id=7f\n"
+                return resource_table("com.dexadvanced.app", 0x7f)
 
             with patch.object(catalog.subprocess, "check_output", side_effect=fake_aapt):
                 for old, version in ((original_camera, "0.1.0-dev.3"), (original_display, "1.0.1")):
@@ -139,9 +156,12 @@ class ModuleOtaTest(unittest.TestCase):
                         base=catalog.apk_metadata(target, "DexAdvanced-base.apk"), releaseNotes=BASE_NOTES,
                         modules=[old | catalog.apk_metadata(target, "DexAdvanced-camera.apk")])
             catalog.write_json(target / "catalog.json", base)
-            resource_dump = "Package name=com.dexadvanced.app.camera id=85\n  resource 0x850a0001 string/camera_title\n"
+            def fake_aapt(cmd, **_kwargs):
+                if pathlib.Path(cmd[-1]).name == "DexAdvanced-base.apk":
+                    return resource_table("com.dexadvanced.app", 0x7f)
+                return resource_table("com.dexadvanced.app.camera", 0x85)
             with patch.object(catalog, "ROOT", root), patch.object(
-                    catalog.subprocess, "check_output", return_value=resource_dump):
+                    catalog.subprocess, "check_output", side_effect=fake_aapt):
                 catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build, "camera",
                                         signer, "aapt2")
                 catalog.generate(candidate, build, signer, "persistent")
@@ -163,6 +183,7 @@ class ModuleOtaTest(unittest.TestCase):
                         hostVersionCode=108, hostVersionName="0.4.33", hostSigningSha256=signer,
                         signingMode="persistent", core={"coreApiVersion": 2, "coreVersion": "1.4.1"},
                         base={"sha256": "d" * 64}, modules=modules)
+            write_baseline_apks(published, base)
             catalog.write_json(published / "catalog.json", base)
             artifact = root / "artifact"
             artifact.mkdir()
@@ -173,8 +194,8 @@ class ModuleOtaTest(unittest.TestCase):
                 for i in range(7):
                     if f"module{i}" in name:
                         pid = 0x80 + i
-                        return f"Package name=com.dexadvanced.app.module{i} id={pid:02x}\n"
-                return "Package name=com.dexadvanced.app id=7f\n"
+                        return resource_table(f"com.dexadvanced.app.module{i}", pid)
+                return resource_table("com.dexadvanced.app", 0x7f)
 
             with patch.object(catalog.subprocess, "check_output", side_effect=fake_aapt):
                 for i, previous in enumerate(modules):
@@ -226,8 +247,13 @@ class ModuleOtaTest(unittest.TestCase):
                         modules=[old | catalog.apk_metadata(target, "DexAdvanced-displaycontrol.apk")])
             catalog.write_json(target / "catalog.json", base)
             catalog.write_json(ota / "catalog" / build / "catalog.json", base)
+            for apk_path in target.glob("*.apk"):
+                catalog.shutil.copyfile(apk_path, ota / "catalog" / build / apk_path.name)
             (ota / "latest.json").write_bytes(b"stable pointer")
-            resource_dump = "Package name=com.dexadvanced.app.displaycontrol id=81\n  resource 0x810a0001 string/dc_title\n"
+            def fake_aapt(cmd, **_kwargs):
+                if pathlib.Path(cmd[-1]).name == "DexAdvanced-base.apk":
+                    return resource_table("com.dexadvanced.app", 0x7f)
+                return resource_table("com.dexadvanced.app.displaycontrol", 0x81)
 
             # Without distributionApproved=True, stable -> dev is still rejected.
             unapproved = {k: v for k, v in new.items() if k != "distributionApproved"}
@@ -236,7 +262,7 @@ class ModuleOtaTest(unittest.TestCase):
                 apk.writestr("AndroidManifest.xml", "unchanged manifest")
                 apk.writestr("assets/dexadvanced/modules/displaycontrol.json", json.dumps(unapproved))
             with patch.object(catalog, "ROOT", root), patch.object(
-                    catalog.subprocess, "check_output", return_value=resource_dump):
+                    catalog.subprocess, "check_output", side_effect=fake_aapt):
                 with self.assertRaisesRegex(ValueError, "approved"):
                     catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build,
                                             "displaycontrol", signer, "aapt2")
@@ -249,7 +275,7 @@ class ModuleOtaTest(unittest.TestCase):
                 apk.writestr("AndroidManifest.xml", "unchanged manifest")
                 apk.writestr("assets/dexadvanced/modules/displaycontrol.json", json.dumps(new))
             with patch.object(catalog, "ROOT", root), patch.object(
-                    catalog.subprocess, "check_output", return_value=resource_dump):
+                    catalog.subprocess, "check_output", side_effect=fake_aapt):
                 catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build,
                                         "displaycontrol", signer, "aapt2")
                 catalog.publish_module(candidate, ota, build, "displaycontrol", signer, aapt2="aapt2")
@@ -311,10 +337,10 @@ class ModuleOtaTest(unittest.TestCase):
             def fake_aapt(cmd, **_kwargs):
                 apk_name = pathlib.Path(cmd[-1]).name
                 if "base" in apk_name:
-                    return "Package name=com.dexadvanced.app id=7f\n"
+                    return resource_table("com.dexadvanced.app", 0x7f)
                 if "displaycontrol" in apk_name:
-                    return "Package name=com.dexadvanced.app.displaycontrol id=80\n"
-                return "Package name=com.dexadvanced.app.poc_dynamic id=81\n"
+                    return resource_table("com.dexadvanced.app.displaycontrol", 0x80)
+                return resource_table("com.dexadvanced.app.poc_dynamic", 0x81)
 
             with patch.object(catalog, "ROOT", root), patch.object(catalog.subprocess, "check_output", side_effect=fake_aapt):
                 with self.assertRaisesRegex(ValueError, "ADD_MODULE"):
@@ -333,8 +359,8 @@ class ModuleOtaTest(unittest.TestCase):
             def colliding_aapt(cmd, **_kwargs):
                 apk_name = pathlib.Path(cmd[-1]).name
                 if "base" in apk_name:
-                    return "Package name=com.dexadvanced.app id=7f\n"
-                return "Package name=com.dexadvanced.app.collision id=80\n"
+                    return resource_table("com.dexadvanced.app", 0x7f)
+                return resource_table("com.dexadvanced.app.collision", 0x80)
 
             with patch.object(catalog, "ROOT", root), patch.object(
                     catalog.subprocess, "check_output", side_effect=colliding_aapt):
@@ -355,16 +381,17 @@ class ModuleOtaTest(unittest.TestCase):
                         hostVersionCode=121, hostVersionName="0.4.37", hostSigningSha256=signer,
                         signingMode="persistent", core={"coreApiVersion": 2, "coreVersion": "1.4.1"},
                         base={"sha256": "d" * 64}, modules=[base_wp, base_dc])
+            write_baseline_apks(published, base)
             catalog.write_json(published / "catalog.json", base)
             (root / "latest.json").write_bytes(b"stable latest untouched")
 
             def fake_aapt(cmd, **_kwargs):
                 apk_name = pathlib.Path(cmd[-1]).name
                 if "dexwallpaper" in apk_name:
-                    return "Package name=com.dexadvanced.app.dexwallpaper id=86\n"
+                    return resource_table("com.dexadvanced.app.dexwallpaper", 0x86)
                 if "displaycontrol" in apk_name:
-                    return "Package name=com.dexadvanced.app.displaycontrol id=81\n"
-                return "Package name=com.dexadvanced.app id=7f\n"
+                    return resource_table("com.dexadvanced.app.displaycontrol", 0x81)
+                return resource_table("com.dexadvanced.app", 0x7f)
 
             def publish_version(module_id, version, release_state, approved=True, body=b""):
                 art = root / f"art_{module_id}_{version}"
@@ -658,6 +685,121 @@ class ResourcePackageIdCollisionTest(unittest.TestCase):
                     catalog.publish_module(art_b, ota, build, "mod_second", self.SIGNER, aapt2="aapt2")
                 self.assertEqual(before_dev, (ota_dir / "dev-index.json").read_bytes())
                 self.assertEqual(before_res, (ota_dir / catalog.RESOURCE_PACKAGE_IDS_FILE).read_bytes())
+
+    def test_missing_baseline_apks_block_resolution_and_publication(self):
+        for filename in ("DexAdvanced-base.apk", "DexAdvanced-displaycontrol.apk"):
+            for with_reservations in (False, True):
+                with self.subTest(filename=filename, reservations=with_reservations), tempfile.TemporaryDirectory() as td:
+                    root = pathlib.Path(td)
+                    build, base, base_dir, ota, pkg_map = self._setup_env(root)
+                    art, _ = self._make_candidate(root, base, "new_mod", "0.1.0-dev.1", "dev", "0x81", pkg_map)
+                    ota_dir = ota / "module-updates" / build
+                    reservation = ota_dir / catalog.RESOURCE_PACKAGE_IDS_FILE
+                    fake_aapt = self._aapt_from_map(pkg_map)
+                    if with_reservations:
+                        # A reservation alone must never substitute for an actual baseline APK.
+                        with patch.object(catalog.subprocess, "check_output", side_effect=fake_aapt):
+                            registry = catalog.collect_resource_package_registry(base, base_dir, ota_dir, "aapt2")
+                        ota_dir.mkdir(parents=True)
+                        reservation.write_bytes(catalog.encode_resource_reservations(build, registry["byModule"], {}))
+                    (base_dir / filename).unlink()
+                    before = {p.relative_to(ota): p.read_bytes() for p in ota.rglob("*") if p.is_file()}
+                    with patch.object(catalog, "ROOT", root), patch.object(catalog.subprocess, "check_output", side_effect=fake_aapt):
+                        with self.assertRaisesRegex(ValueError, f"{filename}: APK missing"):
+                            catalog.resolve_module_package_id(base_dir, build, "new_mod", "aapt2", ota_dir)
+                        with self.assertRaisesRegex(ValueError, f"{filename}: APK missing"):
+                            catalog.publish_module(art, ota, build, "new_mod", self.SIGNER, aapt2="aapt2")
+                    self.assertEqual(before, {p.relative_to(ota): p.read_bytes() for p in ota.rglob("*") if p.is_file()})
+
+    def test_generation_requires_all_bundled_apks_even_without_ota_directory(self):
+        for allow_add, module_id, pkg_id in ((True, "new_mod", "0x82"), (False, "bypass", "0x80")):
+            with self.subTest(allow_add=allow_add), tempfile.TemporaryDirectory() as td:
+                root = pathlib.Path(td)
+                build, base, base_dir, _, pkg_map = self._setup_env(root)
+                art, _ = self._make_candidate(root, base, module_id, "1.0.1", "stable", pkg_id, pkg_map)
+                rebuilt_base = art / "DexAdvanced-base.apk"
+                catalog.shutil.copyfile(base_dir / rebuilt_base.name, rebuilt_base)
+                pkg_map[str(rebuilt_base)] = ("com.dexadvanced.app", "0x7f")
+                # Generation must not rely on a later publication check.
+                (base_dir / "DexAdvanced-displaycontrol.apk").unlink()
+                self.assertFalse((base_dir / "ota").exists())
+                (art / "index.json").unlink()
+                with patch.object(catalog, "ROOT", root), patch.object(catalog.subprocess, "check_output", side_effect=self._aapt_from_map(pkg_map)):
+                    with self.assertRaisesRegex(ValueError, "DexAdvanced-displaycontrol.apk: APK missing"):
+                        catalog.generate_module(art, rebuilt_base, base_dir, build, module_id, self.SIGNER, "aapt2", allow_add=allow_add)
+                self.assertFalse((art / "index.json").exists())
+
+    def test_corrupted_baseline_apks_block_resolution_and_publication(self):
+        for filename in ("DexAdvanced-base.apk", "DexAdvanced-displaycontrol.apk"):
+            with self.subTest(filename=filename), tempfile.TemporaryDirectory() as td:
+                root = pathlib.Path(td)
+                build, base, base_dir, ota, pkg_map = self._setup_env(root)
+                art, _ = self._make_candidate(root, base, "new_mod", "0.1.0-dev.1", "dev", "0x82", pkg_map)
+                path = base_dir / filename
+                data = path.read_bytes()
+                path.write_bytes(bytes([data[0] ^ 1]) + data[1:])  # same size, different SHA-256
+                with patch.object(catalog, "ROOT", root), patch.object(catalog.subprocess, "check_output", side_effect=self._aapt_from_map(pkg_map)):
+                    with self.assertRaisesRegex(ValueError, f"{filename} does not match catalog"):
+                        catalog.resolve_module_package_id(base_dir, build, "new_mod", "aapt2")
+                    with self.assertRaisesRegex(ValueError, f"{filename} does not match catalog"):
+                        catalog.publish_module(art, ota, build, "new_mod", self.SIGNER, aapt2="aapt2")
+                self.assertFalse((ota / "module-updates").exists())
+
+    def test_unreadable_baseline_blocks_publication(self):
+        for filename in ("DexAdvanced-base.apk", "DexAdvanced-displaycontrol.apk"):
+            with self.subTest(filename=filename), tempfile.TemporaryDirectory() as td:
+                root = pathlib.Path(td)
+                build, base, base_dir, ota, pkg_map = self._setup_env(root)
+                art, _ = self._make_candidate(root, base, "new_mod", "0.1.0-dev.1", "dev", "0x82", pkg_map)
+                del pkg_map[str(base_dir / filename)]
+                with patch.object(catalog.subprocess, "check_output", side_effect=self._aapt_from_map(pkg_map)):
+                    with self.assertRaisesRegex(ValueError, f"{filename}: failed to inspect"):
+                        catalog.publish_module(art, ota, build, "new_mod", self.SIGNER, aapt2="aapt2")
+                self.assertFalse((ota / "module-updates").exists())
+
+    def test_missing_or_corrupt_published_ota_apks_block_other_publications(self):
+        for state in ("stable", "dev"):
+            for damage in ("missing", "corrupt"):
+                with self.subTest(state=state, damage=damage), tempfile.TemporaryDirectory() as td:
+                    root = pathlib.Path(td)
+                    build, base, base_dir, ota, pkg_map = self._setup_env(root)
+                    version = "0.1.0" if state == "stable" else "0.1.0-dev.1"
+                    first, entry = self._make_candidate(root, base, "first_mod", version, state, "0x82", pkg_map)
+                    second, _ = self._make_candidate(root, base, "new_mod", "0.1.0-dev.1", "dev", "0x83", pkg_map)
+                    ota_dir = ota / "module-updates" / build
+                    with patch.object(catalog, "ROOT", root), patch.object(catalog.subprocess, "check_output", side_effect=self._aapt_from_map(pkg_map)):
+                        catalog.publish_module(first, ota, build, "first_mod", self.SIGNER, aapt2="aapt2")
+                        published = ota_dir / entry["sha256"] / entry["filename"]
+                        if damage == "missing":
+                            published.unlink()
+                        else:
+                            data = published.read_bytes()
+                            published.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+                        before = {p.relative_to(ota): p.read_bytes() for p in ota.rglob("*") if p.is_file()}
+                        with self.assertRaisesRegex(ValueError, "missing OTA APK|does not match catalog"):
+                            catalog.resolve_module_package_id(base_dir, build, "new_mod", "aapt2", ota_dir)
+                        with self.assertRaisesRegex(ValueError, "missing OTA APK|does not match catalog"):
+                            catalog.publish_module(second, ota, build, "new_mod", self.SIGNER, aapt2="aapt2")
+                        self.assertEqual(before, {p.relative_to(ota): p.read_bytes() for p in ota.rglob("*") if p.is_file()})
+
+    def test_header_only_resource_table_and_out_of_range_dynamic_id_are_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            build, base, _, ota, pkg_map = self._setup_env(root)
+            art, entry = self._make_candidate(root, base, "new_mod", "0.1.0-dev.1", "dev", "0x82", pkg_map)
+            apk = art / entry["filename"]
+            def header_only(cmd, **kwargs):
+                if pathlib.Path(cmd[-1]) == apk:
+                    return "Package name=com.dexadvanced.app.new_mod id=82\n"
+                return self._aapt_from_map(pkg_map)(cmd, **kwargs)
+            with patch.object(catalog.subprocess, "check_output", side_effect=header_only):
+                with self.assertRaisesRegex(ValueError, "malformed"):
+                    catalog.publish_module(art, ota, build, "new_mod", self.SIGNER, aapt2="aapt2")
+            pkg_map[str(apk)] = ("com.dexadvanced.app.new_mod", "0x70")
+            with patch.object(catalog.subprocess, "check_output", side_effect=self._aapt_from_map(pkg_map)):
+                with self.assertRaisesRegex(ValueError, "outside the dynamic split range"):
+                    catalog.publish_module(art, ota, build, "new_mod", self.SIGNER, aapt2="aapt2")
+            self.assertFalse((ota / "module-updates").exists())
 
     def test_rejects_missing_malformed_or_unverifiable_resource_tables(self):
         with tempfile.TemporaryDirectory() as td:
