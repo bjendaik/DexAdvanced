@@ -219,6 +219,30 @@ class WorkspaceDexSessionTracker {
         }
     }
 
+    /**
+     * Called when the user manually triggers Workspace Launch.
+     * Marks the current DeX session as handled so any pending auto-launch wait or Shizuku wait
+     * is suppressed without affecting future DeX sessions after disconnect/reconnect.
+     */
+    fun onManualLaunchStarted(): Decision {
+        if (!dexConnected) {
+            return Decision(Action.NONE, currentSessionId, "manual_launch_outside_dex")
+        }
+        val hadPending = waitingForShizukuSessionId == currentSessionId || launchInFlightSessionId == currentSessionId
+        handledSessionId = currentSessionId
+        waitingForShizukuSessionId = -1L
+        launchInFlightSessionId = -1L
+        return if (hadPending) {
+            Decision(Action.CANCEL_PENDING, currentSessionId, "manual_launch_override")
+        } else {
+            Decision(Action.NONE, currentSessionId, "manual_launch_marked_handled")
+        }
+    }
+
+    /** True if [sessionId] is no longer allowed to auto-launch (cancelled, exited, or already handled). */
+    fun isSessionSuppressed(sessionId: Long): Boolean =
+        !dexConnected || sessionId != currentSessionId || handledSessionId == sessionId
+
     private fun evaluateSessionLaunch(
         dexDisplayAwake: Boolean,
         hasAutoLaunchProfile: Boolean,
@@ -260,7 +284,8 @@ class WorkspaceDexSessionTracker {
  * Works while the DexAdvanced process is alive in foreground or background on any page.
  */
 object WorkspaceAutoLaunchManager {
-    private const val READINESS_MAX_ATTEMPTS = 6
+    internal const val AUTO_LAUNCH_READY_DELAY_MS = 3_000L
+    private const val READINESS_MAX_ATTEMPTS = 8
     private const val READINESS_STEP_MS = 500L
 
     private val lock = Any()
@@ -277,6 +302,21 @@ object WorkspaceAutoLaunchManager {
     fun lastDiagnostic(): String = synchronized(lock) {
         "session=${tracker.currentSessionId()},dex=${tracker.isDexConnected()}," +
             "waitingShizuku=${tracker.isWaitingForShizuku()},last=$lastAutoLaunchEvent"
+    }
+
+    /**
+     * Cancels any pending auto-launch wait when the user manually launches a workspace
+     * during the active DeX session, preventing duplicate auto-launches.
+     */
+    fun onManualLaunchStarted() {
+        synchronized(lock) {
+            val decision = tracker.onManualLaunchStarted()
+            if (decision.action == WorkspaceDexSessionTracker.Action.CANCEL_PENDING) {
+                pendingLaunchJob?.cancel()
+                pendingLaunchJob = null
+                lastAutoLaunchEvent = "cancelled:${decision.reason}"
+            }
+        }
     }
 
     fun attach(context: Context) {
@@ -407,12 +447,23 @@ object WorkspaceAutoLaunchManager {
                 try {
                     runBoundedAutoLaunch(app, sessionId)
                 } catch (_: CancellationException) {
-                    synchronized(lock) { tracker.markSessionCancelled(sessionId) }
+                    synchronized(lock) {
+                        tracker.markSessionCancelled(sessionId)
+                        if (!lastAutoLaunchEvent.startsWith("cancelled:")) {
+                            lastAutoLaunchEvent = "cancelled:job_cancelled"
+                        }
+                    }
                 } catch (t: Throwable) {
                     DiagnosticLog.report(app, WorkspaceClient.MODULE_ID, "autolaunch.error", t)
                     synchronized(lock) {
                         tracker.markSessionCompleted(sessionId)
                         lastAutoLaunchEvent = "error:${t.javaClass.simpleName}"
+                    }
+                } finally {
+                    synchronized(lock) {
+                        if (pendingLaunchJob === coroutineContext[Job]) {
+                            pendingLaunchJob = null
+                        }
                     }
                 }
             }
@@ -430,32 +481,20 @@ object WorkspaceAutoLaunchManager {
             return
         }
 
-        // Bounded readiness check: wait for DeX display and shell workspace to stabilize.
+        // Step 2: Wait until target display exists, has valid dimensions, and shell/dumpsys is ready.
         var ready = false
         for (attempt in 1..READINESS_MAX_ATTEMPTS) {
-            val (present, awake) = probeDexDisplayPresence(app)
-            if (!present || loadSavedAutoLaunchProfile(app)?.id != savedProfile.id) {
-                synchronized(lock) {
-                    tracker.markSessionCancelled(sessionId)
-                    lastAutoLaunchEvent = "aborted_during_settle"
-                }
-                return
-            }
-            if (ShizukuAccess.status() != ShizukuStatus.READY) {
-                synchronized(lock) {
-                    tracker.markSessionCancelled(sessionId)
-                    lastAutoLaunchEvent = "aborted_shizuku_lost"
-                }
-                return
-            }
+            if (isAutoLaunchAborted(app, sessionId, savedProfile.id)) return
+            val (_, awake) = probeDexDisplayPresence(app)
             if (awake) {
                 val liveDisplays = WorkspaceLauncher.readLiveDisplays(app)
                 val resolved = WorkspaceDisplayResolver.resolveTargetDisplay(savedProfile.targetDisplay, liveDisplays)
-                if (resolved.status == WorkspaceDisplayResolver.ResolveStatus.RESOLVED && resolved.display != null) {
-                    val caps = WorkspaceClient.probeCapabilities(app, resolved.display.displayId)
+                val target = resolved.display
+                if (resolved.status == WorkspaceDisplayResolver.ResolveStatus.RESOLVED &&
+                    target != null && hasValidDisplaySize(target)
+                ) {
+                    val caps = WorkspaceClient.probeCapabilities(app, target.displayId)
                     if (caps.shizukuConnected && caps.dumpsysActivitiesReadable) {
-                        // Brief settle after display + dumpsys confirm readiness on a fresh DeX entry.
-                        if (attempt == 1) delay(600L)
                         ready = true
                         break
                     }
@@ -464,19 +503,53 @@ object WorkspaceAutoLaunchManager {
             delay(READINESS_STEP_MS)
         }
 
-        // Re-verify DeX presence and saved toggle right before launching.
-        val finalProfile = loadSavedAutoLaunchProfile(app)
-        val (stillPresent, stillAwake) = probeDexDisplayPresence(app)
-        if (!ready || !stillPresent || !stillAwake || finalProfile == null || finalProfile.id != savedProfile.id) {
+        if (!ready) {
             synchronized(lock) {
                 tracker.markSessionCompleted(sessionId)
-                lastAutoLaunchEvent = if (!ready) "skipped:dex_not_ready" else "skipped:state_changed"
+                lastAutoLaunchEvent = "skipped:dex_not_ready"
             }
             return
         }
 
-        DiagnosticLog.event(WorkspaceClient.MODULE_ID, "autolaunch.start:s$sessionId")
-        val exec = WorkspaceLauncher.launchProfile(app, finalProfile)
+        // Step 3: Non-blocking 3000ms settle delay strictly for DeX auto-launch (never manual launch).
+        synchronized(lock) { lastAutoLaunchEvent = "waiting_delay_${AUTO_LAUNCH_READY_DELAY_MS}ms(s=$sessionId)" }
+        delay(AUTO_LAUNCH_READY_DELAY_MS)
+
+        // Step 4: Re-verify DeX state, Shizuku, saved profile/toggle, manual override, and target display after delay.
+        if (isAutoLaunchAborted(app, sessionId, savedProfile.id)) return
+        val finalProfile = loadSavedAutoLaunchProfile(app)
+        val (stillPresent, stillAwake) = probeDexDisplayPresence(app)
+        val suppressed = synchronized(lock) { tracker.isSessionSuppressed(sessionId) }
+        if (suppressed || !stillPresent || !stillAwake || finalProfile == null || finalProfile.id != savedProfile.id) {
+            synchronized(lock) {
+                tracker.markSessionCompleted(sessionId)
+                lastAutoLaunchEvent = if (suppressed) "cancelled:manual_or_suppressed" else "skipped:state_changed"
+            }
+            return
+        }
+        val finalDisplays = WorkspaceLauncher.readLiveDisplays(app)
+        val finalResolved = WorkspaceDisplayResolver.resolveTargetDisplay(finalProfile.targetDisplay, finalDisplays)
+        val finalTarget = finalResolved.display
+        if (finalResolved.status != WorkspaceDisplayResolver.ResolveStatus.RESOLVED ||
+            finalTarget == null || !hasValidDisplaySize(finalTarget)
+        ) {
+            synchronized(lock) {
+                tracker.markSessionCompleted(sessionId)
+                lastAutoLaunchEvent = "skipped:target_display_not_ready"
+            }
+            return
+        }
+        if (WorkspaceLauncher.isLaunching()) {
+            synchronized(lock) {
+                tracker.markSessionCompleted(sessionId)
+                lastAutoLaunchEvent = "skipped:launch_already_active"
+            }
+            return
+        }
+
+        // Step 5: Execute the exact unchanged DEV8 Dual-pass Workspace Launch.
+        DiagnosticLog.event(WorkspaceClient.MODULE_ID, "autolaunch.start:s$sessionId,delayMs=$AUTO_LAUNCH_READY_DELAY_MS")
+        val exec = WorkspaceLauncher.launchProfile(app, finalProfile, isAutoLaunch = true)
         synchronized(lock) {
             tracker.markSessionCompleted(sessionId)
             lastAutoLaunchEvent = when (exec) {
@@ -489,6 +562,29 @@ object WorkspaceAutoLaunchManager {
             }
         }
     }
+
+    private fun isAutoLaunchAborted(app: Context, sessionId: Long, expectedProfileId: String): Boolean {
+        val (present, _) = probeDexDisplayPresence(app)
+        val suppressed = synchronized(lock) { tracker.isSessionSuppressed(sessionId) }
+        if (suppressed || !present || loadSavedAutoLaunchProfile(app)?.id != expectedProfileId) {
+            synchronized(lock) {
+                tracker.markSessionCancelled(sessionId)
+                lastAutoLaunchEvent = if (suppressed) "cancelled:manual_or_suppressed" else "aborted_during_settle"
+            }
+            return true
+        }
+        if (ShizukuAccess.status() != ShizukuStatus.READY) {
+            synchronized(lock) {
+                tracker.markSessionCancelled(sessionId)
+                lastAutoLaunchEvent = "aborted_shizuku_lost"
+            }
+            return true
+        }
+        return false
+    }
+
+    internal fun hasValidDisplaySize(display: LiveDisplayInfo): Boolean =
+        display.stateOn && display.widthPx > 0 && display.heightPx > 0 && display.workArea.isValid
 
     private fun loadSavedAutoLaunchProfile(app: Context): WorkspaceProfile? {
         val state = WorkspaceStore.load(app)

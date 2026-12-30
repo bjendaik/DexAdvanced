@@ -151,4 +151,78 @@ class WorkspaceAutoLaunchTest {
         val decision = tracker.onDisplayTopologyChanged(true, true, hasAutoLaunchProfile = false, ShizukuStatus.READY)
         assertEquals(WorkspaceDexSessionTracker.Action.NONE, decision.action)
     }
+
+    @Test
+    fun autoLaunchReadyDelayIs3000MsAndValidatesTargetDisplaySize() {
+        assertEquals(3_000L, WorkspaceAutoLaunchManager.AUTO_LAUNCH_READY_DELAY_MS)
+
+        val valid = LiveDisplayInfo(
+            displayId = 4,
+            uniqueId = "dex:4",
+            name = "External Display",
+            kind = DisplayKind.WIRED_DEX,
+            widthPx = 1920,
+            heightPx = 1080,
+            dpi = 160,
+            rotation = 0,
+            workArea = PixelRect(0, 0, 1920, 1024),
+            workAreaSource = "insets_source",
+            stateOn = true,
+        )
+        assertTrue(WorkspaceAutoLaunchManager.hasValidDisplaySize(valid))
+        assertFalse(WorkspaceAutoLaunchManager.hasValidDisplaySize(valid.copy(stateOn = false)))
+        assertFalse(WorkspaceAutoLaunchManager.hasValidDisplaySize(valid.copy(widthPx = 0)))
+        assertFalse(WorkspaceAutoLaunchManager.hasValidDisplaySize(valid.copy(workArea = PixelRect(0, 0, 0, 0))))
+    }
+
+    @Test
+    fun manualLaunchDuringAutoLaunchWaitCancelsPendingAutoLaunchAndAllowsNextDexSession() {
+        val tracker = WorkspaceDexSessionTracker()
+        tracker.seedInitialState(dexCurrentlyConnected = false)
+
+        val entered = tracker.onDisplayTopologyChanged(true, true, true, ShizukuStatus.READY)
+        assertEquals(WorkspaceDexSessionTracker.Action.START_AUTO_LAUNCH, entered.action)
+        assertFalse(tracker.isSessionSuppressed(entered.sessionId))
+
+        // Duplicate DeX connected event while delay is pending -> ignored!
+        val dup = tracker.onDisplayTopologyChanged(true, true, true, ShizukuStatus.READY)
+        assertEquals(WorkspaceDexSessionTracker.Action.NONE, dup.action)
+
+        // User manually launches workspace during the 3000ms wait -> cancels & suppresses this session!
+        val override = tracker.onManualLaunchStarted()
+        assertEquals(WorkspaceDexSessionTracker.Action.CANCEL_PENDING, override.action)
+        assertEquals("manual_launch_override", override.reason)
+        assertTrue(tracker.isSessionSuppressed(entered.sessionId))
+
+        // Further display events in the same session still stay suppressed
+        val stillSame = tracker.onDisplayTopologyChanged(true, true, true, ShizukuStatus.READY)
+        assertEquals(WorkspaceDexSessionTracker.Action.NONE, stillSame.action)
+
+        // Disconnecting and reconnecting DeX creates a brand new session that auto-launches normally
+        val exited = tracker.onDisplayTopologyChanged(false, false, true, ShizukuStatus.READY)
+        assertEquals(WorkspaceDexSessionTracker.Action.CANCEL_PENDING, exited.action)
+        val reEntered = tracker.onDisplayTopologyChanged(true, true, true, ShizukuStatus.READY)
+        assertEquals(WorkspaceDexSessionTracker.Action.START_AUTO_LAUNCH, reEntered.action)
+        assertEquals(2L, reEntered.sessionId)
+        assertFalse(tracker.isSessionSuppressed(reEntered.sessionId))
+    }
+
+    @Test
+    fun disconnectDuringAutoLaunchWaitSuppressesPendingSessionAndAllowsReconnect() {
+        val tracker = WorkspaceDexSessionTracker()
+        tracker.seedInitialState(dexCurrentlyConnected = false)
+
+        val entered = tracker.onDisplayTopologyChanged(true, true, true, ShizukuStatus.READY)
+        assertEquals(WorkspaceDexSessionTracker.Action.START_AUTO_LAUNCH, entered.action)
+
+        // Disconnect DeX during the 3000ms wait -> cancelled & suppressed!
+        val exited = tracker.onDisplayTopologyChanged(false, false, true, ShizukuStatus.READY)
+        assertEquals(WorkspaceDexSessionTracker.Action.CANCEL_PENDING, exited.action)
+        assertTrue(tracker.isSessionSuppressed(entered.sessionId))
+
+        // Reconnect in new DeX session -> allowed again
+        val reEntered = tracker.onDisplayTopologyChanged(true, true, true, ShizukuStatus.READY)
+        assertEquals(WorkspaceDexSessionTracker.Action.START_AUTO_LAUNCH, reEntered.action)
+        assertEquals(2L, reEntered.sessionId)
+    }
 }

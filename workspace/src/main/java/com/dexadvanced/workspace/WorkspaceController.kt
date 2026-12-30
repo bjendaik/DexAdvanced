@@ -422,7 +422,7 @@ object WorkspaceController {
         val caps = state.capabilities
         val report = state.lastLaunchReport
         return buildList {
-            add("workspace.version=0.1.0-dev.8")
+            add("workspace.version=0.1.0-dev.9")
             add(
                 "workspace.profiles=${state.store.profiles.size}," +
                     "selectedApps=${state.selectedProfile?.apps?.size ?: 0}," +

@@ -147,8 +147,12 @@ object WorkspaceLauncher {
     suspend fun launchProfile(
         context: Context,
         profile: WorkspaceProfile,
+        isAutoLaunch: Boolean = false,
         onProgress: (index: Int, total: Int, appLabel: String) -> Unit = { _, _, _ -> },
     ): LaunchExecutionResult {
+        if (!isAutoLaunch) {
+            WorkspaceAutoLaunchManager.onManualLaunchStarted()
+        }
         if (!launching.compareAndSet(false, true)) {
             return LaunchExecutionResult.Blocked(LaunchPreflightResult.AlreadyRunning)
         }
