@@ -506,7 +506,7 @@
       "id": "workspace",
       "title": "Workspace Manager",
       "description": "Create and launch Samsung DeX application workspaces with saved target displays and window layouts.",
-      "version": "0.1.0-dev.7",
+      "version": "0.1.0-dev.8",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -537,32 +537,32 @@
         "vi": "Tạo và mở các không gian làm việc trên Samsung DeX với màn hình đích và bố cục cửa sổ đã lưu."
       },
       "filename": "DexAdvanced-workspace.apk",
-      "size": 911466,
-      "sha256": "a7ffee43dd969c6a8e6fa9cc3aa815bd99d2f1e3a0aa6e3a6d19c444a8a1ea56",
+      "size": 964714,
+      "sha256": "402660c51df176b5fafeea09498e6e608c04159af2b92e9b001ef6cebb63d159",
       "releaseNotes": {
-        "version": "0.1.0-dev.7",
+        "version": "0.1.0-dev.8",
         "releaseDate": "2026-12-30",
         "translations": {
           "en": {
             "features": [],
             "fixes": [
-              "Improved window placement synchronization without requiring manual window interaction."
+              "Added automatic Dual-pass Workspace Launch so windows settle into their saved layout with a single tap."
             ],
             "improvements": [
-              "Improved window state, root task, and focus synchronization on Samsung DeX.",
-              "Enhanced post-launch placement verification, WindowManager frame checks, and Desk detection.",
-              "Split launch diagnostics into multiple concise lines to prevent truncation."
+              "Runs a mandatory warm placement pass with its own budget after a short settle delay.",
+              "Re-activates existing tasks and unconditionally re-applies bounds without duplicating apps.",
+              "Added dual-pass timing, bounds, and outcome diagnostics for manual and DeX auto-launch."
             ]
           },
           "vi": {
             "features": [],
             "fixes": [
-              "Cải thiện đồng bộ vị trí cửa sổ để không cần chạm hoặc nhấp vào từng cửa sổ sau khi mở."
+              "Tự động thực hiện mở không gian hai lượt trong một lần bấm để cửa sổ vào đúng bố cục."
             ],
             "improvements": [
-              "Cải thiện đồng bộ trạng thái cửa sổ, root task và focus trên Samsung DeX.",
-              "Hoàn thiện cơ chế xác minh sau placement, đối chiếu window frame và nhận diện Desk.",
-              "Tách các dòng chẩn đoán khởi chạy để tránh bị cắt thông tin."
+              "Bổ sung lượt đặt vị trí ấm bắt buộc với ngân sách thời gian riêng sau khoảng chờ ổn định ngắn.",
+              "Kích hoạt lại các task đang chạy và áp dụng lại bố cục không bỏ qua khi bounds đã trùng mà không tạo task trùng lặp.",
+              "Bổ sung thông số chẩn đoán thời gian, bounds trước/sau và kết quả của cả hai lượt mở."
             ]
           }
         }
