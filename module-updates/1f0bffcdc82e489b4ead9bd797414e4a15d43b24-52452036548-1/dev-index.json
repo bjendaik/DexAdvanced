@@ -506,7 +506,7 @@
       "id": "workspace",
       "title": "Workspace Manager",
       "description": "Create and launch Samsung DeX application workspaces with saved target displays and window layouts.",
-      "version": "0.1.0-dev.4",
+      "version": "0.1.0-dev.5",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -537,26 +537,30 @@
         "vi": "Tạo và mở các không gian làm việc trên Samsung DeX với màn hình đích và bố cục cửa sổ đã lưu."
       },
       "filename": "DexAdvanced-workspace.apk",
-      "size": 772202,
-      "sha256": "c01e2371cae55edc21cc719f18ed272a3501e42d614d12716468bb635d8e6932",
+      "size": 829546,
+      "sha256": "689c8b27d3a68548b21b534a768cec79488697d0986c293ca5f0f3d1dd7bb46b",
       "releaseNotes": {
-        "version": "0.1.0-dev.4",
+        "version": "0.1.0-dev.5",
         "releaseDate": "2026-12-30",
         "translations": {
           "en": {
             "features": [],
-            "fixes": [],
+            "fixes": [
+              "Improved task detection and launch result reporting."
+            ],
             "improvements": [
-              "Removed redundant window interaction instructions.",
-              "Improved drag-and-drop performance and application reordering animations."
+              "Improved workspace launching accuracy.",
+              "Added final workspace layout verification and window placement reconciliation."
             ]
           },
           "vi": {
             "features": [],
-            "fixes": [],
+            "fixes": [
+              "Cải thiện nhận diện task và báo cáo kết quả khởi chạy."
+            ],
             "improvements": [
-              "Loại bỏ dòng hướng dẫn thao tác cửa sổ dư thừa.",
-              "Cải thiện độ mượt của thao tác kéo thả và sắp xếp ứng dụng."
+              "Cải thiện độ chính xác khi mở không gian làm việc.",
+              "Bổ sung cơ chế xác minh và tự điều chỉnh bố cục cửa sổ sau khi mở nhóm ứng dụng."
             ]
           }
         }
