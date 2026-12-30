@@ -212,25 +212,21 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -euo pipefail
-          notes=(--generate-notes)
+          # Public GitHub release notes are English-only. Keep all OTA locales untouched.
+          notes=(--notes "DeX Advanced $VERSION.")
           catalog_notes="$RUNNER_TEMP/catalog-release-notes.md"
           release_notes="docs/releases/$VERSION.md"
-          source_notes=app/src/main/res/raw/release_notes.txt
           english_notes=app/src/main/res/raw-en/release_notes.txt
           if [[ -s "$catalog_notes" ]]; then
             notes=(--notes-file "$catalog_notes")
           elif [[ -s "$release_notes" ]]; then
+            # Manual GitHub release notes must be authored in English (see AGENTS.md).
             notes=(--notes-file "$release_notes")
-          elif [[ -f "$source_notes" && "$(head -n 1 "$source_notes")" == "$VERSION" ]]; then
-            {
-              printf '## Tiếng Việt\n\n'
-              sed '1d' "$source_notes"
-              if [[ -f "$english_notes" && "$(head -n 1 "$english_notes")" == "$VERSION" ]]; then
-                printf '\n## English\n\n'
-                sed '1d' "$english_notes"
-              fi
-            } > "$RUNNER_TEMP/release-notes.md"
-            notes=(--notes-file "$RUNNER_TEMP/release-notes.md")
+          elif [[ -f "$english_notes" && "$(head -n 1 "$english_notes")" == "$VERSION" ]]; then
+            sed '1d' "$english_notes" > "$RUNNER_TEMP/release-notes.md"
+            if [[ -s "$RUNNER_TEMP/release-notes.md" ]]; then
+              notes=(--notes-file "$RUNNER_TEMP/release-notes.md")
+            fi
           fi
           prerelease_flag=()
           if [[ "$PRERELEASE" == "true" ]]; then

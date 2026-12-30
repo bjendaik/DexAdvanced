@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import pathlib
+import subprocess
 import tempfile
 import unittest
 import zipfile
@@ -65,25 +66,34 @@ class ModuleOtaTest(unittest.TestCase):
             (root / "acceptance.json").write_bytes(b"original acceptance pointer")
             artifact = root / "artifact"
             artifact.mkdir()
-            for old, version in ((original_camera, "0.1.0-dev.3"), (original_display, "1.0.1")):
-                module_id = old["id"]
-                apk = f"DexAdvanced-{module_id}.apk"
-                embedded = {**old, "version": version}
-                if old["releaseState"] != "stable":
-                    embedded["distributionApproved"] = True
-                with zipfile.ZipFile(artifact / apk, "w") as archive:
-                    archive.writestr(f"assets/dexadvanced/modules/{module_id}.json", json.dumps(embedded))
-                candidate = {**old, "version": version, **catalog.apk_metadata(artifact, apk)}
-                if module_id == "camera":
-                    candidate["releaseNotes"] = {**CAMERA_NOTES, "version": old["version"]}
+            def fake_aapt(cmd, **_kwargs):
+                apk_name = pathlib.Path(cmd[-1]).name
+                if "camera" in apk_name:
+                    return "Package name=com.dexadvanced.app.camera id=85\n  resource 0x85010001 string/cam\n"
+                if "displaycontrol" in apk_name:
+                    return "Package name=com.dexadvanced.app.displaycontrol id=81\n  resource 0x81010001 string/dc\n"
+                return "Package name=com.dexadvanced.app id=7f\n"
+
+            with patch.object(catalog.subprocess, "check_output", side_effect=fake_aapt):
+                for old, version in ((original_camera, "0.1.0-dev.3"), (original_display, "1.0.1")):
+                    module_id = old["id"]
+                    apk = f"DexAdvanced-{module_id}.apk"
+                    embedded = {**old, "version": version}
+                    if old["releaseState"] != "stable":
+                        embedded["distributionApproved"] = True
+                    with zipfile.ZipFile(artifact / apk, "w") as archive:
+                        archive.writestr(f"assets/dexadvanced/modules/{module_id}.json", json.dumps(embedded))
+                    candidate = {**old, "version": version, **catalog.apk_metadata(artifact, apk)}
+                    if module_id == "camera":
+                        candidate["releaseNotes"] = {**CAMERA_NOTES, "version": old["version"]}
+                        catalog.write_json(artifact / "index.json", catalog.module_index(base, [candidate]))
+                        with self.assertRaisesRegex(ValueError, "releaseNotes"):
+                            catalog.publish_module(artifact, root, build, module_id, signer, aapt2="aapt2")
+                        self.assertFalse((root / "module-updates").exists())
+                        candidate["releaseNotes"] = CAMERA_NOTES
                     catalog.write_json(artifact / "index.json", catalog.module_index(base, [candidate]))
-                    with self.assertRaisesRegex(ValueError, "releaseNotes"):
-                        catalog.publish_module(artifact, root, build, module_id, signer)
-                    self.assertFalse((root / "module-updates").exists())
-                    candidate["releaseNotes"] = CAMERA_NOTES
-                catalog.write_json(artifact / "index.json", catalog.module_index(base, [candidate]))
-                catalog.publish_module(artifact, root, build, module_id, signer)
-                self.assertEqual((artifact / apk).read_bytes(), (root / "module-updates" / build / candidate["sha256"] / apk).read_bytes())
+                    catalog.publish_module(artifact, root, build, module_id, signer, aapt2="aapt2")
+                    self.assertEqual((artifact / apk).read_bytes(), (root / "module-updates" / build / candidate["sha256"] / apk).read_bytes())
             stable_index = catalog.load_json(root / "module-updates" / build / "index.json")
             dev_index = catalog.load_json(root / "module-updates" / build / "dev-index.json")
             self.assertEqual(INDEX_KEYS, set(stable_index))
@@ -129,7 +139,7 @@ class ModuleOtaTest(unittest.TestCase):
                         base=catalog.apk_metadata(target, "DexAdvanced-base.apk"), releaseNotes=BASE_NOTES,
                         modules=[old | catalog.apk_metadata(target, "DexAdvanced-camera.apk")])
             catalog.write_json(target / "catalog.json", base)
-            resource_dump = "Package name=com.dexadvanced.app id=7f\n  resource 0x7f0a0001 string/camera_title\n"
+            resource_dump = "Package name=com.dexadvanced.app.camera id=85\n  resource 0x850a0001 string/camera_title\n"
             with patch.object(catalog, "ROOT", root), patch.object(
                     catalog.subprocess, "check_output", return_value=resource_dump):
                 catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build, "camera",
@@ -157,22 +167,32 @@ class ModuleOtaTest(unittest.TestCase):
             artifact = root / "artifact"
             artifact.mkdir()
             update_dir = root / "module-updates" / build
-            for i, previous in enumerate(modules):
-                filename = f"DexAdvanced-{previous['id']}.apk"
-                (artifact / filename).write_bytes(filename.encode("ascii"))
-                notes = {"version": "1.0.1", "releaseDate": "2026-12-17",
-                         "translations": {"en": {"improvements": ["é" * 500] * 10}}}
-                updated = {**previous, "version": "1.0.1", "releaseNotes": notes,
-                           **catalog.apk_metadata(artifact, filename)}
-                catalog.write_json(artifact / "index.json", catalog.module_index(base, [updated]))
-                if i < 6:
-                    catalog.publish_module(artifact, root, build, previous["id"], signer)
-                else:
-                    before = (update_dir / "index.json").read_bytes()
-                    with self.assertRaisesRegex(ValueError, "65536"):
-                        catalog.publish_module(artifact, root, build, previous["id"], signer)
-                    self.assertEqual(before, (update_dir / "index.json").read_bytes())
-                    self.assertFalse((update_dir / updated["sha256"]).exists())
+
+            def fake_aapt(cmd, **_kwargs):
+                name = pathlib.Path(cmd[-1]).name
+                for i in range(7):
+                    if f"module{i}" in name:
+                        pid = 0x80 + i
+                        return f"Package name=com.dexadvanced.app.module{i} id={pid:02x}\n"
+                return "Package name=com.dexadvanced.app id=7f\n"
+
+            with patch.object(catalog.subprocess, "check_output", side_effect=fake_aapt):
+                for i, previous in enumerate(modules):
+                    filename = f"DexAdvanced-{previous['id']}.apk"
+                    (artifact / filename).write_bytes(filename.encode("ascii"))
+                    notes = {"version": "1.0.1", "releaseDate": "2026-12-17",
+                             "translations": {"en": {"improvements": ["é" * 500] * 10}}}
+                    updated = {**previous, "version": "1.0.1", "releaseNotes": notes,
+                               **catalog.apk_metadata(artifact, filename)}
+                    catalog.write_json(artifact / "index.json", catalog.module_index(base, [updated]))
+                    if i < 6:
+                        catalog.publish_module(artifact, root, build, previous["id"], signer, aapt2="aapt2")
+                    else:
+                        before = (update_dir / "index.json").read_bytes()
+                        with self.assertRaisesRegex(ValueError, "65536"):
+                            catalog.publish_module(artifact, root, build, previous["id"], signer, aapt2="aapt2")
+                        self.assertEqual(before, (update_dir / "index.json").read_bytes())
+                        self.assertFalse((update_dir / updated["sha256"]).exists())
 
     def test_approved_dev_preview_can_update_a_stable_module_without_affecting_catalog(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -207,7 +227,7 @@ class ModuleOtaTest(unittest.TestCase):
             catalog.write_json(target / "catalog.json", base)
             catalog.write_json(ota / "catalog" / build / "catalog.json", base)
             (ota / "latest.json").write_bytes(b"stable pointer")
-            resource_dump = "Package name=com.dexadvanced.app id=7f\n  resource 0x7f0a0001 string/dc_title\n"
+            resource_dump = "Package name=com.dexadvanced.app.displaycontrol id=81\n  resource 0x810a0001 string/dc_title\n"
 
             # Without distributionApproved=True, stable -> dev is still rejected.
             unapproved = {k: v for k, v in new.items() if k != "distributionApproved"}
@@ -232,7 +252,7 @@ class ModuleOtaTest(unittest.TestCase):
                     catalog.subprocess, "check_output", return_value=resource_dump):
                 catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build,
                                         "displaycontrol", signer, "aapt2")
-            catalog.publish_module(candidate, ota, build, "displaycontrol", signer)
+                catalog.publish_module(candidate, ota, build, "displaycontrol", signer, aapt2="aapt2")
             dev_index = catalog.load_json(ota / "module-updates" / build / "dev-index.json")
             self.assertEqual("1.1.0-dev.1", dev_index["modules"][0]["version"])
             self.assertEqual("dev", dev_index["modules"][0]["releaseState"])
@@ -284,6 +304,7 @@ class ModuleOtaTest(unittest.TestCase):
                         modules=[existing | catalog.apk_metadata(target, "DexAdvanced-displaycontrol.apk")])
             catalog.write_json(target / "catalog.json", base)
             catalog.write_json(ota / "catalog" / build / "catalog.json", base)
+            catalog.shutil.copyfile(target / "DexAdvanced-base.apk", ota / "catalog" / build / "DexAdvanced-base.apk")
             catalog.shutil.copyfile(target / "DexAdvanced-displaycontrol.apk", ota / "catalog" / build / "DexAdvanced-displaycontrol.apk")
             (ota / "latest.json").write_bytes(b"stable pointer")
 
@@ -292,8 +313,8 @@ class ModuleOtaTest(unittest.TestCase):
                 if "base" in apk_name:
                     return "Package name=com.dexadvanced.app id=7f\n"
                 if "displaycontrol" in apk_name:
-                    return "Package name=com.dexadvanced.app.displaycontrol id=7e\n"
-                return "Package name=com.dexadvanced.app.poc_dynamic id=7d\n"
+                    return "Package name=com.dexadvanced.app.displaycontrol id=80\n"
+                return "Package name=com.dexadvanced.app.poc_dynamic id=81\n"
 
             with patch.object(catalog, "ROOT", root), patch.object(catalog.subprocess, "check_output", side_effect=fake_aapt):
                 with self.assertRaisesRegex(ValueError, "ADD_MODULE"):
@@ -301,7 +322,7 @@ class ModuleOtaTest(unittest.TestCase):
                                             "poc_dynamic", signer, "aapt2", allow_add=False)
                 catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build,
                                         "poc_dynamic", signer, "aapt2", allow_add=True)
-            catalog.publish_module(candidate, ota, build, "poc_dynamic", signer)
+                catalog.publish_module(candidate, ota, build, "poc_dynamic", signer, aapt2="aapt2")
             dev_index = catalog.load_json(ota / "module-updates" / build / "dev-index.json")
             self.assertEqual("poc_dynamic", dev_index["modules"][0]["id"])
             self.assertEqual(["displaycontrol"], dev_index["modules"][0]["dependencies"])
@@ -309,9 +330,14 @@ class ModuleOtaTest(unittest.TestCase):
             self.assertEqual(b"stable pointer", (ota / "latest.json").read_bytes())
 
             # Package ID collision with existing split must fail.
+            def colliding_aapt(cmd, **_kwargs):
+                apk_name = pathlib.Path(cmd[-1]).name
+                if "base" in apk_name:
+                    return "Package name=com.dexadvanced.app id=7f\n"
+                return "Package name=com.dexadvanced.app.collision id=80\n"
+
             with patch.object(catalog, "ROOT", root), patch.object(
-                    catalog.subprocess, "check_output",
-                    return_value="Package name=com.dexadvanced.app.collision id=7e\n"):
+                    catalog.subprocess, "check_output", side_effect=colliding_aapt):
                 with self.assertRaisesRegex(ValueError, "collision"):
                     catalog.generate_module(candidate, candidate / "DexAdvanced-base.apk", target, build,
                                             "poc_dynamic", signer, "aapt2", allow_add=True)
@@ -332,6 +358,14 @@ class ModuleOtaTest(unittest.TestCase):
             catalog.write_json(published / "catalog.json", base)
             (root / "latest.json").write_bytes(b"stable latest untouched")
 
+            def fake_aapt(cmd, **_kwargs):
+                apk_name = pathlib.Path(cmd[-1]).name
+                if "dexwallpaper" in apk_name:
+                    return "Package name=com.dexadvanced.app.dexwallpaper id=86\n"
+                if "displaycontrol" in apk_name:
+                    return "Package name=com.dexadvanced.app.displaycontrol id=81\n"
+                return "Package name=com.dexadvanced.app id=7f\n"
+
             def publish_version(module_id, version, release_state, approved=True, body=b""):
                 art = root / f"art_{module_id}_{version}"
                 art.mkdir(parents=True, exist_ok=True)
@@ -349,7 +383,8 @@ class ModuleOtaTest(unittest.TestCase):
                     **catalog.apk_metadata(art, apk_name),
                 }
                 catalog.write_json(art / "index.json", catalog.module_index(base, [entry]))
-                catalog.publish_module(art, root, build, module_id, signer)
+                with patch.object(catalog.subprocess, "check_output", side_effect=fake_aapt):
+                    catalog.publish_module(art, root, build, module_id, signer, aapt2="aapt2")
                 return entry
 
             # 1. Publish Stable 0.2.3 -> index.json
@@ -382,3 +417,274 @@ class ModuleOtaTest(unittest.TestCase):
             # Unapproved DEV preview must be rejected
             with self.assertRaisesRegex(ValueError, "distributionApproved"):
                 publish_version("dexwallpaper", "0.2.4-dev.2", "dev", approved=False)
+
+
+class ResourcePackageIdCollisionTest(unittest.TestCase):
+    REAL_BUILD_ID = "1f0bffcdc82e489b4ead9bd797414e4a15d43b24-52452036548-1"
+    SIGNER = "a" * 64
+
+    def _setup_env(self, root, build=None, bundled_ids=("bypass", "displaycontrol")):
+        build = build or self.REAL_BUILD_ID
+        base_dir = root / "ota" / "catalog" / build
+        base_dir.mkdir(parents=True)
+        (root / "ota" / "latest.json").write_bytes(b"immutable-latest")
+        (root / "lab-version.properties").write_text(
+            f"hostVersionCode=122\nhostVersionName=0.4.37\nmoduleIds={','.join(bundled_ids)}\n",
+            encoding="ascii",
+        )
+        core_contract = root / "core-sdk/src/main/resources/dexadvanced-core.properties"
+        core_contract.parent.mkdir(parents=True)
+        core_contract.write_text("coreVersion=1.4.1\ncoreApiVersion=2\ncatalogLegacyApi=1\n", encoding="ascii")
+
+        with zipfile.ZipFile(base_dir / "DexAdvanced-base.apk", "w") as z:
+            z.writestr("classes.dex", "base-122")
+
+        bundled_entries = []
+        pkg_map = {str(base_dir / "DexAdvanced-base.apk"): ("com.dexadvanced.app", "0x7f")}
+        for idx, mod_id in enumerate(bundled_ids):
+            meta = dict(
+                id=mod_id, title=mod_id.title(), description=f"{mod_id} module",
+                version="1.0.0", releaseState="stable", minSdk=31, minCoreApiVersion=2,
+                requiredCapabilities={}, resources=[], permissions=[], capabilities=[],
+            )
+            apk_path = base_dir / f"DexAdvanced-{mod_id}.apk"
+            with zipfile.ZipFile(apk_path, "w") as z:
+                z.writestr("AndroidManifest.xml", f"{mod_id}-manifest")
+                z.writestr(f"assets/dexadvanced/modules/{mod_id}.json", json.dumps(meta))
+            bundled_entries.append(meta | catalog.apk_metadata(base_dir, apk_path.name))
+            pkg_map[str(apk_path)] = (f"com.dexadvanced.app.{mod_id}", f"0x{0x80 + idx:02x}")
+
+        base = dict(
+            schemaVersion=3, hostId="com.dexadvanced.app", sdkApiVersion=1, buildId=build,
+            hostVersionCode=122, hostVersionName="0.4.37", hostSigningSha256=self.SIGNER,
+            signingMode="persistent", core={"coreApiVersion": 2, "coreVersion": "1.4.1", "capabilities": {}},
+            base=catalog.apk_metadata(base_dir, "DexAdvanced-base.apk"),
+            modules=bundled_entries,
+        )
+        catalog.write_json(base_dir / "catalog.json", base)
+        return build, base, base_dir, root / "ota", pkg_map
+
+    def _make_candidate(self, root, base, mod_id, version, release_state, pkg_id, pkg_map, body=None):
+        art = root / f"cand_{mod_id}_{version}_{pkg_id}"
+        art.mkdir(parents=True, exist_ok=True)
+        meta = dict(
+            id=mod_id, title=mod_id.title(), description=f"{mod_id} module",
+            version=version, releaseState=release_state, minSdk=31, minCoreApiVersion=2,
+            requiredCapabilities={}, resources=[], permissions=[], capabilities=[],
+        )
+        if release_state != "stable":
+            meta["distributionApproved"] = True
+        mod_dir = root / mod_id
+        mod_dir.mkdir(exist_ok=True)
+        catalog.write_json(mod_dir / "module.json", meta)
+        apk_path = art / f"DexAdvanced-{mod_id}.apk"
+        with zipfile.ZipFile(apk_path, "w") as z:
+            z.writestr("AndroidManifest.xml", f"{mod_id}-manifest")
+            z.writestr(f"assets/dexadvanced/modules/{mod_id}.json", json.dumps(meta))
+            z.writestr("classes.dex", body or f"{mod_id}-{version}-{pkg_id}".encode())
+        entry = meta | catalog.apk_metadata(art, apk_path.name)
+        catalog.write_json(art / "index.json", catalog.module_index(base, [entry]))
+        pkg_map[str(apk_path)] = (f"com.dexadvanced.app.{mod_id}", pkg_id)
+        # Also map the published copy path under ota/module-updates/<build>/<sha>/<apk>
+        pub_path = root / "ota" / "module-updates" / base["buildId"] / entry["sha256"] / apk_path.name
+        pkg_map[str(pub_path)] = (f"com.dexadvanced.app.{mod_id}", pkg_id)
+        return art, entry
+
+    def _aapt_from_map(self, pkg_map):
+        def fake_aapt(cmd, **_kwargs):
+            key = str(pathlib.Path(cmd[-1]))
+            if key not in pkg_map:
+                raise subprocess.CalledProcessError(1, cmd)
+            pkg_name, pkg_id = pkg_map[key]
+            if pkg_name is None:
+                return ""
+            if pkg_name == "MISMATCH":
+                return f"Package name=com.dexadvanced.app.bad id={pkg_id.removeprefix('0x')}\n  resource 0x99010001 string/x\n"
+            hex_no_prefix = pkg_id.removeprefix("0x")
+            return f"Package name={pkg_name} id={hex_no_prefix}\n  resource 0x{hex_no_prefix}010001 string/title\n"
+        return fake_aapt
+
+    def test_rejects_collision_with_base_bundled_stable_and_dev_modules(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            build, base, _, ota, pkg_map = self._setup_env(root)
+            fake_aapt = self._aapt_from_map(pkg_map)
+
+            # Publish Stable workspace at 0x89 and DEV alpha_mod at 0x8b
+            ws_art, _ = self._make_candidate(root, base, "workspace", "0.1.0", "stable", "0x89", pkg_map)
+            dev_art, _ = self._make_candidate(root, base, "alpha_mod", "0.1.0-dev.1", "dev", "0x8b", pkg_map)
+            with patch.object(catalog, "ROOT", root), patch.object(catalog.subprocess, "check_output", side_effect=fake_aapt):
+                catalog.publish_module(ws_art, ota, build, "workspace", self.SIGNER, aapt2="aapt2")
+                catalog.publish_module(dev_art, ota, build, "alpha_mod", self.SIGNER, aapt2="aapt2")
+
+                # 1. Collides with Base-bundled bypass (0x80) -> REJECTED
+                bad_base, _ = self._make_candidate(root, base, "mod_a", "0.1.0-dev.1", "dev", "0x80", pkg_map)
+                with self.assertRaisesRegex(ValueError, "collision"):
+                    catalog.publish_module(bad_base, ota, build, "mod_a", self.SIGNER, aapt2="aapt2")
+
+                # 2. Collides with independently published Stable workspace (0x89) -> REJECTED even on DEV channel!
+                bad_stable, _ = self._make_candidate(root, base, "mod_b", "0.1.0-dev.1", "dev", "0x89", pkg_map)
+                with self.assertRaisesRegex(ValueError, "collision"):
+                    catalog.publish_module(bad_stable, ota, build, "mod_b", self.SIGNER, aapt2="aapt2")
+
+                # 3. Collides with independently published DEV alpha_mod (0x8b) -> REJECTED even on Stable channel!
+                bad_dev, _ = self._make_candidate(root, base, "mod_c", "0.1.0", "stable", "0x8b", pkg_map)
+                with self.assertRaisesRegex(ValueError, "collision"):
+                    catalog.publish_module(bad_dev, ota, build, "mod_c", self.SIGNER, aapt2="aapt2")
+
+                # 4. Different module with unique ID (0x8c) -> ACCEPTED!
+                good_mod, _ = self._make_candidate(root, base, "mod_d", "0.1.0-dev.1", "dev", "0x8c", pkg_map)
+                catalog.publish_module(good_mod, ota, build, "mod_d", self.SIGNER, aapt2="aapt2")
+
+            reservations = catalog.load_json(ota / "module-updates" / build / catalog.RESOURCE_PACKAGE_IDS_FILE)
+            self.assertEqual("0x89", reservations["allocations"]["workspace"]["packageId"])
+            self.assertEqual("0x8b", reservations["allocations"]["alpha_mod"]["packageId"])
+            self.assertEqual("0x8c", reservations["allocations"]["mod_d"]["packageId"])
+
+    def test_same_module_stable_and_dev_share_id_and_ordinary_update_cannot_change_id(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            build, base, _, ota, pkg_map = self._setup_env(root)
+            fake_aapt = self._aapt_from_map(pkg_map)
+
+            ws_stable, _ = self._make_candidate(root, base, "workspace", "0.1.0", "stable", "0x89", pkg_map)
+            ws_dev, _ = self._make_candidate(root, base, "workspace", "0.2.0-dev.1", "dev", "0x89", pkg_map)
+            ws_bad_shift, _ = self._make_candidate(root, base, "workspace", "0.2.0-dev.2", "dev", "0x8e", pkg_map)
+            with patch.object(catalog, "ROOT", root), patch.object(catalog.subprocess, "check_output", side_effect=fake_aapt):
+                # Stable and DEV of the SAME module share 0x89 cleanly
+                catalog.publish_module(ws_stable, ota, build, "workspace", self.SIGNER, aapt2="aapt2")
+                catalog.publish_module(ws_dev, ota, build, "workspace", self.SIGNER, aapt2="aapt2")
+                # Unintended ID change during ordinary update MUST be rejected
+                with self.assertRaisesRegex(ValueError, "package ID change"):
+                    catalog.publish_module(ws_bad_shift, ota, build, "workspace", self.SIGNER, aapt2="aapt2")
+
+    def test_gamemapper_one_time_dev3_repair_preserves_workspace_and_locks_0x8a(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            build, base, base_dir, ota, pkg_map = self._setup_env(root, build=self.REAL_BUILD_ID)
+            fake_aapt = self._aapt_from_map(pkg_map)
+            ota_dir = ota / "module-updates" / build
+            ota_dir.mkdir(parents=True)
+
+            # Seed real-world pre-fix state: workspace Stable 0.1.0 (0x89) + colliding gamemapper DEV2 (0x89)
+            ws_art, ws_entry = self._make_candidate(root, base, "workspace", "0.1.0", "stable", "0x89", pkg_map)
+            gm2_art, gm2_entry = self._make_candidate(root, base, "gamemapper", "0.1.0-dev.2", "dev", "0x89", pkg_map)
+            for art, entry, idx_name in ((ws_art, ws_entry, "index.json"), (gm2_art, gm2_entry, "dev-index.json")):
+                sha_dir = ota_dir / entry["sha256"]
+                sha_dir.mkdir(parents=True, exist_ok=True)
+                catalog.shutil.copyfile(art / entry["filename"], sha_dir / entry["filename"])
+                catalog.write_json(ota_dir / idx_name, catalog.module_index(base, [entry]))
+            workspace_stable_before = (ota_dir / "index.json").read_bytes()
+
+            # Candidate DEV3 metadata for resolve-package-id
+            gm3_art, _ = self._make_candidate(root, base, "gamemapper", "0.1.0-dev.3", "dev", "0x8a", pkg_map)
+            with patch.object(catalog, "ROOT", root), patch.object(catalog.subprocess, "check_output", side_effect=fake_aapt):
+                # Deterministic resolver assigns 0x8a for Game Mapper DEV3 repair
+                resolved = catalog.resolve_module_package_id(base_dir, build, "gamemapper", "aapt2", ota_dir=ota_dir)
+                self.assertEqual("0x8a", resolved)
+
+                # Publish DEV3 at 0x8a -> SUCCEEDS, preserves Workspace Manager 0x89 untouched!
+                catalog.publish_module(gm3_art, ota, build, "gamemapper", self.SIGNER, aapt2="aapt2")
+                self.assertEqual(workspace_stable_before, (ota_dir / "index.json").read_bytes())
+
+                # Subsequent Game Mapper DEV4/Stable MUST keep 0x8a (cannot shift to 0x8b!)
+                gm4_bad, _ = self._make_candidate(root, base, "gamemapper", "0.1.0-dev.4", "dev", "0x8b", pkg_map)
+                with self.assertRaisesRegex(ValueError, "package ID change"):
+                    catalog.publish_module(gm4_bad, ota, build, "gamemapper", self.SIGNER, aapt2="aapt2")
+
+                gm_stable, _ = self._make_candidate(root, base, "gamemapper", "0.1.0", "stable", "0x8a", pkg_map)
+                catalog.publish_module(gm_stable, ota, build, "gamemapper", self.SIGNER, aapt2="aapt2")
+
+            reservations = catalog.load_json(ota_dir / catalog.RESOURCE_PACKAGE_IDS_FILE)
+            self.assertEqual("0x89", reservations["allocations"]["workspace"]["packageId"])
+            self.assertEqual("0x8a", reservations["allocations"]["gamemapper"]["packageId"])
+            # Installing Workspace Manager + Game Mapper together has zero collision!
+            self.assertNotEqual(
+                reservations["allocations"]["workspace"]["packageId"],
+                reservations["allocations"]["gamemapper"]["packageId"],
+            )
+
+    def test_prevents_reuse_of_retired_and_previously_reserved_ids(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            build, base, base_dir, ota, pkg_map = self._setup_env(root)
+            fake_aapt = self._aapt_from_map(pkg_map)
+            ota_dir = ota / "module-updates" / build
+            ota_dir.mkdir(parents=True)
+            # Reserve 0x82 in allocations and retire 0x83 even though neither is currently in index.json/dev-index.json
+            (ota_dir / catalog.RESOURCE_PACKAGE_IDS_FILE).write_bytes(
+                catalog.encode_resource_reservations(
+                    build,
+                    {"legacy_mod": {"packageId": "0x82", "resourcePackage": "com.dexadvanced.app.legacy_mod", "source": "ota"}},
+                    {"0x83": {"moduleId": "retired_mod", "reason": "APK may still be installed on user devices"}},
+                )
+            )
+            new_art, _ = self._make_candidate(root, base, "fresh_mod", "0.1.0-dev.1", "dev", "0x84", pkg_map)
+            with patch.object(catalog, "ROOT", root), patch.object(catalog.subprocess, "check_output", side_effect=fake_aapt):
+                # Must skip 0x80 (bypass), 0x81 (displaycontrol), 0x82 (reserved), 0x83 (retired) -> 0x84!
+                self.assertEqual(
+                    "0x84",
+                    catalog.resolve_module_package_id(base_dir, build, "fresh_mod", "aapt2", ota_dir=ota_dir),
+                )
+                # Attempting to publish using retired 0x83 or reserved 0x82 MUST fail
+                bad_retired, _ = self._make_candidate(root, base, "fresh_mod", "0.1.0-dev.1", "dev", "0x83", pkg_map)
+                with self.assertRaisesRegex(ValueError, "retired"):
+                    catalog.publish_module(bad_retired, ota, build, "fresh_mod", self.SIGNER, aapt2="aapt2")
+                bad_reserved, _ = self._make_candidate(root, base, "fresh_mod", "0.1.0-dev.1", "dev", "0x82", pkg_map)
+                with self.assertRaisesRegex(ValueError, "collision"):
+                    catalog.publish_module(bad_reserved, ota, build, "fresh_mod", self.SIGNER, aapt2="aapt2")
+                catalog.publish_module(new_art, ota, build, "fresh_mod", self.SIGNER, aapt2="aapt2")
+
+    def test_concurrent_publications_cannot_allocate_same_id(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            build, base, base_dir, ota, pkg_map = self._setup_env(root)
+            fake_aapt = self._aapt_from_map(pkg_map)
+            ota_dir = ota / "module-updates" / build
+            ota_dir.mkdir(parents=True)
+
+            # Simulate two concurrent build jobs both resolving 0x82 before either publishes
+            art_a, _ = self._make_candidate(root, base, "mod_first", "0.1.0-dev.1", "dev", "0x82", pkg_map)
+            art_b, _ = self._make_candidate(root, base, "mod_second", "0.1.0-dev.1", "dev", "0x82", pkg_map)
+
+            with patch.object(catalog, "ROOT", root), patch.object(catalog.subprocess, "check_output", side_effect=fake_aapt):
+                # First publisher acquires catalog lock and publishes 0x82
+                catalog.publish_module(art_a, ota, build, "mod_first", self.SIGNER, aapt2="aapt2")
+                before_dev = (ota_dir / "dev-index.json").read_bytes()
+                before_res = (ota_dir / catalog.RESOURCE_PACKAGE_IDS_FILE).read_bytes()
+
+                # Second concurrent publisher re-reads under catalog lock and MUST be rejected cleanly!
+                with self.assertRaisesRegex(ValueError, "collision"):
+                    catalog.publish_module(art_b, ota, build, "mod_second", self.SIGNER, aapt2="aapt2")
+                self.assertEqual(before_dev, (ota_dir / "dev-index.json").read_bytes())
+                self.assertEqual(before_res, (ota_dir / catalog.RESOURCE_PACKAGE_IDS_FILE).read_bytes())
+
+    def test_rejects_missing_malformed_or_unverifiable_resource_tables(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            build, base, _, ota, pkg_map = self._setup_env(root)
+            art, entry = self._make_candidate(root, base, "broken_mod", "0.1.0-dev.1", "dev", "0x82", pkg_map)
+            apk_key = str(art / entry["filename"])
+
+            # Missing aapt2 argument -> rejected
+            with self.assertRaisesRegex(ValueError, "aapt2"):
+                catalog.publish_module(art, ota, build, "broken_mod", self.SIGNER, aapt2=None)
+
+            # Empty resource table -> rejected
+            pkg_map[apk_key] = (None, "0x82")
+            with patch.object(catalog.subprocess, "check_output", side_effect=self._aapt_from_map(pkg_map)):
+                with self.assertRaisesRegex(ValueError, "malformed"):
+                    catalog.publish_module(art, ota, build, "broken_mod", self.SIGNER, aapt2="aapt2")
+
+            # Mismatched resource ID prefix (0x99 vs package 0x82) -> rejected
+            pkg_map[apk_key] = ("MISMATCH", "0x82")
+            with patch.object(catalog.subprocess, "check_output", side_effect=self._aapt_from_map(pkg_map)):
+                with self.assertRaisesRegex(ValueError, "does not match package ID"):
+                    catalog.publish_module(art, ota, build, "broken_mod", self.SIGNER, aapt2="aapt2")
+
+            # aapt2 execution failure -> rejected
+            del pkg_map[apk_key]
+            with patch.object(catalog.subprocess, "check_output", side_effect=self._aapt_from_map(pkg_map)):
+                with self.assertRaisesRegex(ValueError, "failed to inspect"):
+                    catalog.publish_module(art, ota, build, "broken_mod", self.SIGNER, aapt2="aapt2")
+

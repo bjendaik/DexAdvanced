@@ -221,12 +221,17 @@ class PublishTest(unittest.TestCase):
                 if notes is None:
                     self.assertEqual("", body)
                 else:
-                    self.assertIn("## Tiếng Việt", body)
-                    self.assertIn("- Xem ghi chú phát hành.", body)
-                    self.assertIn("## English", body)
+                    self.assertIn("Release date: 2026-12-17", body)
+                    self.assertIn("## Features", body)
                     self.assertIn("- Show release notes.", body)
-                    self.assertIn("## en-GB", body)
-                    self.assertNotIn("### Fixes", body)
+                    self.assertNotIn("Tiếng Việt", body)
+                    self.assertNotIn("Xem ghi chú phát hành.", body)
+                    self.assertNotIn("Browse the changelog.", body)
+                    self.assertNotIn("## Fixes", body)
+                    self.assertEqual(notes, catalog.load_json(self.source / "catalog.json")["releaseNotes"])
+                    self.assertEqual(notes, catalog.bundled_release_notes(
+                        self.source / "DexAdvanced-base.apk", notes["version"]
+                    )["releaseNotes"])
 
 
 if __name__ == "__main__":
