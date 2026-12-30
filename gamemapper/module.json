@@ -5,31 +5,31 @@
     "en": "Game Mapper",
     "vi": "Ánh xạ phím chơi game"
   },
-  "version": "0.1.0-dev.2",
+  "version": "0.1.0-dev.3",
   "releaseNotes": {
-    "version": "0.1.0-dev.2",
+    "version": "0.1.0-dev.3",
     "releaseDate": "2026-12-30",
     "translations": {
       "en": {
         "features": [],
         "fixes": [
-          "Removed the bottom Mapping Editor toolbar that was covered by the Samsung DeX taskbar and consolidated all editor actions (Add, Edit, Remove, Cancel, Save) into one unified top floating toolbar.",
-          "Repositioned the Add Control menu to open downward below the top toolbar and anchored the control inspector cleanly beneath the toolbar with bounded scrolling."
+          "Assigned Game Mapper a dedicated unique Android resource package ID (0x8a) to permanently eliminate the 0x89 resource table collision with Workspace Manager Stable.",
+          "Restored normal Workspace Manager text, icon, button, and layout rendering when Game Mapper is installed alongside Workspace Manager without modifying Workspace Manager."
         ],
         "improvements": [
-          "Added responsive toolbar adaptation (single horizontal row on wide DeX windows, balanced two-row layout and 2x2 Add menu on narrow windows) respecting real display bounds and system insets.",
-          "Added compact icons and localized labels across the unified top toolbar while preserving primary Save styling, destructive Remove styling, selection gating, and all existing mapping coordinates and profiles."
+          "Added permanent per-Base Build ID resource package ID reservation and cross-channel AAPT2 verification across Base-bundled, Stable, and DEV OTA modules to prevent future split resource collisions.",
+          "Preserved the unified DEV2 top Mapping Editor toolbar, saved game profiles, mapping coordinates, multi-touch injection, and in-place Module Center OTA updates."
         ]
       },
       "vi": {
         "features": [],
         "fixes": [
-          "Gỡ bỏ hoàn toàn thanh công cụ phía dưới bị thanh tác vụ Samsung DeX che khuất và hợp nhất toàn bộ thao tác chỉnh ánh xạ (Thêm, Chỉnh, Xóa, Hủy, Lưu) vào một thanh công cụ nổi duy nhất ở phía trên.",
-          "Điều chỉnh danh sách Thêm nút mở xuống dưới thanh công cụ trên và cố định khung chỉnh nút ngay bên dưới thanh công cụ để không che khuất hay tràn màn hình."
+          "Cấp phát Android resource package ID riêng duy nhất (0x8a) cho Ánh xạ phím chơi game nhằm khắc phục triệt để xung đột bảng tài nguyên 0x89 với Quản lý không gian làm việc bản Stable.",
+          "Khôi phục hiển thị văn bản, biểu tượng, nút bấm và bố cục bình thường của Quản lý không gian làm việc khi cài song song Ánh xạ phím chơi game mà không thay đổi Quản lý không gian làm việc."
         ],
         "improvements": [
-          "Tự động thích ứng bố cục thanh công cụ (một hàng ngang gọn trên cửa sổ DeX rộng; hai hàng cân đối và lưới 2×2 cho menu Thêm nút trên cửa sổ hẹp) theo kích thước hiển thị và vùng lề hệ thống thực tế.",
-          "Bổ sung biểu tượng gọn và nhãn song ngữ ngắn gọn trên thanh công cụ hợp nhất, giữ nổi bật nút Lưu chính, phân biệt rõ nút Xóa, vô hiệu hóa Chỉnh/Xóa khi chưa chọn điểm và bảo toàn toàn bộ tọa độ ánh xạ cùng hồ sơ đã lưu."
+          "Bổ sung cơ chế giữ chỗ resource package ID bền vững theo Base Build ID và kiểm tra AAPT2 xuyên kênh (Base, Stable, DEV) để ngăn xung đột tài nguyên cho các module OTA về sau.",
+          "Giữ nguyên thanh công cụ Chỉnh ánh xạ phía trên của DEV2, toàn bộ hồ sơ trò chơi, tọa độ ánh xạ, điều khiển đa điểm và khả năng cập nhật trực tiếp qua Trung tâm module."
         ]
       }
     }
