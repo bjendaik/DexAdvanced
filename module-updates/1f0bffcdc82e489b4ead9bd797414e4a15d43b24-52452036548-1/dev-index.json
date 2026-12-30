@@ -501,6 +501,70 @@
           }
         }
       }
+    },
+    {
+      "id": "workspace",
+      "title": "Workspace Manager",
+      "description": "Create and launch Samsung DeX application workspaces with saved target displays and window layouts.",
+      "version": "0.1.0-dev.1",
+      "releaseState": "dev",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.management": 1,
+        "display.dex_session": 1,
+        "diagnostics": 1
+      },
+      "resources": [],
+      "permissions": [
+        "SHIZUKU"
+      ],
+      "capabilities": [
+        "workspace.profiles",
+        "workspace.layout_launch",
+        "workspace.window_bounds"
+      ],
+      "category": "display",
+      "entryClass": "com.dexadvanced.lab.workspace.WorkspaceFeatureEntry",
+      "iconName": "ic_workspace",
+      "titleTranslations": {
+        "en": "Workspace Manager",
+        "vi": "Không gian làm việc"
+      },
+      "descriptionTranslations": {
+        "en": "Create and launch Samsung DeX application workspaces with saved target displays and window layouts.",
+        "vi": "Tạo và mở các không gian làm việc trên Samsung DeX với màn hình đích và bố cục cửa sổ đã lưu."
+      },
+      "filename": "DexAdvanced-workspace.apk",
+      "size": 641130,
+      "sha256": "1bb597736ef24d6c135c00b58ec15013e488eafadcefc200dc72311ec3e03241",
+      "releaseNotes": {
+        "version": "0.1.0-dev.1",
+        "releaseDate": "2026-12-30",
+        "translations": {
+          "en": {
+            "features": [
+              "Introduced Workspace Manager for Samsung DeX.",
+              "Added application profile creation and management.",
+              "Added target display selection, window layout configuration, and grouped application launching.",
+              "Introduced a responsive Material 3 interface with Vietnamese and English localization."
+            ],
+            "fixes": [],
+            "improvements": []
+          },
+          "vi": {
+            "features": [
+              "Giới thiệu module Không gian làm việc dành cho Samsung DeX.",
+              "Hỗ trợ tạo và quản lý hồ sơ ứng dụng.",
+              "Hỗ trợ lựa chọn màn hình đích, cấu hình bố cục và mở nhóm ứng dụng.",
+              "Giao diện responsive Material 3 hỗ trợ tiếng Việt và tiếng Anh."
+            ],
+            "fixes": [],
+            "improvements": []
+          }
+        }
+      }
     }
   ]
 }
