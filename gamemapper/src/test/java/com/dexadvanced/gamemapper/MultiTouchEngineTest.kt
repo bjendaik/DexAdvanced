@@ -279,4 +279,132 @@ class MultiTouchEngineTest {
         assertFalse(lastEnabled)
         assertEquals(0, engine.activeTouchCount())
     }
+
+    @Test
+    fun lookBoundaryWrap_appliesOnlyRemainderDeltaWithoutDoubleStepJump() {
+        val frames = mutableListOf<MultiTouchEngine.TouchEventFrame>()
+        val sched = FakeScheduler()
+        val look = MappingControl.Look(
+            id = "look",
+            centerX = 0.5f,
+            centerY = 0.5f,
+            widthNorm = 0.2f, // 200px wide on 1000x1000 => [400..600], center = 500
+            heightNorm = 0.2f,
+            sensitivityMultiplier = 1.0f,
+        )
+        val engine = MultiTouchEngine(
+            emitter = { frames.add(it); true },
+            scheduler = sched.scheduler,
+            clock = { sched.nowMs },
+        )
+        engine.configureSession(
+            sampleProfile(listOf(look)),
+            testBounds(1000, 1000),
+            focusValid = true,
+        )
+
+        // Gain = 1.0 * 1.0 * 1.6 = 1.6. dx = 70 => stepX = 112px from center 500 => nextX = 612 (past right edge 600).
+        // Edge = 600, remainder = +12px. After re-anchoring at 500, final x must be 512 (NOT 500 + 112 = 612!).
+        engine.onRelativeMouseMove(70, 0)
+
+        val moveFrames = frames.filter { it.action == MultiTouchEngine.ACTION_MOVE }
+        assertTrue(moveFrames.size >= 2)
+        assertEquals(600f, moveFrames.first().pointers[0].x, 0.5f)
+        assertEquals(512f, moveFrames.last().pointers[0].x, 0.5f)
+    }
+
+    @Test
+    fun synDroppedAndRepeatedMoveFailure_recoverPointersWithoutStuckTouches() {
+        val frames = mutableListOf<MultiTouchEngine.TouchEventFrame>()
+        val sched = FakeScheduler()
+        var allowEmit = true
+        val controls = listOf(
+            MappingControl.Wasd(id = "wasd"),
+            MappingControl.TapHold(id = "jump", binding = InputBindings.SPACE),
+            MappingControl.Look(id = "look"),
+        )
+        val engine = MultiTouchEngine(
+            emitter = { frame ->
+                frames.add(frame)
+                if (frame.action == MultiTouchEngine.ACTION_CANCEL) true else allowEmit
+            },
+            scheduler = sched.scheduler,
+            clock = { sched.nowMs },
+        )
+        engine.configureSession(sampleProfile(controls), testBounds(), focusValid = true)
+
+        // Hold W + Space + Look, then simulate SYN_DROPPED
+        engine.onEvdevKeyOrButton(InputBindings.EVDEV_W, 1)
+        engine.onEvdevKeyOrButton(InputBindings.EVDEV_SPACE, 1)
+        engine.onRelativeMouseMove(8, 0)
+        assertEquals(3, engine.activeTouchCount())
+
+        engine.onInputSyncDropped()
+        assertEquals(0, engine.activeTouchCount())
+        assertEquals(MultiTouchEngine.ACTION_CANCEL, frames.last().action)
+
+        // Pressing W again immediately works because pressedEvdevCodes was also cleared
+        engine.onEvdevKeyOrButton(InputBindings.EVDEV_W, 1)
+        assertEquals(1, engine.activeTouchCount())
+
+        // Simulate repeated injection failure on MOVE -> must auto-cancel & recover after 3 failures
+        allowEmit = false
+        engine.onRelativeMouseMove(5, 0) // DOWN fails (not added)
+        engine.onEvdevKeyOrButton(InputBindings.EVDEV_D, 1) // MOVE #1 fails
+        engine.onEvdevKeyOrButton(InputBindings.EVDEV_D, 0) // MOVE #2 fails
+        engine.onEvdevKeyOrButton(InputBindings.EVDEV_A, 1) // MOVE #3 fails -> triggers releaseAllLocked()
+        assertEquals(0, engine.activeTouchCount())
+        assertEquals(MultiTouchEngine.ACTION_CANCEL, frames.last().action)
+    }
+
+    @Test
+    fun emergencyF9UnlockWorksWithoutFocus_andEditorPauseResumeRestoresMapping() {
+        val frames = mutableListOf<MultiTouchEngine.TouchEventFrame>()
+        val sched = FakeScheduler()
+        var releasedFlag = false
+        val controls = listOf(
+            MappingControl.TapHold(id = "fire", binding = InputBindings.LMB),
+            MappingControl.TapHold(id = "aim", binding = InputBindings.RMB),
+            MappingControl.TapHold(id = "mid", binding = InputBindings.MMB),
+        )
+        val engine = MultiTouchEngine(
+            emitter = { frames.add(it); true },
+            scheduler = sched.scheduler,
+            clock = { sched.nowMs },
+            callbacks = object : MultiTouchEngine.EngineCallbacks {
+                override fun onCursorReleasedChanged(released: Boolean) { releasedFlag = released }
+            },
+        )
+        engine.configureSession(sampleProfile(controls), testBounds(), focusValid = true)
+
+        // Multi-button mouse mapping (LMB + RMB + MMB)
+        engine.onEvdevKeyOrButton(InputBindings.EVDEV_BTN_LEFT, 1)
+        engine.onEvdevKeyOrButton(InputBindings.EVDEV_BTN_RIGHT, 1)
+        engine.onEvdevKeyOrButton(InputBindings.EVDEV_BTN_MIDDLE, 1)
+        assertEquals(3, engine.activeTouchCount())
+        assertTrue(engine.matchedMappingEventCount() >= 3L)
+
+        // Opening editor pauses & releases all active touches
+        engine.setEditingPaused(true)
+        assertEquals(0, engine.activeTouchCount())
+        assertTrue(engine.isEditingPaused())
+
+        // Closing editor resumes mapping cleanly
+        engine.setEditingPaused(false)
+        assertFalse(engine.isEditingPaused())
+        engine.onEvdevKeyOrButton(InputBindings.EVDEV_BTN_LEFT, 0)
+        engine.onEvdevKeyOrButton(InputBindings.EVDEV_BTN_LEFT, 1)
+        assertEquals(1, engine.activeTouchCount())
+
+        // Focus lost -> F9 emergency unlock MUST still release cursor, but second F9 won't re-lock without focus!
+        engine.updateBoundsAndFocus(testBounds(), focused = false)
+        engine.onEvdevKeyOrButton(InputBindings.EVDEV_F9, 1)
+        engine.onEvdevKeyOrButton(InputBindings.EVDEV_F9, 0)
+        assertTrue(releasedFlag)
+        assertTrue(engine.isCursorReleasedByUser())
+
+        engine.onEvdevKeyOrButton(InputBindings.EVDEV_F9, 1)
+        engine.onEvdevKeyOrButton(InputBindings.EVDEV_F9, 0)
+        assertTrue(engine.isCursorReleasedByUser()) // Still released while unfocused
+    }
 }

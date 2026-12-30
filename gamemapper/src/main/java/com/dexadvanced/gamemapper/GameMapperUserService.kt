@@ -28,6 +28,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -35,6 +36,8 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
+import kotlin.math.min
 import kotlin.system.exitProcess
 
 /**
@@ -52,6 +55,21 @@ class GameMapperUserService @JvmOverloads constructor(
     private val context: Context? = null,
 ) : IGameMapperService.Stub() {
 
+    private data class MultiControlHandles(
+        val binder: IBinder? = null,
+        val descriptor: String = "",
+        val ifaceClass: Class<*>? = null,
+        val manager: Any? = null,
+        val forceHideMethod: Method? = null,
+        val methodSignature: String = "",
+        val transientError: Boolean = false,
+        val error: String = "",
+    ) {
+        val binderAlive: Boolean get() = binder != null && binder.isBinderAlive
+        val descriptorOk: Boolean get() = descriptor == MULTICONTROL_DESCRIPTOR
+        val available: Boolean get() = binderAlive && descriptorOk && manager != null && forceHideMethod != null
+    }
+
     private val ownerUid: Int = context?.applicationInfo?.uid ?: -1
     private val lock = Any()
     private val evdevLock = Any()
@@ -66,31 +84,51 @@ class GameMapperUserService @JvmOverloads constructor(
     private val listenerHandler = Handler(listenerThread.looper)
 
     @Volatile private var shellInput: ShellInput? = null
-    @Volatile private var multiControlObj: Any? = null
-    @Volatile private var forceHideCursorMethod: Method? = null
+    @Volatile private var cachedMultiControl: MultiControlHandles? = null
+    @Volatile private var forceHideRuntimeVerified: Boolean = false
     @Volatile private var cursorHideActive: Boolean = false
+    @Volatile private var cursorHideRuntimeStatus: String = "idle"
+    @Volatile private var cursorConfinementRuntimeStatus: String = "idle"
+    @Volatile private var lastCursorError: String = ""
     @Volatile private var lastRecenterElapsedMs: Long = 0L
+    @Volatile private var accumulatedLockDriftX: Int = 0
+    @Volatile private var accumulatedLockDriftY: Int = 0
 
     // Active session state
     @Volatile private var sessionRunning: Boolean = false
+    private var editingPaused: Boolean = false
     private var activeProfile: GameProfile? = null
     private var activeDisplayId: Int = Display.INVALID_DISPLAY
     private var activeBounds: GameBounds? = null
+    private var activeFocusReason: String = ""
     private var activePhase: SessionPhase = SessionPhase.IDLE
     private var endReason: String = "none"
     private var clientToken: IBinder? = null
     private var clientDeathRecipient: IBinder.DeathRecipient? = null
     private var callback: IGameMapperCallback? = null
 
-    private val injectionErrorCount = AtomicLong(0L)
+    // Sanitized aggregate counters (zero keystroke text or coordinate logging)
+    private val receivedKeyDownCount = AtomicLong(0L)
+    private val receivedKeyUpCount = AtomicLong(0L)
+    private val receivedMouseEventCount = AtomicLong(0L)
+    private val synDroppedCount = AtomicLong(0L)
+    private val injectionAttemptCount = AtomicLong(0L)
+    private val injectionAcceptedCount = AtomicLong(0L)
+    private val injectionFailedCount = AtomicLong(0L)
     @Volatile private var lastInjectionError: String = ""
 
     // Evdev blocking readers (only active during a running session!)
     private val evdevEnabled = AtomicBoolean(false)
     private val evdevStreams = ConcurrentHashMap<String, FileInputStream>()
     private val evdevThreads = ConcurrentHashMap<String, Thread>()
+    private val evdevRoles = ConcurrentHashMap<String, EvdevInputParser.DeviceRole>()
+    @Volatile private var detectedKeyboardsCount: Int = 0
+    @Volatile private var detectedMiceCount: Int = 0
+    @Volatile private var inputReaderFailures: String = ""
 
     private var focusWatchTask: ScheduledFuture<*>? = null
+    private var hotplugRescanTask1: ScheduledFuture<*>? = null
+    private var hotplugRescanTask2: ScheduledFuture<*>? = null
     private var displayListener: DisplayManager.DisplayListener? = null
     private var inputDeviceListener: InputManager.InputDeviceListener? = null
 
@@ -170,46 +208,222 @@ class GameMapperUserService @JvmOverloads constructor(
         return runCatching { ShellInput().also { shellInput = it } }.getOrNull()
     }
 
-    private fun resolveMultiControl(): Boolean {
-        if (multiControlObj != null && forceHideCursorMethod != null) return true
-        return runCatching {
+    private fun unwrapThrowable(t: Throwable): Throwable {
+        var cur = t
+        var depth = 0
+        while (cur is InvocationTargetException && cur.targetException != null && depth < 5) {
+            cur = cur.targetException
+            depth++
+        }
+        return cur
+    }
+
+    private fun formatError(t: Throwable): String {
+        val root = unwrapThrowable(t)
+        val msg = root.message?.trim().orEmpty()
+        return if (msg.isNotEmpty()) "${root.javaClass.simpleName}: ${msg.take(96)}" else root.javaClass.simpleName
+    }
+
+    /**
+     * Independently resolves Samsung `IMultiControlManager.forceHideCursor(boolean)` via reflection,
+     * checking both the public interface and proxy methods and verifying Binder liveness & descriptor.
+     * Distinguishes transient Binder errors from genuine firmware unsupport.
+     */
+    private fun resolveMultiControlHandles(forceRefresh: Boolean = false): MultiControlHandles {
+        if (!forceRefresh) {
+            val cached = cachedMultiControl
+            if (cached != null && cached.available) return cached
+        }
+        return try {
             val sm = Class.forName("android.os.ServiceManager")
             val binder = sm.getMethod("getService", String::class.java).invoke(null, "multicontrol") as? IBinder
-                ?: return@runCatching false
-            if (!binder.isBinderAlive) return@runCatching false
-            val desc = runCatching { binder.interfaceDescriptor }.getOrNull()
-            if (desc != "com.samsung.android.multicontrol.IMultiControlManager") return@runCatching false
-            val stub = Class.forName("com.samsung.android.multicontrol.IMultiControlManager\$Stub")
-            val iface = stub.getMethod("asInterface", IBinder::class.java).invoke(null, binder) ?: return@runCatching false
-            val method = iface.javaClass.methods.firstOrNull { m ->
+                ?: return MultiControlHandles(error = "service_not_found").also { cachedMultiControl = null }
+            if (!binder.isBinderAlive) {
+                return MultiControlHandles(binder = binder, transientError = true, error = "binder_not_alive")
+                    .also { cachedMultiControl = null }
+            }
+            val descriptor = runCatching { binder.interfaceDescriptor.orEmpty() }.getOrElse { err ->
+                return MultiControlHandles(
+                    binder = binder,
+                    transientError = true,
+                    error = "descriptor_err:${formatError(err)}",
+                ).also { cachedMultiControl = null }
+            }
+            if (descriptor != MULTICONTROL_DESCRIPTOR) {
+                return MultiControlHandles(
+                    binder = binder,
+                    descriptor = descriptor,
+                    error = "unexpected_descriptor:$descriptor",
+                ).also { cachedMultiControl = null }
+            }
+            val ifaceClass = runCatching { Class.forName(MULTICONTROL_DESCRIPTOR) }.getOrNull()
+            val stubClass = Class.forName("$MULTICONTROL_DESCRIPTOR\$Stub")
+            val manager = stubClass.getMethod("asInterface", IBinder::class.java).invoke(null, binder)
+                ?: return MultiControlHandles(
+                    binder = binder,
+                    descriptor = descriptor,
+                    ifaceClass = ifaceClass,
+                    transientError = true,
+                    error = "asInterface_null",
+                ).also { cachedMultiControl = null }
+
+            val candidateMethods = buildList<Method> {
+                ifaceClass?.methods?.let { addAll(it) }
+                addAll(manager.javaClass.methods)
+            }
+            val method = candidateMethods.firstOrNull { m ->
                 m.name == "forceHideCursor" &&
                     m.parameterTypes.size == 1 &&
-                    m.parameterTypes[0] == Boolean::class.javaPrimitiveType
-            } ?: return@runCatching false
-            multiControlObj = iface
-            forceHideCursorMethod = method
-            true
-        }.getOrDefault(false)
+                    (m.parameterTypes[0] == Boolean::class.javaPrimitiveType || m.parameterTypes[0].name == "boolean")
+            }
+            if (method == null) {
+                return MultiControlHandles(
+                    binder = binder,
+                    descriptor = descriptor,
+                    ifaceClass = ifaceClass,
+                    manager = manager,
+                    error = "forceHideCursor_method_missing",
+                ).also { cachedMultiControl = null }
+            }
+            runCatching { method.isAccessible = true }
+            val sig = "IMultiControlManager.${method.name}(boolean)"
+            MultiControlHandles(
+                binder = binder,
+                descriptor = descriptor,
+                ifaceClass = ifaceClass,
+                manager = manager,
+                forceHideMethod = method,
+                methodSignature = sig,
+            ).also { cachedMultiControl = it }
+        } catch (t: Throwable) {
+            val root = unwrapThrowable(t)
+            val isMissingClass = root is ClassNotFoundException || root is NoSuchMethodException
+            MultiControlHandles(
+                transientError = !isMissingClass,
+                error = formatError(root),
+            ).also { cachedMultiControl = null }
+        }
+    }
+
+    private fun inspectMultiControlConflict(mc: MultiControlHandles): String {
+        val manager = mc.manager ?: return "service_unavailable"
+        return runCatching {
+            val parts = mutableListOf<String>()
+            val isAllowed = manager.javaClass.methods.firstOrNull { it.name == "isAllowed" && it.parameterCount == 0 }
+            if (isAllowed != null) {
+                runCatching { isAllowed.isAccessible = true }
+                parts.add("isAllowed=${runCatching { isAllowed.invoke(manager) }.getOrElse { "err" }}")
+            }
+            val proto = manager.javaClass.methods.firstOrNull { it.name == "getProtocolVersion" && it.parameterCount == 0 }
+            if (proto != null) {
+                runCatching { proto.isAccessible = true }
+                parts.add("proto=${runCatching { proto.invoke(manager) }.getOrElse { "err" }}")
+            }
+            parts.joinToString(",").ifBlank { "none_detected" }
+        }.getOrDefault("unknown")
+    }
+
+    private fun invokeForceHideCursor(mc: MultiControlHandles, hide: Boolean): String? {
+        val manager = mc.manager ?: return "IMultiControlManager unavailable"
+        val method = mc.forceHideMethod ?: return "forceHideCursor(boolean) unavailable"
+        return try {
+            method.isAccessible = true
+            method.invoke(manager, hide)
+            null
+        } catch (t: Throwable) {
+            formatError(t)
+        }
+    }
+
+    /**
+     * Bounded retry (up to 3 attempts, 40ms/100ms backoff) on reveal (`hide = false`) so a
+     * transient Binder glitch never leaves the Samsung system cursor permanently hidden.
+     * Single attempt on hide (`hide = true`) to fail gracefully without fighting other controllers.
+     */
+    private fun invokeForceHideCursorWithRetry(
+        mc: MultiControlHandles,
+        hide: Boolean,
+        maxAttempts: Int,
+    ): String? {
+        val attempts = maxAttempts.coerceIn(1, 3)
+        var current = mc
+        var lastErr: String? = null
+        for (i in 0 until attempts) {
+            val err = invokeForceHideCursor(current, hide)
+            if (err == null) return null
+            lastErr = err
+            if (i + 1 < attempts) {
+                val backoffMs = if (i == 0) 40L else 100L
+                runCatching { Thread.sleep(backoffMs) }
+                current = resolveMultiControlHandles(forceRefresh = true)
+                if (!current.available) break
+            }
+        }
+        return lastErr
     }
 
     private fun applyCursorHideLocked(hide: Boolean) {
-        if (hide == cursorHideActive) return
-        if (!resolveMultiControl()) {
-            cursorHideActive = false
+        if (!hide && !cursorHideActive) {
+            cursorHideRuntimeStatus = "inactive"
+            cursorConfinementRuntimeStatus = "idle"
+            accumulatedLockDriftX = 0
+            accumulatedLockDriftY = 0
             return
         }
-        val obj = multiControlObj ?: return
-        val method = forceHideCursorMethod ?: return
-        val ok = runCatching {
-            method.invoke(obj, hide)
-            true
-        }.getOrDefault(false)
-        cursorHideActive = if (hide) ok else false
+        if (hide && cursorHideActive) return
+
+        val mc = resolveMultiControlHandles(forceRefresh = !hide)
+        if (!mc.available) {
+            cursorHideActive = false
+            cursorHideRuntimeStatus = if (mc.transientError) "transient_error" else "unsupported"
+            cursorConfinementRuntimeStatus = "idle"
+            if (mc.error.isNotBlank()) lastCursorError = mc.error
+            return
+        }
+
+        if (hide) {
+            val conflict = inspectMultiControlConflict(mc)
+            if (conflict.startsWith("ACTIVE", ignoreCase = true)) {
+                cursorHideActive = false
+                cursorHideRuntimeStatus = "conflict"
+                cursorConfinementRuntimeStatus = "idle"
+                lastCursorError = "multicontrol_conflict:$conflict"
+                return
+            }
+        }
+
+        val err = invokeForceHideCursorWithRetry(mc, hide = hide, maxAttempts = if (hide) 1 else 3)
+        if (err == null) {
+            cursorHideActive = hide
+            forceHideRuntimeVerified = true
+            cursorHideRuntimeStatus = if (hide) "active" else "inactive"
+            if (!hide) {
+                cursorConfinementRuntimeStatus = "idle"
+                accumulatedLockDriftX = 0
+                accumulatedLockDriftY = 0
+            } else {
+                accumulatedLockDriftX = 0
+                accumulatedLockDriftY = 0
+                cursorConfinementRuntimeStatus = if (ensureShellInput() != null) "ready" else "limited_hide_only"
+            }
+        } else {
+            lastCursorError = "${if (hide) "hide" else "restore"}:$err"
+            cursorHideRuntimeStatus = if (hide) "failed" else "restore_failed"
+            if (hide) {
+                cursorHideActive = false
+                cursorConfinementRuntimeStatus = "idle"
+            } else {
+                // Clear local active flag after bounded restore retries so state never gets stuck looping.
+                cursorHideActive = false
+                cursorConfinementRuntimeStatus = "idle"
+            }
+        }
     }
 
     override fun probeCapabilities(targetDisplayId: Int): String = withShellIdentity {
         val inputReady = ensureShellInput() != null
-        val mcReady = resolveMultiControl()
+        val mc = resolveMultiControlHandles(forceRefresh = true)
+        val mcConflict = if (mc.available) inspectMultiControlConflict(mc) else "service_unavailable"
         val evdevScan = probeEvdevDevices()
         val atmReady = getActivityTaskManager() != null
         val oneUi = readSemPlatformInt()
@@ -221,16 +435,29 @@ class GameMapperUserService @JvmOverloads constructor(
             .put("oneUiPlatform", oneUi)
             .put("shellInputReady", inputReady)
             .put("evdevReadable", evdevScan.readableAny)
-            .put("keyboardNodesCount", evdevScan.keyboards)
-            .put("mouseNodesCount", evdevScan.mice)
+            .put("keyboardNodesCount", evdevScan.detectedKeyboards)
+            .put("readableKeyboardNodesCount", evdevScan.readableKeyboards)
+            .put("mouseNodesCount", evdevScan.detectedMice)
+            .put("readableMouseNodesCount", evdevScan.readableMice)
+            .put("inputProbeError", evdevScan.errorSummary)
             .put("taskStackListenerReady", atmReady)
-            .put("cursorHideSupported", mcReady)
+            .put("multiControlServiceAlive", mc.binderAlive)
+            .put("multiControlDescriptorOk", mc.descriptorOk)
+            .put("forceHideMethodFound", mc.forceHideMethod != null)
+            .put("forceHideRuntimeVerified", forceHideRuntimeVerified)
+            .put("multiControlConflict", mcConflict)
+            .put("cursorHideSupported", mc.available)
             .put("cursorRecenterSupported", inputReady)
+            .put("cursorProbeTransientError", mc.transientError)
+            .put("cursorProbeError", mc.error)
             .put(
                 "detail",
                 "uid=${Process.myUid()},sdk=${Build.VERSION.SDK_INT},oneui=$oneUi," +
-                    "kb=${evdevScan.keyboards},mouse=${evdevScan.mice},evdev=${evdevScan.readableAny}," +
-                    "shellInput=$inputReady,mcHide=$mcReady,atm=$atmReady",
+                    "kb=${evdevScan.readableKeyboards}/${evdevScan.detectedKeyboards}," +
+                    "mouse=${evdevScan.readableMice}/${evdevScan.detectedMice}," +
+                    "evdev=${evdevScan.readableAny},shellInput=$inputReady," +
+                    "mc=${mc.available}(alive=${mc.binderAlive},desc=${mc.descriptorOk},m=${mc.forceHideMethod != null},rt=$forceHideRuntimeVerified)," +
+                    "atm=$atmReady",
             )
             .toString()
     }
@@ -425,8 +652,19 @@ class GameMapperUserService @JvmOverloads constructor(
 
             activeProfile = profile
             activeDisplayId = targetDisplayId
-            injectionErrorCount.set(0L)
+            editingPaused = false
+            receivedKeyDownCount.set(0L)
+            receivedKeyUpCount.set(0L)
+            receivedMouseEventCount.set(0L)
+            synDroppedCount.set(0L)
+            injectionAttemptCount.set(0L)
+            injectionAcceptedCount.set(0L)
+            injectionFailedCount.set(0L)
             lastInjectionError = ""
+            lastCursorError = ""
+            cursorHideRuntimeStatus = "idle"
+            cursorConfinementRuntimeStatus = "idle"
+            inputReaderFailures = ""
             endReason = "none"
             sessionRunning = true
 
@@ -478,12 +716,13 @@ class GameMapperUserService @JvmOverloads constructor(
     override fun setEditingPaused(paused: Boolean) = withShellIdentity {
         synchronized(lock) {
             if (!sessionRunning) return@synchronized
+            editingPaused = paused
             touchEngine.setEditingPaused(paused)
             if (paused) {
                 applyCursorHideLocked(false)
                 activePhase = SessionPhase.PAUSED_EDITING
             } else {
-                // Re-resolve bounds after returning from editor.
+                // Explicitly leave PAUSED_EDITING and re-resolve live game bounds & focus.
                 val pkg = activeProfile?.packageName.orEmpty()
                 activeBounds = resolveGameBoundsInternal(pkg, activeDisplayId)
                 touchEngine.updateBoundsAndFocus(activeBounds, activeBounds?.focused == true)
@@ -527,11 +766,16 @@ class GameMapperUserService @JvmOverloads constructor(
 
     private fun stopSessionLocked(reason: String, notify: Boolean) {
         sessionRunning = false
+        editingPaused = false
         endReason = reason
         activePhase = SessionPhase.STOPPED
 
         focusWatchTask?.cancel(false)
         focusWatchTask = null
+        hotplugRescanTask1?.cancel(false)
+        hotplugRescanTask1 = null
+        hotplugRescanTask2?.cancel(false)
+        hotplugRescanTask2 = null
         unregisterSystemListenersLocked()
         stopEvdevReadersLocked()
         touchEngine.stopSession()
@@ -543,6 +787,7 @@ class GameMapperUserService @JvmOverloads constructor(
         activeProfile = null
         activeDisplayId = Display.INVALID_DISPLAY
         activeBounds = null
+        activeFocusReason = ""
 
         if (notify && cb != null) {
             runCatching { cb.onSessionStateChanged(snap.toJson().toString()) }
@@ -560,6 +805,11 @@ class GameMapperUserService @JvmOverloads constructor(
         callback = null
     }
 
+    private fun hasActiveMouseReader(): Boolean =
+        evdevRoles.values.any {
+            it == EvdevInputParser.DeviceRole.MOUSE || it == EvdevInputParser.DeviceRole.KEYBOARD_AND_MOUSE
+        }
+
     private fun recomputePhaseAndCursorLocked() {
         if (!sessionRunning) {
             activePhase = SessionPhase.STOPPED
@@ -568,8 +818,16 @@ class GameMapperUserService @JvmOverloads constructor(
         }
         val profile = activeProfile
         val bounds = activeBounds
+        val hasReaders = evdevStreams.isNotEmpty()
         val shouldBeActive = when {
-            activePhase == SessionPhase.PAUSED_EDITING -> false
+            editingPaused -> {
+                activePhase = SessionPhase.PAUSED_EDITING
+                false
+            }
+            !hasReaders -> {
+                activePhase = SessionPhase.PAUSED_INPUT
+                false
+            }
             !touchEngine.isMappingEnabledByUser() -> {
                 activePhase = SessionPhase.PAUSED_USER
                 false
@@ -591,26 +849,46 @@ class GameMapperUserService @JvmOverloads constructor(
             profile != null &&
             profile.lockCursorDuringGameplay &&
             !touchEngine.isCursorReleasedByUser() &&
-            resolveMultiControl()
+            hasActiveMouseReader() &&
+            resolveMultiControlHandles().available
         applyCursorHideLocked(wantCursorHide)
     }
 
-    private fun buildSnapshotLocked(): SessionRuntimeSnapshot = SessionRuntimeSnapshot(
-        phase = activePhase,
-        profileId = activeProfile?.id.orEmpty(),
-        packageName = activeProfile?.packageName.orEmpty(),
-        targetDisplayId = activeDisplayId,
-        gameBounds = activeBounds,
-        controlCount = activeProfile?.controls?.size ?: 0,
-        activeTouchCount = touchEngine.activeTouchCount(),
-        injectionErrorCount = injectionErrorCount.get(),
-        lastInjectionError = lastInjectionError,
-        cursorLockRequested = activeProfile?.lockCursorDuringGameplay == true,
-        cursorLockActive = cursorHideActive,
-        cursorReleasedByUser = touchEngine.isCursorReleasedByUser(),
-        mappingEnabledByUser = touchEngine.isMappingEnabledByUser(),
-        endReason = endReason,
-    )
+    private fun buildSnapshotLocked(): SessionRuntimeSnapshot {
+        val failed = injectionFailedCount.get()
+        return SessionRuntimeSnapshot(
+            phase = activePhase,
+            profileId = activeProfile?.id.orEmpty(),
+            packageName = activeProfile?.packageName.orEmpty(),
+            targetDisplayId = activeDisplayId,
+            gameBounds = activeBounds,
+            focusReason = activeFocusReason,
+            controlCount = activeProfile?.controls?.size ?: 0,
+            activeTouchCount = touchEngine.activeTouchCount(),
+            connectedKeyboardsCount = detectedKeyboardsCount,
+            connectedMiceCount = detectedMiceCount,
+            activeEvdevReadersCount = evdevStreams.size,
+            inputReaderFailures = inputReaderFailures,
+            receivedKeyDownCount = receivedKeyDownCount.get(),
+            receivedKeyUpCount = receivedKeyUpCount.get(),
+            receivedMouseEventCount = receivedMouseEventCount.get(),
+            synDroppedCount = synDroppedCount.get(),
+            matchedMappingEventCount = touchEngine.matchedMappingEventCount(),
+            injectionAttemptCount = injectionAttemptCount.get(),
+            injectionAcceptedCount = injectionAcceptedCount.get(),
+            injectionFailedCount = failed,
+            injectionErrorCount = failed,
+            lastInjectionError = lastInjectionError,
+            cursorLockRequested = activeProfile?.lockCursorDuringGameplay == true,
+            cursorLockActive = cursorHideActive,
+            cursorHideRuntimeStatus = cursorHideRuntimeStatus,
+            cursorConfinementRuntimeStatus = cursorConfinementRuntimeStatus,
+            lastCursorError = lastCursorError,
+            cursorReleasedByUser = touchEngine.isCursorReleasedByUser(),
+            mappingEnabledByUser = touchEngine.isMappingEnabledByUser(),
+            endReason = endReason,
+        )
+    }
 
     private fun dispatchSnapshotLocked() {
         val cb = callback ?: return
@@ -623,8 +901,9 @@ class GameMapperUserService @JvmOverloads constructor(
     private fun injectTouchFrame(frame: MultiTouchEngine.TouchEventFrame): Boolean {
         val displayId = activeDisplayId
         if (displayId < 0 || frame.pointers.isEmpty()) return false
+        injectionAttemptCount.incrementAndGet()
         val input = ensureShellInput() ?: run {
-            injectionErrorCount.incrementAndGet()
+            injectionFailedCount.incrementAndGet()
             lastInjectionError = "shell_input_null"
             return false
         }
@@ -663,28 +942,47 @@ class GameMapperUserService @JvmOverloads constructor(
         val mode = if (frame.action == MotionEvent.ACTION_CANCEL) 2 else 0
         return try {
             val ok = input.inject(motion, displayId, mode)
-            if (!ok) {
-                injectionErrorCount.incrementAndGet()
+            if (ok) {
+                injectionAcceptedCount.incrementAndGet()
+            } else {
+                injectionFailedCount.incrementAndGet()
                 lastInjectionError = "inject_returned_false"
             }
             ok
         } catch (t: Throwable) {
-            injectionErrorCount.incrementAndGet()
-            lastInjectionError = t.javaClass.simpleName
+            injectionFailedCount.incrementAndGet()
+            lastInjectionError = formatError(t)
             false
         } finally {
             motion.recycle()
         }
     }
 
-    private fun maybeRecenterLockedCursor() {
-        if (!cursorHideActive || !sessionRunning) return
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastRecenterElapsedMs < 80L) return
+    private fun maybeRecenterLockedCursor(dx: Int, dy: Int) {
+        if (!cursorHideActive || !sessionRunning || activePhase != SessionPhase.ACTIVE) return
+        if (touchEngine.isCursorReleasedByUser()) return
         val bounds = activeBounds ?: return
         if (!bounds.isReliable || !bounds.focused) return
-        val input = ensureShellInput() ?: return
+
+        accumulatedLockDriftX += dx
+        accumulatedLockDriftY += dy
+        val now = SystemClock.elapsedRealtime()
+        val elapsed = now - lastRecenterElapsedMs
+        if (elapsed < MIN_RECENTER_COOLDOWN_MS) return
+
+        val driftThreshold = (min(bounds.contentBounds.width, bounds.contentBounds.height) * 0.2f)
+            .toInt()
+            .coerceIn(48, 220)
+        val driftExceeded = abs(accumulatedLockDriftX) >= driftThreshold || abs(accumulatedLockDriftY) >= driftThreshold
+        if (!driftExceeded && elapsed < PERIODIC_RECENTER_MS) return
+
+        val input = ensureShellInput() ?: run {
+            cursorConfinementRuntimeStatus = "limited_hide_only"
+            return
+        }
         lastRecenterElapsedMs = now
+        accumulatedLockDriftX = 0
+        accumulatedLockDriftY = 0
 
         val cx = (bounds.contentBounds.left + bounds.contentBounds.right) * 0.5f
         val cy = (bounds.contentBounds.top + bounds.contentBounds.bottom) * 0.5f
@@ -706,8 +1004,12 @@ class GameMapperUserService @JvmOverloads constructor(
             0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0,
         )
         try {
-            input.injectMouse(hover, 0, activeDisplayId)
-        } catch (_: Throwable) {
+            val ok = input.injectMouse(hover, 0, activeDisplayId)
+            cursorConfinementRuntimeStatus = if (ok) "active" else "limited_recenter_rejected"
+        } catch (tErr: Throwable) {
+            val msg = formatError(tErr)
+            cursorConfinementRuntimeStatus = "failed:$msg"
+            lastCursorError = "recenter:$msg"
         } finally {
             hover.recycle()
         }
@@ -717,18 +1019,32 @@ class GameMapperUserService @JvmOverloads constructor(
 
     private data class EvdevProbeResult(
         val readableAny: Boolean,
-        val keyboards: Int,
-        val mice: Int,
+        val detectedKeyboards: Int,
+        val readableKeyboards: Int,
+        val detectedMice: Int,
+        val readableMice: Int,
+        val errorSummary: String,
     )
 
+    private fun kernelSysfsWordBits(): Int =
+        if (Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()) 64 else 32
+
+    private fun processInputEventIs64Bit(): Boolean =
+        runCatching { Process.is64Bit() }.getOrElse { Build.SUPPORTED_64_BIT_ABIS.isNotEmpty() }
+
     private fun probeEvdevDevices(): EvdevProbeResult {
-        val nodes = runCatching { File("/sys/class/input").listFiles() }.getOrNull()
-            ?: return EvdevProbeResult(false, 0, 0)
-        val is64Bit = Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()
-        val wordBits = if (is64Bit) 64 else 32
+        val sysDir = File("/sys/class/input")
+        val nodes = runCatching { sysDir.listFiles() }.getOrElse { err ->
+            return EvdevProbeResult(false, 0, 0, 0, 0, "sysfs_list:${formatError(err)}")
+        } ?: return EvdevProbeResult(false, 0, 0, 0, 0, "sysfs_unreadable")
+
+        val wordBits = kernelSysfsWordBits()
         var readable = false
-        var kbCount = 0
-        var mouseCount = 0
+        var detectedKb = 0
+        var readableKb = 0
+        var detectedMouse = 0
+        var readableMouse = 0
+        val errors = LinkedHashSet<String>()
 
         for (node in nodes) {
             val name = node.name
@@ -737,22 +1053,33 @@ class GameMapperUserService @JvmOverloads constructor(
             val evHex = runCatching { File(node, "device/capabilities/ev").readText() }.getOrNull()
             val keyHex = runCatching { File(node, "device/capabilities/key").readText() }.getOrNull()
             val relHex = runCatching { File(node, "device/capabilities/rel").readText() }.getOrNull()
-            val role = EvdevInputParser.classifyDevice(devName, evHex, keyHex, relHex, wordBits)
+            val absHex = runCatching { File(node, "device/capabilities/abs").readText() }.getOrNull()
+            val role = EvdevInputParser.classifyDevice(devName, evHex, keyHex, relHex, wordBits, absHex)
             if (role == EvdevInputParser.DeviceRole.NONE) continue
-            val canOpen = runCatching {
+
+            val isKb = role == EvdevInputParser.DeviceRole.KEYBOARD || role == EvdevInputParser.DeviceRole.KEYBOARD_AND_MOUSE
+            val isMouse = role == EvdevInputParser.DeviceRole.MOUSE || role == EvdevInputParser.DeviceRole.KEYBOARD_AND_MOUSE
+            if (isKb) detectedKb++
+            if (isMouse) detectedMouse++
+
+            val openResult = runCatching {
                 FileInputStream(File("/dev/input/$name")).use { true }
-            }.getOrDefault(false)
-            if (canOpen) {
+            }
+            if (openResult.isSuccess) {
                 readable = true
-                if (role == EvdevInputParser.DeviceRole.KEYBOARD || role == EvdevInputParser.DeviceRole.KEYBOARD_AND_MOUSE) {
-                    kbCount++
-                }
-                if (role == EvdevInputParser.DeviceRole.MOUSE || role == EvdevInputParser.DeviceRole.KEYBOARD_AND_MOUSE) {
-                    mouseCount++
-                }
+                if (isKb) readableKb++
+                if (isMouse) readableMouse++
+            } else {
+                val err = openResult.exceptionOrNull()?.let { formatError(it) } ?: "open_failed"
+                if (errors.size < 4) errors.add("$name:$err")
             }
         }
-        return EvdevProbeResult(readable, kbCount, mouseCount)
+        val errSummary = when {
+            errors.isNotEmpty() -> errors.joinToString("; ")
+            detectedKb == 0 && detectedMouse == 0 -> "no_physical_keyboard_or_mouse"
+            else -> ""
+        }
+        return EvdevProbeResult(readable, detectedKb, readableKb, detectedMouse, readableMouse, errSummary)
     }
 
     private fun startEvdevReadersLocked() = synchronized(evdevLock) {
@@ -766,6 +1093,7 @@ class GameMapperUserService @JvmOverloads constructor(
             runCatching { stream.close() }
         }
         evdevStreams.clear()
+        evdevRoles.clear()
         for ((_, thread) in evdevThreads) {
             runCatching { thread.interrupt() }
         }
@@ -773,82 +1101,121 @@ class GameMapperUserService @JvmOverloads constructor(
     }
 
     private fun attachEvdevDevicesLocked() {
-        val nodes = runCatching { File("/sys/class/input").listFiles() }.getOrNull() ?: return
-        val is64Bit = Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()
-        val wordBits = if (is64Bit) 64 else 32
-        val structSize = if (is64Bit) 24 else 16
+        val nodes = runCatching { File("/sys/class/input").listFiles() }.getOrElse { err ->
+            inputReaderFailures = "sysfs_list:${formatError(err)}"
+            return
+        } ?: run {
+            inputReaderFailures = "sysfs_unreadable"
+            return
+        }
+
+        val wordBits = kernelSysfsWordBits()
+        val is64Bit = processInputEventIs64Bit()
+        val structSize = if (is64Bit) EvdevInputParser.STRUCT_SIZE_64 else EvdevInputParser.STRUCT_SIZE_32
+
+        val livePaths = HashSet<String>()
+        var detectedKb = 0
+        var detectedMouse = 0
+        val errors = LinkedHashSet<String>()
 
         for (node in nodes) {
             val name = node.name
             if (!name.startsWith("event")) continue
             val devPath = "/dev/input/$name"
-            if (evdevStreams.containsKey(devPath)) continue
 
             val devName = runCatching { File(node, "device/name").readText().trim() }.getOrNull()
             val evHex = runCatching { File(node, "device/capabilities/ev").readText() }.getOrNull()
             val keyHex = runCatching { File(node, "device/capabilities/key").readText() }.getOrNull()
             val relHex = runCatching { File(node, "device/capabilities/rel").readText() }.getOrNull()
-            val role = EvdevInputParser.classifyDevice(devName, evHex, keyHex, relHex, wordBits)
+            val absHex = runCatching { File(node, "device/capabilities/abs").readText() }.getOrNull()
+            val role = EvdevInputParser.classifyDevice(devName, evHex, keyHex, relHex, wordBits, absHex)
             if (role == EvdevInputParser.DeviceRole.NONE) continue
 
-            val stream = runCatching { FileInputStream(File(devPath)) }.getOrNull() ?: continue
+            livePaths.add(devPath)
+            if (role == EvdevInputParser.DeviceRole.KEYBOARD || role == EvdevInputParser.DeviceRole.KEYBOARD_AND_MOUSE) {
+                detectedKb++
+            }
+            if (role == EvdevInputParser.DeviceRole.MOUSE || role == EvdevInputParser.DeviceRole.KEYBOARD_AND_MOUSE) {
+                detectedMouse++
+            }
+
+            if (evdevStreams.containsKey(devPath)) {
+                evdevRoles[devPath] = role
+                continue
+            }
+
+            val streamResult = runCatching { FileInputStream(File(devPath)) }
+            val stream = streamResult.getOrNull()
+            if (stream == null) {
+                val err = streamResult.exceptionOrNull()?.let { formatError(it) } ?: "open_failed"
+                if (errors.size < 4) errors.add("$name:$err")
+                continue
+            }
             evdevStreams[devPath] = stream
+            evdevRoles[devPath] = role
 
             val reader = Thread(
                 {
                     runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY) }
-                    val buf = ByteArray(structSize * 16)
-                    var carry = 0
-                    var pendingDx = 0
-                    var pendingDy = 0
+                    val buf = ByteArray(structSize * 32)
+                    val decoder = EvdevInputParser.StreamDecoder(is64Bit)
+                    val eventListener = object : EvdevInputParser.StreamEventListener {
+                        override fun onKey(code: Int, value: Int) {
+                            val isMouseBtn = code >= InputBindings.EVDEV_BTN_LEFT && code <= InputBindings.EVDEV_BTN_EXTRA
+                            if (isMouseBtn) {
+                                if (value == 0 || value == 1) receivedMouseEventCount.incrementAndGet()
+                            } else {
+                                if (value == 1) {
+                                    receivedKeyDownCount.incrementAndGet()
+                                } else if (value == 0) {
+                                    receivedKeyUpCount.incrementAndGet()
+                                }
+                            }
+                            touchEngine.onEvdevKeyOrButton(code, value)
+                        }
+
+                        override fun onRelativeMove(dx: Int, dy: Int) {
+                            receivedMouseEventCount.incrementAndGet()
+                            touchEngine.onRelativeMouseMove(dx, dy)
+                            maybeRecenterLockedCursor(dx, dy)
+                        }
+
+                        override fun onSyncDropped() {
+                            synDroppedCount.incrementAndGet()
+                            touchEngine.onInputSyncDropped()
+                        }
+                    }
+
                     try {
                         while (evdevEnabled.get() && !Thread.currentThread().isInterrupted) {
-                            val n = stream.read(buf, carry, buf.size - carry)
+                            val n = stream.read(buf, 0, buf.size)
                             if (n <= 0) break
-                            val total = carry + n
-                            var pos = 0
-                            while (pos + structSize <= total) {
-                                val ev = if (is64Bit) {
-                                    EvdevInputParser.parseEvent64(buf, pos)
-                                } else {
-                                    EvdevInputParser.parseEvent32(buf, pos)
-                                }
-                                if (ev != null) {
-                                    when (ev.type) {
-                                        EvdevInputParser.EV_KEY -> {
-                                            touchEngine.onEvdevKeyOrButton(ev.code, ev.value)
-                                        }
-                                        EvdevInputParser.EV_REL -> {
-                                            when (ev.code) {
-                                                EvdevInputParser.REL_X -> pendingDx += ev.value
-                                                EvdevInputParser.REL_Y -> pendingDy += ev.value
-                                            }
-                                        }
-                                        EvdevInputParser.EV_SYN -> {
-                                            if (ev.code == EvdevInputParser.SYN_REPORT && (pendingDx != 0 || pendingDy != 0)) {
-                                                val dx = pendingDx
-                                                val dy = pendingDy
-                                                pendingDx = 0
-                                                pendingDy = 0
-                                                touchEngine.onRelativeMouseMove(dx, dy)
-                                                maybeRecenterLockedCursor()
-                                            }
-                                        }
-                                    }
-                                }
-                                pos += structSize
-                            }
-                            carry = total - pos
-                            if (carry > 0 && pos > 0) {
-                                System.arraycopy(buf, pos, buf, 0, carry)
-                            }
+                            decoder.feed(buf, n, eventListener)
                         }
                     } catch (_: Throwable) {
                         // Device disconnected or stream closed on stopSession.
                     } finally {
+                        decoder.reset()
                         runCatching { stream.close() }
-                        evdevStreams.remove(devPath, stream)
+                        val removed = evdevStreams.remove(devPath, stream)
+                        if (removed) {
+                            evdevRoles.remove(devPath)
+                        }
                         evdevThreads.remove(devPath)
+                        if (evdevEnabled.get()) {
+                            // Device unplugged during gameplay: clear any held touches from that device
+                            // and recompute phase/cursor so no key or cursor stays stuck.
+                            touchEngine.onInputSyncDropped()
+                            synchronized(lock) {
+                                if (sessionRunning) {
+                                    val prevPhase = activePhase
+                                    recomputePhaseAndCursorLocked()
+                                    if (prevPhase != activePhase || evdevStreams.isEmpty()) {
+                                        dispatchSnapshotLocked()
+                                    }
+                                }
+                            }
+                        }
                     }
                 },
                 "gamemapper_evdev_$name",
@@ -858,6 +1225,43 @@ class GameMapperUserService @JvmOverloads constructor(
             }
             evdevThreads[devPath] = reader
         }
+
+        // Prune streams whose sysfs nodes disappeared.
+        val stale = evdevStreams.keys.filter { it !in livePaths }
+        for (path in stale) {
+            evdevStreams.remove(path)?.let { runCatching { it.close() } }
+            evdevRoles.remove(path)
+            evdevThreads.remove(path)?.let { runCatching { it.interrupt() } }
+        }
+
+        detectedKeyboardsCount = detectedKb
+        detectedMiceCount = detectedMouse
+        inputReaderFailures = when {
+            errors.isNotEmpty() -> errors.joinToString("; ")
+            evdevStreams.isEmpty() && detectedKb == 0 && detectedMouse == 0 -> "no_physical_keyboard_or_mouse"
+            evdevStreams.isEmpty() -> "no_readable_evdev_devices"
+            else -> ""
+        }
+    }
+
+    private fun scheduleHotplugRescan() {
+        hotplugRescanTask1?.cancel(false)
+        hotplugRescanTask2?.cancel(false)
+        val rescan = Runnable {
+            if (!evdevEnabled.get()) return@Runnable
+            synchronized(evdevLock) {
+                if (evdevEnabled.get()) attachEvdevDevicesLocked()
+            }
+            synchronized(lock) {
+                if (sessionRunning) {
+                    recomputePhaseAndCursorLocked()
+                    dispatchSnapshotLocked()
+                }
+            }
+        }
+        // Bounded two-stage rescan (150ms + 650ms) to allow USB/Bluetooth HID evdev nodes to finish appearing.
+        hotplugRescanTask1 = scheduler.schedule(rescan, 150L, TimeUnit.MILLISECONDS)
+        hotplugRescanTask2 = scheduler.schedule(rescan, 650L, TimeUnit.MILLISECONDS)
     }
 
     // ---- Event-Driven Display & InputDevice Listeners + Lightweight Binder Focus Check ----
@@ -893,16 +1297,15 @@ class GameMapperUserService @JvmOverloads constructor(
         if (im != null && inputDeviceListener == null) {
             val il = object : InputManager.InputDeviceListener {
                 override fun onInputDeviceAdded(deviceId: Int) {
-                    synchronized(evdevLock) {
-                        if (evdevEnabled.get()) attachEvdevDevicesLocked()
-                    }
+                    if (evdevEnabled.get()) scheduleHotplugRescan()
                 }
 
-                override fun onInputDeviceRemoved(deviceId: Int) = Unit
+                override fun onInputDeviceRemoved(deviceId: Int) {
+                    if (evdevEnabled.get()) scheduleHotplugRescan()
+                }
+
                 override fun onInputDeviceChanged(deviceId: Int) {
-                    synchronized(evdevLock) {
-                        if (evdevEnabled.get()) attachEvdevDevicesLocked()
-                    }
+                    if (evdevEnabled.get()) scheduleHotplugRescan()
                 }
             }
             runCatching {
@@ -941,6 +1344,8 @@ class GameMapperUserService @JvmOverloads constructor(
         )
     }
 
+    @Volatile private var lastSnapshotDispatchElapsedMs: Long = 0L
+
     private fun refreshGameBoundsAndFocusLocked() {
         if (!sessionRunning) return
         val profile = activeProfile ?: return
@@ -955,7 +1360,10 @@ class GameMapperUserService @JvmOverloads constructor(
         activeBounds = nextBounds
         touchEngine.updateBoundsAndFocus(nextBounds, nextBounds?.focused == true)
         recomputePhaseAndCursorLocked()
-        if (prevBounds != nextBounds || prevPhase != activePhase) {
+        val now = SystemClock.elapsedRealtime()
+        val periodicSyncDue = (now - lastSnapshotDispatchElapsedMs) >= 5_000L
+        if (prevBounds != nextBounds || prevPhase != activePhase || periodicSyncDue) {
+            lastSnapshotDispatchElapsedMs = now
             dispatchSnapshotLocked()
         }
     }
@@ -1027,21 +1435,59 @@ class GameMapperUserService @JvmOverloads constructor(
         return PixelRect(0, 0, width, (height - taskbarPx).coerceAtLeast(GameMapperConstants.MIN_GAME_BOUNDS_PX))
     }
 
-    private fun resolveGameBoundsInternal(packageName: String, targetDisplayId: Int): GameBounds? {
-        if (packageName.isBlank() || targetDisplayId < 0) return null
-        val display = queryLiveDisplaysInternal().firstOrNull { it.displayId == targetDisplayId && it.stateOn }
-            ?: return null
+    private data class GlobalFocusInfo(
+        val taskId: Int?,
+        val displayId: Int?,
+        val packageName: String?,
+    )
 
-        val tasks = readTasksOnDisplayViaBinder(targetDisplayId)
-        val matching = tasks.firstOrNull { task ->
-            task.packageName.equals(packageName, ignoreCase = true) && task.visible
-        } ?: tasks.firstOrNull { task ->
-            task.packageName.equals(packageName, ignoreCase = true)
-        } ?: return null
+    private fun readGlobalFocusedRootTask(atm: Any): GlobalFocusInfo? = runCatching {
+        val method = atm.javaClass.methods.firstOrNull {
+            (it.name == "getFocusedRootTaskInfo" || it.name == "getFocusedStackInfo") && it.parameterTypes.isEmpty()
+        } ?: return@runCatching null
+        runCatching { method.isAccessible = true }
+        val info = method.invoke(atm) ?: return@runCatching null
+        val did = readIntField(info, "displayId", -1).takeIf { it >= 0 }
+        val tid = readIntField(info, "taskId", -1).takeIf { it >= 0 }
+        val topComp = readField(info, "topActivity") as? ComponentName
+        val realComp = readField(info, "realActivity") as? ComponentName
+        val baseComp = readField(info, "baseActivity") as? ComponentName
+        val pkg = topComp?.packageName ?: realComp?.packageName ?: baseComp?.packageName
+        GlobalFocusInfo(taskId = tid, displayId = did, packageName = pkg)
+    }.getOrNull()
+
+    private fun resolveGameBoundsInternal(packageName: String, targetDisplayId: Int): GameBounds? {
+        if (packageName.isBlank() || targetDisplayId < 0) {
+            activeFocusReason = "invalid_target"
+            return null
+        }
+        val display = queryLiveDisplaysInternal().firstOrNull { it.displayId == targetDisplayId && it.stateOn }
+            ?: run {
+                activeFocusReason = "display_offline"
+                return null
+            }
+
+        val atm = getActivityTaskManager()
+        val tasks = readTasksOnDisplayViaBinder(atm, targetDisplayId)
+        val globalFocus = atm?.let { readGlobalFocusedRootTask(it) }
+        val resolution = GameWindowFocusResolver.resolve(
+            allTasks = tasks,
+            targetPackageName = packageName,
+            targetDisplayId = targetDisplayId,
+            globalFocusedTaskId = globalFocus?.taskId,
+            globalFocusedDisplayId = globalFocus?.displayId,
+            globalFocusedPackage = globalFocus?.packageName,
+        )
+        activeFocusReason = resolution.reason
+        val matching = resolution.matchedTask ?: return null
 
         val winBounds = matching.bounds ?: display.workArea
-        val isFreeform = matching.windowingMode == WINDOWING_MODE_FREEFORM ||
-            (winBounds.width < display.widthPx - 8 || winBounds.height < display.heightPx - 8)
+        val isFreeform = GameWindowFocusResolver.isFreeformWindow(
+            windowingMode = matching.windowingMode,
+            windowBounds = winBounds,
+            displayWidthPx = display.widthPx,
+            displayHeightPx = display.heightPx,
+        )
 
         return GameCoordinateMapper.deriveContentBounds(
             displayId = display.displayId,
@@ -1052,29 +1498,27 @@ class GameMapperUserService @JvmOverloads constructor(
             appBounds = matching.appBounds,
             isFreeform = isFreeform,
             dpi = display.dpi,
-            focused = matching.focused && matching.visible,
+            focused = resolution.focused && matching.visible,
             source = matching.source,
         )
     }
 
-    private data class BinderTaskRecord(
-        val packageName: String,
-        val displayId: Int,
-        val visible: Boolean,
-        val focused: Boolean,
-        val windowingMode: Int,
-        val bounds: PixelRect?,
-        val appBounds: PixelRect?,
-        val source: String,
-    )
-
-    private fun readTasksOnDisplayViaBinder(targetDisplayId: Int): List<BinderTaskRecord> {
-        val atm = getActivityTaskManager() ?: return emptyList()
+    private fun readTasksOnDisplayViaBinder(
+        atm: Any?,
+        targetDisplayId: Int,
+    ): List<GameWindowFocusResolver.TaskSnapshot> {
+        if (atm == null) return emptyList()
+        var fromDisplayScopedApi = false
         val rawList: List<*> = runCatching {
             val m = atm.javaClass.methods.firstOrNull {
                 it.name == "getAllRootTaskInfosOnDisplay" && it.parameterTypes.size == 1
             }
-            if (m != null) (m.invoke(atm, targetDisplayId) as? List<*>) else null
+            if (m != null) {
+                runCatching { m.isAccessible = true }
+                (m.invoke(atm, targetDisplayId) as? List<*>)?.also { fromDisplayScopedApi = true }
+            } else {
+                null
+            }
         }.getOrNull() ?: runCatching {
             val m = atm.javaClass.methods.firstOrNull {
                 it.name == "getTasks" && it.parameterTypes.size == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType
@@ -1087,25 +1531,27 @@ class GameMapperUserService @JvmOverloads constructor(
             if (m != null) (m.invoke(atm, 24, false, false) as? List<*>) else null
         }.getOrNull() ?: emptyList<Any>()
 
-        val focusedOnDisplay = rawList.indexOfFirst { info ->
-            if (info == null) return@indexOfFirst false
-            val did = readIntField(info, "displayId", -1)
-            val vis = readBoolField(info, "isVisible", true)
-            val foc = readBoolField(info, "isFocused", false)
-            did == targetDisplayId && vis && foc
-        }
+        val records = ArrayList<GameWindowFocusResolver.TaskSnapshot>(rawList.size)
+        for (info in rawList) {
+            if (info == null) continue
+            val fallbackDid = if (fromDisplayScopedApi) targetDisplayId else -1
+            val did = readIntField(info, "displayId", fallbackDid)
+            if (did < 0) continue
 
-        val records = ArrayList<BinderTaskRecord>(rawList.size)
-        rawList.forEachIndexed { idx, info ->
-            if (info == null) return@forEachIndexed
-            val did = readIntField(info, "displayId", targetDisplayId)
-            if (did != targetDisplayId) return@forEachIndexed
+            val taskId = readIntField(info, "taskId", -1)
             val topComp = readField(info, "topActivity") as? ComponentName
+            val realComp = readField(info, "realActivity") as? ComponentName
             val baseComp = readField(info, "baseActivity") as? ComponentName
-            val pkg = topComp?.packageName ?: baseComp?.packageName ?: return@forEachIndexed
-            val visible = readBoolField(info, "isVisible", true)
-            val explicitFocused = readBoolField(info, "isFocused", false)
-            val focused = if (focusedOnDisplay >= 0) explicitFocused else (visible && idx == 0)
+            val pkg = topComp?.packageName ?: realComp?.packageName ?: baseComp?.packageName ?: continue
+
+            val visible = readOptionalBoolField(info, "isVisible")
+                ?: readOptionalBoolField(info, "visible")
+                ?: readOptionalBoolMethod(info, "isVisible")
+                ?: readOptionalBoolField(info, "isVisibleRequested")
+                ?: true
+            val explicitFocused = readOptionalBoolField(info, "isFocused")
+                ?: readOptionalBoolField(info, "focused")
+                ?: readOptionalBoolMethod(info, "isFocused")
 
             val config = readField(info, "configuration")
             val winCfg = config?.let { readField(it, "windowConfiguration") }
@@ -1115,11 +1561,12 @@ class GameMapperUserService @JvmOverloads constructor(
             val winMode = winCfg?.let { invokeIntMethod(it, "getWindowingMode", 1) } ?: 1
 
             records.add(
-                BinderTaskRecord(
+                GameWindowFocusResolver.TaskSnapshot(
+                    taskId = taskId,
                     packageName = pkg,
                     displayId = did,
                     visible = visible,
-                    focused = focused,
+                    explicitFocused = explicitFocused,
                     windowingMode = winMode,
                     bounds = boundsRect?.toPixelRect(),
                     appBounds = appBoundsRect?.toPixelRect(),
@@ -1182,9 +1629,19 @@ class GameMapperUserService @JvmOverloads constructor(
         return (readField(target, name) as? Number)?.toInt() ?: fallback
     }
 
-    private fun readBoolField(target: Any?, name: String, fallback: Boolean): Boolean {
-        if (target == null) return fallback
-        return (readField(target, name) as? Boolean) ?: fallback
+    private fun readOptionalBoolField(target: Any?, name: String): Boolean? {
+        if (target == null) return null
+        return readField(target, name) as? Boolean
+    }
+
+    private fun readOptionalBoolMethod(target: Any?, name: String): Boolean? {
+        if (target == null) return null
+        return runCatching {
+            val m = target.javaClass.methods.firstOrNull { it.name == name && it.parameterTypes.isEmpty() }
+                ?: return@runCatching null
+            runCatching { m.isAccessible = true }
+            m.invoke(target) as? Boolean
+        }.getOrNull()
     }
 
     private fun readStringField(target: Any?, name: String, fallback: String): String {
@@ -1205,6 +1662,8 @@ class GameMapperUserService @JvmOverloads constructor(
     }.getOrDefault(0)
 
     companion object {
-        private const val WINDOWING_MODE_FREEFORM = 5
+        private const val MULTICONTROL_DESCRIPTOR = "com.samsung.android.multicontrol.IMultiControlManager"
+        private const val MIN_RECENTER_COOLDOWN_MS = 40L
+        private const val PERIODIC_RECENTER_MS = 120L
     }
 }

@@ -10,8 +10,11 @@ import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.hardware.display.DisplayManager
+import android.hardware.input.InputManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Display
 import com.dexadvanced.shizuku.CorePlatform
@@ -20,6 +23,7 @@ import com.dexadvanced.shizuku.ShizukuAccess
 import com.dexadvanced.shizuku.ShizukuStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,10 +65,12 @@ object GameMapperController {
         data object ShizukuRequired : ActionBlockedReason
         data object OverlayRequired : ActionBlockedReason
         data object DisplayUnavailable : ActionBlockedReason
+        data class InputUnavailable(val detail: String) : ActionBlockedReason
         data class StartFailed(val detail: String) : ActionBlockedReason
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val _uiState = MutableStateFlow(UiState())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
@@ -74,6 +80,9 @@ object GameMapperController {
 
     @Volatile private var storeInstance: GameMapperStore? = null
     @Volatile private var appContextRef: Context? = null
+    @Volatile private var envDisplayListener: DisplayManager.DisplayListener? = null
+    @Volatile private var envInputListener: InputManager.InputDeviceListener? = null
+    private var debouncedRefreshJob: Job? = null
 
     private fun store(context: Context): GameMapperStore {
         storeInstance?.let { return it }
@@ -90,6 +99,7 @@ object GameMapperController {
             onSnapshot = { snap -> onRemoteSessionSnapshot(snap) },
             onDied = { onRemoteServiceDied() },
         )
+        registerEnvironmentListeners(app)
 
         if (!_uiState.value.initialized) {
             val loaded = store(app).load()
@@ -103,6 +113,58 @@ object GameMapperController {
             }
         }
         refreshEnvironment(app)
+    }
+
+    private fun registerEnvironmentListeners(app: Context) {
+        if (envDisplayListener == null) {
+            val dm = app.getSystemService(DisplayManager::class.java)
+            if (dm != null) {
+                val dl = object : DisplayManager.DisplayListener {
+                    override fun onDisplayAdded(displayId: Int) = scheduleDebouncedEnvironmentRefresh(app)
+                    override fun onDisplayRemoved(displayId: Int) = scheduleDebouncedEnvironmentRefresh(app)
+                    override fun onDisplayChanged(displayId: Int) = scheduleDebouncedEnvironmentRefresh(app)
+                }
+                runCatching {
+                    dm.registerDisplayListener(dl, mainHandler)
+                    envDisplayListener = dl
+                }
+            }
+        }
+        if (envInputListener == null) {
+            val im = app.getSystemService(InputManager::class.java)
+            if (im != null) {
+                val il = object : InputManager.InputDeviceListener {
+                    override fun onInputDeviceAdded(deviceId: Int) = scheduleDebouncedEnvironmentRefresh(app)
+                    override fun onInputDeviceRemoved(deviceId: Int) = scheduleDebouncedEnvironmentRefresh(app)
+                    override fun onInputDeviceChanged(deviceId: Int) = scheduleDebouncedEnvironmentRefresh(app)
+                }
+                runCatching {
+                    im.registerInputDeviceListener(il, mainHandler)
+                    envInputListener = il
+                }
+            }
+        }
+    }
+
+    private fun unregisterEnvironmentListeners(app: Context) {
+        debouncedRefreshJob?.cancel()
+        debouncedRefreshJob = null
+        envDisplayListener?.let { dl ->
+            runCatching { app.getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(dl) }
+            envDisplayListener = null
+        }
+        envInputListener?.let { il ->
+            runCatching { app.getSystemService(InputManager::class.java)?.unregisterInputDeviceListener(il) }
+            envInputListener = null
+        }
+    }
+
+    private fun scheduleDebouncedEnvironmentRefresh(app: Context) {
+        debouncedRefreshJob?.cancel()
+        debouncedRefreshJob = scope.launch {
+            delay(300L)
+            refreshEnvironment(app)
+        }
     }
 
     fun refreshEnvironment(context: Context) {
@@ -138,16 +200,31 @@ object GameMapperController {
                 GameDisplayResolver.resolveTargetDisplay(p.targetDisplay, displays).display?.displayId
             } ?: displays.firstOrNull { it.kind.isDexCapable }?.displayId ?: Display.DEFAULT_DISPLAY
 
-            val caps = if (shizuku == ShizukuStatus.READY) {
+            val probedCaps = if (shizuku == ShizukuStatus.READY) {
                 GameMapperClient.probeCapabilities(app, targetId, overlay)
             } else {
                 GameMapperCapabilities(overlayPermissionGranted = overlay, detail = "shizuku_${shizuku.name.lowercase()}")
             }
 
             _uiState.update { state ->
+                val mergedCaps = if (
+                    probedCaps.cursorProbeTransientError &&
+                    state.capabilities.probed &&
+                    state.capabilities.cursorHideSupported &&
+                    shizuku == ShizukuStatus.READY
+                ) {
+                    // Never downgrade an already verified firmware hide capability on a transient Binder glitch.
+                    state.capabilities.copy(
+                        overlayPermissionGranted = overlay,
+                        cursorProbeTransientError = true,
+                        cursorProbeError = probedCaps.cursorProbeError,
+                    )
+                } else {
+                    probedCaps
+                }
                 state.copy(
                     liveDisplays = displays,
-                    capabilities = caps,
+                    capabilities = mergedCaps,
                 )
             }
 
@@ -263,7 +340,7 @@ object GameMapperController {
 
     fun setLockCursorDuringGameplay(context: Context, lock: Boolean) {
         val current = _uiState.value.selectedProfile ?: return
-        if (lock && !_uiState.value.capabilities.cursorLockSupported) return
+        if (lock && !_uiState.value.capabilities.cursorLockConfigurable) return
         mutateStore(context) { state ->
             GameMapperStore.updateProfile(state, current.id) { it.copy(lockCursorDuringGameplay = lock) }
         }
@@ -310,15 +387,39 @@ object GameMapperController {
         }
 
         val displays = GameMapperClient.listDisplays(app)?.takeIf { it.isNotEmpty() } ?: readLocalPublicDisplays(app)
-        _uiState.update { it.copy(liveDisplays = displays) }
         val resolved = GameDisplayResolver.resolveTargetDisplay(profile.targetDisplay, displays)
-        val targetDisplay = resolved.display ?: return ActionBlockedReason.DisplayUnavailable
+        val targetDisplay = resolved.display ?: run {
+            _uiState.update { it.copy(liveDisplays = displays) }
+            return ActionBlockedReason.DisplayUnavailable
+        }
+
+        // Refresh live capabilities on the target display before starting so newly connected hardware is detected.
+        val overlay = Settings.canDrawOverlays(app)
+        val freshCaps = GameMapperClient.probeCapabilities(app, targetDisplay.displayId, overlay)
+        _uiState.update { cur ->
+            val merged = if (
+                freshCaps.cursorProbeTransientError &&
+                cur.capabilities.probed &&
+                cur.capabilities.cursorHideSupported
+            ) {
+                cur.capabilities.copy(
+                    overlayPermissionGranted = overlay,
+                    cursorProbeTransientError = true,
+                    cursorProbeError = freshCaps.cursorProbeError,
+                )
+            } else {
+                freshCaps
+            }
+            cur.copy(liveDisplays = displays, capabilities = merged, overlayGranted = overlay)
+        }
 
         // Open game on target display if needed or bring running task to front.
         GameMapperClient.launchOrActivateGame(app, profile.packageName, profile.activityClassName, targetDisplay.displayId)
         delay(350L)
 
-        val effectiveProfile = if (profile.lockCursorDuringGameplay && !_uiState.value.capabilities.cursorLockSupported) {
+        // Preserve user's lockCursorDuringGameplay preference on supported firmware; UserService gates actual hide
+        // safely on live mouse reader + MultiControl availability.
+        val effectiveProfile = if (profile.lockCursorDuringGameplay && !_uiState.value.capabilities.cursorLockConfigurable) {
             profile.copy(lockCursorDuringGameplay = false)
         } else {
             profile
@@ -327,10 +428,19 @@ object GameMapperController {
         val result = GameMapperClient.startSession(app, effectiveProfile, targetDisplay.displayId)
         return result.fold(
             onSuccess = { snap ->
-                DiagnosticLog.event(GameMapperConstants.MODULE_ID, "session.started")
+                DiagnosticLog.event(
+                    GameMapperConstants.MODULE_ID,
+                    "session.started:phase=${snap.phase.key},readers=${snap.activeEvdevReadersCount}",
+                )
                 _uiState.update { it.copy(session = snap) }
                 updateHudForCurrentState(app)
-                null
+                if (snap.phase == SessionPhase.PAUSED_INPUT || snap.activeEvdevReadersCount <= 0) {
+                    ActionBlockedReason.InputUnavailable(
+                        snap.inputReaderFailures.ifBlank { "no_physical_keyboard_or_mouse" },
+                    )
+                } else {
+                    null
+                }
             },
             onFailure = { err ->
                 DiagnosticLog.report(app, GameMapperConstants.MODULE_ID, "session.start", err)
@@ -438,6 +548,7 @@ object GameMapperController {
 
     suspend fun teardownForPackageChange(context: Context) {
         val app = context.applicationContext ?: context
+        unregisterEnvironmentListeners(app)
         GameMapperOverlayManager.teardownAll()
         if (_uiState.value.isSessionActive) {
             GameMapperClient.stopSession(app, "module_package_change")
@@ -465,7 +576,7 @@ object GameMapperController {
 
     /**
      * Collects sanitized TXT diagnostic lines for DexAdvanced's built-in Bug Report / GitHub Issue tool.
-     * Never records screen contents, keyboard history, or sensitive user input.
+     * Aggregate counters only: never records screen contents, typed text, keyboard history, or sensitive user input.
      */
     fun collectDiagnostics(context: Context): List<String> {
         val state = _uiState.value
@@ -473,30 +584,45 @@ object GameMapperController {
         val caps = state.capabilities
         val profile = state.selectedProfile
         val bounds = s.gameBounds
-        val boundsText = if (bounds != null) {
+        val winBoundsText = if (bounds != null) {
+            "${bounds.windowBounds.width}x${bounds.windowBounds.height} @(${bounds.windowBounds.left},${bounds.windowBounds.top})"
+        } else {
+            "unavailable"
+        }
+        val contentBoundsText = if (bounds != null) {
             "${bounds.contentBounds.width}x${bounds.contentBounds.height} @(${bounds.contentBounds.left},${bounds.contentBounds.top}) src=${bounds.source}"
         } else {
             "unavailable"
         }
-        val cursorLockText = when {
-            !caps.cursorLockSupported -> "unsupported"
-            s.cursorReleasedByUser -> "released_by_user"
-            s.cursorLockActive -> "active"
-            s.cursorLockRequested -> "requested_idle"
-            else -> "disabled"
-        }
+        val kbCount = if (s.phase.isRunning) s.connectedKeyboardsCount else caps.keyboardNodesCount
+        val mouseCount = if (s.phase.isRunning) s.connectedMiceCount else caps.mouseNodesCount
+        val readerFailures = s.inputReaderFailures.ifBlank { caps.inputProbeError }.ifBlank { "none" }
+
         return listOf(
             "module_version=${GameMapperConstants.MODULE_VERSION}",
             "session_state=${s.phase.key}",
             "shizuku_status=${state.shizukuStatus.name}",
-            "input_capability=shellInput:${caps.shellInputReady},evdev:${caps.evdevReadable}(kb=${caps.keyboardNodesCount},mouse=${caps.mouseNodesCount}),atm:${caps.taskStackListenerReady}",
-            "overlay_capability=granted:${state.overlayGranted},editorOpen:${state.editorOpen}",
             "target_display_id=${s.targetDisplayId}",
-            "game_bounds=$boundsText",
-            "mapping_points=${profile?.controls?.size ?: s.controlCount}",
+            "game_window_bounds=$winBoundsText",
+            "game_content_bounds=$contentBoundsText",
+            "game_focus_state=${bounds?.focused == true}${if (s.focusReason.isNotBlank()) " (${s.focusReason})" else ""}",
+            "physical_keyboards=detected:$kbCount,readable:${caps.readableKeyboardNodesCount}",
+            "physical_mice=detected:$mouseCount,readable:${caps.readableMouseNodesCount}",
+            "active_evdev_readers=${s.activeEvdevReadersCount}",
+            "input_reader_failures=$readerFailures",
+            "evdev_key_events=down:${s.receivedKeyDownCount},up:${s.receivedKeyUpCount}",
+            "evdev_mouse_events=${s.receivedMouseEventCount},syn_dropped:${s.synDroppedCount}",
+            "matched_mapping_events=${s.matchedMappingEventCount}",
+            "touch_injection=attempts:${s.injectionAttemptCount},accepted:${s.injectionAcceptedCount},failed:${s.injectionFailedCount}",
             "active_touch_points=${s.activeTouchCount}",
-            "input_injection_errors=${s.injectionErrorCount}${if (s.lastInjectionError.isNotBlank()) " (${s.lastInjectionError})" else ""}",
-            "cursor_lock_state=$cursorLockText (hideApi=${caps.cursorHideSupported},recenterApi=${caps.cursorRecenterSupported})",
+            "last_injection_error=${s.lastInjectionError.ifBlank { "none" }}",
+            "mapping_points=${profile?.controls?.size ?: s.controlCount}",
+            "input_capability=shellInput:${caps.shellInputReady},evdev:${caps.evdevReadable},atm:${caps.taskStackListenerReady}",
+            "overlay_capability=granted:${state.overlayGranted},editorOpen:${state.editorOpen}",
+            "cursor_capability_probe=state:${caps.cursorLockCapabilityState.key},hideApi:${caps.cursorHideSupported},recenterApi:${caps.cursorRecenterSupported},runtimeVerified:${caps.forceHideRuntimeVerified},transientErr:${caps.cursorProbeTransientError}${if (caps.cursorProbeError.isNotBlank()) ",err:${caps.cursorProbeError}" else ""}",
+            "multicontrol_binder=alive:${caps.multiControlServiceAlive},descriptorOk:${caps.multiControlDescriptorOk},method:${caps.forceHideMethodFound},conflict:${caps.multiControlConflict}",
+            "cursor_runtime=requested:${s.cursorLockRequested},lockActive:${s.cursorLockActive},releasedByUser:${s.cursorReleasedByUser},hide:${s.cursorHideRuntimeStatus},confinement:${s.cursorConfinementRuntimeStatus}",
+            "last_cursor_error=${s.lastCursorError.ifBlank { "none" }}",
             "session_end_reason=${s.endReason}",
         )
     }

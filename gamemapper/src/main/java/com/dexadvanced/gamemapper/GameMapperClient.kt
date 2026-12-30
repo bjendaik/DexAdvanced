@@ -71,7 +71,16 @@ object GameMapperClient {
 
     suspend fun probeCapabilities(context: Context, targetDisplayId: Int, overlayGranted: Boolean): GameMapperCapabilities {
         val raw = callString(context) { it.probeCapabilities(targetDisplayId) }
-            ?: return GameMapperCapabilities(overlayPermissionGranted = overlayGranted, detail = lastBindDiag)
+        if (raw == null) {
+            val shizukuReady = ShizukuAccess.status() == ShizukuStatus.READY
+            return GameMapperCapabilities(
+                probed = false,
+                cursorProbeTransientError = shizukuReady,
+                cursorProbeError = if (shizukuReady) lastBindDiag else "",
+                overlayPermissionGranted = overlayGranted,
+                detail = lastBindDiag,
+            )
+        }
         return GameMapperCapabilities.fromJson(raw, overlayGranted)
     }
 

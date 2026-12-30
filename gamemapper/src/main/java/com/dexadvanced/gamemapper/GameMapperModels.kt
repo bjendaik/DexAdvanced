@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
  */
 object GameMapperConstants {
     const val MODULE_ID = "gamemapper"
-    const val MODULE_VERSION = "0.1.0-dev.3"
+    const val MODULE_VERSION = "0.1.0-dev.4"
 
     const val MIN_MOUSE_SENSITIVITY = 0.1f
     const val MAX_MOUSE_SENSITIVITY = 3.0f
@@ -769,6 +769,22 @@ object ShortcutValidator {
             binding.stableId == profile.releaseCursorShortcut.stableId
 }
 
+enum class CursorLockCapabilityState(val key: String) {
+    READY_FULL("ready_full"),
+    READY_HIDE_ONLY("ready_hide_only"),
+    WAITING_SHIZUKU("waiting_shizuku"),
+    WAITING_MOUSE("waiting_mouse"),
+    TRANSIENT_ERROR("transient_error"),
+    CONFLICT_ACTIVE("conflict_active"),
+    UNSUPPORTED("unsupported"),
+    ;
+
+    companion object {
+        fun fromKey(raw: String): CursorLockCapabilityState =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: UNSUPPORTED
+    }
+}
+
 data class GameMapperCapabilities(
     val probed: Boolean = false,
     val shellUid: Int = -1,
@@ -777,20 +793,64 @@ data class GameMapperCapabilities(
     val shellInputReady: Boolean = false,
     val evdevReadable: Boolean = false,
     val keyboardNodesCount: Int = 0,
+    val readableKeyboardNodesCount: Int = 0,
     val mouseNodesCount: Int = 0,
+    val readableMouseNodesCount: Int = 0,
+    val inputProbeError: String = "",
     val taskStackListenerReady: Boolean = false,
+    val multiControlServiceAlive: Boolean = false,
+    val multiControlDescriptorOk: Boolean = false,
+    val forceHideMethodFound: Boolean = false,
+    val forceHideRuntimeVerified: Boolean = false,
+    val multiControlConflict: String = "unknown",
     val cursorHideSupported: Boolean = false,
     val cursorRecenterSupported: Boolean = false,
+    val cursorProbeTransientError: Boolean = false,
+    val cursorProbeError: String = "",
     val overlayPermissionGranted: Boolean = false,
     val detail: String = "",
 ) {
-    /** Cursor lock is truthfully supported only when both hardware relative mouse and hide/confinement are ready. */
+    /**
+     * Granular, honest cursor-lock capability classification.
+     * Never permanently stamps a device UNSUPPORTED because of Shizuku not ready, missing mouse,
+     * or a transient Binder/probe failure.
+     */
+    val cursorLockCapabilityState: CursorLockCapabilityState
+        get() = when {
+            !probed -> if (cursorProbeTransientError) {
+                CursorLockCapabilityState.TRANSIENT_ERROR
+            } else {
+                CursorLockCapabilityState.WAITING_SHIZUKU
+            }
+            shellUid != 2000 -> CursorLockCapabilityState.WAITING_SHIZUKU
+            cursorProbeTransientError -> CursorLockCapabilityState.TRANSIENT_ERROR
+            multiControlConflict.startsWith("ACTIVE", ignoreCase = true) -> CursorLockCapabilityState.CONFLICT_ACTIVE
+            !cursorHideSupported -> CursorLockCapabilityState.UNSUPPORTED
+            readableMouseNodesCount <= 0 -> CursorLockCapabilityState.WAITING_MOUSE
+            cursorRecenterSupported && shellInputReady -> CursorLockCapabilityState.READY_FULL
+            else -> CursorLockCapabilityState.READY_HIDE_ONLY
+        }
+
+    /** True when cursor hide/lock can activate immediately (hardware mouse + verified hide API ready). */
     val cursorLockSupported: Boolean
-        get() = probed && shellInputReady && evdevReadable && cursorHideSupported
+        get() = cursorLockCapabilityState == CursorLockCapabilityState.READY_FULL ||
+            cursorLockCapabilityState == CursorLockCapabilityState.READY_HIDE_ONLY
+
+    /**
+     * True when the firmware itself supports cursor hiding (even if waiting for a physical mouse to be connected),
+     * so the user can configure and preserve their profile preference without a false "Not supported" block.
+     */
+    val cursorLockConfigurable: Boolean
+        get() = cursorLockSupported || cursorLockCapabilityState == CursorLockCapabilityState.WAITING_MOUSE
 
     companion object {
         fun fromJson(raw: String, overlayPermission: Boolean): GameMapperCapabilities = runCatching {
             val j = JSONObject(raw)
+            val kbCount = j.optInt("keyboardNodesCount", 0)
+            val readableKb = j.optInt("readableKeyboardNodesCount", kbCount)
+            val mouseCount = j.optInt("mouseNodesCount", 0)
+            val readableMouse = j.optInt("readableMouseNodesCount", mouseCount)
+            val hideSupported = j.optBoolean("cursorHideSupported", false)
             GameMapperCapabilities(
                 probed = j.optBoolean("ok", false),
                 shellUid = j.optInt("shellUid", -1),
@@ -798,16 +858,31 @@ data class GameMapperCapabilities(
                 oneUiPlatform = j.optInt("oneUiPlatform", 0),
                 shellInputReady = j.optBoolean("shellInputReady", false),
                 evdevReadable = j.optBoolean("evdevReadable", false),
-                keyboardNodesCount = j.optInt("keyboardNodesCount", 0),
-                mouseNodesCount = j.optInt("mouseNodesCount", 0),
+                keyboardNodesCount = kbCount,
+                readableKeyboardNodesCount = readableKb,
+                mouseNodesCount = mouseCount,
+                readableMouseNodesCount = readableMouse,
+                inputProbeError = j.optString("inputProbeError", ""),
                 taskStackListenerReady = j.optBoolean("taskStackListenerReady", false),
-                cursorHideSupported = j.optBoolean("cursorHideSupported", false),
+                multiControlServiceAlive = j.optBoolean("multiControlServiceAlive", hideSupported),
+                multiControlDescriptorOk = j.optBoolean("multiControlDescriptorOk", hideSupported),
+                forceHideMethodFound = j.optBoolean("forceHideMethodFound", hideSupported),
+                forceHideRuntimeVerified = j.optBoolean("forceHideRuntimeVerified", false),
+                multiControlConflict = j.optString("multiControlConflict", "unknown"),
+                cursorHideSupported = hideSupported,
                 cursorRecenterSupported = j.optBoolean("cursorRecenterSupported", false),
+                cursorProbeTransientError = j.optBoolean("cursorProbeTransientError", false),
+                cursorProbeError = j.optString("cursorProbeError", ""),
                 overlayPermissionGranted = overlayPermission,
                 detail = j.optString("detail", ""),
             )
         }.getOrElse {
-            GameMapperCapabilities(overlayPermissionGranted = overlayPermission, detail = "probe_parse_error")
+            GameMapperCapabilities(
+                cursorProbeTransientError = true,
+                cursorProbeError = "probe_parse_error",
+                overlayPermissionGranted = overlayPermission,
+                detail = "probe_parse_error",
+            )
         }
     }
 }
@@ -820,12 +895,14 @@ enum class SessionPhase(val key: String) {
     PAUSED_FOCUS("paused_focus"),
     PAUSED_EDITING("paused_editing"),
     PAUSED_BOUNDS("paused_bounds"),
+    PAUSED_INPUT("paused_input"),
     STOPPED("stopped"),
     ;
 
     val isRunning: Boolean
         get() = this == STARTING || this == ACTIVE || this == PAUSED_USER ||
-            this == PAUSED_FOCUS || this == PAUSED_EDITING || this == PAUSED_BOUNDS
+            this == PAUSED_FOCUS || this == PAUSED_EDITING || this == PAUSED_BOUNDS ||
+            this == PAUSED_INPUT
 
     companion object {
         fun fromKey(raw: String): SessionPhase =
@@ -839,12 +916,28 @@ data class SessionRuntimeSnapshot(
     val packageName: String = "",
     val targetDisplayId: Int = -1,
     val gameBounds: GameBounds? = null,
+    val focusReason: String = "",
     val controlCount: Int = 0,
     val activeTouchCount: Int = 0,
+    val connectedKeyboardsCount: Int = 0,
+    val connectedMiceCount: Int = 0,
+    val activeEvdevReadersCount: Int = 0,
+    val inputReaderFailures: String = "",
+    val receivedKeyDownCount: Long = 0L,
+    val receivedKeyUpCount: Long = 0L,
+    val receivedMouseEventCount: Long = 0L,
+    val synDroppedCount: Long = 0L,
+    val matchedMappingEventCount: Long = 0L,
+    val injectionAttemptCount: Long = 0L,
+    val injectionAcceptedCount: Long = 0L,
+    val injectionFailedCount: Long = 0L,
     val injectionErrorCount: Long = 0L,
     val lastInjectionError: String = "",
     val cursorLockRequested: Boolean = false,
     val cursorLockActive: Boolean = false,
+    val cursorHideRuntimeStatus: String = "idle",
+    val cursorConfinementRuntimeStatus: String = "idle",
+    val lastCursorError: String = "",
     val cursorReleasedByUser: Boolean = false,
     val mappingEnabledByUser: Boolean = true,
     val endReason: String = "none",
@@ -855,12 +948,28 @@ data class SessionRuntimeSnapshot(
         .put("packageName", packageName)
         .put("targetDisplayId", targetDisplayId)
         .apply { if (gameBounds != null) put("gameBounds", gameBounds.toJson()) }
+        .put("focusReason", focusReason)
         .put("controlCount", controlCount)
         .put("activeTouchCount", activeTouchCount)
+        .put("connectedKeyboardsCount", connectedKeyboardsCount)
+        .put("connectedMiceCount", connectedMiceCount)
+        .put("activeEvdevReadersCount", activeEvdevReadersCount)
+        .put("inputReaderFailures", inputReaderFailures)
+        .put("receivedKeyDownCount", receivedKeyDownCount)
+        .put("receivedKeyUpCount", receivedKeyUpCount)
+        .put("receivedMouseEventCount", receivedMouseEventCount)
+        .put("synDroppedCount", synDroppedCount)
+        .put("matchedMappingEventCount", matchedMappingEventCount)
+        .put("injectionAttemptCount", injectionAttemptCount)
+        .put("injectionAcceptedCount", injectionAcceptedCount)
+        .put("injectionFailedCount", injectionFailedCount)
         .put("injectionErrorCount", injectionErrorCount)
         .put("lastInjectionError", lastInjectionError)
         .put("cursorLockRequested", cursorLockRequested)
         .put("cursorLockActive", cursorLockActive)
+        .put("cursorHideRuntimeStatus", cursorHideRuntimeStatus)
+        .put("cursorConfinementRuntimeStatus", cursorConfinementRuntimeStatus)
+        .put("lastCursorError", lastCursorError)
         .put("cursorReleasedByUser", cursorReleasedByUser)
         .put("mappingEnabledByUser", mappingEnabledByUser)
         .put("endReason", endReason)
@@ -868,18 +977,35 @@ data class SessionRuntimeSnapshot(
     companion object {
         fun fromJson(raw: String): SessionRuntimeSnapshot? = runCatching {
             val j = JSONObject(raw)
+            val failed = j.optLong("injectionFailedCount", j.optLong("injectionErrorCount", 0L))
             SessionRuntimeSnapshot(
                 phase = SessionPhase.fromKey(j.optString("phase", SessionPhase.IDLE.key)),
                 profileId = j.optString("profileId", ""),
                 packageName = j.optString("packageName", ""),
                 targetDisplayId = j.optInt("targetDisplayId", -1),
                 gameBounds = GameBounds.fromJson(j.optJSONObject("gameBounds")),
+                focusReason = j.optString("focusReason", ""),
                 controlCount = j.optInt("controlCount", 0),
                 activeTouchCount = j.optInt("activeTouchCount", 0),
-                injectionErrorCount = j.optLong("injectionErrorCount", 0L),
+                connectedKeyboardsCount = j.optInt("connectedKeyboardsCount", 0),
+                connectedMiceCount = j.optInt("connectedMiceCount", 0),
+                activeEvdevReadersCount = j.optInt("activeEvdevReadersCount", 0),
+                inputReaderFailures = j.optString("inputReaderFailures", ""),
+                receivedKeyDownCount = j.optLong("receivedKeyDownCount", 0L),
+                receivedKeyUpCount = j.optLong("receivedKeyUpCount", 0L),
+                receivedMouseEventCount = j.optLong("receivedMouseEventCount", 0L),
+                synDroppedCount = j.optLong("synDroppedCount", 0L),
+                matchedMappingEventCount = j.optLong("matchedMappingEventCount", 0L),
+                injectionAttemptCount = j.optLong("injectionAttemptCount", 0L),
+                injectionAcceptedCount = j.optLong("injectionAcceptedCount", 0L),
+                injectionFailedCount = failed,
+                injectionErrorCount = j.optLong("injectionErrorCount", failed),
                 lastInjectionError = j.optString("lastInjectionError", ""),
                 cursorLockRequested = j.optBoolean("cursorLockRequested", false),
                 cursorLockActive = j.optBoolean("cursorLockActive", false),
+                cursorHideRuntimeStatus = j.optString("cursorHideRuntimeStatus", "idle"),
+                cursorConfinementRuntimeStatus = j.optString("cursorConfinementRuntimeStatus", "idle"),
+                lastCursorError = j.optString("lastCursorError", ""),
                 cursorReleasedByUser = j.optBoolean("cursorReleasedByUser", false),
                 mappingEnabledByUser = j.optBoolean("mappingEnabledByUser", true),
                 endReason = j.optString("endReason", "none"),

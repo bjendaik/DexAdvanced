@@ -42,6 +42,10 @@
     <string name="gm_lock_cursor">Lock cursor during gameplay</string>
     <string name="gm_cursor_lock_unsupported">Not supported on this device</string>
     <string name="gm_cursor_lock_requires_shizuku">Requires Shizuku</string>
+    <string name="gm_cursor_lock_waiting_mouse">Connect a physical mouse to activate</string>
+    <string name="gm_cursor_lock_transient">Temporarily unavailable (retrying)</string>
+    <string name="gm_cursor_lock_conflict">Paused while Samsung Multi Control is active</string>
+    <string name="gm_cursor_lock_hide_only">Cursor hide only (confinement unavailable)</string>
     <string name="gm_cursor_released_paused">Cursor released (mouse mapping paused)</string>
 
     <string name="gm_shortcuts">Shortcuts</string>
@@ -82,10 +86,12 @@
     <string name="gm_status_paused_focus">Waiting for game</string>
     <string name="gm_status_paused_editing">Editing</string>
     <string name="gm_status_paused_bounds">Window unavailable</string>
+    <string name="gm_status_paused_input">No input device</string>
 
     <string name="gm_msg_create_profile_first">Create a profile first.</string>
     <string name="gm_msg_select_game_first">Select a game for this profile first.</string>
     <string name="gm_msg_display_unavailable">Selected target display is not connected.</string>
+    <string name="gm_msg_input_unavailable">Physical keyboard/mouse reader unavailable (%1$s).</string>
     <string name="gm_msg_start_failed">Could not start session (%1$s).</string>
 
     <string name="gm_shizuku_required_title">Shizuku required</string>

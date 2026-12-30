@@ -39,6 +39,7 @@ class MultiTouchEngine(
         const val LOOK_BASE_GAIN = 1.6f
         const val LOOK_IDLE_RELEASE_MS = 160L
         const val SWIPE_STEP_MS = 16L
+        const val MAX_CONSECUTIVE_MOVE_FAILURES = 3
     }
 
     data class TouchPointer(
@@ -103,6 +104,8 @@ class MultiTouchEngine(
     // Active pointer table (ordered by insertion, consistent pointer IDs)
     private val activePointers = ArrayList<ActivePointer>(10)
     private var currentDownTimeMs: Long = 0L
+    private var consecutiveMoveFailures: Int = 0
+    private var matchedMappingEventCount: Long = 0L
 
     // Pressed physical key/button tracking (prevents repeat/echo bugs)
     private val pressedEvdevCodes = HashSet<Int>()
@@ -137,6 +140,8 @@ class MultiTouchEngine(
                 this.mappingEnabledByUser = true
                 this.cursorReleasedByUser = false
                 this.editingPaused = false
+                this.matchedMappingEventCount = 0L
+                this.consecutiveMoveFailures = 0
             }
             if (!isTranslationPermittedLocked()) {
                 releaseAllLocked()
@@ -193,6 +198,17 @@ class MultiTouchEngine(
         if (changed) callbacks.onCursorReleasedChanged(released)
     }
 
+    /**
+     * Recovers safely from Linux evdev `SYN_DROPPED` (input queue overflow) or device disconnect
+     * so no held key, joystick direction, or touch pointer can ever remain stuck.
+     */
+    fun onInputSyncDropped() {
+        synchronized(lock) {
+            pressedEvdevCodes.clear()
+            releaseAllLocked()
+        }
+    }
+
     fun stopSession() {
         synchronized(lock) {
             sessionActive = false
@@ -206,6 +222,8 @@ class MultiTouchEngine(
     fun activeTouchCount(): Int = synchronized(lock) { activePointers.size }
     fun isMappingEnabledByUser(): Boolean = synchronized(lock) { mappingEnabledByUser }
     fun isCursorReleasedByUser(): Boolean = synchronized(lock) { cursorReleasedByUser }
+    fun isEditingPaused(): Boolean = synchronized(lock) { editingPaused }
+    fun matchedMappingEventCount(): Long = synchronized(lock) { matchedMappingEventCount }
 
     /**
      * Handles a physical keyboard key or mouse button event (from evdev `EV_KEY`).
@@ -231,25 +249,28 @@ class MultiTouchEngine(
                 pressedEvdevCodes.remove(evdevCode)
             }
 
-            // 1. Hotkeys work whenever the session is active, focused, and not editing.
-            if (!editingPaused && focusValid) {
-                if (evdevCode == currentProfile.toggleShortcut.evdevCode) {
-                    if (isDown) {
-                        mappingEnabledByUser = !mappingEnabledByUser
-                        if (!mappingEnabledByUser) {
-                            releaseAllLocked()
-                        }
-                        notifyMappingEnabled = mappingEnabledByUser
-                    }
-                    return@synchronized
-                }
+            // 1. Emergency cursor release (F9) always works while session is running and not editing;
+            //    re-locking cursor or toggling mapping (F8) requires game focus.
+            if (!editingPaused) {
                 if (evdevCode == currentProfile.releaseCursorShortcut.evdevCode) {
-                    if (isDown) {
+                    if (isDown && (!cursorReleasedByUser || focusValid)) {
+                        matchedMappingEventCount++
                         cursorReleasedByUser = !cursorReleasedByUser
                         if (cursorReleasedByUser) {
                             releaseMouseMappedPointersLocked()
                         }
                         notifyCursorReleased = cursorReleasedByUser
+                    }
+                    return@synchronized
+                }
+                if (focusValid && evdevCode == currentProfile.toggleShortcut.evdevCode) {
+                    if (isDown) {
+                        matchedMappingEventCount++
+                        mappingEnabledByUser = !mappingEnabledByUser
+                        if (!mappingEnabledByUser) {
+                            releaseAllLocked()
+                        }
+                        notifyMappingEnabled = mappingEnabledByUser
                     }
                     return@synchronized
                 }
@@ -288,6 +309,8 @@ class MultiTouchEngine(
                 ?: return
             val region = GameCoordinateMapper.lookRegionToPixels(currentBounds, lookControl) ?: return
 
+            matchedMappingEventCount++
+
             val gain = GameMapperConstants.clampSensitivity(currentProfile.mouseSensitivity) *
                 lookControl.sensitivityMultiplier.coerceIn(
                     GameMapperConstants.MIN_LOOK_MULTIPLIER,
@@ -313,25 +336,29 @@ class MultiTouchEngine(
                 nextY < region.top || nextY > region.bottom
 
             if (outOfBounds) {
-                // Clamp final point at boundary, cleanly lift ONLY the Look pointer, re-center, and continue.
+                // Clamp final point at boundary, cleanly lift ONLY the Look pointer, re-center,
+                // and apply ONLY the bounded remainder delta so there is zero double-step camera jump.
                 val edgeX = nextX.coerceIn(region.left, region.right)
                 val edgeY = nextY.coerceIn(region.top, region.bottom)
+                val remX = nextX - edgeX
+                val remY = nextY - edgeY
                 if (abs(edgeX - lookX) >= 0.5f || abs(edgeY - lookY) >= 0.5f) {
                     pointerMoveLocked(POINTER_ID_LOOK, edgeX, edgeY)
                 }
                 pointerUpLocked(POINTER_ID_LOOK)
                 lookActive = false
 
-                // Re-anchor at Look region center and apply bounded delta so camera keeps turning smoothly.
                 lookX = region.centerX
                 lookY = region.centerY
                 if (pointerDownLocked(POINTER_ID_LOOK, lookX, lookY)) {
                     lookActive = true
-                    val maxStepX = region.width * 0.4f
-                    val maxStepY = region.height * 0.4f
-                    lookX = (lookX + stepX.coerceIn(-maxStepX, maxStepX)).coerceIn(region.left, region.right)
-                    lookY = (lookY + stepY.coerceIn(-maxStepY, maxStepY)).coerceIn(region.top, region.bottom)
-                    pointerMoveLocked(POINTER_ID_LOOK, lookX, lookY)
+                    if (abs(remX) >= 0.5f || abs(remY) >= 0.5f) {
+                        val maxStepX = region.width * 0.4f
+                        val maxStepY = region.height * 0.4f
+                        lookX = (lookX + remX.coerceIn(-maxStepX, maxStepX)).coerceIn(region.left, region.right)
+                        lookY = (lookY + remY.coerceIn(-maxStepY, maxStepY)).coerceIn(region.top, region.bottom)
+                        pointerMoveLocked(POINTER_ID_LOOK, lookX, lookY)
+                    }
                 }
             } else {
                 lookX = nextX
@@ -360,6 +387,7 @@ class MultiTouchEngine(
 
     private fun handlePressForCodeLocked(currentProfile: GameProfile, evdevCode: Int) {
         val currentBounds = bounds ?: return
+        var matchedAny = false
         for (control in currentProfile.controls) {
             when (control) {
                 is MappingControl.Wasd -> {
@@ -368,10 +396,14 @@ class MultiTouchEngine(
                     if (control.keyDown.evdevCode == evdevCode) { wasdDown = true; changed = true }
                     if (control.keyLeft.evdevCode == evdevCode) { wasdLeft = true; changed = true }
                     if (control.keyRight.evdevCode == evdevCode) { wasdRight = true; changed = true }
-                    if (changed) updateWasdLocked(control, currentBounds)
+                    if (changed) {
+                        matchedAny = true
+                        updateWasdLocked(control, currentBounds)
+                    }
                 }
                 is MappingControl.TapHold -> {
                     if (control.binding.evdevCode == evdevCode && !tapHoldPointers.containsKey(control.id)) {
+                        matchedAny = true
                         val pt = GameCoordinateMapper.toDisplayPixels(currentBounds, control.centerX, control.centerY)
                             ?: continue
                         val pid = allocatePointerIdLocked(TAP_HOLD_POINTER_IDS) ?: continue
@@ -382,16 +414,19 @@ class MultiTouchEngine(
                 }
                 is MappingControl.Swipe -> {
                     if (control.binding.evdevCode == evdevCode && !activeSwipes.containsKey(control.id)) {
+                        matchedAny = true
                         startSingleSwipeLocked(control, currentBounds)
                     }
                 }
                 is MappingControl.Look -> Unit
             }
         }
+        if (matchedAny) matchedMappingEventCount++
     }
 
     private fun handleReleaseForCodeLocked(currentProfile: GameProfile, evdevCode: Int) {
         val currentBounds = bounds
+        var matchedAny = false
         for (control in currentProfile.controls) {
             when (control) {
                 is MappingControl.Wasd -> {
@@ -401,6 +436,7 @@ class MultiTouchEngine(
                     if (control.keyLeft.evdevCode == evdevCode && wasdLeft) { wasdLeft = false; changed = true }
                     if (control.keyRight.evdevCode == evdevCode && wasdRight) { wasdRight = false; changed = true }
                     if (changed) {
+                        matchedAny = true
                         if (currentBounds != null && isTranslationPermittedLocked()) {
                             updateWasdLocked(control, currentBounds)
                         } else if (!wasdUp && !wasdDown && !wasdLeft && !wasdRight) {
@@ -412,6 +448,7 @@ class MultiTouchEngine(
                     if (control.binding.evdevCode == evdevCode) {
                         val pid = tapHoldPointers.remove(control.id)
                         if (pid != null) {
+                            matchedAny = true
                             pointerUpLocked(pid)
                         }
                     }
@@ -419,6 +456,7 @@ class MultiTouchEngine(
                 is MappingControl.Swipe, is MappingControl.Look -> Unit
             }
         }
+        if (matchedAny) matchedMappingEventCount++
     }
 
     private fun updateWasdLocked(control: MappingControl.Wasd, currentBounds: GameBounds) {
@@ -520,6 +558,7 @@ class MultiTouchEngine(
         lookIdleTask?.cancel()
         lookIdleTask = null
         lookActive = false
+        consecutiveMoveFailures = 0
         wasdUp = false
         wasdDown = false
         wasdLeft = false
@@ -583,6 +622,7 @@ class MultiTouchEngine(
             if (activePointers.isEmpty()) currentDownTimeMs = 0L
             return false
         }
+        consecutiveMoveFailures = 0
         callbacks.onPointerCountChanged(activePointers.size)
         return true
     }
@@ -598,7 +638,17 @@ class MultiTouchEngine(
             action = ACTION_MOVE,
             pointers = activePointers.map { TouchPointer(it.id, it.x, it.y, pressure = 1f) },
         )
-        return emitter.emit(frame)
+        val ok = emitter.emit(frame)
+        if (ok) {
+            consecutiveMoveFailures = 0
+        } else {
+            consecutiveMoveFailures++
+            if (consecutiveMoveFailures >= MAX_CONSECUTIVE_MOVE_FAILURES) {
+                // Injection transport is failing repeatedly: safely cancel & clear all pointers to prevent stuck touches.
+                releaseAllLocked()
+            }
+        }
+        return ok
     }
 
     private fun pointerUpLocked(pointerId: Int): Boolean {
@@ -623,6 +673,7 @@ class MultiTouchEngine(
         activePointers.removeAt(actionIndex)
         if (activePointers.isEmpty()) {
             currentDownTimeMs = 0L
+            consecutiveMoveFailures = 0
         }
         callbacks.onPointerCountChanged(activePointers.size)
         return ok

@@ -42,6 +42,10 @@
     <string name="gm_lock_cursor">Khóa con trỏ khi chơi</string>
     <string name="gm_cursor_lock_unsupported">Thiết bị không hỗ trợ</string>
     <string name="gm_cursor_lock_requires_shizuku">Cần kết nối Shizuku</string>
+    <string name="gm_cursor_lock_waiting_mouse">Kết nối chuột vật lý để kích hoạt</string>
+    <string name="gm_cursor_lock_transient">Tạm thời không khả dụng (đang thử lại)</string>
+    <string name="gm_cursor_lock_conflict">Tạm dừng khi Samsung Multi Control đang hoạt động</string>
+    <string name="gm_cursor_lock_hide_only">Chỉ hỗ trợ ẩn con trỏ (chưa hỗ trợ giữ khung)</string>
     <string name="gm_cursor_released_paused">Đã nhả chuột (tạm dừng ánh xạ chuột)</string>
 
     <string name="gm_shortcuts">Phím tắt</string>
@@ -82,10 +86,12 @@
     <string name="gm_status_paused_focus">Đang chờ trò chơi</string>
     <string name="gm_status_paused_editing">Đang chỉnh ánh xạ</string>
     <string name="gm_status_paused_bounds">Chưa xác định vùng game</string>
+    <string name="gm_status_paused_input">Chưa nhận phím/chuột</string>
 
     <string name="gm_msg_create_profile_first">Hãy tạo hồ sơ trước.</string>
     <string name="gm_msg_select_game_first">Hãy chọn trò chơi cho hồ sơ trước.</string>
     <string name="gm_msg_display_unavailable">Màn hình đích đã chọn hiện chưa kết nối.</string>
+    <string name="gm_msg_input_unavailable">Không thể đọc bàn phím/chuột vật lý (%1$s).</string>
     <string name="gm_msg_start_failed">Không thể bắt đầu phiên (%1$s).</string>
 
     <string name="gm_shizuku_required_title">Cần cấp quyền Shizuku</string>

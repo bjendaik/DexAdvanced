@@ -115,6 +115,8 @@ internal fun GameMapperPanel(
                 showOverlayDialog = true
             GameMapperController.ActionBlockedReason.DisplayUnavailable ->
                 host.showMessage(context.getString(R.string.gm_msg_display_unavailable))
+            is GameMapperController.ActionBlockedReason.InputUnavailable ->
+                host.showMessage(context.getString(R.string.gm_msg_input_unavailable, reason.detail))
             is GameMapperController.ActionBlockedReason.StartFailed ->
                 host.showMessage(context.getString(R.string.gm_msg_start_failed, reason.detail))
         }
@@ -556,6 +558,7 @@ private fun ControlsCard(
                         SessionPhase.PAUSED_FOCUS -> R.string.gm_status_paused_focus
                         SessionPhase.PAUSED_EDITING -> R.string.gm_status_paused_editing
                         SessionPhase.PAUSED_BOUNDS -> R.string.gm_status_paused_bounds
+                        SessionPhase.PAUSED_INPUT -> R.string.gm_status_paused_input
                         else -> R.string.gm_status_active
                     }
                     Surface(
@@ -781,7 +784,8 @@ private fun SettingsCard(
     val sensitivity = profile?.mouseSensitivity ?: GameMapperConstants.DEFAULT_MOUSE_SENSITIVITY
     val showMappings = profile?.showKeyMappings ?: true
     val lockCursor = profile?.lockCursorDuringGameplay ?: false
-    val lockSupported = capabilities.cursorLockSupported
+    val lockState = capabilities.cursorLockCapabilityState
+    val lockConfigurable = capabilities.cursorLockConfigurable
 
     Card(
         modifier = modifier,
@@ -856,7 +860,7 @@ private fun SettingsCard(
                 }
             }
 
-            // Lock cursor during gameplay toggle (honestly capability-gated)
+            // Lock cursor during gameplay toggle (honestly capability-gated without false permanent unsupported)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -867,27 +871,33 @@ private fun SettingsCard(
                         text = stringResource(R.string.gm_lock_cursor),
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    if (!lockSupported) {
+                    val subtitleRes = when {
+                        session.phase.isRunning && session.cursorReleasedByUser -> R.string.gm_cursor_released_paused
+                        lockState == CursorLockCapabilityState.WAITING_SHIZUKU -> R.string.gm_cursor_lock_requires_shizuku
+                        lockState == CursorLockCapabilityState.WAITING_MOUSE -> R.string.gm_cursor_lock_waiting_mouse
+                        lockState == CursorLockCapabilityState.TRANSIENT_ERROR -> R.string.gm_cursor_lock_transient
+                        lockState == CursorLockCapabilityState.CONFLICT_ACTIVE -> R.string.gm_cursor_lock_conflict
+                        lockState == CursorLockCapabilityState.READY_HIDE_ONLY -> R.string.gm_cursor_lock_hide_only
+                        lockState == CursorLockCapabilityState.UNSUPPORTED -> R.string.gm_cursor_lock_unsupported
+                        else -> null
+                    }
+                    if (subtitleRes != null) {
                         Text(
-                            text = stringResource(
-                                if (capabilities.probed) R.string.gm_cursor_lock_unsupported else R.string.gm_cursor_lock_requires_shizuku,
-                            ),
+                            text = stringResource(subtitleRes),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else if (session.phase.isRunning && session.cursorReleasedByUser) {
-                        Text(
-                            text = stringResource(R.string.gm_cursor_released_paused),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = if (session.phase.isRunning && session.cursorReleasedByUser) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     }
                 }
                 tooltip(stringResource(R.string.gm_tip_lock_cursor)) {
                     Switch(
-                        checked = lockSupported && lockCursor,
+                        checked = lockConfigurable && lockCursor,
                         onCheckedChange = onLockCursorChanged,
-                        enabled = profile != null && lockSupported,
+                        enabled = profile != null && lockConfigurable,
                     )
                 }
             }

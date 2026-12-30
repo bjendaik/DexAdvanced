@@ -5,31 +5,35 @@
     "en": "Game Mapper",
     "vi": "Ánh xạ phím chơi game"
   },
-  "version": "0.1.0-dev.3",
+  "version": "0.1.0-dev.4",
   "releaseNotes": {
-    "version": "0.1.0-dev.3",
+    "version": "0.1.0-dev.4",
     "releaseDate": "2026-12-30",
     "translations": {
       "en": {
         "features": [],
         "fixes": [
-          "Assigned Game Mapper a dedicated unique Android resource package ID (0x8a) to permanently eliminate the 0x89 resource table collision with Workspace Manager Stable.",
-          "Restored normal Workspace Manager text, icon, button, and layout rendering when Game Mapper is installed alongside Workspace Manager without modifying Workspace Manager."
+          "Fixed the critical EvdevInputParser buffer offset bug where non-zero input_event offsets re-decoded the first event in multi-event Linux packets, restoring physical keyboard (WASD, Tap/Hold, Swipe) and mouse (buttons and relative Look) input.",
+          "Fixed multi-display game focus detection on Samsung DeX by filtering tasks to the target display before fallback and added explicit editing-state tracking so closing the Mapping Editor resumes gameplay cleanly instead of staying stuck in PAUSED_EDITING.",
+          "Fixed cursor lock capability detection using verified Samsung MultiControl Binder reflection with bounded cursor-restore retries, conflict checks, and separate tracking for Shizuku, physical mouse availability, hiding, and confinement.",
+          "Fixed Look region boundary recentering to apply only the remaining delta without camera jumps and added automatic pointer recovery on SYN_DROPPED or repeated injection errors."
         ],
         "improvements": [
-          "Added permanent per-Base Build ID resource package ID reservation and cross-channel AAPT2 verification across Base-bundled, Stable, and DEV OTA modules to prevent future split resource collisions.",
-          "Preserved the unified DEV2 top Mapping Editor toolbar, saved game profiles, mapping coordinates, multi-touch injection, and in-place Module Center OTA updates."
+          "Broadened USB/Bluetooth keyboard, compact keypad, mouse, and combo receiver discovery with hotplug rescanning and truthful reporting when physical input readers are unavailable.",
+          "Expanded sanitized TXT bug-report diagnostics with aggregate evdev, focus, multi-touch injection, and cursor-lock probe/runtime counters while preserving the DEV3 interface, profiles, and resource package ID 0x8a."
         ]
       },
       "vi": {
         "features": [],
         "fixes": [
-          "Cấp phát Android resource package ID riêng duy nhất (0x8a) cho Ánh xạ phím chơi game nhằm khắc phục triệt để xung đột bảng tài nguyên 0x89 với Quản lý không gian làm việc bản Stable.",
-          "Khôi phục hiển thị văn bản, biểu tượng, nút bấm và bố cục bình thường của Quản lý không gian làm việc khi cài song song Ánh xạ phím chơi game mà không thay đổi Quản lý không gian làm việc."
+          "Sửa lỗi nghiêm trọng trong EvdevInputParser khi đọc độ lệch byte khác 0 khiến các sự kiện sau trong gói Linux input_event giải mã nhầm sự kiện đầu tiên, khôi phục điều khiển bàn phím vật lý (WASD, Chạm/Giữ, Vuốt) và chuột (nút chuột và góc nhìn tương đối).",
+          "Sửa nhận diện tiêu điểm cửa sổ game đa màn hình trên Samsung DeX bằng cách lọc tác vụ theo đúng màn hình đích trước khi dùng cơ chế dự phòng, đồng thời khắc phục lỗi kẹt trạng thái PAUSED_EDITING sau khi đóng trình chỉnh sửa ánh xạ.",
+          "Sửa phát hiện khả năng khóa con trỏ theo cơ chế reflection Samsung MultiControl đã xác minh kèm thử lại có giới hạn khi khôi phục con trỏ, kiểm tra xung đột và tách biệt trạng thái Shizuku, chuột vật lý, ẩn con trỏ và giữ con trỏ.",
+          "Sửa cơ chế đặt lại điểm chạm ở biên vùng Góc nhìn để chỉ áp dụng phần dịch chuyển dư nhằm tránh nhảy góc nhìn và bổ sung tự động giải phóng điểm chạm khi gặp SYN_DROPPED hoặc lỗi gửi cảm ứng lặp lại."
         ],
         "improvements": [
-          "Bổ sung cơ chế giữ chỗ resource package ID bền vững theo Base Build ID và kiểm tra AAPT2 xuyên kênh (Base, Stable, DEV) để ngăn xung đột tài nguyên cho các module OTA về sau.",
-          "Giữ nguyên thanh công cụ Chỉnh ánh xạ phía trên của DEV2, toàn bộ hồ sơ trò chơi, tọa độ ánh xạ, điều khiển đa điểm và khả năng cập nhật trực tiếp qua Trung tâm module."
+          "Mở rộng nhận diện bàn phím/chuột USB, Bluetooth, bàn phím gọn và đầu thu gộp kèm tự động quét lại khi cắm rút nóng và báo trạng thái trung thực khi không mở được thiết bị đầu vào.",
+          "Mở rộng báo cáo chẩn đoán TXT ẩn danh với bộ đếm tổng hợp evdev, tiêu điểm, gửi cảm ứng đa điểm và trạng thái khóa con trỏ mà vẫn giữ nguyên giao diện DEV3, hồ sơ đã lưu và resource package ID 0x8a."
         ]
       }
     }
