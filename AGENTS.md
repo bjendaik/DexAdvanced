@@ -17,7 +17,7 @@ Optimize Codex and other AI agents' usage for this project:
 - Do not repeatedly rebuild before identifying the cause of a failure.
 - Keep responses concise and focused on the changes made.
 - Preserve all functionality unrelated to the request.
-- Write all existing and future AI-agent instruction files (including every `AGENTS.md`) in clear English. This does not change the requirement for Vietnamese/English (VI/EN) UI and release notes, or the owner's preferred conversation language.
+- Write all existing and future AI-agent instruction files (including every `AGENTS.md`) in clear English. This does not change the requirement for Vietnamese/English (VI/EN) UI and in-app OTA release notes, or the owner's preferred conversation language.
 
 ## Module architecture and OTA
 
@@ -28,7 +28,8 @@ Optimize Codex and other AI agents' usage for this project:
 - Update individual modules with `MODE_INHERIT_EXISTING`, writing only the target APK and never uninstalling the split first. Safely release resources before replacement or removal. Preserve data, settings and pinned order; do not downgrade a module when upgrading Base or disabling Developer Mode. Do not require ending a Samsung DeX session unless genuinely necessary.
 - Preserve the existing DEV, Beta and Stable policies. Toggle Developer Mode by tapping the current version seven times (available to any user who wants to test). Do not install DEV modules automatically when Developer Mode is enabled, and do not display or notify regular users about DEV modules. Functional acceptance must be performed on real Samsung hardware only.
 - All current and future modules must automatically support redacted TXT bug-report export and opening the GitHub New Issue page (`https://github.com/bjendaik/DexAdvanced/issues/new`). Never use a backend, the GitHub API, OAuth/PAT or automatic issue submission for this in-app reporting feature.
-- Every new Base or module release must provide VI/EN release notes following the [release notes schema](docs/release-notes.md). Add them to release metadata, not hardcoded UI. Do not invent release notes for old versions.
+- Every new Base or module release must provide VI/EN **in-app OTA release notes** following the [release notes schema](docs/release-notes.md). Add them to release metadata, not hardcoded UI. Do not invent release notes for old versions.
+- **GitHub Releases are English-only.** For all new Stable releases and prereleases, write the public release title, body, headings and change descriptions in English only. Render only the verified `translations.en` notes from the accepted catalog; any manually supplied `docs/releases/<version>.md` or legacy fallback notes used for a GitHub Release must also be English-only. Do not include a Vietnamese section or automatically duplicate other locales. Keep both Vietnamese and English in the app UI and embedded/OTA release metadata (`releaseNotes.translations.vi` and `.en`); never remove translations from APKs, catalogs or module indexes to change the public GitHub Release language.
 
 ## Mandatory policy: DEV releases and real-device acceptance
 
