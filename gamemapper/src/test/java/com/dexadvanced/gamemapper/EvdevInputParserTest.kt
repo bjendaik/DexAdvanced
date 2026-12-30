@@ -127,6 +127,15 @@ class EvdevInputParserTest {
             EvdevInputParser.DeviceRole.NONE,
             EvdevInputParser.classifyDevice("sec_touchscreen", evKeyOnly, fullKbCaps, "0"),
         )
+        assertEquals(
+            EvdevInputParser.DeviceRole.NONE,
+            EvdevInputParser.classifyDevice("Virtual", evKeyOnly, fullKbCaps, "0"),
+        )
+        // Physical Bluetooth HID device whose name includes "virtual" must NOT be blindly rejected
+        assertEquals(
+            EvdevInputParser.DeviceRole.KEYBOARD,
+            EvdevInputParser.classifyDevice("Keychron Virtual BT Keyboard", evKeyOnly, fullKbCaps, "0"),
+        )
     }
 
     @Test

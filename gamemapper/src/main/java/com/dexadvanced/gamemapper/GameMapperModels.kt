@@ -11,7 +11,8 @@ import kotlin.math.roundToInt
  */
 object GameMapperConstants {
     const val MODULE_ID = "gamemapper"
-    const val MODULE_VERSION = "0.1.0-dev.4"
+    const val MODULE_VERSION = "0.1.0-dev.5"
+    const val USER_SERVICE_VERSION = 5
 
     const val MIN_MOUSE_SENSITIVITY = 0.1f
     const val MAX_MOUSE_SENSITIVITY = 3.0f
@@ -797,6 +798,19 @@ data class GameMapperCapabilities(
     val mouseNodesCount: Int = 0,
     val readableMouseNodesCount: Int = 0,
     val inputProbeError: String = "",
+    val androidKeyboardCount: Int = 0,
+    val androidMouseCount: Int = 0,
+    val androidExternalCount: Int = 0,
+    val androidVirtualSkippedCount: Int = 0,
+    val androidInputError: String = "",
+    val sysfsNodesCount: Int = 0,
+    val devInputNodesCount: Int = 0,
+    val procInputNodesCount: Int = 0,
+    val getEventStatus: String = "not_run",
+    val discoverySource: String = "none",
+    val selectedInputBackend: String = "none",
+    val inputPipelineState: String = "unknown",
+    val monitorGestureApiProbe: String = "not_checked",
     val taskStackListenerReady: Boolean = false,
     val multiControlServiceAlive: Boolean = false,
     val multiControlDescriptorOk: Boolean = false,
@@ -863,6 +877,19 @@ data class GameMapperCapabilities(
                 mouseNodesCount = mouseCount,
                 readableMouseNodesCount = readableMouse,
                 inputProbeError = j.optString("inputProbeError", ""),
+                androidKeyboardCount = j.optInt("androidKeyboardCount", 0),
+                androidMouseCount = j.optInt("androidMouseCount", 0),
+                androidExternalCount = j.optInt("androidExternalCount", 0),
+                androidVirtualSkippedCount = j.optInt("androidVirtualSkippedCount", 0),
+                androidInputError = j.optString("androidInputError", ""),
+                sysfsNodesCount = j.optInt("sysfsNodesCount", 0),
+                devInputNodesCount = j.optInt("devInputNodesCount", 0),
+                procInputNodesCount = j.optInt("procInputNodesCount", 0),
+                getEventStatus = j.optString("getEventStatus", "not_run"),
+                discoverySource = j.optString("discoverySource", "none"),
+                selectedInputBackend = j.optString("selectedInputBackend", "none"),
+                inputPipelineState = j.optString("inputPipelineState", "unknown"),
+                monitorGestureApiProbe = j.optString("monitorGestureApiProbe", "not_checked"),
                 taskStackListenerReady = j.optBoolean("taskStackListenerReady", false),
                 multiControlServiceAlive = j.optBoolean("multiControlServiceAlive", hideSupported),
                 multiControlDescriptorOk = j.optBoolean("multiControlDescriptorOk", hideSupported),
@@ -921,8 +948,15 @@ data class SessionRuntimeSnapshot(
     val activeTouchCount: Int = 0,
     val connectedKeyboardsCount: Int = 0,
     val connectedMiceCount: Int = 0,
+    val androidKeyboardsCount: Int = 0,
+    val androidMiceCount: Int = 0,
     val activeEvdevReadersCount: Int = 0,
+    val activeMouseReadersCount: Int = 0,
+    val discoverySource: String = "none",
+    val selectedInputBackend: String = "none",
+    val inputPipelineState: String = "unknown",
     val inputReaderFailures: String = "",
+    val lastMeaningfulInputFailure: String = "",
     val receivedKeyDownCount: Long = 0L,
     val receivedKeyUpCount: Long = 0L,
     val receivedMouseEventCount: Long = 0L,
@@ -953,8 +987,15 @@ data class SessionRuntimeSnapshot(
         .put("activeTouchCount", activeTouchCount)
         .put("connectedKeyboardsCount", connectedKeyboardsCount)
         .put("connectedMiceCount", connectedMiceCount)
+        .put("androidKeyboardsCount", androidKeyboardsCount)
+        .put("androidMiceCount", androidMiceCount)
         .put("activeEvdevReadersCount", activeEvdevReadersCount)
+        .put("activeMouseReadersCount", activeMouseReadersCount)
+        .put("discoverySource", discoverySource)
+        .put("selectedInputBackend", selectedInputBackend)
+        .put("inputPipelineState", inputPipelineState)
         .put("inputReaderFailures", inputReaderFailures)
+        .put("lastMeaningfulInputFailure", lastMeaningfulInputFailure)
         .put("receivedKeyDownCount", receivedKeyDownCount)
         .put("receivedKeyUpCount", receivedKeyUpCount)
         .put("receivedMouseEventCount", receivedMouseEventCount)
@@ -978,6 +1019,7 @@ data class SessionRuntimeSnapshot(
         fun fromJson(raw: String): SessionRuntimeSnapshot? = runCatching {
             val j = JSONObject(raw)
             val failed = j.optLong("injectionFailedCount", j.optLong("injectionErrorCount", 0L))
+            val readerFailures = j.optString("inputReaderFailures", "")
             SessionRuntimeSnapshot(
                 phase = SessionPhase.fromKey(j.optString("phase", SessionPhase.IDLE.key)),
                 profileId = j.optString("profileId", ""),
@@ -989,8 +1031,15 @@ data class SessionRuntimeSnapshot(
                 activeTouchCount = j.optInt("activeTouchCount", 0),
                 connectedKeyboardsCount = j.optInt("connectedKeyboardsCount", 0),
                 connectedMiceCount = j.optInt("connectedMiceCount", 0),
+                androidKeyboardsCount = j.optInt("androidKeyboardsCount", 0),
+                androidMiceCount = j.optInt("androidMiceCount", 0),
                 activeEvdevReadersCount = j.optInt("activeEvdevReadersCount", 0),
-                inputReaderFailures = j.optString("inputReaderFailures", ""),
+                activeMouseReadersCount = j.optInt("activeMouseReadersCount", 0),
+                discoverySource = j.optString("discoverySource", "none"),
+                selectedInputBackend = j.optString("selectedInputBackend", "none"),
+                inputPipelineState = j.optString("inputPipelineState", "unknown"),
+                inputReaderFailures = readerFailures,
+                lastMeaningfulInputFailure = j.optString("lastMeaningfulInputFailure", readerFailures),
                 receivedKeyDownCount = j.optLong("receivedKeyDownCount", 0L),
                 receivedKeyUpCount = j.optLong("receivedKeyUpCount", 0L),
                 receivedMouseEventCount = j.optLong("receivedMouseEventCount", 0L),

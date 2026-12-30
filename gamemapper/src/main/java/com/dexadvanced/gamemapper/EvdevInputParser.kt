@@ -27,6 +27,10 @@ object EvdevInputParser {
     const val STRUCT_SIZE_64 = 24
     const val STRUCT_SIZE_32 = 16
 
+    private val EXCLUDED_EXACT_NAMES = setOf(
+        "virtual",
+    )
+
     private val EXCLUDED_NAME_TOKENS = listOf(
         "touchscreen",
         "sec_touchscreen",
@@ -34,7 +38,10 @@ object EvdevInputParser {
         "uinput",
         "dexadvanced",
         "spen",
-        "virtual",
+        "virtual-search",
+        "virtual_search",
+        "virtual-touch",
+        "virtual_touch",
         "gpio-keys",
         "qpnp_pon",
         "pmic_pwrkey",
@@ -46,6 +53,29 @@ object EvdevInputParser {
         "sec_key",
         "accdet",
     )
+
+    private val NON_PRIMARY_ROLE_TOKENS = listOf(
+        "consumer control",
+        "system control",
+        "wireless radio",
+        "media control",
+        "power button",
+        "sleep button",
+    )
+
+    /** Returns true when a device name clearly denotes a touchscreen, stylus, synthetic injector, or system key. */
+    fun isExcludedDeviceName(deviceName: String?): Boolean {
+        val lower = deviceName.orEmpty().trim().lowercase()
+        if (lower.isEmpty()) return false
+        return lower in EXCLUDED_EXACT_NAMES || EXCLUDED_NAME_TOKENS.any { lower.contains(it) }
+    }
+
+    /** Returns true for secondary HID sub-nodes (consumer/media/system control) that should not be promoted via correlation. */
+    fun isNonPrimarySubDeviceName(deviceName: String?): Boolean {
+        val lower = deviceName.orEmpty().trim().lowercase()
+        if (lower.isEmpty()) return false
+        return NON_PRIMARY_ROLE_TOKENS.any { lower.contains(it) }
+    }
 
     // Standard keyboard keys used to distinguish real physical keyboards / gaming keypads
     // from consumer-control, volume, power, or media-button-only devices.
@@ -59,6 +89,12 @@ object EvdevInputParser {
         InputBindings.EVDEV_R,
         InputBindings.EVDEV_F,
         InputBindings.EVDEV_C,
+        InputBindings.EVDEV_Z,
+        InputBindings.EVDEV_X,
+        InputBindings.EVDEV_G,
+        InputBindings.EVDEV_T,
+        InputBindings.EVDEV_B,
+        InputBindings.EVDEV_M,
         InputBindings.EVDEV_SPACE,
         InputBindings.EVDEV_ENTER,
         InputBindings.EVDEV_ESC,
@@ -69,6 +105,8 @@ object EvdevInputParser {
         InputBindings.EVDEV_2,
         InputBindings.EVDEV_3,
         InputBindings.EVDEV_4,
+        InputBindings.EVDEV_5,
+        InputBindings.EVDEV_6,
         InputBindings.EVDEV_UP,
         InputBindings.EVDEV_DOWN,
         InputBindings.EVDEV_LEFT,
@@ -134,8 +172,7 @@ object EvdevInputParser {
         wordBits: Int = 64,
         absCapsHex: String? = null,
     ): DeviceRole {
-        val lower = deviceName.orEmpty().trim().lowercase()
-        if (lower.isNotEmpty() && EXCLUDED_NAME_TOKENS.any { lower.contains(it) }) {
+        if (isExcludedDeviceName(deviceName)) {
             return DeviceRole.NONE
         }
 

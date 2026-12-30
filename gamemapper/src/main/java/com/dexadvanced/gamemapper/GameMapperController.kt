@@ -17,6 +17,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Display
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
 import com.dexadvanced.shizuku.CorePlatform
 import com.dexadvanced.shizuku.DiagnosticLog
 import com.dexadvanced.shizuku.ShizukuAccess
@@ -83,6 +86,7 @@ object GameMapperController {
     @Volatile private var envDisplayListener: DisplayManager.DisplayListener? = null
     @Volatile private var envInputListener: InputManager.InputDeviceListener? = null
     private var debouncedRefreshJob: Job? = null
+    @Volatile private var lastAutoCapsRefreshMs: Long = 0L
 
     private fun store(context: Context): GameMapperStore {
         storeInstance?.let { return it }
@@ -430,14 +434,40 @@ object GameMapperController {
             onSuccess = { snap ->
                 DiagnosticLog.event(
                     GameMapperConstants.MODULE_ID,
-                    "session.started:phase=${snap.phase.key},readers=${snap.activeEvdevReadersCount}",
+                    "session.started:phase=${snap.phase.key},readers=${snap.activeEvdevReadersCount},mouse=${snap.activeMouseReadersCount},state=${snap.inputPipelineState}",
                 )
-                _uiState.update { it.copy(session = snap) }
+                _uiState.update { state ->
+                    val updatedCaps = if (snap.activeEvdevReadersCount > 0) {
+                        state.capabilities.copy(
+                            evdevReadable = true,
+                            keyboardNodesCount = maxOf(state.capabilities.keyboardNodesCount, snap.connectedKeyboardsCount),
+                            mouseNodesCount = maxOf(state.capabilities.mouseNodesCount, snap.connectedMiceCount),
+                            readableMouseNodesCount = if (snap.activeMouseReadersCount > 0) {
+                                maxOf(state.capabilities.readableMouseNodesCount, snap.activeMouseReadersCount)
+                            } else {
+                                state.capabilities.readableMouseNodesCount
+                            },
+                            selectedInputBackend = snap.selectedInputBackend,
+                            inputPipelineState = snap.inputPipelineState,
+                            discoverySource = snap.discoverySource,
+                        )
+                    } else {
+                        state.capabilities.copy(
+                            androidKeyboardCount = maxOf(state.capabilities.androidKeyboardCount, snap.androidKeyboardsCount),
+                            androidMouseCount = maxOf(state.capabilities.androidMouseCount, snap.androidMiceCount),
+                            inputPipelineState = snap.inputPipelineState,
+                            discoverySource = snap.discoverySource,
+                            inputProbeError = snap.inputReaderFailures.ifBlank { state.capabilities.inputProbeError },
+                        )
+                    }
+                    state.copy(session = snap, capabilities = updatedCaps)
+                }
                 updateHudForCurrentState(app)
                 if (snap.phase == SessionPhase.PAUSED_INPUT || snap.activeEvdevReadersCount <= 0) {
-                    ActionBlockedReason.InputUnavailable(
-                        snap.inputReaderFailures.ifBlank { "no_physical_keyboard_or_mouse" },
-                    )
+                    val detail = snap.inputReaderFailures
+                        .ifBlank { snap.inputPipelineState.takeIf { it != "unknown" }.orEmpty() }
+                        .ifBlank { "no_hardware_connected" }
+                    ActionBlockedReason.InputUnavailable(detail)
                 } else {
                     null
                 }
@@ -576,64 +606,124 @@ object GameMapperController {
 
     /**
      * Collects sanitized TXT diagnostic lines for DexAdvanced's built-in Bug Report / GitHub Issue tool.
-     * Aggregate counters only: never records screen contents, typed text, keyboard history, or sensitive user input.
+     * Consolidated into at most 12 compact lines (<= 480 chars each) so Base `BugReport`'s `takeLast(12)`
+     * never truncates input discovery or reader errors. Aggregate counters only.
      */
     fun collectDiagnostics(context: Context): List<String> {
         val state = _uiState.value
         val s = state.session
         val caps = state.capabilities
-        val profile = state.selectedProfile
-        val bounds = s.gameBounds
-        val winBoundsText = if (bounds != null) {
-            "${bounds.windowBounds.width}x${bounds.windowBounds.height} @(${bounds.windowBounds.left},${bounds.windowBounds.top})"
-        } else {
-            "unavailable"
-        }
-        val contentBoundsText = if (bounds != null) {
-            "${bounds.contentBounds.width}x${bounds.contentBounds.height} @(${bounds.contentBounds.left},${bounds.contentBounds.top}) src=${bounds.source}"
-        } else {
-            "unavailable"
-        }
-        val kbCount = if (s.phase.isRunning) s.connectedKeyboardsCount else caps.keyboardNodesCount
-        val mouseCount = if (s.phase.isRunning) s.connectedMiceCount else caps.mouseNodesCount
-        val readerFailures = s.inputReaderFailures.ifBlank { caps.inputProbeError }.ifBlank { "none" }
-
-        return listOf(
-            "module_version=${GameMapperConstants.MODULE_VERSION}",
-            "session_state=${s.phase.key}",
-            "shizuku_status=${state.shizukuStatus.name}",
-            "target_display_id=${s.targetDisplayId}",
-            "game_window_bounds=$winBoundsText",
-            "game_content_bounds=$contentBoundsText",
-            "game_focus_state=${bounds?.focused == true}${if (s.focusReason.isNotBlank()) " (${s.focusReason})" else ""}",
-            "physical_keyboards=detected:$kbCount,readable:${caps.readableKeyboardNodesCount}",
-            "physical_mice=detected:$mouseCount,readable:${caps.readableMouseNodesCount}",
-            "active_evdev_readers=${s.activeEvdevReadersCount}",
-            "input_reader_failures=$readerFailures",
-            "evdev_key_events=down:${s.receivedKeyDownCount},up:${s.receivedKeyUpCount}",
-            "evdev_mouse_events=${s.receivedMouseEventCount},syn_dropped:${s.synDroppedCount}",
-            "matched_mapping_events=${s.matchedMappingEventCount}",
-            "touch_injection=attempts:${s.injectionAttemptCount},accepted:${s.injectionAcceptedCount},failed:${s.injectionFailedCount}",
-            "active_touch_points=${s.activeTouchCount}",
-            "last_injection_error=${s.lastInjectionError.ifBlank { "none" }}",
-            "mapping_points=${profile?.controls?.size ?: s.controlCount}",
-            "input_capability=shellInput:${caps.shellInputReady},evdev:${caps.evdevReadable},atm:${caps.taskStackListenerReady}",
-            "overlay_capability=granted:${state.overlayGranted},editorOpen:${state.editorOpen}",
-            "cursor_capability_probe=state:${caps.cursorLockCapabilityState.key},hideApi:${caps.cursorHideSupported},recenterApi:${caps.cursorRecenterSupported},runtimeVerified:${caps.forceHideRuntimeVerified},transientErr:${caps.cursorProbeTransientError}${if (caps.cursorProbeError.isNotBlank()) ",err:${caps.cursorProbeError}" else ""}",
-            "multicontrol_binder=alive:${caps.multiControlServiceAlive},descriptorOk:${caps.multiControlDescriptorOk},method:${caps.forceHideMethodFound},conflict:${caps.multiControlConflict}",
-            "cursor_runtime=requested:${s.cursorLockRequested},lockActive:${s.cursorLockActive},releasedByUser:${s.cursorReleasedByUser},hide:${s.cursorHideRuntimeStatus},confinement:${s.cursorConfinementRuntimeStatus}",
-            "last_cursor_error=${s.lastCursorError.ifBlank { "none" }}",
-            "session_end_reason=${s.endReason}",
+        val localCounts = if (!caps.probed) readLocalAndroidInputCounts(context) else null
+        return InputDeviceDiscovery.formatCompactDiagnostics(
+            moduleVersion = GameMapperConstants.MODULE_VERSION,
+            serviceVersion = GameMapperConstants.USER_SERVICE_VERSION,
+            session = s,
+            caps = caps,
+            shizukuStatus = state.shizukuStatus.name,
+            overlayGranted = state.overlayGranted,
+            editorOpen = state.editorOpen,
+            mappingPointsCount = state.selectedProfile?.controls?.size ?: s.controlCount,
+            localAndroidKb = localCounts?.first,
+            localAndroidMouse = localCounts?.second,
         )
     }
+
+    private fun readLocalAndroidInputCounts(context: Context): Pair<Int, Int>? = runCatching {
+        val im = context.getSystemService(InputManager::class.java)
+        val ids = im?.inputDeviceIds ?: InputDevice.getDeviceIds() ?: IntArray(0)
+        val infos = ArrayList<InputDeviceDiscovery.AndroidInputDeviceInfo>(ids.size)
+        for (id in ids) {
+            val dev = runCatching { im?.getInputDevice(id) ?: InputDevice.getDevice(id) }.getOrNull() ?: continue
+            val isVirt = runCatching { dev.isVirtual }.getOrDefault(id < 0)
+            val isExt = if (Build.VERSION.SDK_INT >= 29) {
+                runCatching { dev.isExternal }.getOrDefault(false)
+            } else {
+                false
+            }
+            val hasGameplayKeys = if (!isVirt && id >= 0) {
+                runCatching {
+                    dev.hasKeys(
+                        KeyEvent.KEYCODE_W,
+                        KeyEvent.KEYCODE_A,
+                        KeyEvent.KEYCODE_S,
+                        KeyEvent.KEYCODE_D,
+                        KeyEvent.KEYCODE_SPACE,
+                        KeyEvent.KEYCODE_ENTER,
+                    ).count { it } >= 4
+                }.getOrDefault(false)
+            } else {
+                false
+            }
+            val hasMouseMotion = runCatching {
+                dev.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_MOUSE) != null &&
+                    dev.getMotionRange(MotionEvent.AXIS_Y, InputDevice.SOURCE_MOUSE) != null
+            }.getOrDefault(false)
+            val hasRelMotion = runCatching {
+                dev.getMotionRange(MotionEvent.AXIS_RELATIVE_X, InputDevice.SOURCE_MOUSE_RELATIVE) != null ||
+                    dev.getMotionRange(MotionEvent.AXIS_RELATIVE_Y, InputDevice.SOURCE_MOUSE_RELATIVE) != null ||
+                    dev.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_MOUSE_RELATIVE) != null
+            }.getOrDefault(false)
+            infos.add(
+                InputDeviceDiscovery.AndroidInputDeviceInfo(
+                    id = id,
+                    name = dev.name.orEmpty(),
+                    descriptor = dev.descriptor.orEmpty(),
+                    vendorId = dev.vendorId,
+                    productId = dev.productId,
+                    sources = dev.sources,
+                    keyboardType = dev.keyboardType,
+                    isVirtual = isVirt,
+                    isExternal = isExt,
+                    hasGameplayKeys = hasGameplayKeys,
+                    hasMouseMotion = hasMouseMotion,
+                    hasRelativeMotion = hasRelMotion,
+                ),
+            )
+        }
+        val summary = InputDeviceDiscovery.summarizeAndroidDevices(infos)
+        summary.keyboardCount to summary.mouseCount
+    }.getOrNull()
 
     // ---- Internals ----
 
     private fun onRemoteSessionSnapshot(snap: SessionRuntimeSnapshot) {
         val app = appContextRef
-        _uiState.update { state -> state.copy(session = snap) }
+        var shouldRefreshCaps = false
+        _uiState.update { state ->
+            val prevCaps = state.capabilities
+            val mouseCameOnline = snap.activeMouseReadersCount > 0 &&
+                (prevCaps.readableMouseNodesCount <= 0 || prevCaps.cursorLockCapabilityState == CursorLockCapabilityState.WAITING_MOUSE)
+            val readerCameOnline = snap.activeEvdevReadersCount > 0 && !prevCaps.evdevReadable
+            val mouseWentOffline = snap.phase.isRunning && snap.activeMouseReadersCount == 0 && prevCaps.readableMouseNodesCount > 0
+            if (mouseCameOnline || readerCameOnline || mouseWentOffline) {
+                shouldRefreshCaps = true
+            }
+            val updatedCaps = prevCaps.copy(
+                evdevReadable = if (snap.phase.isRunning) snap.activeEvdevReadersCount > 0 else prevCaps.evdevReadable,
+                keyboardNodesCount = if (snap.phase.isRunning) snap.connectedKeyboardsCount else prevCaps.keyboardNodesCount,
+                mouseNodesCount = if (snap.phase.isRunning) snap.connectedMiceCount else prevCaps.mouseNodesCount,
+                readableMouseNodesCount = when {
+                    snap.activeMouseReadersCount > 0 -> maxOf(prevCaps.readableMouseNodesCount, snap.activeMouseReadersCount)
+                    snap.phase.isRunning && snap.activeMouseReadersCount == 0 -> 0
+                    else -> prevCaps.readableMouseNodesCount
+                },
+                androidKeyboardCount = if (snap.phase.isRunning) snap.androidKeyboardsCount else prevCaps.androidKeyboardCount,
+                androidMouseCount = if (snap.phase.isRunning) snap.androidMiceCount else prevCaps.androidMouseCount,
+                selectedInputBackend = snap.selectedInputBackend.takeIf { it.isNotBlank() && it != "none" } ?: prevCaps.selectedInputBackend,
+                discoverySource = snap.discoverySource.takeIf { it.isNotBlank() && it != "none" } ?: prevCaps.discoverySource,
+                inputPipelineState = snap.inputPipelineState.takeIf { it.isNotBlank() && it != "unknown" } ?: prevCaps.inputPipelineState,
+            )
+            state.copy(session = snap, capabilities = updatedCaps)
+        }
         if (app != null) {
             updateHudForCurrentState(app)
+            if (shouldRefreshCaps) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if ((now - lastAutoCapsRefreshMs) >= 2_000L) {
+                    lastAutoCapsRefreshMs = now
+                    scheduleDebouncedEnvironmentRefresh(app)
+                }
+            }
         }
     }
 

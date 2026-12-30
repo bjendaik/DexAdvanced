@@ -5,35 +5,35 @@
     "en": "Game Mapper",
     "vi": "Ánh xạ phím chơi game"
   },
-  "version": "0.1.0-dev.4",
+  "version": "0.1.0-dev.5",
   "releaseNotes": {
-    "version": "0.1.0-dev.4",
+    "version": "0.1.0-dev.5",
     "releaseDate": "2026-12-30",
     "translations": {
       "en": {
         "features": [],
         "fixes": [
-          "Fixed the critical EvdevInputParser buffer offset bug where non-zero input_event offsets re-decoded the first event in multi-event Linux packets, restoring physical keyboard (WASD, Tap/Hold, Swipe) and mouse (buttons and relative Look) input.",
-          "Fixed multi-display game focus detection on Samsung DeX by filtering tasks to the target display before fallback and added explicit editing-state tracking so closing the Mapping Editor resumes gameplay cleanly instead of staying stuck in PAUSED_EDITING.",
-          "Fixed cursor lock capability detection using verified Samsung MultiControl Binder reflection with bounded cursor-restore retries, conflict checks, and separate tracking for Shizuku, physical mouse availability, hiding, and confinement.",
-          "Fixed Look region boundary recentering to apply only the remaining delta without camera jumps and added automatic pointer recovery on SYN_DROPPED or repeated injection errors."
+          "Added independent Android InputManager/InputDevice discovery alongside Linux sysfs, /proc/bus/input/devices, /dev/input enumeration, and bounded one-time getevent capability inspection so Bluetooth, USB, 2.4 GHz wireless, composite, and compact gaming keyboards/mice are detected even when sysfs metadata is missing or restricted.",
+          "Stopped rejecting physical Bluetooth HID/UHID keyboards and mice whose kernel path or device name contains \"virtual\" while still excluding Android's built-in Virtual keypad, touchscreens, styli, and synthetic uinput injectors.",
+          "Consolidated TXT bug-report diagnostics into 12 compact lines (under 480 characters each) so Base's 12-line limit never drops input discovery, active reader counts, backend selection, or failure details; preserved the last meaningful input failure after session stop.",
+          "Bumped the Shizuku UserService version to 5 so DEV5 never reuses a stale DEV4 service process and added automatic cursor capability refresh when a physical mouse reader becomes operational."
         ],
         "improvements": [
-          "Broadened USB/Bluetooth keyboard, compact keypad, mouse, and combo receiver discovery with hotplug rescanning and truthful reporting when physical input readers are unavailable.",
-          "Expanded sanitized TXT bug-report diagnostics with aggregate evdev, focus, multi-touch injection, and cursor-lock probe/runtime counters while preserving the DEV3 interface, profiles, and resource package ID 0x8a."
+          "Replaced the generic no_physical_keyboard_or_mouse message with granular honest pipeline states (no_hardware_connected, android_found_linux_unclassified, sysfs_caps_denied, event_node_not_found, event_node_access_denied, reader_init_failed, reader_operational, events_received).",
+          "Preserved the approved DEV4 interface, profiles, mapping editor, shortcuts (F8/F9), cursor-lock safety, and resource package ID 0x8a."
         ]
       },
       "vi": {
         "features": [],
         "fixes": [
-          "Sửa lỗi nghiêm trọng trong EvdevInputParser khi đọc độ lệch byte khác 0 khiến các sự kiện sau trong gói Linux input_event giải mã nhầm sự kiện đầu tiên, khôi phục điều khiển bàn phím vật lý (WASD, Chạm/Giữ, Vuốt) và chuột (nút chuột và góc nhìn tương đối).",
-          "Sửa nhận diện tiêu điểm cửa sổ game đa màn hình trên Samsung DeX bằng cách lọc tác vụ theo đúng màn hình đích trước khi dùng cơ chế dự phòng, đồng thời khắc phục lỗi kẹt trạng thái PAUSED_EDITING sau khi đóng trình chỉnh sửa ánh xạ.",
-          "Sửa phát hiện khả năng khóa con trỏ theo cơ chế reflection Samsung MultiControl đã xác minh kèm thử lại có giới hạn khi khôi phục con trỏ, kiểm tra xung đột và tách biệt trạng thái Shizuku, chuột vật lý, ẩn con trỏ và giữ con trỏ.",
-          "Sửa cơ chế đặt lại điểm chạm ở biên vùng Góc nhìn để chỉ áp dụng phần dịch chuyển dư nhằm tránh nhảy góc nhìn và bổ sung tự động giải phóng điểm chạm khi gặp SYN_DROPPED hoặc lỗi gửi cảm ứng lặp lại."
+          "Bổ sung nhận diện thiết bị độc lập qua Android InputManager/InputDevice kết hợp sysfs, /proc/bus/input/devices, quét trực tiếp /dev/input và kiểm tra getevent một lần có giới hạn để nhận diện bàn phím/chuột Bluetooth, USB, đầu thu 2.4 GHz gộp và bàn phím gaming gọn ngay cả khi dữ liệu sysfs bị thiếu hoặc hạn chế.",
+          "Ngừng loại nhầm bàn phím/chuột Bluetooth HID/UHID vật lý có đường dẫn kernel hoặc tên chứa \"virtual\", đồng thời vẫn loại trừ bàn phím ảo hệ thống \"Virtual\", màn hình cảm ứng, bút và thiết bị uinput giả lập.",
+          "Gom gọn báo cáo chẩn đoán TXT xuống tối đa 12 dòng ngắn (mỗi dòng dưới 480 ký tự) để giới hạn 12 dòng của Base không còn cắt mất thông tin nhận diện thiết bị, số reader đang chạy, backend đầu vào và lỗi chi tiết; giữ nguyên lỗi gần nhất sau khi dừng phiên.",
+          "Nâng phiên bản Shizuku UserService lên 5 để DEV5 không dùng lại tiến trình dịch vụ DEV4 cũ và tự động làm mới trạng thái khóa con trỏ ngay khi reader chuột vật lý hoạt động."
         ],
         "improvements": [
-          "Mở rộng nhận diện bàn phím/chuột USB, Bluetooth, bàn phím gọn và đầu thu gộp kèm tự động quét lại khi cắm rút nóng và báo trạng thái trung thực khi không mở được thiết bị đầu vào.",
-          "Mở rộng báo cáo chẩn đoán TXT ẩn danh với bộ đếm tổng hợp evdev, tiêu điểm, gửi cảm ứng đa điểm và trạng thái khóa con trỏ mà vẫn giữ nguyên giao diện DEV3, hồ sơ đã lưu và resource package ID 0x8a."
+          "Thay thông báo chung no_physical_keyboard_or_mouse bằng trạng thái pipeline trung thực, chi tiết (no_hardware_connected, android_found_linux_unclassified, sysfs_caps_denied, event_node_not_found, event_node_access_denied, reader_init_failed, reader_operational, events_received).",
+          "Giữ nguyên giao diện DEV4 đã duyệt, hồ sơ, trình chỉnh sửa ánh xạ, phím tắt (F8/F9), cơ chế an toàn khóa con trỏ và resource package ID 0x8a."
         ]
       }
     }

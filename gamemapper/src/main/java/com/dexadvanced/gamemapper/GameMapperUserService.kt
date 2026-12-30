@@ -21,6 +21,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.view.Display
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import com.dexadvanced.shizuku.ShellInput
 import org.json.JSONArray
@@ -45,7 +46,9 @@ import kotlin.system.exitProcess
  *
  * Security & performance guarantees:
  * - Enforces `Process.myUid() == 2000` and owner app UID on every IPC.
- * - Event-driven `/dev/input/event*` blocking reads (zero CPU busy loop, zero polling, zero shell spawns).
+ * - Event-driven `/dev/input/event*` blocking reads (zero CPU busy loop, zero polling, zero per-event shell spawns).
+ * - Multi-source device discovery (Android InputManager/InputDevice, sysfs, `/proc/bus/input/devices`,
+ *   `/dev/input`, and bounded one-time `getevent -ilp/-lp` capability inspection fallback).
  * - Uses Core `ShellInput` for multi-touch injection explicitly tagged with `targetDisplayId`.
  * - Never calls `/system/bin/dumpsys` during gameplay; inspects task focus & bounds via Binder IPC only.
  * - Never logs individual keystrokes, mouse coordinates, or screen content.
@@ -69,6 +72,12 @@ class GameMapperUserService @JvmOverloads constructor(
         val descriptorOk: Boolean get() = descriptor == MULTICONTROL_DESCRIPTOR
         val available: Boolean get() = binderAlive && descriptorOk && manager != null && forceHideMethod != null
     }
+
+    private data class CachedGetEventResult(
+        val status: String,
+        val parseResult: InputDeviceDiscovery.GetEventParseResult,
+        val timestampMs: Long,
+    )
 
     private val ownerUid: Int = context?.applicationInfo?.uid ?: -1
     private val lock = Any()
@@ -124,7 +133,15 @@ class GameMapperUserService @JvmOverloads constructor(
     private val evdevRoles = ConcurrentHashMap<String, EvdevInputParser.DeviceRole>()
     @Volatile private var detectedKeyboardsCount: Int = 0
     @Volatile private var detectedMiceCount: Int = 0
+    @Volatile private var detectedAndroidKeyboardsCount: Int = 0
+    @Volatile private var detectedAndroidMiceCount: Int = 0
+    @Volatile private var lastDiscoverySource: String = "none"
+    @Volatile private var selectedInputBackend: String = "none"
+    @Volatile private var inputPipelineState: String = "unknown"
     @Volatile private var inputReaderFailures: String = ""
+    @Volatile private var lastMeaningfulInputFailure: String = ""
+    @Volatile private var cachedGetEvent: CachedGetEventResult? = null
+    @Volatile private var cachedMonitorProbe: String? = null
 
     private var focusWatchTask: ScheduledFuture<*>? = null
     private var hotplugRescanTask1: ScheduledFuture<*>? = null
@@ -421,12 +438,14 @@ class GameMapperUserService @JvmOverloads constructor(
     }
 
     override fun probeCapabilities(targetDisplayId: Int): String = withShellIdentity {
+        cachedGetEvent = null
         val inputReady = ensureShellInput() != null
         val mc = resolveMultiControlHandles(forceRefresh = true)
         val mcConflict = if (mc.available) inspectMultiControlConflict(mc) else "service_unavailable"
         val evdevScan = probeEvdevDevices()
         val atmReady = getActivityTaskManager() != null
         val oneUi = readSemPlatformInt()
+        val monitorProbe = probeMonitorGestureApiPresence()
 
         JSONObject()
             .put("ok", true)
@@ -440,6 +459,19 @@ class GameMapperUserService @JvmOverloads constructor(
             .put("mouseNodesCount", evdevScan.detectedMice)
             .put("readableMouseNodesCount", evdevScan.readableMice)
             .put("inputProbeError", evdevScan.errorSummary)
+            .put("androidKeyboardCount", evdevScan.androidSummary.keyboardCount)
+            .put("androidMouseCount", evdevScan.androidSummary.mouseCount)
+            .put("androidExternalCount", evdevScan.androidSummary.externalCount)
+            .put("androidVirtualSkippedCount", evdevScan.androidSummary.virtualSkippedCount)
+            .put("androidInputError", evdevScan.androidSummary.error)
+            .put("sysfsNodesCount", evdevScan.sysfsNodesCount)
+            .put("devInputNodesCount", evdevScan.devInputNodesCount)
+            .put("procInputNodesCount", evdevScan.procInputNodesCount)
+            .put("getEventStatus", evdevScan.getEventStatus)
+            .put("discoverySource", evdevScan.discoverySource)
+            .put("selectedInputBackend", if (evdevScan.readableAny) "evdev_direct" else "none")
+            .put("inputPipelineState", evdevScan.pipelineState)
+            .put("monitorGestureApiProbe", monitorProbe)
             .put("taskStackListenerReady", atmReady)
             .put("multiControlServiceAlive", mc.binderAlive)
             .put("multiControlDescriptorOk", mc.descriptorOk)
@@ -453,9 +485,11 @@ class GameMapperUserService @JvmOverloads constructor(
             .put(
                 "detail",
                 "uid=${Process.myUid()},sdk=${Build.VERSION.SDK_INT},oneui=$oneUi," +
+                    "aKb=${evdevScan.androidSummary.keyboardCount},aMouse=${evdevScan.androidSummary.mouseCount}," +
                     "kb=${evdevScan.readableKeyboards}/${evdevScan.detectedKeyboards}," +
                     "mouse=${evdevScan.readableMice}/${evdevScan.detectedMice}," +
-                    "evdev=${evdevScan.readableAny},shellInput=$inputReady," +
+                    "src=${evdevScan.discoverySource},state=${evdevScan.pipelineState}," +
+                    "evdev=${evdevScan.readableAny},shellInput=$inputReady,mon=$monitorProbe," +
                     "mc=${mc.available}(alive=${mc.binderAlive},desc=${mc.descriptorOk},m=${mc.forceHideMethod != null},rt=$forceHideRuntimeVerified)," +
                     "atm=$atmReady",
             )
@@ -665,6 +699,7 @@ class GameMapperUserService @JvmOverloads constructor(
             cursorHideRuntimeStatus = "idle"
             cursorConfinementRuntimeStatus = "idle"
             inputReaderFailures = ""
+            cachedGetEvent = null
             endReason = "none"
             sessionRunning = true
 
@@ -805,10 +840,12 @@ class GameMapperUserService @JvmOverloads constructor(
         callback = null
     }
 
-    private fun hasActiveMouseReader(): Boolean =
-        evdevRoles.values.any {
+    private fun activeMouseReadersCount(): Int =
+        evdevRoles.values.count {
             it == EvdevInputParser.DeviceRole.MOUSE || it == EvdevInputParser.DeviceRole.KEYBOARD_AND_MOUSE
         }
+
+    private fun hasActiveMouseReader(): Boolean = activeMouseReadersCount() > 0
 
     private fun recomputePhaseAndCursorLocked() {
         if (!sessionRunning) {
@@ -856,6 +893,16 @@ class GameMapperUserService @JvmOverloads constructor(
 
     private fun buildSnapshotLocked(): SessionRuntimeSnapshot {
         val failed = injectionFailedCount.get()
+        val keyDown = receivedKeyDownCount.get()
+        val keyUp = receivedKeyUpCount.get()
+        val mouseEv = receivedMouseEventCount.get()
+        val livePipeline = if (keyDown + keyUp + mouseEv > 0L) {
+            "events_received"
+        } else if (evdevStreams.isNotEmpty()) {
+            "reader_operational"
+        } else {
+            inputPipelineState
+        }
         return SessionRuntimeSnapshot(
             phase = activePhase,
             profileId = activeProfile?.id.orEmpty(),
@@ -867,11 +914,18 @@ class GameMapperUserService @JvmOverloads constructor(
             activeTouchCount = touchEngine.activeTouchCount(),
             connectedKeyboardsCount = detectedKeyboardsCount,
             connectedMiceCount = detectedMiceCount,
+            androidKeyboardsCount = detectedAndroidKeyboardsCount,
+            androidMiceCount = detectedAndroidMiceCount,
             activeEvdevReadersCount = evdevStreams.size,
+            activeMouseReadersCount = activeMouseReadersCount(),
+            discoverySource = lastDiscoverySource,
+            selectedInputBackend = selectedInputBackend,
+            inputPipelineState = livePipeline,
             inputReaderFailures = inputReaderFailures,
-            receivedKeyDownCount = receivedKeyDownCount.get(),
-            receivedKeyUpCount = receivedKeyUpCount.get(),
-            receivedMouseEventCount = receivedMouseEventCount.get(),
+            lastMeaningfulInputFailure = lastMeaningfulInputFailure,
+            receivedKeyDownCount = keyDown,
+            receivedKeyUpCount = keyUp,
+            receivedMouseEventCount = mouseEv,
             synDroppedCount = synDroppedCount.get(),
             matchedMappingEventCount = touchEngine.matchedMappingEventCount(),
             injectionAttemptCount = injectionAttemptCount.get(),
@@ -1015,9 +1069,16 @@ class GameMapperUserService @JvmOverloads constructor(
         }
     }
 
-    // ---- Event-Driven Linux evdev Readers (Zero Polling, Zero Shell Spawn) ----
+    // ---- Multi-Source Android + Linux evdev Discovery & Event-Driven Readers ----
 
     private data class EvdevProbeResult(
+        val androidSummary: InputDeviceDiscovery.AndroidDiscoverySummary,
+        val sysfsNodesCount: Int,
+        val devInputNodesCount: Int,
+        val procInputNodesCount: Int,
+        val getEventStatus: String,
+        val discoverySource: String,
+        val pipelineState: String,
         val readableAny: Boolean,
         val detectedKeyboards: Int,
         val readableKeyboards: Int,
@@ -1026,60 +1087,388 @@ class GameMapperUserService @JvmOverloads constructor(
         val errorSummary: String,
     )
 
+    private data class FullDiscoveryBundle(
+        val androidSummary: InputDeviceDiscovery.AndroidDiscoverySummary,
+        val merged: InputDeviceDiscovery.MergedDiscoveryResult,
+        val sysfsNodesCount: Int,
+        val devInputNodesCount: Int,
+        val procInputNodesCount: Int,
+        val getEventStatus: String,
+        val sourceErrors: List<String>,
+    )
+
     private fun kernelSysfsWordBits(): Int =
         if (Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()) 64 else 32
 
     private fun processInputEventIs64Bit(): Boolean =
         runCatching { Process.is64Bit() }.getOrElse { Build.SUPPORTED_64_BIT_ABIS.isNotEmpty() }
 
-    private fun probeEvdevDevices(): EvdevProbeResult {
+    private fun isPermissionDeniedError(err: Throwable?): Boolean {
+        if (err == null) return false
+        if (err is SecurityException) return true
+        val msg = err.message.orEmpty().lowercase()
+        return msg.contains("permission denied") || msg.contains("eacces") || msg.contains("eperm")
+    }
+
+    private fun probeMonitorGestureApiPresence(): String {
+        cachedMonitorProbe?.let { return it }
+        val result = runCatching {
+            val sm = Class.forName("android.os.ServiceManager")
+            val binder = sm.getMethod("getService", String::class.java).invoke(null, "input") as? IBinder
+                ?: return@runCatching "no_binder"
+            val iim = Class.forName("android.hardware.input.IInputManager\$Stub")
+                .getMethod("asInterface", IBinder::class.java)
+                .invoke(null, binder) ?: return@runCatching "no_iface"
+            val hasMonitor = iim.javaClass.methods.any { it.name == "monitorGestureInput" }
+            if (hasMonitor) "api_present_pointer_only" else "api_absent"
+        }.getOrElse { "err:${it.javaClass.simpleName}" }
+        cachedMonitorProbe = result
+        return result
+    }
+
+    private fun queryAndroidInputSummary(): InputDeviceDiscovery.AndroidDiscoverySummary {
+        return try {
+            val im = shellContext()?.getSystemService(InputManager::class.java)
+                ?: context?.getSystemService(InputManager::class.java)
+            val ids = im?.inputDeviceIds ?: InputDevice.getDeviceIds() ?: IntArray(0)
+            val infos = ArrayList<InputDeviceDiscovery.AndroidInputDeviceInfo>(ids.size)
+            for (id in ids) {
+                val dev = runCatching { im?.getInputDevice(id) ?: InputDevice.getDevice(id) }.getOrNull() ?: continue
+                val isVirt = runCatching { dev.isVirtual }.getOrDefault(id < 0)
+                val isExt = if (Build.VERSION.SDK_INT >= 29) {
+                    runCatching { dev.isExternal }.getOrDefault(false)
+                } else {
+                    false
+                }
+                val hasGameplayKeys = if (!isVirt && id >= 0) {
+                    runCatching {
+                        val flags = dev.hasKeys(*ANDROID_GAMEPLAY_PROBE_KEYS)
+                        flags.count { it } >= 4
+                    }.getOrDefault(false)
+                } else {
+                    false
+                }
+                val hasMouseMotion = runCatching {
+                    dev.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_MOUSE) != null &&
+                        dev.getMotionRange(MotionEvent.AXIS_Y, InputDevice.SOURCE_MOUSE) != null
+                }.getOrDefault(false)
+                val hasRelMotion = runCatching {
+                    dev.getMotionRange(MotionEvent.AXIS_RELATIVE_X, InputDevice.SOURCE_MOUSE_RELATIVE) != null ||
+                        dev.getMotionRange(MotionEvent.AXIS_RELATIVE_Y, InputDevice.SOURCE_MOUSE_RELATIVE) != null ||
+                        dev.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_MOUSE_RELATIVE) != null
+                }.getOrDefault(false)
+                infos.add(
+                    InputDeviceDiscovery.AndroidInputDeviceInfo(
+                        id = id,
+                        name = dev.name.orEmpty(),
+                        descriptor = dev.descriptor.orEmpty(),
+                        vendorId = dev.vendorId,
+                        productId = dev.productId,
+                        sources = dev.sources,
+                        keyboardType = dev.keyboardType,
+                        isVirtual = isVirt,
+                        isExternal = isExt,
+                        hasGameplayKeys = hasGameplayKeys,
+                        hasMouseMotion = hasMouseMotion,
+                        hasRelativeMotion = hasRelMotion,
+                    ),
+                )
+            }
+            InputDeviceDiscovery.summarizeAndroidDevices(infos)
+        } catch (t: Throwable) {
+            InputDeviceDiscovery.AndroidDiscoverySummary(
+                classifiedDevices = emptyList(),
+                keyboardCount = 0,
+                mouseCount = 0,
+                externalCount = 0,
+                virtualSkippedCount = 0,
+                error = formatError(t),
+            )
+        }
+    }
+
+    private fun readSysfsInputNodes(errors: MutableList<String>): List<InputDeviceDiscovery.LinuxNodeMetadata> {
         val sysDir = File("/sys/class/input")
-        val nodes = runCatching { sysDir.listFiles() }.getOrElse { err ->
-            return EvdevProbeResult(false, 0, 0, 0, 0, "sysfs_list:${formatError(err)}")
-        } ?: return EvdevProbeResult(false, 0, 0, 0, 0, "sysfs_unreadable")
+        val listing = runCatching { sysDir.listFiles() }.getOrElse { err ->
+            errors.add("sysfs_list:${formatError(err)}")
+            return emptyList()
+        } ?: run {
+            errors.add("sysfs_unreadable")
+            return emptyList()
+        }
 
-        val wordBits = kernelSysfsWordBits()
-        var readable = false
-        var detectedKb = 0
-        var readableKb = 0
-        var detectedMouse = 0
-        var readableMouse = 0
-        val errors = LinkedHashSet<String>()
-
-        for (node in nodes) {
+        val out = mutableListOf<InputDeviceDiscovery.LinuxNodeMetadata>()
+        var capsDeniedCount = 0
+        for (node in listing) {
             val name = node.name
             if (!name.startsWith("event")) continue
             val devName = runCatching { File(node, "device/name").readText().trim() }.getOrNull()
-            val evHex = runCatching { File(node, "device/capabilities/ev").readText() }.getOrNull()
-            val keyHex = runCatching { File(node, "device/capabilities/key").readText() }.getOrNull()
-            val relHex = runCatching { File(node, "device/capabilities/rel").readText() }.getOrNull()
-            val absHex = runCatching { File(node, "device/capabilities/abs").readText() }.getOrNull()
-            val role = EvdevInputParser.classifyDevice(devName, evHex, keyHex, relHex, wordBits, absHex)
-            if (role == EvdevInputParser.DeviceRole.NONE) continue
+            val evRes = runCatching { File(node, "device/capabilities/ev").readText() }
+            val keyRes = runCatching { File(node, "device/capabilities/key").readText() }
+            val relRes = runCatching { File(node, "device/capabilities/rel").readText() }
+            val absRes = runCatching { File(node, "device/capabilities/abs").readText() }
+            val vendorHex = runCatching { File(node, "device/id/vendor").readText().trim() }.getOrNull()
+            val productHex = runCatching { File(node, "device/id/product").readText().trim() }.getOrNull()
+            val sysPath = runCatching { node.canonicalPath }.getOrNull()
 
-            val isKb = role == EvdevInputParser.DeviceRole.KEYBOARD || role == EvdevInputParser.DeviceRole.KEYBOARD_AND_MOUSE
-            val isMouse = role == EvdevInputParser.DeviceRole.MOUSE || role == EvdevInputParser.DeviceRole.KEYBOARD_AND_MOUSE
-            if (isKb) detectedKb++
-            if (isMouse) detectedMouse++
+            if (evRes.isFailure && keyRes.isFailure && relRes.isFailure) {
+                capsDeniedCount++
+            }
+            out.add(
+                InputDeviceDiscovery.LinuxNodeMetadata(
+                    eventName = name,
+                    name = devName?.takeIf { it.isNotBlank() },
+                    vendorId = vendorHex?.toIntOrNull(16) ?: 0,
+                    productId = productHex?.toIntOrNull(16) ?: 0,
+                    sysfsPath = sysPath,
+                    evCapsHex = evRes.getOrNull(),
+                    keyCapsHex = keyRes.getOrNull(),
+                    relCapsHex = relRes.getOrNull(),
+                    absCapsHex = absRes.getOrNull(),
+                    source = "sysfs",
+                ),
+            )
+        }
+        if (capsDeniedCount > 0) {
+            errors.add("sysfs_caps_unreadable:$capsDeniedCount/${out.size}")
+        }
+        return out
+    }
 
+    private fun readProcBusInputDevices(errors: MutableList<String>): List<InputDeviceDiscovery.LinuxNodeMetadata> {
+        val file = File("/proc/bus/input/devices")
+        val content = runCatching { file.readText() }.getOrElse { err ->
+            errors.add("proc_input:${formatError(err)}")
+            return emptyList()
+        }
+        return InputDeviceDiscovery.parseProcBusInputDevices(content)
+    }
+
+    private fun listDevInputEventNames(errors: MutableList<String>): Set<String> {
+        val dir = File("/dev/input")
+        val files = runCatching { dir.listFiles() }.getOrElse { err ->
+            errors.add("dev_input_list:${formatError(err)}")
+            return emptySet()
+        } ?: run {
+            errors.add("dev_input_unreadable")
+            return emptySet()
+        }
+        val names = LinkedHashSet<String>()
+        for (f in files) {
+            if (f.name.startsWith("event")) names.add(f.name)
+        }
+        return names
+    }
+
+    /**
+     * Bounded, one-time capability inspection using `/system/bin/getevent`.
+     * Never called per event or in a polling loop; cached until hotplug or explicit capability probe.
+     */
+    private fun runBoundedGetEventProbe(wordBits: Int): CachedGetEventResult {
+        val now = SystemClock.elapsedRealtime()
+        cachedGetEvent?.let { prev ->
+            if ((now - prev.timestampMs) < GETEVENT_CACHE_TTL_MS) return prev
+        }
+
+        val candidates = listOf(
+            listOf("/system/bin/getevent", "-ilp"),
+            listOf("/system/bin/getevent", "-lp"),
+            listOf("/system/bin/getevent", "-p"),
+        )
+        var bestStatus = "unavailable"
+        var bestParse = InputDeviceDiscovery.GetEventParseResult(emptyList(), emptyList())
+
+        for (cmd in candidates) {
+            val outcome = runCatching {
+                val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
+                try {
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(4096)
+                    val input = proc.inputStream
+                    val deadline = SystemClock.elapsedRealtime() + GETEVENT_TIMEOUT_MS
+                    while (SystemClock.elapsedRealtime() < deadline) {
+                        while (input.available() > 0 && out.size() < GETEVENT_MAX_BYTES) {
+                            val r = input.read(buf, 0, minOf(buf.size, GETEVENT_MAX_BYTES - out.size()))
+                            if (r <= 0) break
+                            out.write(buf, 0, r)
+                        }
+                        if (runCatching { proc.exitValue() }.isSuccess) break
+                        if (out.size() >= GETEVENT_MAX_BYTES) break
+                        Thread.sleep(15L)
+                    }
+                    val finished = proc.waitFor(100L, TimeUnit.MILLISECONDS)
+                    while (input.available() > 0 && out.size() < GETEVENT_MAX_BYTES) {
+                        val r = input.read(buf, 0, minOf(buf.size, GETEVENT_MAX_BYTES - out.size()))
+                        if (r <= 0) break
+                        out.write(buf, 0, r)
+                    }
+                    val text = out.toString("UTF-8")
+                    val parsed = InputDeviceDiscovery.parseGetEventOutput(text, wordBits)
+                    Triple(finished, parsed, if (finished) proc.exitValue() else -1)
+                } finally {
+                    proc.destroyForcibly()
+                }
+            }
+            val res = outcome.getOrNull()
+            if (res == null) {
+                bestStatus = "err:${outcome.exceptionOrNull()?.javaClass?.simpleName ?: "exec"}"
+                continue
+            }
+            val (finished, parsed, exitCode) = res
+            if (parsed.nodes.isNotEmpty() || parsed.errors.isNotEmpty()) {
+                bestParse = parsed
+                val flag = cmd.last()
+                bestStatus = if (parsed.nodes.isNotEmpty()) "ok($flag:${parsed.nodes.size})" else "denied($flag:${parsed.errors.size})"
+                break
+            }
+            bestStatus = if (!finished) "timeout" else "empty(rc=$exitCode)"
+        }
+
+        return CachedGetEventResult(bestStatus, bestParse, SystemClock.elapsedRealtime()).also {
+            cachedGetEvent = it
+        }
+    }
+
+    private fun discoverInputDevices(allowGetEventFallback: Boolean): FullDiscoveryBundle {
+        val wordBits = kernelSysfsWordBits()
+        val sourceErrors = mutableListOf<String>()
+        val androidSummary = queryAndroidInputSummary()
+        val sysfsNodes = readSysfsInputNodes(sourceErrors)
+        val procNodes = readProcBusInputDevices(sourceErrors)
+        val devNames = listDevInputEventNames(sourceErrors)
+
+        val preliminary = InputDeviceDiscovery.mergeAndClassifyNodes(
+            sysfsNodes = sysfsNodes,
+            procNodes = procNodes,
+            getEventNodes = emptyList(),
+            devEventNames = devNames,
+            androidDevices = androidSummary.classifiedDevices,
+            wordBits = wordBits,
+        )
+
+        val needsGetEvent = allowGetEventFallback && (
+            preliminary.classifiedNodes.isEmpty() ||
+                (androidSummary.keyboardCount > 0 && preliminary.detectedKeyboards == 0) ||
+                (androidSummary.mouseCount > 0 && preliminary.detectedMice == 0) ||
+                preliminary.hadMissingCaps
+            )
+
+        val getEventRes = if (needsGetEvent) {
+            runBoundedGetEventProbe(wordBits)
+        } else {
+            cachedGetEvent
+        }
+        val getEventStatus = getEventRes?.status ?: "skipped"
+        val getEventNodes = getEventRes?.parseResult?.nodes.orEmpty()
+        if (getEventRes != null && getEventRes.parseResult.errors.isNotEmpty()) {
+            sourceErrors.addAll(getEventRes.parseResult.errors.take(2).map { "ge:$it" })
+        }
+
+        val merged = if (getEventNodes.isNotEmpty()) {
+            InputDeviceDiscovery.mergeAndClassifyNodes(
+                sysfsNodes = sysfsNodes,
+                procNodes = procNodes,
+                getEventNodes = getEventNodes,
+                devEventNames = devNames,
+                androidDevices = androidSummary.classifiedDevices,
+                wordBits = wordBits,
+            )
+        } else {
+            preliminary
+        }
+
+        return FullDiscoveryBundle(
+            androidSummary = androidSummary,
+            merged = merged,
+            sysfsNodesCount = sysfsNodes.size,
+            devInputNodesCount = devNames.size,
+            procInputNodesCount = procNodes.size,
+            getEventStatus = getEventStatus,
+            sourceErrors = sourceErrors,
+        )
+    }
+
+    private fun recordMeaningfulFailure(failure: String) {
+        if (failure.isNotBlank()) {
+            lastMeaningfulInputFailure = failure
+        }
+    }
+
+    private fun probeEvdevDevices(): EvdevProbeResult {
+        val bundle = discoverInputDevices(allowGetEventFallback = true)
+        val merged = bundle.merged
+        var readable = false
+        var readableKb = 0
+        var readableMouse = 0
+        var hadPermDenied = false
+        var hadReaderErr = false
+        val openErrors = LinkedHashSet<String>()
+
+        for (node in merged.classifiedNodes) {
+            val isKb = node.role == EvdevInputParser.DeviceRole.KEYBOARD || node.role == EvdevInputParser.DeviceRole.KEYBOARD_AND_MOUSE
+            val isMouse = node.role == EvdevInputParser.DeviceRole.MOUSE || node.role == EvdevInputParser.DeviceRole.KEYBOARD_AND_MOUSE
             val openResult = runCatching {
-                FileInputStream(File("/dev/input/$name")).use { true }
+                FileInputStream(File(node.devPath)).use { true }
             }
             if (openResult.isSuccess) {
                 readable = true
                 if (isKb) readableKb++
                 if (isMouse) readableMouse++
             } else {
-                val err = openResult.exceptionOrNull()?.let { formatError(it) } ?: "open_failed"
-                if (errors.size < 4) errors.add("$name:$err")
+                val ex = openResult.exceptionOrNull()
+                if (isPermissionDeniedError(ex)) hadPermDenied = true else hadReaderErr = true
+                val err = ex?.let { formatError(it) } ?: "open_failed"
+                if (openErrors.size < 3) openErrors.add("${node.eventName}:$err")
             }
         }
-        val errSummary = when {
-            errors.isNotEmpty() -> errors.joinToString("; ")
-            detectedKb == 0 && detectedMouse == 0 -> "no_physical_keyboard_or_mouse"
-            else -> ""
+
+        val pipelineState = InputDeviceDiscovery.classifyPipelineState(
+            androidKb = bundle.androidSummary.keyboardCount,
+            androidMouse = bundle.androidSummary.mouseCount,
+            totalCandidateNodes = merged.totalCandidateNodes,
+            linuxKb = merged.detectedKeyboards,
+            linuxMouse = merged.detectedMice,
+            readableNodes = readableKb + readableMouse,
+            activeReaders = evdevStreams.size,
+            eventsReceived = receivedKeyDownCount.get() + receivedKeyUpCount.get() + receivedMouseEventCount.get(),
+            hadMissingCaps = merged.hadMissingCaps,
+            hadPermissionDenied = hadPermDenied,
+            hadReaderError = hadReaderErr,
+        )
+
+        val errSummary = buildList {
+            addAll(openErrors)
+            if (openErrors.isEmpty() && !readable) {
+                add(pipelineState)
+            }
+            addAll(bundle.sourceErrors.take(2))
+        }.distinct().joinToString("; ")
+
+        detectedAndroidKeyboardsCount = bundle.androidSummary.keyboardCount
+        detectedAndroidMiceCount = bundle.androidSummary.mouseCount
+        detectedKeyboardsCount = merged.detectedKeyboards
+        detectedMiceCount = merged.detectedMice
+        lastDiscoverySource = merged.discoverySource
+        inputPipelineState = pipelineState
+        if (!readable && errSummary.isNotBlank()) {
+            recordMeaningfulFailure(errSummary)
         }
-        return EvdevProbeResult(readable, detectedKb, readableKb, detectedMouse, readableMouse, errSummary)
+
+        return EvdevProbeResult(
+            androidSummary = bundle.androidSummary,
+            sysfsNodesCount = bundle.sysfsNodesCount,
+            devInputNodesCount = bundle.devInputNodesCount,
+            procInputNodesCount = bundle.procInputNodesCount,
+            getEventStatus = bundle.getEventStatus,
+            discoverySource = merged.discoverySource,
+            pipelineState = pipelineState,
+            readableAny = readable,
+            detectedKeyboards = merged.detectedKeyboards,
+            readableKeyboards = readableKb,
+            detectedMice = merged.detectedMice,
+            readableMice = readableMouse,
+            errorSummary = errSummary,
+        )
     }
 
     private fun startEvdevReadersLocked() = synchronized(evdevLock) {
@@ -1101,43 +1490,21 @@ class GameMapperUserService @JvmOverloads constructor(
     }
 
     private fun attachEvdevDevicesLocked() {
-        val nodes = runCatching { File("/sys/class/input").listFiles() }.getOrElse { err ->
-            inputReaderFailures = "sysfs_list:${formatError(err)}"
-            return
-        } ?: run {
-            inputReaderFailures = "sysfs_unreadable"
-            return
-        }
-
-        val wordBits = kernelSysfsWordBits()
+        val bundle = discoverInputDevices(allowGetEventFallback = true)
+        val merged = bundle.merged
         val is64Bit = processInputEventIs64Bit()
         val structSize = if (is64Bit) EvdevInputParser.STRUCT_SIZE_64 else EvdevInputParser.STRUCT_SIZE_32
 
         val livePaths = HashSet<String>()
-        var detectedKb = 0
-        var detectedMouse = 0
-        val errors = LinkedHashSet<String>()
+        val openErrors = LinkedHashSet<String>()
+        var hadPermDenied = false
+        var hadReaderErr = false
 
-        for (node in nodes) {
-            val name = node.name
-            if (!name.startsWith("event")) continue
-            val devPath = "/dev/input/$name"
-
-            val devName = runCatching { File(node, "device/name").readText().trim() }.getOrNull()
-            val evHex = runCatching { File(node, "device/capabilities/ev").readText() }.getOrNull()
-            val keyHex = runCatching { File(node, "device/capabilities/key").readText() }.getOrNull()
-            val relHex = runCatching { File(node, "device/capabilities/rel").readText() }.getOrNull()
-            val absHex = runCatching { File(node, "device/capabilities/abs").readText() }.getOrNull()
-            val role = EvdevInputParser.classifyDevice(devName, evHex, keyHex, relHex, wordBits, absHex)
-            if (role == EvdevInputParser.DeviceRole.NONE) continue
-
+        for (node in merged.classifiedNodes) {
+            val devPath = node.devPath
+            val name = node.eventName
+            val role = node.role
             livePaths.add(devPath)
-            if (role == EvdevInputParser.DeviceRole.KEYBOARD || role == EvdevInputParser.DeviceRole.KEYBOARD_AND_MOUSE) {
-                detectedKb++
-            }
-            if (role == EvdevInputParser.DeviceRole.MOUSE || role == EvdevInputParser.DeviceRole.KEYBOARD_AND_MOUSE) {
-                detectedMouse++
-            }
 
             if (evdevStreams.containsKey(devPath)) {
                 evdevRoles[devPath] = role
@@ -1147,8 +1514,10 @@ class GameMapperUserService @JvmOverloads constructor(
             val streamResult = runCatching { FileInputStream(File(devPath)) }
             val stream = streamResult.getOrNull()
             if (stream == null) {
-                val err = streamResult.exceptionOrNull()?.let { formatError(it) } ?: "open_failed"
-                if (errors.size < 4) errors.add("$name:$err")
+                val ex = streamResult.exceptionOrNull()
+                if (isPermissionDeniedError(ex)) hadPermDenied = true else hadReaderErr = true
+                val err = ex?.let { formatError(it) } ?: "open_failed"
+                if (openErrors.size < 3) openErrors.add("$name:$err")
                 continue
             }
             evdevStreams[devPath] = stream
@@ -1209,6 +1578,7 @@ class GameMapperUserService @JvmOverloads constructor(
                             synchronized(lock) {
                                 if (sessionRunning) {
                                     val prevPhase = activePhase
+                                    selectedInputBackend = if (evdevStreams.isNotEmpty()) "evdev_direct" else "none"
                                     recomputePhaseAndCursorLocked()
                                     if (prevPhase != activePhase || evdevStreams.isEmpty()) {
                                         dispatchSnapshotLocked()
@@ -1226,7 +1596,7 @@ class GameMapperUserService @JvmOverloads constructor(
             evdevThreads[devPath] = reader
         }
 
-        // Prune streams whose sysfs nodes disappeared.
+        // Prune streams whose nodes disappeared.
         val stale = evdevStreams.keys.filter { it !in livePaths }
         for (path in stale) {
             evdevStreams.remove(path)?.let { runCatching { it.close() } }
@@ -1234,17 +1604,46 @@ class GameMapperUserService @JvmOverloads constructor(
             evdevThreads.remove(path)?.let { runCatching { it.interrupt() } }
         }
 
-        detectedKeyboardsCount = detectedKb
-        detectedMiceCount = detectedMouse
-        inputReaderFailures = when {
-            errors.isNotEmpty() -> errors.joinToString("; ")
-            evdevStreams.isEmpty() && detectedKb == 0 && detectedMouse == 0 -> "no_physical_keyboard_or_mouse"
-            evdevStreams.isEmpty() -> "no_readable_evdev_devices"
-            else -> ""
+        detectedAndroidKeyboardsCount = bundle.androidSummary.keyboardCount
+        detectedAndroidMiceCount = bundle.androidSummary.mouseCount
+        detectedKeyboardsCount = merged.detectedKeyboards
+        detectedMiceCount = merged.detectedMice
+        lastDiscoverySource = merged.discoverySource
+        selectedInputBackend = if (evdevStreams.isNotEmpty()) "evdev_direct" else "none"
+
+        val pipelineState = InputDeviceDiscovery.classifyPipelineState(
+            androidKb = bundle.androidSummary.keyboardCount,
+            androidMouse = bundle.androidSummary.mouseCount,
+            totalCandidateNodes = merged.totalCandidateNodes,
+            linuxKb = merged.detectedKeyboards,
+            linuxMouse = merged.detectedMice,
+            readableNodes = evdevStreams.size,
+            activeReaders = evdevStreams.size,
+            eventsReceived = receivedKeyDownCount.get() + receivedKeyUpCount.get() + receivedMouseEventCount.get(),
+            hadMissingCaps = merged.hadMissingCaps,
+            hadPermissionDenied = hadPermDenied,
+            hadReaderError = hadReaderErr,
+        )
+        inputPipelineState = pipelineState
+
+        inputReaderFailures = if (evdevStreams.isNotEmpty()) {
+            ""
+        } else {
+            buildList {
+                addAll(openErrors)
+                if (openErrors.isEmpty()) {
+                    add(pipelineState)
+                }
+                addAll(bundle.sourceErrors.take(2))
+            }.distinct().joinToString("; ")
+        }
+        if (inputReaderFailures.isNotBlank()) {
+            recordMeaningfulFailure(inputReaderFailures)
         }
     }
 
     private fun scheduleHotplugRescan() {
+        cachedGetEvent = null
         hotplugRescanTask1?.cancel(false)
         hotplugRescanTask2?.cancel(false)
         val rescan = Runnable {
@@ -1297,14 +1696,17 @@ class GameMapperUserService @JvmOverloads constructor(
         if (im != null && inputDeviceListener == null) {
             val il = object : InputManager.InputDeviceListener {
                 override fun onInputDeviceAdded(deviceId: Int) {
+                    cachedGetEvent = null
                     if (evdevEnabled.get()) scheduleHotplugRescan()
                 }
 
                 override fun onInputDeviceRemoved(deviceId: Int) {
+                    cachedGetEvent = null
                     if (evdevEnabled.get()) scheduleHotplugRescan()
                 }
 
                 override fun onInputDeviceChanged(deviceId: Int) {
+                    cachedGetEvent = null
                     if (evdevEnabled.get()) scheduleHotplugRescan()
                 }
             }
@@ -1665,5 +2067,35 @@ class GameMapperUserService @JvmOverloads constructor(
         private const val MULTICONTROL_DESCRIPTOR = "com.samsung.android.multicontrol.IMultiControlManager"
         private const val MIN_RECENTER_COOLDOWN_MS = 40L
         private const val PERIODIC_RECENTER_MS = 120L
+        private const val GETEVENT_TIMEOUT_MS = 2_000L
+        private const val GETEVENT_MAX_BYTES = 131_072
+        private const val GETEVENT_CACHE_TTL_MS = 30_000L
+        private val ANDROID_GAMEPLAY_PROBE_KEYS = intArrayOf(
+            KeyEvent.KEYCODE_W,
+            KeyEvent.KEYCODE_A,
+            KeyEvent.KEYCODE_S,
+            KeyEvent.KEYCODE_D,
+            KeyEvent.KEYCODE_Q,
+            KeyEvent.KEYCODE_E,
+            KeyEvent.KEYCODE_R,
+            KeyEvent.KEYCODE_F,
+            KeyEvent.KEYCODE_C,
+            KeyEvent.KEYCODE_Z,
+            KeyEvent.KEYCODE_X,
+            KeyEvent.KEYCODE_SPACE,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_ESCAPE,
+            KeyEvent.KEYCODE_TAB,
+            KeyEvent.KEYCODE_SHIFT_LEFT,
+            KeyEvent.KEYCODE_CTRL_LEFT,
+            KeyEvent.KEYCODE_1,
+            KeyEvent.KEYCODE_2,
+            KeyEvent.KEYCODE_3,
+            KeyEvent.KEYCODE_4,
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+        )
     }
 }
