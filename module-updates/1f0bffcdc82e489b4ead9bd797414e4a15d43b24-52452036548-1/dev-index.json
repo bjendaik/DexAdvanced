@@ -195,7 +195,7 @@
       "id": "camera",
       "title": "Camera Viewer",
       "description": "View built-in cameras, USB UVC webcams, and HDMI capture cards directly or in a floating DeX window.",
-      "version": "0.2.0-dev.2",
+      "version": "0.2.0-dev.3",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -220,28 +220,30 @@
       ],
       "entryClass": "com.dexadvanced.lab.camera.CameraFeatureEntry",
       "filename": "DexAdvanced-camera.apk",
-      "size": 939481,
-      "sha256": "f0d809f22ceb7440944bc6dcb28bfc2c0d26acc70462a7fc41920e341dea6309",
+      "size": 951769,
+      "sha256": "bc797bb3e2ff6d8148b98ceb143d015fd0890fd0d4c97420d207b730675c6a77",
       "releaseNotes": {
-        "version": "0.2.0-dev.2",
-        "releaseDate": "2026-12-29",
+        "version": "0.2.0-dev.3",
+        "releaseDate": "2026-12-30",
         "translations": {
           "en": {
-            "features": [
-              "Streamlined the main Camera Viewer preview card by removing the redundant expand button next to status and the duplicate source/resolution caption below the preview so the live camera feed uses the reclaimed space."
+            "features": [],
+            "fixes": [
+              "Fixed camera playback stopping when expanding the floating window back to the main interface."
             ],
-            "fixes": [],
             "improvements": [
-              "Standardized bilingual module display naming across module headings, overview card, notifications, and tooltips (Camera Viewer / Trình xem camera) while preserving all approved DEV1 floating window and camera behaviors."
+              "Preserved camera source and settings during display transitions.",
+              "Removed the redundant \"Stopped\" status label."
             ]
           },
           "vi": {
-            "features": [
-              "Tinh giản thẻ hiển thị chính: bỏ nút Phóng to cạnh trạng thái Đang phát và dòng thông tin nguồn/độ phân giải trùng lặp bên dưới khung hình để tận dụng tối đa diện tích cho hình ảnh camera."
+            "features": [],
+            "fixes": [
+              "Sửa lỗi camera bị dừng khi mở rộng cửa sổ nổi về giao diện chính."
             ],
-            "fixes": [],
             "improvements": [
-              "Chuẩn hóa tên hiển thị song ngữ thành Trình xem camera / Camera Viewer trên tiêu đề trang, thẻ tổng quan, hướng dẫn, thông báo và tooltip thuộc module; giữ nguyên toàn bộ cửa sổ nổi và tính năng camera đã duyệt từ DEV1."
+              "Giữ nguyên nguồn camera và cấu hình hình ảnh khi chuyển chế độ hiển thị.",
+              "Loại bỏ dòng trạng thái \"Đã dừng\" không cần thiết."
             ]
           }
         }
