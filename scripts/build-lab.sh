@@ -42,6 +42,54 @@ IFS=, read -r -a module_ids <<< "$ids"
 if [[ -n "${LAB_SPEN_SDK_DIR:-}" ]]; then module_ids+=(spen); fi
 id="$build"
 verify_splits=(base "${module_ids[@]}")
+fetch_optional_ota_file() {
+  local url="$1"
+  local dest="$2"
+  local http_code
+  http_code="$(curl -sS --retry 3 -o "$dest" -w '%{http_code}' "$url")"
+  if [[ "$http_code" == "200" ]]; then
+    return 0
+  elif [[ "$http_code" == "404" ]]; then
+    rm -f "$dest"
+    return 0
+  else
+    rm -f "$dest"
+    echo "::error::Failed to fetch OTA metadata ($http_code): $url"
+    exit 1
+  fi
+}
+
+fetch_ota_context() {
+  local ota_url="https://raw.githubusercontent.com/bjendaik/DexAdvanced/ota-catalog/module-updates/$target_base"
+  mkdir -p "$work/target/ota"
+  for meta_file in index.json dev-index.json resource-package-ids.json; do
+    fetch_optional_ota_file "$ota_url/$meta_file" "$work/target/ota/$meta_file"
+  done
+  local apk_list
+  apk_list="$(python3 - "$work/target/ota" <<'PY'
+import json, pathlib, sys
+ota = pathlib.Path(sys.argv[1])
+seen = set()
+for idx_name in ("index.json", "dev-index.json"):
+    p = ota / idx_name
+    if not p.is_file():
+        continue
+    data = json.loads(p.read_text(encoding="utf-8"))
+    for mod in data.get("modules", []):
+        sha = mod.get("sha256", "")
+        fname = mod.get("filename", "")
+        if sha and fname and (sha, fname) not in seen:
+            seen.add((sha, fname))
+            print(f"{sha}\t{fname}")
+PY
+)"
+  while IFS=$'\t' read -r sha fname; do
+    [[ -z "$sha" || -z "$fname" ]] && continue
+    mkdir -p "$work/target/ota/$sha"
+    curl -fsS --retry 3 "$ota_url/$sha/$fname" -o "$work/target/ota/$sha/$fname"
+  done <<< "$apk_list"
+}
+
 if [[ "$build_mode" == module-only ]]; then
   if [[ "$mode" != persistent || ! "$target_base" =~ ^[a-f0-9]{40}-[0-9]{1,20}-[0-9]{1,10}(-upgrade)?$ ||
         ! "$module_id" =~ ^[a-z][a-z0-9_]{0,39}$ || " ${module_ids[*]} " != *" $module_id "* ]]; then
@@ -55,6 +103,12 @@ if [[ "$build_mode" == module-only ]]; then
   for filename in catalog.json DexAdvanced-base.apk "DexAdvanced-$module_id.apk"; do
     curl -fsS --retry 3 "$target_url/$filename" -o "$work/target/$filename"
   done
+  for existing in $(python3 -c 'import json,sys; print(" ".join(m["id"] for m in json.load(open(sys.argv[1]))["modules"]))' "$work/target/catalog.json"); do
+    if [[ ! -f "$work/target/DexAdvanced-$existing.apk" ]]; then
+      curl -fsS --retry 3 "$target_url/DexAdvanced-$existing.apk" -o "$work/target/DexAdvanced-$existing.apk"
+    fi
+  done
+  fetch_ota_context
 elif [[ "$build_mode" == add-module ]]; then
   if [[ "$mode" != persistent || ! "$target_base" =~ ^[a-f0-9]{40}-[0-9]{1,20}-[0-9]{1,10}(-upgrade)?$ ||
         ! "$module_id" =~ ^[a-z][a-z0-9_]{0,39}$ || "$module_id" == base || " ${module_ids[*]} " == *" $module_id "* || ! -f "$module_id/module.json" ]]; then
@@ -71,6 +125,7 @@ elif [[ "$build_mode" == add-module ]]; then
   for existing in $(python3 -c 'import json,sys; print(" ".join(m["id"] for m in json.load(open(sys.argv[1]))["modules"]))' "$work/target/catalog.json"); do
     curl -fsS --retry 3 "$target_url/DexAdvanced-$existing.apk" -o "$work/target/DexAdvanced-$existing.apk"
   done
+  fetch_ota_context
 elif [[ "$build_mode" != base ]]; then
   echo "::error::Unknown modular build mode: $build_mode"
   exit 1
@@ -83,7 +138,9 @@ fi
     gradle_args+=("-PlabTargetBaseCatalogFile=$work/target/catalog.json")
   fi
   if [[ "$build_mode" == add-module ]]; then
-    gradle_args+=("-PlabAddModuleId=$module_id")
+    resolved_package_id="$(python3 scripts/lab-catalog.py resolve-package-id "$work/target" "$target_base" "$module_id" "$tools/aapt2")"
+    echo "::notice::Resolved deterministic resource package ID for $module_id on $target_base: $resolved_package_id"
+    gradle_args+=("-PlabAddModuleId=$module_id" "-PlabAddModulePackageId=$resolved_package_id")
   fi
   gradle "${gradle_args[@]}" :app:bundleRelease
   java -jar "$bundletool" build-apks --bundle=app/build/outputs/bundle/release/app-release.aab --output="$work/$code.apks" --device-spec="$work/device.json" --ks="$key" --ks-key-alias="$LAB_KEY_ALIAS" --ks-pass="file:$work/store-pass" --key-pass="file:$work/key-pass"
