@@ -5,32 +5,40 @@
     "en": "Workspace Manager",
     "vi": "Không gian làm việc"
   },
-  "version": "0.1.0-dev.12",
+  "version": "0.1.0",
   "releaseNotes": {
-    "version": "0.1.0-dev.12",
+    "version": "0.1.0",
     "releaseDate": "2026-12-30",
     "translations": {
       "en": {
-        "features": [],
+        "features": [
+          "Workspace profile management (create, edit, duplicate, delete, and remember selected profile).",
+          "Supports up to 5 apps per profile with drag-to-reorder and arrow reordering.",
+          "Configurable window layouts (Fullscreen, Two columns, Three columns, One main and two secondary, Four windows, and Custom) with target display selection.",
+          "Dual-pass workspace launching and placement verification for reliable window positioning on Samsung DeX.",
+          "Exclusive per-profile auto-launch on Samsung DeX entry with readiness checks and a 3-second settle delay.",
+          "Minimizes visible app windows on the target DeX display to the taskbar before both manual and automatic workspace launches without closing apps or affecting the phone display.",
+          "Responsive Material 3 UI synced with DexAdvanced, bilingual VI/EN localization and tooltips, and TXT diagnostic report export."
+        ],
         "fixes": [],
-        "improvements": [
-          "Unified DeX Minimize-All across both manual and automatic workspace launches under the same single-flight session without double-minimizing or adding delay to manual launch.",
-          "Completed bilingual VI/EN tooltips using DexAdvanced's shared tooltip helper on icon buttons, the auto-launch switch, Launch workspace, and Save layout.",
-          "Preserves DEV11 verified minimize-all behavior, DEV9 3-second auto-launch DeX settle delay, DEV8 Dual-pass placement, and existing UI layout."
-        ]
+        "improvements": []
       },
       "vi": {
-        "features": [],
+        "features": [
+          "Quản lý hồ sơ không gian làm việc (tạo, chỉnh sửa, sao chép, xóa và ghi nhớ hồ sơ đang chọn).",
+          "Hỗ trợ tối đa 5 ứng dụng mỗi hồ sơ với kéo thả và nút mũi tên sắp xếp thứ tự.",
+          "Thiết lập bố cục cửa sổ (Toàn màn hình, Hai cột, Ba cột, Một chính hai phụ, Bốn cửa sổ và Tùy chỉnh) cùng lựa chọn màn hình đích.",
+          "Mở không gian bằng cơ chế hai lượt giúp khôi phục và sắp xếp chính xác vị trí cửa sổ trên Samsung DeX.",
+          "Tự động mở hồ sơ khi vào Samsung DeX với kiểm tra sẵn sàng và delay 3 giây.",
+          "Thu nhỏ các cửa sổ đang hiển thị trên màn hình DeX đích xuống thanh tác vụ trước khi mở không gian thủ công hoặc tự động mà không đóng ứng dụng hay ảnh hưởng màn hình điện thoại.",
+          "Giao diện responsive Material 3 đồng bộ DexAdvanced, ngôn ngữ và tooltip song ngữ VI/EN cùng hỗ trợ xuất báo cáo chẩn đoán TXT."
+        ],
         "fixes": [],
-        "improvements": [
-          "Đồng nhất cơ chế thu nhỏ cửa sổ (Minimize All) của DEV11 cho cả mở không gian thủ công và tự động trong cùng phiên xử lý, không thu nhỏ hai lần và không thêm delay cho mở thủ công.",
-          "Hoàn thiện tooltip song ngữ VI/EN qua cơ chế dùng chung của DexAdvanced cho các nút biểu tượng, công tắc tự mở, nút Mở không gian và Lưu bố cục.",
-          "Giữ nguyên cơ chế Minimize All đã nghiệm thu ở DEV11, delay 3 giây của DEV9, mở hai lượt DEV8 và toàn bộ giao diện hiện có."
-        ]
+        "improvements": []
       }
     }
   },
-  "releaseState": "dev",
+  "releaseState": "stable",
   "distributionApproved": true,
   "category": "display",
   "iconName": "ic_workspace",
