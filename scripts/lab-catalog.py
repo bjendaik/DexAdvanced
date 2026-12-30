@@ -266,6 +266,8 @@ def verify_base_permissions(original, rebuilt, aapt2):
 
 
 def verify_apk(folder, metadata, filename):
+    if not (folder / filename).is_file():
+        raise ValueError(f"{filename}: APK missing for catalog verification")
     if any(metadata.get(key) != value for key, value in apk_metadata(folder, filename).items()):
         raise ValueError(f"{filename} does not match catalog")
 
@@ -326,9 +328,10 @@ def resource_dump(apk, aapt2):
 
 def inspect_apk_resource_table(apk, aapt2, expect_base=False):
     packages, ids = resource_dump(apk, aapt2)
-    if len(packages) != 1:
+    if len(packages) != 1 or not ids:
         raise ValueError(
-            f"{pathlib.Path(apk).name}: missing or malformed Android resource table (packages={len(packages)})"
+            f"{pathlib.Path(apk).name}: missing or malformed Android resource table "
+            f"(packages={len(packages)}, resource IDs={len(ids)})"
         )
     pkg_name, raw_id = packages[0]
     pkg_id = normalize_package_id(raw_id)
@@ -443,10 +446,9 @@ def _locate_ota_apk(ota_dir, entry):
 def collect_resource_package_registry(base, base_apk_dir, ota_dir, aapt2):
     build = base["buildId"]
     base_apk = base_apk_dir / "DexAdvanced-base.apk"
-    if base_apk.is_file():
-        _, base_pkg_id, _ = inspect_apk_resource_table(base_apk, aapt2, expect_base=True)
-    else:
-        base_pkg_id = BASE_RESOURCE_PACKAGE_ID
+    # Fail closed: a missing or altered baseline cannot prove an ID is free.
+    verify_apk(base_apk_dir, base["base"], base_apk.name)
+    _, base_pkg_id, _ = inspect_apk_resource_table(base_apk, aapt2, expect_base=True)
 
     owners = {base_pkg_id: "base"}
     by_module = {}
@@ -493,9 +495,9 @@ def collect_resource_package_registry(base, base_apk_dir, ota_dir, aapt2):
     # 1. Base-bundled modules from immutable Base catalog.
     for mod in base["modules"]:
         mod_apk = base_apk_dir / f"DexAdvanced-{mod['id']}.apk"
-        if mod_apk.is_file():
-            pkg_name, pkg_id, _ = inspect_apk_resource_table(mod_apk, aapt2)
-            record_module(mod["id"], pkg_id, pkg_name, "base-catalog")
+        verify_apk(base_apk_dir, mod, mod_apk.name)
+        pkg_name, pkg_id, _ = inspect_apk_resource_table(mod_apk, aapt2)
+        record_module(mod["id"], pkg_id, pkg_name, "base-catalog")
 
     # 2. Durable reservations (allocations + retired IDs) for this Base Build ID.
     reservations = {"allocations": {}, "retiredPackageIds": {}}
@@ -586,6 +588,8 @@ def validate_candidate_resource_package_id(candidate_apk, base, base_apk_dir, ot
         raise ValueError(
             f"{module_id}: resource package ID collision with Base ({cand_pkg_name}={cand_pkg_id})"
         )
+    if not DYNAMIC_PACKAGE_ID_MIN <= int(cand_pkg_id, 16) <= DYNAMIC_PACKAGE_ID_MAX:
+        raise ValueError(f"{module_id}: resource package ID {cand_pkg_id} is outside the dynamic split range")
     retired_owner = registry["retiredPackageIds"].get(cand_pkg_id)
     if retired_owner is not None and retired_owner.get("moduleId") != module_id:
         raise ValueError(
@@ -674,10 +678,9 @@ def generate_module(folder, rebuilt_base, target, build, module_id, signer, aapt
             raise ValueError(f"{module_id}: already exists in target Base (use UPDATE_MODULE)")
         for mod in base["modules"]:
             mod_file = f"DexAdvanced-{mod['id']}.apk"
-            if (target / mod_file).exists():
-                verify_apk(target, mod, mod_file)
-                if (folder / mod_file).exists():
-                    verify_base_payload(target / mod_file, folder / mod_file)
+            verify_apk(target, mod, mod_file)
+            if (folder / mod_file).exists():
+                verify_base_payload(target / mod_file, folder / mod_file)
         verify_add_module_payload(
             folder / filename, target, base["modules"], module_id, module, aapt2, base=base, ota_dir=ota_dir
         )
@@ -687,8 +690,7 @@ def generate_module(folder, rebuilt_base, target, build, module_id, signer, aapt
         verify_apk(target, old, filename)
         verify_module_payload(target / filename, folder / filename, old, aapt2)
         check_module_revision(old, module, allow_preview=module["releaseState"] != "stable")
-        if ota_dir.is_dir():
-            validate_candidate_resource_package_id(folder / filename, base, target, ota_dir, module_id, module, aapt2)
+        validate_candidate_resource_package_id(folder / filename, base, target, ota_dir, module_id, module, aapt2)
     write_json(folder / "index.json", module_index(base, [module]))
 
 
