@@ -506,7 +506,7 @@
       "id": "workspace",
       "title": "Workspace Manager",
       "description": "Create and launch Samsung DeX application workspaces with saved target displays and window layouts.",
-      "version": "0.1.0-dev.8",
+      "version": "0.1.0-dev.9",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -537,32 +537,32 @@
         "vi": "Tạo và mở các không gian làm việc trên Samsung DeX với màn hình đích và bố cục cửa sổ đã lưu."
       },
       "filename": "DexAdvanced-workspace.apk",
-      "size": 964714,
-      "sha256": "402660c51df176b5fafeea09498e6e608c04159af2b92e9b001ef6cebb63d159",
+      "size": 968810,
+      "sha256": "c10be007ef300d5e784faf42aad3b086b962e8d813e7c187ee218fe6614cbf2e",
       "releaseNotes": {
-        "version": "0.1.0-dev.8",
+        "version": "0.1.0-dev.9",
         "releaseDate": "2026-12-30",
         "translations": {
           "en": {
             "features": [],
             "fixes": [
-              "Added automatic Dual-pass Workspace Launch so windows settle into their saved layout with a single tap."
+              "Delayed DeX auto-launch by 3 seconds after the target display is ready so windows launch reliably."
             ],
             "improvements": [
-              "Runs a mandatory warm placement pass with its own budget after a short settle delay.",
-              "Re-activates existing tasks and unconditionally re-applies bounds without duplicating apps.",
-              "Added dual-pass timing, bounds, and outcome diagnostics for manual and DeX auto-launch."
+              "Re-checks DeX state, target display size, profile, and toggle after the settle delay.",
+              "Cancels pending auto-launch if DeX disconnects, auto-launch is disabled, or you launch manually.",
+              "Preserves DEV8 Dual-pass Workspace Launch with zero extra delay on manual launch."
             ]
           },
           "vi": {
             "features": [],
             "fixes": [
-              "Tự động thực hiện mở không gian hai lượt trong một lần bấm để cửa sổ vào đúng bố cục."
+              "Hoãn tự động mở khi vào DeX thêm 3 giây sau khi màn hình đích sẵn sàng để cửa sổ mở ổn định."
             ],
             "improvements": [
-              "Bổ sung lượt đặt vị trí ấm bắt buộc với ngân sách thời gian riêng sau khoảng chờ ổn định ngắn.",
-              "Kích hoạt lại các task đang chạy và áp dụng lại bố cục không bỏ qua khi bounds đã trùng mà không tạo task trùng lặp.",
-              "Bổ sung thông số chẩn đoán thời gian, bounds trước/sau và kết quả của cả hai lượt mở."
+              "Kiểm tra lại trạng thái DeX, kích thước màn hình đích, hồ sơ và công tắc trước khi tự mở.",
+              "Hủy tác vụ chờ nếu ngắt DeX, tắt công tắc hoặc người dùng chủ động mở thủ công.",
+              "Giữ nguyên cơ chế mở hai lượt DEV8 và không thêm độ trễ cho thao tác mở thủ công."
             ]
           }
         }
