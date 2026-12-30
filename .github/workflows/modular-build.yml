@@ -174,6 +174,9 @@ jobs:
       - name: Checkout reviewed publisher
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
+          # Module publications always use the current reviewed rules, even from a DEV branch.
+          # Base catalog publication still uses its own source contract.
+          ref: ${{ (inputs.mode == 'module-only' || inputs.mode == 'add-module') && github.event.repository.default_branch || github.sha }}
           persist-credentials: false
       - name: Checkout catalog branch
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
@@ -185,6 +188,12 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact_name }}
           path: ${{ runner.temp }}/dex-dist
+      - name: Set up Android build-tools for resource verification
+        if: inputs.mode == 'module-only' || inputs.mode == 'add-module'
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: build-tools;35.0.0
+          log-accepted-android-sdk-licenses: 'false'
       - name: Publish immutable build catalog without modifying latest.json
         shell: bash
         env:
@@ -201,7 +210,7 @@ jobs:
             exit 1
           fi
           if [[ "$BUILD_MODE" == module-only || "$BUILD_MODE" == add-module ]]; then
-            python3 scripts/lab-catalog.py publish-module "$RUNNER_TEMP/dex-dist" ota-publication "$TARGET_BASE_BUILD_ID" "$MODULE_ID"
+            python3 scripts/lab-catalog.py publish-module "$RUNNER_TEMP/dex-dist" ota-publication "$TARGET_BASE_BUILD_ID" "$MODULE_ID" --aapt2 "$ANDROID_HOME/build-tools/35.0.0/aapt2"
           else
             python3 scripts/lab-catalog.py publish "$RUNNER_TEMP/dex-dist" ota-publication "$id" --channel "$CHANNEL"
           fi
