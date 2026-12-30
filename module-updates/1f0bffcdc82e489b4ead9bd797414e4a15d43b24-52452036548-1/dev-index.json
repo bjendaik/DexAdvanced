@@ -195,7 +195,7 @@
       "id": "camera",
       "title": "Camera Viewer",
       "description": "View built-in cameras, USB UVC webcams, and HDMI capture cards directly or in a floating DeX window.",
-      "version": "0.2.0-dev.4",
+      "version": "0.2.0-dev.5",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -220,24 +220,26 @@
       ],
       "entryClass": "com.dexadvanced.lab.camera.CameraFeatureEntry",
       "filename": "DexAdvanced-camera.apk",
-      "size": 951769,
-      "sha256": "18b63f2403d3932e4d2895ed9448dcd58fdefd0c32ef5b95ea4a25402cfbb792",
+      "size": 955865,
+      "sha256": "b13499620a101008e39538e380d2eb141e24acd6f41268041fdef3091406306d",
       "releaseNotes": {
-        "version": "0.2.0-dev.4",
+        "version": "0.2.0-dev.5",
         "releaseDate": "2026-12-30",
         "translations": {
           "en": {
             "features": [],
             "fixes": [],
             "improvements": [
-              "Streamlined the interface by removing the camera status line and placing the two control buttons on the same row."
+              "Improved the layout by moving both action buttons into the Camera settings card.",
+              "Increased the available camera preview area."
             ]
           },
           "vi": {
             "features": [],
             "fixes": [],
             "improvements": [
-              "Tinh gọn giao diện bằng cách loại bỏ dòng trạng thái camera và bố trí hai nút điều khiển trên cùng một hàng."
+              "Tối ưu bố cục giao diện bằng cách chuyển hai nút điều khiển vào layout Camera.",
+              "Tăng diện tích hiển thị hình ảnh camera."
             ]
           }
         }
