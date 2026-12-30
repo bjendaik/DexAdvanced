@@ -379,7 +379,7 @@
       "id": "gamemapper",
       "title": "Game Mapper",
       "description": "Map physical keyboard and mouse input to multi-touch game controls on Samsung DeX via Shizuku.",
-      "version": "0.1.0-dev.1",
+      "version": "0.1.0-dev.2",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -413,33 +413,33 @@
         "vi": "Ánh xạ bàn phím và chuột vật lý thành thao tác cảm ứng đa điểm cho trò chơi trên Samsung DeX qua Shizuku."
       },
       "filename": "DexAdvanced-gamemapper.apk",
-      "size": 635914,
-      "sha256": "a5a8f74dab9da6339851e9f208dddee17f8c35a972adccf8d49365f701388b5c",
+      "size": 656541,
+      "sha256": "eec4008c76a0aa01a9500b8bc4ac8bc8deb80870217af0c6fdfc283c0cd1cf34",
       "releaseNotes": {
-        "version": "0.1.0-dev.1",
+        "version": "0.1.0-dev.2",
         "releaseDate": "2026-12-30",
         "translations": {
           "en": {
-            "features": [
-              "Initial DEV1 release of Game Mapper for playing Android games on Samsung DeX with physical keyboard and mouse via Shizuku (UID 2000) without root.",
-              "Per-game profile management with real installed app picker, app icons, target display selection, independent settings, and custom shortcuts.",
-              "Live Overlay Mapping Editor directly over the game screen with Add, Edit, Drag, Resize, Rebind, Remove, Save, and Cancel workflows.",
-              "Multi-touch engine supporting simultaneous WASD virtual joystick, Tap/Hold keys and mouse buttons, relative Mouse Look with boundary reset, and single-execution Swipe.",
-              "Configurable mouse sensitivity (0.1x to 3.0x), non-blocking key mapping HUD toggle, honest capability-gated cursor lock with instant F9 release, F8 gameplay toggle, and TXT diagnostic reporting."
+            "features": [],
+            "fixes": [
+              "Removed the bottom Mapping Editor toolbar that was covered by the Samsung DeX taskbar and consolidated all editor actions (Add, Edit, Remove, Cancel, Save) into one unified top floating toolbar.",
+              "Repositioned the Add Control menu to open downward below the top toolbar and anchored the control inspector cleanly beneath the toolbar with bounded scrolling."
             ],
-            "fixes": [],
-            "improvements": []
+            "improvements": [
+              "Added responsive toolbar adaptation (single horizontal row on wide DeX windows, balanced two-row layout and 2x2 Add menu on narrow windows) respecting real display bounds and system insets.",
+              "Added compact icons and localized labels across the unified top toolbar while preserving primary Save styling, destructive Remove styling, selection gating, and all existing mapping coordinates and profiles."
+            ]
           },
           "vi": {
-            "features": [
-              "Phiên bản thử nghiệm DEV1 đầu tiên của Ánh xạ phím chơi game giúp chơi game Android trên Samsung DeX bằng bàn phím và chuột vật lý qua Shizuku (UID 2000), không cần root.",
-              "Quản lý hồ sơ riêng theo từng trò chơi với danh sách ứng dụng đã cài đặt thực tế, biểu tượng thật, màn hình đích, cài đặt và phím tắt độc lập.",
-              "Trình chỉnh sửa ánh xạ trực tiếp trên màn hình trò chơi với đầy đủ Thêm nút, Chỉnh nút, Kéo/đổi kích thước, Gán lại phím/nút chuột, Xóa nút, Lưu bố cục và Hủy.",
-              "Bộ xử lý cảm ứng đa điểm đồng thời hỗ trợ Di chuyển WASD, Chạm/Giữ phím và nút chuột, điều khiển Góc nhìn bằng chuột tương đối có quản lý biên và Vuốt một lượt.",
-              "Tùy chỉnh độ nhạy chuột (0.1× đến 3.0×), bật/tắt hiển thị phím ánh xạ xuyên cảm ứng, khóa con trỏ theo đúng khả năng thiết bị với nhả nhanh F9, bật/tắt F8 và xuất báo cáo chẩn đoán TXT."
+            "features": [],
+            "fixes": [
+              "Gỡ bỏ hoàn toàn thanh công cụ phía dưới bị thanh tác vụ Samsung DeX che khuất và hợp nhất toàn bộ thao tác chỉnh ánh xạ (Thêm, Chỉnh, Xóa, Hủy, Lưu) vào một thanh công cụ nổi duy nhất ở phía trên.",
+              "Điều chỉnh danh sách Thêm nút mở xuống dưới thanh công cụ trên và cố định khung chỉnh nút ngay bên dưới thanh công cụ để không che khuất hay tràn màn hình."
             ],
-            "fixes": [],
-            "improvements": []
+            "improvements": [
+              "Tự động thích ứng bố cục thanh công cụ (một hàng ngang gọn trên cửa sổ DeX rộng; hai hàng cân đối và lưới 2×2 cho menu Thêm nút trên cửa sổ hẹp) theo kích thước hiển thị và vùng lề hệ thống thực tế.",
+              "Bổ sung biểu tượng gọn và nhãn song ngữ ngắn gọn trên thanh công cụ hợp nhất, giữ nổi bật nút Lưu chính, phân biệt rõ nút Xóa, vô hiệu hóa Chỉnh/Xóa khi chưa chọn điểm và bảo toàn toàn bộ tọa độ ánh xạ cùng hồ sơ đã lưu."
+            ]
           }
         }
       }
