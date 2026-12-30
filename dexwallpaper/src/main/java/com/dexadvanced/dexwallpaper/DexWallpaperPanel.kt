@@ -29,6 +29,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,6 +62,7 @@ fun DexWallpaperPanel(
     var actionMessage by remember { mutableStateOf<String?>(null) }
     var actionIsError by remember { mutableStateOf(false) }
     var appendImagesNext by remember { mutableStateOf(false) }
+    var selectedImageIndex by remember(settings.imageUris) { mutableIntStateOf(0) }
 
     val hasMedia = DexWallpaperController.hasSelectedMedia(settings)
 
@@ -103,7 +105,9 @@ fun DexWallpaperPanel(
                     onSettingsChanged(rollback)
                     actionIsError = true
                     actionMessage = "${context.getString(R.string.dwp_msg_apply_failed)}: ${result.code}\n${result.detail}"
-                    DiagnosticLog.detail(context, "dexwallpaper", "apply.error", "WallpaperApply", "${result.code}: ${result.detail}")
+                    if (result.code !in setOf("APPLY_FAILED", "RENDER_FAILED", "NO_MEDIA", "NO_DEX")) {
+                        DiagnosticLog.detail(context, "dexwallpaper", "apply.error", "WallpaperApply", "${result.code}: ${result.detail}")
+                    }
                 }
                 else -> {}
             }
@@ -140,7 +144,9 @@ fun DexWallpaperPanel(
                 is WallpaperApplyResult.Error -> {
                     actionIsError = true
                     actionMessage = "${context.getString(R.string.dwp_msg_restore_failed)}: ${result.code}"
-                    DiagnosticLog.detail(context, "dexwallpaper", "restore.error", "WallpaperRestore", "${result.code}: ${result.detail}")
+                    if (result.code != "CLEAR_FAILED") {
+                        DiagnosticLog.detail(context, "dexwallpaper", "restore.error", "WallpaperRestore", "${result.code}: ${result.detail}")
+                    }
                 }
                 else -> {}
             }
@@ -328,8 +334,7 @@ fun DexWallpaperPanel(
                             VideoWallpaperPreview(
                                 videoUri = settings.videoUri,
                                 scaleMode = settings.scaleMode,
-                                fpsCap = settings.fpsCap,
-                                muted = true,
+                                enabled = !busy,
                             )
 
                             if (settings.videoName.isNotBlank()) {
@@ -387,13 +392,17 @@ fun DexWallpaperPanel(
                             ImageSlideshowPreview(
                                 imageUris = settings.imageUris,
                                 scaleMode = settings.scaleMode,
+                                selectedIndex = selectedImageIndex,
                                 intervalSec = settings.slideIntervalSec,
+                                enabled = !busy,
                             )
 
                             if (settings.imageUris.isNotEmpty()) {
                                 SelectedImagesStrip(
                                     imageUris = settings.imageUris,
                                     enabled = !busy,
+                                    selectedIndex = selectedImageIndex,
+                                    onSelect = { idx -> selectedImageIndex = idx },
                                     onRemove = { idx ->
                                         val remaining = settings.imageUris.toMutableList().apply {
                                             if (idx in indices) removeAt(idx)

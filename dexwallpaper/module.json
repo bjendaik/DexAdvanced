@@ -5,36 +5,36 @@
     "en": "DeX Live Wallpaper",
     "vi": "Hình nền động DeX"
   },
-  "version": "0.2.3",
+  "version": "0.2.4-dev.3",
   "releaseNotes": {
-    "version": "0.2.3",
-    "releaseDate": "2026-12-25",
+    "version": "0.2.4-dev.3",
+    "releaseDate": "2026-12-29",
     "translations": {
       "en": {
-        "features": [],
-        "fixes": [
-          "Fixed DeX live wallpaper stopping after five minutes.",
-          "Removed automatic video restarts for smoother continuous playback without black flashes caused by recovery."
+        "features": [
+          "Added Hold to Preview on top of the default static thumbnail preview: press and hold left mouse button (Samsung DeX) or touch and hold on the preview frame to play the selected video muted or cycle multi-image slideshows at the configured interval, stopping and returning to the static preview immediately on release.",
+          "Added a subtle 'Press and hold to preview' hint on the preview frame without adding extra Play/Pause buttons or altering the existing layout."
         ],
+        "fixes": [],
         "improvements": [
-          "Improved Shizuku UserService connection reliability.",
-          "Automatically restores the original system setting when live wallpaper is disabled."
+          "Instantiates preview MediaPlayer, TextureView, and Surface strictly during an active hold and releases all decoder/surface callbacks immediately on release, pointer exit, cancellation, focus loss, minimize, or tab switch without affecting active DeX wallpaper playback or triggering apply/recovery.",
+          "Preserved all 0.2.4-dev.2 One UI playback policies (One UI 9+ continuous without periodic reset/watchdog; below One UI 9 with 270s monotonic reset and fallback watchdog) and expanded diagnostics. DEV build pending real-device verification."
         ]
       },
       "vi": {
-        "features": [],
-        "fixes": [
-          "Khắc phục hiện tượng hình nền động DeX bị dừng sau 5 phút.",
-          "Loại bỏ cơ chế tự khởi động lại video định kỳ, giúp hình nền phát liên tục và hạn chế chớp đen."
+        "features": [
+          "Bổ sung tính năng Nhấn giữ để xem trước (Hold to Preview) trên nền ảnh đại diện tĩnh mặc định: nhấn giữ chuột trái trên Samsung DeX hoặc chạm giữ trên màn hình cảm ứng ngay trên khung preview để phát video không tiếng hoặc chạy slideshow nhiều ảnh theo thời gian chuyển ảnh đã đặt, thả ra sẽ dừng ngay và trở về ảnh tĩnh.",
+          "Thêm chú thích nhỏ 'Nhấn giữ để xem trước' ngay trên khung preview, giữ nguyên bố cục hiện tại và không thêm nút Play/Pause."
         ],
+        "fixes": [],
         "improvements": [
-          "Cải thiện độ ổn định kết nối Shizuku.",
-          "Tự động khôi phục cài đặt hệ thống ban đầu khi tắt hình nền động."
+          "Chỉ khởi tạo MediaPlayer, TextureView và Surface trong lúc người dùng đang nhấn giữ và giải phóng ngay toàn bộ decoder/Surface/callback khi thả, con trỏ rời khung, bị hủy, mất focus, thu nhỏ app hoặc chuyển tab; không ảnh hưởng hình nền DeX đang phát và không kích hoạt apply/recovery.",
+          "Giữ nguyên toàn bộ chính sách phát theo phiên bản One UI của 0.2.4-dev.2 (One UI 9+ phát liên tục không reset/không watchdog; dưới One UI 9 tự động reset 270 giây + watchdog dự phòng) và hệ thống chẩn đoán mở rộng. Bản DEV đang chờ nghiệm thu thực tế."
         ]
       }
     }
   },
-  "releaseState": "stable",
+  "releaseState": "dev",
   "distributionApproved": true,
   "category": "display",
   "iconName": "ic_dex_live_wallpaper",

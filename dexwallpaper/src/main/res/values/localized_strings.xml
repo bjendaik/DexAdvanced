@@ -67,4 +67,5 @@
     <string name="dwp_copy_report">Copy report</string>
     <string name="dwp_copied">Diagnostics report copied to clipboard.</string>
     <string name="dwp_probe_empty">Tap “Save baseline” before waiting, then “Run diagnostics” if playback freezes.</string>
+    <string name="z_dwp_hold_to_preview">Press and hold to preview</string>
 </resources>

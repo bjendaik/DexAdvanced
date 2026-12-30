@@ -71,7 +71,7 @@ sealed interface ProbeSessionResult<out T> {
  */
 object DexWallpaperProbeClient {
     private const val PROCESS_SUFFIX = "dwp_probe"
-    private const val SERVICE_VERSION = 4
+    private const val SERVICE_VERSION = 6
     private const val BIND_TIMEOUT_MS = 8_000L
 
     private val sessionMutex = Mutex()

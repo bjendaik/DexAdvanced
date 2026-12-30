@@ -1,6 +1,7 @@
 package com.dexadvanced.lab.dexwallpaper
 
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,11 +18,12 @@ import com.dexadvanced.dexwallpaper.DexWallpaperController
 import com.dexadvanced.dexwallpaper.DexWallpaperGuardClient
 import com.dexadvanced.dexwallpaper.DexWallpaperPanel
 import com.dexadvanced.dexwallpaper.DexWallpaperProbeClient
+import com.dexadvanced.dexwallpaper.OneUiPlaybackPolicy
 import com.dexadvanced.dexwallpaper.R
+import com.dexadvanced.dexwallpaper.StaticPreviewCache
 import com.dexadvanced.dexwallpaper.StayAwakeDemoPolicy
 import com.dexadvanced.dexwallpaper.StayAwakeJournalStore
 import com.dexadvanced.dexwallpaper.WallpaperApplyResult
-import com.dexadvanced.dexwallpaper.WallpaperLogic
 import com.dexadvanced.dexwallpaper.WallpaperPrefs
 import com.dexadvanced.dexwallpaper.WallpaperSettings
 import com.dexadvanced.sdk.CoreServices
@@ -72,6 +74,8 @@ class DexWallpaperFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
             if (result is WallpaperApplyResult.Applied) {
                 val refreshed = WallpaperPrefs.load(app)
                 withContext(Dispatchers.Main) { settings = refreshed }
+            } else if (forceVerify && currentSettings.enabled && ShizukuAccess.status() == ShizukuStatus.READY) {
+                DexWallpaperController.refreshWatchdogStatus(app)
             }
         }
     }
@@ -81,6 +85,7 @@ class DexWallpaperFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         val ctx = host.activity
         settings = WallpaperPrefs.load(ctx)
         dexDisplayId = DexWallpaperAppProbe.activeDexDisplay(ctx)?.displayId ?: -1
+        DexWallpaperController.recordLifecycleEvent("create", dexDisplayId)
         triggerAutoApplyIfNeeded(ctx, dexDisplayId, forceVerify = false)
     }
 
@@ -89,6 +94,7 @@ class DexWallpaperFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         settings = WallpaperPrefs.load(ctx)
         val newDexId = DexWallpaperAppProbe.activeDexDisplay(ctx)?.displayId ?: -1
         dexDisplayId = newDexId
+        DexWallpaperController.recordLifecycleEvent("resume", newDexId, isResume = true)
         triggerAutoApplyIfNeeded(ctx, newDexId, forceVerify = true)
     }
 
@@ -97,6 +103,8 @@ class DexWallpaperFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         if (status != ShizukuStatus.READY) {
             val currentSettings = WallpaperPrefs.load(app)
             val currentDex = DexWallpaperAppProbe.activeDexDisplay(app)?.displayId ?: -1
+            DexWallpaperController.recordLifecycleEvent("shizuku_${status.name.lowercase()}", currentDex)
+            DexWallpaperController.onShizukuLost()
             if (!currentSettings.enabled || currentDex <= 0) {
                 DexWallpaperController.markPendingRestoreIfOwned(app, "shizuku_lost")
             }
@@ -105,6 +113,7 @@ class DexWallpaperFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         }
         val currentDex = DexWallpaperAppProbe.activeDexDisplay(app)?.displayId ?: -1
         dexDisplayId = currentDex
+        DexWallpaperController.recordLifecycleEvent("shizuku_ready", currentDex)
         triggerAutoApplyIfNeeded(app, currentDex, forceVerify = false)
     }
 
@@ -112,6 +121,7 @@ class DexWallpaperFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         val previous = dexDisplayId
         val current = DexWallpaperAppProbe.activeDexDisplay(context)?.displayId ?: -1
         dexDisplayId = current
+        DexWallpaperController.recordLifecycleEvent("display_${previous}to${current}", current)
         if (current <= 0 && previous > 0) {
             DexWallpaperController.resetSessionCache()
             val app = context.applicationContext ?: context
@@ -122,6 +132,7 @@ class DexWallpaperFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
     }
 
     override fun onHostDestroy() {
+        DexWallpaperController.recordLifecycleEvent("destroy", dexDisplayId)
         syncJob = null
         autoApplyScope?.cancel()
         autoApplyScope = null
@@ -141,6 +152,7 @@ class DexWallpaperFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         settings = WallpaperPrefs.load(ctx)
         dexDisplayId = DexWallpaperAppProbe.activeDexDisplay(ctx)?.displayId ?: -1
         DexWallpaperController.resetLegacyWatchdogCheck()
+        DexWallpaperController.recordLifecycleEvent("pkg_changed", dexDisplayId)
         triggerAutoApplyIfNeeded(ctx, dexDisplayId, forceVerify = false)
     }
 
@@ -194,25 +206,52 @@ class DexWallpaperFeatureEntry : ModularFeature, RecoveryRegistry.Provider {
         val s = WallpaperPrefs.load(context)
         val j = StayAwakeJournalStore.load(context)
         val dex = DexWallpaperAppProbe.activeDexDisplay(context)?.displayId ?: -1
-        val lastErr = DexWallpaperController.lastErrorDetail.orEmpty()
+        val lastErr = DexWallpaperController.lastErrorDetail.orEmpty().lineSequence().firstOrNull().orEmpty().ifBlank { "none" }
+        val diag = DexWallpaperController.runtimeDiagnostics
+        val guard = DexWallpaperGuardClient.lastStatusSnapshot()
+        val platformVersion = OneUiPlaybackPolicy.readPlatformVersion()
+        val policy = OneUiPlaybackPolicy.resolve(platformVersion)
+        val liveStayAwake = DexWallpaperController.readLiveStayAwakeGlobal(context)
         val origVal = if (j.originalValue.isBlank()) "none" else j.originalValue
-        val currVal = if (j.lastKnownValue.isBlank()) "unknown" else j.lastKnownValue
+        val journalLastKnown = if (j.lastKnownValue.isBlank()) "unknown" else j.lastKnownValue
+        val apiInfo = diag.apiProfile.takeIf { it.isNotBlank() && it != "unknown" }
+            ?: guard?.api?.takeIf { it.isNotBlank() && it != "unknown" }
+            ?: "unknown"
+        val recoveryReason = guard?.reason?.takeIf { it != "none" } ?: diag.manualRecoveryReason
+        val recoveryBefore = guard?.before?.takeIf { it != "none" } ?: diag.manualRecoveryBefore
+        val recoveryAfter = guard?.after?.takeIf { it != "none" } ?: diag.manualRecoveryAfter
+        val failReason = guard?.failReason?.takeIf { it != "none" } ?: diag.lastFailureReason
+        val videoMeta = StaticPreviewCache.lastVideoMetadata?.toCompactSummary() ?: "none"
+
+        val playbackLine = if (guard != null) {
+            "status=${guard.playback},vis=${guard.visibility},layer=${guard.layer.ifBlank { "none" }},frames=${guard.frames},ns=${guard.presentNs},prevNs=${guard.prevPresentNs}"
+        } else {
+            "status=unobserved(policy=${policy.mode.wire})"
+        }
+        val timerLine = if (guard != null) {
+            "enabled=${guard.resetEnabled},intervalSec=${OneUiPlaybackPolicy.PERIODIC_RESET_INTERVAL_MS / 1000L},remainingSec=${guard.resetRemainingSec},resets=${guard.periodicResets},ok=${guard.periodicResetSuccess},fail=${guard.periodicResetFail},lastReason=${guard.lastResetReason},lastResult=${guard.lastResetResult}"
+        } else {
+            "enabled=${policy.periodicResetEnabled},intervalSec=${policy.periodicResetIntervalMs / 1000L},remainingSec=-1,resets=0,ok=0,fail=0,reason=${policy.reason}"
+        }
+        val watchdogLine = if (guard != null) {
+            "enabled=${policy.watchdogEnabled},running=${guard.running},recoveries=${guard.recoveries},confirmed=${guard.confirmed},unconfirmed=${guard.unconfirmed},failed=${guard.failedRecoveries},reason=$recoveryReason,note=${guard.note}"
+        } else {
+            "enabled=${policy.watchdogEnabled},running=false,recoveries=0,confirmed=0,unconfirmed=0,failed=0,reason=$recoveryReason,note=${policy.reason}"
+        }
         return buildList {
-            // BugReport retains at most 12 observation lines per module.
-            add("dexwallpaper.mode=native-video-which9")
-            add("dexwallpaper.watchdog=${if (WallpaperLogic.WATCHDOG_ENABLED) "enabled" else "disabled"}")
-            add("dexwallpaper.stayAwake.original=$origVal")
-            add("dexwallpaper.stayAwake.current=$currVal")
-            add("dexwallpaper.stayAwake.backup=hasBackup=${j.hasBackup},owned=${j.owned},status=${j.recoveryStatus}")
-            add("dexwallpaper.stayAwake.writeResult=${j.lastWriteResult}")
-            add("dexwallpaper.probeBind=${DexWallpaperProbeClient.lastBindDiagnostic()}")
-            add("dexwallpaper.mediaMode=${s.mediaMode.key}")
-            add("dexwallpaper.enabled=${s.enabled}")
-            add("dexwallpaper.dexDisplayId=$dex")
-            add("dexwallpaper.media=video:${!s.videoUri.isNullOrBlank()},images:${s.imageUris.size},scale:${s.scaleMode.key},size:${s.appliedVideoSize}")
-            if (lastErr.isNotBlank()) {
-                add("dexwallpaper.lastError=${lastErr.lineSequence().firstOrNull().orEmpty()}")
-            }
+            // BugReport retains at most 12 observation lines per module (each up to 500 chars).
+            add("dexwallpaper.device=${Build.MANUFACTURER} ${Build.MODEL},fw=${Build.DISPLAY},sdk=${Build.VERSION.SDK_INT},oneUiPlatform=$platformVersion|policy=${policy.toCompactSummary()}")
+            add("dexwallpaper.mode=native-video-which9|enabled=${s.enabled}|dexDisplayId=$dex|media=${s.mediaMode.key}(vid:${!s.videoUri.isNullOrBlank()},img:${s.imageUris.size},scale:${s.scaleMode.key},size:${s.appliedVideoSize})|lifecycle=${diag.lastLifecycleEvent},resumes=${diag.hostResumeCount}")
+            add("dexwallpaper.preview=${StaticPreviewCache.diagnosticSummary()}")
+            add("dexwallpaper.videoMeta=$videoMeta")
+            add("dexwallpaper.api=$apiInfo")
+            add("dexwallpaper.wallpaper=${diag.wallpaperState}")
+            add("dexwallpaper.playback=$playbackLine")
+            add("dexwallpaper.timer=$timerLine")
+            add("dexwallpaper.watchdog=$watchdogLine")
+            add("dexwallpaper.recovery=before=$recoveryBefore|after=$recoveryAfter|fail=$failReason")
+            add("dexwallpaper.stayAwake=live=$liveStayAwake,orig=$origVal,journalLastKnown=$journalLastKnown,hasBackup=${j.hasBackup},owned=${j.owned},status=${j.recoveryStatus},write=${j.lastWriteResult}")
+            add("dexwallpaper.events=probeBind=${DexWallpaperProbeClient.lastBindDiagnostic()}|lastAction=${diag.lastAction}|lastError=$lastErr|bqLogcat=${guard?.logcatEvidence ?: "none"}")
         }
     }
 

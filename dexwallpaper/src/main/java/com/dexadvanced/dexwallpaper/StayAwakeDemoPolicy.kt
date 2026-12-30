@@ -226,9 +226,18 @@ object StayAwakeDemoPolicy {
         return normalizeSettingValue(readBackRaw) == expectedValueAfterRestore(action)
     }
 
-    /** Extracts PIDs strictly matching `<hostPackage>:dwp_guard` from `ps -A -o PID,NAME` output. */
-    fun parseWatchdogPids(psOutput: String, hostPackage: String, selfPid: Int = -1): List<Int> {
-        val targetName = "${hostPackage.trim()}:dwp_guard"
+    /**
+     * Extracts PIDs matching `<hostPackage>:dwp_guard` (and optionally `<hostPackage>:dwp_guard_v2`
+     * when cleaning up a One UI 9+ device upgrading from 0.2.4-dev.1) from `ps -A -o PID,NAME` output.
+     */
+    fun parseWatchdogPids(
+        psOutput: String,
+        hostPackage: String,
+        selfPid: Int = -1,
+        includeGuardV2: Boolean = false,
+    ): List<Int> {
+        val legacyName = "${hostPackage.trim()}:dwp_guard"
+        val v2Name = "${hostPackage.trim()}:dwp_guard_v2"
         if (hostPackage.isBlank()) return emptyList()
         return psOutput.lineSequence()
             .map { it.trim() }
@@ -239,7 +248,7 @@ object StayAwakeDemoPolicy {
                 val pid = parts[0].toIntOrNull() ?: return@mapNotNull null
                 val name = parts[1]
                 if (pid == selfPid || pid <= 0) return@mapNotNull null
-                if (name == targetName) pid else null
+                if (name == legacyName || (includeGuardV2 && name == v2Name)) pid else null
             }
             .distinct()
             .toList()

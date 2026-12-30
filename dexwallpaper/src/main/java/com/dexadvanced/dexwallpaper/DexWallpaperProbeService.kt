@@ -26,18 +26,26 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         val elapsedMs = android.os.SystemClock.elapsedRealtime()
         val uptimeMs = android.os.SystemClock.uptimeMillis()
 
-        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.3) ===")
+        val platformVersion = OneUiPlaybackPolicy.readPlatformVersion()
+        val wm = SamsungWallpaperCompat.resolveIWallpaperManager()
+        val apiProfile = wm?.let { SamsungWallpaperCompat.detectCapabilities(it) }
+        val policy = OneUiPlaybackPolicy.resolve(platformVersion, apiProfile)
+
+        sb.appendLine("=== Shizuku UID 2000 Probe (0.2.4-dev.3) ===")
         sb.appendLine("timestamp=$nowWall elapsedRealtimeMs=$elapsedMs uptimeMs=$uptimeMs")
         sb.appendLine("uid=${Process.myUid()} pid=${Process.myPid()} sdk=${Build.VERSION.SDK_INT}")
         sb.appendLine("desktopmode=${SamsungDexSession.state()}")
-        sb.appendLine("oneui=${readProp("ro.build.version.oneui")}")
+        sb.appendLine("oneui=${readProp("ro.build.version.oneui")} platform=$platformVersion")
+        sb.appendLine("policy=${policy.toCompactSummary()}")
         sb.appendLine("displayId.requested=$dexDisplayId")
-        sb.appendLine("watchdog.enabled=${WallpaperLogic.WATCHDOG_ENABLED}")
+        sb.appendLine("watchdog.enabled=${policy.watchdogEnabled} periodicReset=${policy.periodicResetEnabled}")
 
         val liveStayAwake = readGlobalSettingRaw(StayAwakeDemoPolicy.SETTING_KEY)
         sb.appendLine("stay_awake_demo_enabled.live=$liveStayAwake")
 
-        val wm = resolveIWallpaperManager()
+        sb.appendLine("api.profile=${apiProfile?.toCompactSummary() ?: "NO_WM"}")
+        sb.appendLine("api.setVideoDetail=${apiProfile?.setVideoWallpaperDetail ?: "NO_WM"}")
+
         val stagedFile = java.io.File(WallpaperLogic.ACTIVE_VIDEO_PATH)
         val stagedExists = stagedFile.isFile
         val stagedSize = if (stagedExists) stagedFile.length() else 0L
@@ -47,10 +55,14 @@ class DexWallpaperProbeService @JvmOverloads constructor(
             "missing"
         }
 
-        val dexType = wm?.let { callWpInt(it, "semGetWallpaperType", 9, 0) } ?: -1
-        val videoPath = wm?.let { callWpString(it, "getVideoFilePath", 9) }.orEmpty()
-        val isVideoWp = wm?.let { callWpNoArg(it, "isVideoWallpaper") }.orEmpty()
-        val hasVideoWp = wm?.let { callWpNoArg(it, "hasVideoWallpaper") }.orEmpty()
+        val dexTypeRes = wm?.let { SamsungWallpaperCompat.semGetWallpaperType(it, SamsungWallpaperCompat.WHICH_DEX_SYSTEM) }
+        val videoPathRes = wm?.let { SamsungWallpaperCompat.getVideoFilePath(it, SamsungWallpaperCompat.WHICH_DEX_SYSTEM) }
+        val isVideoRes = wm?.let { SamsungWallpaperCompat.isVideoWallpaper(it) }
+        val hasVideoRes = wm?.let { SamsungWallpaperCompat.hasVideoWallpaper(it) }
+        val dexType = dexTypeRes?.value ?: -1
+        val videoPath = videoPathRes?.value.orEmpty()
+        val isVideoWp = isVideoRes?.toDiagnosticString() ?: "NO_WM"
+        val hasVideoWp = hasVideoRes?.toDiagnosticString() ?: "NO_WM"
         val phoneSummary = wm?.let { readPhoneSummary(it) } ?: "NO_WM"
 
         sb.appendLine("\n--- Active MP4 cache ---")
@@ -66,6 +78,8 @@ class DexWallpaperProbeService @JvmOverloads constructor(
 
         sb.appendLine("\n--- IWallpaperManager read-only state (phone=5, dex=9) ---")
         sb.appendLine("phone(which=5) $phoneSummary")
+        sb.appendLine("dex.semGetWallpaperType=${dexTypeRes?.toDiagnosticString() ?: "NO_WM"}")
+        sb.appendLine("dex.getVideoFilePath=${videoPathRes?.toDiagnosticString() ?: "NO_WM"}")
         sb.appendLine(readDexWallpaperViaBinder())
 
         sb.appendLine("\n--- IWallpaperManager video/command/ambient/loop methods ---")
@@ -386,8 +400,15 @@ class DexWallpaperProbeService @JvmOverloads constructor(
     override fun testNativeVideoOnDex(dexDisplayId: Int, videoPath: String): String {
         val sb = StringBuilder()
         sb.appendLine("=== Samsung Native setVideoWallpaper Test on DeX (which=9, displayId=$dexDisplayId) ===")
-        val wm = resolveIWallpaperManager()
+        val wm = SamsungWallpaperCompat.resolveIWallpaperManager()
             ?: return sb.appendLine("FAILED: IWallpaperManager is null").toString()
+        val apiProfile = SamsungWallpaperCompat.detectCapabilities(wm)
+        sb.appendLine("api.profile=${apiProfile.toCompactSummary()}")
+        sb.appendLine("api.setVideoDetail=${apiProfile.setVideoWallpaperDetail}")
+        if (!apiProfile.setVideoWallpaperSupported) {
+            return sb.appendLine("FAILED: unsupported setVideoWallpaper signature(s): ${apiProfile.setVideoWallpaperDetail}").toString()
+        }
+
         val src = java.io.File(videoPath)
         if (!src.isFile || src.length() <= 0L) {
             return sb.appendLine("FAILED: video file unreadable from UID 2000: $videoPath").toString()
@@ -406,41 +427,15 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         sb.appendLine("phone.before=$phoneBefore")
         sb.appendLine("staged=${staged.absolutePath} (${staged.length()} bytes) orig=$videoPath")
 
-        // Step 0: clear ONLY which=9 to static (type=0) so setVideoWallpaper is not blocked by an active live wallpaper.
-        runCatching {
-            val clear = wm.javaClass.methods.firstOrNull {
-                it.name == "clearWallpaper" &&
-                    it.parameterTypes.size == 3 &&
-                    it.parameterTypes[0] == String::class.java &&
-                    it.parameterTypes[1] == Int::class.javaPrimitiveType &&
-                    it.parameterTypes[2] == Int::class.javaPrimitiveType
-            } ?: error("clearWallpaper(String,int,int) not found")
-            clear.invoke(wm, "com.android.shell", 9, 0)
-            sb.appendLine("preClear(which=9,userId=0)=OK")
-        }.onFailure { t ->
-            val cause = t.cause ?: t
-            sb.appendLine("preClear.err=${cause.javaClass.simpleName}: ${cause.message}")
-        }
-        Thread.sleep(600)
-        appendWhich9AndPhoneCheck(sb, wm)
-        if (readPhoneSummary(wm) != phoneBefore) {
-            sb.appendLine("ABORTED: phone wallpaper changed after preClear(9)!")
-            return sb.toString()
-        }
-
-        val method = wm.javaClass.methods.firstOrNull {
-            it.name == "setVideoWallpaper" && it.parameterTypes.size == 8
-        } ?: return sb.appendLine("FAILED: IWallpaperManager.setVideoWallpaper(8 args) not found").toString()
-
         data class VideoCall(
             val label: String,
-            val path: String?,
+            val path: String,
             val pkg: String?,
             val fileName: String?,
             val callingPkg: String,
-            val which: Int,
             val userId: Int,
-            val flag: Boolean,
+            val which: Int,
+            val allowBackup: Boolean,
         )
 
         val attempts = listOf(
@@ -452,32 +447,37 @@ class DexWallpaperProbeService @JvmOverloads constructor(
 
         var applied = false
         for (a in attempts) {
-            val res = runCatching {
-                method.invoke(wm, a.path, a.pkg, a.fileName, a.callingPkg, a.which, a.userId, a.flag, android.os.Bundle())
-                "OK"
-            }.getOrElse { t ->
-                val cause = t.cause ?: t
-                "ERR(${cause.javaClass.simpleName}: ${cause.message})"
-            }
+            val callRes = SamsungWallpaperCompat.setVideoWallpaper(
+                wm = wm,
+                videoFilePath = a.path,
+                themePackage = a.pkg,
+                videoFileName = a.fileName,
+                callingPackage = a.callingPkg,
+                userId = a.userId,
+                which = a.which,
+                allowBackup = a.allowBackup,
+            )
             Thread.sleep(900)
-            val wpType = runCatching { wm.javaClass.getMethod("semGetWallpaperType", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).invoke(wm, 9, 0) }.getOrNull()
-            val vidPath = runCatching { wm.javaClass.getMethod("getVideoFilePath", Int::class.javaPrimitiveType).invoke(wm, 9) }.getOrNull()
-            val isVid = runCatching { wm.javaClass.getMethod("isVideoWallpaper").invoke(wm) }.getOrNull()
-            val hasVid = runCatching { wm.javaClass.getMethod("hasVideoWallpaper").invoke(wm) }.getOrNull()
-            sb.appendLine("${a.label} -> $res | type(9)=$wpType videoPath(9)=$vidPath isVideo=$isVid hasVideo=$hasVid")
+            val wpTypeRes = SamsungWallpaperCompat.semGetWallpaperType(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+            val vidPathRes = SamsungWallpaperCompat.getVideoFilePath(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+            val isVidRes = SamsungWallpaperCompat.isVideoWallpaper(wm)
+            val hasVidRes = SamsungWallpaperCompat.hasVideoWallpaper(wm)
+            sb.appendLine(
+                "${a.label} -> ${callRes.toDiagnosticString()} | type(9)=${wpTypeRes.toDiagnosticString()} " +
+                    "videoPath(9)=${vidPathRes.toDiagnosticString()} isVideo=${isVidRes.toDiagnosticString()} hasVideo=${hasVidRes.toDiagnosticString()}",
+            )
 
             if (readPhoneSummary(wm) != phoneBefore) {
                 sb.appendLine("STOPPED: phone(which=5) changed unexpectedly!")
                 break
             }
-            if (wpType == 8 || !vidPath?.toString().isNullOrBlank() || isVid == true || hasVid == true) {
+            if (SamsungWallpaperCompat.isVideoAppliedForDex(wpTypeRes, vidPathRes, a.path)) {
                 applied = true
                 sb.appendLine("DETECTED_VIDEO_STATE=true (stopping further attempts)")
                 break
             }
         }
 
-        // Also check wallpaper package/asset paths and SystemUI/Wallpaper logs to learn exact Samsung rejection reason.
         sb.appendLine("videoApplied=$applied")
         appendWhich9AndPhoneCheck(sb, wm)
         appendVideoStateCheck(sb, wm)
@@ -582,11 +582,34 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         return sb.toString()
     }
 
+    private fun readActiveVideoStateModel(wm: Any, stagedFile: java.io.File): ActiveVideoState {
+        val typeRes = SamsungWallpaperCompat.semGetWallpaperType(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+        val pathRes = SamsungWallpaperCompat.getVideoFilePath(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+        val phone = readPhoneSummary(wm)
+        val apiProfile = SamsungWallpaperCompat.detectCapabilities(wm)
+        val stagedExists = stagedFile.isFile && stagedFile.length() > 0L
+        return ActiveVideoState(
+            dexType = typeRes.value ?: -1,
+            dexTypeStatus = typeRes.status.wire,
+            dexTypeSignature = typeRes.signature,
+            videoPath = pathRes.value?.takeIf { it.isNotBlank() && it != "null" },
+            videoPathStatus = pathRes.status.wire,
+            stagedExists = stagedExists,
+            stagedSize = if (stagedExists) stagedFile.length() else 0L,
+            phoneSummary = phone,
+            apiProfile = apiProfile.toCompactSummary(),
+        )
+    }
+
     override fun applyActiveVideo(dexDisplayId: Int, stagingPath: String, forceReapply: Boolean): String {
         if (dexDisplayId <= 0) return "ERROR:NO_DEX_DISPLAY"
-        val wm = resolveIWallpaperManager() ?: return "ERROR:NO_WALLPAPER_MANAGER"
-        val phoneBefore = readPhoneSummary(wm)
+        val wm = SamsungWallpaperCompat.resolveIWallpaperManager() ?: return "ERROR:NO_WALLPAPER_MANAGER"
+        val apiProfile = SamsungWallpaperCompat.detectCapabilities(wm)
+        if (!apiProfile.setVideoWallpaperSupported) {
+            return "ERROR:UNSUPPORTED_SET_VIDEO_API|sigs=${apiProfile.setVideoWallpaperDetail}|api=${apiProfile.toCompactSummary()}"
+        }
 
+        val phoneBefore = readPhoneSummary(wm)
         val activeFile = java.io.File(WallpaperLogic.ACTIVE_VIDEO_PATH)
         val tmpFile = java.io.File(WallpaperLogic.ACTIVE_VIDEO_TMP_PATH)
         val hasNewStaging = stagingPath.isNotBlank()
@@ -615,56 +638,75 @@ class DexWallpaperProbeService @JvmOverloads constructor(
             return "ERROR:ACTIVE_FILE_MISSING"
         }
 
-        val currentType = runCatching {
-            wm.javaClass.getMethod("semGetWallpaperType", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-                .invoke(wm, 9, 0) as? Int
-        }.getOrNull()
-        val currentPath = runCatching {
-            wm.javaClass.getMethod("getVideoFilePath", Int::class.javaPrimitiveType)
-                .invoke(wm, 9) as? String
-        }.getOrNull()
-        if (!forceReapply && !hasNewStaging && currentType == 8 && currentPath == activeFile.absolutePath) {
-            return "OK:ALREADY_ACTIVE|size=${activeFile.length()}|type=$currentType"
+        val beforeState = readActiveVideoStateModel(wm, activeFile)
+        val beforeComponent = SamsungWallpaperCompat.semGetWallpaperComponent(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM).value
+        if (!forceReapply && !hasNewStaging && beforeState.isManagedActive) {
+            return "OK:ALREADY_ACTIVE|size=${activeFile.length()}|type=${beforeState.dexType}|typeStatus=${beforeState.dexTypeStatus}|typeSig=${beforeState.dexTypeSignature}|path=${beforeState.videoPath.orEmpty()}|api=${apiProfile.toCompactSummary()}"
         }
 
-        val clearMethod = wm.javaClass.methods.firstOrNull {
-            it.name == "clearWallpaper" &&
-                it.parameterTypes.size == 3 &&
-                it.parameterTypes[0] == String::class.java &&
-                it.parameterTypes[1] == Int::class.javaPrimitiveType &&
-                it.parameterTypes[2] == Int::class.javaPrimitiveType
-        } ?: return "ERROR:NO_CLEAR_METHOD"
+        // Direct apply first without calling clearWallpaper(9) beforehand to avoid black flashes
+        // and preserve the user's previous wallpaper if the firmware rejects setVideoWallpaper.
+        val directRes = SamsungWallpaperCompat.setVideoWallpaper(
+            wm = wm,
+            videoFilePath = activeFile.absolutePath,
+            themePackage = SamsungWallpaperCompat.CALLING_PACKAGE_SHELL,
+            videoFileName = activeFile.name,
+            callingPackage = SamsungWallpaperCompat.CALLING_PACKAGE_SHELL,
+            userId = SamsungWallpaperCompat.DEFAULT_USER_ID,
+            which = SamsungWallpaperCompat.WHICH_DEX_SYSTEM,
+            allowBackup = false,
+        )
+        if (!directRes.isOk) {
+            val code = if (directRes.isApiMissing) "UNSUPPORTED_SET_VIDEO_API" else "SET_VIDEO"
+            return "ERROR:$code:${directRes.error}|sig=${directRes.signature}|api=${apiProfile.toCompactSummary()}"
+        }
 
-        val setVideoMethod = wm.javaClass.methods.firstOrNull {
-            it.name == "setVideoWallpaper" && it.parameterTypes.size == 8
-        } ?: return "ERROR:NO_SET_VIDEO_METHOD"
+        Thread.sleep(800)
+        val phoneAfterDirect = readPhoneSummary(wm)
+        if (phoneAfterDirect != phoneBefore) {
+            return "ERROR:PHONE_CHANGED_AFTER_APPLY|before=$phoneBefore|after=$phoneAfterDirect"
+        }
 
-        runCatching { clearMethod.invoke(wm, "com.android.shell", 9, 0) }
-            .onFailure {
-                val c = it.cause ?: it
-                return "ERROR:PRECLEAR:${c.javaClass.simpleName}:${c.message}"
-            }
+        val afterDirectType = SamsungWallpaperCompat.semGetWallpaperType(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+        val afterDirectPath = SamsungWallpaperCompat.getVideoFilePath(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+        if (SamsungWallpaperCompat.isVideoAppliedForDex(afterDirectType, afterDirectPath, activeFile.absolutePath)) {
+            runCatching { java.io.File(WallpaperLogic.LEGACY_POC_VIDEO_PATH).delete() }
+            return "OK:APPLIED|mode=direct|size=${activeFile.length()}|type=${afterDirectType.value ?: -1}|typeStatus=${afterDirectType.status.wire}|typeSig=${afterDirectType.signature}|path=${afterDirectPath.value.orEmpty()}|api=${apiProfile.toCompactSummary()}"
+        }
+
+        // Only attempt clearWallpaper(which=9) fallback when we have safe, verified grounds
+        // (e.g. replacing our own active managed video or clearing an active live wallpaper component).
+        val allowClearFallback = SamsungWallpaperCompat.shouldAttemptClearFallback(
+            beforeState = beforeState,
+            beforeComponent = beforeComponent,
+            clearSupported = apiProfile.clearWallpaperSupported,
+            phoneUnchanged = phoneAfterDirect == phoneBefore,
+        )
+        if (!allowClearFallback) {
+            return "ERROR:NOT_APPLIED_DIRECT|beforeType=${beforeState.dexType}|afterType=${afterDirectType.value ?: -1}|afterTypeStatus=${afterDirectType.status.wire}|afterTypeSig=${afterDirectType.signature}|afterPath=${afterDirectPath.value.orEmpty()}|afterPathStatus=${afterDirectPath.status.wire}|api=${apiProfile.toCompactSummary()}"
+        }
+
+        val clearRes = SamsungWallpaperCompat.clearDexWallpaper(wm)
+        if (!clearRes.isOk) {
+            return "ERROR:PRECLEAR:${clearRes.error}|sig=${clearRes.signature}|api=${apiProfile.toCompactSummary()}"
+        }
         Thread.sleep(450)
         if (readPhoneSummary(wm) != phoneBefore) {
             return "ERROR:PHONE_CHANGED_AFTER_PRECLEAR"
         }
 
-        val setErr = runCatching {
-            setVideoMethod.invoke(
-                wm,
-                activeFile.absolutePath,
-                "com.android.shell",
-                activeFile.name,
-                "com.android.shell",
-                0, // userId = 0
-                9, // which = FLAG_SYSTEM (1) | SEM_FLAG_DEX (8)
-                false, // isPreloaded
-                android.os.Bundle(),
-            )
-        }.exceptionOrNull()
-        if (setErr != null) {
-            val c = setErr.cause ?: setErr
-            return "ERROR:SET_VIDEO:${c.javaClass.simpleName}:${c.message}"
+        val retryRes = SamsungWallpaperCompat.setVideoWallpaper(
+            wm = wm,
+            videoFilePath = activeFile.absolutePath,
+            themePackage = SamsungWallpaperCompat.CALLING_PACKAGE_SHELL,
+            videoFileName = activeFile.name,
+            callingPackage = SamsungWallpaperCompat.CALLING_PACKAGE_SHELL,
+            userId = SamsungWallpaperCompat.DEFAULT_USER_ID,
+            which = SamsungWallpaperCompat.WHICH_DEX_SYSTEM,
+            allowBackup = false,
+        )
+        if (!retryRes.isOk) {
+            return "ERROR:SET_VIDEO_AFTER_CLEAR:${retryRes.error}|sig=${retryRes.signature}|api=${apiProfile.toCompactSummary()}"
         }
 
         Thread.sleep(800)
@@ -673,168 +715,210 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         }
         runCatching { java.io.File(WallpaperLogic.LEGACY_POC_VIDEO_PATH).delete() }
 
-        val afterType = runCatching {
-            wm.javaClass.getMethod("semGetWallpaperType", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-                .invoke(wm, 9, 0) as? Int
-        }.getOrNull() ?: -1
-        val afterPath = runCatching {
-            wm.javaClass.getMethod("getVideoFilePath", Int::class.javaPrimitiveType)
-                .invoke(wm, 9) as? String
-        }.getOrNull()
-        val hasVideo = runCatching {
-            wm.javaClass.getMethod("hasVideoWallpaper").invoke(wm) as? Boolean
-        }.getOrNull() ?: false
-
-        return if (afterType == 8 || !afterPath.isNullOrBlank() || hasVideo) {
-            "OK:APPLIED|size=${activeFile.length()}|type=$afterType|path=$afterPath"
+        val afterType = SamsungWallpaperCompat.semGetWallpaperType(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+        val afterPath = SamsungWallpaperCompat.getVideoFilePath(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+        return if (SamsungWallpaperCompat.isVideoAppliedForDex(afterType, afterPath, activeFile.absolutePath)) {
+            "OK:APPLIED|mode=clear_fallback|size=${activeFile.length()}|type=${afterType.value ?: -1}|typeStatus=${afterType.status.wire}|typeSig=${afterType.signature}|path=${afterPath.value.orEmpty()}|api=${apiProfile.toCompactSummary()}"
         } else {
-            "ERROR:NOT_APPLIED|type=$afterType|path=$afterPath|hasVideo=$hasVideo"
+            "ERROR:NOT_APPLIED_AFTER_CLEAR|type=${afterType.value ?: -1}|typeStatus=${afterType.status.wire}|typeSig=${afterType.signature}|path=${afterPath.value.orEmpty()}|pathStatus=${afterPath.status.wire}|api=${apiProfile.toCompactSummary()}"
         }
     }
 
     override fun clearActiveVideo(onlyIfOwned: Boolean): String {
-        val wm = resolveIWallpaperManager() ?: return "ERROR:NO_WALLPAPER_MANAGER"
+        val wm = SamsungWallpaperCompat.resolveIWallpaperManager() ?: return "ERROR:NO_WALLPAPER_MANAGER"
         val phoneBefore = readPhoneSummary(wm)
-
-        val currentType = runCatching {
-            wm.javaClass.getMethod("semGetWallpaperType", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-                .invoke(wm, 9, 0) as? Int
-        }.getOrNull() ?: -1
-        val currentPath = runCatching {
-            wm.javaClass.getMethod("getVideoFilePath", Int::class.javaPrimitiveType)
-                .invoke(wm, 9) as? String
-        }.getOrNull()
+        val activeFile = java.io.File(WallpaperLogic.ACTIVE_VIDEO_PATH)
+        val currentState = readActiveVideoStateModel(wm, activeFile)
 
         if (onlyIfOwned) {
-            if (!currentPath.isNullOrBlank() && !WallpaperLogic.isManagedVideoPath(currentPath)) {
-                cleanupStagedFiles()
-                return "OK:SKIPPED_NOT_OWNED|type=$currentType|path=$currentPath"
-            }
-            if (currentPath.isNullOrBlank() && currentType != 8) {
-                cleanupStagedFiles()
-                return "OK:SKIPPED_NOT_VIDEO|type=$currentType"
+            when (currentState.ownership) {
+                WallpaperOwnership.NOT_MANAGED -> {
+                    cleanupStagedFiles()
+                    return "OK:SKIPPED_NOT_OWNED|type=${currentState.dexType}|typeStatus=${currentState.dexTypeStatus}|path=${currentState.videoPath.orEmpty()}"
+                }
+                WallpaperOwnership.UNKNOWN_API_INCOMPATIBLE -> {
+                    cleanupStagedFiles()
+                    return "OK:SKIPPED_UNKNOWN_API|type=${currentState.dexType}|typeStatus=${currentState.dexTypeStatus}|pathStatus=${currentState.videoPathStatus}"
+                }
+                WallpaperOwnership.MANAGED_ACTIVE -> Unit
             }
         }
 
-        val clearMethod = wm.javaClass.methods.firstOrNull {
-            it.name == "clearWallpaper" &&
-                it.parameterTypes.size == 3 &&
-                it.parameterTypes[0] == String::class.java &&
-                it.parameterTypes[1] == Int::class.javaPrimitiveType &&
-                it.parameterTypes[2] == Int::class.javaPrimitiveType
-        } ?: return "ERROR:NO_CLEAR_METHOD"
-
-        val clearErr = runCatching { clearMethod.invoke(wm, "com.android.shell", 9, 0) }.exceptionOrNull()
+        val clearRes = SamsungWallpaperCompat.clearDexWallpaper(wm)
         cleanupStagedFiles()
-        if (clearErr != null) {
-            val c = clearErr.cause ?: clearErr
-            return "ERROR:CLEAR:${c.javaClass.simpleName}:${c.message}"
+        if (!clearRes.isOk) {
+            val code = if (clearRes.isApiMissing) "NO_CLEAR_METHOD" else "CLEAR"
+            return "ERROR:$code:${clearRes.error}|sig=${clearRes.signature}"
         }
         Thread.sleep(500)
         if (readPhoneSummary(wm) != phoneBefore) {
             return "ERROR:PHONE_CHANGED_AFTER_CLEAR"
         }
-        val afterType = runCatching {
-            wm.javaClass.getMethod("semGetWallpaperType", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-                .invoke(wm, 9, 0) as? Int
-        }.getOrNull() ?: -1
-        return "OK:CLEARED|type=$afterType"
+        val afterType = SamsungWallpaperCompat.semGetWallpaperType(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+        return "OK:CLEARED|type=${afterType.value ?: -1}|typeStatus=${afterType.status.wire}|typeSig=${afterType.signature}"
     }
 
     override fun readActiveVideoState(): String {
-        val wm = resolveIWallpaperManager() ?: return "ERROR:NO_WALLPAPER_MANAGER"
-        val dexType = runCatching {
-            wm.javaClass.getMethod("semGetWallpaperType", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-                .invoke(wm, 9, 0) as? Int
-        }.getOrNull() ?: -1
-        val videoPath = runCatching {
-            wm.javaClass.getMethod("getVideoFilePath", Int::class.javaPrimitiveType)
-                .invoke(wm, 9) as? String
-        }.getOrNull().orEmpty()
+        val wm = SamsungWallpaperCompat.resolveIWallpaperManager() ?: return "ERROR:NO_WALLPAPER_MANAGER"
         val staged = java.io.File(WallpaperLogic.ACTIVE_VIDEO_PATH)
-        val phone = readPhoneSummary(wm)
-        return "dexType=$dexType|videoPath=$videoPath|stagedExists=${staged.isFile}|stagedSize=${if (staged.isFile) staged.length() else 0L}|phone=$phone"
+        val state = readActiveVideoStateModel(wm, staged)
+        return "dexType=${state.dexType}|dexTypeStatus=${state.dexTypeStatus}|dexTypeSig=${state.dexTypeSignature}|" +
+            "videoPath=${state.videoPath.orEmpty()}|videoPathStatus=${state.videoPathStatus}|" +
+            "stagedExists=${state.stagedExists}|stagedSize=${state.stagedSize}|phone=${state.phoneSummary}|api=${state.apiProfile}"
     }
 
     override fun recoverActiveVideo(dexDisplayId: Int, preferNoClear: Boolean): String {
         if (dexDisplayId <= 0) return "ERROR:NO_DEX_DISPLAY"
-        val wm = resolveIWallpaperManager() ?: return "ERROR:NO_WALLPAPER_MANAGER"
+        val platformVersion = OneUiPlaybackPolicy.readPlatformVersion()
+        val wm = SamsungWallpaperCompat.resolveIWallpaperManager() ?: return "ERROR:NO_WALLPAPER_MANAGER"
+        val apiProfile = SamsungWallpaperCompat.detectCapabilities(wm)
+        val policy = OneUiPlaybackPolicy.resolve(platformVersion, apiProfile)
+        if (policy.mode != OneUiPlaybackMode.PRE_ONE_UI_9_COMPAT) {
+            return "SKIPPED:${policy.reason}|platform=$platformVersion"
+        }
+        if (!apiProfile.setVideoWallpaperSupported) {
+            return "ERROR:UNSUPPORTED_SET_VIDEO_API|sigs=${apiProfile.setVideoWallpaperDetail}|api=${apiProfile.toCompactSummary()}"
+        }
         val activeFile = java.io.File(WallpaperLogic.ACTIVE_VIDEO_PATH)
         if (!activeFile.isFile || activeFile.length() <= 0L) {
             return "ERROR:ACTIVE_FILE_MISSING"
         }
 
         val phoneBefore = readPhoneSummary(wm)
-        val beforeType = callWpInt(wm, "semGetWallpaperType", 9, 0)
-        val beforePath = callWpString(wm, "getVideoFilePath", 9)
+        val beforeState = readActiveVideoStateModel(wm, activeFile)
+        val beforeComponent = SamsungWallpaperCompat.semGetWallpaperComponent(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM).value
 
-        val setVideoMethod = wm.javaClass.methods.firstOrNull {
-            it.name == "setVideoWallpaper" && it.parameterTypes.size == 8
-        } ?: return "ERROR:NO_SET_VIDEO_METHOD"
-
-        fun invokeSetVideo(): Throwable? = runCatching {
-            setVideoMethod.invoke(
-                wm,
-                activeFile.absolutePath,
-                "com.android.shell",
-                activeFile.name,
-                "com.android.shell",
-                0, // userId = 0
-                9, // which = FLAG_SYSTEM (1) | SEM_FLAG_DEX (8)
-                false, // isPreloaded
-                android.os.Bundle(),
+        if (preferNoClear) {
+            val noClearRes = SamsungWallpaperCompat.setVideoWallpaper(
+                wm = wm,
+                videoFilePath = activeFile.absolutePath,
+                themePackage = SamsungWallpaperCompat.CALLING_PACKAGE_SHELL,
+                videoFileName = activeFile.name,
+                callingPackage = SamsungWallpaperCompat.CALLING_PACKAGE_SHELL,
+                userId = SamsungWallpaperCompat.DEFAULT_USER_ID,
+                which = SamsungWallpaperCompat.WHICH_DEX_SYSTEM,
+                allowBackup = false,
             )
-        }.exceptionOrNull()
-
-        if (preferNoClear && beforeType == 8) {
-            val noClearErr = invokeSetVideo()
-            if (noClearErr == null) {
+            if (noClearRes.isOk) {
                 Thread.sleep(600)
                 if (readPhoneSummary(wm) != phoneBefore) {
                     return "ERROR:PHONE_CHANGED_AFTER_RECOVER_NO_CLEAR"
                 }
-                val afterType = callWpInt(wm, "semGetWallpaperType", 9, 0)
-                val afterPath = callWpString(wm, "getVideoFilePath", 9)
-                if (afterType == 8 && afterPath == activeFile.absolutePath) {
-                    return "OK:RECOVERED_NO_CLEAR|size=${activeFile.length()}|beforeType=$beforeType|afterType=$afterType|path=$afterPath"
+                val afterType = SamsungWallpaperCompat.semGetWallpaperType(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+                val afterPath = SamsungWallpaperCompat.getVideoFilePath(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+                if (SamsungWallpaperCompat.isVideoAppliedForDex(afterType, afterPath, activeFile.absolutePath)) {
+                    val frameCheck = verifyPlaybackFrames()
+                    if (frameCheck.confirmed) {
+                        return "OK:RECOVERED_NO_CLEAR|confirmed=true|advMs=${frameCheck.advanceMs}|layer=${frameCheck.layer}|frames=${frameCheck.validFrames}|ns=${frameCheck.secondPresentNs}|size=${activeFile.length()}|beforeType=${beforeState.dexType}|afterType=${afterType.value ?: -1}|typeStatus=${afterType.status.wire}|typeSig=${afterType.signature}|path=${afterPath.value.orEmpty()}|api=${apiProfile.toCompactSummary()}"
+                    }
+                    // API returned OK but frames did NOT advance — fall through to safe CLEAR + REAPPLY.
                 }
+            } else if (noClearRes.isApiMissing) {
+                return "ERROR:UNSUPPORTED_SET_VIDEO_API:${noClearRes.error}|api=${apiProfile.toCompactSummary()}"
             }
         }
 
-        val clearMethod = wm.javaClass.methods.firstOrNull {
-            it.name == "clearWallpaper" &&
-                it.parameterTypes.size == 3 &&
-                it.parameterTypes[0] == String::class.java &&
-                it.parameterTypes[1] == Int::class.javaPrimitiveType &&
-                it.parameterTypes[2] == Int::class.javaPrimitiveType
-        } ?: return "ERROR:NO_CLEAR_METHOD"
+        val allowClearFallback = SamsungWallpaperCompat.shouldAttemptClearFallback(
+            beforeState = beforeState,
+            beforeComponent = beforeComponent,
+            clearSupported = apiProfile.clearWallpaperSupported,
+            phoneUnchanged = readPhoneSummary(wm) == phoneBefore,
+        )
+        if (!allowClearFallback) {
+            return "ERROR:RECOVER_DIRECT_NOT_APPLIED|beforeType=${beforeState.dexType}|beforePath=${beforeState.videoPath.orEmpty()}|api=${apiProfile.toCompactSummary()}"
+        }
 
-        runCatching { clearMethod.invoke(wm, "com.android.shell", 9, 0) }
-            .onFailure {
-                val c = it.cause ?: it
-                return "ERROR:RECOVER_CLEAR:${c.javaClass.simpleName}:${c.message}"
-            }
-        Thread.sleep(450)
+        val clearRes = SamsungWallpaperCompat.clearDexWallpaper(wm)
+        if (!clearRes.isOk) {
+            return "ERROR:RECOVER_CLEAR:${clearRes.error}|sig=${clearRes.signature}"
+        }
+        Thread.sleep(DexWallpaperGuardService.REINIT_CLEAR_SETTLE_MS)
         if (readPhoneSummary(wm) != phoneBefore) {
             return "ERROR:PHONE_CHANGED_AFTER_RECOVER_CLEAR"
         }
 
-        val setErr = invokeSetVideo()
-        if (setErr != null) {
-            val c = setErr.cause ?: setErr
-            return "ERROR:RECOVER_SET_VIDEO:${c.javaClass.simpleName}:${c.message}"
+        var setRes = SamsungWallpaperCompat.setVideoWallpaper(
+            wm = wm,
+            videoFilePath = activeFile.absolutePath,
+            themePackage = SamsungWallpaperCompat.CALLING_PACKAGE_SHELL,
+            videoFileName = activeFile.name,
+            callingPackage = SamsungWallpaperCompat.CALLING_PACKAGE_SHELL,
+            userId = SamsungWallpaperCompat.DEFAULT_USER_ID,
+            which = SamsungWallpaperCompat.WHICH_DEX_SYSTEM,
+            allowBackup = false,
+        )
+        if (!setRes.isOk) {
+            Thread.sleep(DexWallpaperGuardService.REINIT_APPLY_RETRY_DELAY_MS)
+            setRes = SamsungWallpaperCompat.setVideoWallpaper(
+                wm = wm,
+                videoFilePath = activeFile.absolutePath,
+                themePackage = SamsungWallpaperCompat.CALLING_PACKAGE_SHELL,
+                videoFileName = activeFile.name,
+                callingPackage = SamsungWallpaperCompat.CALLING_PACKAGE_SHELL,
+                userId = SamsungWallpaperCompat.DEFAULT_USER_ID,
+                which = SamsungWallpaperCompat.WHICH_DEX_SYSTEM,
+                allowBackup = false,
+            )
         }
-        Thread.sleep(800)
+        if (!setRes.isOk) {
+            return "ERROR:RECOVER_SET_VIDEO_AFTER_CLEAR:${setRes.error}|sig=${setRes.signature}"
+        }
+        Thread.sleep(DexWallpaperGuardService.REINIT_POST_APPLY_SETTLE_MS)
         if (readPhoneSummary(wm) != phoneBefore) {
             return "ERROR:PHONE_CHANGED_AFTER_RECOVER_APPLY"
         }
-        val afterType = callWpInt(wm, "semGetWallpaperType", 9, 0)
-        val afterPath = callWpString(wm, "getVideoFilePath", 9)
-        return if (afterType == 8 && afterPath == activeFile.absolutePath) {
-            "OK:RECOVERED_WITH_CLEAR|size=${activeFile.length()}|beforeType=$beforeType|beforePath=$beforePath|afterType=$afterType|path=$afterPath"
-        } else {
-            "ERROR:RECOVER_NOT_APPLIED|afterType=$afterType|path=$afterPath"
+        val afterType = SamsungWallpaperCompat.semGetWallpaperType(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+        val afterPath = SamsungWallpaperCompat.getVideoFilePath(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+        if (!SamsungWallpaperCompat.isVideoAppliedForDex(afterType, afterPath, activeFile.absolutePath)) {
+            return "ERROR:RECOVER_NOT_APPLIED|afterType=${afterType.value ?: -1}|typeStatus=${afterType.status.wire}|path=${afterPath.value.orEmpty()}|api=${apiProfile.toCompactSummary()}"
         }
+        val frameCheck = verifyPlaybackFrames()
+        return if (frameCheck.confirmed) {
+            "OK:RECOVERED_WITH_CLEAR|confirmed=true|advMs=${frameCheck.advanceMs}|layer=${frameCheck.layer}|frames=${frameCheck.validFrames}|ns=${frameCheck.secondPresentNs}|size=${activeFile.length()}|beforeType=${beforeState.dexType}|beforePath=${beforeState.videoPath.orEmpty()}|afterType=${afterType.value ?: -1}|typeStatus=${afterType.status.wire}|typeSig=${afterType.signature}|path=${afterPath.value.orEmpty()}|api=${apiProfile.toCompactSummary()}"
+        } else {
+            "ERROR:RECOVER_UNCONFIRMED_FRAMES|frameReason=${frameCheck.reason}|layer=${frameCheck.layer}|frames=${frameCheck.validFrames}|ns=${frameCheck.secondPresentNs}|afterType=${afterType.value ?: -1}|api=${apiProfile.toCompactSummary()}"
+        }
+    }
+
+    private fun verifyPlaybackFrames(): PostRecoveryFrameCheck {
+        var layer = FreezeDiagnostics.extractWallpaperLayerName(
+            runShell(arrayOf("dumpsys", "SurfaceFlinger", "--list"), maxLines = 2500, maxChars = 120000),
+        ).orEmpty()
+        if (layer.isBlank()) {
+            Thread.sleep(DexWallpaperGuardService.FRAME_VERIFY_INTERVAL_MS)
+            layer = FreezeDiagnostics.extractWallpaperLayerName(
+                runShell(arrayOf("dumpsys", "SurfaceFlinger", "--list"), maxLines = 2500, maxChars = 120000),
+            ).orEmpty()
+        }
+        if (layer.isBlank()) {
+            return FreezeDiagnostics.verifyPostRecoveryFrames(
+                afterLayer = "",
+                sample1 = LatencyParseResult(false, -1L, 0, 0, "none"),
+                sample2 = LatencyParseResult(false, -1L, 0, 0, "none"),
+            )
+        }
+        val s1 = FreezeDiagnostics.parseLatency(
+            runShell(arrayOf("dumpsys", "SurfaceFlinger", "--latency", layer), maxLines = 140, maxChars = 16000),
+        )
+        Thread.sleep(DexWallpaperGuardService.FRAME_VERIFY_INTERVAL_MS)
+        val layer2 = FreezeDiagnostics.extractWallpaperLayerName(
+            runShell(arrayOf("dumpsys", "SurfaceFlinger", "--list"), maxLines = 2500, maxChars = 120000),
+        ).orEmpty().ifBlank { layer }
+        val s2 = FreezeDiagnostics.parseLatency(
+            runShell(arrayOf("dumpsys", "SurfaceFlinger", "--latency", layer2), maxLines = 140, maxChars = 16000),
+        )
+        var check = FreezeDiagnostics.verifyPostRecoveryFrames(layer2, s1, s2)
+        if (!check.confirmed && (check.reason == "awaiting_second_frame" || check.reason == "timestamp_regressed")) {
+            Thread.sleep(DexWallpaperGuardService.FRAME_VERIFY_INTERVAL_MS)
+            val layer3 = FreezeDiagnostics.extractWallpaperLayerName(
+                runShell(arrayOf("dumpsys", "SurfaceFlinger", "--list"), maxLines = 2500, maxChars = 120000),
+            ).orEmpty().ifBlank { layer2 }
+            val s3 = FreezeDiagnostics.parseLatency(
+                runShell(arrayOf("dumpsys", "SurfaceFlinger", "--latency", layer3), maxLines = 140, maxChars = 16000),
+            )
+            check = FreezeDiagnostics.verifyPostRecoveryFrames(layer3, s2, s3)
+        }
+        return check
     }
 
     override fun readGlobalSetting(key: String?): String {
@@ -901,7 +985,14 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         if (psExit != 0 && psOut.isBlank()) {
             return "ERROR:PS_FAILED(exit=$psExit)"
         }
-        val pids = StayAwakeDemoPolicy.parseWatchdogPids(psOut, pkg, selfPid = Process.myPid())
+        val platformVersion = OneUiPlaybackPolicy.readPlatformVersion()
+        val stopGuardV2Too = platformVersion >= OneUiPlaybackPolicy.ONE_UI_9_PLATFORM_MIN || platformVersion <= 0
+        val pids = StayAwakeDemoPolicy.parseWatchdogPids(
+            psOutput = psOut,
+            hostPackage = pkg,
+            selfPid = Process.myPid(),
+            includeGuardV2 = stopGuardV2Too,
+        )
         if (pids.isEmpty()) {
             return "OK:NOT_RUNNING"
         }
@@ -1078,29 +1169,26 @@ class DexWallpaperProbeService @JvmOverloads constructor(
     }.getOrDefault(-1)
 
     private fun appendWhich9AndPhoneCheck(sb: StringBuilder, wm: Any) {
-        val getType = wm.javaClass.methods.firstOrNull { it.name == "semGetWallpaperType" && it.parameterTypes.size == 2 }
-        val getComp = wm.javaClass.methods.firstOrNull { it.name == "semGetWallpaperComponent" && it.parameterTypes.size == 2 }
-        val getVid = wm.javaClass.methods.firstOrNull { it.name == "getVideoFilePath" && it.parameterTypes.size == 1 }
+        val phoneType = SamsungWallpaperCompat.semGetWallpaperType(wm, SamsungWallpaperCompat.WHICH_PHONE_SYSTEM)
+        val phoneComp = SamsungWallpaperCompat.semGetWallpaperComponent(wm, SamsungWallpaperCompat.WHICH_PHONE_SYSTEM)
+        val dexType = SamsungWallpaperCompat.semGetWallpaperType(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+        val dexComp = SamsungWallpaperCompat.semGetWallpaperComponent(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
+        val dexVid = SamsungWallpaperCompat.getVideoFilePath(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM)
         val getInfo = wm.javaClass.methods.firstOrNull { it.name == "getWallpaperInfoWithFlags" && it.parameterTypes.size == 2 }
-        runCatching { sb.appendLine("phone(which=5) type=${getType?.invoke(wm, 5, 0)} comp=${getComp?.invoke(wm, 5, 0)}") }
-        runCatching { sb.appendLine("dex(which=9) type=${getType?.invoke(wm, 9, 0)} comp=${getComp?.invoke(wm, 9, 0)} info=${getInfo?.invoke(wm, 9, 0)} video=${getVid?.invoke(wm, 9)}") }
+        val infoVal = runCatching { getInfo?.invoke(wm, 9, 0) }.getOrNull()
+        sb.appendLine("phone(which=5) type=${phoneType.toDiagnosticString()} comp=${phoneComp.toDiagnosticString()}")
+        sb.appendLine("dex(which=9) type=${dexType.toDiagnosticString()} comp=${dexComp.toDiagnosticString()} info=$infoVal video=${dexVid.toDiagnosticString()}")
     }
 
     private fun appendVideoStateCheck(sb: StringBuilder, wm: Any) {
-        runCatching { sb.appendLine("isVideoWallpaper()=${wm.javaClass.getMethod("isVideoWallpaper").invoke(wm)}") }
-        runCatching { sb.appendLine("hasVideoWallpaper()=${wm.javaClass.getMethod("hasVideoWallpaper").invoke(wm)}") }
-        runCatching { sb.appendLine("getVideoFilePath(9)=${wm.javaClass.getMethod("getVideoFilePath", Int::class.javaPrimitiveType).invoke(wm, 9)}") }
+        sb.appendLine("isVideoWallpaper()=${SamsungWallpaperCompat.isVideoWallpaper(wm).toDiagnosticString()}")
+        sb.appendLine("hasVideoWallpaper()=${SamsungWallpaperCompat.hasVideoWallpaper(wm).toDiagnosticString()}")
+        sb.appendLine("getVideoFilePath(9)=${SamsungWallpaperCompat.getVideoFilePath(wm, SamsungWallpaperCompat.WHICH_DEX_SYSTEM).toDiagnosticString()}")
         runCatching { sb.appendLine("getVideoPackage(9)=${wm.javaClass.getMethod("getVideoPackage", Int::class.javaPrimitiveType).invoke(wm, 9)}") }
         runCatching { sb.appendLine("getVideoFileName(9)=${wm.javaClass.getMethod("getVideoFileName", Int::class.javaPrimitiveType).invoke(wm, 9)}") }
     }
 
-    private fun readPhoneSummary(wm: Any): String {
-        val getType = wm.javaClass.methods.firstOrNull { it.name == "semGetWallpaperType" && it.parameterTypes.size == 2 }
-        val getComp = wm.javaClass.methods.firstOrNull { it.name == "semGetWallpaperComponent" && it.parameterTypes.size == 2 }
-        return runCatching {
-            "type=${getType?.invoke(wm, 5, 0)} comp=${getComp?.invoke(wm, 5, 0)}"
-        }.getOrElse { "ERR(${it.javaClass.simpleName})" }
-    }
+    private fun readPhoneSummary(wm: Any): String = SamsungWallpaperCompat.readPhoneSummary(wm)
 
     private fun appendWallpaperDiagnostics(sb: StringBuilder, dexDisplayId: Int, includeLogcat: Boolean) {
         sb.appendLine("\n--- WindowManager wallpaper layers (displayId=$dexDisplayId) ---")
@@ -1209,17 +1297,10 @@ class DexWallpaperProbeService @JvmOverloads constructor(
         if (res == 0) "GRANTED" else "DENIED($res)"
     }.getOrElse { "ERR(${(it.cause ?: it).javaClass.simpleName}: ${(it.cause ?: it).message})" }
 
-    private fun resolveIWallpaperManager(): Any? = runCatching {
-        val binder = Class.forName("android.os.ServiceManager")
-            .getMethod("getService", String::class.java)
-            .invoke(null, "wallpaper") as? IBinder ?: return null
-        Class.forName("android.app.IWallpaperManager\$Stub")
-            .getMethod("asInterface", IBinder::class.java)
-            .invoke(null, binder)
-    }.getOrNull()
+    private fun resolveIWallpaperManager(): Any? = SamsungWallpaperCompat.resolveIWallpaperManager()
 
     private fun readDexWallpaperViaBinder(): String {
-        val wm = resolveIWallpaperManager() ?: return "IWallpaperManager=null"
+        val wm = SamsungWallpaperCompat.resolveIWallpaperManager() ?: return "IWallpaperManager=null"
         val sb = StringBuilder()
         fun call(label: String, block: () -> Any?) {
             val value = runCatching { block() }.getOrElse { t ->
@@ -1228,16 +1309,17 @@ class DexWallpaperProbeService @JvmOverloads constructor(
             }
             sb.appendLine("$label=$value")
         }
-        val whichDex = 9 // FLAG_SYSTEM (1) | SEM_FLAG_DEX (8)
-        call("isDesktopMode()") { wm.javaClass.getMethod("isDesktopMode").invoke(wm) }
-        call("isDesktopModeEnabled(9)") { wm.javaClass.getMethod("isDesktopModeEnabled", Int::class.javaPrimitiveType).invoke(wm, whichDex) }
-        call("getDisplayId(9)") { wm.javaClass.getMethod("getDisplayId", Int::class.javaPrimitiveType).invoke(wm, whichDex) }
-        call("isVideoWallpaper()") { wm.javaClass.getMethod("isVideoWallpaper").invoke(wm) }
-        call("hasVideoWallpaper()") { wm.javaClass.getMethod("hasVideoWallpaper").invoke(wm) }
-        call("semGetWallpaperType(9,0)") { wm.javaClass.getMethod("semGetWallpaperType", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).invoke(wm, whichDex, 0) }
-        call("semGetWallpaperComponent(9,0)") { wm.javaClass.getMethod("semGetWallpaperComponent", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).invoke(wm, whichDex, 0) }
+        val whichDex = SamsungWallpaperCompat.WHICH_DEX_SYSTEM
+        sb.appendLine("apiProfile=${SamsungWallpaperCompat.detectCapabilities(wm).toCompactSummary()}")
+        sb.appendLine("isDesktopMode=${SamsungWallpaperCompat.isDesktopMode(wm).toDiagnosticString()}")
+        sb.appendLine("isDesktopModeEnabled(9)=${SamsungWallpaperCompat.isDesktopModeEnabled(wm, whichDex).toDiagnosticString()}")
+        sb.appendLine("getDisplayId(9)=${SamsungWallpaperCompat.getDisplayId(wm, whichDex).toDiagnosticString()}")
+        sb.appendLine("isVideoWallpaper=${SamsungWallpaperCompat.isVideoWallpaper(wm).toDiagnosticString()}")
+        sb.appendLine("hasVideoWallpaper=${SamsungWallpaperCompat.hasVideoWallpaper(wm).toDiagnosticString()}")
+        sb.appendLine("semGetWallpaperType(9)=${SamsungWallpaperCompat.semGetWallpaperType(wm, whichDex).toDiagnosticString()}")
+        sb.appendLine("semGetWallpaperComponent(9)=${SamsungWallpaperCompat.semGetWallpaperComponent(wm, whichDex).toDiagnosticString()}")
         call("getWallpaperInfoWithFlags(9,0)") { wm.javaClass.getMethod("getWallpaperInfoWithFlags", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).invoke(wm, whichDex, 0) }
-        call("getVideoFilePath(9)") { wm.javaClass.getMethod("getVideoFilePath", Int::class.javaPrimitiveType).invoke(wm, whichDex) }
+        sb.appendLine("getVideoFilePath(9)=${SamsungWallpaperCompat.getVideoFilePath(wm, whichDex).toDiagnosticString()}")
         call("getVideoPackage(9)") { wm.javaClass.getMethod("getVideoPackage", Int::class.javaPrimitiveType).invoke(wm, whichDex) }
         call("getVideoFileName(9)") { wm.javaClass.getMethod("getVideoFileName", Int::class.javaPrimitiveType).invoke(wm, whichDex) }
         call("semGetUri(9)") { wm.javaClass.getMethod("semGetUri", Int::class.javaPrimitiveType, String::class.java).invoke(wm, whichDex, "com.android.shell") }
