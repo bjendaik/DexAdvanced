@@ -1,29 +1,23 @@
 {
   "id": "camera",
   "title": "Camera Viewer",
-  "version": "0.2.0-dev.3",
+  "version": "0.2.0-dev.4",
   "releaseNotes": {
-    "version": "0.2.0-dev.3",
+    "version": "0.2.0-dev.4",
     "releaseDate": "2026-12-30",
     "translations": {
       "en": {
         "features": [],
-        "fixes": [
-          "Fixed camera playback stopping when expanding the floating window back to the main interface."
-        ],
+        "fixes": [],
         "improvements": [
-          "Preserved camera source and settings during display transitions.",
-          "Removed the redundant \"Stopped\" status label."
+          "Streamlined the interface by removing the camera status line and placing the two control buttons on the same row."
         ]
       },
       "vi": {
         "features": [],
-        "fixes": [
-          "Sửa lỗi camera bị dừng khi mở rộng cửa sổ nổi về giao diện chính."
-        ],
+        "fixes": [],
         "improvements": [
-          "Giữ nguyên nguồn camera và cấu hình hình ảnh khi chuyển chế độ hiển thị.",
-          "Loại bỏ dòng trạng thái \"Đã dừng\" không cần thiết."
+          "Tinh gọn giao diện bằng cách loại bỏ dòng trạng thái camera và bố trí hai nút điều khiển trên cùng một hàng."
         ]
       }
     }
