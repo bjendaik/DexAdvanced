@@ -1,0 +1,128 @@
+<resources>
+    <string name="ws_title">Workspace Manager</string>
+    <string name="ws_profiles">Profiles</string>
+    <string name="ws_create_profile">Create profile</string>
+    <string name="ws_edit_profile">Edit profile</string>
+    <string name="ws_rename_profile">Rename profile</string>
+    <string name="ws_change_icon">Change icon</string>
+    <string name="ws_duplicate_profile">Duplicate profile</string>
+    <string name="ws_delete_profile">Delete profile</string>
+    <string name="ws_capture_current_layout">Capture current layout</string>
+    <string name="ws_target_display">Target display</string>
+    <string name="ws_window_layout">Window layout</string>
+    <string name="ws_apps">Apps</string>
+    <string name="ws_add_apps">Add apps</string>
+    <string name="ws_launch_workspace">Launch workspace</string>
+    <string name="ws_launching">Launching…</string>
+    <string name="ws_save_layout">Save layout</string>
+
+    <string name="ws_layout_fullscreen">Fullscreen</string>
+    <string name="ws_layout_two_columns">Two columns</string>
+    <string name="ws_layout_three_columns">Three columns</string>
+    <string name="ws_layout_one_main_two_secondary">One main, two secondary</string>
+    <string name="ws_layout_four_windows">Four windows</string>
+    <string name="ws_layout_custom">Custom</string>
+
+    <string name="ws_app_count_zero">0 apps</string>
+    <string name="ws_app_count_one">1 app</string>
+    <string name="ws_app_count_many">%1$d apps</string>
+
+    <string name="ws_empty_profiles_title">No profiles yet</string>
+    <string name="ws_empty_apps">No apps added yet</string>
+    <string name="ws_select_profile_hint">Select or create a profile</string>
+
+    <string name="ws_profile_name_label">Profile name</string>
+    <string name="ws_profile_icon_label">Profile icon</string>
+    <string name="ws_profile_name_empty_error">Enter a profile name</string>
+    <string name="ws_copy_suffix">%1$s (Copy)</string>
+
+    <string name="ws_confirm">Confirm</string>
+    <string name="ws_cancel">Cancel</string>
+    <string name="ws_close">Close</string>
+    <string name="ws_delete">Delete</string>
+    <string name="ws_save">Save</string>
+    <string name="ws_apply">Apply</string>
+    <string name="ws_options_tooltip">Profile options</string>
+    <string name="ws_edit_name_tooltip">Edit profile</string>
+    <string name="ws_remove_app_tooltip">Remove app from profile</string>
+    <string name="ws_move_up_tooltip">Move up</string>
+    <string name="ws_move_down_tooltip">Move down</string>
+    <string name="ws_drag_reorder_tooltip">Drag to reorder</string>
+    <string name="ws_edit_bounds_tooltip">Adjust window region</string>
+
+    <string name="ws_delete_confirm_title">Delete profile</string>
+    <string name="ws_delete_confirm_body">Delete profile \"%1$s\"? This only removes Workspace Manager settings and will not uninstall apps or delete app data.</string>
+
+    <string name="ws_display_active_dex">Current Samsung DeX display</string>
+    <string name="ws_display_kind_wired">Wired DeX</string>
+    <string name="ws_display_kind_wireless">Wireless DeX</string>
+    <string name="ws_display_kind_virtual">Virtual display</string>
+    <string name="ws_display_kind_phone">Phone display</string>
+    <string name="ws_display_disconnected_suffix">Disconnected</string>
+    <string name="ws_display_disconnected_title">Target display disconnected</string>
+    <string name="ws_display_disconnected_body">The saved target display is no longer connected. Select an active display below to continue.</string>
+    <string name="ws_display_no_dex_body">No active Samsung DeX display was found. Connect Samsung DeX or select an available display.</string>
+    <string name="ws_display_select_another">Choose display</string>
+
+    <string name="ws_app_picker_title">Add apps</string>
+    <string name="ws_app_picker_search">Search apps</string>
+    <string name="ws_app_picker_loading">Loading installed apps…</string>
+    <string name="ws_app_picker_empty">No matching launchable apps found</string>
+    <string name="ws_app_picker_added">Added</string>
+    <string name="ws_app_picker_shizuku_hint">Connect Shizuku to list all installed apps</string>
+    <string name="ws_app_unavailable">Unavailable (uninstalled)</string>
+    <string name="ws_app_unverified">Install status requires Shizuku</string>
+
+    <string name="ws_slot_label">Region %1$d</string>
+    <string name="ws_slot_unassigned">Unassigned</string>
+    <string name="ws_slot_empty">Empty</string>
+    <string name="ws_assign_slot_title">Assign app to region %1$d</string>
+    <string name="ws_clear_slot">Leave empty</string>
+    <string name="ws_edit_region_title">Window region: %1$s</string>
+    <string name="ws_bounds_left">Left (%1$d%%)</string>
+    <string name="ws_bounds_top">Top (%1$d%%)</string>
+    <string name="ws_bounds_width">Width (%1$d%%)</string>
+    <string name="ws_bounds_height">Height (%1$d%%)</string>
+    <string name="ws_custom_hint_drag">Drag windows to move or drag the corner handle to resize</string>
+
+    <string name="ws_overflow_notice">%1$d app(s) exceed the %2$d regions in this layout.</string>
+    <string name="ws_overflow_switch_layout">Switch layout</string>
+    <string name="ws_overflow_dialog_title">More apps than layout regions</string>
+    <string name="ws_overflow_dialog_body">This profile has %1$d apps, while the selected layout has %2$d region(s). Assign regions or switch to a layout that fits all apps before launching.</string>
+
+    <string name="ws_shizuku_required_title">Shizuku required</string>
+    <string name="ws_shizuku_required_body">Workspace Manager requires Shizuku (shell UID 2000) to launch apps on a target display and apply window bounds.</string>
+    <string name="ws_manage_shizuku">Open Shizuku</string>
+
+    <string name="ws_layout_saved">Layout saved</string>
+    <string name="ws_layout_save_failed">Could not save layout</string>
+    <string name="ws_capture_success">Captured %1$d window(s) into Custom layout</string>
+    <string name="ws_capture_empty">No active app windows found on the target display</string>
+    <string name="ws_capture_unsupported">This device cannot read live window bounds</string>
+
+    <string name="ws_launch_no_apps">Add at least one app before launching</string>
+    <string name="ws_launch_already_running">Workspace launch is already in progress</string>
+    <string name="ws_launch_all_success">Launched %1$d app(s) on %2$s</string>
+    <string name="ws_launch_report_title">Launch summary</string>
+    <string name="ws_outcome_placed">Placed as configured</string>
+    <string name="ws_outcome_bounds_adjusted">Opened (bounds adjusted by system)</string>
+    <string name="ws_outcome_freeform_unsupported">Opened (freeform or resize not supported)</string>
+    <string name="ws_outcome_wrong_display">Opened on a different display</string>
+    <string name="ws_outcome_not_installed">Not installed</string>
+    <string name="ws_outcome_failed">Failed to launch</string>
+
+    <string name="ws_icon_work">Work</string>
+    <string name="ws_icon_code">Coding</string>
+    <string name="ws_icon_media">Media</string>
+    <string name="ws_icon_study">Study</string>
+    <string name="ws_icon_design">Design</string>
+    <string name="ws_icon_terminal">Terminal</string>
+    <string name="ws_icon_chat">Chat</string>
+    <string name="ws_icon_general">General</string>
+
+    <string name="ws_overview_profiles">Profiles</string>
+    <string name="ws_overview_dex">Samsung DeX</string>
+    <string name="ws_overview_dex_connected">Connected</string>
+    <string name="ws_overview_dex_disconnected">Disconnected</string>
+    <string name="ws_overview_open">Open</string>
+</resources>

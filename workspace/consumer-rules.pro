@@ -1,0 +1,3 @@
+-keep class com.dexadvanced.lab.workspace.WorkspaceFeatureEntry { *; }
+-keep class com.dexadvanced.workspace.WorkspaceUserService { *; }
+-keep class com.dexadvanced.workspace.IWorkspaceService$Stub { *; }

@@ -1,0 +1,396 @@
+package com.dexadvanced.workspace
+
+import android.content.Context
+import com.dexadvanced.shizuku.DiagnosticLog
+import com.dexadvanced.shizuku.ShizukuAccess
+import com.dexadvanced.shizuku.ShizukuStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+data class WorkspaceUiState(
+    val store: WorkspaceStoreState = WorkspaceStoreState(),
+    val draftProfile: WorkspaceProfile? = null,
+    val liveDisplays: List<LiveDisplayInfo> = emptyList(),
+    val installedCatalog: List<InstalledAppInfo> = emptyList(),
+    val catalogComplete: Boolean = false,
+    val loadingCatalog: Boolean = false,
+    val appInstallStatuses: Map<String, AppInstallStatus> = emptyMap(),
+    val capabilities: WorkspaceCapabilities = WorkspaceCapabilities(),
+    val isLaunching: Boolean = false,
+    val launchProgressIndex: Int = 0,
+    val launchProgressTotal: Int = 0,
+    val launchProgressApp: String = "",
+    val lastLaunchReport: WorkspaceLaunchReport? = null,
+) {
+    val selectedProfile: WorkspaceProfile?
+        get() = draftProfile ?: store.profiles.firstOrNull { it.id == store.selectedProfileId }
+
+    val canCaptureCurrentLayout: Boolean
+        get() = capabilities.shizukuConnected && capabilities.canReadTaskBounds
+}
+
+/**
+ * Unidirectional state holder for Workspace Manager.
+ * Persists profile CRUD & selection immediately, holds live edits for the selected profile,
+ * and persists edited layout/apps/display on explicit Save Layout (and returns real success/failure).
+ */
+object WorkspaceController {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _uiState = MutableStateFlow(WorkspaceUiState())
+    val uiState: StateFlow<WorkspaceUiState> = _uiState.asStateFlow()
+
+    @Volatile private var initialized = false
+
+    fun ensureInitialized(context: Context) {
+        val app = context.applicationContext ?: context
+        if (!initialized) {
+            val loaded = WorkspaceStore.load(app)
+            val selected = loaded.profiles.firstOrNull { it.id == loaded.selectedProfileId }
+            _uiState.update {
+                it.copy(
+                    store = loaded,
+                    draftProfile = selected,
+                )
+            }
+            initialized = true
+        }
+        refreshEnvironment(app)
+    }
+
+    fun refreshEnvironment(context: Context) {
+        val app = context.applicationContext ?: context
+        scope.launch {
+            val displays = WorkspaceLauncher.readLiveDisplays(app)
+            val targetId = _uiState.value.selectedProfile?.let { profile ->
+                WorkspaceDisplayResolver.resolveTargetDisplay(profile.targetDisplay, displays).display?.displayId
+            } ?: -1
+            val caps = if (ShizukuAccess.status() == ShizukuStatus.READY) {
+                WorkspaceClient.probeCapabilities(app, targetId)
+            } else {
+                WorkspaceCapabilities()
+            }
+            _uiState.update { current ->
+                current.copy(
+                    liveDisplays = displays,
+                    capabilities = caps,
+                )
+            }
+            refreshInstalledCatalogInternal(app)
+        }
+    }
+
+    fun refreshInstalledCatalog(context: Context) {
+        val app = context.applicationContext ?: context
+        scope.launch {
+            refreshInstalledCatalogInternal(app)
+        }
+    }
+
+    private suspend fun refreshInstalledCatalogInternal(app: Context) {
+        _uiState.update { it.copy(loadingCatalog = true) }
+        val result = WorkspaceAppCatalog.loadLaunchableApps(app)
+        _uiState.update { current ->
+            val activeApps = current.selectedProfile?.apps.orEmpty()
+            val statuses = WorkspaceAppCatalog.checkInstallStatuses(
+                apps = activeApps,
+                installedCatalog = result.apps,
+                catalogComplete = result.completeViaShizuku,
+                context = app,
+            )
+            current.copy(
+                installedCatalog = result.apps,
+                catalogComplete = result.completeViaShizuku,
+                loadingCatalog = false,
+                appInstallStatuses = statuses,
+            )
+        }
+    }
+
+    private fun recomputeStatuses(app: Context, profile: WorkspaceProfile?) {
+        val current = _uiState.value
+        val statuses = if (profile == null) {
+            emptyMap()
+        } else {
+            WorkspaceAppCatalog.checkInstallStatuses(
+                apps = profile.apps,
+                installedCatalog = current.installedCatalog,
+                catalogComplete = current.catalogComplete,
+                context = app,
+            )
+        }
+        _uiState.update { it.copy(appInstallStatuses = statuses) }
+    }
+
+    fun selectProfile(context: Context, profileId: String) {
+        val app = context.applicationContext ?: context
+        val current = _uiState.value
+        if (current.store.selectedProfileId == profileId && current.draftProfile?.id == profileId) return
+        val nextStore = WorkspaceStore.selectProfile(current.store, profileId)
+        val nextSelected = nextStore.profiles.firstOrNull { it.id == nextStore.selectedProfileId }
+        WorkspaceStore.save(app, nextStore)
+        _uiState.update {
+            it.copy(
+                store = nextStore,
+                draftProfile = nextSelected,
+            )
+        }
+        recomputeStatuses(app, nextSelected)
+    }
+
+    fun createProfile(context: Context, name: String, icon: WorkspaceIcon): Result<WorkspaceProfile> {
+        val app = context.applicationContext ?: context
+        return runCatching {
+            val (nextStore, created) = WorkspaceStore.createProfile(_uiState.value.store, name, icon)
+            WorkspaceStore.save(app, nextStore).getOrThrow()
+            _uiState.update {
+                it.copy(
+                    store = nextStore,
+                    draftProfile = created,
+                    appInstallStatuses = emptyMap(),
+                )
+            }
+            created
+        }
+    }
+
+    fun updateProfileMetadata(context: Context, profileId: String, name: String, icon: WorkspaceIcon): Result<Unit> {
+        val app = context.applicationContext ?: context
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("Blank profile name"))
+        val current = _uiState.value
+        val target = (current.draftProfile?.takeIf { it.id == profileId }
+            ?: current.store.profiles.firstOrNull { it.id == profileId })
+            ?: return Result.failure(IllegalStateException("Profile not found"))
+        val updated = target.copy(name = trimmed, icon = icon)
+        val nextStore = WorkspaceStore.updateProfile(current.store, updated)
+        return WorkspaceStore.save(app, nextStore).onSuccess {
+            _uiState.update {
+                it.copy(
+                    store = nextStore,
+                    draftProfile = if (it.draftProfile?.id == profileId) updated else it.draftProfile,
+                )
+            }
+        }
+    }
+
+    fun duplicateProfile(context: Context, sourceId: String, copyName: String): Result<WorkspaceProfile> {
+        val app = context.applicationContext ?: context
+        val current = _uiState.value
+        // Persist any live edits of source into the duplicate cleanly without mutating un-saved source on disk.
+        val sourceBase = if (current.draftProfile?.id == sourceId) {
+            current.store.copy(
+                profiles = current.store.profiles.map { if (it.id == sourceId) current.draftProfile else it },
+            )
+        } else {
+            current.store
+        }
+        val dup = WorkspaceStore.duplicateProfile(sourceBase, sourceId, copyName)
+            ?: return Result.failure(IllegalStateException("Profile not found"))
+        val persistedStore = current.store.copy(
+            selectedProfileId = dup.second.id,
+            profiles = current.store.profiles + dup.second,
+        )
+        return WorkspaceStore.save(app, persistedStore).map {
+            _uiState.update {
+                it.copy(
+                    store = persistedStore,
+                    draftProfile = dup.second,
+                )
+            }
+            recomputeStatuses(app, dup.second)
+            dup.second
+        }
+    }
+
+    fun deleteProfile(context: Context, profileId: String): Result<Unit> {
+        val app = context.applicationContext ?: context
+        val nextStore = WorkspaceStore.deleteProfile(_uiState.value.store, profileId)
+        val nextSelected = nextStore.profiles.firstOrNull { it.id == nextStore.selectedProfileId }
+        return WorkspaceStore.save(app, nextStore).onSuccess {
+            _uiState.update {
+                it.copy(
+                    store = nextStore,
+                    draftProfile = nextSelected,
+                )
+            }
+            recomputeStatuses(app, nextSelected)
+        }
+    }
+
+    // --- Live draft editing (persisted explicitly on Save Layout) ---
+
+    fun updateDraft(context: Context, transform: (WorkspaceProfile) -> WorkspaceProfile) {
+        val app = context.applicationContext ?: context
+        val currentDraft = _uiState.value.selectedProfile ?: return
+        val nextDraft = transform(currentDraft)
+        _uiState.update { it.copy(draftProfile = nextDraft) }
+        if (nextDraft.apps != currentDraft.apps) {
+            recomputeStatuses(app, nextDraft)
+        }
+    }
+
+    fun setTargetDisplay(context: Context, config: TargetDisplayConfig) {
+        updateDraft(context) { it.copy(targetDisplay = config) }
+    }
+
+    fun setLayoutType(context: Context, nextLayout: WindowLayoutType) {
+        updateDraft(context) { profile ->
+            val updatedApps = if (nextLayout == WindowLayoutType.CUSTOM) {
+                WorkspaceLayoutEngine.seedCustomBounds(profile.layoutType, profile.apps)
+            } else {
+                profile.apps
+            }
+            profile.copy(layoutType = nextLayout, apps = updatedApps)
+        }
+    }
+
+    fun addApps(context: Context, additions: List<InstalledAppInfo>) {
+        updateDraft(context) { WorkspaceStore.addAppsToProfile(it, additions) }
+    }
+
+    fun removeApp(context: Context, componentKey: String) {
+        updateDraft(context) { WorkspaceStore.removeAppFromProfile(it, componentKey) }
+    }
+
+    fun reorderApp(context: Context, fromIndex: Int, toIndex: Int) {
+        updateDraft(context) { WorkspaceStore.reorderApp(it, fromIndex, toIndex) }
+    }
+
+    fun assignAppToSlot(context: Context, slotIndex: Int, componentKey: String?) {
+        updateDraft(context) { profile ->
+            profile.copy(
+                apps = WorkspaceLayoutEngine.assignAppToSlot(profile.layoutType, profile.apps, slotIndex, componentKey),
+            )
+        }
+    }
+
+    fun updateCustomBounds(context: Context, componentKey: String, bounds: NormalizedRect) {
+        updateDraft(context) { profile ->
+            profile.copy(
+                apps = profile.apps.map { entry ->
+                    if (entry.componentKey == componentKey) entry.copy(customBounds = bounds.clamped()) else entry
+                },
+            )
+        }
+    }
+
+    fun saveCurrentLayout(context: Context): Result<Unit> {
+        val app = context.applicationContext ?: context
+        val draft = _uiState.value.selectedProfile
+            ?: return Result.failure(IllegalStateException("No profile selected"))
+        val nextStore = WorkspaceStore.updateProfile(_uiState.value.store, draft)
+        return WorkspaceStore.save(app, nextStore).onSuccess {
+            val savedProfile = nextStore.profiles.firstOrNull { it.id == draft.id } ?: draft
+            _uiState.update {
+                it.copy(
+                    store = nextStore,
+                    draftProfile = savedProfile,
+                )
+            }
+        }
+    }
+
+    suspend fun launchCurrentProfile(context: Context): WorkspaceLauncher.LaunchExecutionResult {
+        val app = context.applicationContext ?: context
+        val profile = _uiState.value.selectedProfile
+            ?: return WorkspaceLauncher.LaunchExecutionResult.Blocked(WorkspaceLauncher.LaunchPreflightResult.NoApps)
+
+        _uiState.update {
+            it.copy(
+                isLaunching = true,
+                launchProgressIndex = 0,
+                launchProgressTotal = profile.apps.size,
+                launchProgressApp = "",
+            )
+        }
+        return try {
+            val result = WorkspaceLauncher.launchProfile(app, profile) { index, total, label ->
+                _uiState.update {
+                    it.copy(
+                        launchProgressIndex = index,
+                        launchProgressTotal = total,
+                        launchProgressApp = label,
+                    )
+                }
+            }
+            if (result is WorkspaceLauncher.LaunchExecutionResult.Completed) {
+                _uiState.update { it.copy(lastLaunchReport = result.report) }
+            }
+            result
+        } finally {
+            _uiState.update { it.copy(isLaunching = false, launchProgressApp = "") }
+        }
+    }
+
+    suspend fun captureCurrentLayoutIntoDraft(context: Context): WorkspaceLauncher.CaptureLayoutResult {
+        val app = context.applicationContext ?: context
+        val profile = _uiState.value.selectedProfile
+            ?: return WorkspaceLauncher.CaptureLayoutResult.Unsupported
+        val res = WorkspaceLauncher.captureCurrentLayout(app, profile.targetDisplay)
+        if (res is WorkspaceLauncher.CaptureLayoutResult.Captured) {
+            updateDraft(app) { current ->
+                current.copy(
+                    layoutType = WindowLayoutType.CUSTOM,
+                    apps = res.apps,
+                )
+            }
+        }
+        return res
+    }
+
+    fun exportBackup(context: Context): JSONObject {
+        val app = context.applicationContext ?: context
+        ensureInitialized(app)
+        return WorkspaceStore.encodeState(_uiState.value.store)
+    }
+
+    fun applyBackup(context: Context, data: JSONObject) {
+        val app = context.applicationContext ?: context
+        val restored = WorkspaceStore.decodeJson(data)
+        WorkspaceStore.save(app, restored)
+        val selected = restored.profiles.firstOrNull { it.id == restored.selectedProfileId }
+        _uiState.update {
+            it.copy(
+                store = restored,
+                draftProfile = selected,
+            )
+        }
+        recomputeStatuses(app, selected)
+    }
+
+    suspend fun teardownForPackageChange() {
+        WorkspaceClient.disconnect()
+    }
+
+    fun collectDiagnostics(context: Context): List<String> {
+        val state = _uiState.value
+        val caps = state.capabilities
+        val report = state.lastLaunchReport
+        return buildList {
+            add("workspace.version=0.1.0-dev.1")
+            add("workspace.profiles=${state.store.profiles.size},selectedApps=${state.selectedProfile?.apps?.size ?: 0}")
+            add("workspace.displays=${state.liveDisplays.size},dexDisplays=${state.liveDisplays.count { it.kind.isDexCapable }}")
+            add("workspace.bind=${WorkspaceClient.lastBindDiagnostic()}")
+            add(
+                "workspace.caps=shizuku=${caps.shizukuConnected},uid=${caps.shellUid},sdk=${caps.androidSdk}," +
+                    "oneUi=${caps.oneUiPlatform},dex=${caps.dexSessionState}," +
+                    "dumpsys=${caps.dumpsysActivitiesReadable},bounds=${caps.canReadTaskBounds}," +
+                    "deskMove=${caps.canMoveTaskToDesk},desks=${caps.activeDeskCount}," +
+                    "resizeBinder=${caps.canResizeTaskBinder},modeBinder=${caps.canSetWindowingModeBinder}," +
+                    "insets=${caps.windowInsetsReadable}",
+            )
+            if (report != null) {
+                val summary = report.results.groupingBy { it.outcome.name }.eachCount()
+                    .entries.joinToString(",") { "${it.key}:${it.value}" }
+                add("workspace.lastLaunch=d${report.targetDisplayId},ms=${report.durationMs},outcomes={$summary}")
+            }
+        }
+    }
+}

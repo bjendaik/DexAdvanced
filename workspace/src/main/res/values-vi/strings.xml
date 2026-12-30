@@ -1,0 +1,128 @@
+<resources>
+    <string name="ws_title">Không gian làm việc</string>
+    <string name="ws_profiles">Hồ sơ</string>
+    <string name="ws_create_profile">Tạo hồ sơ</string>
+    <string name="ws_edit_profile">Chỉnh sửa hồ sơ</string>
+    <string name="ws_rename_profile">Đổi tên hồ sơ</string>
+    <string name="ws_change_icon">Đổi biểu tượng</string>
+    <string name="ws_duplicate_profile">Sao chép hồ sơ</string>
+    <string name="ws_delete_profile">Xóa hồ sơ</string>
+    <string name="ws_capture_current_layout">Lấy bố cục đang mở</string>
+    <string name="ws_target_display">Màn hình đích</string>
+    <string name="ws_window_layout">Bố cục cửa sổ</string>
+    <string name="ws_apps">Ứng dụng</string>
+    <string name="ws_add_apps">Thêm ứng dụng</string>
+    <string name="ws_launch_workspace">Mở không gian</string>
+    <string name="ws_launching">Đang mở…</string>
+    <string name="ws_save_layout">Lưu bố cục</string>
+
+    <string name="ws_layout_fullscreen">Toàn màn hình</string>
+    <string name="ws_layout_two_columns">Hai cột</string>
+    <string name="ws_layout_three_columns">Ba cột</string>
+    <string name="ws_layout_one_main_two_secondary">Một chính, hai phụ</string>
+    <string name="ws_layout_four_windows">Bốn cửa sổ</string>
+    <string name="ws_layout_custom">Tùy chỉnh</string>
+
+    <string name="ws_app_count_zero">0 ứng dụng</string>
+    <string name="ws_app_count_one">1 ứng dụng</string>
+    <string name="ws_app_count_many">%1$d ứng dụng</string>
+
+    <string name="ws_empty_profiles_title">Chưa có hồ sơ</string>
+    <string name="ws_empty_apps">Chưa có ứng dụng</string>
+    <string name="ws_select_profile_hint">Chọn hoặc tạo một hồ sơ</string>
+
+    <string name="ws_profile_name_label">Tên hồ sơ</string>
+    <string name="ws_profile_icon_label">Biểu tượng hồ sơ</string>
+    <string name="ws_profile_name_empty_error">Nhập tên hồ sơ</string>
+    <string name="ws_copy_suffix">%1$s (Bản sao)</string>
+
+    <string name="ws_confirm">Xác nhận</string>
+    <string name="ws_cancel">Hủy</string>
+    <string name="ws_close">Đóng</string>
+    <string name="ws_delete">Xóa</string>
+    <string name="ws_save">Lưu</string>
+    <string name="ws_apply">Áp dụng</string>
+    <string name="ws_options_tooltip">Tùy chọn hồ sơ</string>
+    <string name="ws_edit_name_tooltip">Chỉnh sửa hồ sơ</string>
+    <string name="ws_remove_app_tooltip">Xóa ứng dụng khỏi hồ sơ</string>
+    <string name="ws_move_up_tooltip">Di chuyển lên</string>
+    <string name="ws_move_down_tooltip">Di chuyển xuống</string>
+    <string name="ws_drag_reorder_tooltip">Kéo để sắp xếp</string>
+    <string name="ws_edit_bounds_tooltip">Chỉnh vùng cửa sổ</string>
+
+    <string name="ws_delete_confirm_title">Xóa hồ sơ</string>
+    <string name="ws_delete_confirm_body">Xóa hồ sơ \"%1$s\"? Thao tác này chỉ xóa cấu hình của Không gian làm việc, không gỡ cài đặt hay xóa dữ liệu ứng dụng khác.</string>
+
+    <string name="ws_display_active_dex">Màn hình Samsung DeX hiện tại</string>
+    <string name="ws_display_kind_wired">DeX có dây</string>
+    <string name="ws_display_kind_wireless">DeX không dây</string>
+    <string name="ws_display_kind_virtual">Màn hình ảo</string>
+    <string name="ws_display_kind_phone">Màn hình điện thoại</string>
+    <string name="ws_display_disconnected_suffix">Đã ngắt kết nối</string>
+    <string name="ws_display_disconnected_title">Màn hình đích đã ngắt kết nối</string>
+    <string name="ws_display_disconnected_body">Màn hình đích đã lưu hiện không còn kết nối. Vui lòng chọn màn hình khác đang hoạt động.</string>
+    <string name="ws_display_no_dex_body">Không tìm thấy màn hình Samsung DeX đang hoạt động. Hãy kết nối Samsung DeX hoặc chọn màn hình khác.</string>
+    <string name="ws_display_select_another">Chọn màn hình</string>
+
+    <string name="ws_app_picker_title">Thêm ứng dụng</string>
+    <string name="ws_app_picker_search">Tìm ứng dụng</string>
+    <string name="ws_app_picker_loading">Đang tải danh sách ứng dụng…</string>
+    <string name="ws_app_picker_empty">Không tìm thấy ứng dụng phù hợp</string>
+    <string name="ws_app_picker_added">Đã thêm</string>
+    <string name="ws_app_picker_shizuku_hint">Kết nối Shizuku để hiển thị đầy đủ ứng dụng đã cài đặt</string>
+    <string name="ws_app_unavailable">Không khả dụng (đã gỡ cài đặt)</string>
+    <string name="ws_app_unverified">Cần Shizuku để xác minh cài đặt</string>
+
+    <string name="ws_slot_label">Vùng %1$d</string>
+    <string name="ws_slot_unassigned">Chưa gán vùng</string>
+    <string name="ws_slot_empty">Trống</string>
+    <string name="ws_assign_slot_title">Gán ứng dụng vào vùng %1$d</string>
+    <string name="ws_clear_slot">Để trống</string>
+    <string name="ws_edit_region_title">Vùng cửa sổ: %1$s</string>
+    <string name="ws_bounds_left">Trái (%1$d%%)</string>
+    <string name="ws_bounds_top">Trên (%1$d%%)</string>
+    <string name="ws_bounds_width">Rộng (%1$d%%)</string>
+    <string name="ws_bounds_height">Cao (%1$d%%)</string>
+    <string name="ws_custom_hint_drag">Kéo cửa sổ để di chuyển hoặc kéo góc dưới phải để đổi kích thước</string>
+
+    <string name="ws_overflow_notice">Có %1$d ứng dụng vượt quá %2$d vùng của bố cục này.</string>
+    <string name="ws_overflow_switch_layout">Đổi bố cục</string>
+    <string name="ws_overflow_dialog_title">Số ứng dụng vượt quá số vùng bố cục</string>
+    <string name="ws_overflow_dialog_body">Hồ sơ có %1$d ứng dụng trong khi bố cục đã chọn chỉ có %2$d vùng. Vui lòng gán vùng hoặc đổi sang bố cục phù hợp trước khi mở.</string>
+
+    <string name="ws_shizuku_required_title">Cần kết nối Shizuku</string>
+    <string name="ws_shizuku_required_body">Không gian làm việc cần Shizuku (shell UID 2000) để mở ứng dụng trên màn hình đích và áp dụng vị trí cửa sổ.</string>
+    <string name="ws_manage_shizuku">Mở Shizuku</string>
+
+    <string name="ws_layout_saved">Đã lưu bố cục</string>
+    <string name="ws_layout_save_failed">Không thể lưu bố cục</string>
+    <string name="ws_capture_success">Đã lấy bố cục %1$d cửa sổ vào chế độ Tùy chỉnh</string>
+    <string name="ws_capture_empty">Không có cửa sổ ứng dụng đang mở trên màn hình đích</string>
+    <string name="ws_capture_unsupported">Thiết bị chưa hỗ trợ đọc vị trí cửa sổ thực tế</string>
+
+    <string name="ws_launch_no_apps">Hãy thêm ít nhất một ứng dụng trước khi mở</string>
+    <string name="ws_launch_already_running">Đang mở không gian làm việc</string>
+    <string name="ws_launch_all_success">Đã mở %1$d ứng dụng trên %2$s</string>
+    <string name="ws_launch_report_title">Kết quả mở không gian</string>
+    <string name="ws_outcome_placed">Đã đặt đúng bố cục</string>
+    <string name="ws_outcome_bounds_adjusted">Đã mở (hệ thống đã điều chỉnh kích thước)</string>
+    <string name="ws_outcome_freeform_unsupported">Đã mở (không hỗ trợ cửa sổ tự do)</string>
+    <string name="ws_outcome_wrong_display">Đã mở trên màn hình khác</string>
+    <string name="ws_outcome_not_installed">Chưa được cài đặt</string>
+    <string name="ws_outcome_failed">Không thể mở</string>
+
+    <string name="ws_icon_work">Làm việc</string>
+    <string name="ws_icon_code">Lập trình</string>
+    <string name="ws_icon_media">Giải trí</string>
+    <string name="ws_icon_study">Học tập</string>
+    <string name="ws_icon_design">Thiết kế</string>
+    <string name="ws_icon_terminal">Terminal</string>
+    <string name="ws_icon_chat">Liên lạc</string>
+    <string name="ws_icon_general">Chung</string>
+
+    <string name="ws_overview_profiles">Hồ sơ</string>
+    <string name="ws_overview_dex">Samsung DeX</string>
+    <string name="ws_overview_dex_connected">Đã kết nối</string>
+    <string name="ws_overview_dex_disconnected">Chưa kết nối</string>
+    <string name="ws_overview_open">Mở</string>
+</resources>
