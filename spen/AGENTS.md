@@ -1,6 +1,6 @@
 # S Pen Air Mouse (`:spen`)
 
-- Port của Classic `feature-spen` vào dynamic feature Lab. Samsung SDK nằm ngoài repo (`LAB_SPEN_SDK_DIR`, hoặc `SPEN_SDK_BASE64` trong CI Lab).
-- Module sở hữu phiên S Pen và chuột. Chỉ claim `bluetooth.spen` và `input.virtual.mouse` khi có phiên. Theo dõi khe bút chỉ bật từ cấu hình đã lưu hoặc khi người dùng bật.
-- Trang điều khiển hiển thị trong Host Lab. Activity kết nối nền dùng quyền `DUMP` và token phiên. UserService xác thực UID app và Shizuku shell trước khi điều khiển chuột.
-- Chạy unit test và kiểm tra build cần thiết qua CI. Không dùng emulator/AVD; phát hành bản DEV để chủ dự án thử kết nối, con trỏ và tự chuyển phiên trên Galaxy S24 Ultra thật theo [AGENTS.md](../AGENTS.md). Không yêu cầu cắm USB/ADB từ máy tính.
+- Ports Classic `feature-spen` to the Lab dynamic feature. The Samsung SDK is external to the repository (`LAB_SPEN_SDK_DIR`, or `SPEN_SDK_BASE64` in Lab CI).
+- The module owns the S Pen and mouse sessions. Claim `bluetooth.spen` and `input.virtual.mouse` only during a session. Pen-slot monitoring is enabled only through saved configuration or when the user enables it.
+- The control page is displayed in the Lab host. The background connection Activity uses the `DUMP` permission and a session token. The UserService verifies the app UID and Shizuku shell before controlling the mouse.
+- Run necessary unit tests and build checks through CI. Do not use an emulator/AVD; publish a DEV build for the owner to test connectivity, pointer behavior and automatic session switching on a real Galaxy S24 Ultra according to [AGENTS.md](../AGENTS.md). Do not require USB or ADB from a computer.
