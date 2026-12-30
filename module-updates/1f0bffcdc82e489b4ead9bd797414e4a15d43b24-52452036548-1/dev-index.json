@@ -506,7 +506,7 @@
       "id": "workspace",
       "title": "Workspace Manager",
       "description": "Create and launch Samsung DeX application workspaces with saved target displays and window layouts.",
-      "version": "0.1.0-dev.5",
+      "version": "0.1.0-dev.6",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -537,30 +537,32 @@
         "vi": "Tạo và mở các không gian làm việc trên Samsung DeX với màn hình đích và bố cục cửa sổ đã lưu."
       },
       "filename": "DexAdvanced-workspace.apk",
-      "size": 829546,
-      "sha256": "689c8b27d3a68548b21b534a768cec79488697d0986c293ca5f0f3d1dd7bb46b",
+      "size": 854122,
+      "sha256": "b386db0b270ab39e87ded4bcad15561d407b7f991c3f31cd59c234c2d3d35c4f",
       "releaseNotes": {
-        "version": "0.1.0-dev.5",
+        "version": "0.1.0-dev.6",
         "releaseDate": "2026-12-30",
         "translations": {
           "en": {
             "features": [],
             "fixes": [
-              "Improved task detection and launch result reporting."
+              "Improved placement of windows that were incorrectly positioned after launching a workspace."
             ],
             "improvements": [
-              "Improved workspace launching accuracy.",
-              "Added final workspace layout verification and window placement reconciliation."
+              "Improved application and window stabilization.",
+              "Enhanced workspace-wide layout reconciliation and final verification.",
+              "Improved launch result reporting accuracy."
             ]
           },
           "vi": {
             "features": [],
             "fixes": [
-              "Cải thiện nhận diện task và báo cáo kết quả khởi chạy."
+              "Sửa lỗi một số cửa sổ chưa được đặt đúng vị trí sau khi mở không gian."
             ],
             "improvements": [
-              "Cải thiện độ chính xác khi mở không gian làm việc.",
-              "Bổ sung cơ chế xác minh và tự điều chỉnh bố cục cửa sổ sau khi mở nhóm ứng dụng."
+              "Cải thiện cơ chế chờ ứng dụng và cửa sổ ổn định.",
+              "Hoàn thiện cơ chế tự điều chỉnh và xác minh bố cục toàn nhóm.",
+              "Cải thiện độ chính xác của báo cáo kết quả khởi chạy."
             ]
           }
         }
