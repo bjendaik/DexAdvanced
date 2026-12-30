@@ -53,7 +53,10 @@ class PublishTest(unittest.TestCase):
         data = catalog.load_json(self.source / "catalog.json")
         data["hostVersionCode"] = code
         if spen_version is not None:
-            next(module for module in data["modules"] if module["id"] == "spen")["version"] = spen_version
+            spen_module = next(module for module in data["modules"] if module["id"] == "spen")
+            spen_module["version"] = spen_version
+            if "releaseNotes" in spen_module:
+                spen_module["releaseNotes"]["version"] = spen_version
         catalog.write_json(self.source / "catalog.json", data)
         args = [sys.executable, spec.origin, "publish", self.source, self.target, build]
         if channel:
@@ -127,7 +130,7 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         published = self.target / "catalog" / build / "catalog.json"
         before = published.read_bytes()
-        _, result = self.publish(31, 1, "persistent", self.signer, self.signer, "1.0.1", "acceptance")
+        _, result = self.publish(31, 1, "persistent", self.signer, self.signer, "9.9.9", "acceptance")
         self.assertNotEqual(0, result.returncode)
         self.assertEqual(before, published.read_bytes())
         self.assertFalse((self.target / "acceptance.json").exists())
@@ -218,12 +221,17 @@ class PublishTest(unittest.TestCase):
                 if notes is None:
                     self.assertEqual("", body)
                 else:
-                    self.assertIn("## Tiếng Việt", body)
-                    self.assertIn("- Xem ghi chú phát hành.", body)
-                    self.assertIn("## English", body)
+                    self.assertIn("Release date: 2026-12-17", body)
+                    self.assertIn("## Features", body)
                     self.assertIn("- Show release notes.", body)
-                    self.assertIn("## en-GB", body)
-                    self.assertNotIn("### Fixes", body)
+                    self.assertNotIn("Tiếng Việt", body)
+                    self.assertNotIn("Xem ghi chú phát hành.", body)
+                    self.assertNotIn("Browse the changelog.", body)
+                    self.assertNotIn("## Fixes", body)
+                    self.assertEqual(notes, catalog.load_json(self.source / "catalog.json")["releaseNotes"])
+                    self.assertEqual(notes, catalog.bundled_release_notes(
+                        self.source / "DexAdvanced-base.apk", notes["version"]
+                    )["releaseNotes"])
 
 
 if __name__ == "__main__":
