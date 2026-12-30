@@ -29,6 +29,24 @@ BUILD_ID = re.compile(r"[a-f0-9]{40}-[0-9]{1,20}-[0-9]{1,10}(-upgrade)?")
 SPLIT_ID = re.compile(r"(?!base$)[a-z][a-z0-9_]{0,39}")
 CONTRACT_FIELDS = ("id", "minSdk", "minCoreApiVersion", "requiredCapabilities",
                    "resources", "permissions", "capabilities")
+RESOURCE_PACKAGE_IDS_FILE = "resource-package-ids.json"
+BASE_RESOURCE_PACKAGE_ID = "0x7f"
+DYNAMIC_PACKAGE_ID_MIN = 0x80
+DYNAMIC_PACKAGE_ID_MAX = 0xfe
+# Narrowly scoped one-time repair for Game Mapper DEV1/DEV2 which collided with Workspace Manager (0x89)
+# before cross-channel OTA package ID reservation existed. Never apply to unrelated modules or Stable IDs.
+ONE_TIME_DEV_REPAIRS = {
+    (
+        "1f0bffcdc82e489b4ead9bd797414e4a15d43b24-52452036548-1",
+        "gamemapper",
+    ): {
+        "collidingPackageId": "0x89",
+        "ownerModuleId": "workspace",
+        "targetPackageId": "0x8a",
+        "minVersion": "0.1.0-dev.3",
+        "note": "One-time DEV3 repair moving gamemapper from colliding 0x89 (owned by workspace) to 0x8a.",
+    }
+}
 
 
 def properties(path):
@@ -129,21 +147,17 @@ def render_release_notes(catalog_path, output):
     notes = verify_catalog_release_notes(catalog_path.parent, catalog).get("releaseNotes")
     lines = []
     if notes:
-        translations = notes["translations"]
-        titles = {"vi": "Tiếng Việt", "en": "English"}
-        headings = {"vi": ("Tính năng", "Sửa lỗi", "Cải tiến"), "en": ("Features", "Fixes", "Improvements")}
-        tags = [tag for tag in ("vi", "en") if tag in translations] + sorted(translations.keys() - titles.keys())
-        for tag in tags:
-            label = "Ngày phát hành" if tag == "vi" else "Release date"
-            lines.extend([f"## {titles.get(tag, tag)}", "", f"{label}: {notes['releaseDate']}", ""])
-            for section, heading in zip(NOTES_SECTIONS, headings.get(tag, headings["en"])):
-                bullets = translations[tag].get(section, [])
-                if bullets:
-                    lines.extend([f"### {heading}", ""])
-                    for bullet in bullets:
-                        escaped = re.sub(r"([\\`*_\[\]<>~])", r"\\\1", bullet.strip())
-                        lines.append(f"- {escaped}")
-                    lines.append("")
+        # GitHub Releases use English only; the verified catalog retains all locales.
+        english = notes["translations"]["en"]
+        lines.extend([f"Release date: {notes['releaseDate']}", ""])
+        for section, heading in zip(NOTES_SECTIONS, ("Features", "Fixes", "Improvements")):
+            bullets = english.get(section, [])
+            if bullets:
+                lines.extend([f"## {heading}", ""])
+                for bullet in bullets:
+                    escaped = re.sub(r"([\\`*_\[\]<>~])", r"\\\1", bullet.strip())
+                    lines.append(f"- {escaped}")
+                lines.append("")
     output.write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -252,6 +266,8 @@ def verify_base_permissions(original, rebuilt, aapt2):
 
 
 def verify_apk(folder, metadata, filename):
+    if not (folder / filename).is_file():
+        raise ValueError(f"{filename}: APK missing for catalog verification")
     if any(metadata.get(key) != value for key, value in apk_metadata(folder, filename).items()):
         raise ValueError(f"{filename} does not match catalog")
 
@@ -277,12 +293,328 @@ def target_module(base, build, module_id, signer):
     return next(module for module in base["modules"] if module["id"] == module_id)
 
 
+def normalize_package_id(raw):
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        value = raw
+    elif isinstance(raw, str):
+        text = raw.strip().lower()
+        if text.startswith("0x"):
+            text = text[2:]
+        if not re.fullmatch(r"[0-9a-f]{1,2}", text):
+            raise ValueError(f"Invalid Android resource package ID: {raw!r}")
+        value = int(text, 16)
+    else:
+        raise ValueError(f"Invalid Android resource package ID: {raw!r}")
+    if not 0x02 <= value <= DYNAMIC_PACKAGE_ID_MAX:
+        raise ValueError(f"Resource package ID out of valid range: 0x{value:02x}")
+    return f"0x{value:02x}"
+
+
 def resource_dump(apk, aapt2):
-    dump = subprocess.check_output([aapt2, "dump", "resources", str(apk)], text=True, encoding="utf-8")
+    if not aapt2 or not isinstance(aapt2, str):
+        raise ValueError("aapt2 executable path is required for resource table verification")
+    apk_path = pathlib.Path(apk)
+    if not apk_path.is_file():
+        raise ValueError(f"{apk_path.name}: APK missing for resource verification")
+    try:
+        dump = subprocess.check_output([aapt2, "dump", "resources", str(apk_path)], text=True, encoding="utf-8")
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(f"{apk_path.name}: failed to inspect APK resource table with aapt2") from exc
     packages = tuple(re.findall(r"^Package name=(\S+) id=(\S+)", dump, re.MULTILINE))
     ids = dict((name, code) for code, name in re.findall(
         r"^\s*resource (0x[0-9a-fA-F]{8}) (\S+)", dump, re.MULTILINE))
     return packages, ids
+
+
+def inspect_apk_resource_table(apk, aapt2, expect_base=False):
+    packages, ids = resource_dump(apk, aapt2)
+    if len(packages) != 1 or not ids:
+        raise ValueError(
+            f"{pathlib.Path(apk).name}: missing or malformed Android resource table "
+            f"(packages={len(packages)}, resource IDs={len(ids)})"
+        )
+    pkg_name, raw_id = packages[0]
+    pkg_id = normalize_package_id(raw_id)
+    if expect_base and pkg_id != BASE_RESOURCE_PACKAGE_ID:
+        raise ValueError(f"{pathlib.Path(apk).name}: expected Base package ID {BASE_RESOURCE_PACKAGE_ID}, got {pkg_id}")
+    expected_prefix = pkg_id.lower()
+    for res_name, res_code in ids.items():
+        if not res_code.lower().startswith(expected_prefix):
+            raise ValueError(
+                f"{pathlib.Path(apk).name}: resource {res_name} ({res_code}) does not match package ID {pkg_id}"
+            )
+    return pkg_name, pkg_id, ids
+
+
+def is_allowed_one_time_dev_repair(build, module_id, module_data, previous_pkg_id=None, candidate_pkg_id=None):
+    repair = ONE_TIME_DEV_REPAIRS.get((build, module_id))
+    if not repair or not isinstance(module_data, dict):
+        return False
+    if module_data.get("releaseState") == "stable":
+        return False
+    version_text = module_data.get("version")
+    if not isinstance(version_text, str):
+        return False
+    if module_version_key({"id": module_id, "version": version_text}) < module_version_key(
+        {"id": module_id, "version": repair["minVersion"]}
+    ):
+        return False
+    if previous_pkg_id is not None and normalize_package_id(previous_pkg_id) != repair["collidingPackageId"]:
+        return False
+    if candidate_pkg_id is not None and normalize_package_id(candidate_pkg_id) != repair["targetPackageId"]:
+        return False
+    return True
+
+
+def load_resource_reservations(path, build):
+    if not path.is_file():
+        return {"allocations": {}, "retiredPackageIds": {}}
+    data = load_metadata(path)
+    if (
+        not isinstance(data, dict)
+        or data.get("schemaVersion") != 1
+        or data.get("hostId") != HOST
+        or data.get("buildId") != build
+        or normalize_package_id(data.get("basePackageId", "")) != BASE_RESOURCE_PACKAGE_ID
+    ):
+        raise ValueError(f"Malformed resource package ID reservation file: {path.name}")
+    raw_allocs = data.get("allocations", {})
+    raw_retired = data.get("retiredPackageIds", {})
+    if not isinstance(raw_allocs, dict) or not isinstance(raw_retired, dict):
+        raise ValueError(f"Malformed allocations or retiredPackageIds in {path.name}")
+    allocations = {}
+    seen_ids = {BASE_RESOURCE_PACKAGE_ID: "base"}
+    for mod_id, entry in raw_allocs.items():
+        if not SPLIT_ID.fullmatch(mod_id) or not isinstance(entry, dict):
+            raise ValueError(f"Invalid reservation entry for {mod_id!r} in {path.name}")
+        pkg_id = normalize_package_id(entry.get("packageId", ""))
+        if pkg_id in seen_ids:
+            raise ValueError(
+                f"Duplicate reserved resource package ID {pkg_id} ({seen_ids[pkg_id]} vs {mod_id}) in {path.name}"
+            )
+        seen_ids[pkg_id] = mod_id
+        rec = {
+            "packageId": pkg_id,
+            "resourcePackage": str(entry.get("resourcePackage") or f"{HOST}.{mod_id}"),
+            "source": str(entry.get("source") or "ota"),
+        }
+        if isinstance(entry.get("note"), str) and entry["note"].strip():
+            rec["note"] = entry["note"].strip()
+        allocations[mod_id] = rec
+    retired = {}
+    for raw_pkg_id, entry in raw_retired.items():
+        pkg_id = normalize_package_id(raw_pkg_id)
+        if not isinstance(entry, dict):
+            raise ValueError(f"Invalid retired package ID entry for {pkg_id} in {path.name}")
+        if pkg_id in seen_ids:
+            raise ValueError(f"Retired resource package ID {pkg_id} collides with active owner {seen_ids[pkg_id]}")
+        seen_ids[pkg_id] = f"retired:{entry.get('moduleId', '')}"
+        retired[pkg_id] = dict(entry)
+    return {"allocations": allocations, "retiredPackageIds": retired}
+
+
+def encode_resource_reservations(build, allocations, retired):
+    ordered_allocs = {mod_id: allocations[mod_id] for mod_id in sorted(allocations)}
+    ordered_retired = {pkg_id: retired[pkg_id] for pkg_id in sorted(retired)}
+    return encode_metadata(
+        {
+            "schemaVersion": 1,
+            "hostId": HOST,
+            "buildId": build,
+            "basePackageId": BASE_RESOURCE_PACKAGE_ID,
+            "allocations": ordered_allocs,
+            "retiredPackageIds": ordered_retired,
+        }
+    )
+
+
+def _locate_ota_apk(ota_dir, entry):
+    filename = entry.get("filename") or f"DexAdvanced-{entry['id']}.apk"
+    sha = entry.get("sha256", "")
+    if sha:
+        by_sha = ota_dir / sha / filename
+        if by_sha.is_file():
+            verify_apk(ota_dir / sha, entry, filename)
+            return by_sha
+    direct = ota_dir / filename
+    if direct.is_file():
+        verify_apk(ota_dir, entry, filename)
+        return direct
+    raise ValueError(f"{entry['id']}: missing OTA APK {filename} ({sha}) for resource collision verification")
+
+
+def collect_resource_package_registry(base, base_apk_dir, ota_dir, aapt2):
+    build = base["buildId"]
+    base_apk = base_apk_dir / "DexAdvanced-base.apk"
+    # Fail closed: a missing or altered baseline cannot prove an ID is free.
+    verify_apk(base_apk_dir, base["base"], base_apk.name)
+    _, base_pkg_id, _ = inspect_apk_resource_table(base_apk, aapt2, expect_base=True)
+
+    owners = {base_pkg_id: "base"}
+    by_module = {}
+    repaired_prior_collisions = {}
+
+    def record_module(mod_id, pkg_id, pkg_name, source_label, allow_known_dev_collision=False):
+        if pkg_id == base_pkg_id:
+            raise ValueError(f"{mod_id}: resource package ID {pkg_id} collides with Base APK")
+        existing_owner = owners.get(pkg_id)
+        if existing_owner is not None and existing_owner != mod_id:
+            repair = ONE_TIME_DEV_REPAIRS.get((build, mod_id))
+            if (
+                allow_known_dev_collision
+                and repair is not None
+                and pkg_id == repair["collidingPackageId"]
+                and existing_owner == repair["ownerModuleId"]
+            ):
+                repaired_prior_collisions[mod_id] = pkg_id
+                return
+            raise ValueError(
+                f"Existing resource package ID collision on {build}: {mod_id} and {existing_owner} both use {pkg_id}"
+            )
+        prev = by_module.get(mod_id)
+        if prev is not None and prev["packageId"] != pkg_id:
+            repair = ONE_TIME_DEV_REPAIRS.get((build, mod_id))
+            if (
+                allow_known_dev_collision
+                and repair is not None
+                and pkg_id == repair["collidingPackageId"]
+                and prev["packageId"] == repair["targetPackageId"]
+            ):
+                return
+            raise ValueError(
+                f"{mod_id}: inconsistent resource package IDs across sources ({prev['packageId']} vs {pkg_id})"
+            )
+        owners[pkg_id] = mod_id
+        if prev is None:
+            by_module[mod_id] = {
+                "packageId": pkg_id,
+                "resourcePackage": pkg_name,
+                "source": source_label,
+            }
+
+    # 1. Base-bundled modules from immutable Base catalog.
+    for mod in base["modules"]:
+        mod_apk = base_apk_dir / f"DexAdvanced-{mod['id']}.apk"
+        verify_apk(base_apk_dir, mod, mod_apk.name)
+        pkg_name, pkg_id, _ = inspect_apk_resource_table(mod_apk, aapt2)
+        record_module(mod["id"], pkg_id, pkg_name, "base-catalog")
+
+    # 2. Durable reservations (allocations + retired IDs) for this Base Build ID.
+    reservations = {"allocations": {}, "retiredPackageIds": {}}
+    if ota_dir is not None and ota_dir.is_dir():
+        reservations = load_resource_reservations(ota_dir / RESOURCE_PACKAGE_IDS_FILE, build)
+        for mod_id, rec in reservations["allocations"].items():
+            record_module(mod_id, rec["packageId"], rec["resourcePackage"], rec["source"])
+            if "note" in rec:
+                by_module[mod_id]["note"] = rec["note"]
+
+    retired = dict(reservations["retiredPackageIds"])
+    for pkg_id, meta in retired.items():
+        if pkg_id in owners:
+            raise ValueError(f"Retired resource package ID {pkg_id} collides with {owners[pkg_id]}")
+
+    # 3. Independently published Stable and DEV OTA indexes and their actual APKs.
+    if ota_dir is not None and ota_dir.is_dir():
+        for idx_name, is_dev_idx in (("index.json", False), ("dev-index.json", True)):
+            idx_path = ota_dir / idx_name
+            if not idx_path.is_file():
+                continue
+            idx_data = load_metadata(idx_path)
+            if idx_data != module_index(base, idx_data["modules"]):
+                raise ValueError(f"Existing module OTA {idx_name} has a different Base")
+            for entry in idx_data["modules"]:
+                apk_file = _locate_ota_apk(ota_dir, entry)
+                pkg_name, pkg_id, _ = inspect_apk_resource_table(apk_file, aapt2)
+                record_module(
+                    entry["id"],
+                    pkg_id,
+                    pkg_name,
+                    "ota",
+                    allow_known_dev_collision=is_dev_idx,
+                )
+
+    return {
+        "basePackageId": base_pkg_id,
+        "owners": owners,
+        "byModule": by_module,
+        "retiredPackageIds": retired,
+        "repairedPriorCollisions": repaired_prior_collisions,
+    }
+
+
+def resolve_module_package_id(target, build, module_id, aapt2, ota_dir=None):
+    base = load_metadata(target / "catalog.json")
+    if base.get("buildId") != build or base.get("hostId") != HOST:
+        raise ValueError("Invalid target Base catalog for package ID resolution")
+    if not SPLIT_ID.fullmatch(module_id):
+        raise ValueError(f"Invalid split ID: {module_id}")
+    source_meta = load_json(ROOT / module_id / "module.json")
+    resolved_ota = ota_dir if ota_dir is not None else (target / "ota")
+    registry = collect_resource_package_registry(base, target, resolved_ota, aapt2)
+
+    if module_id in registry["repairedPriorCollisions"]:
+        prior_bad = registry["repairedPriorCollisions"][module_id]
+        repair = ONE_TIME_DEV_REPAIRS.get((build, module_id))
+        if not repair or not is_allowed_one_time_dev_repair(
+            build, module_id, source_meta, previous_pkg_id=prior_bad, candidate_pkg_id=repair["targetPackageId"]
+        ):
+            raise ValueError(
+                f"{module_id}: existing colliding DEV package ID {prior_bad} cannot be repaired for version {source_meta.get('version')}"
+            )
+        target_id = repair["targetPackageId"]
+        if target_id in registry["owners"] and registry["owners"][target_id] != module_id:
+            raise ValueError(f"{module_id}: repair target package ID {target_id} is already owned by {registry['owners'][target_id]}")
+        if target_id in registry["retiredPackageIds"]:
+            raise ValueError(f"{module_id}: repair target package ID {target_id} is retired")
+        return target_id
+
+    if module_id in registry["byModule"]:
+        return registry["byModule"][module_id]["packageId"]
+
+    reserved_ids = set(registry["owners"]) | set(registry["retiredPackageIds"])
+    for code in range(DYNAMIC_PACKAGE_ID_MIN, DYNAMIC_PACKAGE_ID_MAX + 1):
+        candidate_id = f"0x{code:02x}"
+        if candidate_id not in reserved_ids:
+            return candidate_id
+    raise ValueError(f"{module_id}: no unused dynamic resource package IDs remaining for Base {build}")
+
+
+def validate_candidate_resource_package_id(candidate_apk, base, base_apk_dir, ota_dir, module_id, module_data, aapt2):
+    cand_pkg_name, cand_pkg_id, _ = inspect_apk_resource_table(candidate_apk, aapt2)
+    registry = collect_resource_package_registry(base, base_apk_dir, ota_dir, aapt2)
+    build = base["buildId"]
+
+    if cand_pkg_id == registry["basePackageId"]:
+        raise ValueError(
+            f"{module_id}: resource package ID collision with Base ({cand_pkg_name}={cand_pkg_id})"
+        )
+    if not DYNAMIC_PACKAGE_ID_MIN <= int(cand_pkg_id, 16) <= DYNAMIC_PACKAGE_ID_MAX:
+        raise ValueError(f"{module_id}: resource package ID {cand_pkg_id} is outside the dynamic split range")
+    retired_owner = registry["retiredPackageIds"].get(cand_pkg_id)
+    if retired_owner is not None and retired_owner.get("moduleId") != module_id:
+        raise ValueError(
+            f"{module_id}: resource package ID {cand_pkg_id} is retired/reserved for {retired_owner.get('moduleId', 'another module')}"
+        )
+    owner = registry["owners"].get(cand_pkg_id)
+    if owner is not None and owner != module_id:
+        raise ValueError(
+            f"{module_id}: resource package ID collision ({cand_pkg_name}={cand_pkg_id} already owned by {owner})"
+        )
+    established = registry["byModule"].get(module_id)
+    if established is not None:
+        if cand_pkg_id != established["packageId"]:
+            raise ValueError(
+                f"{module_id}: incompatible Android resource package ID change ({established['packageId']} -> {cand_pkg_id})"
+            )
+    elif module_id in registry["repairedPriorCollisions"]:
+        prior_bad = registry["repairedPriorCollisions"][module_id]
+        if not is_allowed_one_time_dev_repair(
+            build, module_id, module_data, previous_pkg_id=prior_bad, candidate_pkg_id=cand_pkg_id
+        ):
+            raise ValueError(
+                f"{module_id}: unapproved resource package ID transition ({prior_bad} -> {cand_pkg_id})"
+            )
+    return cand_pkg_name, cand_pkg_id, registry
 
 
 def verify_module_payload(original, candidate, module, aapt2):
@@ -299,11 +631,11 @@ def verify_module_payload(original, candidate, module, aapt2):
             raise ValueError(f"{module_id}: target Base does not contain the expected module metadata")
     packages, ids = resource_dump(original, aapt2)
     new_packages, new_ids = resource_dump(candidate, aapt2)
-    if packages != new_packages or any(new_ids.get(name) != code for name, code in ids.items()):
+    if not packages or packages != new_packages or any(new_ids.get(name) != code for name, code in ids.items()):
         raise ValueError(f"{module_id}: incompatible Android resource IDs")
 
 
-def verify_add_module_payload(candidate, target, existing_modules, module_id, module_entry_data, aapt2):
+def verify_add_module_payload(candidate, target, existing_modules, module_id, module_entry_data, aapt2, base=None, ota_dir=None):
     path = f"assets/dexadvanced/modules/{module_id}.json"
     source = load_json(ROOT / module_id / "module.json")
     with zipfile.ZipFile(candidate) as new:
@@ -311,19 +643,12 @@ def verify_add_module_payload(candidate, target, existing_modules, module_id, mo
             raise ValueError(f"{module_id}: missing embedded module contract")
         if json.loads(new.read(path)) != source:
             raise ValueError(f"{module_id}: embedded module contract differs from source")
-    new_packages, _ = resource_dump(candidate, aapt2)
-    used_ids = set()
-    base_pkgs, _ = resource_dump(target / "DexAdvanced-base.apk", aapt2)
-    used_ids.update(pkg_id for _, pkg_id in base_pkgs)
-    for mod in existing_modules:
-        mod_apk = target / f"DexAdvanced-{mod['id']}.apk"
-        if mod_apk.exists():
-            pkgs, _ = resource_dump(mod_apk, aapt2)
-            used_ids.update(pkg_id for _, pkg_id in pkgs)
-    collisions = [f"{name}={pkg_id}" for name, pkg_id in new_packages if pkg_id in used_ids]
-    if collisions:
-        raise ValueError(f"{module_id}: resource package ID collision with Base/splits ({', '.join(collisions)})")
-    known_ids = {mod["id"] for mod in existing_modules}
+    resolved_base = base if base is not None else load_metadata(target / "catalog.json")
+    resolved_ota = ota_dir if ota_dir is not None else (target / "ota")
+    _, _, registry = validate_candidate_resource_package_id(
+        candidate, resolved_base, target, resolved_ota, module_id, module_entry_data, aapt2
+    )
+    known_ids = {mod["id"] for mod in existing_modules} | set(registry["byModule"])
     missing_deps = [dep for dep in module_entry_data.get("dependencies", []) if dep not in known_ids]
     if missing_deps:
         raise ValueError(f"{module_id}: unresolved module dependencies: {', '.join(missing_deps)}")
@@ -347,27 +672,33 @@ def generate_module(folder, rebuilt_base, target, build, module_id, signer, aapt
         verify_base_payload(target / "DexAdvanced-base.apk", rebuilt_base)
     old = next((m for m in base["modules"] if m["id"] == module_id), None)
     module = module_entry(folder, module_id, base["core"])
+    ota_dir = target / "ota"
     if allow_add:
         if old is not None:
             raise ValueError(f"{module_id}: already exists in target Base (use UPDATE_MODULE)")
         for mod in base["modules"]:
             mod_file = f"DexAdvanced-{mod['id']}.apk"
-            if (target / mod_file).exists():
-                verify_apk(target, mod, mod_file)
-                if (folder / mod_file).exists():
-                    verify_base_payload(target / mod_file, folder / mod_file)
-        verify_add_module_payload(folder / filename, target, base["modules"], module_id, module, aapt2)
+            verify_apk(target, mod, mod_file)
+            if (folder / mod_file).exists():
+                verify_base_payload(target / mod_file, folder / mod_file)
+        verify_add_module_payload(
+            folder / filename, target, base["modules"], module_id, module, aapt2, base=base, ota_dir=ota_dir
+        )
     else:
         if old is None:
             raise ValueError(f"{module_id}: missing from target Base (use ADD_MODULE)")
         verify_apk(target, old, filename)
         verify_module_payload(target / filename, folder / filename, old, aapt2)
         check_module_revision(old, module, allow_preview=module["releaseState"] != "stable")
+        validate_candidate_resource_package_id(folder / filename, base, target, ota_dir, module_id, module, aapt2)
     write_json(folder / "index.json", module_index(base, [module]))
 
 
-def publish_module(source, target, build, module_id, signer):
-    base = load_metadata(target / "catalog" / build / "catalog.json")
+def publish_module(source, target, build, module_id, signer, aapt2=None):
+    if not aapt2:
+        raise ValueError(f"{module_id}: aapt2 is required to verify APK resource tables before publication")
+    base_dir = target / "catalog" / build
+    base = load_metadata(base_dir / "catalog.json")
     valid_base_target(base, build, signer)
     if not SPLIT_ID.fullmatch(module_id):
         raise ValueError(f"Invalid split ID: {module_id}")
@@ -408,7 +739,11 @@ def publish_module(source, target, build, module_id, signer):
     last = entries.get(module_id)
     if last is not None and last != module:
         check_module_revision(last, module, allow_preview=is_dev_channel)
-    known_ids = {m["id"] for m in base["modules"]} | set(entries)
+    # Re-verify actual APK resource tables and reservations across Base, Stable, and DEV under the catalog lock.
+    cand_pkg_name, cand_pkg_id, registry = validate_candidate_resource_package_id(
+        apk_path, base, base_dir, dest, module_id, module, aapt2
+    )
+    known_ids = {m["id"] for m in base["modules"]} | set(entries) | set(registry["byModule"])
     if is_dev_channel and other_pointer.exists():
         stable_index = load_metadata(other_pointer)
         if stable_index == module_index(base, stable_index["modules"]):
@@ -418,6 +753,19 @@ def publish_module(source, target, build, module_id, signer):
         raise ValueError(f"{module_id}: unresolved module dependencies: {', '.join(missing_deps)}")
     entries[module_id] = module
     payload = encode_metadata(module_index(base, [entries[key] for key in sorted(entries)]))
+    updated_allocs = dict(registry["byModule"])
+    alloc_record = {
+        "packageId": cand_pkg_id,
+        "resourcePackage": cand_pkg_name,
+        "source": "base-catalog" if old is not None else "ota",
+    }
+    repair = ONE_TIME_DEV_REPAIRS.get((build, module_id))
+    if repair and module_id in registry["repairedPriorCollisions"] and cand_pkg_id == repair["targetPackageId"]:
+        alloc_record["note"] = repair["note"]
+    elif module_id in updated_allocs and "note" in updated_allocs[module_id]:
+        alloc_record["note"] = updated_allocs[module_id]["note"]
+    updated_allocs[module_id] = alloc_record
+    reservations_payload = encode_resource_reservations(build, updated_allocs, registry["retiredPackageIds"])
     apk_dir = dest / module["sha256"]
     if (apk_dir / filename).exists():
         verify_apk(apk_dir, module, filename)
@@ -425,7 +773,8 @@ def publish_module(source, target, build, module_id, signer):
         apk_dir.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(apk_path, apk_dir / filename)
     pointer.write_bytes(payload)
-    print(f"Published {module_id} {module['version']} ({module['releaseState']}) -> {pointer.name}")
+    (dest / RESOURCE_PACKAGE_IDS_FILE).write_bytes(reservations_payload)
+    print(f"Published {module_id} {module['version']} ({module['releaseState']}, {cand_pkg_id}) -> {pointer.name}")
     return pointer
 
 
@@ -553,7 +902,7 @@ def publish(source, target, expected_build, pinned_signer="", channel="public"):
                     raise ValueError("Invalid module OTA index for previous Base")
                 prior_ids = {m["id"] for m in prior["modules"]}
                 for module in updates["modules"]:
-                    if channel == "acceptance" and module["id"] not in prior_ids:
+                    if module["id"] not in prior_ids and (channel == "acceptance" or module.get("releaseState") != "stable"):
                         continue
                     if candidate_versions.get(module["id"], ()) < module_version_key(module):
                         raise ValueError(f"{module['id']}: logical module version downgrade (module OTA)")
@@ -596,6 +945,11 @@ def main():
     render_parser = commands.add_parser("render-release-notes")
     render_parser.add_argument("catalog", type=pathlib.Path)
     render_parser.add_argument("output", type=pathlib.Path)
+    module_resolve = commands.add_parser("resolve-package-id")
+    module_resolve.add_argument("target", type=pathlib.Path)
+    module_resolve.add_argument("build")
+    module_resolve.add_argument("module_id")
+    module_resolve.add_argument("aapt2")
     module_generate = commands.add_parser("generate-module")
     module_generate.add_argument("folder", type=pathlib.Path)
     module_generate.add_argument("rebuilt_base", type=pathlib.Path)
@@ -610,18 +964,23 @@ def main():
     module_publish.add_argument("target", type=pathlib.Path)
     module_publish.add_argument("build")
     module_publish.add_argument("module_id")
+    module_publish.add_argument("--aapt2", required=True)
     args = parser.parse_args()
     signer = os.environ.get("LAB_SIGNER_SHA256", "")
     if args.command == "generate":
         generate(args.folder, args.build, args.signer, args.signing_mode)
     elif args.command == "render-release-notes":
         render_release_notes(args.catalog, args.output)
+    elif args.command == "resolve-package-id":
+        if not BUILD_ID.fullmatch(args.build) or not SPLIT_ID.fullmatch(args.module_id):
+            parser.error("Invalid Base build ID or split ID")
+        print(resolve_module_package_id(args.target, args.build, args.module_id, args.aapt2))
     elif args.command == "generate-module":
         generate_module(args.folder, args.rebuilt_base, args.target, args.build, args.module_id, args.signer, args.aapt2, args.add)
     elif args.command == "publish-module":
         if not BUILD_ID.fullmatch(args.build) or not SPLIT_ID.fullmatch(args.module_id):
             parser.error("Invalid Base build ID or split ID")
-        publish_module(args.source, args.target, args.build, args.module_id, signer)
+        publish_module(args.source, args.target, args.build, args.module_id, signer, aapt2=args.aapt2)
     else:
         publish(args.source, args.target, args.build, signer, args.channel)
 
