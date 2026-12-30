@@ -100,12 +100,66 @@ class WorkspaceStoreTest {
     }
 
     @Test
-    fun schemaMigrationHandlesOlderVersionCleanly() {
-        val legacy = JSONObject()
-            .put("schemaVersion", 0)
-            .put("profiles", org.json.JSONArray())
-        val decoded = WorkspaceStore.decodeJson(legacy)
+    fun schemaMigrationV1ToV2PreservesProfilesAndDefaultsAutoLaunchOff() {
+        val v1Json = """
+            {
+              "schemaVersion": 1,
+              "selectedProfileId": "p-work",
+              "profiles": [
+                {
+                  "id": "p-work",
+                  "name": "Work",
+                  "icon": "work",
+                  "layoutType": "two_columns",
+                  "targetDisplay": { "policy": "active_dex" },
+                  "apps": [
+                    { "packageName": "com.android.settings", "className": "com.android.settings.Settings", "label": "Settings" }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val decoded = WorkspaceStore.decodeState(v1Json)
         assertEquals(WorkspaceStoreState.CURRENT_SCHEMA_VERSION, decoded.schemaVersion)
-        assertTrue(decoded.profiles.isEmpty())
+        assertEquals(1, decoded.profiles.size)
+        assertEquals("p-work", decoded.selectedProfileId)
+        assertNull(decoded.autoLaunchProfileId)
+        assertEquals(1, decoded.profiles[0].apps.size)
+    }
+
+    @Test
+    fun autoLaunchToggleIsStrictlyExclusiveAndHandledOnDuplicateAndDelete() {
+        val (s1, work) = WorkspaceStore.createProfile(WorkspaceStoreState(), "Work", WorkspaceIcon.WORK)
+        val (s2, media) = WorkspaceStore.createProfile(s1, "Media", WorkspaceIcon.MEDIA)
+        assertNull(s2.autoLaunchProfileId)
+
+        // Enable Work
+        val s3 = WorkspaceStore.setAutoLaunchProfile(s2, work.id, enabled = true)
+        assertEquals(work.id, s3.autoLaunchProfileId)
+        // Switching toggle does NOT change selectedProfileId (Media stays selected)
+        assertEquals(media.id, s3.selectedProfileId)
+
+        // Enable Media -> Work automatically turns OFF, Media becomes active
+        val s4 = WorkspaceStore.setAutoLaunchProfile(s3, media.id, enabled = true)
+        assertEquals(media.id, s4.autoLaunchProfileId)
+
+        // Duplicate Media -> copy is OFF by default; Media keeps autoLaunchProfileId
+        val dup = WorkspaceStore.duplicateProfile(s4, media.id, "Media (Copy)")!!
+        assertEquals(media.id, dup.first.autoLaunchProfileId)
+        assertNotEquals(dup.second.id, dup.first.autoLaunchProfileId)
+
+        // Round-trip encode/decode preserves autoLaunchProfileId
+        val roundTrip = WorkspaceStore.decodeState(WorkspaceStore.encodeState(dup.first).toString())
+        assertEquals(media.id, roundTrip.autoLaunchProfileId)
+
+        // Delete Media -> autoLaunchProfileId cleared
+        val s5 = WorkspaceStore.deleteProfile(roundTrip, media.id)
+        assertNull(s5.autoLaunchProfileId)
+
+        // Turning OFF clears autoLaunchProfileId
+        val s6 = WorkspaceStore.setAutoLaunchProfile(s5, work.id, enabled = true)
+        assertEquals(work.id, s6.autoLaunchProfileId)
+        val s7 = WorkspaceStore.setAutoLaunchProfile(s6, work.id, enabled = false)
+        assertNull(s7.autoLaunchProfileId)
     }
 }

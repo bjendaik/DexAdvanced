@@ -55,9 +55,12 @@ object WorkspaceStore {
         val normalizedSelected = state.selectedProfileId
             ?.takeIf { id -> state.profiles.any { it.id == id } }
             ?: state.profiles.firstOrNull()?.id
+        val normalizedAutoLaunch = state.autoLaunchProfileId
+            ?.takeIf { id -> state.profiles.any { it.id == id } }
         return JSONObject()
             .put("schemaVersion", WorkspaceStoreState.CURRENT_SCHEMA_VERSION)
             .put("selectedProfileId", normalizedSelected ?: JSONObject.NULL)
+            .put("autoLaunchProfileId", normalizedAutoLaunch ?: JSONObject.NULL)
             .put("profiles", JSONArray().apply {
                 state.profiles.forEach { put(it.toJson()) }
             })
@@ -87,18 +90,29 @@ object WorkspaceStore {
             .trim()
             .takeIf { it.isNotEmpty() && profiles.any { p -> p.id == it } }
             ?: profiles.firstOrNull()?.id
+        val autoLaunch = if (migrated.isNull("autoLaunchProfileId")) {
+            null
+        } else {
+            migrated.optString("autoLaunchProfileId", "")
+                .trim()
+                .takeIf { it.isNotEmpty() && profiles.any { p -> p.id == it } }
+        }
         return WorkspaceStoreState(
             schemaVersion = WorkspaceStoreState.CURRENT_SCHEMA_VERSION,
             selectedProfileId = selected,
+            autoLaunchProfileId = autoLaunch,
             profiles = profiles,
         )
     }
 
-    /** Schema migration hook for future versions (currently v1). */
+    /** Schema migration path: v1 -> v2 introduces explicit `autoLaunchProfileId = null` (all OFF by default). */
     internal fun migrateSchema(root: JSONObject, fromVersion: Int): JSONObject {
         if (fromVersion >= WorkspaceStoreState.CURRENT_SCHEMA_VERSION) return root
-        // Reserve explicit stepwise migration path when schemaVersion increases in future releases.
-        return JSONObject(root.toString()).put("schemaVersion", WorkspaceStoreState.CURRENT_SCHEMA_VERSION)
+        val copy = JSONObject(root.toString())
+        if (fromVersion < 2 && !copy.has("autoLaunchProfileId")) {
+            copy.put("autoLaunchProfileId", JSONObject.NULL)
+        }
+        return copy.put("schemaVersion", WorkspaceStoreState.CURRENT_SCHEMA_VERSION)
     }
 
     // Pure state mutations (easy to unit test independently of Android Context)
@@ -151,6 +165,7 @@ object WorkspaceStore {
             createdAtMs = nowMs,
             updatedAtMs = nowMs,
         )
+        // Duplicated profile is OFF by default; keep existing autoLaunchProfileId untouched.
         val next = state.copy(
             selectedProfileId = clone.id,
             profiles = state.profiles + clone,
@@ -166,8 +181,14 @@ object WorkspaceStore {
             state.selectedProfileId?.takeIf { id -> remaining.any { it.id == id } }
                 ?: remaining.firstOrNull()?.id
         }
+        val nextAutoLaunch = if (state.autoLaunchProfileId == profileId) {
+            null
+        } else {
+            state.autoLaunchProfileId?.takeIf { id -> remaining.any { it.id == id } }
+        }
         return state.copy(
             selectedProfileId = nextSelected,
+            autoLaunchProfileId = nextAutoLaunch,
             profiles = remaining,
         )
     }
@@ -175,6 +196,25 @@ object WorkspaceStore {
     fun selectProfile(state: WorkspaceStoreState, profileId: String): WorkspaceStoreState {
         if (state.profiles.none { it.id == profileId }) return state
         return state.copy(selectedProfileId = profileId)
+    }
+
+    /**
+     * Exclusively enables or disables auto-launch on DeX entry for [profileId].
+     * Turning ON [profileId] automatically turns OFF any previously enabled profile.
+     * Turning OFF clears [WorkspaceStoreState.autoLaunchProfileId].
+     */
+    fun setAutoLaunchProfile(
+        state: WorkspaceStoreState,
+        profileId: String,
+        enabled: Boolean,
+    ): WorkspaceStoreState {
+        if (state.profiles.none { it.id == profileId }) return state
+        val nextId = when {
+            enabled -> profileId
+            state.autoLaunchProfileId == profileId -> null
+            else -> state.autoLaunchProfileId
+        }
+        return state.copy(autoLaunchProfileId = nextId)
     }
 
     fun addAppsToProfile(

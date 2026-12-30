@@ -112,4 +112,45 @@ class WorkspaceTaskParserTest {
             WorkspaceTaskParser.classifyPlacementOutcome(false, 4, WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM, requested, null),
         )
     }
+
+    @Test
+    fun isolatesParentTaskBoundsFromChildTaskFragmentsLikeSamsungSettings() {
+        val settingsDump = """
+            Display #4 (activities from top to bottom):
+              * Task{82832df #54421 name=Desk type=undefined mode=freeform visible=true visibleRequested=true sz=1}
+                * Task{abc1234 #54510 type=standard rootTaskId=54421 mode=freeform visible=true A=1000:com.android.settings minWidth=420 minHeight=420}
+                  bounds=Rect(0, 0 - 960, 1024)
+                  * TaskFragment{frag1 mode=multi-window visible=true}
+                    mBounds=Rect(0, 0 - 360, 1024)
+                    * ActivityRecord{act1 com.android.settings/.homepage.SettingsHomepageActivity}
+                  * TaskFragment{frag2 mode=multi-window visible=true}
+                    mBounds=Rect(360, 0 - 960, 1024)
+                    * ActivityRecord{act2 com.android.settings/.SubSettings}
+        """.trimIndent()
+
+        val tasks = WorkspaceTaskParser.parseActiveTasks(settingsDump)
+        // Desk container must NOT be returned by findLeafTaskById
+        assertEquals(null, WorkspaceTaskParser.findLeafTaskById(tasks, 54421))
+
+        val settings = WorkspaceTaskParser.findLeafTaskById(tasks, 54510)
+        assertNotNull(settings)
+        assertEquals("com.android.settings", settings!!.packageName)
+        assertEquals("freeform", settings.windowingMode)
+        // Must keep parent Task bounds (0,0-960,1024), NOT child TaskFragment bounds (0,0-360,1024)!
+        assertEquals(PixelRect(0, 0, 960, 1024), settings.bounds)
+        assertEquals(420, settings.minWidth)
+        assertTrue(WorkspaceTaskParser.boundsMatches(PixelRect(0, 0, 960, 1024), settings.bounds))
+    }
+
+    @Test
+    fun findReusableTaskFindsMinimizedLeafTaskForRestoreWithoutDuplication() {
+        val tasks = WorkspaceTaskParser.parseActiveTasks(sampleOneUiDump)
+        val minimizedYoutube = WorkspaceTaskParser.findReusableTask(tasks, "com.google.android.youtube", 4)
+        assertNotNull(minimizedYoutube)
+        assertEquals(54200, minimizedYoutube!!.taskId)
+        assertTrue(minimizedYoutube.isMinimizedDesk)
+        assertTrue(minimizedYoutube.isLeafStandardTask)
+        // Capture Current Layout uses isStandardUserTask which still excludes MinimizedDesk
+        assertFalse(minimizedYoutube.isStandardUserTask)
+    }
 }

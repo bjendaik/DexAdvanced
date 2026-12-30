@@ -1,6 +1,7 @@
 <resources>
     <string name="ws_title">Workspace Manager</string>
     <string name="ws_profiles">Profiles</string>
+    <string name="ws_auto_launch_dex">Auto-launch on DeX entry</string>
     <string name="ws_create_profile">Create profile</string>
     <string name="ws_edit_profile">Edit profile</string>
     <string name="ws_rename_profile">Rename profile</string>

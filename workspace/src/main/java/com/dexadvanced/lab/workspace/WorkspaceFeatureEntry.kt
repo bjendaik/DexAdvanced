@@ -29,6 +29,7 @@ import com.dexadvanced.bridge.OverviewCardState
 import com.dexadvanced.bridge.OverviewItem
 import com.dexadvanced.shizuku.ShizukuStatus
 import com.dexadvanced.workspace.R
+import com.dexadvanced.workspace.WorkspaceAutoLaunchManager
 import com.dexadvanced.workspace.WorkspaceClient
 import com.dexadvanced.workspace.WorkspaceController
 import com.dexadvanced.workspace.WorkspacePanel
@@ -38,23 +39,32 @@ class WorkspaceFeatureEntry : ModularFeature {
     override val id: String = WorkspaceClient.MODULE_ID
 
     override fun onHostCreate(host: HostContext, savedInstanceState: Bundle?) {
+        WorkspaceAutoLaunchManager.attach(host.activity)
         WorkspaceController.ensureInitialized(host.activity)
     }
 
     override fun onHostResume(host: HostContext) {
+        WorkspaceAutoLaunchManager.attach(host.activity)
         WorkspaceController.refreshEnvironment(host.activity)
     }
 
     override fun onShizukuChanged(context: Context, status: ShizukuStatus) {
+        WorkspaceAutoLaunchManager.onShizukuUpdated(context, status)
         WorkspaceController.refreshEnvironment(context)
     }
 
     override fun onDisplaysChanged(context: Context) {
+        WorkspaceAutoLaunchManager.onDisplaysUpdated(context)
         WorkspaceController.refreshEnvironment(context)
     }
 
     override suspend fun prepareForPackageChange(context: Context) {
         WorkspaceController.teardownForPackageChange()
+    }
+
+    override fun onPackageChangeFinished(host: HostContext) {
+        WorkspaceAutoLaunchManager.attach(host.activity)
+        WorkspaceController.ensureInitialized(host.activity)
     }
 
     override suspend fun prepareForRemoval(context: Context) {

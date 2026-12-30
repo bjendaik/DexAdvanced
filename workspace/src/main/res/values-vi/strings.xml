@@ -1,6 +1,7 @@
 <resources>
     <string name="ws_title">Không gian làm việc</string>
     <string name="ws_profiles">Hồ sơ</string>
+    <string name="ws_auto_launch_dex">Tự mở khi vào DeX</string>
     <string name="ws_create_profile">Tạo hồ sơ</string>
     <string name="ws_edit_profile">Chỉnh sửa hồ sơ</string>
     <string name="ws_rename_profile">Đổi tên hồ sơ</string>

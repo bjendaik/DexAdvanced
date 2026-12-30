@@ -211,6 +211,7 @@ object WorkspaceController {
 
     fun deleteProfile(context: Context, profileId: String): Result<Unit> {
         val app = context.applicationContext ?: context
+        val previousAutoLaunchId = _uiState.value.store.autoLaunchProfileId
         val nextStore = WorkspaceStore.deleteProfile(_uiState.value.store, profileId)
         val nextSelected = nextStore.profiles.firstOrNull { it.id == nextStore.selectedProfileId }
         return WorkspaceStore.save(app, nextStore).onSuccess {
@@ -220,8 +221,28 @@ object WorkspaceController {
                     draftProfile = nextSelected,
                 )
             }
+            if (previousAutoLaunchId == profileId) {
+                WorkspaceAutoLaunchManager.onAutoLaunchSettingChanged(app, enabled = false)
+            }
             recomputeStatuses(app, nextSelected)
         }
+    }
+
+    /**
+     * Immediately persists exclusive auto-launch toggle without modifying or discarding
+     * the currently edited draft profile or changing profile selection.
+     */
+    fun setAutoLaunchProfile(context: Context, profileId: String, enabled: Boolean): Result<Unit> {
+        val app = context.applicationContext ?: context
+        val nextStore = WorkspaceStore.setAutoLaunchProfile(_uiState.value.store, profileId, enabled)
+        return WorkspaceStore.save(app, nextStore).onSuccess {
+            _uiState.update { it.copy(store = nextStore) }
+            WorkspaceAutoLaunchManager.onAutoLaunchSettingChanged(app, enabled = nextStore.autoLaunchProfileId != null)
+        }
+    }
+
+    fun recordLaunchReport(report: WorkspaceLaunchReport) {
+        _uiState.update { it.copy(lastLaunchReport = report) }
     }
 
     // --- Live draft editing (persisted explicitly on Save Layout) ---
@@ -362,10 +383,12 @@ object WorkspaceController {
                 draftProfile = selected,
             )
         }
+        WorkspaceAutoLaunchManager.onAutoLaunchSettingChanged(app, enabled = restored.autoLaunchProfileId != null)
         recomputeStatuses(app, selected)
     }
 
     suspend fun teardownForPackageChange() {
+        WorkspaceAutoLaunchManager.detach()
         WorkspaceClient.disconnect()
     }
 
@@ -374,8 +397,13 @@ object WorkspaceController {
         val caps = state.capabilities
         val report = state.lastLaunchReport
         return buildList {
-            add("workspace.version=0.1.0-dev.1")
-            add("workspace.profiles=${state.store.profiles.size},selectedApps=${state.selectedProfile?.apps?.size ?: 0}")
+            add("workspace.version=0.1.0-dev.2")
+            add(
+                "workspace.profiles=${state.store.profiles.size}," +
+                    "selectedApps=${state.selectedProfile?.apps?.size ?: 0}," +
+                    "autoLaunchSet=${state.store.autoLaunchProfileId != null}",
+            )
+            add("workspace.autoLaunch=${WorkspaceAutoLaunchManager.lastDiagnostic()}")
             add("workspace.displays=${state.liveDisplays.size},dexDisplays=${state.liveDisplays.count { it.kind.isDexCapable }}")
             add("workspace.bind=${WorkspaceClient.lastBindDiagnostic()}")
             add(
@@ -390,6 +418,13 @@ object WorkspaceController {
                 val summary = report.results.groupingBy { it.outcome.name }.eachCount()
                     .entries.joinToString(",") { "${it.key}:${it.value}" }
                 add("workspace.lastLaunch=d${report.targetDisplayId},ms=${report.durationMs},outcomes={$summary}")
+                report.results.filter { it.outcome != AppLaunchOutcome.LAUNCHED_AND_PLACED }.take(6).forEach { r ->
+                    add(
+                        "workspace.appDetail=${r.app.packageName}:${r.outcome.name}," +
+                            "mode=${r.actualWindowingMode},req=${r.requestedBounds?.toShortString() ?: "none"}," +
+                            "act=${r.actualBounds?.toShortString() ?: "none"},note=${r.detail.take(120)}",
+                    )
+                }
             }
         }
     }

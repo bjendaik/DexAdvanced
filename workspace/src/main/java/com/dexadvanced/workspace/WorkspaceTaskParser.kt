@@ -14,17 +14,20 @@ object WorkspaceTaskParser {
         Pattern.CASE_INSENSITIVE,
     )
     private val TASK_HEADER = Pattern.compile("Task\\{[0-9a-fA-F]+\\s+#(\\d+)\\s+(.*)")
+    private val CHILD_RECORD_HEADER = Pattern.compile("^(?:\\*\\s*)?(?:TaskFragment|ActivityRecord)\\{")
     private val ACTIVITY_PAIR = Pattern.compile("(?:realActivity|topActivity|A)=([A-Za-z0-9._:/-]+)")
     private val NAME_PATTERN = Pattern.compile("name=([^\\s}]+)")
     private val TYPE_PATTERN = Pattern.compile("type=([a-zA-Z0-9_]+)")
     private val MODE_PATTERN = Pattern.compile("(?:mode|windowingMode)=([a-zA-Z0-9_]+)")
-    private val BOUNDS_PATTERN = Pattern.compile("mBounds=Rect\\((-?\\d+),\\s*(-?\\d+)\\s*-\\s*(-?\\d+),\\s*(-?\\d+)\\)")
+    private val BOUNDS_PATTERN = Pattern.compile("(?<![A-Za-z])(?:mBounds|bounds)=Rect\\((-?\\d+),\\s*(-?\\d+)\\s*-\\s*(-?\\d+),\\s*(-?\\d+)\\)")
     private val ROOT_TASK_ID_PATTERN = Pattern.compile("rootTaskId=(\\d+)")
     private val TASK_DISPLAY_ID_PATTERN = Pattern.compile("\\bdisplayId\\s*[=:]\\s*(\\d+)\\b")
     private val VISIBLE_PATTERN = Pattern.compile("\\bvisible=(true|false)\\b")
     private val VISIBLE_REQ_PATTERN = Pattern.compile("\\bvisibleRequested=(true|false)\\b")
     private val IS_LEAF_PATTERN = Pattern.compile("isLeafTask=(true|false)")
     private val RESIZE_MODE_PATTERN = Pattern.compile("mResizeMode=([A-Z0-9_]+)|resizeMode=([A-Z0-9_]+)")
+    private val MIN_WIDTH_PATTERN = Pattern.compile("\\bm?MinWidth=(-?\\d+)\\b", Pattern.CASE_INSENSITIVE)
+    private val MIN_HEIGHT_PATTERN = Pattern.compile("\\bm?MinHeight=(-?\\d+)\\b", Pattern.CASE_INSENSITIVE)
 
     // dumpsys window displays patterns
     private val WINDOW_DISPLAY_HEADER = Pattern.compile("^DISPLAY CONTENTS.*|^Display: mDisplayId=(\\d+)")
@@ -36,7 +39,7 @@ object WorkspaceTaskParser {
         Pattern.CASE_INSENSITIVE,
     )
 
-    const val BOUNDS_TOLERANCE_PX = 48
+    const val BOUNDS_TOLERANCE_PX = 56
 
     data class ParsedTask(
         val taskId: Int,
@@ -52,10 +55,18 @@ object WorkspaceTaskParser {
         val resizeMode: String,
         val isDeskOrContainer: Boolean,
         val isMinimizedDesk: Boolean,
+        val isLeafTask: Boolean = true,
+        val minWidth: Int = -1,
+        val minHeight: Int = -1,
     ) {
+        /** Visible/active leaf standard user task (excludes containers and MinimizedDesk). */
         val isStandardUserTask: Boolean
-            get() = !isDeskOrContainer &&
-                !isMinimizedDesk &&
+            get() = isLeafStandardTask && !isMinimizedDesk
+
+        /** Any leaf standard user task, including tasks currently inside MinimizedDesk. */
+        val isLeafStandardTask: Boolean
+            get() = isLeafTask &&
+                !isDeskOrContainer &&
                 type.equals("standard", ignoreCase = true) &&
                 packageName.isNotEmpty()
     }
@@ -96,6 +107,9 @@ object WorkspaceTaskParser {
         var isMinimizedDesk = false
         var leafTaskFlag = true
         var seenLeafFlag = false
+        var inChildRecord = false
+        var minWidth = -1
+        var minHeight = -1
 
         fun flush() {
             val resolvedDisplay = if (curTaskDisplay >= 0) curTaskDisplay else currentDisplay
@@ -124,6 +138,9 @@ object WorkspaceTaskParser {
                 resizeMode = resizeMode,
                 isDeskOrContainer = isContainer,
                 isMinimizedDesk = isMinimizedDesk || (rootTaskId in minimizedDeskIds),
+                isLeafTask = !isContainer && leafTaskFlag,
+                minWidth = minWidth,
+                minHeight = minHeight,
             )
         }
 
@@ -135,6 +152,7 @@ object WorkspaceTaskParser {
                 taskId = -1
                 curTaskDisplay = -1
                 currentDisplay = -1
+                inChildRecord = false
                 continue
             }
 
@@ -144,6 +162,7 @@ object WorkspaceTaskParser {
                 taskId = -1
                 curTaskDisplay = -1
                 currentDisplay = dm.group(1)?.toIntOrNull() ?: -1
+                inChildRecord = false
                 continue
             }
 
@@ -159,12 +178,15 @@ object WorkspaceTaskParser {
                 mode = extractString(MODE_PATTERN, rest).ifEmpty { "unknown" }
                 bounds = extractBounds(rest)
                 resizeMode = extractResizeMode(rest)
+                minWidth = extractInt(MIN_WIDTH_PATTERN, rest, -1)
+                minHeight = extractInt(MIN_HEIGHT_PATTERN, rest, -1)
                 val visStr = extractString(VISIBLE_PATTERN, rest)
                 visibleSeen = visStr.isNotEmpty()
                 visible = visStr.equals("true", ignoreCase = true)
                 val leafStr = extractString(IS_LEAF_PATTERN, rest)
                 seenLeafFlag = leafStr.isNotEmpty()
                 leafTaskFlag = if (seenLeafFlag) leafStr.equals("true", ignoreCase = true) else true
+                inChildRecord = false
                 val name = extractString(NAME_PATTERN, rest)
                 val lowerRest = rest.lowercase(Locale.ROOT)
                 isMinimizedDesk = name.equals("minimizeddesk", ignoreCase = true) || lowerRest.contains("minimizeddesk")
@@ -174,6 +196,27 @@ object WorkspaceTaskParser {
             }
 
             if (taskId <= 0) continue
+
+            // Entering a child TaskFragment (e.g. Samsung Settings split-pane) or ActivityRecord:
+            // never let child bounds/mode/visibility overwrite the parent leaf Task's properties.
+            if (CHILD_RECORD_HEADER.matcher(line).find()) {
+                inChildRecord = true
+                if (component.isEmpty()) {
+                    val foundComp = extractString(ACTIVITY_PAIR, line)
+                    if (foundComp.isNotEmpty()) component = foundComp
+                }
+                continue
+            }
+
+            if (inChildRecord) {
+                // Only fill missing component from child ActivityRecord if Task header lacked realActivity/A=.
+                if (component.isEmpty()) {
+                    val foundComp = extractString(ACTIVITY_PAIR, line)
+                    if (foundComp.isNotEmpty()) component = foundComp
+                }
+                continue
+            }
+
             if (curTaskDisplay < 0) {
                 val attrDisp = extractInt(TASK_DISPLAY_ID_PATTERN, line, -1)
                 if (attrDisp >= 0) curTaskDisplay = attrDisp
@@ -185,6 +228,8 @@ object WorkspaceTaskParser {
                 if (m.isNotEmpty()) mode = m
             }
             if (resizeMode.isEmpty()) resizeMode = extractResizeMode(line)
+            if (minWidth < 0) minWidth = extractInt(MIN_WIDTH_PATTERN, line, -1)
+            if (minHeight < 0) minHeight = extractInt(MIN_HEIGHT_PATTERN, line, -1)
             if (!visibleSeen) {
                 val visStr = extractString(VISIBLE_PATTERN, line)
                 if (visStr.isNotEmpty()) {
@@ -494,21 +539,39 @@ object WorkspaceTaskParser {
     }
 
     /**
-     * Finds the best existing running standard task for [packageName] to reuse without duplication.
-     * Prefers tasks already on [preferredDisplayId], non-minimized first.
+     * Finds the best existing running leaf standard task for [packageName] to reuse without duplication.
+     * Includes minimized tasks (at lower priority) so minimized apps on DeX can be restored & resized
+     * instead of launching duplicate tasks. Never returns a Desk container or non-leaf task.
      */
     fun findReusableTask(
         tasks: List<ParsedTask>,
         packageName: String,
         preferredDisplayId: Int,
     ): ParsedTask? {
-        val matches = tasks.filter { it.isStandardUserTask && it.packageName == packageName }
+        val matches = tasks.filter { it.isLeafStandardTask && it.packageName == packageName }
         if (matches.isEmpty()) return null
         return matches.firstOrNull { it.displayId == preferredDisplayId && it.visible && !it.isMinimizedDesk }
             ?: matches.firstOrNull { it.displayId == preferredDisplayId && !it.isMinimizedDesk }
             ?: matches.firstOrNull { it.displayId == preferredDisplayId }
             ?: matches.firstOrNull { it.visible && !it.isMinimizedDesk }
+            ?: matches.firstOrNull { !it.isMinimizedDesk }
             ?: matches.first()
+    }
+
+    /** Finds a specific leaf standard task by exact [taskId], never matching a Desk container. */
+    fun findLeafTaskById(tasks: List<ParsedTask>, taskId: Int): ParsedTask? =
+        tasks.firstOrNull { it.taskId == taskId && it.isLeafStandardTask }
+
+    fun boundsMatches(
+        requested: PixelRect,
+        actual: PixelRect?,
+        tolerancePx: Int = BOUNDS_TOLERANCE_PX,
+    ): Boolean = actual != null && rectWithinTolerance(requested, actual, tolerancePx)
+
+    fun boundsChanged(before: PixelRect?, after: PixelRect?): Boolean {
+        if (after == null) return false
+        if (before == null) return true
+        return before != after
     }
 
     fun splitComponent(component: String): Pair<String, String> {

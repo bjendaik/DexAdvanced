@@ -283,10 +283,11 @@ data class WorkspaceProfile(
 data class WorkspaceStoreState(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val selectedProfileId: String? = null,
+    val autoLaunchProfileId: String? = null,
     val profiles: List<WorkspaceProfile> = emptyList(),
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
     }
 }
 

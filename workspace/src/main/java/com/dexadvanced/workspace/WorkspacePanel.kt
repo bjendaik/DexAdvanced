@@ -37,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +59,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -204,9 +207,14 @@ internal fun WorkspacePanel(
                     modifier = paneModifier,
                     profiles = state.store.profiles,
                     selectedProfileId = selectedProfile?.id,
+                    autoLaunchProfileId = state.store.autoLaunchProfileId,
                     draftAppCountOverride = selectedProfile?.let { it.id to it.apps.size },
                     cardBorder = cardBorder,
+                    tooltip = tooltip,
                     onSelectProfile = { WorkspaceController.selectProfile(context, it) },
+                    onToggleAutoLaunch = { profileId, enabled ->
+                        WorkspaceController.setAutoLaunchProfile(context, profileId, enabled)
+                    },
                     onCreateProfile = { showCreateDialog = true },
                 )
             }
@@ -418,11 +426,15 @@ private fun ProfilesListCard(
     modifier: Modifier,
     profiles: List<WorkspaceProfile>,
     selectedProfileId: String?,
+    autoLaunchProfileId: String?,
     draftAppCountOverride: Pair<String, Int>?,
     cardBorder: Color,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit,
     onSelectProfile: (String) -> Unit,
+    onToggleAutoLaunch: (profileId: String, enabled: Boolean) -> Unit,
     onCreateProfile: () -> Unit,
 ) {
+    val autoLaunchLabel = stringResource(R.string.ws_auto_launch_dex)
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(CARD_CORNER),
@@ -461,6 +473,7 @@ private fun ProfilesListCard(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     profiles.forEach { profile ->
                         val isSelected = profile.id == selectedProfileId
+                        val isAutoLaunch = profile.id == autoLaunchProfileId
                         val appCount = if (draftAppCountOverride?.first == profile.id) {
                             draftAppCountOverride.second
                         } else {
@@ -526,6 +539,17 @@ private fun ProfilesListCard(
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                tooltip(autoLaunchLabel) {
+                                    Switch(
+                                        checked = isAutoLaunch,
+                                        onCheckedChange = { checked ->
+                                            onToggleAutoLaunch(profile.id, checked)
+                                        },
+                                        modifier = Modifier.semantics {
+                                            contentDescription = "$autoLaunchLabel: ${profile.name}"
+                                        },
                                     )
                                 }
                             }
