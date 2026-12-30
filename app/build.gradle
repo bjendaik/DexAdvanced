@@ -103,3 +103,44 @@ dependencies {
     debugImplementation platform('androidx.compose:compose-bom:2025.02.00')
     debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }
+
+def addModulePackageIdHex = providers.gradleProperty('labAddModulePackageId').getOrNull()
+if (addModulePackageIdHex) {
+    if (!addModuleId) {
+        throw new GradleException('labAddModulePackageId requires labAddModuleId')
+    }
+    if (!(addModulePackageIdHex ==~ /0x[0-9a-fA-F]{2}/)) {
+        throw new GradleException("Invalid labAddModulePackageId: ${addModulePackageIdHex}")
+    }
+    def targetPackageId = Integer.parseInt(addModulePackageIdHex.substring(2), 16)
+    if (targetPackageId < 0x80 || targetPackageId > 0xfe) {
+        throw new GradleException("labAddModulePackageId must be in 0x80..0xfe: ${addModulePackageIdHex}")
+    }
+    def targetModulePath = ':' + addModuleId
+    tasks.matching { it.name.endsWith('FeatureSetMetadata') }.configureEach { metadataTask ->
+        metadataTask.inputs.property('labAddModuleId', addModuleId)
+        metadataTask.inputs.property('labAddModulePackageId', addModulePackageIdHex.toLowerCase(java.util.Locale.ROOT))
+        metadataTask.outputs.cacheIf { false }
+        metadataTask.doLast {
+            def outFile = metadataTask.outputs.files.files.find { it.isFile() && it.name.endsWith('.json') }
+            if (outFile == null) {
+                throw new GradleException("FeatureSetMetadata output JSON not found in ${metadataTask.name}")
+            }
+            def parsed = new groovy.json.JsonSlurper().parse(outFile)
+            if (!(parsed instanceof List)) {
+                throw new GradleException("Unexpected FeatureSetMetadata format in ${outFile}")
+            }
+            def targetEntry = parsed.find { it instanceof Map && it.modulePath == targetModulePath }
+            if (targetEntry == null) {
+                throw new GradleException("Module ${targetModulePath} not found in ${outFile}")
+            }
+            def conflict = parsed.find { it instanceof Map && it.modulePath != targetModulePath && it.resOffset == targetPackageId }
+            if (conflict != null) {
+                throw new GradleException("Package ID ${addModulePackageIdHex} collides with ${conflict.modulePath} in ${outFile}")
+            }
+            targetEntry.resOffset = targetPackageId
+            outFile.setText(groovy.json.JsonOutput.toJson(parsed), 'UTF-8')
+        }
+    }
+}
+
