@@ -461,6 +461,76 @@
           }
         }
       }
+    },
+    {
+      "id": "workspace",
+      "title": "Workspace Manager",
+      "description": "Create and launch Samsung DeX application workspaces with saved target displays and window layouts.",
+      "version": "0.1.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "display.management": 1,
+        "display.dex_session": 1,
+        "diagnostics": 1
+      },
+      "resources": [],
+      "permissions": [
+        "SHIZUKU"
+      ],
+      "capabilities": [
+        "workspace.profiles",
+        "workspace.layout_launch",
+        "workspace.window_bounds"
+      ],
+      "category": "display",
+      "entryClass": "com.dexadvanced.lab.workspace.WorkspaceFeatureEntry",
+      "iconName": "ic_workspace",
+      "titleTranslations": {
+        "en": "Workspace Manager",
+        "vi": "Không gian làm việc"
+      },
+      "descriptionTranslations": {
+        "en": "Create and launch Samsung DeX application workspaces with saved target displays and window layouts.",
+        "vi": "Tạo và mở các không gian làm việc trên Samsung DeX với màn hình đích và bố cục cửa sổ đã lưu."
+      },
+      "filename": "DexAdvanced-workspace.apk",
+      "size": 1022058,
+      "sha256": "f9563a7576a6d95853d076e29cafb5a186ee279a2433fc6dd54e15fde6cc8537",
+      "releaseNotes": {
+        "version": "0.1.0",
+        "releaseDate": "2026-12-30",
+        "translations": {
+          "en": {
+            "features": [
+              "Workspace profile management (create, edit, duplicate, delete, and remember selected profile).",
+              "Supports up to 5 apps per profile with drag-to-reorder and arrow reordering.",
+              "Configurable window layouts (Fullscreen, Two columns, Three columns, One main and two secondary, Four windows, and Custom) with target display selection.",
+              "Dual-pass workspace launching and placement verification for reliable window positioning on Samsung DeX.",
+              "Exclusive per-profile auto-launch on Samsung DeX entry with readiness checks and a 3-second settle delay.",
+              "Minimizes visible app windows on the target DeX display to the taskbar before both manual and automatic workspace launches without closing apps or affecting the phone display.",
+              "Responsive Material 3 UI synced with DexAdvanced, bilingual VI/EN localization and tooltips, and TXT diagnostic report export."
+            ],
+            "fixes": [],
+            "improvements": []
+          },
+          "vi": {
+            "features": [
+              "Quản lý hồ sơ không gian làm việc (tạo, chỉnh sửa, sao chép, xóa và ghi nhớ hồ sơ đang chọn).",
+              "Hỗ trợ tối đa 5 ứng dụng mỗi hồ sơ với kéo thả và nút mũi tên sắp xếp thứ tự.",
+              "Thiết lập bố cục cửa sổ (Toàn màn hình, Hai cột, Ba cột, Một chính hai phụ, Bốn cửa sổ và Tùy chỉnh) cùng lựa chọn màn hình đích.",
+              "Mở không gian bằng cơ chế hai lượt giúp khôi phục và sắp xếp chính xác vị trí cửa sổ trên Samsung DeX.",
+              "Tự động mở hồ sơ khi vào Samsung DeX với kiểm tra sẵn sàng và delay 3 giây.",
+              "Thu nhỏ các cửa sổ đang hiển thị trên màn hình DeX đích xuống thanh tác vụ trước khi mở không gian thủ công hoặc tự động mà không đóng ứng dụng hay ảnh hưởng màn hình điện thoại.",
+              "Giao diện responsive Material 3 đồng bộ DexAdvanced, ngôn ngữ và tooltip song ngữ VI/EN cùng hỗ trợ xuất báo cáo chẩn đoán TXT."
+            ],
+            "fixes": [],
+            "improvements": []
+          }
+        }
+      }
     }
   ]
 }
