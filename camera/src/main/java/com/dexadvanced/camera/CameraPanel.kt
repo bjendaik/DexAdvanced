@@ -24,9 +24,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -693,22 +695,8 @@ class CameraPanel(private val host: ComponentActivity) {
                             flipH = flipH,
                             flipV = flipV,
                             scaleMode = scaleMode,
-                            userPaused = userPaused,
-                            overlayActive = overlayActive,
-                            hasSources = sources.isNotEmpty(),
-                            needsUsbPermission = selectedSource?.backend == CameraBackend.USB_UVC && !hasUsbPermission,
-                            hasOverlayPermission = hasOverlayPermission,
-                            canOpenFloating = canOpenFloating,
                             cardBorder = cardBorder,
                             tooltip = tooltip,
-                            onStartStop = {
-                                if (userPaused) {
-                                    requestStartInline()
-                                } else {
-                                    userPaused = true
-                                }
-                            },
-                            onFloatingWindow = { requestStartOverlay() },
                             onRotate = {
                                 val nextRot = CameraGeometry.nextRotation(userRotation)
                                 userRotation = nextRot
@@ -918,7 +906,11 @@ class CameraPanel(private val host: ComponentActivity) {
                             showFpsSelector = showFpsSelector,
                             availableFps = availableFps,
                             selectedFps = selectedFps,
+                            userPaused = userPaused,
                             overlayActive = overlayActive,
+                            hasUsbPermission = hasUsbPermission,
+                            hasOverlayPermission = hasOverlayPermission,
+                            canOpenFloating = canOpenFloating,
                             onSelectSource = { selectSource(it) },
                             onQuickSwitchSource = {
                                 val next = engine.nextSwitchableSource(selectedSource?.sourceId, sources)
@@ -953,6 +945,14 @@ class CameraPanel(private val host: ComponentActivity) {
                                 selectedSource?.let { prefs.saveFps(it.preferenceKey, fps) }
                                 if (!userPaused) sessionNonce++
                             },
+                            onStartStop = {
+                                if (userPaused) {
+                                    requestStartInline()
+                                } else {
+                                    userPaused = true
+                                }
+                            },
+                            onFloatingWindow = { requestStartOverlay() },
                         )
                     },
                 )
@@ -1033,9 +1033,9 @@ private fun ResponsiveCameraLayout(
                 controlsPlaceable.placeRelative(stageW + hGap, 0)
             }
         } else {
-            val minStageH = 340.dp.roundToPx()
-            val maxStageH = 540.dp.roundToPx()
-            val stageH = (targetH * 0.72f).roundToInt().coerceIn(minStageH, maxStageH)
+            val minStageH = 300.dp.roundToPx()
+            val maxStageH = 520.dp.roundToPx()
+            val stageH = (targetH * 0.68f).roundToInt().coerceIn(minStageH, maxStageH)
             val stagePlaceable = stageMeasurable.measure(
                 Constraints(
                     minWidth = totalW,
@@ -1071,16 +1071,8 @@ private fun CameraStageCard(
     flipH: Boolean,
     flipV: Boolean,
     scaleMode: CameraScaleMode,
-    userPaused: Boolean,
-    overlayActive: Boolean,
-    hasSources: Boolean,
-    needsUsbPermission: Boolean,
-    hasOverlayPermission: Boolean,
-    canOpenFloating: Boolean,
     cardBorder: Color,
     tooltip: @Composable (String, @Composable () -> Unit) -> Unit,
-    onStartStop: () -> Unit,
-    onFloatingWindow: () -> Unit,
     onRotate: () -> Unit,
     onToggleFlipH: () -> Unit,
     onToggleFlipV: () -> Unit,
@@ -1088,8 +1080,6 @@ private fun CameraStageCard(
     viewportContent: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val actionButtonShape = ButtonDefaults.shape
-    val actionButtonPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
     Card(
         modifier = Modifier.fillMaxSize(),
         shape = RoundedCornerShape(CARD_CORNER),
@@ -1126,105 +1116,6 @@ private fun CameraStageCard(
                 contentAlignment = Alignment.Center,
             ) {
                 viewportContent()
-            }
-
-            // Equal-width primary/secondary action row directly beneath the camera preview
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    tooltip(stringResource(R.string.tip_cam_start_stop)) {
-                        val primaryLabel = when {
-                            !userPaused -> stringResource(R.string.z_cam_stop_camera)
-                            needsUsbPermission -> stringResource(R.string.uvc_grant_usb_permission)
-                            else -> stringResource(R.string.z_cam_start_camera)
-                        }
-                        Button(
-                            onClick = onStartStop,
-                            enabled = !overlayActive && hasSources,
-                            shape = actionButtonShape,
-                            contentPadding = actionButtonPadding,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .focusProperties { canFocus = false },
-                        ) {
-                            Text(
-                                text = primaryLabel,
-                                maxLines = 2,
-                                textAlign = TextAlign.Center,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-
-                Box(modifier = Modifier.weight(1f)) {
-                    tooltip(stringResource(R.string.tip_cam_pip)) {
-                        val floatingLabel = stringResource(
-                            if (overlayActive) R.string.cam_pip_active_button else R.string.cam_pip_button,
-                        )
-                        val buttonModifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .tutorialAnchor("camera:pip")
-                            .focusProperties { canFocus = false }
-                        if (overlayActive) {
-                            FilledTonalButton(
-                                onClick = onFloatingWindow,
-                                enabled = canOpenFloating,
-                                shape = actionButtonShape,
-                                contentPadding = actionButtonPadding,
-                                modifier = buttonModifier,
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_cam_pip),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = floatingLabel,
-                                    maxLines = 2,
-                                    textAlign = TextAlign.Center,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = onFloatingWindow,
-                                enabled = canOpenFloating,
-                                shape = actionButtonShape,
-                                contentPadding = actionButtonPadding,
-                                border = BorderStroke(CARD_BORDER_WIDTH, cardBorder),
-                                modifier = buttonModifier,
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_cam_pip),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = floatingLabel,
-                                    maxLines = 2,
-                                    textAlign = TextAlign.Center,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (!hasOverlayPermission && canOpenFloating && !overlayActive) {
-                Text(
-                    text = stringResource(R.string.cam_pip_need_permission),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
 
             // Compact Bottom Toolbar: Rotate, Flip H, Flip V, Fit/Fill/Stretch
@@ -1296,14 +1187,22 @@ private fun CameraControlsCard(
     showFpsSelector: Boolean,
     availableFps: List<CameraFpsRange>,
     selectedFps: CameraFpsRange?,
+    userPaused: Boolean,
     overlayActive: Boolean,
+    hasUsbPermission: Boolean,
+    hasOverlayPermission: Boolean,
+    canOpenFloating: Boolean,
     onSelectSource: (CameraSourceDescriptor) -> Unit,
     onQuickSwitchSource: () -> Unit,
     onSelectResolution: (CameraResolution) -> Unit,
     onSelectFormat: (CameraStreamFormat) -> Unit,
     onSelectFps: (CameraFpsRange) -> Unit,
+    onStartStop: () -> Unit,
+    onFloatingWindow: () -> Unit,
 ) {
     val context = LocalContext.current
+    val actionButtonShape = ButtonDefaults.shape
+    val actionButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
     var sourceMenuOpen by remember { mutableStateOf(false) }
     var resolutionMenuOpen by remember { mutableStateOf(false) }
     var formatMenuOpen by remember { mutableStateOf(false) }
@@ -1495,6 +1394,122 @@ private fun CameraControlsCard(
                         }
                     }
                 }
+            }
+
+            Spacer(Modifier.height(2.dp))
+
+            // Equal-width 50:50 action row at the bottom of the Camera settings card
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    propagateMinConstraints = true,
+                ) {
+                    tooltip(stringResource(R.string.tip_cam_start_stop)) {
+                        val primaryLabel = when {
+                            !userPaused -> stringResource(R.string.z_cam_stop_camera)
+                            selectedSource?.backend == CameraBackend.USB_UVC && !hasUsbPermission ->
+                                stringResource(R.string.uvc_grant_usb_permission)
+                            else -> stringResource(R.string.z_cam_start_camera)
+                        }
+                        Button(
+                            onClick = onStartStop,
+                            enabled = !overlayActive && sources.isNotEmpty(),
+                            shape = actionButtonShape,
+                            contentPadding = actionButtonPadding,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight()
+                                .heightIn(min = 48.dp)
+                                .focusProperties { canFocus = false },
+                        ) {
+                            Text(
+                                text = primaryLabel,
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    propagateMinConstraints = true,
+                ) {
+                    tooltip(stringResource(R.string.tip_cam_pip)) {
+                        val floatingLabel = stringResource(
+                            if (overlayActive) R.string.cam_pip_active_button else R.string.cam_pip_button,
+                        )
+                        val buttonModifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight()
+                            .heightIn(min = 48.dp)
+                            .tutorialAnchor("camera:pip")
+                            .focusProperties { canFocus = false }
+                        if (overlayActive) {
+                            FilledTonalButton(
+                                onClick = onFloatingWindow,
+                                enabled = canOpenFloating,
+                                shape = actionButtonShape,
+                                contentPadding = actionButtonPadding,
+                                modifier = buttonModifier,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_cam_pip),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = floatingLabel,
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = onFloatingWindow,
+                                enabled = canOpenFloating,
+                                shape = actionButtonShape,
+                                contentPadding = actionButtonPadding,
+                                border = BorderStroke(CARD_BORDER_WIDTH, cardBorder),
+                                modifier = buttonModifier,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_cam_pip),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = floatingLabel,
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!hasOverlayPermission && canOpenFloating && !overlayActive) {
+                Text(
+                    text = stringResource(R.string.cam_pip_need_permission),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

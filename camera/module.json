@@ -1,23 +1,25 @@
 {
   "id": "camera",
   "title": "Camera Viewer",
-  "version": "0.2.0-dev.4",
+  "version": "0.2.0-dev.5",
   "releaseNotes": {
-    "version": "0.2.0-dev.4",
+    "version": "0.2.0-dev.5",
     "releaseDate": "2026-12-30",
     "translations": {
       "en": {
         "features": [],
         "fixes": [],
         "improvements": [
-          "Streamlined the interface by removing the camera status line and placing the two control buttons on the same row."
+          "Improved the layout by moving both action buttons into the Camera settings card.",
+          "Increased the available camera preview area."
         ]
       },
       "vi": {
         "features": [],
         "fixes": [],
         "improvements": [
-          "Tinh gọn giao diện bằng cách loại bỏ dòng trạng thái camera và bố trí hai nút điều khiển trên cùng một hàng."
+          "Tối ưu bố cục giao diện bằng cách chuyển hai nút điều khiển vào layout Camera.",
+          "Tăng diện tích hiển thị hình ảnh camera."
         ]
       }
     }
