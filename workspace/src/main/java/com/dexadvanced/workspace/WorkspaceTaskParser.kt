@@ -8,9 +8,13 @@ import java.util.regex.Pattern
  * `dumpsys window displays`, plus honest post-launch task outcome classification.
  */
 object WorkspaceTaskParser {
-    private val DISPLAY_HEADER = Pattern.compile("^Display #(\\d+)\\b")
+    private val DISPLAY_HEADER = Pattern.compile("^Display(?:\\s+#|:\\s*mDisplayId=)(\\d+)\\b")
     private val NON_HIERARCHY_SECTION = Pattern.compile(
         "^(?:Resumed activities|Recent tasks|Last reported|VisibleActivityProcess|KeyguardController|LockTaskController|ACTIVITY MANAGER RECENT TASKS|DesktopUserRepositories|RootTaskDesksOrganizer|TaskOrganizer)",
+        Pattern.CASE_INSENSITIVE,
+    )
+    private val DESK_ORGANIZER_SECTION = Pattern.compile(
+        "^(?:DesktopUserRepositories|RootTaskDesksOrganizer)\\b",
         Pattern.CASE_INSENSITIVE,
     )
     private val TASK_HEADER = Pattern.compile("Task\\{[0-9a-fA-F]+\\s+#(\\d+)\\s+(.*)")
@@ -25,7 +29,7 @@ object WorkspaceTaskParser {
     private val MODE_PATTERN = Pattern.compile("(?:mode|windowingMode)=([a-zA-Z0-9_]+)")
     private val BOUNDS_PATTERN = Pattern.compile("(?<![A-Za-z])(?:mBounds|bounds)=Rect\\((-?\\d+),\\s*(-?\\d+)\\s*-\\s*(-?\\d+),\\s*(-?\\d+)\\)")
     private val ROOT_TASK_ID_PATTERN = Pattern.compile("rootTaskId=(\\d+)")
-    private val TASK_DISPLAY_ID_PATTERN = Pattern.compile("\\bdisplayId\\s*[=:]\\s*(\\d+)\\b")
+    private val TASK_DISPLAY_ID_PATTERN = Pattern.compile("\\bm?DisplayId\\s*[=:]\\s*(\\d+)\\b", Pattern.CASE_INSENSITIVE)
     private val VISIBLE_PATTERN = Pattern.compile("\\bvisible=(true|false)\\b")
     private val VISIBLE_REQ_PATTERN = Pattern.compile("\\bvisibleRequested=(true|false)\\b")
     private val MAXIMIZED_PATTERN = Pattern.compile("\\b(?:isMaximized|maximized)=(true|false)\\b", Pattern.CASE_INSENSITIVE)
@@ -33,6 +37,11 @@ object WorkspaceTaskParser {
     private val RESIZE_MODE_PATTERN = Pattern.compile("mResizeMode=([A-Z0-9_]+)|resizeMode=([A-Z0-9_]+)")
     private val MIN_WIDTH_PATTERN = Pattern.compile("\\bm?MinWidth=(-?\\d+)\\b", Pattern.CASE_INSENSITIVE)
     private val MIN_HEIGHT_PATTERN = Pattern.compile("\\bm?MinHeight=(-?\\d+)\\b", Pattern.CASE_INSENSITIVE)
+    private val EXPLICIT_DESK_ID_PATTERN = Pattern.compile("\\b(?:activeDeskId|deskId)\\s*[=:]\\s*(\\d+)\\b", Pattern.CASE_INSENSITIVE)
+    private val DESK_NAME_PATTERN = Pattern.compile("^(?:desk(?:[_#-]?\\d+)?|desktop(?:desk)?)$", Pattern.CASE_INSENSITIVE)
+    private val DESK_ROOT_FLAG_PATTERN = Pattern.compile("\\b(?:m?isDeskRoot|isDesk)\\s*=\\s*true\\b", Pattern.CASE_INSENSITIVE)
+    private val DESK_MINIMIZED_FLAG_PATTERN = Pattern.compile("\\b(?:minimizeddesk|isMinimizedDesk\\s*=\\s*true)\\b", Pattern.CASE_INSENSITIVE)
+    private val DESK_ORGANIZER_ENTRY = Pattern.compile("\\bDesk\\s*[#=:]\\s*(\\d+)\\b", Pattern.CASE_INSENSITIVE)
 
     // dumpsys window displays patterns
     private val WINDOW_DISPLAY_HEADER = Pattern.compile("^DISPLAY CONTENTS.*|^Display: mDisplayId=(\\d+)")
@@ -44,7 +53,28 @@ object WorkspaceTaskParser {
         Pattern.CASE_INSENSITIVE,
     )
 
+    // dumpsys window windows / displays patterns (read-only WindowManager state; sanitized titles only)
+    private val WINDOW_ENTRY_HEADER = Pattern.compile("^Window\\s+#\\d+\\s+Window\\{[0-9a-fA-F]+\\s+u\\d+\\s+([^}]+)\\}")
+    private val WINDOW_DISPLAY_ID = Pattern.compile("\\bmDisplayId\\s*=\\s*(\\d+)\\b")
+    private val WINDOW_TASK_ID = Pattern.compile("\\b(?:taskId\\s*=\\s*|mTaskId\\s*=\\s*|\\bt)(\\d+)\\b")
+    private val WINDOW_FRAME = Pattern.compile("\\b(?:mFrame|frame)=\\[(-?\\d+),(-?\\d+)\\]\\[(-?\\d+),(-?\\d+)\\]")
+    private val WINDOW_DRAW_STATE = Pattern.compile("\\bmDrawState=([A-Z_]+)")
+    private val WINDOW_HAS_SURFACE = Pattern.compile("\\bmHasSurface=(true|false)")
+    private val WINDOW_READY_FOR_DISPLAY = Pattern.compile("\\bisReadyForDisplay\\(\\)=(true|false)")
+    private val WINDOW_LAST_HIDDEN = Pattern.compile("\\bmLastHidden=(true|false)")
+    private val WINDOW_ANIMATING_EXIT = Pattern.compile("\\bmAnimatingExit=(true|false)")
+    private val WINDOW_SYNC_STATE = Pattern.compile("\\bmSyncState=([A-Z0-9_]+)")
+    private val WINDOW_CURRENT_FOCUS = Pattern.compile("mCurrentFocus=Window\\{[^\\s]+\\s+u\\d+\\s+([^}]+)\\}")
+    private val WINDOW_FOCUSED_WINDOW = Pattern.compile("mFocusedWindow=Window\\{[^\\s]+\\s+u\\d+\\s+([^}]+)\\}")
+    private val WINDOW_FOCUSED_APP = Pattern.compile("mFocusedApp=ActivityRecord\\{[^\\s]+\\s+u\\d+\\s+([A-Za-z0-9._$]+/[A-Za-z0-9._$]+)")
+    private val WINDOW_APP_TRANSITION_STATE = Pattern.compile("\\bmAppTransitionState=([A-Z_]+)")
+    private val WINDOW_IN_TRANSITION = Pattern.compile("\\b(?:inTransition|isAnimating|mTransitionRunning)=(true|false)\\b", Pattern.CASE_INSENSITIVE)
+    private val SANITIZE_COMPONENT_PATTERN = Pattern.compile("^([A-Za-z][A-Za-z0-9._$]*(?:/[A-Za-z0-9._$]+)?)")
+
     const val BOUNDS_TOLERANCE_PX = 56
+    const val WINDOW_FRAME_SIDE_TOLERANCE_PX = 72
+    const val WINDOW_FRAME_TOP_INSET_MAX_PX = 148
+    const val WINDOW_FRAME_TOP_EXPAND_MAX_PX = 24
 
     data class ParsedTask(
         val taskId: Int,
@@ -125,6 +155,41 @@ object WorkspaceTaskParser {
     data class PlacementClassification(
         val outcome: AppLaunchOutcome,
         val reason: String,
+    )
+
+    data class DeskParseResult(
+        val desks: List<ParsedDesk>,
+        val source: String,
+        val displayDeskCount: Int,
+        val ambiguous: Boolean,
+    )
+
+    data class ParsedWindowState(
+        val displayId: Int,
+        val taskId: Int,
+        val component: String,
+        val packageName: String,
+        val frame: PixelRect?,
+        val focused: Boolean,
+        val hasSurface: Boolean? = null,
+        val drawState: String = "",
+        val readyForDisplay: Boolean? = null,
+        val lastHidden: Boolean? = null,
+        val animatingExit: Boolean = false,
+        val syncWaiting: Boolean = false,
+    )
+
+    data class ParsedWindowSnapshot(
+        val readable: Boolean,
+        val focusedByDisplay: Map<Int, String> = emptyMap(),
+        val transitionActiveByDisplay: Map<Int, Boolean> = emptyMap(),
+        val windows: List<ParsedWindowState> = emptyList(),
+    )
+
+    data class WindowFrameEvaluation(
+        val status: String,
+        val offsetX: Int = 0,
+        val offsetY: Int = 0,
     )
 
     fun parseActiveTasks(dumpsysOutput: String): List<ParsedTask> {
@@ -291,8 +356,13 @@ object WorkspaceTaskParser {
                 inChildRecord = false
                 val name = extractString(NAME_PATTERN, rest)
                 val lowerRest = rest.lowercase(Locale.ROOT)
-                isMinimizedDesk = name.equals("minimizeddesk", ignoreCase = true) || lowerRest.contains("minimizeddesk")
-                hasDeskHint = !isMinimizedDesk && (name.equals("desk", ignoreCase = true) || lowerRest.contains("stage"))
+                isMinimizedDesk = name.equals("minimizeddesk", ignoreCase = true) ||
+                    DESK_MINIMIZED_FLAG_PATTERN.matcher(rest).find()
+                hasDeskHint = !isMinimizedDesk && (
+                    DESK_NAME_PATTERN.matcher(name).matches() ||
+                        DESK_ROOT_FLAG_PATTERN.matcher(rest).find() ||
+                        lowerRest.contains("stage")
+                    )
                 if (isMinimizedDesk && taskId > 0) minimizedDeskIds.add(taskId)
                 continue
             }
@@ -373,10 +443,10 @@ object WorkspaceTaskParser {
                 }
             }
             val lowerLine = line.lowercase(Locale.ROOT)
-            if (lowerLine.contains("isdeskroot=true") || lowerLine.contains("haschildtasks=true")) {
+            if (DESK_ROOT_FLAG_PATTERN.matcher(line).find() || lowerLine.contains("haschildtasks=true")) {
                 hasDeskHint = true
             }
-            if (lowerLine.contains("minimizeddesk")) {
+            if (DESK_MINIMIZED_FLAG_PATTERN.matcher(line).find()) {
                 isMinimizedDesk = true
                 minimizedDeskIds.add(taskId)
             }
@@ -393,9 +463,22 @@ object WorkspaceTaskParser {
     }
 
     /** Parses real One UI Desktop Desk containers (never MinimizedDesk) per display. */
-    fun parseDesks(dumpsysOutput: String): List<ParsedDesk> {
-        if (dumpsysOutput.isBlank()) return emptyList()
-        val desks = LinkedHashMap<Int, ParsedDesk>()
+    fun parseDesks(dumpsysOutput: String): List<ParsedDesk> =
+        parseDesksDetailed(dumpsysOutput, targetDisplayId = -1).desks
+
+    /**
+     * Parses explicit One UI / Android DesktopMode Desk definitions with source metadata.
+     * Supports task-hierarchy containers (`name=Desk...`, `isDeskRoot=true`, `mIsDeskRoot=true`,
+     * `isDesk=true`) and explicit `RootTaskDesksOrganizer` / `DesktopUserRepositories` entries.
+     * Never infers a Desk ID from a single leaf app task's `rootTaskId`, and excludes `MinimizedDesk`.
+     */
+    fun parseDesksDetailed(dumpsysOutput: String, targetDisplayId: Int): DeskParseResult {
+        if (dumpsysOutput.isBlank()) {
+            return DeskParseResult(emptyList(), source = "none", displayDeskCount = 0, ambiguous = false)
+        }
+        val hierarchyDesks = LinkedHashMap<Int, ParsedDesk>()
+        val organizerDesks = LinkedHashMap<Int, ParsedDesk>()
+
         var currentDisplay = -1
         var curTaskDisplay = -1
         var curTaskId = -1
@@ -410,14 +493,18 @@ object WorkspaceTaskParser {
         var curMinimized = false
         var curDeskRootFlag = false
 
-        fun flush() {
+        var inOrganizerSection = false
+        var orgDisplayId = -1
+        var orgActiveDeskId = -1
+
+        fun flushHierarchy() {
             val disp = if (curTaskDisplay >= 0) curTaskDisplay else currentDisplay
             if (curTaskId <= 0 || disp < 0 || curMinimized) return
             val lowerType = curType.lowercase(Locale.ROOT)
             if (lowerType == "home" || lowerType == "recents" || lowerType == "dream") return
             if (!curIsDesk && !curDeskRootFlag) return
             if (curRootTaskId > 0 && curRootTaskId != curTaskId && !curDeskRootFlag) return
-            desks[curTaskId] = ParsedDesk(
+            hierarchyDesks[curTaskId] = ParsedDesk(
                 displayId = disp,
                 deskId = curTaskId,
                 visible = curVisible,
@@ -429,8 +516,60 @@ object WorkspaceTaskParser {
         for (raw in dumpsysOutput.lineSequence()) {
             val line = raw.trim()
             if (line.isEmpty()) continue
+
+            if (DESK_ORGANIZER_SECTION.matcher(line).find()) {
+                flushHierarchy()
+                curTaskId = -1
+                curTaskDisplay = -1
+                currentDisplay = -1
+                inOrganizerSection = true
+                orgDisplayId = -1
+                orgActiveDeskId = -1
+                continue
+            }
+
+            if (inOrganizerSection) {
+                val lowerOrg = line.lowercase(Locale.ROOT)
+                // Exit organizer section when a completely unrelated top-level dumpsys header begins.
+                if (DISPLAY_HEADER.matcher(line).find() ||
+                    line.startsWith("ACTIVITY MANAGER ") ||
+                    line.startsWith("Resumed activities") ||
+                    line.startsWith("Recent tasks") ||
+                    line.startsWith("KeyguardController") ||
+                    line.startsWith("LockTaskController")
+                ) {
+                    inOrganizerSection = false
+                    orgDisplayId = -1
+                    orgActiveDeskId = -1
+                    // Fall through to let DISPLAY_HEADER be processed normally if present.
+                } else {
+                    val dId = extractInt(TASK_DISPLAY_ID_PATTERN, line, -1)
+                    if (dId >= 0) orgDisplayId = dId
+                    if (lowerOrg.contains("minimizeddesk")) continue
+
+                    val explicitDesk = extractInt(EXPLICIT_DESK_ID_PATTERN, line, -1)
+                    val deskHeaderId = if (explicitDesk > 0) explicitDesk else extractInt(DESK_ORGANIZER_ENTRY, line, -1)
+                    val isActiveLine = lowerOrg.contains("activedeskid") || lowerOrg.contains("active=true") || lowerOrg.contains("visible=true")
+                    if (isActiveLine && explicitDesk > 0) {
+                        orgActiveDeskId = explicitDesk
+                    }
+                    if (deskHeaderId > 0 && orgDisplayId >= 0) {
+                        val existing = organizerDesks[deskHeaderId]
+                        val visible = isActiveLine || deskHeaderId == orgActiveDeskId || existing?.visible == true
+                        organizerDesks[deskHeaderId] = ParsedDesk(
+                            displayId = orgDisplayId,
+                            deskId = deskHeaderId,
+                            visible = visible,
+                            visibleRequested = visible || existing?.visibleRequested == true,
+                            windowingMode = existing?.windowingMode ?: "freeform",
+                        )
+                    }
+                    continue
+                }
+            }
+
             if (NON_HIERARCHY_SECTION.matcher(line).find()) {
-                flush()
+                flushHierarchy()
                 curTaskId = -1
                 curTaskDisplay = -1
                 currentDisplay = -1
@@ -438,7 +577,7 @@ object WorkspaceTaskParser {
             }
             val dm = DISPLAY_HEADER.matcher(line)
             if (dm.find()) {
-                flush()
+                flushHierarchy()
                 curTaskId = -1
                 curTaskDisplay = -1
                 currentDisplay = dm.group(1)?.toIntOrNull() ?: -1
@@ -446,7 +585,7 @@ object WorkspaceTaskParser {
             }
             val tm = TASK_HEADER.matcher(line)
             if (tm.find() && (line.startsWith("* Task{") || line.startsWith("Task{"))) {
-                flush()
+                flushHierarchy()
                 curTaskId = tm.group(1)?.toIntOrNull() ?: -1
                 val rest = tm.group(2).orEmpty()
                 curTaskDisplay = extractInt(TASK_DISPLAY_ID_PATTERN, rest, -1)
@@ -458,10 +597,10 @@ object WorkspaceTaskParser {
                 curVisibleSeen = visStr.isNotEmpty()
                 curVisible = visStr.equals("true", ignoreCase = true)
                 curVisibleReq = extractString(VISIBLE_REQ_PATTERN, rest).equals("true", ignoreCase = true)
-                val lowerRest = rest.lowercase(Locale.ROOT)
-                curMinimized = curName.equals("minimizeddesk", ignoreCase = true) || lowerRest.contains("minimizeddesk")
-                curIsDesk = !curMinimized && curName.equals("desk", ignoreCase = true)
-                curDeskRootFlag = false
+                curMinimized = curName.equals("minimizeddesk", ignoreCase = true) ||
+                    DESK_MINIMIZED_FLAG_PATTERN.matcher(rest).find()
+                curIsDesk = !curMinimized && DESK_NAME_PATTERN.matcher(curName).matches()
+                curDeskRootFlag = !curMinimized && DESK_ROOT_FLAG_PATTERN.matcher(rest).find()
                 continue
             }
             if (curTaskId <= 0) continue
@@ -480,15 +619,41 @@ object WorkspaceTaskParser {
                 val reqStr = extractString(VISIBLE_REQ_PATTERN, line)
                 if (reqStr.equals("true", ignoreCase = true)) curVisibleReq = true
             }
-            val lower = line.lowercase(Locale.ROOT)
-            if (lower.contains("isdeskroot=true")) curDeskRootFlag = true
-            if (lower.contains("minimizeddesk")) {
+            if (DESK_ROOT_FLAG_PATTERN.matcher(line).find()) curDeskRootFlag = true
+            if (DESK_MINIMIZED_FLAG_PATTERN.matcher(line).find()) {
                 curMinimized = true
                 curIsDesk = false
+                curDeskRootFlag = false
             }
         }
-        flush()
-        return desks.values.toList()
+        flushHierarchy()
+
+        // Prefer explicit task-hierarchy desks; supplement with organizer entries not already present.
+        val merged = LinkedHashMap<Int, ParsedDesk>()
+        merged.putAll(hierarchyDesks)
+        var usedOrganizer = false
+        for ((id, d) in organizerDesks) {
+            if (!merged.containsKey(id)) {
+                merged[id] = d
+                usedOrganizer = true
+            }
+        }
+        val list = merged.values.toList()
+        val matching = if (targetDisplayId >= 0) list.filter { it.displayId == targetDisplayId } else list
+        val source = when {
+            hierarchyDesks.isNotEmpty() && usedOrganizer -> "hierarchy+organizer"
+            hierarchyDesks.isNotEmpty() -> "task_hierarchy"
+            usedOrganizer -> "desk_organizer"
+            else -> "none"
+        }
+        val visibleCount = matching.count { it.visible || it.visibleRequested }
+        val ambiguous = matching.size > 1 && visibleCount != 1
+        return DeskParseResult(
+            desks = list,
+            source = source,
+            displayDeskCount = matching.size,
+            ambiguous = ambiguous,
+        )
     }
 
     /** Picks the unambiguous active/preferred Desk ID on [targetDisplayId], or -1 if none. */
@@ -499,6 +664,280 @@ object WorkspaceTaskParser {
         val visible = candidates.filter { it.visible || it.visibleRequested }
         if (visible.size == 1) return visible.first().deskId
         return visible.firstOrNull()?.deskId ?: candidates.first().deskId
+    }
+
+    /**
+     * Parses read-only WindowManager state from `dumpsys window windows` (and optionally
+     * `dumpsys window displays`) to inspect actual window frames, focus, and transition flags.
+     * Sanitizes all window titles to package/component identifiers only — never logs private text.
+     */
+    fun parseWindowSnapshot(dumpsysWindowOutput: String): ParsedWindowSnapshot {
+        if (dumpsysWindowOutput.isBlank()) {
+            return ParsedWindowSnapshot(readable = false)
+        }
+        val focusedByDisplay = LinkedHashMap<Int, String>()
+        val focusedRawByDisplay = LinkedHashMap<Int, String>()
+        val transitionActiveByDisplay = LinkedHashMap<Int, Boolean>()
+        val windows = mutableListOf<ParsedWindowState>()
+
+        var currentSectionDisplay = -1
+        var curWinTitleRaw = ""
+        var curWinComponent = ""
+        var curWinPkg = ""
+        var curWinDisplay = -1
+        var curWinTaskId = -1
+        var curWinFrame: PixelRect? = null
+        var curHasSurface: Boolean? = null
+        var curDrawState = ""
+        var curReady: Boolean? = null
+        var curLastHidden: Boolean? = null
+        var curAnimatingExit = false
+        var curSyncWaiting = false
+
+        fun flushWindow() {
+            if (curWinComponent.isEmpty() || curWinDisplay < 0) return
+            val focusedTitle = focusedRawByDisplay[curWinDisplay]
+            val focusedComp = focusedByDisplay[curWinDisplay]
+            val isFocused = when {
+                !focusedTitle.isNullOrEmpty() && curWinTitleRaw == focusedTitle -> true
+                !focusedComp.isNullOrEmpty() && curWinComponent == focusedComp -> true
+                else -> false
+            }
+            windows.add(
+                ParsedWindowState(
+                    displayId = curWinDisplay,
+                    taskId = curWinTaskId,
+                    component = curWinComponent,
+                    packageName = curWinPkg,
+                    frame = curWinFrame,
+                    focused = isFocused,
+                    hasSurface = curHasSurface,
+                    drawState = curDrawState,
+                    readyForDisplay = curReady,
+                    lastHidden = curLastHidden,
+                    animatingExit = curAnimatingExit,
+                    syncWaiting = curSyncWaiting,
+                ),
+            )
+        }
+
+        for (raw in dumpsysWindowOutput.lineSequence()) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+
+            val dispHeader = DISPLAY_HEADER.matcher(line)
+            if (dispHeader.find()) {
+                flushWindow()
+                curWinComponent = ""
+                currentSectionDisplay = dispHeader.group(1)?.toIntOrNull() ?: -1
+                continue
+            }
+
+            // Capture display-level focus & transition state (also appears in `dumpsys window displays` blocks).
+            val cfM = WINDOW_CURRENT_FOCUS.matcher(line)
+            if (cfM.find() && currentSectionDisplay >= 0) {
+                val rawFocus = cfM.group(1).orEmpty().trim()
+                if (!rawFocus.equals("null", ignoreCase = true)) {
+                    focusedRawByDisplay[currentSectionDisplay] = rawFocus
+                    val clean = sanitizeFocusComponent(rawFocus)
+                    if (clean.isNotEmpty()) focusedByDisplay[currentSectionDisplay] = clean
+                }
+            }
+            val fwM = WINDOW_FOCUSED_WINDOW.matcher(line)
+            if (fwM.find() && currentSectionDisplay >= 0 && !focusedByDisplay.containsKey(currentSectionDisplay)) {
+                val rawFocus = fwM.group(1).orEmpty().trim()
+                if (!rawFocus.equals("null", ignoreCase = true)) {
+                    focusedRawByDisplay.putIfAbsent(currentSectionDisplay, rawFocus)
+                    val clean = sanitizeFocusComponent(rawFocus)
+                    if (clean.isNotEmpty()) focusedByDisplay[currentSectionDisplay] = clean
+                }
+            }
+            val faM = WINDOW_FOCUSED_APP.matcher(line)
+            if (faM.find() && currentSectionDisplay >= 0 && !focusedByDisplay.containsKey(currentSectionDisplay)) {
+                val clean = sanitizeFocusComponent(faM.group(1).orEmpty())
+                if (clean.isNotEmpty()) focusedByDisplay[currentSectionDisplay] = clean
+            }
+            val transStateM = WINDOW_APP_TRANSITION_STATE.matcher(line)
+            if (transStateM.find() && currentSectionDisplay >= 0) {
+                val st = transStateM.group(1).orEmpty()
+                if (st == "APP_STATE_RUNNING" || st == "APP_STATE_READY") {
+                    transitionActiveByDisplay[currentSectionDisplay] = true
+                } else if (st == "APP_STATE_IDLE") {
+                    transitionActiveByDisplay.putIfAbsent(currentSectionDisplay, false)
+                }
+            }
+            val inTransM = WINDOW_IN_TRANSITION.matcher(line)
+            if (inTransM.find() && currentSectionDisplay >= 0) {
+                val active = inTransM.group(1).equals("true", ignoreCase = true)
+                if (active) transitionActiveByDisplay[currentSectionDisplay] = true
+            }
+
+            val winM = WINDOW_ENTRY_HEADER.matcher(line)
+            if (winM.find()) {
+                flushWindow()
+                curWinTitleRaw = winM.group(1).orEmpty().trim()
+                curWinComponent = sanitizeFocusComponent(curWinTitleRaw)
+                curWinPkg = splitComponent(curWinComponent).first
+                curWinDisplay = currentSectionDisplay
+                curWinTaskId = -1
+                curWinFrame = null
+                curHasSurface = null
+                curDrawState = ""
+                curReady = null
+                curLastHidden = null
+                curAnimatingExit = false
+                curSyncWaiting = false
+                continue
+            }
+
+            if (curWinComponent.isEmpty()) continue
+
+            val winDispM = WINDOW_DISPLAY_ID.matcher(line)
+            if (winDispM.find()) {
+                curWinDisplay = winDispM.group(1)?.toIntOrNull() ?: curWinDisplay
+            }
+            if (curWinTaskId <= 0) {
+                val tM = WINDOW_TASK_ID.matcher(line)
+                if (tM.find() && (line.contains("taskId") || line.contains("mTaskId") || line.contains("ActivityRecord"))) {
+                    curWinTaskId = tM.group(1)?.toIntOrNull() ?: -1
+                }
+            }
+            if (curWinFrame == null) {
+                val fM = WINDOW_FRAME.matcher(line)
+                if (fM.find()) {
+                    val l = fM.group(1)?.toIntOrNull()
+                    val t = fM.group(2)?.toIntOrNull()
+                    val r = fM.group(3)?.toIntOrNull()
+                    val b = fM.group(4)?.toIntOrNull()
+                    if (l != null && t != null && r != null && b != null) {
+                        curWinFrame = PixelRect(l, t, r, b).takeIf { it.isValid }
+                    }
+                }
+            }
+            if (curHasSurface == null) {
+                val hsM = WINDOW_HAS_SURFACE.matcher(line)
+                if (hsM.find()) curHasSurface = hsM.group(1).equals("true", ignoreCase = true)
+            }
+            if (curDrawState.isEmpty()) {
+                val dsM = WINDOW_DRAW_STATE.matcher(line)
+                if (dsM.find()) curDrawState = dsM.group(1).orEmpty()
+            }
+            if (curReady == null) {
+                val rdM = WINDOW_READY_FOR_DISPLAY.matcher(line)
+                if (rdM.find()) curReady = rdM.group(1).equals("true", ignoreCase = true)
+            }
+            if (curLastHidden == null) {
+                val lhM = WINDOW_LAST_HIDDEN.matcher(line)
+                if (lhM.find()) curLastHidden = lhM.group(1).equals("true", ignoreCase = true)
+            }
+            val aeM = WINDOW_ANIMATING_EXIT.matcher(line)
+            if (aeM.find() && aeM.group(1).equals("true", ignoreCase = true)) {
+                curAnimatingExit = true
+            }
+            val ssM = WINDOW_SYNC_STATE.matcher(line)
+            if (ssM.find()) {
+                val st = ssM.group(1).orEmpty()
+                if (st.contains("WAITING", ignoreCase = true) || st == "SYNC_STATE_WAITING_FOR_DRAW") {
+                    curSyncWaiting = true
+                }
+            }
+        }
+        flushWindow()
+
+        // Re-apply focus match in case `mCurrentFocus` appeared AFTER the `Window #N` block.
+        val resolvedWindows = if (focusedRawByDisplay.isNotEmpty() || focusedByDisplay.isNotEmpty()) {
+            windows.map { w ->
+                val fComp = focusedByDisplay[w.displayId]
+                val focused = w.focused || (!fComp.isNullOrEmpty() && w.component == fComp)
+                if (focused == w.focused) w else w.copy(focused = focused)
+            }
+        } else {
+            windows
+        }
+
+        return ParsedWindowSnapshot(
+            readable = true,
+            focusedByDisplay = focusedByDisplay,
+            transitionActiveByDisplay = transitionActiveByDisplay,
+            windows = resolvedWindows,
+        )
+    }
+
+    /** Finds the best matching real application window for [task] on [targetDisplayId]. */
+    fun findWindowForTask(
+        snapshot: ParsedWindowSnapshot,
+        task: ParsedTask,
+        targetDisplayId: Int,
+    ): ParsedWindowState? {
+        if (!snapshot.readable || snapshot.windows.isEmpty()) return null
+        val candidates = snapshot.windows.filter { w ->
+            w.displayId == targetDisplayId &&
+                (w.taskId == task.taskId || w.packageName == task.packageName || w.packageName in task.activityPackages)
+        }
+        if (candidates.isEmpty()) return null
+        return candidates.maxByOrNull { w ->
+            var s = 0
+            if (w.taskId == task.taskId && task.taskId > 0) s += 500
+            if (task.component.isNotEmpty() && w.component == task.component) s += 200
+            if (w.packageName == task.packageName) s += 100
+            if (w.frame != null) s += 60
+            if (w.drawState == "HAS_DRAWN") s += 40
+            if (w.readyForDisplay == true) s += 25
+            if (w.focused) s += 20
+            if (!w.animatingExit) s += 10
+            if (w.lastHidden != true) s += 10
+            s
+        }
+    }
+
+    /**
+     * Evaluates whether a real WindowManager window frame agrees with [taskBounds], accounting
+     * for legitimate DeX caption bar / border / inset differences instead of demanding pixel equality.
+     * Never returns "matched" when the window frame cannot be read reliably.
+     */
+    fun evaluateWindowFrameSync(
+        taskBounds: PixelRect?,
+        windowState: ParsedWindowState?,
+        taskDisplayId: Int,
+        snapshotReadable: Boolean,
+    ): WindowFrameEvaluation {
+        if (!snapshotReadable) return WindowFrameEvaluation("unreadable")
+        if (windowState == null) return WindowFrameEvaluation("not_found")
+        if (windowState.displayId != taskDisplayId) return WindowFrameEvaluation("wrong_display")
+        if (windowState.syncWaiting || windowState.animatingExit ||
+            (windowState.drawState.isNotEmpty() && windowState.drawState != "HAS_DRAWN" && windowState.drawState != "NO_SURFACE")
+        ) {
+            return WindowFrameEvaluation("transitioning")
+        }
+        val frame = windowState.frame ?: return WindowFrameEvaluation("frame_missing")
+        if (taskBounds == null) return WindowFrameEvaluation("task_bounds_missing")
+
+        val dxLeft = frame.left - taskBounds.left
+        val dyTop = frame.top - taskBounds.top
+        val dxRight = frame.right - taskBounds.right
+        val dyBottom = frame.bottom - taskBounds.bottom
+
+        val leftOk = kotlin.math.abs(dxLeft) <= WINDOW_FRAME_SIDE_TOLERANCE_PX
+        val rightOk = kotlin.math.abs(dxRight) <= WINDOW_FRAME_SIDE_TOLERANCE_PX
+        val bottomOk = kotlin.math.abs(dyBottom) <= WINDOW_FRAME_SIDE_TOLERANCE_PX
+        val topOk = dyTop >= -WINDOW_FRAME_TOP_EXPAND_MAX_PX && dyTop <= WINDOW_FRAME_TOP_INSET_MAX_PX
+
+        return if (leftOk && rightOk && bottomOk && topOk) {
+            WindowFrameEvaluation("matched", offsetX = dxLeft, offsetY = dyTop)
+        } else {
+            WindowFrameEvaluation("frame_offset_mismatch", offsetX = dxLeft, offsetY = dyTop)
+        }
+    }
+
+    /** Strips document/page titles from WindowManager titles, keeping only `pkg` or `pkg/cls`. */
+    fun sanitizeFocusComponent(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        val m = SANITIZE_COMPONENT_PATTERN.matcher(trimmed)
+        if (!m.find()) return ""
+        val candidate = m.group(1).orEmpty()
+        if (!candidate.contains('.')) return ""
+        return candidate
     }
 
     /**

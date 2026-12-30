@@ -277,11 +277,17 @@ object WorkspaceLauncher {
                     }
                 }
 
-                // --- Stages 3-6: Stabilize windows, apply layout, run mandatory group reconciliation, & verify ---
+                // --- Stages 3-6: Stabilize windows, activate selectively, apply layout, verify post-placement ---
                 var reconcilePasses = 0
                 var reconcileAdjustedCount = 0
                 var reconcileStopReason = ""
                 var finalVerificationStatus = ""
+                var deskSource = "none"
+                var deskCountOnDisplay = 0
+                var deskAmbiguous = false
+                var focusedComponent = ""
+                var windowReadStatus = "not_checked"
+                var displayTransitionActive: Boolean? = null
 
                 if (abortedReason.isEmpty() && reconcileSpecs.isNotEmpty()) {
                     val preReconcileAbort = checkMidFlightSafety(context, targetDisplay.displayId)
@@ -300,6 +306,12 @@ object WorkspaceLauncher {
                         )
                         if (groupRes.ok && groupRes.results.size == reconcileSpecs.size) {
                             if (groupRes.targetDeskId > 0) detectedDeskId = groupRes.targetDeskId
+                            deskSource = groupRes.deskSource
+                            deskCountOnDisplay = groupRes.deskCountOnDisplay
+                            deskAmbiguous = groupRes.deskAmbiguous
+                            focusedComponent = groupRes.focusedComponent
+                            windowReadStatus = groupRes.windowReadStatus
+                            displayTransitionActive = groupRes.displayTransitionActive
                             reconcilePasses = groupRes.reconcilePasses
                             reconcileAdjustedCount = groupRes.reconcileAdjustedCount
                             reconcileStopReason = groupRes.reconcileStopReason
@@ -323,6 +335,7 @@ object WorkspaceLauncher {
                                         AppLaunchOutcome.LAUNCH_FAILED
                                     },
                                     beforeTaskId = spec.stage2.beforeTaskId,
+                                    beforeRootTaskId = spec.stage2.beforeRootTaskId,
                                     reusedExistingTask = spec.stage2.reusedExistingTask,
                                     requestedWindowingMode = requestedModeName,
                                     requestedBounds = spec.requestedBounds,
@@ -352,6 +365,7 @@ object WorkspaceLauncher {
                                 AppLaunchOutcome.LAUNCH_FAILED
                             },
                             beforeTaskId = spec?.stage2?.beforeTaskId ?: -1,
+                            beforeRootTaskId = spec?.stage2?.beforeRootTaskId ?: -1,
                             requestedWindowingMode = requestedModeName,
                             requestedBounds = spec?.requestedBounds,
                             reconcileResult = "aborted:$abortedReason",
@@ -374,6 +388,12 @@ object WorkspaceLauncher {
                         targetDisplayName = targetDisplay.name,
                         targetDisplayId = targetDisplay.displayId,
                         targetDeskId = detectedDeskId,
+                        deskSource = deskSource,
+                        deskCountOnDisplay = deskCountOnDisplay,
+                        deskAmbiguous = deskAmbiguous,
+                        focusedComponent = focusedComponent,
+                        windowReadStatus = windowReadStatus,
+                        displayTransitionActive = displayTransitionActive,
                         results = results,
                         durationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L),
                         reconcilePasses = reconcilePasses,

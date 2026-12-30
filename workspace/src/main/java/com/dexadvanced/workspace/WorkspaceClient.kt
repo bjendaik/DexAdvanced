@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object WorkspaceClient {
     const val MODULE_ID = "workspace"
     private const val PROCESS_SUFFIX = "workspace"
-    private const val SERVICE_VERSION = 4
+    private const val SERVICE_VERSION = 5
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val MAX_BIND_ATTEMPTS = 2
     private const val RETRY_SETTLE_MS = 250L
@@ -262,6 +262,7 @@ object WorkspaceClient {
         val reusedExistingTask: Boolean = false,
         val launchViaOptsOnly: Boolean = false,
         val beforeTaskId: Int = -1,
+        val beforeRootTaskId: Int = -1,
         val targetDeskId: Int = -1,
         val preLaunchTaskIds: List<Int> = emptyList(),
         val detail: String = "",
@@ -277,6 +278,12 @@ object WorkspaceClient {
     data class ReconcileGroupResult(
         val ok: Boolean,
         val targetDeskId: Int = -1,
+        val deskSource: String = "none",
+        val deskCountOnDisplay: Int = 0,
+        val deskAmbiguous: Boolean = false,
+        val focusedComponent: String = "",
+        val windowReadStatus: String = "not_checked",
+        val displayTransitionActive: Boolean? = null,
         val reconcilePasses: Int = 0,
         val reconcileAdjustedCount: Int = 0,
         val reconcileStopReason: String = "",
@@ -326,6 +333,7 @@ object WorkspaceClient {
                 reusedExistingTask = json.optBoolean("reusedExistingTask", false),
                 launchViaOptsOnly = json.optBoolean("launchViaOptsOnly", false),
                 beforeTaskId = json.optInt("beforeTaskId", -1),
+                beforeRootTaskId = json.optInt("beforeRootTaskId", -1),
                 targetDeskId = json.optInt("targetDeskId", -1),
                 preLaunchTaskIds = preIds,
                 detail = json.optString("detail", ""),
@@ -353,6 +361,7 @@ object WorkspaceClient {
                 .put("reusedExistingTask", spec.stage2.reusedExistingTask)
                 .put("launchViaOptsOnly", spec.stage2.launchViaOptsOnly)
                 .put("beforeTaskId", spec.stage2.beforeTaskId)
+                .put("beforeRootTaskId", spec.stage2.beforeRootTaskId)
                 .put("launchDetail", spec.stage2.detail)
                 .put("preLaunchTaskIds", JSONArray().apply { spec.stage2.preLaunchTaskIds.forEach { put(it) } })
             spec.requestedBounds?.let { b ->
@@ -396,6 +405,14 @@ object WorkspaceClient {
                         r.optInt("actualBottom", 0),
                     ).takeIf { it.isValid }
                 } else null
+                val windowFrame = if (r.has("windowFrameLeft") && r.has("windowFrameRight")) {
+                    PixelRect(
+                        r.optInt("windowFrameLeft", 0),
+                        r.optInt("windowFrameTop", 0),
+                        r.optInt("windowFrameRight", 0),
+                        r.optInt("windowFrameBottom", 0),
+                    ).takeIf { it.isValid }
+                } else null
                 val reqModeName = if (spec.targetWindowingMode == WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM) {
                     "freeform"
                 } else {
@@ -407,6 +424,10 @@ object WorkspaceClient {
                         outcome = outcome,
                         taskId = r.optInt("taskId", -1),
                         beforeTaskId = r.optInt("beforeTaskId", spec.stage2.beforeTaskId),
+                        beforeRootTaskId = r.optInt("beforeRootTaskId", spec.stage2.beforeRootTaskId),
+                        actualRootTaskId = r.optInt("actualRootTaskId", -1),
+                        rootTaskChanges = r.optInt("rootTaskChanges", 0),
+                        rootTaskHistory = r.optString("rootTaskHistory", ""),
                         deskId = r.optInt("deskId", -1),
                         reusedExistingTask = r.optBoolean("reusedExistingTask", spec.stage2.reusedExistingTask),
                         actualComponent = r.optString("actualComponent", ""),
@@ -415,6 +436,12 @@ object WorkspaceClient {
                         actualWindowingMode = r.optString("actualWindowingMode", "unknown"),
                         requestedBounds = spec.requestedBounds,
                         actualBounds = actualBounds,
+                        windowFrame = windowFrame,
+                        windowFrameStatus = r.optString("windowFrameStatus", "unreadable"),
+                        windowFocused = if (r.has("windowFocused")) r.optBoolean("windowFocused") else null,
+                        windowTransitionActive = if (r.has("windowTransitionActive")) r.optBoolean("windowTransitionActive") else null,
+                        activationMethod = r.optString("activationMethod", ""),
+                        activationCount = r.optInt("activationCount", 0),
                         resizeMethod = r.optString("resizeMethod", ""),
                         resizeMethods = r.optString("resizeMethods", ""),
                         fallbackResult = r.optString("fallbackResult", ""),
@@ -422,6 +449,8 @@ object WorkspaceClient {
                         taskIdChanges = r.optInt("taskIdChanges", 0),
                         componentChanges = r.optInt("componentChanges", 0),
                         stabilityResetReasons = r.optString("stabilityResetReasons", ""),
+                        postPlacementStable = r.optBoolean("postPlacementStable", false),
+                        postPlacementResetReasons = r.optString("postPlacementResetReasons", ""),
                         boundsHistory = r.optString("boundsHistory", ""),
                         reconcileResult = r.optString("reconcileResult", ""),
                         finalVerificationStatus = r.optString("finalVerificationStatus", ""),
@@ -433,6 +462,12 @@ object WorkspaceClient {
             ReconcileGroupResult(
                 ok = true,
                 targetDeskId = json.optInt("targetDeskId", targetDeskId),
+                deskSource = json.optString("deskSource", "none"),
+                deskCountOnDisplay = json.optInt("deskCountOnDisplay", 0),
+                deskAmbiguous = json.optBoolean("deskAmbiguous", false),
+                focusedComponent = json.optString("focusedComponent", ""),
+                windowReadStatus = json.optString("windowReadStatus", "not_checked"),
+                displayTransitionActive = if (json.has("displayTransitionActive")) json.optBoolean("displayTransitionActive") else null,
                 reconcilePasses = json.optInt("reconcilePasses", 0),
                 reconcileAdjustedCount = json.optInt("reconcileAdjustedCount", 0),
                 reconcileStopReason = json.optString("reconcileStopReason", ""),

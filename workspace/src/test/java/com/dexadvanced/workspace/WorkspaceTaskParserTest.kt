@@ -251,4 +251,147 @@ class WorkspaceTaskParserTest {
         // Capture Current Layout uses isStandardUserTask which still excludes MinimizedDesk
         assertFalse(minimizedYoutube.isStandardUserTask)
     }
+
+    @Test
+    fun parsesOrganizerDesksAndMDisplayIdWithoutInferringFromSingleLeafTask() {
+        val dump = """
+            Display: mDisplayId=410
+              * Task{aaa1111 #90101 type=standard rootTaskId=90999 mode=freeform visible=true}
+                mBounds=Rect(100, 100 - 800, 600)
+                realActivity=com.example.alpha/.MainActivity
+            RootTaskDesksOrganizer:
+              displayId=410 activeDeskId=90999
+              Desk #90999 displayId=410 active=true
+              MinimizedDesk #90998 displayId=410
+        """.trimIndent()
+
+        val result = WorkspaceTaskParser.parseDesksDetailed(dump, targetDisplayId = 410)
+        assertEquals(1, result.displayDeskCount)
+        assertEquals("desk_organizer", result.source)
+        assertFalse(result.ambiguous)
+        assertEquals(90999, WorkspaceTaskParser.resolveDeskIdForDisplay(result.desks, 410))
+
+        // Without explicit Desk container or organizer section, a single leaf app's rootTaskId MUST NOT be inferred as Desk!
+        val leafOnlyDump = """
+            Display #410 (activities from top to bottom):
+              * Task{aaa1111 #90101 type=standard rootTaskId=90999 mode=freeform visible=true}
+                mBounds=Rect(100, 100 - 800, 600)
+                realActivity=com.example.alpha/.MainActivity
+        """.trimIndent()
+        val noDesk = WorkspaceTaskParser.parseDesksDetailed(leafOnlyDump, targetDisplayId = 410)
+        assertEquals(0, noDesk.displayDeskCount)
+        assertEquals("none", noDesk.source)
+        assertEquals(-1, WorkspaceTaskParser.resolveDeskIdForDisplay(noDesk.desks, 410))
+    }
+
+    @Test
+    fun parsesDeskVariantsAndExcludesMinimizedDesk() {
+        val dump = """
+            Display #410 (activities from top to bottom):
+              * Task{111 #71001 name=Desk_1 type=undefined mDisplayId=410 mode=freeform visible=true}
+              * Task{222 #71002 name=MinimizedDesk type=undefined mDisplayId=410 mode=freeform visible=false}
+                isMinimizedDesk=true
+        """.trimIndent()
+        val res = WorkspaceTaskParser.parseDesksDetailed(dump, targetDisplayId = 410)
+        assertEquals(1, res.displayDeskCount)
+        assertEquals(71001, res.desks.first().deskId)
+        assertEquals("task_hierarchy", res.source)
+    }
+
+    @Test
+    fun parsesWindowManagerSnapshotSanitizesPrivateTitlesAndDetectsFrameOffset() {
+        val winDump = """
+            Display: mDisplayId=410
+              mCurrentFocus=Window{9a1b2c3 u0 com.example.docs/com.example.docs.EditorActivity - SecretBudget.docx}
+              mAppTransitionState=APP_STATE_IDLE
+              Window #0 Window{9a1b2c3 u0 com.example.docs/com.example.docs.EditorActivity - SecretBudget.docx}:
+                mDisplayId=410
+                mTaskId=72001
+                Frames: frame=[1270,186][1920,544]
+                mHasSurface=true mDrawState=HAS_DRAWN isReadyForDisplay()=true mLastHidden=false
+              Window #1 Window{8b2c3d4 u0 com.example.notes/com.example.notes.NotesActivity}:
+                mDisplayId=410
+                mTaskId=72002
+                Frames: frame=[100,148][750,502]
+                mHasSurface=true mDrawState=HAS_DRAWN isReadyForDisplay()=true mLastHidden=false
+        """.trimIndent()
+
+        val snap = WorkspaceTaskParser.parseWindowSnapshot(winDump)
+        assertTrue(snap.readable)
+        // Private document title MUST be stripped from focused component!
+        assertEquals("com.example.docs/com.example.docs.EditorActivity", snap.focusedByDisplay[410])
+        assertFalse(snap.focusedByDisplay[410].orEmpty().contains("SecretBudget"))
+        assertEquals(false, snap.transitionActiveByDisplay[410])
+
+        val docsTask = WorkspaceTaskParser.ParsedTask(
+            taskId = 72001, displayId = 410, rootTaskId = 72001,
+            packageName = "com.example.docs", className = "com.example.docs.EditorActivity",
+            component = "com.example.docs/com.example.docs.EditorActivity",
+            type = "standard", windowingMode = "freeform",
+            bounds = PixelRect(1043, 104, 1693, 502),
+            visible = true, resizeMode = "", isDeskOrContainer = false, isMinimizedDesk = false,
+        )
+        val docsWin = WorkspaceTaskParser.findWindowForTask(snap, docsTask, 410)
+        assertNotNull(docsWin)
+        assertTrue(docsWin!!.focused)
+        val offsetEval = WorkspaceTaskParser.evaluateWindowFrameSync(
+            taskBounds = docsTask.bounds,
+            windowState = docsWin,
+            taskDisplayId = 410,
+            snapshotReadable = true,
+        )
+        assertEquals("frame_offset_mismatch", offsetEval.status)
+        assertEquals(227, offsetEval.offsetX)
+
+        // Window with normal 44px caption bar inset at top matches task bounds cleanly!
+        val notesTask = docsTask.copy(
+            taskId = 72002,
+            packageName = "com.example.notes",
+            className = "com.example.notes.NotesActivity",
+            component = "com.example.notes/com.example.notes.NotesActivity",
+            bounds = PixelRect(100, 104, 750, 502),
+        )
+        val notesWin = WorkspaceTaskParser.findWindowForTask(snap, notesTask, 410)
+        assertNotNull(notesWin)
+        val captionEval = WorkspaceTaskParser.evaluateWindowFrameSync(
+            taskBounds = notesTask.bounds,
+            windowState = notesWin,
+            taskDisplayId = 410,
+            snapshotReadable = true,
+        )
+        assertEquals("matched", captionEval.status)
+
+        // Unreadable WindowManager snapshot NEVER reports "matched"!
+        val unreadableEval = WorkspaceTaskParser.evaluateWindowFrameSync(
+            taskBounds = notesTask.bounds,
+            windowState = null,
+            taskDisplayId = 410,
+            snapshotReadable = false,
+        )
+        assertEquals("unreadable", unreadableEval.status)
+    }
+
+    @Test
+    fun detectsTransitioningWindowAndSyncWaitInWindowManagerSnapshot() {
+        val winDump = """
+            Display #410
+              Window #0 Window{111 u0 com.example.app/com.example.app.Main}:
+                mDisplayId=410
+                mTaskId=80001
+                mFrame=[0,0][600,400]
+                mDrawState=COMMIT_DRAW_PENDING mSyncState=SYNC_STATE_WAITING_FOR_DRAW
+        """.trimIndent()
+        val snap = WorkspaceTaskParser.parseWindowSnapshot(winDump)
+        val task = WorkspaceTaskParser.ParsedTask(
+            taskId = 80001, displayId = 410, rootTaskId = 80001,
+            packageName = "com.example.app", className = "com.example.app.Main",
+            component = "com.example.app/com.example.app.Main",
+            type = "standard", windowingMode = "freeform",
+            bounds = PixelRect(0, 0, 600, 400),
+            visible = true, resizeMode = "", isDeskOrContainer = false, isMinimizedDesk = false,
+        )
+        val win = WorkspaceTaskParser.findWindowForTask(snap, task, 410)
+        val eval = WorkspaceTaskParser.evaluateWindowFrameSync(task.bounds, win, 410, snap.readable)
+        assertEquals("transitioning", eval.status)
+    }
 }

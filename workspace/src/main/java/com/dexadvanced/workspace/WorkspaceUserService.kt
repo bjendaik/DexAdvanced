@@ -74,7 +74,12 @@ class WorkspaceUserService @JvmOverloads constructor(
         val dumpResult = runShell(5, "/system/bin/dumpsys", "activity", "activities")
         val dumpReadable = dumpResult.exitCode == 0 && dumpResult.output.isNotBlank()
         val parsedTasks = if (dumpReadable) WorkspaceTaskParser.parseActiveTasks(dumpResult.output) else emptyList()
-        val parsedDesks = if (dumpReadable) WorkspaceTaskParser.parseDesks(dumpResult.output) else emptyList()
+        val deskResult = if (dumpReadable) {
+            WorkspaceTaskParser.parseDesksDetailed(dumpResult.output, targetDisplayId)
+        } else {
+            WorkspaceTaskParser.DeskParseResult(emptyList(), "none", 0, false)
+        }
+        val parsedDesks = deskResult.desks
         val canReadBounds = dumpReadable && (
             parsedTasks.any { it.bounds != null } ||
                 dumpResult.output.contains("mBounds=Rect(")
@@ -84,6 +89,10 @@ class WorkspaceUserService @JvmOverloads constructor(
         val workAreas = if (winDump.exitCode == 0) {
             WorkspaceTaskParser.parseDisplayWorkAreas(winDump.output)
         } else emptyMap()
+
+        val winSnapshot = readWindowSnapshot(winDump.output)
+        val canReadWindowFrames = winSnapshot.readable && winSnapshot.windows.any { it.frame != null }
+        val canReadFocusedWindow = winSnapshot.readable && winSnapshot.focusedByDisplay.isNotEmpty()
 
         val atm = getActivityTaskManager()
         val canResizeBinder = atm != null && findMethod(atm.javaClass, "resizeTask", 3) != null
@@ -102,6 +111,7 @@ class WorkspaceUserService @JvmOverloads constructor(
         } else {
             parsedDesks.size
         }
+        val deskIdsSummary = parsedDesks.take(6).joinToString(",") { "d${it.displayId}:#${it.deskId}" }
 
         out.put("ok", true)
         out.put("shellUid", Process.myUid())
@@ -116,7 +126,15 @@ class WorkspaceUserService @JvmOverloads constructor(
         out.put("canStartActivityWithOptions", canLaunchOpts)
         out.put("windowInsetsReadable", workAreas.isNotEmpty())
         out.put("activeDeskCount", targetDesks)
-        out.put("detail", "tasks=${parsedTasks.size},desks=${parsedDesks.size},workAreas=${workAreas.size}")
+        out.put("allDeskCount", parsedDesks.size)
+        out.put("deskIdsSummary", deskIdsSummary)
+        out.put("canReadWindowFrames", canReadWindowFrames)
+        out.put("canReadFocusedWindow", canReadFocusedWindow)
+        out.put(
+            "detail",
+            "tasks=${parsedTasks.size},desks=${parsedDesks.size}(${deskResult.source}),workAreas=${workAreas.size}," +
+                "wins=${winSnapshot.windows.size}",
+        )
         out.toString()
     }
 
@@ -590,10 +608,11 @@ class WorkspaceUserService @JvmOverloads constructor(
         var reused = false
         var launchViaOptsOnly = false
         val beforeTaskId = existingTask?.taskId ?: -1
+        val beforeRootTaskId = existingTask?.rootTaskId ?: -1
 
         if (existingTask != null) {
             reused = true
-            notes.add("reused=#${existingTask.taskId}@d${existingTask.displayId}(${existingTask.windowingMode},min=${existingTask.isMinimizedDesk})")
+            notes.add("reused=#${existingTask.taskId}@d${existingTask.displayId}(${existingTask.windowingMode},r=${existingTask.rootTaskId},min=${existingTask.isMinimizedDesk})")
             if (existingTask.displayId != targetDisplayId || existingTask.isMinimizedDesk) {
                 val moved = moveExistingTaskToDisplay(existingTask, targetDisplayId, targetDeskId, notes)
                 if (moved) {
@@ -613,7 +632,7 @@ class WorkspaceUserService @JvmOverloads constructor(
                     launchViaOptsOnly = optsOnly
                 }
             } else {
-                val brought = bringTaskToFront(existingTask.taskId, notes)
+                val brought = activateTask(existingTask.taskId, notes, allowWctReorder = false) != null
                 if (!brought || !existingTask.visible) {
                     val (ok, optsOnly) = startWithMethodInfo(
                         userId = currentUser,
@@ -653,6 +672,7 @@ class WorkspaceUserService @JvmOverloads constructor(
             put("reusedExistingTask", reused)
             put("launchViaOptsOnly", launchViaOptsOnly)
             put("beforeTaskId", beforeTaskId)
+            put("beforeRootTaskId", beforeRootTaskId)
             put("targetDeskId", targetDeskId)
             put("preLaunchTaskIds", JSONArray().apply { preLaunchTaskIds.forEach { put(it) } })
             put("detail", notes.joinToString(";").take(260))
@@ -669,12 +689,21 @@ class WorkspaceUserService @JvmOverloads constructor(
         val reused: Boolean,
         val launchViaOptsOnly: Boolean,
         val beforeTaskId: Int,
+        val beforeRootTaskId: Int,
         val preLaunchTaskIds: Set<Int>,
         val notes: MutableList<String>,
         val stability: WorkspaceStabilityTracker = WorkspaceStabilityTracker(requiredStableSnapshots = 2),
+        val postPlacementStability: WorkspaceStabilityTracker = WorkspaceStabilityTracker(requiredStableSnapshots = 2),
         var currentTask: WorkspaceTaskParser.ParsedTask? = null,
         var trackedTaskId: Int = beforeTaskId,
+        var lastRootTaskId: Int = beforeRootTaskId,
+        var rootTaskChanges: Int = 0,
+        val rootTaskHistory: MutableList<Int> = mutableListOf(),
+        var rootTaskChangedSincePlacement: Boolean = false,
+        var modeJustChanged: Boolean = false,
         var amFallbackSent: Boolean = false,
+        var activationCount: Int = 0,
+        val activationMethodsUsed: LinkedHashSet<String> = LinkedHashSet(),
         var resizeAttempted: Boolean = false,
         var resizeMethod: String = "none",
         val resizeMethodsUsed: LinkedHashSet<String> = LinkedHashSet(),
@@ -685,16 +714,39 @@ class WorkspaceUserService @JvmOverloads constructor(
         var everMatchedBounds: Boolean = false,
         var lastBoundsAfterAdjust: PixelRect? = null,
         var repeatedUnchangedResizeBounds: Boolean = false,
-    )
+        var lastWindowFrame: PixelRect? = null,
+        var lastWindowFrameStatus: String = "unreadable",
+        var lastWindowFocused: Boolean? = null,
+        var lastWindowTransitionActive: Boolean? = null,
+        var placementActionPerformed: Boolean = false,
+    ) {
+        fun recordRootTask(rootTaskId: Int, notesTag: String? = null) {
+            if (rootTaskId <= 0) return
+            if (rootTaskHistory.isEmpty() || rootTaskHistory.last() != rootTaskId) {
+                if (rootTaskHistory.size < 6) rootTaskHistory.add(rootTaskId)
+            }
+            if (lastRootTaskId > 0 && lastRootTaskId != rootTaskId) {
+                rootTaskChanges++
+                rootTaskChangedSincePlacement = true
+                if (notesTag != null) {
+                    notes.add("root_chg_$notesTag($lastRootTaskId->$rootTaskId)")
+                }
+            }
+            lastRootTaskId = rootTaskId
+        }
+    }
 
     /**
-     * Stages 3-6 (DEV6):
-     * - Adaptive stabilization (fast exit for quick apps, bounded extension for slow/transitioning apps)
-     *   using [WorkspaceStabilityTracker] which resets stability on any task/activity/display/Desk/mode/bounds change.
-     * - Mid-flight display connectivity checks via DisplayManagerGlobal so DeX disconnect aborts cleanly.
-     * - Bounded group reconciliation (up to 4 passes within total budget) that never stops early while
-     *   late tasks are still pending, detects and re-applies reverted bounds, and verifies after the final edit.
-     * - Strict Stage 6 final verification with bounded dumpsys retries; never uses stale snapshots as success.
+     * Stages 3-6 (DEV7):
+     * - Adaptive initial stabilization (fast exit for healthy apps; tracks rootTask/desk/mode/bounds).
+     * - Selective system task activation (`moveTaskToFront` / optional `WCT.reorder`) only for tasks
+     *   whose transition is incomplete (never simulated click/touch; never steals focus needlessly).
+     * - Placement-only pass that resets post-placement stability after every edit or activation.
+     * - Group reconciliation with fresh `dumpsys activity activities` + once-per-pass read-only
+     *   `dumpsys window windows` correlation (task bounds vs window frame, focus, transition state),
+     *   requiring consecutive stable post-placement snapshots before concluding `VERIFIED_OK`.
+     * - Expanded Stage 6 recovery covering late tasks, misplaced existing tasks, rootTaskId changes,
+     *   reverted bounds, frame-offset desync after focus, and unstabilized tasks.
      */
     override fun reconcileWorkspaceApps(requestJson: String?): String = withShellIdentity {
         val req = runCatching { JSONObject(requestJson.orEmpty()) }.getOrNull()
@@ -740,6 +792,7 @@ class WorkspaceUserService @JvmOverloads constructor(
                 val notes = mutableListOf<String>()
                 val initDetail = it.optString("launchDetail", "").trim()
                 if (initDetail.isNotEmpty()) notes.add(initDetail)
+                val beforeRoot = it.optInt("beforeRootTaskId", -1)
                 add(
                     ReconcileTrackState(
                         index = i,
@@ -751,9 +804,12 @@ class WorkspaceUserService @JvmOverloads constructor(
                         reused = it.optBoolean("reusedExistingTask", false),
                         launchViaOptsOnly = it.optBoolean("launchViaOptsOnly", false),
                         beforeTaskId = it.optInt("beforeTaskId", -1),
+                        beforeRootTaskId = beforeRoot,
                         preLaunchTaskIds = preIds,
                         notes = notes,
-                    ),
+                    ).also { st ->
+                        if (beforeRoot > 0) st.rootTaskHistory.add(beforeRoot)
+                    },
                 )
             }
         }
@@ -764,9 +820,89 @@ class WorkspaceUserService @JvmOverloads constructor(
         fun remainingBudgetMs(): Long = ((overallDeadlineNs - System.nanoTime()) / 1_000_000L).coerceAtLeast(0L)
 
         var targetDeskId = req.optInt("targetDeskId", -1)
+        var deskSource = if (targetDeskId > 0) "stage2" else "none"
+        var deskCountOnDisplay = if (targetDeskId > 0) 1 else 0
+        var deskAmbiguous = false
         var abortedReason = ""
+        var latestWindowSnapshot = WorkspaceTaskParser.ParsedWindowSnapshot(readable = false)
+        var windowReadStatus = "not_checked"
 
-        // --- Stage 3: Adaptive consecutive-snapshot stabilization (fast apps exit quickly; slow apps extend) ---
+        fun updateDesks(dumpOutput: String) {
+            val res = WorkspaceTaskParser.parseDesksDetailed(dumpOutput, targetDisplayId)
+            if (res.source != "none") deskSource = res.source
+            deskCountOnDisplay = res.displayDeskCount
+            deskAmbiguous = res.ambiguous
+            val resolved = WorkspaceTaskParser.resolveDeskIdForDisplay(res.desks, targetDisplayId)
+            if (resolved > 0) targetDeskId = resolved
+        }
+
+        fun updateWindowStateForState(
+            s: ReconcileTrackState,
+            task: WorkspaceTaskParser.ParsedTask?,
+            snapshot: WorkspaceTaskParser.ParsedWindowSnapshot,
+        ): Pair<WorkspaceTaskParser.WindowFrameEvaluation, Boolean> {
+            val dispTrans = snapshot.transitionActiveByDisplay[targetDisplayId] == true
+            if (task == null) {
+                s.lastWindowFrame = null
+                s.lastWindowFrameStatus = if (snapshot.readable) "not_found" else "unreadable"
+                s.lastWindowFocused = null
+                s.lastWindowTransitionActive = if (snapshot.readable) dispTrans else null
+                return WorkspaceTaskParser.WindowFrameEvaluation(s.lastWindowFrameStatus) to dispTrans
+            }
+            val winState = WorkspaceTaskParser.findWindowForTask(snapshot, task, targetDisplayId)
+            val eval = WorkspaceTaskParser.evaluateWindowFrameSync(
+                taskBounds = task.bounds,
+                windowState = winState,
+                taskDisplayId = task.displayId,
+                snapshotReadable = snapshot.readable,
+            )
+            s.lastWindowFrame = winState?.frame
+            s.lastWindowFrameStatus = eval.status
+            s.lastWindowFocused = winState?.focused
+            s.lastWindowTransitionActive = if (snapshot.readable) {
+                dispTrans || eval.status == "transitioning"
+            } else {
+                null
+            }
+            return eval to (dispTrans || eval.status == "transitioning")
+        }
+
+        fun activateStateTask(
+            s: ReconcileTrackState,
+            taskId: Int,
+            reason: String,
+            allowWctReorder: Boolean = true,
+        ): Boolean {
+            if (taskId <= 0 || s.activationCount >= WorkspaceReconcilePolicy.MAX_ACTIVATIONS_PER_APP) return false
+            val method = activateTask(taskId, s.notes, allowWctReorder = allowWctReorder) ?: return false
+            s.activationCount++
+            s.activationMethodsUsed.add(method)
+            s.placementActionPerformed = true
+            s.postPlacementStability.resetForAction("activate:$reason")
+            s.notes.add("act_$reason=$method")
+            return true
+        }
+
+        /**
+         * Finds a rootTaskId shared by >=2 sibling freeform tasks on targetDisplayId where
+         * rootTaskId != taskId. Used ONLY as a heuristic hint to spot a standalone task that
+         * hasn't completed container adoption — NEVER treated as or reported as the Desk ID.
+         */
+        fun detectSiblingSharedContainer(): Int {
+            val counts = HashMap<Int, Int>()
+            for (s in states) {
+                val t = s.currentTask ?: continue
+                if (t.displayId == targetDisplayId && !t.isMinimizedDesk &&
+                    t.windowingMode.equals("freeform", ignoreCase = true) &&
+                    t.rootTaskId > 0 && t.rootTaskId != t.taskId
+                ) {
+                    counts[t.rootTaskId] = (counts[t.rootTaskId] ?: 0) + 1
+                }
+            }
+            return counts.entries.firstOrNull { it.value >= 2 }?.key ?: -1
+        }
+
+        // --- Stage 3: Adaptive initial stabilization (fast exit for healthy apps; tracks rootTask/desk changes) ---
         while (remainingBudgetMs() > 1_200L) {
             if (!isDisplayActive(targetDisplayId)) {
                 abortedReason = "aborted_display_disconnected"
@@ -776,13 +912,7 @@ class WorkspaceUserService @JvmOverloads constructor(
             val dump = runShell(4, "/system/bin/dumpsys", "activity", "activities")
             val dumpReadable = dump.exitCode == 0 && dump.output.isNotBlank()
             val tasks = if (dumpReadable) WorkspaceTaskParser.parseActiveTasks(dump.output) else emptyList()
-            if (dumpReadable) {
-                val resolvedDesk = WorkspaceTaskParser.resolveDeskIdForDisplay(
-                    WorkspaceTaskParser.parseDesks(dump.output),
-                    targetDisplayId,
-                )
-                if (resolvedDesk > 0) targetDeskId = resolvedDesk
-            }
+            if (dumpReadable) updateDesks(dump.output)
 
             var allTrackedStabilized = true
             var anyMissingOrTransitioning = false
@@ -825,12 +955,13 @@ class WorkspaceUserService @JvmOverloads constructor(
                     targetDisplayId = targetDisplayId,
                     dumpReadable = dumpReadable,
                     elapsedMs = elapsedMs,
+                    targetDeskId = targetDeskId,
                 )
                 s.currentTask = s.stability.lastTask
                 if (found != null) {
                     s.trackedTaskId = found.taskId
+                    s.recordRootTask(found.rootTaskId, "s3")
                 } else if (dumpReadable) {
-                    // Task disappeared: clear stale trackedTaskId if it wasn't a pre-existing valid task.
                     s.trackedTaskId = -1
                 }
 
@@ -862,8 +993,9 @@ class WorkspaceUserService @JvmOverloads constructor(
             }
         }
 
-        // --- Stage 4: Apply target display, Desk, windowing mode, and bounds for all currently found tasks ---
+        // --- Stage 3b + Stage 4: Selective transition activation & placement-only pass ---
         if (abortedReason.isEmpty()) {
+            val sharedContainerHint = detectSiblingSharedContainer()
             for (s in states) {
                 if (!isDisplayActive(targetDisplayId)) {
                     abortedReason = "aborted_display_disconnected"
@@ -871,11 +1003,34 @@ class WorkspaceUserService @JvmOverloads constructor(
                 }
                 if (remainingBudgetMs() < 600L) break
                 val task = s.currentTask ?: continue
+                val beforeMode = task.windowingMode
+                val beforeRoot = task.rootTaskId
                 applyPlacementForState(s, task, targetDisplayId, targetDeskId, isReconcilePass = false)
+                val afterTask = s.currentTask ?: task
+                val modeChangedNow = !beforeMode.equals(afterTask.windowingMode, ignoreCase = true)
+                val rootChangedNow = beforeRoot > 0 && afterTask.rootTaskId > 0 && beforeRoot != afterTask.rootTaskId
+                if (modeChangedNow) s.modeJustChanged = true
+                if (rootChangedNow) s.recordRootTask(afterTask.rootTaskId, "s4")
+
+                val needsPostPlacementActivate = WorkspaceReconcilePolicy.shouldActivateForTransitionSync(
+                    task = afterTask,
+                    requestedMode = s.requestedMode,
+                    targetDeskId = targetDeskId,
+                    modeJustChanged = modeChangedNow || s.modeJustChanged,
+                    rootTaskChanged = rootChangedNow || s.rootTaskChangedSincePlacement,
+                    frameStatus = s.lastWindowFrameStatus,
+                    windowFocused = s.lastWindowFocused,
+                    siblingSharedRootTaskId = sharedContainerHint,
+                )
+                if (needsPostPlacementActivate && s.placementActionPerformed && remainingBudgetMs() >= 900L) {
+                    activateStateTask(s, afterTask.taskId, reason = "s4_sync", allowWctReorder = true)
+                    s.modeJustChanged = false
+                    s.rootTaskChangedSincePlacement = false
+                }
             }
         }
 
-        // --- Stage 5: Mandatory group-level reconciliation (handles late tasks, reverted bounds, and post-edit verification) ---
+        // --- Stage 5: Post-placement group verification & bounded reconciliation ---
         var reconcilePasses = 0
         var reconcileAdjustedCount = 0
         var reconcileStopReason = if (abortedReason.isNotEmpty()) abortedReason else "pending"
@@ -891,7 +1046,10 @@ class WorkspaceUserService @JvmOverloads constructor(
                 reconcilePasses = pass
                 val passDump = runShell(4, "/system/bin/dumpsys", "activity", "activities")
                 if (passDump.exitCode != 0 || passDump.output.isBlank()) {
-                    for (s in states) s.reconcileStatus = "pass${pass}_dumpsys_unreadable"
+                    for (s in states) {
+                        s.reconcileStatus = "pass${pass}_dumpsys_unreadable"
+                        s.postPlacementStability.observe(null, targetDisplayId, dumpReadable = false, elapsedMs = elapsedTotalMs())
+                    }
                     if (pass < WorkspaceReconcilePolicy.MAX_RECONCILE_PASSES && remainingBudgetMs() >= 500L) {
                         sleepQuietly(200L)
                         continue
@@ -900,12 +1058,13 @@ class WorkspaceUserService @JvmOverloads constructor(
                     break
                 }
                 val passTasks = WorkspaceTaskParser.parseActiveTasks(passDump.output)
-                val resolvedDesk = WorkspaceTaskParser.resolveDeskIdForDisplay(
-                    WorkspaceTaskParser.parseDesks(passDump.output),
-                    targetDisplayId,
-                )
-                if (resolvedDesk > 0) targetDeskId = resolvedDesk
+                updateDesks(passDump.output)
 
+                // Single read-only WindowManager snapshot per pass shared across all apps in the profile.
+                latestWindowSnapshot = readWindowSnapshot(null)
+                windowReadStatus = if (latestWindowSnapshot.readable) "ok" else "unreadable"
+
+                val sharedContainerHint = detectSiblingSharedContainer()
                 var adjustedInPass = 0
                 val passStates = ArrayList<WorkspaceReconcilePolicy.AppPassState>(states.size)
 
@@ -922,6 +1081,7 @@ class WorkspaceUserService @JvmOverloads constructor(
                     if (latest == null) {
                         s.currentTask = null
                         s.trackedTaskId = -1
+                        s.postPlacementStability.observe(null, targetDisplayId, dumpReadable = true, elapsedMs = elapsedTotalMs())
                         if (s.started) {
                             s.reconcileStatus = "pass${pass}_waiting_late_task"
                             passStates.add(WorkspaceReconcilePolicy.AppPassState.WAITING_LATE_TASK)
@@ -932,12 +1092,26 @@ class WorkspaceUserService @JvmOverloads constructor(
                         continue
                     }
 
-                    // Track any task/activity changes that occurred between Stage 4 and Stage 5.
                     val prev = s.currentTask
+                    val rootChangedNow = prev != null && prev.rootTaskId > 0 && latest.rootTaskId > 0 &&
+                        prev.rootTaskId != latest.rootTaskId
                     if (prev != null && prev.taskId != latest.taskId) {
                         s.notes.add("task_changed_p$pass(#${prev.taskId}->#${latest.taskId})")
                     }
-                    s.stability.observe(latest, targetDisplayId, dumpReadable = true, elapsedMs = elapsedTotalMs())
+                    s.recordRootTask(latest.rootTaskId, "p$pass")
+                    val (frameEval, winTransitioning) = updateWindowStateForState(s, latest, latestWindowSnapshot)
+
+                    // Feed post-placement stability tracker — NEVER ignore its return value!
+                    val postObs = s.postPlacementStability.observe(
+                        task = latest,
+                        targetDisplayId = targetDisplayId,
+                        dumpReadable = true,
+                        elapsedMs = elapsedTotalMs(),
+                        targetDeskId = targetDeskId,
+                        windowFrame = s.lastWindowFrame,
+                        windowFrameStatus = frameEval.status,
+                        transitionActive = winTransitioning,
+                    )
                     s.currentTask = latest
                     s.trackedTaskId = latest.taskId
 
@@ -948,18 +1122,50 @@ class WorkspaceUserService @JvmOverloads constructor(
                         requestedMode = s.requestedMode,
                         requestedBounds = s.requestedBounds,
                     )
-                    if (compliant) {
+                    val frameBlocked = frameEval.status == "frame_offset_mismatch" || frameEval.status == "transitioning"
+
+                    if (compliant && !frameBlocked && !winTransitioning && !rootChangedNow) {
                         s.everMatchedBounds = true
-                        s.reconcileStatus = if (s.adjustmentCount > 0) {
-                            "verified_after_reconcile_p$pass"
+                        if (postObs.stabilized) {
+                            s.reconcileStatus = if (s.adjustmentCount > 0 || s.activationCount > 0) {
+                                "verified_after_reconcile_p$pass"
+                            } else {
+                                "verified_ok_p$pass"
+                            }
+                            passStates.add(WorkspaceReconcilePolicy.AppPassState.VERIFIED_OK)
                         } else {
-                            "verified_ok_p$pass"
+                            // Require a fresh consecutive matching post-placement snapshot before stopping!
+                            s.reconcileStatus = "await_post_stable_p$pass"
+                            passStates.add(WorkspaceReconcilePolicy.AppPassState.WAITING_STABILIZATION)
                         }
-                        passStates.add(WorkspaceReconcilePolicy.AppPassState.VERIFIED_OK)
                         continue
                     }
 
-                    // Detect when a previously compliant window had its bounds reverted by One UI or the app.
+                    // Case A: Task bounds & mode match, but WindowManager frame is offset or transitioning!
+                    // Trigger one bounded legitimate system activation before attempting another resize.
+                    if (compliant && frameBlocked && !rootChangedNow) {
+                        if (s.activationCount < WorkspaceReconcilePolicy.MAX_ACTIVATIONS_PER_APP && remainingBudgetMs() >= 700L) {
+                            val activated = activateStateTask(
+                                s,
+                                latest.taskId,
+                                reason = if (frameEval.status == "transitioning") "p${pass}_trans" else "p${pass}_frame",
+                                allowWctReorder = true,
+                            )
+                            if (activated) {
+                                s.reconcileStatus = "activated_for_frame_p$pass"
+                                adjustedInPass++
+                                reconcileAdjustedCount++
+                                passStates.add(WorkspaceReconcilePolicy.AppPassState.NEEDS_ADJUSTMENT)
+                                continue
+                            }
+                        }
+                        if (frameEval.status == "transitioning" && remainingBudgetMs() >= 700L) {
+                            s.reconcileStatus = "waiting_transition_p$pass"
+                            passStates.add(WorkspaceReconcilePolicy.AppPassState.WAITING_STABILIZATION)
+                            continue
+                        }
+                    }
+
                     val boundsRevertedAfterMatch = s.everMatchedBounds &&
                         s.requestedBounds != null &&
                         !WorkspaceTaskParser.boundsMatches(s.requestedBounds, latest.bounds)
@@ -971,6 +1177,7 @@ class WorkspaceUserService @JvmOverloads constructor(
                         !latest.isMinimizedDesk &&
                         latest.windowingMode.equals("freeform", ignoreCase = true)
                     val alreadyMinClamped = onTargetAndFreeform &&
+                        !rootChangedNow &&
                         s.requestedBounds != null && latest.bounds != null &&
                         s.repeatedUnchangedResizeBounds &&
                         WorkspaceTaskParser.isFirmwareSizeConstrained(
@@ -993,9 +1200,8 @@ class WorkspaceUserService @JvmOverloads constructor(
                         continue
                     }
 
-                    // If this task just appeared late or its bounds reverted, allow a brief settle check
-                    // before applying bounds so we don't fight an in-progress activity transition.
-                    if ((prev == null || boundsRevertedAfterMatch) && remainingBudgetMs() > 900L) {
+                    // Brief settle read when a task appeared late, changed rootTask, or reverted bounds.
+                    if ((prev == null || boundsRevertedAfterMatch || rootChangedNow) && remainingBudgetMs() > 900L) {
                         sleepQuietly(160L)
                         val refreshed = readTaskSnapshot(
                             pkg = s.pkg,
@@ -1006,7 +1212,7 @@ class WorkspaceUserService @JvmOverloads constructor(
                             targetDeskId = targetDeskId,
                         )
                         if (refreshed != null) {
-                            s.stability.observe(refreshed, targetDisplayId, dumpReadable = true, elapsedMs = elapsedTotalMs())
+                            s.recordRootTask(refreshed.rootTaskId, "p${pass}r")
                             s.currentTask = refreshed
                             s.trackedTaskId = refreshed.taskId
                         }
@@ -1014,7 +1220,26 @@ class WorkspaceUserService @JvmOverloads constructor(
 
                     val targetForAdjust = s.currentTask ?: latest
                     s.notes.add("reconcile_p$pass")
+                    val beforeMode = targetForAdjust.windowingMode
+                    val beforeRoot = targetForAdjust.rootTaskId
                     applyPlacementForState(s, targetForAdjust, targetDisplayId, targetDeskId, isReconcilePass = true)
+                    val afterAdjust = s.currentTask ?: targetForAdjust
+                    val modeChangedNow = !beforeMode.equals(afterAdjust.windowingMode, ignoreCase = true)
+                    val rootChangedAfterAdjust = beforeRoot > 0 && afterAdjust.rootTaskId > 0 && beforeRoot != afterAdjust.rootTaskId
+                    if (WorkspaceReconcilePolicy.shouldActivateForTransitionSync(
+                            task = afterAdjust,
+                            requestedMode = s.requestedMode,
+                            targetDeskId = targetDeskId,
+                            modeJustChanged = modeChangedNow,
+                            rootTaskChanged = rootChangedNow || rootChangedAfterAdjust,
+                            frameStatus = frameEval.status,
+                            windowFocused = s.lastWindowFocused,
+                            siblingSharedRootTaskId = sharedContainerHint,
+                        ) && remainingBudgetMs() >= 700L
+                    ) {
+                        activateStateTask(s, afterAdjust.taskId, reason = "p${pass}_sync", allowWctReorder = true)
+                    }
+                    s.rootTaskChangedSincePlacement = false
                     s.reconcileStatus = "adjusted_p$pass"
                     adjustedInPass++
                     reconcileAdjustedCount++
@@ -1058,7 +1283,7 @@ class WorkspaceUserService @JvmOverloads constructor(
             reconcileStopReason = "budget_exhausted_before_reconcile"
         }
 
-        // --- Stage 6: Strict final authoritative verification (retries on transient dumpsys failure; never uses stale snapshot) ---
+        // --- Stage 6: Strict final verification + expanded recovery (late tasks, misplaced, rootTask change, frame desync) ---
         var finalReadable = false
         var finalTasks: List<WorkspaceTaskParser.ParsedTask> = emptyList()
         var finalVerificationStatus = if (abortedReason.isNotEmpty()) "aborted:$abortedReason" else "dumpsys_unreadable"
@@ -1069,11 +1294,9 @@ class WorkspaceUserService @JvmOverloads constructor(
                 if (dump.exitCode == 0 && dump.output.isNotBlank()) {
                     finalReadable = true
                     finalTasks = WorkspaceTaskParser.parseActiveTasks(dump.output)
-                    val resolvedDesk = WorkspaceTaskParser.resolveDeskIdForDisplay(
-                        WorkspaceTaskParser.parseDesks(dump.output),
-                        targetDisplayId,
-                    )
-                    if (resolvedDesk > 0) targetDeskId = resolvedDesk
+                    updateDesks(dump.output)
+                    latestWindowSnapshot = readWindowSnapshot(null)
+                    windowReadStatus = if (latestWindowSnapshot.readable) "ok" else "unreadable"
                     finalVerificationStatus = if (attempt == 1) "verified_live" else "verified_after_retry_$attempt"
                     break
                 }
@@ -1082,14 +1305,11 @@ class WorkspaceUserService @JvmOverloads constructor(
                 }
             }
 
-            // Late-appearance recovery: if a previously missing task just appeared in the final read
-            // and budget remains, perform one bounded placement and re-read authoritatively.
+            // Expanded Stage 6 recovery using fresh task + WindowManager snapshots (NOT restricted to currentTask == null!).
             if (finalReadable && remainingBudgetMs() >= 700L && isDisplayActive(targetDisplayId)) {
-                var recoveredLate = false
+                var recoveredAny = false
                 for (s in states) {
-                    if (s.currentTask != null || !s.started) continue
-                    if (s.adjustmentCount >= WorkspaceReconcilePolicy.MAX_ADJUSTMENTS_PER_APP) continue
-                    val lateTask = WorkspaceTaskParser.selectBestTask(
+                    val freshTask = WorkspaceTaskParser.selectBestTask(
                         tasks = finalTasks,
                         packageName = s.pkg,
                         className = s.cls,
@@ -1098,37 +1318,82 @@ class WorkspaceUserService @JvmOverloads constructor(
                         preLaunchTaskIds = s.preLaunchTaskIds,
                         targetDeskId = targetDeskId,
                     ) ?: continue
-                    if (!WorkspaceReconcilePolicy.isTaskCompliant(
-                            task = lateTask,
-                            targetDisplayId = targetDisplayId,
-                            targetDeskId = targetDeskId,
-                            requestedMode = s.requestedMode,
-                            requestedBounds = s.requestedBounds,
+                    val prevRoot = s.lastRootTaskId
+                    val rootChanged = prevRoot > 0 && freshTask.rootTaskId > 0 && prevRoot != freshTask.rootTaskId
+                    val (frameEval, _) = updateWindowStateForState(s, freshTask, latestWindowSnapshot)
+                    val isClamped = s.requestedBounds != null && freshTask.bounds != null &&
+                        s.repeatedUnchangedResizeBounds &&
+                        WorkspaceTaskParser.isFirmwareSizeConstrained(
+                            task = freshTask,
+                            requested = s.requestedBounds,
+                            actual = freshTask.bounds,
+                            resizeAttempted = s.resizeAttempted,
+                            workArea = workArea,
+                            repeatedUnchangedResizeBounds = true,
                         )
-                    ) {
-                        s.notes.add("late_final_recovery")
-                        s.currentTask = lateTask
-                        s.trackedTaskId = lateTask.taskId
-                        applyPlacementForState(s, lateTask, targetDisplayId, targetDeskId, isReconcilePass = true)
-                        reconcileAdjustedCount++
-                        recoveredLate = true
+
+                    val recovery = WorkspaceReconcilePolicy.evaluateStage6RecoveryAction(
+                        started = s.started,
+                        freshTask = freshTask,
+                        targetDisplayId = targetDisplayId,
+                        targetDeskId = targetDeskId,
+                        requestedMode = s.requestedMode,
+                        requestedBounds = s.requestedBounds,
+                        frameStatus = frameEval.status,
+                        rootTaskChangedSinceLastCheck = rootChanged,
+                        postPlacementStable = s.postPlacementStability.stabilized,
+                        adjustmentCount = s.adjustmentCount,
+                        activationCount = s.activationCount,
+                        remainingBudgetMs = remainingBudgetMs(),
+                        isFirmwareClamped = isClamped,
+                    )
+                    when (recovery) {
+                        WorkspaceReconcilePolicy.Stage6RecoveryAction.NONE -> Unit
+                        WorkspaceReconcilePolicy.Stage6RecoveryAction.ACTIVATE_ONLY -> {
+                            s.notes.add("s6_activate_only")
+                            s.currentTask = freshTask
+                            s.trackedTaskId = freshTask.taskId
+                            if (activateStateTask(s, freshTask.taskId, reason = "s6_frame", allowWctReorder = true)) {
+                                reconcileAdjustedCount++
+                                recoveredAny = true
+                            }
+                        }
+                        WorkspaceReconcilePolicy.Stage6RecoveryAction.PLACE_AND_ACTIVATE -> {
+                            s.notes.add("s6_recovery(rootChg=$rootChanged,frame=${frameEval.status})")
+                            s.recordRootTask(freshTask.rootTaskId, "s6")
+                            s.currentTask = freshTask
+                            s.trackedTaskId = freshTask.taskId
+                            applyPlacementForState(s, freshTask, targetDisplayId, targetDeskId, isReconcilePass = true)
+                            val postTask = s.currentTask ?: freshTask
+                            activateStateTask(s, postTask.taskId, reason = "s6_place", allowWctReorder = true)
+                            reconcileAdjustedCount++
+                            recoveredAny = true
+                        }
                     }
                 }
-                if (recoveredLate) {
-                    sleepQuietly(220L)
+                if (recoveredAny) {
+                    sleepQuietly(260L)
                     val reDump = runShell(4, "/system/bin/dumpsys", "activity", "activities")
                     if (reDump.exitCode == 0 && reDump.output.isNotBlank()) {
                         finalReadable = true
                         finalTasks = WorkspaceTaskParser.parseActiveTasks(reDump.output)
-                        finalVerificationStatus = "verified_after_late_recovery"
+                        updateDesks(reDump.output)
+                        latestWindowSnapshot = readWindowSnapshot(null)
+                        windowReadStatus = if (latestWindowSnapshot.readable) "ok" else "unreadable"
+                        finalVerificationStatus = "verified_after_s6_recovery"
                     } else {
                         finalReadable = false
                         finalTasks = emptyList()
-                        finalVerificationStatus = "dumpsys_unreadable_after_late_recovery"
+                        latestWindowSnapshot = WorkspaceTaskParser.ParsedWindowSnapshot(readable = false)
+                        windowReadStatus = "unreadable_after_recovery"
+                        finalVerificationStatus = "dumpsys_unreadable_after_s6_recovery"
                     }
                 }
             }
         }
+
+        val focusedComponent = latestWindowSnapshot.focusedByDisplay[targetDisplayId].orEmpty()
+        val displayTransitionActive = latestWindowSnapshot.transitionActiveByDisplay[targetDisplayId]
 
         val resultsArray = JSONArray()
         for (s in states) {
@@ -1145,6 +1410,23 @@ class WorkspaceUserService @JvmOverloads constructor(
                 )
             } else {
                 null
+            }
+
+            if (verifiedTask != null) {
+                s.recordRootTask(verifiedTask.rootTaskId, "fin")
+            }
+            val (finalFrameEval, finalWinTrans) = updateWindowStateForState(s, verifiedTask, latestWindowSnapshot)
+            if (verifiedTask != null && finalReadable) {
+                s.postPlacementStability.observe(
+                    task = verifiedTask,
+                    targetDisplayId = targetDisplayId,
+                    dumpReadable = true,
+                    elapsedMs = elapsedTotalMs(),
+                    targetDeskId = targetDeskId,
+                    windowFrame = s.lastWindowFrame,
+                    windowFrameStatus = finalFrameEval.status,
+                    transitionActive = finalWinTrans,
+                )
             }
 
             val classification = if (abortedReason.isNotEmpty() && !finalReadable) {
@@ -1168,12 +1450,20 @@ class WorkspaceUserService @JvmOverloads constructor(
 
             val finalReconcile = when {
                 !finalReadable -> "final_unreadable"
-                classification.outcome == AppLaunchOutcome.LAUNCHED_AND_PLACED && s.adjustmentCount > 0 ->
-                    "reconciled_ok"
+                classification.outcome == AppLaunchOutcome.LAUNCHED_AND_PLACED && s.postPlacementStability.stabilized &&
+                    (s.adjustmentCount > 0 || s.activationCount > 0) -> "reconciled_stable"
+                classification.outcome == AppLaunchOutcome.LAUNCHED_AND_PLACED && s.postPlacementStability.stabilized ->
+                    "verified_stable"
                 classification.outcome == AppLaunchOutcome.LAUNCHED_AND_PLACED ->
-                    "verified_ok"
+                    "bounds_ok_post_pending"
                 else -> s.reconcileStatus
             }
+
+            val combinedResets = LinkedHashSet<String>().apply {
+                addAll(s.stability.resetReasons)
+            }.joinToString(",")
+            val postResets = s.postPlacementStability.resetReasons.joinToString(",")
+            val rootHistStr = s.rootTaskHistory.joinToString("->")
 
             val itemJson = JSONObject().apply {
                 put("index", s.index)
@@ -1181,18 +1471,35 @@ class WorkspaceUserService @JvmOverloads constructor(
                 put("classificationReason", classification.reason)
                 put("taskId", verifiedTask?.taskId ?: -1)
                 put("beforeTaskId", s.beforeTaskId)
+                put("beforeRootTaskId", s.beforeRootTaskId)
+                put("actualRootTaskId", verifiedTask?.rootTaskId ?: -1)
+                put("rootTaskChanges", s.rootTaskChanges)
+                put("rootTaskHistory", rootHistStr)
                 put("deskId", verifiedTask?.rootTaskId ?: targetDeskId)
                 put("reusedExistingTask", s.reused)
                 put("actualComponent", verifiedTask?.component.orEmpty())
                 put("actualDisplayId", verifiedTask?.displayId ?: -1)
                 put("actualWindowingMode", verifiedTask?.windowingMode ?: "unknown")
+                put("windowFrameStatus", finalFrameEval.status)
+                s.lastWindowFrame?.let { wf ->
+                    put("windowFrameLeft", wf.left)
+                    put("windowFrameTop", wf.top)
+                    put("windowFrameRight", wf.right)
+                    put("windowFrameBottom", wf.bottom)
+                }
+                s.lastWindowFocused?.let { put("windowFocused", it) }
+                s.lastWindowTransitionActive?.let { put("windowTransitionActive", it) }
+                put("activationMethod", s.activationMethodsUsed.joinToString(","))
+                put("activationCount", s.activationCount)
                 put("resizeMethod", s.resizeMethod)
                 put("resizeMethods", s.resizeMethodsUsed.joinToString(","))
                 put("fallbackResult", s.fallbackResult)
                 put("stabilizeWaitMs", s.stability.stabilizeWaitMs)
-                put("taskIdChanges", s.stability.taskIdChanges)
-                put("componentChanges", s.stability.componentChanges)
-                put("stabilityResetReasons", s.stability.resetReasons.joinToString(","))
+                put("taskIdChanges", s.stability.taskIdChanges + s.postPlacementStability.taskIdChanges)
+                put("componentChanges", s.stability.componentChanges + s.postPlacementStability.componentChanges)
+                put("stabilityResetReasons", combinedResets)
+                put("postPlacementStable", s.postPlacementStability.stabilized)
+                put("postPlacementResetReasons", postResets)
                 put("boundsHistory", s.boundsHistory.joinToString("|"))
                 put("reconcileResult", finalReconcile)
                 put("finalVerificationStatus", finalVerificationStatus)
@@ -1202,7 +1509,7 @@ class WorkspaceUserService @JvmOverloads constructor(
                     put("actualRight", b.right)
                     put("actualBottom", b.bottom)
                 }
-                put("detail", s.notes.joinToString(";").take(400))
+                put("detail", s.notes.joinToString(";").take(320))
             }
             resultsArray.put(itemJson)
         }
@@ -1210,6 +1517,12 @@ class WorkspaceUserService @JvmOverloads constructor(
         JSONObject().apply {
             put("ok", true)
             put("targetDeskId", targetDeskId)
+            put("deskSource", deskSource)
+            put("deskCountOnDisplay", deskCountOnDisplay)
+            put("deskAmbiguous", deskAmbiguous)
+            put("focusedComponent", focusedComponent)
+            put("windowReadStatus", windowReadStatus)
+            if (displayTransitionActive != null) put("displayTransitionActive", displayTransitionActive)
             put("reconcilePasses", reconcilePasses)
             put("reconcileAdjustedCount", reconcileAdjustedCount)
             put("reconcileStopReason", reconcileStopReason)
@@ -1231,6 +1544,8 @@ class WorkspaceUserService @JvmOverloads constructor(
         val expectedModeName = if (wantsFreeform) "freeform" else "fullscreen"
         val beforeBounds = active.bounds
         state.adjustmentCount++
+        state.placementActionPerformed = true
+        state.postPlacementStability.resetForAction(if (isReconcilePass) "reconcile_place" else "stage4_place")
 
         // 1. Ensure target display & active Desk (restore from MinimizedDesk, move from phone, or move to active Desk).
         val wrongDesk = wantsFreeform && targetDeskId > 0 && active.rootTaskId > 0 && active.rootTaskId != targetDeskId
@@ -1245,6 +1560,7 @@ class WorkspaceUserService @JvmOverloads constructor(
                     maxWaitMs = 700L,
                     targetDeskId = targetDeskId,
                 ) ?: active
+                state.recordRootTask(active.rootTaskId, "move")
                 state.currentTask = active
                 state.trackedTaskId = active.taskId
             }
@@ -1256,6 +1572,7 @@ class WorkspaceUserService @JvmOverloads constructor(
 
         // 2. Verify/transition windowing mode BEFORE resizing; re-verify task existence & mode.
         if (!active.windowingMode.equals(expectedModeName, ignoreCase = true)) {
+            state.modeJustChanged = true
             active = ensureWindowingModeVerified(
                 task = active,
                 targetDisplayId = targetDisplayId,
@@ -1266,6 +1583,7 @@ class WorkspaceUserService @JvmOverloads constructor(
                 cls = state.cls,
                 preLaunchTaskIds = state.preLaunchTaskIds,
             )
+            state.recordRootTask(active.rootTaskId, "mode")
             state.currentTask = active
             state.trackedTaskId = active.taskId
         }
@@ -1288,6 +1606,7 @@ class WorkspaceUserService @JvmOverloads constructor(
                 skipPostSettleRetry = isReconcilePass,
                 targetDeskId = targetDeskId,
             )
+            state.recordRootTask(res.task.rootTaskId, "bounds")
             state.currentTask = res.task
             state.trackedTaskId = res.task.taskId
             if (res.resizeAttempted) {
@@ -1485,18 +1804,57 @@ class WorkspaceUserService @JvmOverloads constructor(
         return false
     }
 
-    private fun bringTaskToFront(taskId: Int, notes: MutableList<String>): Boolean {
-        val atm = getActivityTaskManager() ?: return false
-        return runCatching {
-            val method = findMethod(atm.javaClass, "moveTaskToFront", 4)
-            if (method != null) {
-                method.invoke(atm, null, "com.android.shell", taskId, 0)
-                notes.add("moveTaskToFront(#$taskId)")
-                true
-            } else {
-                false
+    private fun bringTaskToFront(taskId: Int, notes: MutableList<String>): Boolean =
+        activateTask(taskId, notes, allowWctReorder = false) != null
+
+    /**
+     * Legitimate system task activation (NO simulated click/touch).
+     * Tries IActivityTaskManager.moveTaskToFront (4-arg or 5-arg overload), with optional
+     * WindowContainerTransaction.reorder(token, true) fallback to trigger transition/focus commit.
+     */
+    private fun activateTask(
+        taskId: Int,
+        notes: MutableList<String>,
+        allowWctReorder: Boolean = true,
+    ): String? {
+        if (taskId <= 0) return null
+        val atm = getActivityTaskManager()
+        if (atm != null) {
+            val m4 = findMethod(atm.javaClass, "moveTaskToFront", 4)
+            if (m4 != null) {
+                val ok = runCatching {
+                    m4.invoke(atm, null, "com.android.shell", taskId, 0)
+                    true
+                }.getOrElse { err ->
+                    val cause = err.cause ?: err
+                    notes.add("front4_err=${cause.javaClass.simpleName}")
+                    false
+                }
+                if (ok) {
+                    notes.add("moveTaskToFront4(#$taskId)")
+                    return "atm_front4"
+                }
             }
-        }.getOrDefault(false)
+            val m5 = findMethod(atm.javaClass, "moveTaskToFront", 5)
+            if (m5 != null) {
+                val ok = runCatching {
+                    m5.invoke(atm, null, "com.android.shell", taskId, 0, null)
+                    true
+                }.getOrElse { err ->
+                    val cause = err.cause ?: err
+                    notes.add("front5_err=${cause.javaClass.simpleName}")
+                    false
+                }
+                if (ok) {
+                    notes.add("moveTaskToFront5(#$taskId)")
+                    return "atm_front5"
+                }
+            }
+        }
+        if (allowWctReorder && tryApplyWindowContainerTransaction(taskId, windowingMode = null, bounds = null, notes = notes, reorderToTop = true)) {
+            return "wct_reorder"
+        }
+        return null
     }
 
     private fun startViaAm(
@@ -1782,6 +2140,7 @@ class WorkspaceUserService @JvmOverloads constructor(
         windowingMode: Int?,
         bounds: PixelRect?,
         notes: MutableList<String>,
+        reorderToTop: Boolean = false,
     ): Boolean {
         val atm = getActivityTaskManager() ?: return false
         return runCatching {
@@ -1808,6 +2167,10 @@ class WorkspaceUserService @JvmOverloads constructor(
                         .invoke(wct, token, rect)
                 }
             }
+            if (reorderToTop) {
+                wctClass.getMethod("reorder", tokenClass, Boolean::class.javaPrimitiveType)
+                    .invoke(wct, token, true)
+            }
 
             val organizer = atm.javaClass.getMethod("getWindowOrganizerController").invoke(atm)
                 ?: run {
@@ -1815,7 +2178,7 @@ class WorkspaceUserService @JvmOverloads constructor(
                     return false
                 }
             organizer.javaClass.getMethod("applyTransaction", wctClass).invoke(organizer, wct)
-            notes.add("wct(#$taskId,m=$windowingMode,${bounds?.toShortString() ?: "noBounds"})")
+            notes.add("wct(#$taskId,m=$windowingMode,${bounds?.toShortString() ?: "noBounds"},top=$reorderToTop)")
             true
         }.getOrElse { err ->
             val cause = err.cause ?: err
@@ -1894,6 +2257,50 @@ class WorkspaceUserService @JvmOverloads constructor(
         )
         notes.add("amResize(exit=${cmd.exitCode})")
         return cmd.exitCode == 0
+    }
+
+    /**
+     * Reads a single read-only WindowManager snapshot (`dumpsys window windows`) per checkpoint.
+     * Falls back to `dumpsys window displays` focus info only if `windows` did not report focus.
+     * Never persists or returns raw dumpsys output.
+     */
+    private fun readWindowSnapshot(existingDisplaysDump: String?): WorkspaceTaskParser.ParsedWindowSnapshot {
+        val winDump = runShell(3, "/system/bin/dumpsys", "window", "windows")
+        val primary = if (winDump.exitCode == 0 && winDump.output.isNotBlank()) {
+            WorkspaceTaskParser.parseWindowSnapshot(winDump.output)
+        } else {
+            WorkspaceTaskParser.ParsedWindowSnapshot(readable = false)
+        }
+        if (primary.readable && primary.focusedByDisplay.isNotEmpty() && primary.windows.isNotEmpty()) {
+            return primary
+        }
+        val dispText = existingDisplaysDump ?: runShell(3, "/system/bin/dumpsys", "window", "displays")
+            .takeIf { it.exitCode == 0 }?.output.orEmpty()
+        if (dispText.isBlank()) return primary
+        val dispSnap = WorkspaceTaskParser.parseWindowSnapshot(dispText)
+        if (!primary.readable) return dispSnap
+        val mergedFocus = LinkedHashMap<Int, String>().apply {
+            putAll(dispSnap.focusedByDisplay)
+            putAll(primary.focusedByDisplay)
+        }
+        val mergedTrans = LinkedHashMap<Int, Boolean>().apply {
+            putAll(dispSnap.transitionActiveByDisplay)
+            putAll(primary.transitionActiveByDisplay)
+        }
+        val mergedWindows = if (primary.windows.isNotEmpty()) {
+            primary.windows.map { w ->
+                val fComp = mergedFocus[w.displayId]
+                if (!w.focused && !fComp.isNullOrEmpty() && w.component == fComp) w.copy(focused = true) else w
+            }
+        } else {
+            dispSnap.windows
+        }
+        return WorkspaceTaskParser.ParsedWindowSnapshot(
+            readable = true,
+            focusedByDisplay = mergedFocus,
+            transitionActiveByDisplay = mergedTrans,
+            windows = mergedWindows,
+        )
     }
 
     private fun readTaskSnapshot(

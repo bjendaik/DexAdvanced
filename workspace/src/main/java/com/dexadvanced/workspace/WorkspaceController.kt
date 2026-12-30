@@ -422,7 +422,7 @@ object WorkspaceController {
         val caps = state.capabilities
         val report = state.lastLaunchReport
         return buildList {
-            add("workspace.version=0.1.0-dev.6")
+            add("workspace.version=0.1.0-dev.7")
             add(
                 "workspace.profiles=${state.store.profiles.size}," +
                     "selectedApps=${state.selectedProfile?.apps?.size ?: 0}," +
@@ -435,10 +435,14 @@ object WorkspaceController {
                 "workspace.caps=shizuku=${caps.shizukuConnected},uid=${caps.shellUid},sdk=${caps.androidSdk}," +
                     "oneUi=${caps.oneUiPlatform},dex=${caps.dexSessionState}," +
                     "dumpsys=${caps.dumpsysActivitiesReadable},bounds=${caps.canReadTaskBounds}," +
-                    "deskMove=${caps.canMoveTaskToDesk},desks=${caps.activeDeskCount}," +
+                    "deskMove=${caps.canMoveTaskToDesk},desks=${caps.activeDeskCount},allDesks=${caps.allDeskCount}," +
                     "resizeBinder=${caps.canResizeTaskBinder},modeBinder=${caps.canSetWindowingModeBinder}," +
-                    "insets=${caps.windowInsetsReadable}",
+                    "insets=${caps.windowInsetsReadable},winFrame=${caps.canReadWindowFrames}," +
+                    "winFocus=${caps.canReadFocusedWindow}",
             )
+            if (caps.deskIdsSummary.isNotEmpty()) {
+                add("workspace.deskIds=${caps.deskIdsSummary}")
+            }
             if (report != null) {
                 val summary = report.results.groupingBy { it.outcome.name }.eachCount()
                     .entries.joinToString(",") { "${it.key}:${it.value}" }
@@ -450,24 +454,59 @@ object WorkspaceController {
                         "finalVerify=${report.finalVerificationStatus.ifEmpty { "none" }}," +
                         "aborted=${report.abortedReason.ifEmpty { "none" }},outcomes={$summary}",
                 )
+                add(
+                    "workspace.deskInfo=target=${report.targetDeskId},source=${report.deskSource}," +
+                        "count=${report.deskCountOnDisplay},ambiguous=${report.deskAmbiguous}," +
+                        "winRead=${report.windowReadStatus}," +
+                        "dispTrans=${report.displayTransitionActive?.toString() ?: "unknown"}",
+                )
+                add(
+                    "workspace.focus=disp=${report.targetDisplayId}," +
+                        "focused=${report.focusedComponent.ifEmpty { "none" }}",
+                )
                 report.results.take(MAX_APPS_PER_PROFILE).forEach { r ->
                     add(
-                        "workspace.appDetail=pkg=${r.app.packageName},comp=${r.app.className}," +
+                        "workspace.appTask=pkg=${r.app.packageName},comp=${r.app.className}," +
                             "actualComp=${r.actualComponent.ifEmpty { "none" }}," +
-                            "outcome=${r.outcome.name},reason=${r.classificationReason.ifEmpty { "none" }}," +
-                            "taskBefore=${r.beforeTaskId},taskAfter=${r.taskId},reused=${r.reusedExistingTask}," +
-                            "taskIdChg=${r.taskIdChanges},compChg=${r.componentChanges}," +
-                            "resetReasons=${r.stabilityResetReasons.ifEmpty { "none" }}," +
-                            "disp=${r.actualDisplayId},desk=${r.deskId}," +
-                            "modeReq=${r.requestedWindowingMode.ifEmpty { "unknown" }},modeAct=${r.actualWindowingMode.ifEmpty { "unknown" }}," +
-                            "req=${r.requestedBounds?.toShortString() ?: "none"},act=${r.actualBounds?.toShortString() ?: "none"}," +
-                            "boundsHist=${r.boundsHistory.ifEmpty { "none" }}," +
+                            "outcome=${r.outcome.name},reason=${r.classificationReason.ifEmpty { "none" }}",
+                    )
+                    add(
+                        "workspace.appIds=pkg=${r.app.packageName},taskBefore=${r.beforeTaskId},taskAfter=${r.taskId}," +
+                            "rootBefore=${r.beforeRootTaskId},rootAfter=${r.actualRootTaskId}," +
+                            "rootChg=${r.rootTaskChanges},rootHist=${r.rootTaskHistory.ifEmpty { "none" }}," +
+                            "desk=${r.deskId},reused=${r.reusedExistingTask}," +
+                            "taskIdChg=${r.taskIdChanges},compChg=${r.componentChanges}",
+                    )
+                    add(
+                        "workspace.appWin=pkg=${r.app.packageName},disp=${r.actualDisplayId}," +
+                            "modeReq=${r.requestedWindowingMode.ifEmpty { "unknown" }}," +
+                            "modeAct=${r.actualWindowingMode.ifEmpty { "unknown" }}," +
+                            "focus=${r.windowFocused?.toString() ?: "unknown"}," +
+                            "frameStatus=${r.windowFrameStatus}," +
+                            "winTrans=${r.windowTransitionActive?.toString() ?: "unknown"}",
+                    )
+                    add(
+                        "workspace.appBounds=pkg=${r.app.packageName}," +
+                            "req=${r.requestedBounds?.toShortString() ?: "none"}," +
+                            "act=${r.actualBounds?.toShortString() ?: "none"}," +
+                            "winFrame=${r.windowFrame?.toShortString() ?: "none"}," +
+                            "hist=${r.boundsHistory.ifEmpty { "none" }}",
+                    )
+                    add(
+                        "workspace.appSync=pkg=${r.app.packageName}," +
+                            "act=${r.activationMethod.ifEmpty { "none" }}(${r.activationCount})," +
                             "resize=${r.resizeMethod.ifEmpty { "none" }},methods=${r.resizeMethods.ifEmpty { "none" }}," +
                             "fb=${r.fallbackResult.ifEmpty { "none" }},waitMs=${r.stabilizeWaitMs}," +
+                            "postStable=${r.postPlacementStable}," +
                             "reconcile=${r.reconcileResult.ifEmpty { "none" }}," +
-                            "finalVerify=${r.finalVerificationStatus.ifEmpty { "none" }}," +
-                            "note=${r.detail.take(140)}",
+                            "finalVerify=${r.finalVerificationStatus.ifEmpty { "none" }}",
                     )
+                    val resetsLine = "reset=${r.stabilityResetReasons.ifEmpty { "none" }}," +
+                        "postReset=${r.postPlacementResetReasons.ifEmpty { "none" }}"
+                    add("workspace.appReset=pkg=${r.app.packageName},$resetsLine")
+                    if (r.detail.isNotBlank()) {
+                        add("workspace.appNote=pkg=${r.app.packageName},note=${r.detail.take(260)}")
+                    }
                 }
             }
         }

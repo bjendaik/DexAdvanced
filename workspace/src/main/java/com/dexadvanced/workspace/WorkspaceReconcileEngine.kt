@@ -25,22 +25,59 @@ internal class WorkspaceStabilityTracker(
         private set
     var componentChanges: Int = 0
         private set
+    var rootTaskChanges: Int = 0
+        private set
+    var deskChanges: Int = 0
+        private set
+    var windowFrameChanges: Int = 0
+        private set
+    var lastDeskId: Int = -1
+        private set
+    var lastWindowFrame: PixelRect? = null
+        private set
+    var lastWindowFrameStatus: String = "unreadable"
+        private set
 
     private val _resetReasons = mutableListOf<String>()
     val resetReasons: List<String> get() = _resetReasons
+
+    /**
+     * Explicitly invalidates stability after a placement or task activation command so
+     * pre-resize / pre-activation snapshots can never be reused as post-placement stability.
+     */
+    fun resetForAction(reason: String) {
+        lastTask = null
+        lastDeskId = -1
+        lastWindowFrame = null
+        lastWindowFrameStatus = "unreadable"
+        stableStreak = 0
+        stabilized = false
+        if (_resetReasons.size < 12) {
+            _resetReasons.add(reason)
+        }
+    }
 
     fun observe(
         task: WorkspaceTaskParser.ParsedTask?,
         targetDisplayId: Int,
         dumpReadable: Boolean,
         elapsedMs: Long,
+        targetDeskId: Int = -1,
+        windowFrame: PixelRect? = null,
+        windowFrameStatus: String = "unreadable",
+        transitionActive: Boolean = false,
     ): Observation {
         val wasStabilized = stabilized
         val prev = lastTask
+        val prevDesk = lastDeskId
+        val prevFrame = lastWindowFrame
 
         if (!dumpReadable) {
             return resetStability(
                 newTask = null,
+                newDeskId = -1,
+                newWindowFrame = null,
+                newWindowFrameStatus = "unreadable",
                 newStreak = 0,
                 reason = "dumpsys_unreadable",
                 recordReason = wasStabilized || prev != null,
@@ -50,6 +87,9 @@ internal class WorkspaceStabilityTracker(
         if (task == null) {
             return resetStability(
                 newTask = null,
+                newDeskId = -1,
+                newWindowFrame = null,
+                newWindowFrameStatus = windowFrameStatus,
                 newStreak = 0,
                 reason = "task_disappeared",
                 recordReason = wasStabilized || prev != null,
@@ -57,33 +97,63 @@ internal class WorkspaceStabilityTracker(
         }
 
         if (task.isMinimizedDesk) {
-            if (prev != null && prev.taskId != task.taskId) taskIdChanges++
-            if (prev != null && prev.component.isNotEmpty() && task.component.isNotEmpty() && prev.component != task.component) {
-                componentChanges++
-            }
+            recordTransitionCounters(prev, task, prevDesk, targetDeskId, prevFrame, windowFrame)
             return resetStability(
                 newTask = task,
+                newDeskId = targetDeskId,
+                newWindowFrame = windowFrame,
+                newWindowFrameStatus = windowFrameStatus,
                 newStreak = 0,
                 reason = "task_minimized",
                 recordReason = wasStabilized || (prev != null && !prev.isMinimizedDesk),
             )
         }
 
+        if (transitionActive || windowFrameStatus == "transitioning") {
+            recordTransitionCounters(prev, task, prevDesk, targetDeskId, prevFrame, windowFrame)
+            val reason = if (windowFrameStatus == "transitioning") "window_transitioning" else "display_transition_active"
+            return resetStability(
+                newTask = task,
+                newDeskId = targetDeskId,
+                newWindowFrame = windowFrame,
+                newWindowFrameStatus = windowFrameStatus,
+                newStreak = 0,
+                reason = reason,
+                recordReason = wasStabilized || prev != null,
+            )
+        }
+
+        if (windowFrameStatus == "frame_offset_mismatch") {
+            recordTransitionCounters(prev, task, prevDesk, targetDeskId, prevFrame, windowFrame)
+            return resetStability(
+                newTask = task,
+                newDeskId = targetDeskId,
+                newWindowFrame = windowFrame,
+                newWindowFrameStatus = windowFrameStatus,
+                newStreak = 0,
+                reason = "window_frame_mismatch",
+                recordReason = true,
+            )
+        }
+
         if (prev == null) {
             lastTask = task
+            lastDeskId = targetDeskId
+            lastWindowFrame = windowFrame
+            lastWindowFrameStatus = windowFrameStatus
             stableStreak = 1
             stabilized = false
             return Observation(stabilized = false, stableStreak = 1, resetReason = null)
         }
 
-        val changeReason = detectChangeReason(prev, task)
+        val changeReason = detectChangeReason(prev, task, prevDesk, targetDeskId, prevFrame, windowFrame)
         if (changeReason != null) {
-            if (prev.taskId != task.taskId) taskIdChanges++
-            if (prev.component.isNotEmpty() && task.component.isNotEmpty() && prev.component != task.component) {
-                componentChanges++
-            }
+            recordTransitionCounters(prev, task, prevDesk, targetDeskId, prevFrame, windowFrame)
             return resetStability(
                 newTask = task,
+                newDeskId = targetDeskId,
+                newWindowFrame = windowFrame,
+                newWindowFrameStatus = windowFrameStatus,
                 newStreak = 1,
                 reason = changeReason,
                 recordReason = true,
@@ -92,10 +162,16 @@ internal class WorkspaceStabilityTracker(
 
         // Snapshot matches previous snapshot across all tracked dimensions.
         lastTask = task
+        lastDeskId = targetDeskId
+        if (windowFrame != null) lastWindowFrame = windowFrame
+        lastWindowFrameStatus = windowFrameStatus
         val hasRequiredBounds = task.bounds != null || task.displayId != targetDisplayId
         if (!hasRequiredBounds) {
             return resetStability(
                 newTask = task,
+                newDeskId = targetDeskId,
+                newWindowFrame = windowFrame,
+                newWindowFrameStatus = windowFrameStatus,
                 newStreak = 0,
                 reason = "bounds_unavailable",
                 recordReason = wasStabilized,
@@ -118,30 +194,65 @@ internal class WorkspaceStabilityTracker(
         }
     }
 
+    private fun recordTransitionCounters(
+        prev: WorkspaceTaskParser.ParsedTask?,
+        cur: WorkspaceTaskParser.ParsedTask,
+        prevDeskId: Int,
+        curDeskId: Int,
+        prevFrame: PixelRect?,
+        curFrame: PixelRect?,
+    ) {
+        if (prev != null && prev.taskId != cur.taskId) taskIdChanges++
+        if (prev != null && prev.component.isNotEmpty() && cur.component.isNotEmpty() && prev.component != cur.component) {
+            componentChanges++
+        }
+        if (prev != null && prev.rootTaskId > 0 && cur.rootTaskId > 0 && prev.rootTaskId != cur.rootTaskId) {
+            rootTaskChanges++
+        }
+        if (prevDeskId > 0 && curDeskId > 0 && prevDeskId != curDeskId) {
+            deskChanges++
+        }
+        if (prevFrame != null && curFrame != null && prevFrame != curFrame) {
+            windowFrameChanges++
+        }
+    }
+
     private fun detectChangeReason(
         prev: WorkspaceTaskParser.ParsedTask,
         cur: WorkspaceTaskParser.ParsedTask,
+        prevDeskId: Int,
+        curDeskId: Int,
+        prevFrame: PixelRect?,
+        curFrame: PixelRect?,
     ): String? = when {
         prev.taskId != cur.taskId -> "task_id_changed"
         prev.component != cur.component -> "component_changed"
         prev.displayId != cur.displayId -> "display_changed"
+        prevDeskId > 0 && curDeskId > 0 && prevDeskId != curDeskId -> "desk_changed"
         prev.rootTaskId != cur.rootTaskId -> "desk_changed"
         !prev.windowingMode.equals(cur.windowingMode, ignoreCase = true) -> "mode_changed"
         prev.isMinimizedDesk != cur.isMinimizedDesk -> "minimized_changed"
         prev.bounds != cur.bounds -> "bounds_changed"
+        prevFrame != null && curFrame != null && prevFrame != curFrame -> "window_frame_changed"
         else -> null
     }
 
     private fun resetStability(
         newTask: WorkspaceTaskParser.ParsedTask?,
+        newDeskId: Int,
+        newWindowFrame: PixelRect?,
+        newWindowFrameStatus: String,
         newStreak: Int,
         reason: String,
         recordReason: Boolean,
     ): Observation {
         lastTask = newTask
+        lastDeskId = newDeskId
+        lastWindowFrame = newWindowFrame
+        lastWindowFrameStatus = newWindowFrameStatus
         stableStreak = newStreak
         stabilized = false
-        if (recordReason && _resetReasons.size < 8) {
+        if (recordReason && _resetReasons.size < 12) {
             _resetReasons.add(reason)
         }
         return Observation(
@@ -153,18 +264,21 @@ internal class WorkspaceStabilityTracker(
 }
 
 /**
- * Pure decision helper for adaptive stabilization timeout and group reconciliation termination.
+ * Pure decision helper for adaptive stabilization timeout, selective task activation,
+ * group reconciliation termination, and Stage 6 recovery.
  */
 internal object WorkspaceReconcilePolicy {
     const val BASE_STABILIZE_MS = 2_400L
     const val MAX_ADAPTIVE_STABILIZE_MS = 5_200L
     const val TOTAL_RECONCILE_BUDGET_MS = 9_500L
-    const val MAX_RECONCILE_PASSES = 4
+    const val MAX_RECONCILE_PASSES = 5
     const val MAX_ADJUSTMENTS_PER_APP = 3
+    const val MAX_ACTIVATIONS_PER_APP = 2
 
     enum class AppPassState {
         VERIFIED_OK,
         WAITING_LATE_TASK,
+        WAITING_STABILIZATION,
         NEEDS_ADJUSTMENT,
         TERMINAL_UNRESOLVED,
     }
@@ -177,6 +291,12 @@ internal object WorkspaceReconcilePolicy {
         STOP_ALL_SETTLED_OR_TERMINAL,
         STOP_BUDGET_EXHAUSTED,
         STOP_MAX_PASSES,
+    }
+
+    enum class Stage6RecoveryAction {
+        NONE,
+        ACTIVATE_ONLY,
+        PLACE_AND_ACTIVATE,
     }
 
     /**
@@ -226,9 +346,48 @@ internal object WorkspaceReconcilePolicy {
     }
 
     /**
+     * Decides whether a task should receive a legitimate system activation (moveTaskToFront /
+     * WCT reorder) to finish a pending freeform/Desk/focus transition without touching already
+     * settled windows unnecessarily.
+     */
+    fun shouldActivateForTransitionSync(
+        task: WorkspaceTaskParser.ParsedTask,
+        requestedMode: Int,
+        targetDeskId: Int,
+        modeJustChanged: Boolean,
+        rootTaskChanged: Boolean,
+        frameStatus: String,
+        windowFocused: Boolean?,
+        siblingSharedRootTaskId: Int = -1,
+    ): Boolean {
+        val wantsFreeform = requestedMode == WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM
+        if (task.isMinimizedDesk || !task.visible) return true
+        if (modeJustChanged || rootTaskChanged) return true
+        if (frameStatus == "frame_offset_mismatch" || frameStatus == "transitioning") return true
+        if (wantsFreeform && targetDeskId > 0 && task.rootTaskId > 0 && task.rootTaskId != targetDeskId) {
+            return true
+        }
+        // When Desk ID could not be parsed (targetDeskId == -1), detect a standalone rootTask
+        // (e.g. rootTaskId == taskId while sibling freeform tasks share another rootTask container)
+        // without assuming that sibling rootTaskId is the Desk ID.
+        if (wantsFreeform && targetDeskId <= 0 &&
+            siblingSharedRootTaskId > 0 &&
+            task.rootTaskId == task.taskId &&
+            task.rootTaskId != siblingSharedRootTaskId
+        ) {
+            return true
+        }
+        // Unfocused task transitioning from non-freeform mode needs activation to commit frame.
+        if (wantsFreeform && !task.windowingMode.equals("freeform", ignoreCase = true) && windowFocused == false) {
+            return true
+        }
+        return false
+    }
+
+    /**
      * Decides the next group reconciliation action after inspecting all apps in [passStates].
-     * Never stops early simply because `adjustedInPass == 0` when late tasks are still pending,
-     * and requires a clean verification pass after any adjustments to catch post-resize bounds reversion.
+     * Never stops early while late tasks are pending OR while compliant windows still need a
+     * consecutive post-placement stability confirmation snapshot.
      */
     fun decideNextReconcileAction(
         passNumber: Int,
@@ -238,10 +397,11 @@ internal object WorkspaceReconcilePolicy {
         passStates: List<AppPassState>,
     ): LoopAction {
         val hasWaitingLate = passStates.any { it == AppPassState.WAITING_LATE_TASK }
+        val hasWaitingStable = passStates.any { it == AppPassState.WAITING_STABILIZATION }
         val hasNeedsAdjust = passStates.any { it == AppPassState.NEEDS_ADJUSTMENT }
         val allVerifiedOk = passStates.isNotEmpty() && passStates.all { it == AppPassState.VERIFIED_OK }
 
-        if (adjustedInPass == 0 && !hasWaitingLate && !hasNeedsAdjust) {
+        if (adjustedInPass == 0 && !hasWaitingLate && !hasWaitingStable && !hasNeedsAdjust) {
             return if (allVerifiedOk) {
                 LoopAction.STOP_ALL_VERIFIED_STABLE
             } else {
@@ -257,8 +417,58 @@ internal object WorkspaceReconcilePolicy {
         return when {
             adjustedInPass > 0 -> LoopAction.CONTINUE_AFTER_ADJUSTMENTS
             hasWaitingLate -> LoopAction.WAIT_FOR_LATE_TASKS
-            hasNeedsAdjust -> LoopAction.VERIFY_ONCE_MORE_AFTER_ADJUSTMENTS
+            hasWaitingStable || hasNeedsAdjust -> LoopAction.VERIFY_ONCE_MORE_AFTER_ADJUSTMENTS
             else -> LoopAction.STOP_ALL_SETTLED_OR_TERMINAL
         }
+    }
+
+    /**
+     * Expanded Stage 6 recovery policy covering late tasks, misplaced existing tasks,
+     * rootTaskId changes, reverted bounds, frame-offset desync after focus, and unstabilized tasks.
+     */
+    fun evaluateStage6RecoveryAction(
+        started: Boolean,
+        freshTask: WorkspaceTaskParser.ParsedTask?,
+        targetDisplayId: Int,
+        targetDeskId: Int,
+        requestedMode: Int,
+        requestedBounds: PixelRect?,
+        frameStatus: String,
+        rootTaskChangedSinceLastCheck: Boolean,
+        postPlacementStable: Boolean,
+        adjustmentCount: Int,
+        activationCount: Int,
+        remainingBudgetMs: Long,
+        isFirmwareClamped: Boolean = false,
+    ): Stage6RecoveryAction {
+        if (!started || freshTask == null || remainingBudgetMs < 700L) return Stage6RecoveryAction.NONE
+        val compliant = isTaskCompliant(
+            task = freshTask,
+            targetDisplayId = targetDisplayId,
+            targetDeskId = targetDeskId,
+            requestedMode = requestedMode,
+            requestedBounds = requestedBounds,
+        )
+        if (!compliant || rootTaskChangedSinceLastCheck) {
+            if (isFirmwareClamped && !rootTaskChangedSinceLastCheck) return Stage6RecoveryAction.NONE
+            return if (adjustmentCount < MAX_ADJUSTMENTS_PER_APP) {
+                Stage6RecoveryAction.PLACE_AND_ACTIVATE
+            } else {
+                Stage6RecoveryAction.NONE
+            }
+        }
+        if (frameStatus == "frame_offset_mismatch" || frameStatus == "transitioning") {
+            return if (activationCount < MAX_ACTIVATIONS_PER_APP) {
+                Stage6RecoveryAction.ACTIVATE_ONLY
+            } else if (adjustmentCount < MAX_ADJUSTMENTS_PER_APP) {
+                Stage6RecoveryAction.PLACE_AND_ACTIVATE
+            } else {
+                Stage6RecoveryAction.NONE
+            }
+        }
+        if (!postPlacementStable && activationCount < MAX_ACTIVATIONS_PER_APP && frameStatus == "not_found") {
+            return Stage6RecoveryAction.ACTIVATE_ONLY
+        }
+        return Stage6RecoveryAction.NONE
     }
 }

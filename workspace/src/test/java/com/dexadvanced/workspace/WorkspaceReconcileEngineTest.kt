@@ -327,4 +327,255 @@ class WorkspaceReconcileEngineTest {
         assertNotNull(chosen)
         assertEquals(501, chosen!!.taskId)
     }
+
+    @Test
+    fun postPlacementStabilityResetsOnActionRootTaskChangeAndWindowFrameMismatch() {
+        val tracker = WorkspaceStabilityTracker(requiredStableSnapshots = 2)
+        val preResize = task(taskId = 500, rootTaskId = 500, mode = "fullscreen", bounds = PixelRect(0, 0, 1920, 1080))
+        tracker.observe(preResize, targetDisplayId = 4, dumpReadable = true, elapsedMs = 150L)
+        assertTrue(tracker.observe(preResize, targetDisplayId = 4, dumpReadable = true, elapsedMs = 300L).stabilized)
+
+        // Explicit placement reset: pre-resize stability must NEVER carry over!
+        tracker.resetForAction("stage4_place")
+        assertFalse(tracker.stabilized)
+        assertEquals(0, tracker.stableStreak)
+
+        // Post-placement snapshot 1: freeform bounds match, rootTaskId still standalone -> not stabilized yet
+        val freeform1 = task(taskId = 500, rootTaskId = 500, mode = "freeform", bounds = PixelRect(1043, 104, 1693, 502))
+        val obs1 = tracker.observe(
+            task = freeform1,
+            targetDisplayId = 4,
+            dumpReadable = true,
+            elapsedMs = 600L,
+            targetDeskId = -1,
+            windowFrame = PixelRect(1043, 144, 1693, 502),
+            windowFrameStatus = "matched",
+        )
+        assertFalse(obs1.stabilized)
+
+        // Root task ID changes while taskId stays identical (even with targetDeskId = -1!) -> resets stability!
+        val reparented = freeform1.copy(rootTaskId = 59001, bounds = PixelRect(1270, 146, 1920, 544))
+        val obs2 = tracker.observe(
+            task = reparented,
+            targetDisplayId = 4,
+            dumpReadable = true,
+            elapsedMs = 850L,
+            targetDeskId = -1,
+            windowFrame = PixelRect(1270, 186, 1920, 544),
+            windowFrameStatus = "matched",
+        )
+        assertFalse(obs2.stabilized)
+        assertEquals(1, tracker.rootTaskChanges)
+        assertEquals("desk_changed", obs2.resetReason)
+
+        // Even when task bounds match, a window frame offset mismatch blocks stabilization!
+        val corrected = reparented.copy(bounds = PixelRect(1043, 104, 1693, 502))
+        val obsMismatch = tracker.observe(
+            task = corrected,
+            targetDisplayId = 4,
+            dumpReadable = true,
+            elapsedMs = 1100L,
+            targetDeskId = -1,
+            windowFrame = PixelRect(1270, 186, 1920, 544),
+            windowFrameStatus = "frame_offset_mismatch",
+        )
+        assertFalse(obsMismatch.stabilized)
+        assertEquals("window_frame_mismatch", obsMismatch.resetReason)
+
+        // Once frame aligns (e.g. after activation), two consecutive matching snapshots stabilize cleanly
+        assertFalse(
+            tracker.observe(
+                corrected,
+                targetDisplayId = 4,
+                dumpReadable = true,
+                elapsedMs = 1350L,
+                targetDeskId = -1,
+                windowFrame = PixelRect(1043, 144, 1693, 502),
+                windowFrameStatus = "matched",
+            ).stabilized,
+        )
+        assertTrue(
+            tracker.observe(
+                corrected,
+                targetDisplayId = 4,
+                dumpReadable = true,
+                elapsedMs = 1600L,
+                targetDeskId = -1,
+                windowFrame = PixelRect(1043, 144, 1693, 502),
+                windowFrameStatus = "matched",
+            ).stabilized,
+        )
+    }
+
+    @Test
+    fun reconcilePolicyDoesNotStopEarlyWhileWaitingForPostPlacementStability() {
+        val action = WorkspaceReconcilePolicy.decideNextReconcileAction(
+            passNumber = 1,
+            maxPasses = 5,
+            remainingBudgetMs = 5_000L,
+            adjustedInPass = 0,
+            passStates = listOf(
+                WorkspaceReconcilePolicy.AppPassState.VERIFIED_OK,
+                WorkspaceReconcilePolicy.AppPassState.WAITING_STABILIZATION,
+            ),
+        )
+        assertEquals(WorkspaceReconcilePolicy.LoopAction.VERIFY_ONCE_MORE_AFTER_ADJUSTMENTS, action)
+    }
+
+    @Test
+    fun selectiveActivationTriggersForStandaloneRootTransitionAndFrameMismatchNotSettledApps() {
+        val settled = task(taskId = 601, rootTaskId = 59001, mode = "freeform", visible = true)
+        assertFalse(
+            WorkspaceReconcilePolicy.shouldActivateForTransitionSync(
+                task = settled,
+                requestedMode = WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM,
+                targetDeskId = -1,
+                modeJustChanged = false,
+                rootTaskChanged = false,
+                frameStatus = "matched",
+                windowFocused = true,
+                siblingSharedRootTaskId = 59001,
+            ),
+        )
+
+        // Standalone root task (rootTaskId == taskId) when siblings share another container and Desk ID is unknown
+        val standalone = task(taskId = 602, rootTaskId = 602, mode = "freeform", visible = true)
+        assertTrue(
+            WorkspaceReconcilePolicy.shouldActivateForTransitionSync(
+                task = standalone,
+                requestedMode = WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM,
+                targetDeskId = -1,
+                modeJustChanged = false,
+                rootTaskChanged = false,
+                frameStatus = "matched",
+                windowFocused = false,
+                siblingSharedRootTaskId = 59001,
+            ),
+        )
+
+        // Frame offset mismatch triggers selective activation
+        assertTrue(
+            WorkspaceReconcilePolicy.shouldActivateForTransitionSync(
+                task = settled,
+                requestedMode = WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM,
+                targetDeskId = -1,
+                modeJustChanged = false,
+                rootTaskChanged = false,
+                frameStatus = "frame_offset_mismatch",
+                windowFocused = false,
+                siblingSharedRootTaskId = 59001,
+            ),
+        )
+    }
+
+    @Test
+    fun stage6RecoveryHandlesExistingMisplacedRootChangedFrameOffsetAndUnreadableFrame() {
+        val targetBounds = PixelRect(1043, 104, 1693, 502)
+        val misplacedExisting = task(taskId = 700, rootTaskId = 59001, mode = "freeform", bounds = PixelRect(1270, 146, 1920, 544))
+
+        // Existing task whose bounds shifted (NOT null!) -> PLACE_AND_ACTIVATE
+        assertEquals(
+            WorkspaceReconcilePolicy.Stage6RecoveryAction.PLACE_AND_ACTIVATE,
+            WorkspaceReconcilePolicy.evaluateStage6RecoveryAction(
+                started = true,
+                freshTask = misplacedExisting,
+                targetDisplayId = 4,
+                targetDeskId = -1,
+                requestedMode = WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM,
+                requestedBounds = targetBounds,
+                frameStatus = "matched",
+                rootTaskChangedSinceLastCheck = false,
+                postPlacementStable = false,
+                adjustmentCount = 1,
+                activationCount = 0,
+                remainingBudgetMs = 2_000L,
+            ),
+        )
+
+        // Compliant task whose rootTaskId changed since last check -> PLACE_AND_ACTIVATE
+        val compliant = misplacedExisting.copy(bounds = targetBounds)
+        assertEquals(
+            WorkspaceReconcilePolicy.Stage6RecoveryAction.PLACE_AND_ACTIVATE,
+            WorkspaceReconcilePolicy.evaluateStage6RecoveryAction(
+                started = true,
+                freshTask = compliant,
+                targetDisplayId = 4,
+                targetDeskId = -1,
+                requestedMode = WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM,
+                requestedBounds = targetBounds,
+                frameStatus = "matched",
+                rootTaskChangedSinceLastCheck = true,
+                postPlacementStable = true,
+                adjustmentCount = 1,
+                activationCount = 0,
+                remainingBudgetMs = 2_000L,
+            ),
+        )
+
+        // Compliant task bounds with window frame offset -> ACTIVATE_ONLY (no redundant resize!)
+        assertEquals(
+            WorkspaceReconcilePolicy.Stage6RecoveryAction.ACTIVATE_ONLY,
+            WorkspaceReconcilePolicy.evaluateStage6RecoveryAction(
+                started = true,
+                freshTask = compliant,
+                targetDisplayId = 4,
+                targetDeskId = -1,
+                requestedMode = WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM,
+                requestedBounds = targetBounds,
+                frameStatus = "frame_offset_mismatch",
+                rootTaskChangedSinceLastCheck = false,
+                postPlacementStable = false,
+                adjustmentCount = 1,
+                activationCount = 0,
+                remainingBudgetMs = 2_000L,
+            ),
+        )
+
+        // Compliant & post-placement stable task with unreadable window frame -> NONE (no fake loop!)
+        assertEquals(
+            WorkspaceReconcilePolicy.Stage6RecoveryAction.NONE,
+            WorkspaceReconcilePolicy.evaluateStage6RecoveryAction(
+                started = true,
+                freshTask = compliant,
+                targetDisplayId = 4,
+                targetDeskId = -1,
+                requestedMode = WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM,
+                requestedBounds = targetBounds,
+                frameStatus = "unreadable",
+                rootTaskChangedSinceLastCheck = false,
+                postPlacementStable = true,
+                adjustmentCount = 1,
+                activationCount = 0,
+                remainingBudgetMs = 2_000L,
+            ),
+        )
+
+        // Budget exhausted -> NONE (prevents infinite loops / excessive waits)
+        assertEquals(
+            WorkspaceReconcilePolicy.Stage6RecoveryAction.NONE,
+            WorkspaceReconcilePolicy.evaluateStage6RecoveryAction(
+                started = true,
+                freshTask = misplacedExisting,
+                targetDisplayId = 4,
+                targetDeskId = -1,
+                requestedMode = WorkspaceLayoutEngine.WINDOWING_MODE_FREEFORM,
+                requestedBounds = targetBounds,
+                frameStatus = "frame_offset_mismatch",
+                rootTaskChangedSinceLastCheck = true,
+                postPlacementStable = false,
+                adjustmentCount = 1,
+                activationCount = 0,
+                remainingBudgetMs = 500L,
+            ),
+        )
+    }
+
+    @Test
+    fun stabilityTrackerStabilizesHonestlyWhenWindowFrameIsUnreadable() {
+        val tracker = WorkspaceStabilityTracker(requiredStableSnapshots = 2)
+        val t = task(taskId = 800, rootTaskId = 800, mode = "freeform", bounds = PixelRect(1043, 104, 1693, 502))
+        assertFalse(tracker.observe(t, 4, true, 200L, targetDeskId = -1, windowFrame = null, windowFrameStatus = "unreadable").stabilized)
+        assertTrue(tracker.observe(t, 4, true, 450L, targetDeskId = -1, windowFrame = null, windowFrameStatus = "unreadable").stabilized)
+        assertEquals("unreadable", tracker.lastWindowFrameStatus)
+    }
 }
