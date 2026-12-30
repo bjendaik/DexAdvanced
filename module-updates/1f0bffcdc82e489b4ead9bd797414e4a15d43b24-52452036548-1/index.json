@@ -192,6 +192,76 @@
       }
     },
     {
+      "id": "camera",
+      "title": "Camera Viewer",
+      "description": "View built-in cameras, USB UVC webcams, and HDMI capture cards directly or in a floating DeX window.",
+      "version": "0.2.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "overlay": 1,
+        "permissions": 1,
+        "resources": 2,
+        "diagnostics": 1
+      },
+      "resources": [
+        "camera.preview"
+      ],
+      "permissions": [
+        "CAMERA",
+        "SYSTEM_ALERT_WINDOW",
+        "FOREGROUND_SERVICE_CAMERA"
+      ],
+      "capabilities": [
+        "camera.front",
+        "camera.back",
+        "camera.floating_overlay"
+      ],
+      "entryClass": "com.dexadvanced.lab.camera.CameraFeatureEntry",
+      "filename": "DexAdvanced-camera.apk",
+      "size": 955865,
+      "sha256": "df2c2b3a57707612d6b4be7b236198eb9ed9515a2cb5fe9f50c7cc8911b6a587",
+      "releaseNotes": {
+        "version": "0.2.0",
+        "releaseDate": "2026-12-30",
+        "translations": {
+          "en": {
+            "features": [],
+            "fixes": [
+              "Fixed camera playback stopping when expanding the floating window back to the main interface.",
+              "Improved camera source and settings synchronization during display transitions."
+            ],
+            "improvements": [
+              "Redesigned Camera Viewer to match the DexAdvanced design system.",
+              "Optimized layouts for phones and wide Samsung DeX displays.",
+              "Improved the floating window interface and toolbar.",
+              "Enhanced window resizing and toolbar visibility animations.",
+              "Streamlined the interface and grouped camera actions within the Camera settings card.",
+              "Increased the available camera preview area.",
+              "Improved Vietnamese and English localization."
+            ]
+          },
+          "vi": {
+            "features": [],
+            "fixes": [
+              "Sửa lỗi camera bị dừng khi mở rộng cửa sổ nổi về giao diện chính.",
+              "Cải thiện đồng bộ nguồn camera và cấu hình hình ảnh khi chuyển đổi chế độ hiển thị."
+            ],
+            "improvements": [
+              "Thiết kế lại giao diện Trình xem camera đồng nhất với hệ thống giao diện DexAdvanced.",
+              "Tối ưu bố cục trên điện thoại và màn hình rộng Samsung DeX.",
+              "Nâng cấp giao diện và thanh công cụ cửa sổ nổi.",
+              "Hỗ trợ thay đổi kích thước cửa sổ và hiệu ứng ẩn/hiện thanh công cụ.",
+              "Tinh gọn nội dung hiển thị và bố trí hai nút điều khiển trong layout Camera.",
+              "Tăng diện tích hiển thị hình ảnh camera.",
+              "Chuẩn hóa giao diện song ngữ tiếng Việt và tiếng Anh."
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "dexweb",
       "title": "DeX Web",
       "description": "Stream a DeX session to a browser on your local network.",
