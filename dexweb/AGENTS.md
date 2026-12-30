@@ -1,21 +1,21 @@
 # Module: DeX Web (`:dexweb`)
 
-## Chức năng
-- Phát Samsung Wireless DeX hoặc màn hình ảo H.264 qua LAN tới Chrome (HTTP + WebSocket, MSE fMP4).
-- Nhận chuột/bàn phím từ trình duyệt và gửi vào display đích bằng `InputManager` qua Shizuku UserService (`ShellDisplay`).
-- Truyền tệp hai chiều giữa Chrome và điện thoại, ghép nối bằng mã trên điện thoại.
+## Features
+- Stream Samsung Wireless DeX or an H.264 virtual display over LAN to Chrome (HTTP + WebSocket, MSE fMP4).
+- Receive browser mouse/keyboard input and send it to the target display using `InputManager` through the Shizuku UserService (`ShellDisplay`).
+- Transfer files both ways between Chrome and the phone, pairing with a code on the phone.
 
-## Hợp đồng Core & Bridge
-- Implement `com.dexadvanced.bridge.ModularFeature` tại `com.dexadvanced.lab.dexweb.DexWebFeatureEntry`.
-- Đăng ký `BridgeRegistry.virtualDisplay` (`VirtualDisplayBridge`) để Display Control gắn cấu hình độ phân giải/DPI cho màn hình ảo DeX Web mà không import trực tiếp giữa hai split.
-- Trang DeX Web chọn chế độ chạy. Điều chỉnh màn hình ảo trong trình duyệt hoặc trong Display Control nếu đã cài.
-- Tài nguyên độc quyền: `display.virtual.dexweb`.
+## Core & Bridge Contracts
+- Implement `com.dexadvanced.bridge.ModularFeature` in `com.dexadvanced.lab.dexweb.DexWebFeatureEntry`.
+- Register `BridgeRegistry.virtualDisplay` (`VirtualDisplayBridge`) so Display Control can apply resolution/DPI settings to the DeX Web virtual display without direct imports between splits.
+- The DeX Web page selects the session mode. Adjust the virtual display in the browser or in Display Control if installed.
+- Exclusive resource: `display.virtual.dexweb`.
 
-## Giới hạn
-- Yêu cầu Android 14+ (`DexWeb.isSupported`).
-- HTTP không mã hóa: chỉ dùng trên LAN/hotspot tin cậy.
-- Không dùng chung phiên Wireless Display với Multi Monitor cùng lúc.
+## Limitations
+- Requires Android 14+ (`DexWeb.isSupported`).
+- HTTP is unencrypted: use only on a trusted LAN/hotspot.
+- Do not use the Wireless Display session concurrently with Multi Monitor.
 
 ## Build & Test
 - `./gradlew :dexweb:assembleDebug :app:lintDebug`
-- Kiểm thử thiết bị thật cần Galaxy S24 Ultra + Shizuku; chưa chạy trong lần port này.
+- Real-device testing requires a Galaxy S24 Ultra + Shizuku; it was not performed during the original port.
