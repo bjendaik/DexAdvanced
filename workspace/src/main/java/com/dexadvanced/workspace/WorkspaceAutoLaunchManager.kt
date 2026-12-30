@@ -276,6 +276,14 @@ class WorkspaceDexSessionTracker {
     }
 }
 
+/** Pure constants and display-readiness checks for DeX auto-launch (safe for JVM unit tests). */
+internal object WorkspaceAutoLaunchPolicy {
+    const val AUTO_LAUNCH_READY_DELAY_MS = 3_000L
+
+    fun hasValidDisplaySize(display: LiveDisplayInfo): Boolean =
+        display.stateOn && display.widthPx > 0 && display.heightPx > 0 && display.workArea.isValid
+}
+
 /**
  * Event-driven DeX auto-launch coordinator decoupled from Compose UI.
  *
@@ -284,7 +292,7 @@ class WorkspaceDexSessionTracker {
  * Works while the DexAdvanced process is alive in foreground or background on any page.
  */
 object WorkspaceAutoLaunchManager {
-    internal const val AUTO_LAUNCH_READY_DELAY_MS = 3_000L
+    internal const val AUTO_LAUNCH_READY_DELAY_MS = WorkspaceAutoLaunchPolicy.AUTO_LAUNCH_READY_DELAY_MS
     private const val READINESS_MAX_ATTEMPTS = 8
     private const val READINESS_STEP_MS = 500L
 
@@ -584,7 +592,7 @@ object WorkspaceAutoLaunchManager {
     }
 
     internal fun hasValidDisplaySize(display: LiveDisplayInfo): Boolean =
-        display.stateOn && display.widthPx > 0 && display.heightPx > 0 && display.workArea.isValid
+        WorkspaceAutoLaunchPolicy.hasValidDisplaySize(display)
 
     private fun loadSavedAutoLaunchProfile(app: Context): WorkspaceProfile? {
         val state = WorkspaceStore.load(app)

@@ -154,7 +154,7 @@ class WorkspaceAutoLaunchTest {
 
     @Test
     fun autoLaunchReadyDelayIs3000MsAndValidatesTargetDisplaySize() {
-        assertEquals(3_000L, WorkspaceAutoLaunchManager.AUTO_LAUNCH_READY_DELAY_MS)
+        assertEquals(3_000L, WorkspaceAutoLaunchPolicy.AUTO_LAUNCH_READY_DELAY_MS)
 
         val valid = LiveDisplayInfo(
             displayId = 4,
@@ -169,10 +169,10 @@ class WorkspaceAutoLaunchTest {
             workAreaSource = "insets_source",
             stateOn = true,
         )
-        assertTrue(WorkspaceAutoLaunchManager.hasValidDisplaySize(valid))
-        assertFalse(WorkspaceAutoLaunchManager.hasValidDisplaySize(valid.copy(stateOn = false)))
-        assertFalse(WorkspaceAutoLaunchManager.hasValidDisplaySize(valid.copy(widthPx = 0)))
-        assertFalse(WorkspaceAutoLaunchManager.hasValidDisplaySize(valid.copy(workArea = PixelRect(0, 0, 0, 0))))
+        assertTrue(WorkspaceAutoLaunchPolicy.hasValidDisplaySize(valid))
+        assertFalse(WorkspaceAutoLaunchPolicy.hasValidDisplaySize(valid.copy(stateOn = false)))
+        assertFalse(WorkspaceAutoLaunchPolicy.hasValidDisplaySize(valid.copy(widthPx = 0)))
+        assertFalse(WorkspaceAutoLaunchPolicy.hasValidDisplaySize(valid.copy(workArea = PixelRect(0, 0, 0, 0))))
     }
 
     @Test
