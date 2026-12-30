@@ -138,28 +138,61 @@ if (addModulePackageIdHex) {
                 throw new GradleException("FeatureSetMetadata output JSON not found in ${metadataTask.name}: ${metadataTask.outputs.files.files}")
             }
             def parsed = new groovy.json.JsonSlurper().parse(outFile)
-            if (!(parsed instanceof List)) {
-                throw new GradleException("Unexpected FeatureSetMetadata format (${parsed?.getClass()?.name}) in ${outFile}")
+            def entries = null
+            if (parsed instanceof List) {
+                entries = parsed
+            } else if (parsed instanceof Map) {
+                entries = parsed.values().find { v ->
+                    v instanceof List && !v.isEmpty() && v.every { it instanceof Map && it.containsKey('modulePath') }
+                }
+                if (entries == null && parsed[targetModulePath] instanceof Map) {
+                    entries = parsed.values().findAll { it instanceof Map }
+                }
             }
-            def targetEntry = parsed.find { it instanceof Map && it.modulePath == targetModulePath }
-            if (targetEntry == null) {
-                throw new GradleException("Module ${targetModulePath} not found in ${outFile}")
+            if (entries != null) {
+                def targetEntry = entries.find { it instanceof Map && it.modulePath == targetModulePath }
+                if (targetEntry == null) {
+                    throw new GradleException("Module ${targetModulePath} not found in ${outFile}")
+                }
+                def idKey = ['resOffset', 'resPackageId', 'packageId'].find { targetEntry.containsKey(it) }
+                if (idKey == null) {
+                    throw new GradleException("No package ID field in ${targetModulePath} entry (${targetEntry.keySet()}) in ${outFile}")
+                }
+                def conflict = entries.find { it instanceof Map && it.modulePath != targetModulePath && it[idKey] == targetPackageId }
+                if (conflict != null) {
+                    throw new GradleException("Package ID ${addModulePackageIdHex} collides with ${conflict.modulePath} in ${outFile}")
+                }
+                def previousOffset = targetEntry[idKey]
+                targetEntry[idKey] = targetPackageId
+                outFile.setText(groovy.json.JsonOutput.toJson(parsed), 'UTF-8')
+                logger.lifecycle(
+                    "Assigned resource package ID {} ({}, previously {}) to {} in {}",
+                    addModulePackageIdHex.toLowerCase(java.util.Locale.ROOT),
+                    targetPackageId,
+                    previousOffset,
+                    targetModulePath,
+                    outFile.name
+                )
+            } else if (parsed instanceof Map && parsed[targetModulePath] instanceof Number) {
+                def conflict = parsed.find { k, v -> k != targetModulePath && v == targetPackageId }
+                if (conflict != null) {
+                    throw new GradleException("Package ID ${addModulePackageIdHex} collides with ${conflict.key} in ${outFile}")
+                }
+                def previousOffset = parsed[targetModulePath]
+                parsed[targetModulePath] = targetPackageId
+                outFile.setText(groovy.json.JsonOutput.toJson(parsed), 'UTF-8')
+                logger.lifecycle(
+                    "Assigned resource package ID {} ({}, previously {}) to {} in {}",
+                    addModulePackageIdHex.toLowerCase(java.util.Locale.ROOT),
+                    targetPackageId,
+                    previousOffset,
+                    targetModulePath,
+                    outFile.name
+                )
+            } else {
+                def details = (parsed instanceof Map) ? "keys=${parsed.keySet()}" : "type=${parsed?.getClass()?.name}"
+                throw new GradleException("Unexpected FeatureSetMetadata format (${details}) in ${outFile}")
             }
-            def conflict = parsed.find { it instanceof Map && it.modulePath != targetModulePath && it.resOffset == targetPackageId }
-            if (conflict != null) {
-                throw new GradleException("Package ID ${addModulePackageIdHex} collides with ${conflict.modulePath} in ${outFile}")
-            }
-            def previousOffset = targetEntry.resOffset
-            targetEntry.resOffset = targetPackageId
-            outFile.setText(groovy.json.JsonOutput.toJson(parsed), 'UTF-8')
-            logger.lifecycle(
-                "Assigned resource package ID {} ({}, previously {}) to {} in {}",
-                addModulePackageIdHex.toLowerCase(java.util.Locale.ROOT),
-                targetPackageId,
-                previousOffset,
-                targetModulePath,
-                outFile.name
-            )
         }
     }
 }
