@@ -27,6 +27,9 @@
     <string name="gm_add_control">Thêm nút</string>
     <string name="gm_edit_control">Chỉnh nút</string>
     <string name="gm_remove_control">Xóa nút</string>
+    <string name="gm_editor_action_add">Thêm</string>
+    <string name="gm_editor_action_edit">Chỉnh</string>
+    <string name="gm_editor_action_remove">Xóa</string>
     <string name="gm_type_wasd">Di chuyển WASD</string>
     <string name="gm_type_tap_hold">Chạm/Giữ</string>
     <string name="gm_type_look">Góc nhìn</string>

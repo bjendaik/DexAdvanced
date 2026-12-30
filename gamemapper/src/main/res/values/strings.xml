@@ -27,6 +27,9 @@
     <string name="gm_add_control">Add control</string>
     <string name="gm_edit_control">Edit control</string>
     <string name="gm_remove_control">Remove control</string>
+    <string name="gm_editor_action_add">Add</string>
+    <string name="gm_editor_action_edit">Edit</string>
+    <string name="gm_editor_action_remove">Remove</string>
     <string name="gm_type_wasd">WASD movement</string>
     <string name="gm_type_tap_hold">Tap/Hold</string>
     <string name="gm_type_look">Look control</string>

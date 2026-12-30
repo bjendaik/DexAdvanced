@@ -16,6 +16,7 @@ import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Display
 import android.view.Gravity
@@ -23,9 +24,11 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -420,11 +423,17 @@ object GameMapperOverlayManager {
 
         private lateinit var rootFrame: FrameLayout
         private lateinit var canvasView: EditorCanvasView
+        private lateinit var topToolbarHost: FrameLayout
         private lateinit var hintBanner: TextView
-        private lateinit var btnEditControl: TextView
-        private lateinit var btnRemoveControl: TextView
-        private lateinit var addMenuContainer: LinearLayout
+        private lateinit var btnEditControl: View
+        private lateinit var btnRemoveControl: View
+        private lateinit var addMenuHost: FrameLayout
         private lateinit var inspectorContainer: FrameLayout
+
+        private var latestInsets = EditorLayoutGeometry.InsetsPx()
+        private var currentToolbarMode: EditorLayoutGeometry.ToolbarLayoutMode? = null
+        private var currentAddMenuMode: EditorLayoutGeometry.AddMenuLayoutMode? = null
+        private var currentInspectorMaxHeightPx: Int = 0
 
         fun buildRootView(): FrameLayout {
             rootFrame = object : FrameLayout(overlayCtx) {
@@ -450,25 +459,25 @@ object GameMapperOverlayManager {
                 setBackgroundColor(Color.argb(42, 0, 0, 0))
             }
 
-            // 1. Full-area interactive canvas directly over live game screen
+            // 1. Full-area interactive canvas directly over live game screen (coordinates untouched)
             canvasView = EditorCanvasView(overlayCtx)
             rootFrame.addView(
                 canvasView,
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
             )
 
-            // 2. Top toolbar: "Edit mappings" | Cancel | Save layout
-            val topBar = buildTopToolbar()
+            // 2. Unified top floating toolbar host: Edit mappings | Add | Edit | Remove | Cancel | Save
+            topToolbarHost = FrameLayout(overlayCtx)
             rootFrame.addView(
-                topBar,
+                topToolbarHost,
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     Gravity.TOP or Gravity.CENTER_HORIZONTAL,
-                ).apply { topMargin = dp(12) },
+                ),
             )
 
-            // 3. Placement / capture mode hint banner
+            // 3. Placement / capture mode hint banner (opens below unified top toolbar)
             hintBanner = TextView(overlayCtx).apply {
                 setTextColor(palette.onPrimary)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -483,183 +492,392 @@ object GameMapperOverlayManager {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     Gravity.TOP or Gravity.CENTER_HORIZONTAL,
-                ).apply { topMargin = dp(66) },
+                ),
             )
 
-            // 4. Floating Add Control menu (hidden until Add control clicked)
-            addMenuContainer = buildAddControlMenu()
-            addMenuContainer.visibility = View.GONE
+            // 4. Downward Add Control menu host (opens directly below top toolbar, never clipped)
+            addMenuHost = FrameLayout(overlayCtx).apply { visibility = View.GONE }
             rootFrame.addView(
-                addMenuContainer,
+                addMenuHost,
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
-                ).apply { bottomMargin = dp(76) },
+                    Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+                ),
             )
 
-            // 5. Floating Inspector Card (hidden until Edit control clicked)
+            // 5. Floating Inspector Card (anchored below top toolbar, no obsolete bottom toolbar margin)
             inspectorContainer = FrameLayout(overlayCtx).apply { visibility = View.GONE }
             rootFrame.addView(
                 inspectorContainer,
                 FrameLayout.LayoutParams(
                     dp(320),
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER_VERTICAL or Gravity.END,
-                ).apply {
-                    marginEnd = dp(16)
-                    topMargin = dp(64)
-                    bottomMargin = dp(76)
-                },
+                    Gravity.TOP or Gravity.END,
+                ),
             )
 
-            // 6. Bottom toolbar: Add control | Edit control | Remove control
-            val bottomBar = buildBottomToolbar()
-            rootFrame.addView(
-                bottomBar,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
-                ).apply { bottomMargin = dp(14) },
-            )
+            // Apply initial responsive layout before first draw
+            applyResponsiveChromeLayout(widthPx, heightPx, measuredToolbarHeight = 0)
+
+            // Track live system insets (status bar, cutout, DeX taskbar) without hardcoding heights
+            rootFrame.setOnApplyWindowInsetsListener { v, windowInsets ->
+                val sys = windowInsets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+                )
+                val updated = EditorLayoutGeometry.InsetsPx(
+                    left = sys.left,
+                    top = sys.top,
+                    right = sys.right,
+                    bottom = sys.bottom,
+                )
+                if (updated != latestInsets) {
+                    latestInsets = updated
+                    applyResponsiveChromeLayout(
+                        v.width.takeIf { it > 0 } ?: widthPx,
+                        v.height.takeIf { it > 0 } ?: heightPx,
+                        measuredToolbarHeight = topToolbarHost.height,
+                    )
+                }
+                windowInsets
+            }
+
+            // Recompute chrome placement dynamically on window resize or toolbar height change
+            rootFrame.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                if (v.width > 0 && v.height > 0) {
+                    applyResponsiveChromeLayout(v.width, v.height, measuredToolbarHeight = topToolbarHost.height)
+                }
+            }
+            topToolbarHost.addOnLayoutChangeListener { bar, _, _, _, _, _, _, _, _ ->
+                if (bar.height > 0) {
+                    val vw = rootFrame.width.takeIf { it > 0 } ?: widthPx
+                    val vh = rootFrame.height.takeIf { it > 0 } ?: heightPx
+                    applyResponsiveChromeLayout(vw, vh, measuredToolbarHeight = bar.height)
+                }
+            }
 
             refreshToolbarState()
             return rootFrame
         }
 
-        private fun buildTopToolbar(): LinearLayout {
-            return LinearLayout(overlayCtx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14), dp(8), dp(14), dp(8))
-                background = roundedBox(palette.surface, palette.border, 12f)
-                elevation = dp(6).toFloat()
+        private fun applyResponsiveChromeLayout(
+            viewportW: Int,
+            viewportH: Int,
+            measuredToolbarHeight: Int,
+        ) {
+            val spec = EditorLayoutGeometry.computeChromeSpec(
+                viewportWidthPx = viewportW,
+                viewportHeightPx = viewportH,
+                density = overlayCtx.resources.displayMetrics.density,
+                insets = latestInsets,
+                measuredToolbarHeightPx = measuredToolbarHeight,
+            )
 
-                val title = TextView(overlayCtx).apply {
-                    text = str(R.string.gm_edit_mappings)
-                    setTextColor(palette.onSurface)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    setPadding(0, 0, dp(16), 0)
+            // Rebuild toolbar structure only when switching between single-row and two-row mode
+            if (currentToolbarMode != spec.toolbarMode) {
+                currentToolbarMode = spec.toolbarMode
+                topToolbarHost.removeAllViews()
+                topToolbarHost.addView(buildTopToolbar(spec.toolbarMode))
+                refreshToolbarState()
+            }
+
+            // Rebuild Add Control menu only when switching between 1-row and 2x2 narrow layout
+            if (currentAddMenuMode != spec.addMenuMode) {
+                currentAddMenuMode = spec.addMenuMode
+                addMenuHost.removeAllViews()
+                addMenuHost.addView(buildAddControlMenu(spec.addMenuMode))
+            }
+
+            // Position unified top toolbar within safe top and horizontal margins
+            (topToolbarHost.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                val targetWidth = if (spec.toolbarMode == EditorLayoutGeometry.ToolbarLayoutMode.TWO_ROW) {
+                    spec.toolbarMaxWidthPx
+                } else {
+                    ViewGroup.LayoutParams.WRAP_CONTENT
                 }
-                addView(title)
+                val changed = lp.width != targetWidth ||
+                    lp.topMargin != spec.safeTopPx ||
+                    lp.marginStart != spec.safeLeftPx ||
+                    lp.marginEnd != spec.safeRightPx
+                if (changed) {
+                    lp.width = targetWidth
+                    lp.topMargin = spec.safeTopPx
+                    lp.marginStart = spec.safeLeftPx
+                    lp.marginEnd = spec.safeRightPx
+                    topToolbarHost.layoutParams = lp
+                }
+            }
 
-                val cancelBtn = makeToolbarButton(
-                    label = str(R.string.gm_cancel),
-                    filled = false,
-                    danger = false,
-                    tooltipText = str(R.string.gm_tip_editor_cancel),
-                ) { onCancel() }
-                addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = dp(8)
-                })
+            // Position Add Control menu downward directly below the top toolbar, clamped inside viewport
+            (addMenuHost.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                val targetWidth = if (spec.addMenuMode == EditorLayoutGeometry.AddMenuLayoutMode.TWO_BY_TWO) {
+                    spec.addMenuMaxWidthPx
+                } else {
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                }
+                val changed = lp.width != targetWidth ||
+                    lp.topMargin != spec.addMenuTopPx ||
+                    lp.marginStart != spec.safeLeftPx ||
+                    lp.marginEnd != spec.safeRightPx ||
+                    lp.bottomMargin != spec.safeBottomPx
+                if (changed) {
+                    lp.width = targetWidth
+                    lp.topMargin = spec.addMenuTopPx
+                    lp.marginStart = spec.safeLeftPx
+                    lp.marginEnd = spec.safeRightPx
+                    lp.bottomMargin = spec.safeBottomPx
+                    addMenuHost.layoutParams = lp
+                }
+            }
 
-                val saveBtn = makeToolbarButton(
-                    label = str(R.string.gm_save_layout),
-                    filled = true,
-                    danger = false,
-                    tooltipText = str(R.string.gm_tip_editor_save),
-                ) { onSave(controls.toList()) }
-                addView(saveBtn)
+            // Position hint banner below top toolbar without horizontal clipping
+            (hintBanner.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                val changed = lp.topMargin != spec.hintBannerTopPx ||
+                    lp.marginStart != spec.safeLeftPx ||
+                    lp.marginEnd != spec.safeRightPx
+                if (changed) {
+                    lp.topMargin = spec.hintBannerTopPx
+                    lp.marginStart = spec.safeLeftPx
+                    lp.marginEnd = spec.safeRightPx
+                    hintBanner.layoutParams = lp
+                }
+            }
+
+            // Position Inspector card strictly below top toolbar with no obsolete bottom toolbar margin
+            val inspectorHeightChanged = currentInspectorMaxHeightPx != spec.inspectorMaxHeightPx
+            currentInspectorMaxHeightPx = spec.inspectorMaxHeightPx
+            (inspectorContainer.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                val changed = lp.width != spec.inspectorWidthPx ||
+                    lp.topMargin != spec.inspectorTopPx ||
+                    lp.marginEnd != spec.safeRightPx ||
+                    lp.marginStart != spec.safeLeftPx ||
+                    lp.bottomMargin != spec.safeBottomPx
+                if (changed) {
+                    lp.width = spec.inspectorWidthPx
+                    lp.topMargin = spec.inspectorTopPx
+                    lp.marginStart = spec.safeLeftPx
+                    lp.marginEnd = spec.safeRightPx
+                    lp.bottomMargin = spec.safeBottomPx
+                    inspectorContainer.layoutParams = lp
+                }
+            }
+            if (inspectorHeightChanged && inspectorContainer.visibility == View.VISIBLE) {
+                rebuildInspector()
             }
         }
 
-        private fun buildBottomToolbar(): LinearLayout {
+        private fun onAddControlClicked() {
+            inspectorContainer.visibility = View.GONE
+            awaitingKeySlot = null
+            pendingAddType = null
+            addMenuHost.visibility = if (addMenuHost.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            updateHintBanner()
+        }
+
+        private fun onEditControlClicked() {
+            addMenuHost.visibility = View.GONE
+            pendingAddType = null
+            if (selectedId != null) {
+                if (inspectorContainer.visibility == View.VISIBLE) {
+                    inspectorContainer.visibility = View.GONE
+                    awaitingKeySlot = null
+                } else {
+                    rebuildInspector()
+                    inspectorContainer.visibility = View.VISIBLE
+                }
+                updateHintBanner()
+            }
+        }
+
+        private fun onRemoveControlClicked() {
+            val target = selectedId ?: return
+            controls.removeAll { it.id == target }
+            selectedId = null
+            awaitingKeySlot = null
+            inspectorContainer.visibility = View.GONE
+            addMenuHost.visibility = View.GONE
+            refreshToolbarState()
+            canvasView.invalidate()
+        }
+
+        private fun buildTopToolbar(mode: EditorLayoutGeometry.ToolbarLayoutMode): LinearLayout {
+            val title = TextView(overlayCtx).apply {
+                text = str(R.string.gm_edit_mappings)
+                setTextColor(palette.onSurface)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+
+            val addBtn = makeCompactActionButton(
+                label = str(R.string.gm_editor_action_add),
+                iconRes = R.drawable.ic_gm_add,
+                filled = false,
+                danger = false,
+                tooltipText = str(R.string.gm_tip_editor_add),
+                onClick = ::onAddControlClicked,
+            )
+
+            btnEditControl = makeCompactActionButton(
+                label = str(R.string.gm_editor_action_edit),
+                iconRes = R.drawable.ic_gm_edit,
+                filled = false,
+                danger = false,
+                tooltipText = str(R.string.gm_tip_editor_edit),
+                onClick = ::onEditControlClicked,
+            )
+
+            btnRemoveControl = makeCompactActionButton(
+                label = str(R.string.gm_editor_action_remove),
+                iconRes = R.drawable.ic_gm_delete,
+                filled = false,
+                danger = true,
+                tooltipText = str(R.string.gm_tip_editor_remove),
+                onClick = ::onRemoveControlClicked,
+            )
+
+            val cancelBtn = makeCompactActionButton(
+                label = str(R.string.gm_cancel),
+                iconRes = R.drawable.ic_gm_close,
+                filled = false,
+                danger = false,
+                tooltipText = str(R.string.gm_tip_editor_cancel),
+            ) { onCancel() }
+
+            val saveBtn = makeCompactActionButton(
+                label = str(R.string.gm_save),
+                iconRes = R.drawable.ic_gm_save,
+                filled = true,
+                danger = false,
+                tooltipText = str(R.string.gm_tip_editor_save),
+            ) { onSave(controls.toList()) }
+
+            if (mode == EditorLayoutGeometry.ToolbarLayoutMode.SINGLE_ROW) {
+                return LinearLayout(overlayCtx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(7), dp(12), dp(7))
+                    background = roundedBox(palette.surface, palette.border, 12f)
+                    elevation = dp(6).toFloat()
+
+                    addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = dp(10)
+                    })
+                    addView(makeVerticalDivider(), LinearLayout.LayoutParams(dp(1), dp(20)).apply {
+                        marginEnd = dp(10)
+                    })
+                    addView(addBtn, wrapMargins(endDp = 6))
+                    addView(btnEditControl, wrapMargins(endDp = 6))
+                    addView(btnRemoveControl, wrapMargins(endDp = 10))
+                    addView(makeVerticalDivider(), LinearLayout.LayoutParams(dp(1), dp(20)).apply {
+                        marginEnd = dp(10)
+                    })
+                    addView(cancelBtn, wrapMargins(endDp = 6))
+                    addView(saveBtn)
+                }
+            }
+
+            // Narrow window: unified top card adapted into two balanced rows (no clipping/overflow)
             return LinearLayout(overlayCtx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(8), dp(12), dp(8))
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(8), dp(10), dp(8))
                 background = roundedBox(palette.surface, palette.border, 12f)
                 elevation = dp(6).toFloat()
 
-                val addBtn = makeToolbarButton(
-                    label = str(R.string.gm_add_control),
-                    filled = true,
-                    danger = false,
-                    tooltipText = str(R.string.gm_tip_editor_add),
-                ) {
-                    inspectorContainer.visibility = View.GONE
-                    awaitingKeySlot = null
-                    pendingAddType = null
-                    addMenuContainer.visibility = if (addMenuContainer.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                    updateHintBanner()
+                val row1 = LinearLayout(overlayCtx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = dp(8)
+                    })
+                    addView(cancelBtn, wrapMargins(endDp = 6))
+                    addView(saveBtn)
                 }
-                addView(addBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = dp(8)
-                })
+                addView(row1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-                btnEditControl = makeToolbarButton(
-                    label = str(R.string.gm_edit_control),
-                    filled = false,
-                    danger = false,
-                    tooltipText = str(R.string.gm_tip_editor_edit),
-                ) {
-                    addMenuContainer.visibility = View.GONE
-                    pendingAddType = null
-                    if (selectedId != null) {
-                        if (inspectorContainer.visibility == View.VISIBLE) {
-                            inspectorContainer.visibility = View.GONE
-                            awaitingKeySlot = null
-                        } else {
-                            rebuildInspector()
-                            inspectorContainer.visibility = View.VISIBLE
-                        }
-                        updateHintBanner()
+                val row2 = LinearLayout(overlayCtx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(addBtn, weightedMargins(endDp = 6))
+                    addView(btnEditControl, weightedMargins(endDp = 6))
+                    addView(btnRemoveControl, weightedMargins(endDp = 0))
+                }
+                addView(
+                    row2,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(7)
+                    },
+                )
+            }
+        }
+
+        private fun buildAddControlMenu(mode: EditorLayoutGeometry.AddMenuLayoutMode): LinearLayout {
+            val items = listOf(
+                ControlType.WASD to R.string.gm_type_wasd,
+                ControlType.TAP_HOLD to R.string.gm_type_tap_hold,
+                ControlType.LOOK to R.string.gm_type_look,
+                ControlType.SWIPE to R.string.gm_type_swipe,
+            )
+
+            fun makeOptionButton(type: ControlType, labelRes: Int): TextView = makeToolbarButton(
+                label = str(labelRes),
+                filled = false,
+                danger = false,
+                tooltipText = str(labelRes),
+            ) {
+                pendingAddType = type
+                addMenuHost.visibility = View.GONE
+                inspectorContainer.visibility = View.GONE
+                updateHintBanner()
+            }.apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+
+            if (mode == EditorLayoutGeometry.AddMenuLayoutMode.SINGLE_ROW) {
+                return LinearLayout(overlayCtx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                    background = roundedBox(palette.surface, palette.border, 12f)
+                    elevation = dp(8).toFloat()
+
+                    items.forEachIndexed { idx, (type, labelRes) ->
+                        addView(
+                            makeOptionButton(type, labelRes),
+                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                if (idx > 0) marginStart = dp(6)
+                            },
+                        )
                     }
                 }
-                addView(btnEditControl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = dp(8)
-                })
-
-                btnRemoveControl = makeToolbarButton(
-                    label = str(R.string.gm_remove_control),
-                    filled = false,
-                    danger = true,
-                    tooltipText = str(R.string.gm_tip_editor_remove),
-                ) {
-                    val target = selectedId ?: return@makeToolbarButton
-                    controls.removeAll { it.id == target }
-                    selectedId = null
-                    awaitingKeySlot = null
-                    inspectorContainer.visibility = View.GONE
-                    refreshToolbarState()
-                    canvasView.invalidate()
-                }
-                addView(btnRemoveControl)
             }
-        }
 
-        private fun buildAddControlMenu(): LinearLayout {
+            // Narrow windows: compact 2x2 grid so Add Control menu stays inside screen bounds
             return LinearLayout(overlayCtx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+                orientation = LinearLayout.VERTICAL
                 setPadding(dp(10), dp(8), dp(10), dp(8))
                 background = roundedBox(palette.surface, palette.border, 12f)
                 elevation = dp(8).toFloat()
 
-                val items = listOf(
-                    ControlType.WASD to R.string.gm_type_wasd,
-                    ControlType.TAP_HOLD to R.string.gm_type_tap_hold,
-                    ControlType.LOOK to R.string.gm_type_look,
-                    ControlType.SWIPE to R.string.gm_type_swipe,
-                )
-                items.forEachIndexed { idx, (type, labelRes) ->
-                    val btn = makeToolbarButton(
-                        label = str(labelRes),
-                        filled = false,
-                        danger = false,
-                        tooltipText = str(labelRes),
-                    ) {
-                        pendingAddType = type
-                        addMenuContainer.visibility = View.GONE
-                        inspectorContainer.visibility = View.GONE
-                        updateHintBanner()
-                    }
-                    addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        if (idx > 0) marginStart = dp(6)
-                    })
+                val topRow = LinearLayout(overlayCtx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(makeOptionButton(items[0].first, items[0].second), weightedMargins(endDp = 6))
+                    addView(makeOptionButton(items[1].first, items[1].second), weightedMargins(endDp = 0))
                 }
+                val bottomRow = LinearLayout(overlayCtx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(makeOptionButton(items[2].first, items[2].second), weightedMargins(endDp = 6))
+                    addView(makeOptionButton(items[3].first, items[3].second), weightedMargins(endDp = 0))
+                }
+                addView(topRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(
+                    bottomRow,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(6)
+                    },
+                )
             }
         }
 
@@ -794,7 +1012,20 @@ object GameMapperOverlayManager {
                 }
             }
 
-            val scroll = ScrollView(overlayCtx).apply { addView(card) }
+            val maxH = currentInspectorMaxHeightPx
+            val scroll = object : ScrollView(overlayCtx) {
+                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                    val constrainedHeight = if (maxH > 0) {
+                        MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST)
+                    } else {
+                        heightMeasureSpec
+                    }
+                    super.onMeasure(widthMeasureSpec, constrainedHeight)
+                }
+            }.apply {
+                isVerticalScrollBarEnabled = true
+                addView(card)
+            }
             inspectorContainer.addView(scroll)
         }
 
@@ -972,10 +1203,14 @@ object GameMapperOverlayManager {
 
         private fun refreshToolbarState() {
             val hasSelection = selectedId != null && controls.any { it.id == selectedId }
-            btnEditControl.isEnabled = hasSelection
-            btnEditControl.alpha = if (hasSelection) 1f else 0.45f
-            btnRemoveControl.isEnabled = hasSelection
-            btnRemoveControl.alpha = if (hasSelection) 1f else 0.45f
+            if (::btnEditControl.isInitialized) {
+                btnEditControl.isEnabled = hasSelection
+                btnEditControl.alpha = if (hasSelection) 1f else 0.42f
+            }
+            if (::btnRemoveControl.isInitialized) {
+                btnRemoveControl.isEnabled = hasSelection
+                btnRemoveControl.alpha = if (hasSelection) 1f else 0.42f
+            }
             updateHintBanner()
         }
 
@@ -992,6 +1227,83 @@ object GameMapperOverlayManager {
                 hintBanner.visibility = View.VISIBLE
             }
         }
+
+        private fun makeCompactActionButton(
+            label: String,
+            iconRes: Int,
+            filled: Boolean,
+            danger: Boolean,
+            tooltipText: String,
+            onClick: () -> Unit,
+        ): LinearLayout {
+            val bgColor = when {
+                filled -> palette.primary
+                danger -> Color.argb(if (palette.dark) 44 else 24, Color.red(palette.danger), Color.green(palette.danger), Color.blue(palette.danger))
+                else -> palette.surfaceVariant
+            }
+            val fgColor = when {
+                filled -> palette.onPrimary
+                danger -> palette.danger
+                else -> palette.onSurface
+            }
+            val borderColor = when {
+                filled -> palette.primary
+                danger -> Color.argb(if (palette.dark) 165 else 135, Color.red(palette.danger), Color.green(palette.danger), Color.blue(palette.danger))
+                else -> palette.border
+            }
+            return LinearLayout(overlayCtx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(dp(9), dp(6), dp(10), dp(6))
+                background = roundedBox(bgColor, borderColor, 9f)
+                isClickable = true
+                isFocusable = false
+
+                val drawable = runCatching { resContext.getDrawable(iconRes)?.mutate() }.getOrNull()
+                if (drawable != null) {
+                    drawable.setTint(fgColor)
+                    val iconView = ImageView(overlayCtx).apply {
+                        setImageDrawable(drawable)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                    }
+                    addView(
+                        iconView,
+                        LinearLayout.LayoutParams(dp(15), dp(15)).apply {
+                            marginEnd = dp(5)
+                        },
+                    )
+                }
+
+                val textView = TextView(overlayCtx).apply {
+                    text = label
+                    setTextColor(fgColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+                addView(textView)
+
+                setOnClickListener {
+                    if (isEnabled) onClick()
+                }
+                HoverTooltips.bind(this, tooltipText)
+            }
+        }
+
+        private fun makeVerticalDivider(): View = View(overlayCtx).apply {
+            setBackgroundColor(palette.border)
+        }
+
+        private fun wrapMargins(endDp: Int): LinearLayout.LayoutParams =
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(endDp)
+            }
+
+        private fun weightedMargins(endDp: Int): LinearLayout.LayoutParams =
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(endDp)
+            }
 
         private fun makeToolbarButton(
             label: String,
@@ -1198,7 +1510,7 @@ object GameMapperOverlayManager {
 
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        addMenuContainer.visibility = View.GONE
+                        addMenuHost.visibility = View.GONE
                         val addType = pendingAddType
                         if (addType != null) {
                             val pt = GameCoordinateMapper.localOverlayToNormalized(x, y, w.toInt(), h.toInt())

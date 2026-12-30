@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
  */
 object GameMapperConstants {
     const val MODULE_ID = "gamemapper"
-    const val MODULE_VERSION = "0.1.0-dev.1"
+    const val MODULE_VERSION = "0.1.0-dev.2"
 
     const val MIN_MOUSE_SENSITIVITY = 0.1f
     const val MAX_MOUSE_SENSITIVITY = 3.0f
