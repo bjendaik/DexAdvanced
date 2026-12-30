@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -596,7 +597,10 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
             ctx = winCtx,
             iconRes = R.drawable.ic_cam_close,
             descRes = R.string.z_cam_overlay_close_tip,
-        ) { closeOverlay(forExpand = false) }
+        ) {
+            stoppingForExpand = false
+            closeOverlay(forExpand = false)
+        }
         closeButton = closeBtn
         tips.bindHover(closeBtn) { localizedString(R.string.z_cam_overlay_close_tip) }
         header.addView(closeBtn)
@@ -1349,20 +1353,94 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         currentSource?.localizedTitle(strings) ?: strings.getString(R.string.z_cam_card_controls_title)
 
     private fun expandToFullApp() {
+        val source = currentSource
+        val engineState = engine.state.value
+        val liveRes = engineState.activeResolution?.takeIf { engineState.owner == CameraOwnerMode.OVERLAY }
+            ?: currentResolution
+        val liveFormat = engineState.activeFormat?.takeIf { engineState.owner == CameraOwnerMode.OVERLAY }
+            ?: currentFormat
+        val liveFps = engineState.activeFps?.takeIf { engineState.owner == CameraOwnerMode.OVERLAY }
+            ?: currentFps
+
+        if (source != null) {
+            val key = source.preferenceKey
+            prefs.setSelectedSourceId(source.sourceId)
+            prefs.saveFormat(key, liveFormat)
+            prefs.saveResolution(key, liveRes)
+            liveFps?.let { prefs.saveFps(key, it) }
+            prefs.saveRotationDegrees(key, userRotation)
+            prefs.saveFlipHorizontal(key, flipH)
+            prefs.saveFlipVertical(key, flipV)
+            prefs.saveScaleMode(scaleMode)
+        }
+
+        val handoff = source?.let {
+            CameraExpandHandoff(
+                id = nextExpandHandoffId(),
+                sourceId = it.sourceId,
+                preferenceKey = it.preferenceKey,
+                resolution = liveRes,
+                format = liveFormat,
+                fpsRange = liveFps,
+                userRotation = userRotation,
+                flipH = flipH,
+                flipV = flipV,
+                scaleMode = scaleMode,
+            )
+        }
+
         stoppingForExpand = true
-        notifyExpandResume()
+        tooltipManager?.dismiss()
+        if (handoff != null) {
+            beginExpandHandoff(handoff)
+        } else {
+            notifyExpandResume()
+        }
+
         val displayId = targetDisplayId
-        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+        val launcherIntent = packageManager.getLaunchIntentForPackage(packageName)
+        val launchIntent = launcherIntent?.component?.let { component ->
+            Intent().apply {
+                setComponent(component)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP,
+                )
+                putExtra(CameraPanel.OPEN_PAGE, true)
+            }
+        } ?: launcherIntent?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(CameraPanel.OPEN_PAGE, true)
         }
-        closeOverlay(forExpand = true)
-        if (launchIntent != null) {
-            val options = ActivityOptions.makeBasic().apply {
-                if (displayId > Display.DEFAULT_DISPLAY) setLaunchDisplayId(displayId)
-            }
-            runCatching { startActivity(launchIntent, options.toBundle()) }
+
+        if (launchIntent == null) {
+            stoppingForExpand = false
+            cancelExpandHandoff(handoff?.id)
+            return
         }
+
+        val options = ActivityOptions.makeBasic().apply {
+            if (displayId > Display.DEFAULT_DISPLAY) setLaunchDisplayId(displayId)
+        }
+        val launched = runCatching { startActivity(launchIntent, options.toBundle()) }.isSuccess
+        if (!launched) {
+            stoppingForExpand = false
+            cancelExpandHandoff(handoff?.id)
+            return
+        }
+        if (handoff == null) {
+            closeOverlay(forExpand = true)
+        }
+    }
+
+    private fun finishExpandHandoffClose() {
+        stoppingForExpand = true
+        hideHandler.removeCallbacksAndMessages(null)
+        tooltipManager?.dismiss()
+        sessionJob?.cancel()
+        removeOverlayView()
+        stopSelf()
     }
 
     private fun closeOverlay(forExpand: Boolean = false) {
@@ -1736,11 +1814,17 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         val expandResumeNonceFlow: StateFlow<Long> = _expandResumeNonce
 
         private val pendingExpandResume = AtomicBoolean(false)
+        private val expandHandoffIds = AtomicLong(0L)
+        private val _pendingExpandHandoff = MutableStateFlow<CameraExpandHandoff?>(null)
+        internal val pendingExpandHandoffFlow: StateFlow<CameraExpandHandoff?> = _pendingExpandHandoff
 
         @Volatile
         private var activeService: CameraOverlayService? = null
 
+        internal fun nextExpandHandoffId(): Long = expandHandoffIds.incrementAndGet()
+
         internal fun notifyCloseStop() {
+            _pendingExpandHandoff.value = null
             pendingExpandResume.set(false)
             _closeStopNonce.value = _closeStopNonce.value + 1L
         }
@@ -1748,6 +1832,27 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         internal fun notifyExpandResume() {
             pendingExpandResume.set(true)
             _expandResumeNonce.value = _expandResumeNonce.value + 1L
+        }
+
+        internal fun beginExpandHandoff(handoff: CameraExpandHandoff) {
+            _pendingExpandHandoff.value = handoff
+            pendingExpandResume.set(true)
+            _expandResumeNonce.value = _expandResumeNonce.value + 1L
+        }
+
+        internal fun completeExpandHandoff(handoffId: Long) {
+            if (_pendingExpandHandoff.value?.id == handoffId) {
+                _pendingExpandHandoff.value = null
+            }
+            pendingExpandResume.set(false)
+            activeService?.finishExpandHandoffClose()
+        }
+
+        internal fun cancelExpandHandoff(handoffId: Long? = null) {
+            if (handoffId == null || _pendingExpandHandoff.value?.id == handoffId) {
+                _pendingExpandHandoff.value = null
+                pendingExpandResume.set(false)
+            }
         }
 
         fun consumePendingExpandResume(): Boolean = pendingExpandResume.getAndSet(false)
@@ -1797,6 +1902,19 @@ class CameraOverlayService : Service(), DisplayManager.DisplayListener {
         }
     }
 }
+
+internal data class CameraExpandHandoff(
+    val id: Long,
+    val sourceId: String,
+    val preferenceKey: String,
+    val resolution: CameraResolution,
+    val format: CameraStreamFormat,
+    val fpsRange: CameraFpsRange?,
+    val userRotation: Int,
+    val flipH: Boolean,
+    val flipV: Boolean,
+    val scaleMode: CameraScaleMode,
+)
 
 /**
  * Root non-focusable container tracking pointer hover & touch to reveal/hide overlay chrome.

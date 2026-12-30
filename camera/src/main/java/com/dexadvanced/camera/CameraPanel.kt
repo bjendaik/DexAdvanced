@@ -128,6 +128,7 @@ class CameraPanel(private val host: ComponentActivity) {
         val overlayActive by CameraOverlayService.activeFlow.collectAsState()
         val overlayCloseStopNonce by CameraOverlayService.closeStopNonceFlow.collectAsState()
         val overlayExpandResumeNonce by CameraOverlayService.expandResumeNonceFlow.collectAsState()
+        val pendingExpandHandoff by CameraOverlayService.pendingExpandHandoffFlow.collectAsState()
         var lastHandledCloseStopNonce by remember { mutableLongStateOf(overlayCloseStopNonce) }
 
         var hostStarted by remember {
@@ -156,11 +157,15 @@ class CameraPanel(private val host: ComponentActivity) {
 
         val sources = engineState.sources
         var selectedSourceId by remember {
-            mutableStateOf(engine.resolvePreferredSource(sources)?.sourceId)
+            mutableStateOf(
+                CameraOverlayService.pendingExpandHandoffFlow.value?.sourceId
+                    ?: engine.resolvePreferredSource(sources)?.sourceId,
+            )
         }
         val selectedSource = if (selectedSourceId == null) engine.resolvePreferredSource(sources) else {
             sources.firstOrNull { it.sourceId == selectedSourceId } ?: engineState.activeSource?.takeIf {
-                engineState.owner == CameraOwnerMode.PANEL && it.sourceId == selectedSourceId
+                (engineState.owner == CameraOwnerMode.PANEL || pendingExpandHandoff != null) &&
+                    it.sourceId == selectedSourceId
             }
         }
 
@@ -201,8 +206,14 @@ class CameraPanel(private val host: ComponentActivity) {
         }
         var scaleMode by remember { mutableStateOf(prefs.scaleMode()) }
 
-        // Never auto-start camera until user explicitly requests it.
-        var userPaused by remember { mutableStateOf(true) }
+        // Never auto-start camera until user explicitly requests it, unless an active expand handoff
+        // or an already-running PANEL session is being restored across recomposition.
+        var userPaused by remember {
+            mutableStateOf(
+                CameraOverlayService.pendingExpandHandoffFlow.value == null &&
+                    engine.state.value.owner != CameraOwnerMode.PANEL,
+            )
+        }
         var sessionNonce by remember { mutableIntStateOf(0) }
 
         LaunchedEffect(overlayCloseStopNonce) {
@@ -214,9 +225,11 @@ class CameraPanel(private val host: ComponentActivity) {
             }
         }
 
-        LaunchedEffect(overlayExpandResumeNonce) {
-            if (CameraOverlayService.consumePendingExpandResume()) {
-                // Expanding floating window returns to main view and resumes inline preview once overlay detaches.
+        // Legacy fallback when expand occurred without an active source snapshot.
+        LaunchedEffect(overlayExpandResumeNonce, hostStarted, overlayActive, pendingExpandHandoff) {
+            if (pendingExpandHandoff == null && hostStarted && !overlayActive &&
+                CameraOverlayService.consumePendingExpandResume()
+            ) {
                 userPaused = false
                 localError = ""
                 sessionNonce++
@@ -279,6 +292,7 @@ class CameraPanel(private val host: ComponentActivity) {
                 return
             }
             localError = ""
+            CameraOverlayService.cancelExpandHandoff()
             userPaused = true
             engine.stopIfOwner(CameraOwnerMode.PANEL)
             CameraOverlayService.start(
@@ -394,11 +408,115 @@ class CameraPanel(private val host: ComponentActivity) {
 
         // Sync preferences back if user switched camera, rotated, or flipped inside the floating window.
         LaunchedEffect(overlayActive) {
-            if (!overlayActive) {
+            if (!overlayActive && CameraOverlayService.pendingExpandHandoffFlow.value == null) {
                 val updatedSources = engine.refreshSources()
                 val preferred = engine.resolvePreferredSource(updatedSources)
                 syncFromPreferences(preferred)
             }
+        }
+
+        // Atomic OVERLAY -> PANEL expand handoff: wait until MainActivity is STARTED and the inline
+        // TextureView Surface is valid before transferring ownership and closing the floating window.
+        LaunchedEffect(
+            pendingExpandHandoff,
+            hostStarted,
+            hasCameraPermission,
+            previewViewRef,
+            activeSurface,
+        ) {
+            val handoff = pendingExpandHandoff ?: return@LaunchedEffect
+            if (!hostStarted) return@LaunchedEffect
+
+            if (!hasCameraPermission) {
+                CameraOverlayService.cancelExpandHandoff(handoff.id)
+                CameraOverlayService.stop(context)
+                userPaused = true
+                localError = context.getString(R.string.cam_err_permission)
+                return@LaunchedEffect
+            }
+
+            val view = previewViewRef ?: return@LaunchedEffect
+            val (st, surface) = view.currentPreviewTarget() ?: return@LaunchedEffect
+            if (!surface.isValid) return@LaunchedEffect
+
+            val refreshedSources = engine.refreshSources()
+            val targetSource = refreshedSources.firstOrNull { it.sourceId == handoff.sourceId }
+                ?: engine.state.value.activeSource?.takeIf { it.sourceId == handoff.sourceId }
+                ?: refreshedSources.firstOrNull { it.preferenceKey == handoff.preferenceKey }
+
+            if (targetSource == null) {
+                CameraOverlayService.cancelExpandHandoff(handoff.id)
+                CameraOverlayService.stop(context)
+                userPaused = true
+                localError = context.getString(R.string.cam_err_disconnected)
+                return@LaunchedEffect
+            }
+
+            val formats = targetSource.availableFormats()
+            val targetFormat = if (handoff.format in formats) {
+                handoff.format
+            } else {
+                engine.resolvePreferredFormat(targetSource)
+            }
+            val resolutions = targetSource.resolutionsForFormat(targetFormat)
+            val targetResolution = if (handoff.resolution in resolutions) {
+                handoff.resolution
+            } else {
+                engine.resolvePreferredResolution(targetSource, targetFormat) ?: handoff.resolution
+            }
+            val fpsOptions = targetSource.fpsFor(targetFormat, targetResolution)
+            val targetFps = handoff.fpsRange?.takeIf { it in fpsOptions }
+                ?: engine.resolvePreferredFps(targetSource, targetFormat, targetResolution)
+
+            val prefKey = targetSource.preferenceKey
+            prefs.setSelectedSourceId(targetSource.sourceId)
+            prefs.saveFormat(prefKey, targetFormat)
+            prefs.saveResolution(prefKey, targetResolution)
+            targetFps?.let { prefs.saveFps(prefKey, it) }
+            prefs.saveRotationDegrees(prefKey, handoff.userRotation)
+            prefs.saveFlipHorizontal(prefKey, handoff.flipH)
+            prefs.saveFlipVertical(prefKey, handoff.flipV)
+            prefs.saveScaleMode(handoff.scaleMode)
+
+            selectedSourceId = targetSource.sourceId
+            selectedFormat = targetFormat
+            selectedResolution = targetResolution
+            selectedFps = targetFps
+            userRotation = handoff.userRotation
+            flipH = handoff.flipH
+            flipV = handoff.flipV
+            scaleMode = handoff.scaleMode
+            userPaused = false
+            localError = ""
+
+            val handoffRotation = CameraGeometry.totalRotation(
+                sensorOrientation = targetSource.sensorOrientation,
+                displayRotationDegrees = displayRotationDegrees,
+                onPhoneDisplay = hostDisplayId == Display.DEFAULT_DISPLAY && !targetSource.isExternal,
+                userRotationDegrees = handoff.userRotation,
+            )
+            view.updateTransform(
+                streamWidth = targetResolution.width,
+                streamHeight = targetResolution.height,
+                totalRotationDegrees = handoffRotation,
+                flipHorizontal = handoff.flipH,
+                flipVertical = handoff.flipV,
+                scaleMode = handoff.scaleMode,
+            )
+
+            // Transfer ownership to PANEL first so CameraEngine retires OVERLAY atomically without
+            // duplicate sessions/workers and overlay teardown becomes a safe no-op for PANEL.
+            engine.startPreview(
+                owner = CameraOwnerMode.PANEL,
+                source = targetSource,
+                resolution = targetResolution,
+                surfaceTexture = st,
+                surface = surface,
+                format = targetFormat,
+                fpsRange = targetFps,
+                replaceTarget = view::replacePreviewTargetForRecovery,
+            )
+            CameraOverlayService.completeExpandHandoff(handoff.id)
         }
 
         LaunchedEffect(engineState.owner, engineState.status, engineState.activeSource?.sourceId) {
@@ -435,7 +553,9 @@ class CameraPanel(private val host: ComponentActivity) {
             onDispose {
                 host.lifecycle.removeObserver(lifecycleObserver)
                 displayManager.unregisterDisplayListener(displayListener)
-                if (!CameraOverlayService.activeFlow.value) {
+                if (!CameraOverlayService.activeFlow.value &&
+                    CameraOverlayService.pendingExpandHandoffFlow.value == null
+                ) {
                     scope.launch { engine.stopIfOwner(CameraOwnerMode.PANEL) }
                 }
             }
@@ -468,10 +588,13 @@ class CameraPanel(private val host: ComponentActivity) {
             hasCameraPermission,
             userPaused,
             overlayActive,
+            pendingExpandHandoff,
+            previewViewRef,
             activeSurface,
             selectedSourceId,
             sessionNonce,
         ) {
+            if (pendingExpandHandoff != null) return@LaunchedEffect
             val source = selectedSource
             if (!hostStarted || !hasCameraPermission || userPaused || overlayActive) {
                 if (!overlayActive) {
@@ -532,7 +655,8 @@ class CameraPanel(private val host: ComponentActivity) {
         val sourceTitle = selectedSource?.localizedTitle(context).orEmpty()
 
         val statusTitle = when {
-            overlayActive -> stringResource(R.string.cam_pip_button)
+            overlayActive && pendingExpandHandoff == null -> stringResource(R.string.cam_pip_button)
+            pendingExpandHandoff != null -> stringResource(R.string.cam_status_starting, sourceTitle)
             usbProgress != null -> stringResource(usbProgress)
             isPanelStreaming && engineState.signalLost && selectedSource?.kind == CameraSourceKind.HDMI_CAPTURE ->
                 stringResource(R.string.uvc_hdmi_signal_lost_hint)
@@ -540,7 +664,7 @@ class CameraPanel(private val host: ComponentActivity) {
             isPanelStarting -> stringResource(R.string.cam_status_starting, sourceTitle)
             activeErrorText.isNotEmpty() -> activeErrorText
             !hasCameraPermission -> stringResource(R.string.cam_need_permission_title)
-            else -> stringResource(R.string.z_cam_status_stopped)
+            else -> ""
         }
         val statusIsError = activeErrorText.isNotEmpty() && !isPanelStreaming && !overlayActive
 
@@ -680,7 +804,7 @@ class CameraPanel(private val host: ComponentActivity) {
                                             )
 
                                             when {
-                                                overlayActive -> {
+                                                overlayActive && pendingExpandHandoff == null -> {
                                                     CameraBlockingNoticeOverlay(
                                                         title = stringResource(R.string.cam_pip_running_title),
                                                         body = stringResource(R.string.cam_pip_running_desc),
@@ -753,7 +877,7 @@ class CameraPanel(private val host: ComponentActivity) {
                                                         cardBorder = cardBorder,
                                                     )
                                                 }
-                                                userPaused && !isPanelStreaming && !isPanelStarting -> {
+                                                userPaused && pendingExpandHandoff == null && !isPanelStreaming && !isPanelStarting -> {
                                                     val idleBody = if (selectedSource != null && !selectedSource.capabilitiesProbed) {
                                                         stringResource(R.string.uvc_usb_unprobed_hint)
                                                     } else {
@@ -984,16 +1108,18 @@ private fun CameraStageCard(
                 .padding(CARD_PADDING),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Card Header: Live status only
-            Text(
-                text = statusTitle,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = if (statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // Card Header: Live status only when active/connecting/error (omitted when stopped to avoid redundant label or gap)
+            if (statusTitle.isNotEmpty()) {
+                Text(
+                    text = statusTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
             // Live Camera Viewport (uses full remaining card area)
             Box(
