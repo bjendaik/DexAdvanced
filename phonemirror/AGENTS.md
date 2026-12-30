@@ -1,19 +1,19 @@
-# Module: PhoneMirror (`:phonemirror`)
+# Module: Phone Mirroring (`:phonemirror`)
 
-## Chức năng
-- Phản chiếu màn hình điện thoại (Display 0) lên cửa sổ ứng dụng trên màn hình DeX hoặc PiP nổi (`PhoneMirrorOverlayService`) qua `VirtualDisplay` hoặc `FrameCapture`.
-- Điều khiển cảm ứng, cuộn, phím cứng, thanh điều hướng và tắt màn hình vật lý điện thoại (`DexScreenOffService` + `PhoneMirrorShellService`) có đánh thức sinh trắc học tự động.
+## Features
+- Mirror the phone screen (Display 0) into an app window on a DeX display or floating PiP (`PhoneMirrorOverlayService`) using `VirtualDisplay` or `FrameCapture`.
+- Support touch, scrolling, hardware keys, navigation controls and turning off the phone's physical display (`DexScreenOffService` + `PhoneMirrorShellService`), with automatic wake for biometric authentication.
 
-## Hợp đồng Core & Bridge
-- Implement `com.dexadvanced.bridge.ModularFeature` tại `com.dexadvanced.lab.phonemirror.PhoneMirrorFeatureEntry`.
-- `DexScreenOffService` và Shizuku transport dùng chung nằm trong Base `:core-shizuku`. PhoneMirror và Display Control dùng cùng trạng thái và cấu hình màn hình điện thoại.
-- Đọc `CoreServices.displayState().usesPhonePanelPacing()` để cảnh báo khi Phone Panel Pacing đang dùng.
-- Khai báo tài nguyên qua `CoreServices.resources()`:
+## Core & Bridge Contracts
+- Implement `com.dexadvanced.bridge.ModularFeature` in `com.dexadvanced.lab.phonemirror.PhoneMirrorFeatureEntry`.
+- Shared `DexScreenOffService` and Shizuku transport live in Base `:core-shizuku`. Phone Mirroring and Display Control share the same phone display state and configuration.
+- Read `CoreServices.displayState().usesPhonePanelPacing()` to warn when Phone Panel Pacing is active.
+- Declare resources through `CoreServices.resources()`:
   - `display.virtual.mirror`
   - `input.injection.phone`
   - `overlay.window`
   - `display.phone.power`
-- Phục hồi an toàn: `PhoneScreenRecovery` trong `:core-shizuku` đảm bảo có thể bật sáng lại màn hình vật lý ngay cả sau process death / tháo cáp / gỡ split nếu Shizuku sẵn sàng.
+- Safe recovery: `PhoneScreenRecovery` in `:core-shizuku` ensures that the physical phone display can be turned back on even after process death, cable removal or split removal, provided Shizuku is available.
 
 ## Build & Test
 - `./gradlew :phonemirror:testDebugUnitTest :app:lintDebug`
