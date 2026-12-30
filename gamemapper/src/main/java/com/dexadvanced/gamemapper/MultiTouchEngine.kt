@@ -241,7 +241,7 @@ class MultiTouchEngine(
                         }
                         notifyMappingEnabled = mappingEnabledByUser
                     }
-                    return
+                    return@synchronized
                 }
                 if (evdevCode == currentProfile.releaseCursorShortcut.evdevCode) {
                     if (isDown) {
@@ -251,7 +251,7 @@ class MultiTouchEngine(
                         }
                         notifyCursorReleased = cursorReleasedByUser
                     }
-                    return
+                    return@synchronized
                 }
             }
 
