@@ -7,8 +7,10 @@ interface ITaskManagerService {
     String readMeminfoPss(int maxEntries) = 4;
     String readBatteryStatsSummary(int maxEntries) = 5;
     String readResourceStats(boolean includeZram, boolean includeGpu, boolean includeDisk, boolean includeNet) = 6;
-    String readAppSnapshot(String packageName, int userId) = 7;
-    byte[] loadAppIconPng(String packageName, int userId, int sizePx) = 8;
-    String forceStopPackage(String packageName, int userId, int expectedUid) = 9;
+    String readAppNetworkStats(int maxEntries) = 7;
+    String readAppSnapshot(String packageName, int userId) = 8;
+    byte[] loadAppIconPng(String packageName, int userId, int sizePx) = 9;
+    String forceStopPackage(String packageName, int userId, int expectedUid) = 10;
+    void resetDeltaBaselines() = 11;
     void destroy() = 16777114;
 }

@@ -33,7 +33,7 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * 60-second real-time line chart drawn strictly from actual timestamped samples.
+ * Real-time line chart drawn strictly from actual timestamped samples across the selected window.
  * Null gaps break the path rather than inserting fake zero points.
  */
 @Composable
@@ -48,10 +48,12 @@ internal fun LiveMetricChart(
     modifier: Modifier = Modifier,
     height: Dp = 140.dp,
     symmetricZero: Boolean = false,
+    windowMs: Long = TaskPowerTelemetry.HISTORY_WINDOW_MS,
 ) {
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     val zeroColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-    val validValues = points.mapNotNull { it.value?.takeIf { v -> v.isFinite() } }
+    val displayPoints = TaskPowerTelemetry.sliceAndDecimate(points, windowMs, maxPoints = 90)
+    val validValues = displayPoints.mapNotNull { it.value?.takeIf { v -> v.isFinite() } }
     val hasData = validValues.isNotEmpty()
 
     val (resolvedMin, resolvedMax) = if (symmetricZero) {
@@ -94,8 +96,8 @@ internal fun LiveMetricChart(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            val endMs = points.maxOf { it.timestampMs }
-            val startMs = endMs - TaskPowerTelemetry.HISTORY_WINDOW_MS
+            val endMs = displayPoints.maxOf { it.timestampMs }
+            val startMs = endMs - windowMs
             Canvas(modifier = Modifier.fillMaxWidth().height(height)) {
                 val w = size.width
                 val h = size.height
@@ -133,13 +135,13 @@ internal fun LiveMetricChart(
                     segmentOpen = false
                 }
 
-                for (pt in points) {
+                for (pt in displayPoints) {
                     val v = pt.value?.takeIf { it.isFinite() }
                     if (v == null) {
                         flush()
                         continue
                     }
-                    val x = (((pt.timestampMs - startMs).toDouble() / TaskPowerTelemetry.HISTORY_WINDOW_MS).coerceIn(0.0, 1.0) * w).toFloat()
+                    val x = (((pt.timestampMs - startMs).toDouble() / windowMs).coerceIn(0.0, 1.0) * w).toFloat()
                     val y = (((resolvedMax - v.coerceIn(resolvedMin, resolvedMax)) / span).coerceIn(0.0, 1.0) * h).toFloat()
                     if (!segmentOpen) {
                         currentPath.moveTo(x, y); fillPath.moveTo(x, y); firstX = x; segmentOpen = true
@@ -170,7 +172,7 @@ internal fun LiveMetricChart(
     }
 }
 
-/** Dual-series 60-second chart for Disk Read/Write and Network Download/Upload. */
+/** Dual-series chart for Disk Read/Write and Network Download/Upload. */
 @Composable
 internal fun DualMetricChart(
     points: List<DualSeriesPoint>,
@@ -183,9 +185,11 @@ internal fun DualMetricChart(
     emptyLabel: String,
     modifier: Modifier = Modifier,
     height: Dp = 150.dp,
+    windowMs: Long = TaskPowerTelemetry.HISTORY_WINDOW_MS,
 ) {
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-    val allVals = points.flatMap { listOfNotNull(it.primary, it.secondary) }.filter { it.isFinite() && it >= 0.0 }
+    val displayPoints = TaskPowerTelemetry.sliceAndDecimateDual(points, windowMs, maxPoints = 90)
+    val allVals = displayPoints.flatMap { listOfNotNull(it.primary, it.secondary) }.filter { it.isFinite() && it >= 0.0 }
     val hasData = allVals.isNotEmpty()
     val maxVal = max(1024.0, (allVals.maxOrNull() ?: 1024.0) * 1.2)
 
@@ -211,8 +215,8 @@ internal fun DualMetricChart(
             }
             Text(text = emptyLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            val endMs = points.maxOf { it.timestampMs }
-            val startMs = endMs - TaskPowerTelemetry.HISTORY_WINDOW_MS
+            val endMs = displayPoints.maxOf { it.timestampMs }
+            val startMs = endMs - windowMs
             Canvas(modifier = Modifier.fillMaxWidth().height(height)) {
                 val w = size.width
                 val h = size.height
@@ -224,13 +228,13 @@ internal fun DualMetricChart(
                 fun drawSeries(color: Color, extractor: (DualSeriesPoint) -> Double?) {
                     var path = Path()
                     var open = false
-                    for (pt in points) {
+                    for (pt in displayPoints) {
                         val v = extractor(pt)?.takeIf { it.isFinite() && it >= 0.0 }
                         if (v == null) {
                             if (open) { drawPath(path, color = color, style = stroke); path = Path(); open = false }
                             continue
                         }
-                        val x = (((pt.timestampMs - startMs).toDouble() / TaskPowerTelemetry.HISTORY_WINDOW_MS).coerceIn(0.0, 1.0) * w).toFloat()
+                        val x = (((pt.timestampMs - startMs).toDouble() / windowMs).coerceIn(0.0, 1.0) * w).toFloat()
                         val y = ((1.0 - (v / maxVal).coerceIn(0.0, 1.0)) * h).toFloat()
                         if (!open) { path.moveTo(x, y); open = true } else path.lineTo(x, y)
                     }

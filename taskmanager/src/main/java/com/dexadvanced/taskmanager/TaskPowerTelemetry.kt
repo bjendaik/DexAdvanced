@@ -239,40 +239,66 @@ object TaskPowerTelemetry {
         timestampMs = timestampMs,
     )
 
+    const val MAX_HISTORY_WINDOW_MS = 900_000L
+    const val MAX_HISTORY_SAMPLES = 900
+
     /**
-     * Appends a real sample and trims entries older than [windowMs].
-     * Never synthesizes fake intermediate points.
+     * Appends a real sample, keeping up to [windowMs] and strictly capping count at [maxSamples]
+     * so 15-minute ring buffers never grow unbounded or write to disk.
      */
     fun appendHistory(
         existing: List<TimeSeriesPoint>,
         point: TimeSeriesPoint,
-        windowMs: Long = HISTORY_WINDOW_MS,
+        windowMs: Long = MAX_HISTORY_WINDOW_MS,
+        maxSamples: Int = MAX_HISTORY_SAMPLES,
     ): List<TimeSeriesPoint> {
         val cutoff = point.timestampMs - windowMs
-        return buildList(existing.size + 1) {
-            for (item in existing) {
-                if (item.timestampMs >= cutoff && item.timestampMs <= point.timestampMs) {
-                    add(item)
-                }
+        val filtered = ArrayList<TimeSeriesPoint>(minOf(existing.size + 1, maxSamples))
+        for (item in existing) {
+            if (item.timestampMs >= cutoff && item.timestampMs <= point.timestampMs) {
+                filtered.add(item)
             }
-            add(point)
         }
+        filtered.add(point)
+        return if (filtered.size > maxSamples) filtered.subList(filtered.size - maxSamples, filtered.size).toList() else filtered
     }
 
     /** Same as [appendHistory] for dual-series charts (Disk R/W, Network Down/Up). */
     fun appendDualHistory(
         existing: List<DualSeriesPoint>,
         point: DualSeriesPoint,
-        windowMs: Long = HISTORY_WINDOW_MS,
+        windowMs: Long = MAX_HISTORY_WINDOW_MS,
+        maxSamples: Int = MAX_HISTORY_SAMPLES,
     ): List<DualSeriesPoint> {
         val cutoff = point.timestampMs - windowMs
-        return buildList(existing.size + 1) {
-            for (item in existing) {
-                if (item.timestampMs >= cutoff && item.timestampMs <= point.timestampMs) {
-                    add(item)
-                }
+        val filtered = ArrayList<DualSeriesPoint>(minOf(existing.size + 1, maxSamples))
+        for (item in existing) {
+            if (item.timestampMs >= cutoff && item.timestampMs <= point.timestampMs) {
+                filtered.add(item)
             }
-            add(point)
         }
+        filtered.add(point)
+        return if (filtered.size > maxSamples) filtered.subList(filtered.size - maxSamples, filtered.size).toList() else filtered
+    }
+
+    /** Filters history to [windowMs] and decimates down to at most [maxPoints] while preserving null gaps. */
+    fun sliceAndDecimate(points: List<TimeSeriesPoint>, windowMs: Long, maxPoints: Int = 120): List<TimeSeriesPoint> {
+        if (points.isEmpty()) return emptyList()
+        val endMs = points.maxOf { it.timestampMs }
+        val cutoff = endMs - windowMs
+        val windowPts = points.filter { it.timestampMs >= cutoff }
+        if (windowPts.size <= maxPoints) return windowPts
+        val step = (windowPts.size - 1).toDouble() / (maxPoints - 1).coerceAtLeast(1)
+        return (0 until maxPoints).map { i -> windowPts[(i * step).toInt().coerceIn(0, windowPts.lastIndex)] }
+    }
+
+    fun sliceAndDecimateDual(points: List<DualSeriesPoint>, windowMs: Long, maxPoints: Int = 120): List<DualSeriesPoint> {
+        if (points.isEmpty()) return emptyList()
+        val endMs = points.maxOf { it.timestampMs }
+        val cutoff = endMs - windowMs
+        val windowPts = points.filter { it.timestampMs >= cutoff }
+        if (windowPts.size <= maxPoints) return windowPts
+        val step = (windowPts.size - 1).toDouble() / (maxPoints - 1).coerceAtLeast(1)
+        return (0 until maxPoints).map { i -> windowPts[(i * step).toInt().coerceIn(0, windowPts.lastIndex)] }
     }
 }

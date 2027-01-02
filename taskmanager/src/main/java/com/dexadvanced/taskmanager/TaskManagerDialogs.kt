@@ -252,6 +252,14 @@ internal fun AppDetailSheet(
             }
             DetailRow(stringResource(R.string.tm_metric_cpu), TaskFormat.percent(app.cpuPercent))
             DetailRow(stringResource(R.string.tm_metric_ram), ramLabel)
+            val runStateLabel = when (app.runState) {
+                AppRunState.FOREGROUND -> stringResource(R.string.tm_state_foreground)
+                AppRunState.BACKGROUND -> stringResource(R.string.tm_state_background)
+                AppRunState.UNKNOWN -> TaskFormat.DASH
+            }
+            if (app.processCount > 0) {
+                DetailRow(stringResource(R.string.tm_detail_run_state), runStateLabel)
+            }
             DetailRow(
                 stringResource(R.string.tm_detail_avg_power),
                 app.powerStats?.avgPowerMw?.let { "${TaskFormat.milliwatts(it)} (${stringResource(R.string.tm_estimated_short)})" }
@@ -273,7 +281,29 @@ internal fun AppDetailSheet(
                 stringResource(R.string.tm_detail_processes),
                 if (app.processCount > 0) app.processCount.toString() else "0",
             )
-            app.powerStats?.totalNetworkBytes?.let { netBytes ->
+            app.networkStats?.let { ns ->
+                DetailRow(
+                    stringResource(R.string.tm_detail_net_rate),
+                    "↓ ${TaskFormat.speedBytesPerSec(ns.rxBytesPerSec)} · ↑ ${TaskFormat.speedBytesPerSec(ns.txBytesPerSec)}",
+                )
+                DetailRow(
+                    stringResource(R.string.tm_detail_net_session),
+                    "↓ ${TaskFormat.networkBytes(ns.sessionRxBytes)} · ↑ ${TaskFormat.networkBytes(ns.sessionTxBytes)}",
+                )
+                ns.totalWifiBytes?.let { w ->
+                    DetailRow("Wi-Fi", TaskFormat.networkBytes(w))
+                }
+                ns.totalMobileBytes?.let { m ->
+                    DetailRow(stringResource(R.string.tm_net_cellular), TaskFormat.networkBytes(m))
+                }
+                if (app.isSharedUid) {
+                    Text(
+                        text = stringResource(R.string.tm_shared_uid_net_note),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } ?: app.powerStats?.totalNetworkBytes?.let { netBytes ->
                 DetailRow(stringResource(R.string.tm_detail_network), TaskFormat.networkBytes(netBytes))
             }
             app.powerStats?.wakeLockMs?.let { wlMs ->
@@ -294,6 +324,236 @@ internal fun AppDetailSheet(
             }
         }
     }
+}
+
+@Composable
+internal fun OverlayPermissionDialog(
+    onGrant: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.tm_overlay_perm_title)) },
+        text = { Text(stringResource(R.string.tm_overlay_perm_desc)) },
+        confirmButton = {
+            Button(onClick = onGrant) {
+                Text(stringResource(R.string.tm_overlay_perm_action))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.tm_action_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+internal fun OverlaySettingsDialog(
+    prefs: OverlayPreferences,
+    overlayVisible: Boolean,
+    onToggleVisible: () -> Unit,
+    onUpdatePrefs: (OverlayPreferences) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.tm_overlay_settings_title)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.tm_overlay_compact), style = MaterialTheme.typography.bodyMedium)
+                    androidx.compose.material3.Switch(
+                        checked = prefs.compactMode,
+                        onCheckedChange = { onUpdatePrefs(prefs.copy(compactMode = it)) },
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.tm_overlay_pin), style = MaterialTheme.typography.bodyMedium)
+                    androidx.compose.material3.Switch(
+                        checked = prefs.pinned,
+                        onCheckedChange = { onUpdatePrefs(prefs.copy(pinned = it)) },
+                    )
+                }
+                Text(
+                    text = "${stringResource(R.string.tm_overlay_opacity)}: ${(prefs.opacity * 100).toInt()}%",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.material3.Slider(
+                    value = prefs.opacity,
+                    onValueChange = { onUpdatePrefs(prefs.copy(opacity = it)) },
+                    valueRange = 0.45f..1.0f,
+                )
+                Text(
+                    text = "${stringResource(R.string.tm_overlay_width)}: ${prefs.widthDp} dp",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.material3.Slider(
+                    value = prefs.widthDp.toFloat(),
+                    onValueChange = { onUpdatePrefs(prefs.copy(widthDp = it.toInt())) },
+                    valueRange = 180f..420f,
+                )
+                if (!prefs.compactMode) {
+                    HorizontalDivider()
+                    Text(
+                        text = stringResource(R.string.tm_overlay_metrics_header),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    OverlayMetric.entries.forEach { m ->
+                        val checked = m in prefs.metrics
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(overlayMetricTitle(m), style = MaterialTheme.typography.bodySmall)
+                            androidx.compose.material3.Checkbox(
+                                checked = checked,
+                                onCheckedChange = { on ->
+                                    val next = if (on) prefs.metrics + m else (prefs.metrics - m).ifEmpty { prefs.metrics }
+                                    onUpdatePrefs(prefs.copy(metrics = next))
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                onToggleVisible()
+                onDismiss()
+            }) {
+                Text(if (overlayVisible) stringResource(R.string.tm_overlay_hide) else stringResource(R.string.tm_overlay_show))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.tm_action_close))
+            }
+        },
+    )
+}
+
+@Composable
+internal fun AlertSettingsDialog(
+    config: AlertThresholdConfig,
+    onUpdate: (AlertThresholdConfig) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.tm_alerts_title)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.tm_alerts_master), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    androidx.compose.material3.Switch(
+                        checked = config.enabled,
+                        onCheckedChange = { onUpdate(config.copy(enabled = it)) },
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.tm_alerts_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HorizontalDivider()
+                AlertThresholdRow("CPU (%)", config.cpuEnabled, config.cpuPercent, 50f..98f,
+                    { onUpdate(config.copy(cpuEnabled = it)) }, { onUpdate(config.copy(cpuPercent = it.toDouble())) }, config.enabled)
+                AlertThresholdRow("RAM (%)", config.ramEnabled, config.ramPercent, 60f..98f,
+                    { onUpdate(config.copy(ramEnabled = it)) }, { onUpdate(config.copy(ramPercent = it.toDouble())) }, config.enabled)
+                AlertThresholdRow("GPU (%)", config.gpuEnabled, config.gpuPercent, 50f..98f,
+                    { onUpdate(config.copy(gpuEnabled = it)) }, { onUpdate(config.copy(gpuPercent = it.toDouble())) }, config.enabled)
+                AlertThresholdRow(stringResource(R.string.tm_alert_cpu_temp) + " (°C)", config.cpuTempEnabled, config.cpuTempC, 55f..100f,
+                    { onUpdate(config.copy(cpuTempEnabled = it)) }, { onUpdate(config.copy(cpuTempC = it.toDouble())) }, config.enabled)
+                AlertThresholdRow(stringResource(R.string.tm_alert_gpu_temp) + " (°C)", config.gpuTempEnabled, config.gpuTempC, 55f..100f,
+                    { onUpdate(config.copy(gpuTempEnabled = it)) }, { onUpdate(config.copy(gpuTempC = it.toDouble())) }, config.enabled)
+                AlertThresholdRow(stringResource(R.string.tm_alert_bat_temp) + " (°C)", config.batteryTempEnabled, config.batteryTempC, 36f..52f,
+                    { onUpdate(config.copy(batteryTempEnabled = it)) }, { onUpdate(config.copy(batteryTempC = it.toDouble())) }, config.enabled)
+                AlertThresholdRow(stringResource(R.string.tm_alert_discharge) + " (W)", config.dischargeEnabled, config.dischargeWatts, 3f..25f,
+                    { onUpdate(config.copy(dischargeEnabled = it)) }, { onUpdate(config.copy(dischargeWatts = it.toDouble())) }, config.enabled)
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text(stringResource(R.string.tm_action_close))
+            }
+        },
+    )
+}
+
+@Composable
+private fun AlertThresholdRow(
+    label: String,
+    checked: Boolean,
+    value: Double,
+    range: ClosedFloatingPointRange<Float>,
+    onCheckedChange: (Boolean) -> Unit,
+    onValueChange: (Float) -> Unit,
+    masterEnabled: Boolean,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("$label · ${String.format(java.util.Locale.US, "%.0f", value)}", style = MaterialTheme.typography.bodySmall)
+            androidx.compose.material3.Checkbox(checked = checked, enabled = masterEnabled, onCheckedChange = onCheckedChange)
+        }
+        if (checked && masterEnabled) {
+            androidx.compose.material3.Slider(
+                value = value.toFloat().coerceIn(range.start, range.endInclusive),
+                onValueChange = onValueChange,
+                valueRange = range,
+            )
+        }
+    }
+}
+
+@Composable
+private fun overlayMetricTitle(metric: OverlayMetric): String = when (metric) {
+    OverlayMetric.CPU -> "CPU"
+    OverlayMetric.CPU_FREQ -> stringResource(R.string.tm_overlay_m_cpu_freq)
+    OverlayMetric.RAM -> "RAM"
+    OverlayMetric.ZRAM -> "ZRAM"
+    OverlayMetric.GPU -> "GPU"
+    OverlayMetric.STORAGE_IO -> stringResource(R.string.tm_perf_storage_title)
+    OverlayMetric.NETWORK_RATE -> stringResource(R.string.tm_perf_network_title)
+    OverlayMetric.BATTERY_POWER -> stringResource(R.string.tm_overlay_m_power)
+    OverlayMetric.CPU_TEMP -> stringResource(R.string.tm_alert_cpu_temp)
+    OverlayMetric.GPU_TEMP -> stringResource(R.string.tm_alert_gpu_temp)
+    OverlayMetric.BATTERY_TEMP -> stringResource(R.string.tm_alert_bat_temp)
+    OverlayMetric.BATTERY_LEVEL -> stringResource(R.string.tm_overlay_m_bat_level)
+    OverlayMetric.UPTIME -> stringResource(R.string.tm_uptime_label)
 }
 
 @Composable

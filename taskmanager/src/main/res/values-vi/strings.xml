@@ -203,4 +203,76 @@
     <string name="tm_tour_power_desc">Theo dõi công suất sạc/xả ròng của pin theo thời gian thực, tách biệt với tổng công suất thiết bị.</string>
     <string name="tm_tour_power_apps_title">Điện năng từng ứng dụng</string>
     <string name="tm_tour_power_apps_desc">Sắp xếp BatteryStats theo mW hoặc mAh trong khoảng thống kê; công suất ứng dụng là giá trị ước tính.</string>
+
+    <!-- DEV4 strings -->
+    <string name="tm_sort_network">Mạng</string>
+    <string name="tm_filter_all">Tất cả</string>
+    <string name="tm_filter_running">Đang chạy</string>
+    <string name="tm_filter_background">Chạy nền</string>
+    <string name="tm_filter_system">Hệ thống</string>
+    <string name="tm_state_foreground">Tiền cảnh</string>
+    <string name="tm_state_background">Chạy nền</string>
+    <string name="tm_detail_run_state">Trạng thái tiến trình</string>
+    <string name="tm_detail_net_rate">Tốc độ mạng</string>
+    <string name="tm_detail_net_session">Lưu lượng phiên</string>
+    <string name="tm_shared_uid_net_note">UID dùng chung: số liệu mạng phản ánh tất cả gói dùng chung UID này.</string>
+    <string name="tm_stage_paused">Đã tạm dừng giám sát</string>
+    <string name="tm_paused_short">Tạm dừng</string>
+    <string name="tm_action_pause">Tạm dừng giám sát</string>
+    <string name="tm_action_resume">Tiếp tục giám sát</string>
+    <string name="tm_uptime_label">Thời gian hoạt động</string>
+    <string name="tm_bat_short">Pin</string>
+    <string name="tm_storage_temp">Nhiệt độ lưu trữ</string>
+
+    <string name="tm_overlay_title">Hiệu năng</string>
+    <string name="tm_overlay_settings_title">Cửa sổ nổi</string>
+    <string name="tm_overlay_perm_title">Cần quyền hiển thị trên ứng dụng khác</string>
+    <string name="tm_overlay_perm_desc">Cho phép DexAdvanced hiển thị trên ứng dụng khác để mở cửa sổ giám sát hiệu năng nổi trên điện thoại và Samsung DeX.</string>
+    <string name="tm_overlay_perm_action">Mở cài đặt</string>
+    <string name="tm_overlay_show">Hiện cửa sổ nổi</string>
+    <string name="tm_overlay_hide">Ẩn cửa sổ nổi</string>
+    <string name="tm_overlay_compact">Chế độ thu gọn</string>
+    <string name="tm_overlay_pin">Ghim vị trí</string>
+    <string name="tm_overlay_opacity">Độ trong suốt</string>
+    <string name="tm_overlay_width">Độ rộng</string>
+    <string name="tm_overlay_resize">Đổi kích thước cửa sổ</string>
+    <string name="tm_overlay_open_full">Mở Trình quản lý tác vụ</string>
+    <string name="tm_overlay_metrics_header">Thông số hiển thị</string>
+    <string name="tm_overlay_m_cpu_freq">Xung CPU</string>
+    <string name="tm_overlay_m_power">Công suất pin</string>
+    <string name="tm_overlay_m_bat_level">Mức pin</string>
+    <string name="tm_overlay_notif_channel">Cửa sổ nổi hiệu năng</string>
+    <string name="tm_overlay_notif_title">Đang mở cửa sổ nổi hiệu năng</string>
+    <string name="tm_overlay_notif_body">Nhấn để mở lại Trình quản lý tác vụ hoặc đóng cửa sổ nổi.</string>
+
+    <string name="tm_alerts_button">Cảnh báo</string>
+    <string name="tm_alerts_title">Cảnh báo tài nguyên</string>
+    <string name="tm_alerts_master">Bật cảnh báo</string>
+    <string name="tm_alerts_hint">Mặc định tắt. Cảnh báo chỉ phát khi vượt ngưỡng liên tục kèm hysteresis và cooldown. Không tự buộc đóng ứng dụng.</string>
+    <string name="tm_alerts_active_banner">Đang có %1$d cảnh báo tài nguyên</string>
+    <string name="tm_alert_cpu_temp">Nhiệt CPU</string>
+    <string name="tm_alert_gpu_temp">Nhiệt GPU</string>
+    <string name="tm_alert_bat_temp">Nhiệt pin</string>
+    <string name="tm_alert_discharge">Công suất xả</string>
+    <string name="tm_alert_channel_name">Cảnh báo tài nguyên</string>
+    <string name="tm_alert_notif_title">Cảnh báo %1$s cao</string>
+    <string name="tm_alert_notif_body">Hiện tại %1$s (ngưỡng %2$s)</string>
+
+    <!-- DEV4 Guided Tour steps (v3) -->
+    <string name="tm_tour_pause_title">Tạm dừng &amp; tiếp tục</string>
+    <string name="tm_tour_pause_desc">Tạm dừng ngừng đọc telemetry và đóng băng biểu đồ để tiết kiệm pin. Tiếp tục đặt lại baseline tránh đột biến.</string>
+    <string name="tm_tour_overlay_title">Cửa sổ giám sát nổi</string>
+    <string name="tm_tour_overlay_desc">Mở cửa sổ nổi kéo thả trên ứng dụng khác cho điện thoại và Samsung DeX, dùng chung một luồng telemetry.</string>
+    <string name="tm_tour_overlay_custom_title">Tùy chỉnh cửa sổ nổi</string>
+    <string name="tm_tour_overlay_custom_desc">Chọn thông số hiển thị, chế độ thu gọn, ghim vị trí, độ trong suốt và độ rộng.</string>
+    <string name="tm_tour_app_filter_title">Bộ lọc ứng dụng</string>
+    <string name="tm_tour_app_filter_desc">Lọc theo Tất cả, Đang chạy, Chạy nền (đã xác minh) và Hệ thống mà vẫn giữ nguyên lớp bảo vệ.</string>
+    <string name="tm_tour_app_network_title">Mạng từng ứng dụng</string>
+    <string name="tm_tour_app_network_desc">Sắp xếp theo tốc độ mạng UID chỉ đọc từ dumpsys netstats khi firmware hỗ trợ.</string>
+    <string name="tm_tour_history_title">Khoảng thời gian biểu đồ</string>
+    <string name="tm_tour_history_desc">Chuyển đổi biểu đồ giữa 1 phút, 5 phút và 15 phút bằng ring buffer trong bộ nhớ, không ghi ra ổ đĩa.</string>
+    <string name="tm_tour_alerts_title">Cảnh báo tài nguyên</string>
+    <string name="tm_tour_alerts_desc">Cảnh báo tùy chọn có thời gian duy trì, hysteresis và cooldown. Không tự đóng ứng dụng.</string>
+    <string name="tm_tour_temp_uptime_title">Nhiệt độ &amp; thời gian hoạt động</string>
+    <string name="tm_tour_temp_uptime_desc">Hiển thị thời gian hoạt động Android monotonic và cảm biến nhiệt phân loại nghiêm ngặt (không giả lập CPU/GPU bằng nhiệt pin).</string>
 </resources>

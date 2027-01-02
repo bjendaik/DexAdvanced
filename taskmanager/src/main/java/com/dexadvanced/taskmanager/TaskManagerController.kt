@@ -1,23 +1,26 @@
 package com.dexadvanced.taskmanager
 
 import android.app.ActivityManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
-import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.TrafficStats
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.chargingdisplay.data.DeviceChargingSource
 import com.dexadvanced.shizuku.ShizukuAccess
 import com.dexadvanced.shizuku.ShizukuStatus
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,24 +41,31 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Decoupled multi-lane Task Manager controller (DEV3).
+ * Decoupled multi-lane Task Manager controller (DEV4).
  *
- * Independent loops (cancelled immediately when leaving module / pause / stop / update / removal):
- * 1) Local loop (1.0s): Battery power (exact Bypass algorithm via shared DeviceChargingSource),
- *    local RAM fallback, StatFs data partition capacity, and TrafficStats/ConnectivityManager network speed.
- * 2) Fast Shizuku loop (1.5s): CPU total/per-core/freq, /proc/meminfo, and `ps -A` every 3.5s.
- * 3) Resource Shizuku loop (1.5s on Performance tab / 5s hidden): GPU, Disk I/O, /proc/net/dev, ZRAM (4s).
- * 4) Slow PSS loop (12s, backoff 30s on error): `dumpsys meminfo` parsed inside UserService.
- * 5) Slow BatteryStats loop (45s, backoff 90s on error): `dumpsys batterystats` summary + delta power.
+ * Single shared telemetry pipeline serving both the main UI and the floating performance overlay:
+ * 1) Local loop (1.0s): Bypass-aligned battery power (`DeviceChargingSource`), RAM fallback,
+ *    StatFs capacity, monotonic uptime, `TrafficStats` fallback (with clean source-switch reset),
+ *    and sustained resource-alert evaluation.
+ * 2) Fast Shizuku loop (1.5s): CPU total/per-core/freq/temp, /proc/meminfo, and pre-aggregated
+ *    per-app process groups every 3.5s (no silent take(550) truncation).
+ * 3) Resource Shizuku loop (1.5s active / 4s overlay / 5s hidden): GPU, Disk I/O + temp, /proc/net/dev, ZRAM (4s).
+ * 4) App network loop (6s when Tasks tab active or sorting by Network; 45s backoff if unsupported).
+ * 5) Slow PSS loop (12s, 30s backoff) and BatteryStats loop (45s, 90s backoff).
  */
 object TaskManagerController {
     const val MODULE_ID = "taskmanager"
+    private const val ALERT_CHANNEL_ID = "taskmanager_alerts"
+    private const val ALERT_NOTIFICATION_BASE_ID = 42_100
     private const val LOCAL_TICK_MS = 1_000L
     private const val FAST_CPU_TICK_MS = 1_500L
     private const val PROCESS_INTERVAL_MS = 3_500L
     private const val RESOURCE_ACTIVE_MS = 1_500L
+    private const val RESOURCE_OVERLAY_MS = 2_000L
     private const val RESOURCE_HIDDEN_MS = 5_000L
     private const val ZRAM_INTERVAL_MS = 4_000L
+    private const val APP_NET_INTERVAL_MS = 6_000L
+    private const val APP_NET_BACKOFF_MS = 45_000L
     private const val INVENTORY_INTERVAL_MS = 60_000L
     private const val STORAGE_CAP_INTERVAL_MS = 15_000L
     private const val MEMINFO_INTERVAL_MS = 12_000L
@@ -69,14 +79,20 @@ object TaskManagerController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val operationMutex = Mutex()
     private val observedMicroamps = AtomicBoolean(false)
+    private val alertEngine = ResourceAlertEngine()
+    private val netSessionLock = Any()
 
     private val _uiState = MutableStateFlow(TaskManagerUiState())
     val uiState: StateFlow<TaskManagerUiState> = _uiState.asStateFlow()
 
+    @Volatile private var prefsLoaded = false
+    @Volatile private var mainUiVisible = false
+    @Volatile private var overlayVisible = false
     @Volatile private var chargingSource: DeviceChargingSource? = null
     @Volatile private var localJob: Job? = null
     @Volatile private var fastCpuJob: Job? = null
     @Volatile private var resourceJob: Job? = null
+    @Volatile private var appNetJob: Job? = null
     @Volatile private var pssJob: Job? = null
     @Volatile private var batteryStatsJob: Job? = null
     @Volatile private var activeTab: TaskTab = TaskTab.TASKS
@@ -85,6 +101,7 @@ object TaskManagerController {
     // In-flight guards to prevent duplicate overlapping calls per stage.
     private val fastInFlight = AtomicBoolean(false)
     private val resourceInFlight = AtomicBoolean(false)
+    private val appNetInFlight = AtomicBoolean(false)
     private val pssInFlight = AtomicBoolean(false)
     private val batteryStatsInFlight = AtomicBoolean(false)
 
@@ -93,12 +110,12 @@ object TaskManagerController {
     @Volatile private var cachedVerifiedUsers: Set<Int> = setOf(0)
     @Volatile private var cachedLaunchers: Set<String> = emptySet()
     @Volatile private var cachedSupportsUserFlag: Boolean = false
-    @Volatile private var cachedProcesses: List<RawProcessEntry> = emptyList()
-    @Volatile private var cachedCpuByPid: Map<Int, Double> = emptyMap()
+    @Volatile private var cachedProcessGroups: List<AggregatedProcessGroup> = emptyList()
     @Volatile private var cachedPerAppCpuSource: CpuSource = CpuSource.NONE
     @Volatile private var cachedPssByPid: Map<Int, Long> = emptyMap()
     @Volatile private var cachedPssByName: Map<String, Long> = emptyMap()
     @Volatile private var cachedBatteryStats: BatteryStatsSnapshot = BatteryStatsSnapshot()
+    @Volatile private var cachedAppNetStats: Map<Int, AppNetworkStats> = emptyMap()
     @Volatile private var lastInventoryMs: Long = 0L
     @Volatile private var lastProcessFetchMs: Long = 0L
     @Volatile private var lastZramFetchMs: Long = 0L
@@ -107,12 +124,13 @@ object TaskManagerController {
     @Volatile private var lastBootId: String = ""
     @Volatile private var forceNextHeavy = false
 
-    // Monotonic local network delta state.
-    @Volatile private var prevTrafficRx: Long? = null
-    @Volatile private var prevTrafficTx: Long? = null
-    @Volatile private var prevTrafficMonoMs: Long = 0L
-    @Volatile private var sessionRxBytes: Long = 0L
-    @Volatile private var sessionTxBytes: Long = 0L
+    // Monotonic network delta state guarded by netSessionLock (never mutated inside StateFlow.update).
+    private var prevTrafficRx: Long? = null
+    private var prevTrafficTx: Long? = null
+    private var prevTrafficMonoMs: Long = 0L
+    private var sessionRxBytes: Long = 0L
+    private var sessionTxBytes: Long = 0L
+    @Volatile private var activeNetSource: String = ""
     @Volatile private var shizukuNetActive: Boolean = false
 
     private val iconCache = ConcurrentHashMap<String, ImageBitmap>()
@@ -121,8 +139,57 @@ object TaskManagerController {
         activeTab = tab
     }
 
+    private fun ensurePrefsLoaded(app: Context) {
+        if (prefsLoaded) return
+        prefsLoaded = true
+        val hist = TaskManagerPrefs.loadHistoryWindow(app)
+        val overlay = TaskManagerPrefs.loadOverlayPrefs(app)
+        val alerts = TaskManagerPrefs.loadAlertConfig(app)
+        val overlayPerm = Settings.canDrawOverlays(app)
+        _uiState.update {
+            it.copy(
+                historyWindow = hist,
+                overlayPrefs = overlay,
+                alertConfig = alerts,
+                overlayPermissionGranted = overlayPerm,
+            )
+        }
+    }
+
+    fun refreshOverlayPermission(context: Context) {
+        val app = context.applicationContext ?: context
+        _uiState.update { it.copy(overlayPermissionGranted = Settings.canDrawOverlays(app)) }
+    }
+
     fun startMonitoring(context: Context) {
         val app = context.applicationContext ?: context
+        mainUiVisible = true
+        ensurePrefsLoaded(app)
+        _uiState.update { it.copy(overlayPermissionGranted = Settings.canDrawOverlays(app)) }
+        if (_uiState.value.isPaused) return
+        startLoopsInternal(app)
+    }
+
+    fun onMainUiVisible(visible: Boolean) {
+        mainUiVisible = visible
+        if (!visible && !overlayVisible) {
+            stopMonitoringInternal()
+        }
+    }
+
+    fun setOverlayVisible(context: Context, visible: Boolean) {
+        val app = context.applicationContext ?: context
+        ensurePrefsLoaded(app)
+        overlayVisible = visible
+        _uiState.update { it.copy(overlayVisible = visible, overlayPermissionGranted = Settings.canDrawOverlays(app)) }
+        if (visible) {
+            if (!_uiState.value.isPaused) startLoopsInternal(app)
+        } else if (!mainUiVisible) {
+            stopMonitoringInternal()
+        }
+    }
+
+    private fun startLoopsInternal(app: Context) {
         if (chargingSource == null) {
             chargingSource = DeviceChargingSource(app)
         }
@@ -137,13 +204,78 @@ object TaskManagerController {
         startShizukuLanesIfReady(app)
     }
 
+    fun stopMonitoring() {
+        mainUiVisible = false
+        if (!overlayVisible) {
+            stopMonitoringInternal()
+        }
+    }
+
+    private fun stopMonitoringInternal() {
+        localJob?.cancel(); localJob = null
+        fastCpuJob?.cancel(); fastCpuJob = null
+        resourceJob?.cancel(); resourceJob = null
+        appNetJob?.cancel(); appNetJob = null
+        pssJob?.cancel(); pssJob = null
+        batteryStatsJob?.cancel(); batteryStatsJob = null
+        chargingSource?.resetTracking()
+        alertEngine.reset()
+    }
+
+    fun togglePause(context: Context) {
+        setPaused(context, !_uiState.value.isPaused)
+    }
+
+    fun setPaused(context: Context, paused: Boolean) {
+        val app = context.applicationContext ?: context
+        if (paused == _uiState.value.isPaused) return
+        if (paused) {
+            stopMonitoringInternal()
+            _uiState.update {
+                it.copy(
+                    isPaused = true,
+                    loadStage = TaskLoadStage.PAUSED,
+                    isRefreshing = false,
+                    activeAlerts = emptyList(),
+                )
+            }
+            return
+        }
+        // Resume: reset delta baselines so no CPU/disk/network spike occurs across the paused gap.
+        synchronized(netSessionLock) {
+            prevTrafficRx = null
+            prevTrafficTx = null
+            prevTrafficMonoMs = 0L
+        }
+        lastBatteryReadMs = 0L
+        chargingSource?.resetTracking()
+        alertEngine.reset()
+        _uiState.update { state ->
+            state.copy(
+                isPaused = false,
+                loadStage = if (state.hasValidProcessSnapshot) TaskLoadStage.READY else if (state.shizukuReady) TaskLoadStage.LOADING else TaskLoadStage.IDLE,
+            )
+        }
+        if (mainUiVisible || overlayVisible) {
+            scope.launch {
+                TaskManagerClient.resetDeltaBaselines(app)
+                if (!_uiState.value.isPaused && (mainUiVisible || overlayVisible)) {
+                    startLoopsInternal(app)
+                }
+            }
+        }
+    }
+
     private fun startShizukuLanesIfReady(app: Context) {
-        if (ShizukuAccess.status() != ShizukuStatus.READY) return
+        if (_uiState.value.isPaused || ShizukuAccess.status() != ShizukuStatus.READY) return
         if (fastCpuJob?.isActive != true) {
             fastCpuJob = scope.launch { runFastShizukuLoop(app) }
         }
         if (resourceJob?.isActive != true) {
             resourceJob = scope.launch { runResourceLoop(app) }
+        }
+        if (appNetJob?.isActive != true) {
+            appNetJob = scope.launch { runAppNetworkLoop(app) }
         }
         if (pssJob?.isActive != true) {
             pssJob = scope.launch { runPssLoop(app) }
@@ -153,32 +285,29 @@ object TaskManagerController {
         }
     }
 
-    fun stopMonitoring() {
-        localJob?.cancel(); localJob = null
-        fastCpuJob?.cancel(); fastCpuJob = null
-        resourceJob?.cancel(); resourceJob = null
-        pssJob?.cancel(); pssJob = null
-        batteryStatsJob?.cancel(); batteryStatsJob = null
-        chargingSource?.resetTracking()
-    }
-
     fun onShizukuChanged(context: Context, status: ShizukuStatus) {
         val ready = status == ShizukuStatus.READY
         _uiState.update {
             it.copy(
                 shizukuReady = ready,
-                loadStage = if (!ready) TaskLoadStage.IDLE else it.loadStage,
+                loadStage = when {
+                    it.isPaused -> TaskLoadStage.PAUSED
+                    !ready -> TaskLoadStage.IDLE
+                    else -> it.loadStage
+                },
             )
         }
         if (!ready) {
             consecutiveBindFailures = 0
+            switchNetSourceIfNeeded("")
             shizukuNetActive = false
             fastCpuJob?.cancel(); fastCpuJob = null
             resourceJob?.cancel(); resourceJob = null
+            appNetJob?.cancel(); appNetJob = null
             pssJob?.cancel(); pssJob = null
             batteryStatsJob?.cancel(); batteryStatsJob = null
             scope.launch { TaskManagerClient.disconnect() }
-        } else if (localJob?.isActive == true) {
+        } else if (!_uiState.value.isPaused && (mainUiVisible || overlayVisible)) {
             consecutiveBindFailures = 0
             startShizukuLanesIfReady(context.applicationContext ?: context)
         }
@@ -186,6 +315,10 @@ object TaskManagerController {
 
     fun refreshNow(context: Context, forceHeavy: Boolean = true) {
         val app = context.applicationContext ?: context
+        if (_uiState.value.isPaused) {
+            setPaused(app, false)
+            return
+        }
         consecutiveBindFailures = 0
         if (forceHeavy) {
             forceNextHeavy = true
@@ -197,6 +330,7 @@ object TaskManagerController {
         if (ShizukuAccess.status() == ShizukuStatus.READY) {
             startShizukuLanesIfReady(app)
             if (forceHeavy) {
+                scope.launch { refreshAppNetworkOnce(app) }
                 scope.launch { refreshPssOnce(app) }
                 scope.launch { refreshBatteryStatsOnce(app) }
             }
@@ -207,12 +341,41 @@ object TaskManagerController {
         _uiState.update { it.copy(searchQuery = query) }
     }
 
+    fun updateAppFilter(filter: TaskAppFilter) {
+        _uiState.update { it.copy(appFilter = filter) }
+    }
+
     fun updateSortField(field: TaskSortField) {
         _uiState.update { it.copy(sortField = field) }
     }
 
     fun updatePowerSortField(field: PowerSortField) {
         _uiState.update { it.copy(powerSortField = field) }
+    }
+
+    fun updateHistoryWindow(context: Context, window: ChartHistoryWindow) {
+        val app = context.applicationContext ?: context
+        TaskManagerPrefs.saveHistoryWindow(app, window)
+        _uiState.update { it.copy(historyWindow = window) }
+    }
+
+    fun updateOverlayPrefs(context: Context, prefs: OverlayPreferences) {
+        val app = context.applicationContext ?: context
+        TaskManagerPrefs.saveOverlayPrefs(app, prefs)
+        _uiState.update { it.copy(overlayPrefs = prefs) }
+        FloatingMonitorOverlay.onPrefsChanged(app, prefs)
+    }
+
+    fun updateAlertConfig(context: Context, config: AlertThresholdConfig) {
+        val app = context.applicationContext ?: context
+        TaskManagerPrefs.saveAlertConfig(app, config)
+        if (!config.enabled) alertEngine.reset()
+        _uiState.update {
+            it.copy(
+                alertConfig = config,
+                activeAlerts = if (config.enabled) it.activeAlerts else emptyList(),
+            )
+        }
     }
 
     fun setMultiSelectEnabled(enabled: Boolean) {
@@ -272,7 +435,9 @@ object TaskManagerController {
             _uiState.update { it.copy(isOperating = true) }
             try {
                 val res = TaskManagerClient.forceStopPackage(app, appEntry.packageName, appEntry.userId, appEntry.uid)
-                refreshFastStage(app, includeProcesses = true)
+                if (!_uiState.value.isPaused) {
+                    refreshFastStage(app, includeProcesses = true)
+                }
                 res
             } finally {
                 _uiState.update { it.copy(isOperating = false) }
@@ -305,7 +470,9 @@ object TaskManagerController {
                     results.add(BatchStopItemResult(app = entry, result = res))
                 }
                 _uiState.update { it.copy(multiSelectEnabled = false, selectedKeys = emptySet()) }
-                refreshFastStage(app, includeProcesses = true)
+                if (!_uiState.value.isPaused) {
+                    refreshFastStage(app, includeProcesses = true)
+                }
                 BatchStopSummary(results)
             } finally {
                 _uiState.update { it.copy(isOperating = false) }
@@ -313,7 +480,10 @@ object TaskManagerController {
         }
 
     suspend fun prepareForPackageChange(context: Context) {
-        stopMonitoring()
+        FloatingMonitorOverlay.close(context)
+        mainUiVisible = false
+        overlayVisible = false
+        stopMonitoringInternal()
         TaskManagerClient.disconnect()
         iconCache.clear()
     }
@@ -326,16 +496,20 @@ object TaskManagerController {
         val s = _uiState.value
         val c = s.capabilities
         val d = s.diagnostics
+        val f = s.freshness
         val ageSec = if (s.lastUpdatedMs > 0L) ((System.currentTimeMillis() - s.lastUpdatedMs) / 1000L).coerceAtLeast(0L) else -1L
         return listOf(
-            "shizuku_ready=${s.shizukuReady}, stage=${s.loadStage.name}, err=${s.loadError.orEmpty()}",
+            "shizuku_ready=${s.shizukuReady}, stage=${s.loadStage.name}, paused=${s.isPaused}, err=${s.loadError.orEmpty()}",
+            "overlay_vis=${s.overlayVisible}, overlay_perm=${s.overlayPermissionGranted}, hist_win=${s.historyWindow.labelShort}, alerts_en=${s.alertConfig.enabled}, active_alerts=${s.activeAlerts.size}",
             "bind=${TaskManagerClient.lastBindDiagnostic()}, bind_ms=${TaskManagerClient.lastBindElapsedMs()}",
-            "shell_uid=${c.shellUid}, sdk=${c.androidSdk}, oneui=${c.oneUiPlatform}, users=${c.userCount}",
-            "caps=cpu:${c.procStatReadable}/pid:${c.procPidStatReadable}/mem:${c.procMeminfoReadable}/zram:${c.zramReadable}/gpu:${c.gpuReadable}/disk:${c.diskstatsReadable}/net:${c.netDevReadable}",
+            "shell_uid=${c.shellUid}, sdk=${c.androidSdk}, oneui=${c.oneUiPlatform}, users=${c.userCount}, uptime_s=${s.uptimeMs / 1000L}",
+            "caps=cpu:${c.procStatReadable}/pid:${c.procPidStatReadable}/mem:${c.procMeminfoReadable}/zram:${c.zramReadable}/gpu:${c.gpuReadable}/disk:${c.diskstatsReadable}/net:${c.netDevReadable}/appnet:${c.appNetstatsReadable}/ctemp:${c.cpuTempReadable}/stemp:${c.storageTempReadable}",
+            "fresh=cpu:${f.cpuStage.name}/proc:${f.processesStage.name}/zram:${f.zramStage.name}/gpu:${f.gpuStage.name}/disk:${f.storageStage.name}/net:${f.networkStage.name}/appnet:${f.appNetworkStage.name}",
             "inv_ms=${d.inventoryMs}, inv_bytes=${d.inventoryBytes}, inv_cnt=${d.inventoryCount}, inv_err=${d.inventoryError}",
-            "fast_ms=${d.fastMs}, fast_bytes=${d.fastBytes}, fast_err=${d.fastError}, cpu_src=${s.cpu.source.name}, cores=${s.cpu.coreCount}",
-            "ps_raw=${d.psRawLines}, ps_parsed=${d.psParsedCount}, ps_trunc=${d.psTruncated}, valid_snap=${s.hasValidProcessSnapshot}",
-            "res_ms=${d.resourceMs}, res_bytes=${d.resourceBytes}, res_err=${d.resourceError}, gpu_src=${s.gpu.sourceLabel}, net_src=${s.network.sourceLabel}, net_type=${s.network.transport.name}",
+            "fast_ms=${d.fastMs}, fast_bytes=${d.fastBytes}, fast_err=${d.fastError}, cpu_src=${s.cpu.source.name}, cores=${s.cpu.coreCount}, cpu_temp=${s.cpu.temperatureC?.let { "%.1f".format(it) } ?: "-"}",
+            "ps_raw=${d.psRawLines}, ps_parsed=${d.psParsedCount}, ps_trunc=${d.psTruncated}, groups=${cachedProcessGroups.size}, valid_snap=${s.hasValidProcessSnapshot}",
+            "res_ms=${d.resourceMs}, res_bytes=${d.resourceBytes}, res_err=${d.resourceError}, gpu_src=${s.gpu.sourceLabel}, stor_temp=${s.storage.temperatureC?.let { "%.1f".format(it) } ?: "-"}, net_src=${s.network.sourceLabel}, net_type=${s.network.transport.name}",
+            "app_net_avail=${s.appNetworkAvailable}, app_net_fmt=${d.appNetFormat}, app_net_ms=${d.appNetMs}, app_net_bytes=${d.appNetBytes}, app_net_err=${d.appNetError}",
             "ram_src=${s.ram.source.name}, pss_ms=${d.pssMs}, pss_bytes=${d.pssBytes}, pss_cnt=${d.pssCount}, pss_trunc=${d.pssTruncated}, pss_err=${d.pssError}",
             "bs_stage=${s.batteryStatsStage.name}, bs_fmt=${d.batteryStatsFormat}, bs_mode=${s.batteryStatsEstimateMode.name}, bs_ms=${d.batteryStatsMs}, bs_bytes=${d.batteryStatsBytes}, bs_trunc=${d.batteryStatsTruncated}, bs_err=${d.batteryStatsError}",
             "apps=${s.apps.size}, running_apps=${s.runningAppCount ?: -1}, protected=${s.protectedAppCount}",
@@ -343,7 +517,19 @@ object TaskManagerController {
         )
     }
 
+    private fun switchNetSourceIfNeeded(newSource: String) {
+        synchronized(netSessionLock) {
+            if (activeNetSource != newSource) {
+                activeNetSource = newSource
+                prevTrafficRx = null
+                prevTrafficTx = null
+                prevTrafficMonoMs = 0L
+            }
+        }
+    }
+
     private fun sampleLocalLoopTick(app: Context) {
+        if (_uiState.value.isPaused) return
         val nowMs = System.currentTimeMillis()
         val monoMs = SystemClock.elapsedRealtime()
         val shizukuReady = ShizukuAccess.status() == ShizukuStatus.READY
@@ -363,12 +549,26 @@ object TaskManagerController {
         } else null
 
         val (transport, vpnActive) = readActiveNetworkTransport(app)
-        val localNetRate = if (!shizukuNetActive) {
-            readLocalTrafficStats(monoMs)
-        } else null
+
+        // Compute network deltas OUTSIDE StateFlow.update so CAS retries can never double-count session bytes.
+        var localNetUpdate: Triple<Double?, Double?, Pair<Long, Long>>? = null
+        if (!shizukuNetActive) {
+            switchNetSourceIfNeeded("TrafficStats")
+            val rate = readLocalTrafficStats(monoMs)
+            if (rate != null) {
+                val (sRx, sTx) = synchronized(netSessionLock) {
+                    sessionRxBytes += rate.totalRxDelta
+                    sessionTxBytes += rate.totalTxDelta
+                    sessionRxBytes to sessionTxBytes
+                }
+                localNetUpdate = Triple(rate.rxBytesPerSec, rate.txBytesPerSec, sRx to sTx)
+            }
+        }
 
         _uiState.update { state ->
-            val useProcRam = state.ram.source == RamSource.PROC_MEMINFO && !state.isDataStale && (nowMs - state.ram.timestampMs) < STALE_THRESHOLD_MS
+            val useProcRam = state.ram.source == RamSource.PROC_MEMINFO &&
+                state.freshness.cpuStage != TaskLoadStage.STALE &&
+                (nowMs - state.ram.timestampMs) < STALE_THRESHOLD_MS
             val stale = state.lastUpdatedMs > 0L && (nowMs - state.lastUpdatedMs) > STALE_THRESHOLD_MS && state.hasValidProcessSnapshot
             val nextStorage = if (storageCap != null) {
                 state.storage.copy(
@@ -381,16 +581,14 @@ object TaskManagerController {
                 )
             } else state.storage
 
-            val nextNet = if (localNetRate != null) {
-                sessionRxBytes += localNetRate.totalRxDelta
-                sessionTxBytes += localNetRate.totalTxDelta
+            val nextNet = if (localNetUpdate != null) {
                 state.network.copy(
                     transport = transport,
                     isVpnActive = vpnActive,
-                    downloadBytesPerSec = localNetRate.rxBytesPerSec,
-                    uploadBytesPerSec = localNetRate.txBytesPerSec,
-                    sessionDownloadBytes = sessionRxBytes,
-                    sessionUploadBytes = sessionTxBytes,
+                    downloadBytesPerSec = localNetUpdate.first,
+                    uploadBytesPerSec = localNetUpdate.second,
+                    sessionDownloadBytes = localNetUpdate.third.first,
+                    sessionUploadBytes = localNetUpdate.third.second,
                     sourceLabel = "TrafficStats",
                     timestampMs = nowMs,
                 )
@@ -400,29 +598,80 @@ object TaskManagerController {
 
             state.copy(
                 shizukuReady = shizukuReady,
+                uptimeMs = monoMs,
                 battery = localBattery,
                 ram = if (useProcRam) state.ram else localRam,
                 storage = nextStorage,
                 network = nextNet,
+                freshness = if (localNetUpdate != null) {
+                    state.freshness.copy(networkStage = TaskLoadStage.READY)
+                } else state.freshness,
                 powerHistory = if (readBatteryNow) {
                     TaskPowerTelemetry.appendHistory(state.powerHistory, TimeSeriesPoint(nowMs, localBattery.signedPowerWatts))
                 } else state.powerHistory,
                 ramHistory = if (!shizukuReady) {
                     TaskPowerTelemetry.appendHistory(state.ramHistory, TimeSeriesPoint(nowMs, localRam.usagePercent))
                 } else state.ramHistory,
-                networkHistory = if (localNetRate != null) {
+                networkHistory = if (localNetUpdate != null) {
                     TaskPowerTelemetry.appendDualHistory(
                         state.networkHistory,
-                        DualSeriesPoint(nowMs, localNetRate.rxBytesPerSec, localNetRate.txBytesPerSec),
+                        DualSeriesPoint(nowMs, localNetUpdate.first, localNetUpdate.second),
                     )
                 } else state.networkHistory,
                 isDataStale = stale,
             )
         }
+
+        // Evaluate resource alerts outside StateFlow.update.
+        val currentSnapshot = _uiState.value
+        val eval = alertEngine.evaluate(currentSnapshot.alertConfig, currentSnapshot, nowMs)
+        if (eval.activeAlerts != currentSnapshot.activeAlerts) {
+            _uiState.update { it.copy(activeAlerts = eval.activeAlerts) }
+        }
+        if (eval.newlyTriggered.isNotEmpty()) {
+            eval.newlyTriggered.forEach { postAlertNotification(app, it) }
+        }
+    }
+
+    private fun postAlertNotification(app: Context, alert: ActiveAlert) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        runCatching {
+            val nm = app.getSystemService(NotificationManager::class.java) ?: return
+            if (nm.getNotificationChannel(ALERT_CHANNEL_ID) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        ALERT_CHANNEL_ID,
+                        app.getString(R.string.tm_alert_channel_name),
+                        NotificationManager.IMPORTANCE_DEFAULT,
+                    ),
+                )
+            }
+            val (label, valueText, threshText) = when (alert.metric) {
+                AlertMetric.CPU_PERCENT -> Triple("CPU", TaskFormat.percent(alert.value), TaskFormat.percent(alert.threshold))
+                AlertMetric.RAM_PERCENT -> Triple("RAM", TaskFormat.percent(alert.value), TaskFormat.percent(alert.threshold))
+                AlertMetric.GPU_PERCENT -> Triple("GPU", TaskFormat.percent(alert.value), TaskFormat.percent(alert.threshold))
+                AlertMetric.CPU_TEMP_C -> Triple(app.getString(R.string.tm_alert_cpu_temp), TaskFormat.temperatureC(alert.value), TaskFormat.temperatureC(alert.threshold))
+                AlertMetric.GPU_TEMP_C -> Triple(app.getString(R.string.tm_alert_gpu_temp), TaskFormat.temperatureC(alert.value), TaskFormat.temperatureC(alert.threshold))
+                AlertMetric.BATTERY_TEMP_C -> Triple(app.getString(R.string.tm_alert_bat_temp), TaskFormat.temperatureC(alert.value), TaskFormat.temperatureC(alert.threshold))
+                AlertMetric.DISCHARGE_WATTS -> Triple(app.getString(R.string.tm_alert_discharge), TaskFormat.watts(alert.value), TaskFormat.watts(alert.threshold))
+            }
+            val notification = android.app.Notification.Builder(app, ALERT_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_taskmanager)
+                .setContentTitle(app.getString(R.string.tm_alert_notif_title, label))
+                .setContentText(app.getString(R.string.tm_alert_notif_body, valueText, threshText))
+                .setAutoCancel(true)
+                .build()
+            nm.notify(ALERT_NOTIFICATION_BASE_ID + alert.metric.ordinal, notification)
+        }
     }
 
     private suspend fun runFastShizukuLoop(app: Context) {
         while (true) {
+            if (_uiState.value.isPaused) return
             if (ShizukuAccess.status() != ShizukuStatus.READY) {
                 _uiState.update { it.copy(shizukuReady = false, loadStage = TaskLoadStage.IDLE, isRefreshing = false) }
                 return
@@ -482,7 +731,7 @@ object TaskManagerController {
 
     private suspend fun runResourceLoop(app: Context) {
         while (true) {
-            if (ShizukuAccess.status() != ShizukuStatus.READY) return
+            if (_uiState.value.isPaused || ShizukuAccess.status() != ShizukuStatus.READY) return
             if (!_uiState.value.capabilities.probed) {
                 delay(600L)
                 continue
@@ -503,7 +752,11 @@ object TaskManagerController {
                     resourceInFlight.set(false)
                 }
             }
-            val interval = if (activeTab == TaskTab.PERFORMANCE) RESOURCE_ACTIVE_MS else RESOURCE_HIDDEN_MS
+            val interval = when {
+                activeTab == TaskTab.PERFORMANCE && mainUiVisible -> RESOURCE_ACTIVE_MS
+                overlayVisible -> RESOURCE_OVERLAY_MS
+                else -> RESOURCE_HIDDEN_MS
+            }
             delay(interval)
         }
     }
@@ -511,8 +764,14 @@ object TaskManagerController {
     private fun applyResourceReply(res: TaskManagerClient.IpcCallResult, nowMs: Long, requestedZram: Boolean) {
         val j = res.json
         if (!res.ok || j == null) {
+            shizukuNetActive = false
             _uiState.update { state ->
                 state.copy(
+                    freshness = state.freshness.copy(
+                        gpuStage = if (state.gpu.available) TaskLoadStage.STALE else TaskLoadStage.ERROR,
+                        storageStage = if (state.storage.ioAvailable) TaskLoadStage.STALE else TaskLoadStage.ERROR,
+                        zramStage = if (state.zram.available) TaskLoadStage.STALE else state.freshness.zramStage,
+                    ),
                     diagnostics = state.diagnostics.copy(
                         resourceMs = res.elapsedMs,
                         resourceBytes = res.payloadBytes,
@@ -524,12 +783,34 @@ object TaskManagerController {
         }
         if (requestedZram) lastZramFetchMs = nowMs
 
+        // Compute Shizuku network session deltas OUTSIDE StateFlow.update to prevent CAS retry double-counting.
+        val netObj = j.optJSONObject("net")
+        var shizukuNetUpdate: Triple<Double?, Double?, Pair<Long, Long>>? = null
+        if (netObj != null && netObj.optBoolean("available", false)) {
+            switchNetSourceIfNeeded("/proc/net/dev")
+            shizukuNetActive = true
+            val rxBps = netObj.optNullableDouble("rxBps")
+            val txBps = netObj.optNullableDouble("txBps")
+            val rxDelta = netObj.optLong("rxDelta", 0L).coerceAtLeast(0L)
+            val txDelta = netObj.optLong("txDelta", 0L).coerceAtLeast(0L)
+            val (sRx, sTx) = synchronized(netSessionLock) {
+                sessionRxBytes += rxDelta
+                sessionTxBytes += txDelta
+                sessionRxBytes to sessionTxBytes
+            }
+            shizukuNetUpdate = Triple(rxBps, txBps, sRx to sTx)
+        } else if (netObj != null) {
+            shizukuNetActive = false
+        }
+
         _uiState.update { state ->
             var nextZram = state.zram
             var nextZramHistory = state.zramHistory
+            var nextZramStage = state.freshness.zramStage
             j.optJSONObject("zram")?.let { z ->
+                val avail = z.optBoolean("available", false)
                 nextZram = ZramSnapshot(
-                    available = z.optBoolean("available", false),
+                    available = avail,
                     configuredBytes = z.optNullableLong("configuredBytes"),
                     origDataBytes = z.optNullableLong("origDataBytes"),
                     comprDataBytes = z.optNullableLong("comprDataBytes"),
@@ -542,14 +823,19 @@ object TaskManagerController {
                     deviceCount = z.optInt("deviceCount", 0),
                     timestampMs = nowMs,
                 )
-                nextZramHistory = TaskPowerTelemetry.appendHistory(nextZramHistory, TimeSeriesPoint(nowMs, nextZram.usagePercent))
+                nextZramStage = if (avail) TaskLoadStage.READY else TaskLoadStage.UNSUPPORTED
+                if (avail) {
+                    nextZramHistory = TaskPowerTelemetry.appendHistory(nextZramHistory, TimeSeriesPoint(nowMs, nextZram.usagePercent))
+                }
             }
 
             var nextGpu = state.gpu
             var nextGpuHistory = state.gpuHistory
+            var nextGpuStage = state.freshness.gpuStage
             j.optJSONObject("gpu")?.let { g ->
+                val avail = g.optBoolean("available", false)
                 nextGpu = GpuSnapshot(
-                    available = g.optBoolean("available", false),
+                    available = avail,
                     modelName = g.optString("modelName", "").takeIf { it.isNotEmpty() && it != "null" },
                     usagePercent = g.optNullableDouble("usagePercent"),
                     currentFreqMhz = g.optNullableDouble("currentFreqMhz"),
@@ -558,13 +844,15 @@ object TaskManagerController {
                     sourceLabel = g.optString("sourceLabel", "unavailable"),
                     timestampMs = nowMs,
                 )
-                if (nextGpu.available) {
+                nextGpuStage = if (avail) TaskLoadStage.READY else TaskLoadStage.UNSUPPORTED
+                if (avail) {
                     nextGpuHistory = TaskPowerTelemetry.appendHistory(nextGpuHistory, TimeSeriesPoint(nowMs, nextGpu.usagePercent))
                 }
             }
 
             var nextStorage = state.storage
             var nextStorageHistory = state.storageIoHistory
+            var nextStorageStage = state.freshness.storageStage
             j.optJSONObject("disk")?.let { d ->
                 val ioAvail = d.optBoolean("ioAvailable", false)
                 val rBps = d.optNullableDouble("readBps")
@@ -575,8 +863,10 @@ object TaskManagerController {
                     readBytesPerSec = rBps,
                     writeBytesPerSec = wBps,
                     activePercent = d.optNullableDouble("activePct"),
+                    temperatureC = d.optNullableDouble("temperatureC"),
                     timestampMs = nowMs,
                 )
+                nextStorageStage = if (ioAvail) TaskLoadStage.READY else TaskLoadStage.UNSUPPORTED
                 if (ioAvail) {
                     nextStorageHistory = TaskPowerTelemetry.appendDualHistory(
                         nextStorageHistory,
@@ -587,26 +877,21 @@ object TaskManagerController {
 
             var nextNet = state.network
             var nextNetHistory = state.networkHistory
-            j.optJSONObject("net")?.let { n ->
-                if (n.optBoolean("available", false)) {
-                    shizukuNetActive = true
-                    val rxBps = n.optNullableDouble("rxBps")
-                    val txBps = n.optNullableDouble("txBps")
-                    sessionRxBytes += n.optLong("rxDelta", 0L).coerceAtLeast(0L)
-                    sessionTxBytes += n.optLong("txDelta", 0L).coerceAtLeast(0L)
-                    nextNet = nextNet.copy(
-                        downloadBytesPerSec = rxBps,
-                        uploadBytesPerSec = txBps,
-                        sessionDownloadBytes = sessionRxBytes,
-                        sessionUploadBytes = sessionTxBytes,
-                        sourceLabel = "/proc/net/dev",
-                        timestampMs = nowMs,
-                    )
-                    nextNetHistory = TaskPowerTelemetry.appendDualHistory(
-                        nextNetHistory,
-                        DualSeriesPoint(nowMs, rxBps, txBps),
-                    )
-                }
+            var nextNetStage = state.freshness.networkStage
+            if (shizukuNetUpdate != null) {
+                nextNet = nextNet.copy(
+                    downloadBytesPerSec = shizukuNetUpdate.first,
+                    uploadBytesPerSec = shizukuNetUpdate.second,
+                    sessionDownloadBytes = shizukuNetUpdate.third.first,
+                    sessionUploadBytes = shizukuNetUpdate.third.second,
+                    sourceLabel = "/proc/net/dev",
+                    timestampMs = nowMs,
+                )
+                nextNetHistory = TaskPowerTelemetry.appendDualHistory(
+                    nextNetHistory,
+                    DualSeriesPoint(nowMs, shizukuNetUpdate.first, shizukuNetUpdate.second),
+                )
+                nextNetStage = TaskLoadStage.READY
             }
 
             state.copy(
@@ -618,6 +903,12 @@ object TaskManagerController {
                 storageIoHistory = nextStorageHistory,
                 network = nextNet,
                 networkHistory = nextNetHistory,
+                freshness = state.freshness.copy(
+                    zramStage = nextZramStage,
+                    gpuStage = nextGpuStage,
+                    storageStage = nextStorageStage,
+                    networkStage = nextNetStage,
+                ),
                 diagnostics = state.diagnostics.copy(
                     resourceMs = res.elapsedMs,
                     resourceBytes = res.payloadBytes,
@@ -627,9 +918,99 @@ object TaskManagerController {
         }
     }
 
+    private suspend fun runAppNetworkLoop(app: Context) {
+        while (true) {
+            if (_uiState.value.isPaused || ShizukuAccess.status() != ShizukuStatus.READY) return
+            if (!_uiState.value.capabilities.probed) {
+                delay(1_200L)
+                continue
+            }
+            val shouldPoll = mainUiVisible && (activeTab == TaskTab.TASKS || _uiState.value.sortField == TaskSortField.NETWORK)
+            if (shouldPoll) {
+                refreshAppNetworkOnce(app)
+            }
+            val stage = _uiState.value.freshness.appNetworkStage
+            val delayMs = if (stage == TaskLoadStage.UNSUPPORTED || stage == TaskLoadStage.ERROR) {
+                APP_NET_BACKOFF_MS
+            } else {
+                APP_NET_INTERVAL_MS
+            }
+            delay(delayMs)
+        }
+    }
+
+    private suspend fun refreshAppNetworkOnce(app: Context) {
+        if (!appNetInFlight.compareAndSet(false, true)) return
+        try {
+            val res = TaskManagerClient.readAppNetworkStats(app, maxEntries = 180)
+            val j = res.json
+            if (j == null || !j.optBoolean("available", false)) {
+                val err = j?.optString("error", res.error)?.ifEmpty { res.error } ?: res.error
+                val fmt = j?.optString("format", "none") ?: "ipc_error"
+                val unsupported = err == "app_netstats_unavailable" || fmt == "netstats_unrecognized"
+                _uiState.update { state ->
+                    state.copy(
+                        appNetworkAvailable = false,
+                        appNetworkSource = fmt,
+                        freshness = state.freshness.copy(
+                            appNetworkStage = if (unsupported) TaskLoadStage.UNSUPPORTED else TaskLoadStage.ERROR,
+                        ),
+                        diagnostics = state.diagnostics.copy(
+                            appNetMs = res.elapsedMs,
+                            appNetBytes = res.payloadBytes,
+                            appNetFormat = fmt,
+                            appNetError = err,
+                        ),
+                    )
+                }
+                return
+            }
+
+            val fmt = j.optString("format", "dumpsys_netstats")
+            val arr = j.optJSONArray("entries") ?: JSONArray()
+            val map = HashMap<Int, AppNetworkStats>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val uid = o.optInt("uid", -1)
+                if (uid < 0) continue
+                map[uid] = AppNetworkStats(
+                    uid = uid,
+                    rxBytesPerSec = o.optNullableDouble("rxBps"),
+                    txBytesPerSec = o.optNullableDouble("txBps"),
+                    sessionRxBytes = o.optLong("sRx", 0L).coerceAtLeast(0L),
+                    sessionTxBytes = o.optLong("sTx", 0L).coerceAtLeast(0L),
+                    wifiRxBytes = o.optNullableLong("wRx"),
+                    wifiTxBytes = o.optNullableLong("wTx"),
+                    mobileRxBytes = o.optNullableLong("mRx"),
+                    mobileTxBytes = o.optNullableLong("mTx"),
+                    isAverageRate = true,
+                    sourceLabel = fmt,
+                )
+            }
+            cachedAppNetStats = map
+            val updatedApps = reaggregateApps()
+            _uiState.update { state ->
+                state.copy(
+                    appNetworkAvailable = true,
+                    appNetworkSource = fmt,
+                    apps = updatedApps,
+                    freshness = state.freshness.copy(appNetworkStage = TaskLoadStage.READY),
+                    diagnostics = state.diagnostics.copy(
+                        appNetMs = res.elapsedMs,
+                        appNetBytes = res.payloadBytes,
+                        appNetFormat = fmt,
+                        appNetError = "",
+                    ),
+                )
+            }
+        } finally {
+            appNetInFlight.set(false)
+        }
+    }
+
     private suspend fun runPssLoop(app: Context) {
         while (true) {
-            if (ShizukuAccess.status() != ShizukuStatus.READY) return
+            if (_uiState.value.isPaused || ShizukuAccess.status() != ShizukuStatus.READY) return
             if (!_uiState.value.hasValidProcessSnapshot) {
                 delay(1_000L)
                 continue
@@ -696,7 +1077,7 @@ object TaskManagerController {
 
     private suspend fun runBatteryStatsLoop(app: Context) {
         while (true) {
-            if (ShizukuAccess.status() != ShizukuStatus.READY) return
+            if (_uiState.value.isPaused || ShizukuAccess.status() != ShizukuStatus.READY) return
             if (!_uiState.value.capabilities.probed) {
                 delay(1_000L)
                 continue
@@ -788,8 +1169,8 @@ object TaskManagerController {
             val updatedApps = reaggregateApps()
             _uiState.update { state ->
                 state.copy(
-                    batteryStatsStage = TaskLoadStage.READY,
-                    batteryStatsError = null,
+                    batteryStatsStage = if (truncated) TaskLoadStage.STALE else TaskLoadStage.READY,
+                    batteryStatsError = if (truncated) "truncated" else null,
                     batteryStatsAvailable = true,
                     batteryStatsWindowMs = winMs,
                     batteryStatsResetNotice = resetDetected,
@@ -801,7 +1182,7 @@ object TaskManagerController {
                         batteryStatsBytes = res.payloadBytes,
                         batteryStatsFormat = fmt,
                         batteryStatsTruncated = truncated,
-                        batteryStatsError = "",
+                        batteryStatsError = if (truncated) "truncated" else "",
                     ),
                 )
             }
@@ -900,9 +1281,13 @@ object TaskManagerController {
                     val hasSnap = state.hasValidProcessSnapshot
                     state.copy(
                         isRefreshing = false,
-                        loadStage = if (hasSnap) TaskLoadStage.STALE else TaskLoadStage.ERROR,
+                        loadStage = if (state.isPaused) TaskLoadStage.PAUSED else if (hasSnap) TaskLoadStage.STALE else TaskLoadStage.ERROR,
                         loadError = res.error.ifEmpty { "fast_read_failed" },
                         isDataStale = hasSnap,
+                        freshness = state.freshness.copy(
+                            cpuStage = if (state.cpu.usagePercent != null) TaskLoadStage.STALE else TaskLoadStage.ERROR,
+                            processesStage = if (hasSnap) TaskLoadStage.STALE else TaskLoadStage.ERROR,
+                        ),
                         diagnostics = state.diagnostics.copy(
                             fastMs = res.elapsedMs,
                             fastBytes = res.payloadBytes,
@@ -920,6 +1305,7 @@ object TaskManagerController {
             val perAppCpuSrc = CpuSource.entries.firstOrNull { it.name == cpuObj?.optString("perAppSource") } ?: CpuSource.NONE
             val curFreq = cpuObj?.optNullableDouble("curFreqMhz")
             val maxFreq = cpuObj?.optNullableDouble("maxFreqMhz")
+            val cpuTempC = cpuObj?.optNullableDouble("temperatureC")
             val coresArr = cpuObj?.optJSONArray("cores") ?: JSONArray()
             val coresList = ArrayList<CpuCoreUsage>(coresArr.length())
             for (i in 0 until coresArr.length()) {
@@ -937,6 +1323,7 @@ object TaskManagerController {
                 coreCount = coreCount,
                 currentFreqMhz = curFreq,
                 maxFreqMhz = maxFreq,
+                temperatureC = cpuTempC,
                 perCoreUsage = coresList,
                 timestampMs = nowMs,
             )
@@ -963,6 +1350,7 @@ object TaskManagerController {
             var procCount = _uiState.value.runningProcessCount
             var updatedApps = _uiState.value.apps
             var gotFreshPsFailure = false
+            var gotFreshPsSuccess = false
 
             if (j.optBoolean("includeProcesses", false)) {
                 psRawLines = j.optInt("psRawLines", 0)
@@ -971,35 +1359,37 @@ object TaskManagerController {
                 psError = j.optString("psError", "")
                 val validNow = j.optBoolean("psOk", false) && psParsedCount > 0 && !psTruncated
                 if (validNow) {
-                    val procsArr = j.optJSONArray("processes") ?: JSONArray()
-                    val newProcs = ArrayList<RawProcessEntry>(procsArr.length())
-                    val newCpuByPid = HashMap<Int, Double>(procsArr.length())
-                    for (i in 0 until procsArr.length()) {
-                        val o = procsArr.optJSONObject(i) ?: continue
-                        val pid = o.optInt("pid", -1)
-                        if (pid <= 0) continue
-                        newProcs.add(
-                            RawProcessEntry(
-                                pid = pid,
-                                ppid = 0,
+                    val groupsArr = j.optJSONArray("groups") ?: JSONArray()
+                    val newGroups = ArrayList<AggregatedProcessGroup>(groupsArr.length())
+                    for (i in 0 until groupsArr.length()) {
+                        val o = groupsArr.optJSONObject(i) ?: continue
+                        val pkg = o.optString("pkg", "")
+                        if (pkg.isEmpty()) continue
+                        val namesArr = o.optJSONArray("names") ?: JSONArray()
+                        val names = List(namesArr.length()) { idx -> namesArr.optString(idx) }.filter { it.isNotEmpty() }
+                        val pidsArr = o.optJSONArray("pids") ?: JSONArray()
+                        val pids = List(pidsArr.length()) { idx -> pidsArr.optInt(idx, -1) }.filter { it > 0 }
+                        val runState = AppRunState.entries.firstOrNull { it.name == o.optString("st") } ?: AppRunState.UNKNOWN
+                        newGroups.add(
+                            AggregatedProcessGroup(
+                                packageName = pkg,
                                 uid = o.optInt("uid", -1),
-                                userId = o.optInt("userId", 0),
-                                processName = o.optString("processName", ""),
-                                packageName = o.optString("packageName", ""),
-                                rssKb = o.optNullableLong("rssKb"),
-                                vszKb = null,
-                                state = o.optString("state", ""),
-                                startTimeTicks = o.optNullableLong("startTime"),
+                                userId = o.optInt("u", 0),
+                                processCount = o.optInt("cnt", pids.size),
+                                processNames = names,
+                                cpuPercent = o.optNullableDouble("cpu"),
+                                rssBytes = o.optNullableLong("rss"),
+                                runState = runState,
+                                pids = pids,
                             ),
                         )
-                        o.optNullableDouble("cpu")?.let { newCpuByPid[pid] = it }
                     }
-                    cachedProcesses = newProcs
-                    cachedCpuByPid = newCpuByPid
+                    cachedProcessGroups = newGroups
                     cachedPerAppCpuSource = perAppCpuSrc
                     lastProcessFetchMs = nowMs
                     psOk = true
-                    procCount = j.optNullableLong("runningProcessCount")?.toInt() ?: newProcs.size
+                    gotFreshPsSuccess = true
+                    procCount = j.optNullableLong("runningProcessCount")?.toInt() ?: newGroups.sumOf { it.processCount }
                     updatedApps = reaggregateApps()
                 } else {
                     gotFreshPsFailure = true
@@ -1008,17 +1398,25 @@ object TaskManagerController {
 
             _uiState.update { state ->
                 val nextRam = ramSnapshot ?: state.ram
-                val stage = when {
+                val nextProcStage = when {
+                    gotFreshPsSuccess -> TaskLoadStage.READY
                     gotFreshPsFailure && psOk -> TaskLoadStage.STALE
+                    gotFreshPsFailure -> TaskLoadStage.ERROR
+                    else -> state.freshness.processesStage
+                }
+                val nextCpuStage = if (cpuPct != null) TaskLoadStage.READY else state.freshness.cpuStage
+                val nextOverallStage = when {
+                    state.isPaused -> TaskLoadStage.PAUSED
+                    nextProcStage == TaskLoadStage.STALE -> TaskLoadStage.STALE
+                    nextProcStage == TaskLoadStage.ERROR && !psOk -> TaskLoadStage.ERROR
                     psOk -> TaskLoadStage.READY
-                    psError.isNotEmpty() || gotFreshPsFailure -> TaskLoadStage.ERROR
                     else -> TaskLoadStage.LOADING
                 }
                 state.copy(
                     shizukuReady = true,
                     isRefreshing = false,
-                    loadStage = stage,
-                    loadError = if (stage == TaskLoadStage.ERROR || stage == TaskLoadStage.STALE) {
+                    loadStage = nextOverallStage,
+                    loadError = if (nextOverallStage == TaskLoadStage.ERROR || nextOverallStage == TaskLoadStage.STALE) {
                         psError.ifEmpty { if (psTruncated) "ps_truncated" else "ps_failed" }
                     } else null,
                     hasValidProcessSnapshot = psOk,
@@ -1028,9 +1426,15 @@ object TaskManagerController {
                     apps = updatedApps,
                     cpuHistory = TaskPowerTelemetry.appendHistory(state.cpuHistory, TimeSeriesPoint(nowMs, cpuSnapshot.usagePercent)),
                     ramHistory = TaskPowerTelemetry.appendHistory(state.ramHistory, TimeSeriesPoint(nowMs, nextRam.usagePercent)),
-                    lastUpdatedMs = if (!gotFreshPsFailure) nowMs else state.lastUpdatedMs,
-                    lastProcessUpdateMs = if (includeProcesses && psOk && !gotFreshPsFailure) nowMs else state.lastProcessUpdateMs,
-                    isDataStale = gotFreshPsFailure && psOk,
+                    lastUpdatedMs = if (gotFreshPsSuccess || (cpuPct != null && !gotFreshPsFailure && nextProcStage != TaskLoadStage.STALE)) nowMs else state.lastUpdatedMs,
+                    lastProcessUpdateMs = if (gotFreshPsSuccess) nowMs else state.lastProcessUpdateMs,
+                    isDataStale = nextProcStage == TaskLoadStage.STALE,
+                    freshness = state.freshness.copy(
+                        cpuStage = nextCpuStage,
+                        cpuUpdatedMs = if (cpuPct != null) nowMs else state.freshness.cpuUpdatedMs,
+                        processesStage = nextProcStage,
+                        processesUpdatedMs = if (gotFreshPsSuccess) nowMs else state.freshness.processesUpdatedMs,
+                    ),
                     diagnostics = state.diagnostics.copy(
                         fastMs = res.elapsedMs,
                         fastBytes = res.payloadBytes,
@@ -1046,14 +1450,14 @@ object TaskManagerController {
         }
     }
 
-    private fun reaggregateApps(): List<AppTaskEntry> = TaskManagerParsers.aggregateApps(
+    private fun reaggregateApps(): List<AppTaskEntry> = TaskManagerParsers.aggregateFromGroups(
         installedApps = cachedInstalledApps,
-        processes = cachedProcesses,
-        cpuByPid = cachedCpuByPid,
+        groups = cachedProcessGroups,
         cpuSource = cachedPerAppCpuSource,
         pssBytesByPid = cachedPssByPid,
         pssBytesByProcessName = cachedPssByName,
         batteryStats = cachedBatteryStats,
+        appNetworkStats = cachedAppNetStats,
         launcherPackages = cachedLaunchers,
         verifiedUsers = cachedVerifiedUsers,
         supportsUserFlag = cachedSupportsUserFlag,
@@ -1062,6 +1466,7 @@ object TaskManagerController {
     private fun resetCachesForNewBoot() {
         cachedPssByPid = emptyMap()
         cachedPssByName = emptyMap()
+        cachedAppNetStats = emptyMap()
         cachedBatteryStats = BatteryStatsSnapshot(resetDetected = true)
     }
 
@@ -1084,7 +1489,7 @@ object TaskManagerController {
 
     /**
      * Exact Bypass-aligned battery telemetry using shared `DeviceChargingSource(assumeMilliamps = true)`
-     * and `TaskPowerTelemetry.resolvePowerReading(...)`.
+     * and `TaskPowerTelemetry.resolvePowerReading(...)`. Do NOT modify formula.
      */
     private fun readLocalBatteryBypassAligned(context: Context, nowMs: Long): DeviceBatterySnapshot = runCatching {
         val sample = (chargingSource ?: DeviceChargingSource(context).also { chargingSource = it }).read(assumeMilliamps = true)
@@ -1163,17 +1568,19 @@ object TaskManagerController {
     private fun readLocalTrafficStats(monoMs: Long): SystemResourceParsers.NetRateResult? {
         val rx = TrafficStats.getTotalRxBytes().takeIf { it != TrafficStats.UNSUPPORTED.toLong() && it >= 0L }
         val tx = TrafficStats.getTotalTxBytes().takeIf { it != TrafficStats.UNSUPPORTED.toLong() && it >= 0L }
-        val result = if (prevTrafficMonoMs > 0L && monoMs > prevTrafficMonoMs) {
-            SystemResourceParsers.computeTrafficStatsDelta(prevTrafficRx, prevTrafficTx, rx, tx, monoMs - prevTrafficMonoMs)
-        } else {
-            SystemResourceParsers.NetRateResult(null, null, 0L, 0L)
+        return synchronized(netSessionLock) {
+            val result = if (prevTrafficMonoMs > 0L && monoMs > prevTrafficMonoMs) {
+                SystemResourceParsers.computeTrafficStatsDelta(prevTrafficRx, prevTrafficTx, rx, tx, monoMs - prevTrafficMonoMs)
+            } else {
+                SystemResourceParsers.NetRateResult(null, null, 0L, 0L)
+            }
+            if (rx != null && tx != null) {
+                prevTrafficRx = rx
+                prevTrafficTx = tx
+                prevTrafficMonoMs = monoMs
+            }
+            if (rx != null && tx != null) result else null
         }
-        if (rx != null && tx != null) {
-            prevTrafficRx = rx
-            prevTrafficTx = tx
-            prevTrafficMonoMs = monoMs
-        }
-        return if (rx != null && tx != null) result else null
     }
 
     private fun JSONObject.optNullableDouble(key: String): Double? {

@@ -667,6 +667,7 @@ object TaskManagerParsers {
         verifiedUsers: Set<Int>,
         supportsUserFlag: Boolean,
         selfPackage: String = TaskManagerSafetyPolicy.SELF_PACKAGE,
+        appNetworkStats: Map<Int, AppNetworkStats> = emptyMap(),
     ): List<AppTaskEntry> {
         val procsByKey = HashMap<String, MutableList<RawProcessEntry>>()
         for (proc in processes) {
@@ -719,7 +720,8 @@ object TaskManagerParsers {
             }
 
             val power = batteryStats.byUid[app.uid]
-            if (procs.isEmpty() && power == null) continue
+            val net = appNetworkStats[app.uid]
+            if (procs.isEmpty() && power == null && net == null) continue
 
             entries.add(
                 AppTaskEntry(
@@ -741,6 +743,106 @@ object TaskManagerParsers {
                     processCount = procs.distinctBy { it.pid }.size,
                     processNames = procs.map { it.processName }.distinct().sorted(),
                     powerStats = power,
+                    networkStats = net,
+                ),
+            )
+        }
+        return entries
+    }
+
+    /**
+     * Aggregates pre-grouped per-app process snapshots computed inside UserService v4.
+     * Avoids silent take(550) Binder truncation so every running app is accounted for.
+     */
+    fun aggregateFromGroups(
+        installedApps: List<InstalledAppDescriptor>,
+        groups: List<AggregatedProcessGroup>,
+        cpuSource: CpuSource,
+        pssBytesByPid: Map<Int, Long>,
+        pssBytesByProcessName: Map<String, Long>,
+        batteryStats: BatteryStatsSnapshot,
+        appNetworkStats: Map<Int, AppNetworkStats>,
+        launcherPackages: Set<String>,
+        verifiedUsers: Set<Int>,
+        supportsUserFlag: Boolean,
+        selfPackage: String = TaskManagerSafetyPolicy.SELF_PACKAGE,
+    ): List<AppTaskEntry> {
+        val groupByKey = HashMap<String, MutableList<AggregatedProcessGroup>>(groups.size)
+        for (g in groups) {
+            groupByKey.getOrPut("${g.userId}:${g.packageName}") { mutableListOf() }.add(g)
+        }
+
+        val entries = ArrayList<AppTaskEntry>(installedApps.size)
+        for (app in installedApps) {
+            val matching = groupByKey["${app.userId}:${app.packageName}"].orEmpty().filter { g ->
+                app.uid < 0 || g.uid == app.uid
+            }
+            val protection = TaskManagerSafetyPolicy.evaluateProtection(
+                packageName = app.packageName,
+                uid = app.uid,
+                userId = app.userId,
+                isPersistent = app.isPersistent,
+                sharedUidPackages = app.sharedUidPackages,
+                launcherPackages = launcherPackages,
+                userVerified = app.userId == 0 || app.userId in verifiedUsers,
+                supportsUserFlag = supportsUserFlag,
+                selfPackage = selfPackage,
+            )
+
+            val allPids = matching.flatMap { it.pids }.distinct()
+            val allNames = matching.flatMap { it.processNames }.distinct().sorted()
+            val procCount = if (allPids.isNotEmpty()) allPids.size else matching.sumOf { it.processCount }
+
+            val cpuValues = matching.mapNotNull { it.cpuPercent?.takeIf { v -> v.isFinite() && v >= 0.0 } }
+            val cpuSum = if (cpuValues.isNotEmpty()) cpuValues.sum().coerceIn(0.0, 100.0) else null
+
+            val pssByPidMatches = allPids.mapNotNull { pssBytesByPid[it]?.takeIf { b -> b >= 0L } }
+            val (ramBytes, ramMetric) = when {
+                pssByPidMatches.isNotEmpty() -> pssByPidMatches.sum() to MemoryMetricType.PSS
+                else -> {
+                    val pssByNameMatches = allNames.mapNotNull { pssBytesByProcessName[it]?.takeIf { b -> b >= 0L } }
+                    if (pssByNameMatches.isNotEmpty()) {
+                        pssByNameMatches.sum() to MemoryMetricType.PSS
+                    } else {
+                        val rssVals = matching.mapNotNull { it.rssBytes?.takeIf { b -> b >= 0L } }
+                        if (rssVals.isNotEmpty()) rssVals.sum() to MemoryMetricType.RSS
+                        else null to MemoryMetricType.NONE
+                    }
+                }
+            }
+
+            val runState = when {
+                matching.any { it.runState == AppRunState.FOREGROUND } -> AppRunState.FOREGROUND
+                matching.any { it.runState == AppRunState.BACKGROUND } -> AppRunState.BACKGROUND
+                else -> AppRunState.UNKNOWN
+            }
+
+            val power = batteryStats.byUid[app.uid]
+            val net = appNetworkStats[app.uid]
+            if (procCount == 0 && power == null && net == null) continue
+
+            entries.add(
+                AppTaskEntry(
+                    packageName = app.packageName,
+                    label = app.label,
+                    uid = app.uid,
+                    userId = app.userId,
+                    userBadge = app.userBadge,
+                    userLabel = app.userLabel,
+                    isSystemApp = app.isSystemApp,
+                    isPersistent = app.isPersistent,
+                    isSharedUid = app.sharedUidPackages.size > 1,
+                    sharedUidPackages = app.sharedUidPackages,
+                    protectionReason = protection,
+                    runState = runState,
+                    cpuPercent = cpuSum,
+                    cpuSource = if (cpuSum != null) cpuSource else CpuSource.NONE,
+                    ramBytes = ramBytes,
+                    ramMetricType = ramMetric,
+                    processCount = procCount,
+                    processNames = allNames,
+                    powerStats = power,
+                    networkStats = net,
                 ),
             )
         }
@@ -751,10 +853,18 @@ object TaskManagerParsers {
         apps: List<AppTaskEntry>,
         query: String,
         sortField: TaskSortField,
+        appFilter: TaskAppFilter = TaskAppFilter.ALL,
     ): List<AppTaskEntry> {
         val q = query.trim().lowercase()
-        val filtered = if (q.isEmpty()) apps else apps.filter {
-            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        val filtered = apps.filter { entry ->
+            val matchesFilter = when (appFilter) {
+                TaskAppFilter.ALL -> true
+                TaskAppFilter.RUNNING -> entry.processCount > 0
+                TaskAppFilter.BACKGROUND -> entry.processCount > 0 && entry.runState == AppRunState.BACKGROUND
+                TaskAppFilter.SYSTEM -> entry.isSystemApp
+            }
+            if (!matchesFilter) return@filter false
+            q.isEmpty() || entry.label.lowercase().contains(q) || entry.packageName.lowercase().contains(q)
         }
         return when (sortField) {
             TaskSortField.NAME -> filtered.sortedWith(
@@ -773,6 +883,11 @@ object TaskManagerParsers {
             TaskSortField.BATTERY -> filtered.sortedWith(
                 compareByDescending<AppTaskEntry> { it.powerStats?.avgPowerMw ?: -1.0 }
                     .thenByDescending { it.powerStats?.consumedMah ?: -1.0 }
+                    .thenBy { it.label.lowercase() },
+            )
+            TaskSortField.NETWORK -> filtered.sortedWith(
+                compareByDescending<AppTaskEntry> { it.networkStats?.totalBytesPerSec ?: -1.0 }
+                    .thenByDescending { it.networkStats?.sessionTotalBytes ?: -1L }
                     .thenBy { it.label.lowercase() },
             )
         }

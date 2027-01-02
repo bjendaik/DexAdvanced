@@ -118,13 +118,19 @@ internal fun TaskManagerPanel(
     var singleStopTarget by remember { mutableStateOf<AppTaskEntry?>(null) }
     var showBatchConfirm by remember { mutableStateOf(false) }
     var batchSummary by remember { mutableStateOf<BatchStopSummary?>(null) }
+    var showOverlayPermDialog by remember { mutableStateOf(false) }
+    var showOverlaySettingsDialog by remember { mutableStateOf(false) }
+    var showAlertSettingsDialog by remember { mutableStateOf(false) }
 
-    // Start monitoring ONLY while this screen is visible & resumed; cancel immediately on stop/dispose.
+    // Keep telemetry active while this screen is visible OR while the floating overlay is running.
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> TaskManagerController.startMonitoring(context)
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> TaskManagerController.stopMonitoring()
+                Lifecycle.Event.ON_RESUME -> {
+                    TaskManagerController.refreshOverlayPermission(context)
+                    TaskManagerController.startMonitoring(context)
+                }
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> TaskManagerController.onMainUiVisible(false)
                 else -> {}
             }
         }
@@ -134,7 +140,7 @@ internal fun TaskManagerPanel(
         }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            TaskManagerController.stopMonitoring()
+            TaskManagerController.onMainUiVisible(false)
         }
     }
 
@@ -142,14 +148,15 @@ internal fun TaskManagerPanel(
         TaskManagerController.onShizukuChanged(context, shizuku)
     }
 
-    val runningApps = remember(state.apps) {
-        state.apps.filter { it.processCount > 0 }
+    LaunchedEffect(dark) {
+        FloatingMonitorOverlay.setTheme(dark)
     }
-    val filteredApps = remember(runningApps, state.searchQuery, state.sortField) {
-        TaskManagerParsers.filterAndSortApps(runningApps, state.searchQuery, state.sortField)
+
+    val filteredApps = remember(state.apps, state.searchQuery, state.sortField, state.appFilter) {
+        TaskManagerParsers.filterAndSortApps(state.apps, state.searchQuery, state.sortField, state.appFilter)
     }
-    val selectedTargets = remember(runningApps, state.selectedKeys) {
-        runningApps.filter { it.stableKey in state.selectedKeys && !it.isProtected }
+    val selectedTargets = remember(state.apps, state.selectedKeys) {
+        state.apps.filter { it.stableKey in state.selectedKeys && !it.isProtected && it.processCount > 0 }
     }
 
     detailApp?.let { app ->
@@ -209,6 +216,46 @@ internal fun TaskManagerPanel(
         )
     }
 
+    if (showOverlayPermDialog) {
+        OverlayPermissionDialog(
+            onGrant = {
+                showOverlayPermDialog = false
+                val intent = android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:${context.packageName}"),
+                ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+                runCatching { context.startActivity(intent) }
+            },
+            onDismiss = { showOverlayPermDialog = false },
+        )
+    }
+
+    if (showOverlaySettingsDialog) {
+        OverlaySettingsDialog(
+            prefs = state.overlayPrefs,
+            overlayVisible = state.overlayVisible,
+            onToggleVisible = {
+                if (state.overlayVisible) {
+                    FloatingMonitorOverlay.close(context)
+                } else if (!android.provider.Settings.canDrawOverlays(context)) {
+                    showOverlayPermDialog = true
+                } else {
+                    FloatingMonitorOverlay.show(context, dark)
+                }
+            },
+            onUpdatePrefs = { TaskManagerController.updateOverlayPrefs(context, it) },
+            onDismiss = { showOverlaySettingsDialog = false },
+        )
+    }
+
+    if (showAlertSettingsDialog) {
+        AlertSettingsDialog(
+            config = state.alertConfig,
+            onUpdate = { TaskManagerController.updateAlertConfig(context, it) },
+            onDismiss = { showAlertSettingsDialog = false },
+        )
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -231,6 +278,17 @@ internal fun TaskManagerPanel(
                 shizuku = shizuku,
                 dark = dark,
                 borderColor = cardBorder,
+                onTogglePause = { TaskManagerController.togglePause(context) },
+                onToggleOverlay = {
+                    if (state.overlayVisible) {
+                        FloatingMonitorOverlay.close(context)
+                    } else if (!android.provider.Settings.canDrawOverlays(context)) {
+                        showOverlayPermDialog = true
+                    } else {
+                        FloatingMonitorOverlay.show(context, dark)
+                    }
+                },
+                onOpenOverlaySettings = { showOverlaySettingsDialog = true },
                 onRefresh = { TaskManagerController.refreshNow(context, forceHeavy = true) },
                 onManageShizuku = { host.manageShizuku() },
             )
@@ -302,6 +360,7 @@ internal fun TaskManagerPanel(
                                 dark = dark,
                                 borderColor = cardBorder,
                                 onQueryChange = TaskManagerController::updateSearchQuery,
+                                onFilterSelect = TaskManagerController::updateAppFilter,
                                 onSortSelect = TaskManagerController::updateSortField,
                                 onToggleMultiSelect = { TaskManagerController.setMultiSelectEnabled(!state.multiSelectEnabled) },
                                 onCancelMultiSelect = { TaskManagerController.setMultiSelectEnabled(false) },
@@ -316,6 +375,8 @@ internal fun TaskManagerPanel(
                                 isWide = isWide,
                                 dark = dark,
                                 borderColor = cardBorder,
+                                onHistoryWindowSelect = { TaskManagerController.updateHistoryWindow(context, it) },
+                                onOpenAlerts = { showAlertSettingsDialog = true },
                             )
 
                             TaskTab.POWER -> PowerTabContent(
@@ -340,13 +401,21 @@ private fun StatusSummaryCard(
     shizuku: ShizukuStatus,
     dark: Boolean,
     borderColor: Color,
+    onTogglePause: () -> Unit,
+    onToggleOverlay: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
     onRefresh: () -> Unit,
     onManageShizuku: () -> Unit,
 ) {
     val okColor = if (dark) COLOR_OK_DARK else COLOR_OK_LIGHT
     val warnColor = if (dark) COLOR_WARN_DARK else COLOR_WARN_LIGHT
+    val errColor = if (dark) COLOR_ERR_DARK else COLOR_ERR_LIGHT
     val ready = shizuku == ShizukuStatus.READY
-    val statusColor = if (ready) okColor else warnColor
+    val statusColor = when {
+        state.isPaused -> warnColor
+        ready -> okColor
+        else -> warnColor
+    }
     val lastTimeText = remember(state.lastUpdatedMs) {
         if (state.lastUpdatedMs <= 0L) TaskFormat.DASH
         else SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(state.lastUpdatedMs))
@@ -392,6 +461,7 @@ private fun StatusSummaryCard(
                     )
                     val runningAppsCount = state.runningAppCount
                     val taskText = when {
+                        state.isPaused -> stringResource(R.string.tm_stage_paused)
                         state.loadStage == TaskLoadStage.CONNECTING -> stringResource(R.string.tm_stage_connecting)
                         state.loadStage == TaskLoadStage.LOADING && !state.hasValidProcessSnapshot -> stringResource(R.string.tm_stage_loading)
                         state.loadStage == TaskLoadStage.ERROR && !state.hasValidProcessSnapshot ->
@@ -400,12 +470,11 @@ private fun StatusSummaryCard(
                             stringResource(R.string.tm_running_tasks_count, runningAppsCount, state.runningProcessCount)
                         else -> stringResource(R.string.tm_running_tasks_unavailable)
                     }
-                    val updateSuffix = if (state.isDataStale) {
-                        " · ${stringResource(R.string.tm_data_stale)}"
-                    } else if (state.lastUpdatedMs > 0L) {
-                        " · $lastTimeText"
-                    } else {
-                        ""
+                    val updateSuffix = when {
+                        state.isPaused && state.lastUpdatedMs > 0L -> " · $lastTimeText"
+                        state.isDataStale -> " · ${stringResource(R.string.tm_data_stale)}"
+                        state.lastUpdatedMs > 0L -> " · $lastTimeText"
+                        else -> ""
                     }
                     Text(
                         text = "$taskText$updateSuffix",
@@ -417,19 +486,65 @@ private fun StatusSummaryCard(
                 }
                 if (state.isRefreshing || state.isOperating) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
                     )
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(2.dp))
                 }
-                IconButton(onClick = onRefresh, enabled = !state.isOperating) {
+                IconButton(
+                    onClick = onTogglePause,
+                    modifier = Modifier.size(36.dp).tutorialAnchor(TaskManagerTutorial.ANCHOR_PAUSE_RESUME),
+                ) {
+                    Icon(
+                        painter = painterResource(if (state.isPaused) R.drawable.ic_tm_play else R.drawable.ic_tm_pause),
+                        contentDescription = stringResource(if (state.isPaused) R.string.tm_action_resume else R.string.tm_action_pause),
+                        tint = if (state.isPaused) warnColor else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onToggleOverlay,
+                    modifier = Modifier.size(36.dp).tutorialAnchor(TaskManagerTutorial.ANCHOR_OVERLAY_TOGGLE),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_tm_overlay),
+                        contentDescription = stringResource(R.string.tm_overlay_title),
+                        tint = if (state.overlayVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onOpenOverlaySettings,
+                    modifier = Modifier.size(36.dp).tutorialAnchor(TaskManagerTutorial.ANCHOR_OVERLAY_CUSTOMIZE),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_tm_tune),
+                        contentDescription = stringResource(R.string.tm_overlay_settings_title),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onRefresh,
+                    enabled = !state.isOperating,
+                    modifier = Modifier.size(36.dp),
+                ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_tm_refresh),
                         contentDescription = stringResource(R.string.tm_action_refresh),
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
+            }
+
+            if (state.activeAlerts.isNotEmpty() && !state.isPaused) {
+                Text(
+                    text = stringResource(R.string.tm_alerts_active_banner, state.activeAlerts.size),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = errColor,
+                )
             }
 
             if (!ready) {
@@ -653,6 +768,7 @@ private fun TasksTabContent(
     dark: Boolean,
     borderColor: Color,
     onQueryChange: (String) -> Unit,
+    onFilterSelect: (TaskAppFilter) -> Unit,
     onSortSelect: (TaskSortField) -> Unit,
     onToggleMultiSelect: () -> Unit,
     onCancelMultiSelect: () -> Unit,
@@ -704,7 +820,45 @@ private fun TasksTabContent(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            // Four equal-width, equal-height sort options on ONE row.
+            // Balanced 4-option filter row on ONE line.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .tutorialAnchor(TaskManagerTutorial.ANCHOR_APP_FILTER),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SortChip(
+                    label = stringResource(R.string.tm_filter_all),
+                    active = state.appFilter == TaskAppFilter.ALL,
+                    borderColor = borderColor,
+                    onClick = { onFilterSelect(TaskAppFilter.ALL) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                SortChip(
+                    label = stringResource(R.string.tm_filter_running),
+                    active = state.appFilter == TaskAppFilter.RUNNING,
+                    borderColor = borderColor,
+                    onClick = { onFilterSelect(TaskAppFilter.RUNNING) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                SortChip(
+                    label = stringResource(R.string.tm_filter_background),
+                    active = state.appFilter == TaskAppFilter.BACKGROUND,
+                    borderColor = borderColor,
+                    onClick = { onFilterSelect(TaskAppFilter.BACKGROUND) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                SortChip(
+                    label = stringResource(R.string.tm_filter_system),
+                    active = state.appFilter == TaskAppFilter.SYSTEM,
+                    borderColor = borderColor,
+                    onClick = { onFilterSelect(TaskAppFilter.SYSTEM) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+            }
+
+            // Five equal-width, equal-height sort options on ONE row (Name | CPU | RAM | Battery | Net).
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -739,6 +893,16 @@ private fun TasksTabContent(
                     onClick = { onSortSelect(TaskSortField.BATTERY) },
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
+                SortChip(
+                    label = stringResource(R.string.tm_sort_network),
+                    active = state.sortField == TaskSortField.NETWORK,
+                    borderColor = borderColor,
+                    onClick = { onSortSelect(TaskSortField.NETWORK) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .tutorialAnchor(TaskManagerTutorial.ANCHOR_APP_NETWORK),
+                )
             }
         }
 
@@ -753,7 +917,7 @@ private fun TasksTabContent(
             if (!state.multiSelectEnabled) {
                 OutlinedButton(
                     onClick = onToggleMultiSelect,
-                    enabled = state.shizukuReady && apps.any { !it.isProtected },
+                    enabled = state.shizukuReady && apps.any { !it.isProtected && it.processCount > 0 },
                 ) {
                     Text(stringResource(R.string.tm_action_select_multiple), maxLines = 1)
                 }
@@ -802,7 +966,9 @@ private fun TasksTabContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val msg = when {
-                    state.hasValidProcessSnapshot && state.searchQuery.isNotBlank() ->
+                    state.isPaused && !state.hasValidProcessSnapshot ->
+                        stringResource(R.string.tm_stage_paused)
+                    state.hasValidProcessSnapshot && (state.searchQuery.isNotBlank() || state.appFilter != TaskAppFilter.RUNNING) ->
                         stringResource(R.string.tm_empty_no_match)
                     state.loadStage == TaskLoadStage.CONNECTING ->
                         stringResource(R.string.tm_stage_connecting)
@@ -831,7 +997,7 @@ private fun TasksTabContent(
         }
 
         if (isWide) {
-            // Samsung DeX horizontal sortable table: App | CPU | RAM | Power | Actions
+            // Samsung DeX horizontal sortable table: App | CPU | RAM | Net | Power | Actions
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -839,17 +1005,18 @@ private fun TasksTabContent(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TableHeaderCell(stringResource(R.string.tm_col_app), state.sortField == TaskSortField.NAME, { onSortSelect(TaskSortField.NAME) }, Modifier.weight(2.6f), TextAlign.Start)
-                TableHeaderCell(stringResource(R.string.tm_sort_cpu), state.sortField == TaskSortField.CPU, { onSortSelect(TaskSortField.CPU) }, Modifier.weight(1f), TextAlign.End)
-                TableHeaderCell(stringResource(R.string.tm_sort_ram), state.sortField == TaskSortField.RAM, { onSortSelect(TaskSortField.RAM) }, Modifier.weight(1.2f), TextAlign.End)
-                TableHeaderCell(stringResource(R.string.tm_col_power), state.sortField == TaskSortField.BATTERY, { onSortSelect(TaskSortField.BATTERY) }, Modifier.weight(1.2f), TextAlign.End)
+                TableHeaderCell(stringResource(R.string.tm_col_app), state.sortField == TaskSortField.NAME, { onSortSelect(TaskSortField.NAME) }, Modifier.weight(2.4f), TextAlign.Start)
+                TableHeaderCell(stringResource(R.string.tm_sort_cpu), state.sortField == TaskSortField.CPU, { onSortSelect(TaskSortField.CPU) }, Modifier.weight(0.9f), TextAlign.End)
+                TableHeaderCell(stringResource(R.string.tm_sort_ram), state.sortField == TaskSortField.RAM, { onSortSelect(TaskSortField.RAM) }, Modifier.weight(1.1f), TextAlign.End)
+                TableHeaderCell(stringResource(R.string.tm_sort_network), state.sortField == TaskSortField.NETWORK, { onSortSelect(TaskSortField.NETWORK) }, Modifier.weight(1.1f), TextAlign.End)
+                TableHeaderCell(stringResource(R.string.tm_col_power), state.sortField == TaskSortField.BATTERY, { onSortSelect(TaskSortField.BATTERY) }, Modifier.weight(1.1f), TextAlign.End)
                 Text(
                     text = stringResource(R.string.tm_col_action),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.End,
-                    modifier = Modifier.weight(0.9f),
+                    modifier = Modifier.weight(0.8f),
                 )
             }
         }
@@ -978,6 +1145,9 @@ private fun PhoneAppRow(
     val metricLine = buildString {
         append("CPU ").append(TaskFormat.percent(app.cpuPercent))
         append(" · RAM ").append(TaskFormat.bytes(app.ramBytes)).append(ramSuffix)
+        app.networkStats?.totalBytesPerSec?.takeIf { it > 0.0 }?.let {
+            append(" · ").append(stringResource(R.string.tm_sort_network)).append(" ").append(TaskFormat.speedBytesPerSec(it))
+        }
         app.powerStats?.avgPowerMw?.let {
             append(" · ").append(stringResource(R.string.tm_sort_battery)).append(" ").append(TaskFormat.milliwatts(it))
         }
@@ -1081,7 +1251,7 @@ private fun DexAppTableRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            modifier = Modifier.weight(2.6f),
+            modifier = Modifier.weight(2.4f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (multiSelect && !app.isProtected) {
@@ -1110,22 +1280,29 @@ private fun DexAppTableRow(
             text = TaskFormat.percent(app.cpuPercent),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(0.9f),
         )
         Text(
             text = ramText,
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.End,
-            modifier = Modifier.weight(1.2f),
+            modifier = Modifier.weight(1.1f),
+        )
+        Text(
+            text = app.networkStats?.totalBytesPerSec?.let { TaskFormat.speedBytesPerSec(it) } ?: TaskFormat.DASH,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            modifier = Modifier.weight(1.1f),
         )
         Text(
             text = TaskFormat.milliwatts(app.powerStats?.avgPowerMw),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.End,
-            modifier = Modifier.weight(1.2f),
+            modifier = Modifier.weight(1.1f),
         )
         Box(
-            modifier = Modifier.weight(0.9f),
+            modifier = Modifier.weight(0.8f),
             contentAlignment = Alignment.CenterEnd,
         ) {
             if (app.isProtected) {
@@ -1326,9 +1503,10 @@ private fun PowerTabContent(
                 minValue = -15.0,
                 maxValue = null,
                 unitSuffix = " W",
-                windowLabel = stringResource(R.string.tm_chart_window_60s),
+                windowLabel = state.historyWindow.labelShort,
                 emptyLabel = stringResource(R.string.tm_chart_no_data),
                 symmetricZero = true,
+                windowMs = state.historyWindow.durationMs,
             )
             Spacer(Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

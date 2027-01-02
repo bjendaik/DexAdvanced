@@ -47,15 +47,15 @@ class TaskManagerFeatureEntry : ModularFeature {
     }
 
     override fun onHostPause(host: HostContext) {
-        TaskManagerController.stopMonitoring()
+        TaskManagerController.onMainUiVisible(false)
     }
 
     override fun onHostStop(host: HostContext) {
-        TaskManagerController.stopMonitoring()
+        TaskManagerController.onMainUiVisible(false)
     }
 
     override fun onHostDestroy() {
-        TaskManagerController.stopMonitoring()
+        TaskManagerController.onMainUiVisible(false)
     }
 
     override fun onShizukuChanged(context: Context, status: ShizukuStatus) {

@@ -203,4 +203,76 @@
     <string name="tm_tour_power_desc">Track real-time net battery charging/discharging power separately from total device power draw.</string>
     <string name="tm_tour_power_apps_title">Per-app power estimates</string>
     <string name="tm_tour_power_apps_desc">Sort BatteryStats estimates by mW or mAh over the displayed window; app power values are estimates only.</string>
+
+    <!-- DEV4 strings -->
+    <string name="tm_sort_network">Net</string>
+    <string name="tm_filter_all">All</string>
+    <string name="tm_filter_running">Running</string>
+    <string name="tm_filter_background">Background</string>
+    <string name="tm_filter_system">System</string>
+    <string name="tm_state_foreground">Foreground</string>
+    <string name="tm_state_background">Background</string>
+    <string name="tm_detail_run_state">Process state</string>
+    <string name="tm_detail_net_rate">Network rate</string>
+    <string name="tm_detail_net_session">Session traffic</string>
+    <string name="tm_shared_uid_net_note">Shared UID: network counters reflect all packages sharing this UID.</string>
+    <string name="tm_stage_paused">Monitoring paused</string>
+    <string name="tm_paused_short">Paused</string>
+    <string name="tm_action_pause">Pause monitoring</string>
+    <string name="tm_action_resume">Resume monitoring</string>
+    <string name="tm_uptime_label">Uptime</string>
+    <string name="tm_bat_short">Bat</string>
+    <string name="tm_storage_temp">Storage temp</string>
+
+    <string name="tm_overlay_title">Performance</string>
+    <string name="tm_overlay_settings_title">Floating monitor</string>
+    <string name="tm_overlay_perm_title">Overlay permission required</string>
+    <string name="tm_overlay_perm_desc">Allow DexAdvanced to display over other apps to open the floating performance monitor on phone and Samsung DeX.</string>
+    <string name="tm_overlay_perm_action">Open settings</string>
+    <string name="tm_overlay_show">Show overlay</string>
+    <string name="tm_overlay_hide">Hide overlay</string>
+    <string name="tm_overlay_compact">Compact mode</string>
+    <string name="tm_overlay_pin">Pin position</string>
+    <string name="tm_overlay_opacity">Opacity</string>
+    <string name="tm_overlay_width">Width</string>
+    <string name="tm_overlay_resize">Resize overlay</string>
+    <string name="tm_overlay_open_full">Open Task Manager</string>
+    <string name="tm_overlay_metrics_header">Visible metrics</string>
+    <string name="tm_overlay_m_cpu_freq">CPU freq</string>
+    <string name="tm_overlay_m_power">Battery W</string>
+    <string name="tm_overlay_m_bat_level">Battery %</string>
+    <string name="tm_overlay_notif_channel">Floating monitor</string>
+    <string name="tm_overlay_notif_title">Task Manager monitor active</string>
+    <string name="tm_overlay_notif_body">Tap to reopen Task Manager or close the floating window.</string>
+
+    <string name="tm_alerts_button">Alerts</string>
+    <string name="tm_alerts_title">Resource alerts</string>
+    <string name="tm_alerts_master">Enable alerts</string>
+    <string name="tm_alerts_hint">Off by default. Alerts fire only after sustained threshold crossing with hysteresis and cooldown. Never triggers automatic actions.</string>
+    <string name="tm_alerts_active_banner">%1$d active resource alert(s)</string>
+    <string name="tm_alert_cpu_temp">CPU temp</string>
+    <string name="tm_alert_gpu_temp">GPU temp</string>
+    <string name="tm_alert_bat_temp">Battery temp</string>
+    <string name="tm_alert_discharge">Discharge</string>
+    <string name="tm_alert_channel_name">Resource alerts</string>
+    <string name="tm_alert_notif_title">High %1$s alert</string>
+    <string name="tm_alert_notif_body">Current %1$s (threshold %2$s)</string>
+
+    <!-- DEV4 Guided Tour steps (v3) -->
+    <string name="tm_tour_pause_title">Pause &amp; resume monitoring</string>
+    <string name="tm_tour_pause_desc">Pause stops telemetry polling and freezes charts to save battery. Resume resets delta baselines to prevent spikes.</string>
+    <string name="tm_tour_overlay_title">Floating performance monitor</string>
+    <string name="tm_tour_overlay_desc">Open a draggable floating window over other apps on phone and Samsung DeX using the same telemetry pipeline.</string>
+    <string name="tm_tour_overlay_custom_title">Customize floating window</string>
+    <string name="tm_tour_overlay_custom_desc">Choose visible metrics, compact mode, pin position, opacity, and width.</string>
+    <string name="tm_tour_app_filter_title">App filters</string>
+    <string name="tm_tour_app_filter_desc">Filter between All, Running, verified Background, and System apps without bypassing protection locks.</string>
+    <string name="tm_tour_app_network_title">Per-app network usage</string>
+    <string name="tm_tour_app_network_desc">Sort apps by read-only UID network rates from dumpsys netstats when supported by your firmware.</string>
+    <string name="tm_tour_history_title">Chart history window</string>
+    <string name="tm_tour_history_desc">Switch live charts between 1m, 5m, and 15m bounded ring buffers without writing history to storage.</string>
+    <string name="tm_tour_alerts_title">Resource alerts</string>
+    <string name="tm_tour_alerts_desc">Opt-in alerts with sustained duration, hysteresis, and cooldown. Never kills apps automatically.</string>
+    <string name="tm_tour_temp_uptime_title">Temperatures &amp; uptime</string>
+    <string name="tm_tour_temp_uptime_desc">Shows monotonic Android uptime and strictly classified thermal sensors (never substitutes battery temp for CPU/GPU).</string>
 </resources>

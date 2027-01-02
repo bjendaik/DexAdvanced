@@ -55,6 +55,8 @@ internal fun PerformanceTabHub(
     isWide: Boolean,
     dark: Boolean,
     borderColor: Color,
+    onHistoryWindowSelect: (ChartHistoryWindow) -> Unit,
+    onOpenAlerts: () -> Unit,
 ) {
     var selectedResource by remember { mutableStateOf(PerformanceResource.CPU) }
     var sheetResource by remember { mutableStateOf<PerformanceResource?>(null) }
@@ -76,56 +78,152 @@ internal fun PerformanceTabHub(
 
     val resources = PerformanceResource.entries
 
-    if (isWide) {
-        // Samsung DeX split-view: resource selector list on left, live large chart + specs on right.
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // History window selector (1m / 5m / 15m) + Alerts config button.
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Column(
-                modifier = Modifier.weight(0.36f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .tutorialAnchor(TaskManagerTutorial.ANCHOR_HISTORY_WINDOW),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                ChartHistoryWindow.entries.forEach { win ->
+                    val active = state.historyWindow == win
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (active) MaterialTheme.colorScheme.primary.copy(alpha = if (dark) 0.25f else 0.14f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            )
+                            .clickable { onHistoryWindowSelect(win) }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = win.labelShort,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .tutorialAnchor(TaskManagerTutorial.ANCHOR_ALERTS)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        if (state.alertConfig.enabled) MaterialTheme.colorScheme.primary.copy(alpha = if (dark) 0.25f else 0.14f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    )
+                    .clickable(onClick = onOpenAlerts)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (state.activeAlerts.isNotEmpty()) {
+                        "${stringResource(R.string.tm_alerts_button)} (${state.activeAlerts.size})"
+                    } else {
+                        stringResource(R.string.tm_alerts_button)
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (state.alertConfig.enabled) FontWeight.Bold else FontWeight.Medium,
+                    color = if (state.activeAlerts.isNotEmpty()) {
+                        MaterialTheme.colorScheme.error
+                    } else if (state.alertConfig.enabled) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                )
+            }
+        }
+
+        // System uptime & temperature compact summary strip (never fakes missing sensors).
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .tutorialAnchor(TaskManagerTutorial.ANCHOR_TEMP_UPTIME)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "${stringResource(R.string.tm_uptime_label)}: ${if (state.uptimeMs > 0L) TaskFormat.duration(state.uptimeMs) else TaskFormat.DASH}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            Text(
+                text = "CPU ${TaskFormat.temperatureC(state.cpu.temperatureC)} · ${stringResource(R.string.tm_bat_short)} ${TaskFormat.temperatureC(state.battery.temperatureC)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        if (isWide) {
+            // Samsung DeX split-view: resource selector list on left, live large chart + specs on right.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(
+                    modifier = Modifier.weight(0.36f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    resources.forEach { res ->
+                        ResourceSummaryCard(
+                            resource = res,
+                            state = state,
+                            dark = dark,
+                            selected = selectedResource == res,
+                            borderColor = borderColor,
+                            onClick = { selectedResource = res },
+                        )
+                    }
+                }
+                Card(
+                    modifier = Modifier.weight(0.64f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, borderColor),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                        ResourceDetailPane(
+                            resource = selectedResource,
+                            state = state,
+                            dark = dark,
+                            borderColor = borderColor,
+                        )
+                    }
+                }
+            }
+        } else {
+            // Phone layout: compact cards with sparklines; tap opens detail sheet.
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 resources.forEach { res ->
                     ResourceSummaryCard(
                         resource = res,
                         state = state,
                         dark = dark,
-                        selected = selectedResource == res,
+                        selected = false,
                         borderColor = borderColor,
-                        onClick = { selectedResource = res },
+                        onClick = { sheetResource = res },
                     )
                 }
-            }
-            Card(
-                modifier = Modifier.weight(0.64f),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, borderColor),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            ) {
-                Box(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                    ResourceDetailPane(
-                        resource = selectedResource,
-                        state = state,
-                        dark = dark,
-                        borderColor = borderColor,
-                    )
-                }
-            }
-        }
-    } else {
-        // Phone layout: compact cards with sparklines; tap opens detail sheet.
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            resources.forEach { res ->
-                ResourceSummaryCard(
-                    resource = res,
-                    state = state,
-                    dark = dark,
-                    selected = false,
-                    borderColor = borderColor,
-                    onClick = { sheetResource = res },
-                )
             }
         }
     }
@@ -258,7 +356,8 @@ private fun ResourceDetailPane(
     borderColor: Color,
 ) {
     val accent = resourceColor(resource, dark)
-    val windowLabel = stringResource(R.string.tm_chart_window_60s)
+    val windowMs = state.historyWindow.durationMs
+    val windowLabel = state.historyWindow.labelShort
     val emptyLabel = stringResource(R.string.tm_chart_no_data)
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -274,11 +373,13 @@ private fun ResourceDetailPane(
                     windowLabel = windowLabel,
                     emptyLabel = emptyLabel,
                     height = 170.dp,
+                    windowMs = windowMs,
                 )
                 HorizontalDivider(color = borderColor.copy(alpha = 0.5f))
                 SpecRow(stringResource(R.string.tm_cpu_source_label), cpuSourceLabel(state.cpu.source))
                 SpecRow(stringResource(R.string.tm_cpu_freq_cur), TaskFormat.mhz(state.cpu.currentFreqMhz))
                 SpecRow(stringResource(R.string.tm_cpu_freq_max), TaskFormat.mhz(state.cpu.maxFreqMhz))
+                SpecRow(stringResource(R.string.tm_alert_cpu_temp), TaskFormat.temperatureC(state.cpu.temperatureC))
                 SpecRow(stringResource(R.string.tm_cpu_cores), if (state.cpu.coreCount > 0) state.cpu.coreCount.toString() else TaskFormat.DASH)
                 SpecRow(
                     stringResource(R.string.tm_perf_processes),
@@ -333,6 +434,7 @@ private fun ResourceDetailPane(
                     windowLabel = windowLabel,
                     emptyLabel = emptyLabel,
                     height = 160.dp,
+                    windowMs = windowMs,
                 )
                 HorizontalDivider(color = borderColor.copy(alpha = 0.5f))
                 SpecRow(stringResource(R.string.tm_ram_total), TaskFormat.bytes(state.ram.totalBytes))
@@ -369,6 +471,7 @@ private fun ResourceDetailPane(
                             windowLabel = windowLabel,
                             emptyLabel = emptyLabel,
                             height = 110.dp,
+                            windowMs = windowMs,
                         )
                     }
                 }
@@ -399,6 +502,7 @@ private fun ResourceDetailPane(
                         windowLabel = windowLabel,
                         emptyLabel = emptyLabel,
                         height = 160.dp,
+                        windowMs = windowMs,
                     )
                     HorizontalDivider(color = borderColor.copy(alpha = 0.5f))
                     SpecRow(stringResource(R.string.tm_gpu_model), state.gpu.modelName ?: TaskFormat.DASH)
@@ -421,6 +525,7 @@ private fun ResourceDetailPane(
                     windowLabel = windowLabel,
                     emptyLabel = emptyLabel,
                     height = 160.dp,
+                    windowMs = windowMs,
                 )
                 HorizontalDivider(color = borderColor.copy(alpha = 0.5f))
                 SpecRow(stringResource(R.string.tm_storage_total_data), TaskFormat.bytes(state.storage.totalDataBytes))
@@ -429,6 +534,7 @@ private fun ResourceDetailPane(
                 SpecRow(stringResource(R.string.tm_storage_read), TaskFormat.speedBytesPerSec(state.storage.readBytesPerSec))
                 SpecRow(stringResource(R.string.tm_storage_write), TaskFormat.speedBytesPerSec(state.storage.writeBytesPerSec))
                 SpecRow(stringResource(R.string.tm_storage_active), TaskFormat.percent(state.storage.activePercent))
+                SpecRow(stringResource(R.string.tm_storage_temp), TaskFormat.temperatureC(state.storage.temperatureC))
                 SpecRow(stringResource(R.string.tm_storage_device), state.storage.diskDeviceLabel ?: TaskFormat.DASH)
             }
 
@@ -448,6 +554,7 @@ private fun ResourceDetailPane(
                     windowLabel = windowLabel,
                     emptyLabel = emptyLabel,
                     height = 160.dp,
+                    windowMs = windowMs,
                 )
                 HorizontalDivider(color = borderColor.copy(alpha = 0.5f))
                 SpecRow(stringResource(R.string.tm_net_type), transportLabel(state.network.transport))
