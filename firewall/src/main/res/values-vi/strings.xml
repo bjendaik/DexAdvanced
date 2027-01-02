@@ -42,9 +42,12 @@
     <string name="fw_action_duplicate">Nhân bản</string>
     <string name="fw_action_delete">Xóa</string>
     <string name="fw_action_edit_apps">Chọn ứng dụng</string>
-    <string name="fw_action_close">Đóng</string>
     <string name="fw_action_confirm">Xác nhận</string>
     <string name="fw_action_unblock_now">Bỏ chặn ngay</string>
+
+    <string name="fw_tab_apps">Ứng dụng</string>
+    <string name="fw_tab_profiles">Hồ sơ</string>
+    <string name="fw_tab_routines">Lịch trình</string>
 
     <string name="fw_search_hint">Tìm tên ứng dụng hoặc package name</string>
     <string name="fw_filter_all">Tất cả (%1$d)</string>
@@ -137,16 +140,16 @@
 
     <string name="fw_tour_intro_title">Tường lửa ứng dụng</string>
     <string name="fw_tour_intro_desc">Chặn hoặc cho phép Wi-Fi và dữ liệu di động riêng từng ứng dụng qua Shizuku (UID 2000)—không dùng VPN, root hay AccessibilityService.</string>
-    <string name="fw_tour_status_title">Trạng thái &amp; thao tác</string>
-    <string name="fw_tour_status_desc">Xem nhanh Sẵn sàng / Chưa sẵn sàng và số ứng dụng bị chặn. Cảnh báo chỉ hiện khi thiếu quyền Shizuku hoặc có lỗi. Chi tiết kỹ thuật vẫn lưu trong Báo cáo lỗi TXT.</string>
+    <string name="fw_tour_status_title">Trạng thái &amp; số quy tắc</string>
+    <string name="fw_tour_status_desc">Xem nhanh Sẵn sàng / Chưa sẵn sàng / Tạm dừng và số quy tắc đang chặn. Cảnh báo chỉ hiện khi thiếu quyền Shizuku hoặc có lỗi. Chi tiết kỹ thuật vẫn lưu trong Báo cáo lỗi TXT.</string>
     <string name="fw_tour_profile_switch_title">Chuyển đổi hồ sơ Firewall</string>
-    <string name="fw_tour_profile_switch_desc">Dùng danh sách thả xuống này để chuyển nhanh giữa Mặc định và các hồ sơ đã lưu theo khác biệt tối thiểu, không xóa các quy tắc khác.</string>
+    <string name="fw_tour_profile_switch_desc">Mở tab Hồ sơ để chuyển nhanh giữa Mặc định và các hồ sơ đã lưu theo khác biệt tối thiểu, không xóa các quy tắc khác.</string>
     <string name="fw_tour_profile_manage_title">Tạo &amp; quản lý hồ sơ</string>
-    <string name="fw_tour_profile_manage_desc">Mở danh sách hồ sơ và chọn Quản lý hồ sơ để tạo, đổi tên, nhân bản hoặc xóa hồ sơ quy tắc.</string>
+    <string name="fw_tour_profile_manage_desc">Trong giao diện Hồ sơ riêng biệt, bạn có thể tạo, đổi tên, nhân bản hoặc xóa các hồ sơ quy tắc.</string>
     <string name="fw_tour_profile_edit_title">Chỉnh sửa ứng dụng của hồ sơ</string>
-    <string name="fw_tour_profile_edit_desc">Trong Quản lý hồ sơ, chọn Chọn ứng dụng để thiết lập danh sách bị chặn riêng từng hồ sơ mà vẫn giữ chặn thủ công và chặn tạm thời.</string>
+    <string name="fw_tour_profile_edit_desc">Nhấn Chọn ứng dụng trên từng thẻ hồ sơ để thiết lập danh sách bị chặn mà vẫn giữ chặn thủ công và chặn tạm thời.</string>
     <string name="fw_tour_routines_title">Chế độ &amp; Lịch trình Samsung</string>
-    <string name="fw_tour_routines_desc">Từ danh sách hồ sơ, mở Chế độ &amp; Lịch trình Samsung để bật rõ ràng các shortcut hồ sơ, tạm dừng, tiếp tục hoặc khôi phục. Intent không xác minh được luôn yêu cầu xác nhận.</string>
+    <string name="fw_tour_routines_desc">Mở tab Lịch trình để bật rõ ràng các shortcut hồ sơ, tạm dừng, tiếp tục hoặc khôi phục. Intent không xác minh được luôn yêu cầu xác nhận.</string>
     <string name="fw_tour_search_title">Tìm kiếm ứng dụng</string>
     <string name="fw_tour_search_desc">Lọc nhanh danh sách theo tên ứng dụng hoặc package name.</string>
     <string name="fw_tour_filters_title">Bộ lọc trạng thái</string>

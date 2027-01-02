@@ -1,6 +1,5 @@
 package com.dexadvanced.firewall
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,22 +10,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,14 +47,14 @@ internal fun DurationPickerDialog(
     onApplyDuration: (Int?) -> Unit,
     onUnblockNow: () -> Unit,
 ) {
-    var customMinutesText by remember { mutableStateOf("45") }
+    var customMinutesText by remember { mutableStateOf("") }
     var customError by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.fw_temp_dialog_title, app.label), maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = stringResource(R.string.fw_temp_dialog_hint),
                     style = MaterialTheme.typography.bodySmall,
@@ -69,26 +62,26 @@ internal fun DurationPickerDialog(
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     FilterChip(
                         selected = false,
-                        onClick = { onApplyDuration(15) },
+                        onClick = { onApplyDuration(TempBlockDuration.MIN_15.minutes) },
                         label = { Text(stringResource(R.string.fw_dur_15m)) },
                     )
                     FilterChip(
                         selected = false,
-                        onClick = { onApplyDuration(30) },
+                        onClick = { onApplyDuration(TempBlockDuration.MIN_30.minutes) },
                         label = { Text(stringResource(R.string.fw_dur_30m)) },
                     )
                     FilterChip(
                         selected = false,
-                        onClick = { onApplyDuration(60) },
+                        onClick = { onApplyDuration(TempBlockDuration.HOUR_1.minutes) },
                         label = { Text(stringResource(R.string.fw_dur_1h)) },
                     )
                     FilterChip(
                         selected = false,
-                        onClick = { onApplyDuration(180) },
+                        onClick = { onApplyDuration(TempBlockDuration.HOUR_3.minutes) },
                         label = { Text(stringResource(R.string.fw_dur_3h)) },
                     )
                     FilterChip(
@@ -97,8 +90,6 @@ internal fun DurationPickerDialog(
                         label = { Text(stringResource(R.string.fw_dur_manual)) },
                     )
                 }
-
-                HorizontalDivider()
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -159,207 +150,38 @@ internal fun DurationPickerDialog(
 }
 
 /**
- * Dialog managing Firewall Profiles (create, rename, edit apps, duplicate, delete, apply, return to default).
+ * Rename dialog invoked from the dedicated Firewall Profiles layout.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ProfilesManagerDialog(
-    store: FirewallStoreState,
+internal fun RenameProfileDialog(
+    initialName: String,
     onDismiss: () -> Unit,
-    onCreate: (String) -> Unit,
-    onRename: (String, String) -> Unit,
-    onEditApps: (FirewallProfile) -> Unit,
-    onDuplicate: (String) -> Unit,
-    onDelete: (String) -> Unit,
-    onApply: (String?) -> Unit,
+    onSave: (String) -> Unit,
 ) {
-    var newName by remember { mutableStateOf("") }
-    var renamingProfile by remember { mutableStateOf<FirewallProfile?>(null) }
-    var renameText by remember { mutableStateOf("") }
-
-    if (renamingProfile != null) {
-        val target = renamingProfile!!
-        AlertDialog(
-            onDismissRequest = { renamingProfile = null },
-            title = { Text(stringResource(R.string.fw_profile_rename_title)) },
-            text = {
-                OutlinedTextField(
-                    value = renameText,
-                    onValueChange = { renameText = it.take(48) },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.fw_profile_name_hint)) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                Button(
-                    enabled = renameText.trim().isNotEmpty(),
-                    onClick = {
-                        onRename(target.id, renameText.trim())
-                        renamingProfile = null
-                    },
-                ) {
-                    Text(stringResource(R.string.fw_action_save))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { renamingProfile = null }) {
-                    Text(stringResource(R.string.fw_action_cancel))
-                }
-            },
-        )
-    }
-
+    var renameText by remember(initialName) { mutableStateOf(initialName) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.fw_profile_manager_title)) },
+        title = { Text(stringResource(R.string.fw_profile_rename_title)) },
         text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedTextField(
-                        value = newName,
-                        onValueChange = { newName = it.take(48) },
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.fw_profile_name_hint)) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Button(
-                        enabled = newName.trim().isNotEmpty(),
-                        onClick = {
-                            onCreate(newName.trim())
-                            newName = ""
-                        },
-                    ) {
-                        Text(stringResource(R.string.fw_action_create))
-                    }
-                }
-
-                // Default (no active profile) option.
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.fw_profile_default),
-                            fontWeight = if (store.activeProfileId == null) FontWeight.SemiBold else FontWeight.Normal,
-                        )
-                        if (store.activeProfileId == null) {
-                            Text(
-                                text = stringResource(R.string.fw_profile_active_tag),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        } else {
-                            TextButton(onClick = { onApply(null) }) {
-                                Text(stringResource(R.string.fw_action_apply))
-                            }
-                        }
-                    }
-                }
-
-                if (store.profiles.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.fw_profile_empty),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                store.profiles.forEach { profile ->
-                    val isActive = store.activeProfileId == profile.id
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = profile.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.fw_profile_app_count, profile.blockedPackages.size),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                if (isActive) {
-                                    Text(
-                                        text = stringResource(R.string.fw_profile_active_tag),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                if (!isActive) {
-                                    TextButton(onClick = { onApply(profile.id) }) {
-                                        Text(stringResource(R.string.fw_action_apply))
-                                    }
-                                }
-                                TextButton(onClick = { onEditApps(profile) }) {
-                                    Text(stringResource(R.string.fw_action_edit_apps))
-                                }
-                                TextButton(onClick = {
-                                    renameText = profile.name
-                                    renamingProfile = profile
-                                }) {
-                                    Text(stringResource(R.string.fw_action_rename))
-                                }
-                                TextButton(onClick = { onDuplicate(profile.id) }) {
-                                    Text(stringResource(R.string.fw_action_duplicate))
-                                }
-                                TextButton(onClick = { onDelete(profile.id) }) {
-                                    Text(
-                                        text = stringResource(R.string.fw_action_delete),
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            OutlinedTextField(
+                value = renameText,
+                onValueChange = { renameText = it.take(48) },
+                singleLine = true,
+                label = { Text(stringResource(R.string.fw_profile_name_hint)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
         },
         confirmButton = {
+            Button(
+                enabled = renameText.trim().isNotEmpty(),
+                onClick = { onSave(renameText.trim()) },
+            ) {
+                Text(stringResource(R.string.fw_action_save))
+            }
+        },
+        dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.fw_action_close))
+                Text(stringResource(R.string.fw_action_cancel))
             }
         },
     )
@@ -416,19 +238,25 @@ internal fun ProfileAppPickerDialog(
                         ) {
                             Checkbox(
                                 checked = checked,
-                                onCheckedChange = { isChecked ->
-                                    selected = if (isChecked) selected + app.packageName else selected - app.packageName
+                                onCheckedChange = { c ->
+                                    selected = if (c) selected + app.packageName else selected - app.packageName
                                 },
                             )
                             Spacer(Modifier.width(6.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    app.packageName,
+                                    text = app.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = app.packageName,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -447,144 +275,6 @@ internal fun ProfileAppPickerDialog(
             }
         },
     )
-}
-
-/**
- * Samsung Modes and Routines integration dialog managing Android Dynamic Shortcuts.
- */
-@Composable
-internal fun ModesRoutinesDialog(
-    state: FirewallUiState,
-    onDismiss: () -> Unit,
-    onUpdateConfig: ((RoutineIntegrationConfig) -> RoutineIntegrationConfig) -> Unit,
-) {
-    val cfg = state.store.routineConfig
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.fw_routines_title)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.fw_routines_compat_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (!state.shortcutAvailable) {
-                    Text(
-                        text = stringResource(R.string.fw_routines_unavailable),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                } else {
-                    Text(
-                        text = stringResource(R.string.fw_routines_published_count, state.publishedShortcutCount),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-
-                RoutineToggleRow(
-                    label = stringResource(R.string.fw_routines_master_enable),
-                    checked = cfg.enabled,
-                    enabled = state.shortcutAvailable,
-                    onCheckedChange = { enabled -> onUpdateConfig { it.copy(enabled = enabled) } },
-                )
-                HorizontalDivider()
-
-                RoutineToggleRow(
-                    label = stringResource(R.string.fw_shortcut_enable_long),
-                    checked = cfg.allowEnableResume,
-                    enabled = cfg.enabled && state.shortcutAvailable,
-                    onCheckedChange = { v -> onUpdateConfig { it.copy(allowEnableResume = v) } },
-                )
-                RoutineToggleRow(
-                    label = stringResource(R.string.fw_shortcut_pause_long),
-                    checked = cfg.allowPause,
-                    enabled = cfg.enabled && state.shortcutAvailable,
-                    onCheckedChange = { v -> onUpdateConfig { it.copy(allowPause = v) } },
-                )
-                RoutineToggleRow(
-                    label = stringResource(R.string.fw_shortcut_prev_long),
-                    checked = cfg.allowRestorePrevious,
-                    enabled = cfg.enabled && state.shortcutAvailable,
-                    onCheckedChange = { v -> onUpdateConfig { it.copy(allowRestorePrevious = v) } },
-                )
-                RoutineToggleRow(
-                    label = stringResource(R.string.fw_shortcut_restore_long),
-                    checked = cfg.allowRestoreAll,
-                    enabled = cfg.enabled && state.shortcutAvailable,
-                    onCheckedChange = { v -> onUpdateConfig { it.copy(allowRestoreAll = v) } },
-                )
-
-                if (state.store.profiles.isNotEmpty()) {
-                    HorizontalDivider()
-                    Text(
-                        text = stringResource(R.string.fw_routines_profiles_header),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    state.store.profiles.forEach { profile ->
-                        val enabledForProfile = profile.id in cfg.enabledProfileIds
-                        RoutineToggleRow(
-                            label = profile.name,
-                            checked = enabledForProfile,
-                            enabled = cfg.enabled && state.shortcutAvailable,
-                            onCheckedChange = { v ->
-                                onUpdateConfig { c ->
-                                    c.copy(
-                                        enabledProfileIds = if (v) c.enabledProfileIds + profile.id
-                                        else c.enabledProfileIds - profile.id,
-                                    )
-                                }
-                            },
-                        )
-                    }
-                }
-
-                HorizontalDivider()
-                Text(
-                    text = stringResource(R.string.fw_routines_end_guide),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.fw_action_close))
-            }
-        },
-    )
-}
-
-@Composable
-private fun RoutineToggleRow(
-    label: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.width(8.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
-    }
 }
 
 /** Confirmation prompt shown when an external/unverified routine Intent cannot execute silently. */

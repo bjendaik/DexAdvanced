@@ -5,17 +5,19 @@ import com.dexadvanced.bridge.TutorialGuide
 import com.dexadvanced.bridge.TutorialStep
 
 /**
- * Multi-step first-install Guided Tour for Internet Firewall (v3).
- * Preserves all existing step IDs from v2 so completed steps are not replayed across OTA updates,
- * and adds focused steps for Temporary Block, Firewall Profiles, and Samsung Modes & Routines.
+ * Multi-step first-install Guided Tour for Internet Firewall (v4).
+ * Preserves all 15 existing step IDs from v2/v3 so completed steps are not replayed across OTA updates,
+ * and re-binds profile and Modes & Routines steps to their dedicated layout tabs.
  */
 object FirewallTutorial {
     const val GUIDE_ID = FirewallController.MODULE_ID
-    const val GUIDE_VERSION = 3
+    const val GUIDE_VERSION = 4
 
     const val ANCHOR_HEADING = "firewall:heading"
     const val ANCHOR_STATUS = "firewall:status"
-    const val ANCHOR_PROFILE = "firewall:profile"
+    const val ANCHOR_TAB_APPS = "firewall:tab_apps"
+    const val ANCHOR_TAB_PROFILES = "firewall:tab_profiles"
+    const val ANCHOR_TAB_ROUTINES = "firewall:tab_routines"
     const val ANCHOR_SEARCH = "firewall:search"
     const val ANCHOR_APP_TOGGLE = "firewall:app_toggle"
     const val ANCHOR_TEMP_BLOCK = "firewall:temp_block"
@@ -35,7 +37,7 @@ object FirewallTutorial {
     const val STEP_UNBLOCK = "fw_unblock"
     const val STEP_RESTORE = "fw_restore"
 
-    // New DEV4 step IDs.
+    // Preserved DEV4 step IDs.
     const val STEP_TEMP_BLOCK = "fw_temp_block"
     const val STEP_TEMP_DURATION = "fw_temp_duration"
     const val STEP_PROFILE_SWITCH = "fw_profile_switch"
@@ -90,28 +92,28 @@ object FirewallTutorial {
                 id = STEP_PROFILE_SWITCH,
                 title = R.string.fw_tour_profile_switch_title,
                 description = R.string.fw_tour_profile_switch_desc,
-                anchor = ANCHOR_PROFILE,
+                anchor = ANCHOR_TAB_PROFILES,
                 applicable = { isStepApplicable(STEP_PROFILE_SWITCH, supportStateProvider(), shortcutAvailableProvider()) },
             ),
             TutorialStep(
                 id = STEP_PROFILE_MANAGE,
                 title = R.string.fw_tour_profile_manage_title,
                 description = R.string.fw_tour_profile_manage_desc,
-                anchor = ANCHOR_PROFILE,
+                anchor = ANCHOR_TAB_PROFILES,
                 applicable = { isStepApplicable(STEP_PROFILE_MANAGE, supportStateProvider(), shortcutAvailableProvider()) },
             ),
             TutorialStep(
                 id = STEP_PROFILE_EDIT_APPS,
                 title = R.string.fw_tour_profile_edit_title,
                 description = R.string.fw_tour_profile_edit_desc,
-                anchor = ANCHOR_PROFILE,
+                anchor = ANCHOR_TAB_PROFILES,
                 applicable = { isStepApplicable(STEP_PROFILE_EDIT_APPS, supportStateProvider(), shortcutAvailableProvider()) },
             ),
             TutorialStep(
                 id = STEP_MODES_ROUTINES,
                 title = R.string.fw_tour_routines_title,
                 description = R.string.fw_tour_routines_desc,
-                anchor = ANCHOR_PROFILE,
+                anchor = ANCHOR_TAB_ROUTINES,
                 applicable = { isStepApplicable(STEP_MODES_ROUTINES, supportStateProvider(), shortcutAvailableProvider()) },
             ),
             TutorialStep(
@@ -167,7 +169,7 @@ object FirewallTutorial {
                 id = STEP_UNBLOCK,
                 title = R.string.fw_tour_unblock_title,
                 description = R.string.fw_tour_unblock_desc,
-                anchor = ANCHOR_APP_TOGGLE,
+                anchor = ANCHOR_TAB_APPS,
                 applicable = { isStepApplicable(STEP_UNBLOCK, supportStateProvider(), shortcutAvailableProvider()) },
             ),
             TutorialStep(

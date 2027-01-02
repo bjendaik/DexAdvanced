@@ -42,9 +42,12 @@
     <string name="fw_action_duplicate">Duplicate</string>
     <string name="fw_action_delete">Delete</string>
     <string name="fw_action_edit_apps">Edit apps</string>
-    <string name="fw_action_close">Close</string>
     <string name="fw_action_confirm">Confirm</string>
     <string name="fw_action_unblock_now">Unblock now</string>
+
+    <string name="fw_tab_apps">Apps</string>
+    <string name="fw_tab_profiles">Profiles</string>
+    <string name="fw_tab_routines">Routines</string>
 
     <string name="fw_search_hint">Search app name or package</string>
     <string name="fw_filter_all">All (%1$d)</string>
@@ -137,16 +140,16 @@
 
     <string name="fw_tour_intro_title">Internet Firewall</string>
     <string name="fw_tour_intro_desc">Block or allow Wi-Fi and mobile data per app using Shizuku (UID 2000)—no VPN, root, or AccessibilityService required.</string>
-    <string name="fw_tour_status_title">Status &amp; actions</string>
-    <string name="fw_tour_status_desc">Check Ready / Unavailable status and the blocked app count here. Warnings only appear if Shizuku permissions are missing or an error occurs. Technical details remain in the TXT Bug Report.</string>
+    <string name="fw_tour_status_title">Status &amp; rule count</string>
+    <string name="fw_tour_status_desc">Check Ready / Unavailable / Paused status and the blocked rule count here. Warnings only appear if Shizuku permissions are missing or an error occurs. Technical details remain in the TXT Bug Report.</string>
     <string name="fw_tour_profile_switch_title">Switch Firewall profiles</string>
-    <string name="fw_tour_profile_switch_desc">Use this dropdown to switch quickly between Default and your saved profiles using diff-based updates without flushing unrelated rules.</string>
+    <string name="fw_tour_profile_switch_desc">Open the Profiles tab to switch between Default and your saved profiles using diff-based updates without flushing unrelated rules.</string>
     <string name="fw_tour_profile_manage_title">Create &amp; manage profiles</string>
-    <string name="fw_tour_profile_manage_desc">Open the profile dropdown and choose Manage profiles to create, rename, duplicate, or delete rule profiles.</string>
+    <string name="fw_tour_profile_manage_desc">Inside the dedicated Profiles layout, create, rename, duplicate, or delete rule profiles.</string>
     <string name="fw_tour_profile_edit_title">Edit a profile’s apps</string>
-    <string name="fw_tour_profile_edit_desc">Inside Manage profiles, tap Edit apps to pick which unprotected apps each profile blocks while preserving your manual and temporary blocks.</string>
+    <string name="fw_tour_profile_edit_desc">Tap Edit apps on any profile card to choose which unprotected apps it blocks while preserving manual and temporary blocks.</string>
     <string name="fw_tour_routines_title">Samsung Modes &amp; Routines</string>
-    <string name="fw_tour_routines_desc">From the profile dropdown, open Samsung Modes &amp; Routines to explicitly opt in shortcuts for profiles, pause, resume, or restore. Unverified intents always ask for confirmation.</string>
+    <string name="fw_tour_routines_desc">Open the Routines tab to explicitly opt in dynamic shortcuts for profiles, pause, resume, or restore. Unverified intents always ask for confirmation.</string>
     <string name="fw_tour_search_title">Search apps</string>
     <string name="fw_tour_search_desc">Filter the list quickly by app name or package name.</string>
     <string name="fw_tour_filters_title">Filter by rule status</string>

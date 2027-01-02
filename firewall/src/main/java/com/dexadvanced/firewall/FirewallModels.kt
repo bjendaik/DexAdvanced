@@ -241,6 +241,12 @@ data class FirewallStoreState(
     }
 }
 
+enum class FirewallTab {
+    APPS,
+    PROFILES,
+    ROUTINES,
+}
+
 data class FirewallUiState(
     val probe: FirewallProbeResult = FirewallProbeResult(),
     val apps: List<FirewallAppEntry> = emptyList(),

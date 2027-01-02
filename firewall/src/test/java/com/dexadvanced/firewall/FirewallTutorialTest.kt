@@ -19,7 +19,7 @@ class FirewallTutorialTest {
         FirewallTutorial.STEP_RESTORE,
     )
 
-    private val allV3StepIds = v2StepIds + listOf(
+    private val allStepIds = v2StepIds + listOf(
         FirewallTutorial.STEP_TEMP_BLOCK,
         FirewallTutorial.STEP_TEMP_DURATION,
         FirewallTutorial.STEP_PROFILE_SWITCH,
@@ -29,11 +29,13 @@ class FirewallTutorialTest {
     )
 
     @Test
-    fun guide_hasExpectedIdentityTenAnchorsAndFifteenUniqueSteps() {
+    fun guide_hasExpectedIdentityTwelveAnchorsAndFifteenUniqueSteps() {
         val anchors = setOf(
             FirewallTutorial.ANCHOR_HEADING,
             FirewallTutorial.ANCHOR_STATUS,
-            FirewallTutorial.ANCHOR_PROFILE,
+            FirewallTutorial.ANCHOR_TAB_APPS,
+            FirewallTutorial.ANCHOR_TAB_PROFILES,
+            FirewallTutorial.ANCHOR_TAB_ROUTINES,
             FirewallTutorial.ANCHOR_SEARCH,
             FirewallTutorial.ANCHOR_APP_TOGGLE,
             FirewallTutorial.ANCHOR_TEMP_BLOCK,
@@ -42,10 +44,10 @@ class FirewallTutorialTest {
             FirewallTutorial.ANCHOR_REFRESH,
             FirewallTutorial.ANCHOR_RESTORE,
         )
-        assertEquals(10, anchors.size)
+        assertEquals(12, anchors.size)
         assertEquals("firewall", FirewallTutorial.GUIDE_ID)
-        assertEquals(3, FirewallTutorial.GUIDE_VERSION)
-        assertEquals(15, allV3StepIds.distinct().size)
+        assertEquals(4, FirewallTutorial.GUIDE_VERSION)
+        assertEquals(15, allStepIds.distinct().size)
         // Ensure all 9 v2 IDs remain exact so completed steps do not replay across OTA.
         assertEquals(
             setOf(
@@ -58,12 +60,12 @@ class FirewallTutorialTest {
 
     @Test
     fun isStepApplicable_skipsMutationAndUnavailableShortcutsCleanly() {
-        assertEquals(15, allV3StepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.READY, shortcutAvailable = true) })
-        assertEquals(14, allV3StepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.READY, shortcutAvailable = false) })
+        assertEquals(15, allStepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.READY, shortcutAvailable = true) })
+        assertEquals(14, allStepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.READY, shortcutAvailable = false) })
         assertFalse(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_MODES_ROUTINES, FirewallSupportState.READY, shortcutAvailable = false))
         assertTrue(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_PROFILE_SWITCH, FirewallSupportState.READY, shortcutAvailable = false))
 
-        assertEquals(15, allV3StepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.SHIZUKU_DISCONNECTED, shortcutAvailable = true) })
+        assertEquals(15, allStepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.SHIZUKU_DISCONNECTED, shortcutAvailable = true) })
 
         for (unsupported in listOf(
             FirewallSupportState.COMMANDS_UNSUPPORTED,
@@ -75,8 +77,8 @@ class FirewallTutorialTest {
             assertFalse(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_UNBLOCK, unsupported))
             assertFalse(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_TEMP_BLOCK, unsupported))
             assertFalse(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_TEMP_DURATION, unsupported))
-            assertEquals(11, allV3StepIds.count { FirewallTutorial.isStepApplicable(it, unsupported, shortcutAvailable = true) })
-            assertEquals(10, allV3StepIds.count { FirewallTutorial.isStepApplicable(it, unsupported, shortcutAvailable = false) })
+            assertEquals(11, allStepIds.count { FirewallTutorial.isStepApplicable(it, unsupported, shortcutAvailable = true) })
+            assertEquals(10, allStepIds.count { FirewallTutorial.isStepApplicable(it, unsupported, shortcutAvailable = false) })
         }
     }
 }
