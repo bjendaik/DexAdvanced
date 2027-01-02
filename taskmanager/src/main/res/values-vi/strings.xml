@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tm_title">Trình quản lý tác vụ</string>
+    <string name="tm_overview_open">Mở Trình quản lý tác vụ</string>
+    <string name="tm_shizuku_ready">Đã kết nối Shizuku · UID 2000</string>
+    <string name="tm_shizuku_hint">Kết nối Shizuku (ADB shell) để đọc CPU, danh sách tiến trình và buộc đóng ứng dụng.</string>
+    <string name="tm_action_manage_shizuku">Shizuku</string>
+    <string name="tm_action_refresh">Làm mới</string>
+    <string name="tm_action_clear">Xóa</string>
+    <string name="tm_action_cancel">Hủy</string>
+    <string name="tm_action_close">Đóng</string>
+    <string name="tm_action_force_stop">Buộc đóng</string>
+    <string name="tm_action_force_stop_count">Buộc đóng (%1$d)</string>
+    <string name="tm_action_select_multiple">Chọn nhiều</string>
+    <string name="tm_selected_count">Đã chọn %1$d</string>
+    <string name="tm_list_count">%1$d ứng dụng</string>
+    <string name="tm_running_tasks_count">%1$d ứng dụng · %2$d tiến trình</string>
+    <string name="tm_running_tasks_unavailable">Tác vụ đang chạy: —</string>
+    <string name="tm_data_stale">Dữ liệu cũ</string>
+
+    <string name="tm_metric_cpu">CPU</string>
+    <string name="tm_metric_ram">RAM</string>
+    <string name="tm_metric_power">Công suất</string>
+    <string name="tm_metric_unavailable">Không khả dụng</string>
+
+    <string name="tm_tab_tasks">Tác vụ</string>
+    <string name="tm_tab_performance">Hiệu năng</string>
+    <string name="tm_tab_power">Điện năng</string>
+
+    <string name="tm_search_placeholder">Tìm ứng dụng</string>
+    <string name="tm_sort_name">Tên</string>
+    <string name="tm_sort_cpu">CPU</string>
+    <string name="tm_sort_ram">RAM</string>
+    <string name="tm_sort_battery">Pin</string>
+
+    <string name="tm_col_app">Ứng dụng</string>
+    <string name="tm_col_power">Điện năng</string>
+    <string name="tm_col_action">Thao tác</string>
+
+    <string name="tm_empty_need_shizuku">Hãy kết nối Shizuku để xem ứng dụng và tiến trình đang chạy. RAM và công suất pin vẫn hoạt động ở tab Hiệu năng và Điện năng.</string>
+    <string name="tm_empty_no_match">Không tìm thấy ứng dụng phù hợp.</string>
+    <string name="tm_empty_loading">Đang đọc danh sách tiến trình…</string>
+
+    <string name="tm_protected_app">Ứng dụng được bảo vệ</string>
+    <string name="tm_protect_self">Được bảo vệ: ứng dụng chủ DexAdvanced.</string>
+    <string name="tm_protect_shizuku">Được bảo vệ: dịch vụ Shizuku.</string>
+    <string name="tm_protect_system_uid">Được bảo vệ: UID hệ thống cốt lõi.</string>
+    <string name="tm_protect_critical">Được bảo vệ: dịch vụ Android/Samsung quan trọng.</string>
+    <string name="tm_protect_launcher">Được bảo vệ: trình khởi chạy hiện tại.</string>
+    <string name="tm_protect_dex">Được bảo vệ: thành phần Samsung DeX.</string>
+    <string name="tm_protect_persistent">Được bảo vệ: ứng dụng hệ thống thường trú.</string>
+    <string name="tm_protect_shared_uid">Được bảo vệ: UID dùng chung với gói khác.</string>
+    <string name="tm_protect_multi_user">Được bảo vệ: chưa xác minh phạm vi hồ sơ người dùng.</string>
+
+    <string name="tm_dialog_stop_title">Buộc đóng ứng dụng?</string>
+    <string name="tm_dialog_batch_title">Buộc đóng %1$d ứng dụng?</string>
+    <string name="tm_dialog_stop_warning">Hoạt động nền hoặc thông báo của ứng dụng có thể bị gián đoạn. Dữ liệu và cài đặt ứng dụng không bị xóa.</string>
+    <string name="tm_batch_result_title">Kết quả buộc đóng hàng loạt</string>
+    <string name="tm_result_succeeded">Thành công (đã xác minh)</string>
+    <string name="tm_result_failed">Thất bại</string>
+    <string name="tm_result_skipped">Bỏ qua vì được bảo vệ</string>
+    <string name="tm_result_unverified">Không xác minh được / còn chạy</string>
+
+    <string name="tm_status_verified">Đã dừng</string>
+    <string name="tm_status_still_running">Vẫn đang chạy</string>
+    <string name="tm_status_unverified">Chưa xác minh</string>
+    <string name="tm_status_protected">Được bảo vệ</string>
+    <string name="tm_status_shizuku_lost">Mất kết nối Shizuku</string>
+    <string name="tm_status_failed">Thất bại</string>
+
+    <string name="tm_msg_stop_ok">Đã buộc đóng %1$s.</string>
+    <string name="tm_msg_stop_still_running">Đã gửi lệnh nhưng %1$s vẫn đang chạy.</string>
+    <string name="tm_msg_stop_unverified">Đã gửi lệnh nhưng chưa xác minh được %1$s đã dừng.</string>
+    <string name="tm_msg_stop_protected">%1$s được bảo vệ và không thể buộc đóng.</string>
+    <string name="tm_msg_stop_failed">Không thể buộc đóng %1$s.</string>
+
+    <string name="tm_detail_avg_power">Công suất TB</string>
+    <string name="tm_detail_energy">Điện năng tích lũy</string>
+    <string name="tm_detail_foreground">Tiền cảnh</string>
+    <string name="tm_detail_background">Chạy nền</string>
+    <string name="tm_detail_processes">Số tiến trình</string>
+    <string name="tm_detail_network">Mạng</string>
+    <string name="tm_detail_wakelock">Wake lock</string>
+    <string name="tm_estimated_short">ước tính</string>
+
+    <string name="tm_perf_cpu_title">CPU toàn thiết bị</string>
+    <string name="tm_perf_ram_title">RAM toàn thiết bị</string>
+    <string name="tm_perf_temp">Nhiệt độ pin</string>
+    <string name="tm_perf_processes">Tiến trình</string>
+    <string name="tm_ram_total">Tổng RAM</string>
+    <string name="tm_ram_used">Đang dùng</string>
+    <string name="tm_ram_avail">Khả dụng</string>
+    <string name="tm_cpu_src_proc_stat">TB khoảng /proc/stat</string>
+    <string name="tm_cpu_src_dumpsys">TB dumpsys cpuinfo</string>
+    <string name="tm_chart_window_60s">60 giây gần nhất</string>
+    <string name="tm_chart_no_data">Chưa có mẫu dữ liệu thực tế.</string>
+
+    <string name="tm_power_live_title">Công suất pin ròng</string>
+    <string name="tm_power_charging">Đang sạc</string>
+    <string name="tm_power_discharging">Đang xả</string>
+    <string name="tm_power_plugged_idle">Đang cắm sạc · ròng ~0 W</string>
+    <string name="tm_power_unknown">Không xác định</string>
+    <string name="tm_power_bypass_note">Đang cắm nguồn với công suất pin ròng ~0 W (đầy pin hoặc sạc nhánh/bypass). Đây chỉ là công suất qua pin, không phải tổng điện năng thiết bị.</string>
+    <string name="tm_power_voltage">Điện áp</string>
+    <string name="tm_power_current">Dòng điện</string>
+    <string name="tm_power_level">Mức pin</string>
+    <string name="tm_power_apps_title">Tiêu thụ pin theo ứng dụng</string>
+    <string name="tm_power_window">Khoảng: %1$s</string>
+    <string name="tm_power_estimate_disclaimer">Công suất mW từng ứng dụng là ước tính từ mức tiêu thụ tích lũy (mAh) của BatteryStats trong khoảng thống kê, không phải phép đo tức thời.</string>
+    <string name="tm_power_stats_reset">Phát hiện reset BatteryStats hoặc khởi động lại; đang hiển thị khoảng thống kê mới.</string>
+    <string name="tm_power_sort_mw">Công suất TB (mW)</string>
+    <string name="tm_power_sort_mah">Tích lũy (mAh)</string>
+    <string name="tm_power_unavailable">Dữ liệu BatteryStats không khả dụng trên firmware này hoặc khi chưa kết nối Shizuku.</string>
+
+    <!-- Guided Tour (9 bước) -->
+    <string name="tm_tour_intro_title">Giới thiệu Trình quản lý tác vụ</string>
+    <string name="tm_tour_intro_desc">Theo dõi CPU, RAM, công suất pin ròng và tiến trình đang chạy trên Android và Samsung DeX, không cần root hay dịch vụ nền.</string>
+    <string name="tm_tour_shizuku_title">Kết nối Shizuku</string>
+    <string name="tm_tour_shizuku_desc">Thẻ này hiển thị trạng thái Shizuku UID 2000, số tác vụ đang chạy, thời điểm cập nhật gần nhất và nút Làm mới.</string>
+    <string name="tm_tour_metrics_title">Đọc nhanh thông số chính</string>
+    <string name="tm_tour_metrics_desc">Ba thông số CPU, RAM và công suất pin ròng (W) nằm trên cùng một hàng. Dấu — cho biết firmware không cung cấp dữ liệu, không thay bằng 0.</string>
+    <string name="tm_tour_search_sort_title">Tìm kiếm và sắp xếp</string>
+    <string name="tm_tour_search_sort_desc">Lọc theo tên hoặc package name và sắp xếp theo Tên, CPU, RAM hoặc Pin. Trên Samsung DeX, có thể nhấn tiêu đề cột để sắp xếp.</string>
+    <string name="tm_tour_app_detail_title">Xem chi tiết ứng dụng</string>
+    <string name="tm_tour_app_detail_desc">Nhấn vào bất kỳ ứng dụng nào để xem CPU, RAM (ghi rõ PSS hoặc RSS), công suất ước tính, thời gian tiền cảnh/nền, số tiến trình và wake lock nếu khả dụng.</string>
+    <string name="tm_tour_force_stop_title">Buộc đóng riêng lẻ</string>
+    <string name="tm_tour_force_stop_desc">Nhấn biểu tượng dừng để xác nhận buộc đóng một ứng dụng qua Shizuku. Ứng dụng hệ thống, DexAdvanced, Shizuku, launcher, Samsung DeX và shared UID hiển thị ổ khóa và được bảo vệ.</string>
+    <string name="tm_tour_batch_stop_title">Buộc đóng hàng loạt</string>
+    <string name="tm_tour_batch_stop_desc">Nhấn Chọn nhiều để tích các ứng dụng đủ điều kiện, xem lại danh sách xác nhận và dừng tuần tự kèm báo cáo kết quả riêng.</string>
+    <string name="tm_tour_performance_title">Hiểu tab Hiệu năng</string>
+    <string name="tm_tour_performance_desc">Hiển thị biểu đồ CPU và RAM 60 giây chỉ từ dữ liệu thực tế, kèm Tổng/Đang dùng/Khả dụng, nhiệt độ pin và số tiến trình.</string>
+    <string name="tm_tour_power_title">Tab Điện năng và giới hạn ước tính</string>
+    <string name="tm_tour_power_desc">Phân biệt công suất pin ròng với tổng công suất thiết bị (khi cắm sạc/bypass). Số mW theo ứng dụng là ước tính từ BatteryStats trong khoảng thống kê.</string>
+</resources>
