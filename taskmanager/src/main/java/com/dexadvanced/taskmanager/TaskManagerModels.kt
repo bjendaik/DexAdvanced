@@ -8,6 +8,14 @@ enum class TaskTab {
     POWER,
 }
 
+enum class PerformanceResource {
+    CPU,
+    MEMORY,
+    GPU,
+    STORAGE,
+    NETWORK,
+}
+
 enum class TaskSortField {
     NAME,
     CPU,
@@ -52,13 +60,30 @@ enum class PowerFlowState {
     CHARGING,
     DISCHARGING,
     PLUGGED_IDLE,
+    IDLE,
     UNKNOWN,
+}
+
+enum class BatteryPowerMethod {
+    NONE,
+    INSTANT,
+    INSTANT_ASSUMED_MA,
+    AVERAGE,
+    CHARGE_COUNTER,
 }
 
 enum class PowerEstimateMode {
     NONE,
     CUMULATIVE_AVG,
     DELTA_INTERVAL,
+}
+
+enum class NetworkTransportType {
+    NONE,
+    WIFI,
+    CELLULAR,
+    ETHERNET,
+    OTHER,
 }
 
 enum class UserProfileBadge {
@@ -121,13 +146,22 @@ data class BatchStopSummary(
     }
 }
 
-/**
- * A single real timestamped measurement for 60-second live charts.
- * A null value records a gap when a source was temporarily unavailable (never faked as 0).
- */
+/** A single real timestamped measurement for 60-second live charts; null records a gap. */
 data class TimeSeriesPoint(
     val timestampMs: Long,
     val value: Double?,
+)
+
+/** Dual real timestamped series for Disk R/W and Network Down/Up 60-second charts. */
+data class DualSeriesPoint(
+    val timestampMs: Long,
+    val primary: Double?,
+    val secondary: Double?,
+)
+
+data class CpuCoreUsage(
+    val coreIndex: Int,
+    val usagePercent: Double,
 )
 
 data class DeviceCpuSnapshot(
@@ -136,6 +170,9 @@ data class DeviceCpuSnapshot(
     val isIntervalAverage: Boolean = true,
     val windowMs: Long? = null,
     val coreCount: Int = 0,
+    val currentFreqMhz: Double? = null,
+    val maxFreqMhz: Double? = null,
+    val perCoreUsage: List<CpuCoreUsage> = emptyList(),
     val timestampMs: Long = 0L,
 )
 
@@ -144,7 +181,59 @@ data class DeviceRamSnapshot(
     val usedBytes: Long? = null,
     val availableBytes: Long? = null,
     val usagePercent: Double? = null,
+    val buffersBytes: Long? = null,
+    val cachedBytes: Long? = null,
     val source: RamSource = RamSource.NONE,
+    val timestampMs: Long = 0L,
+)
+
+data class ZramSnapshot(
+    val available: Boolean = false,
+    val configuredBytes: Long? = null,
+    val origDataBytes: Long? = null,
+    val comprDataBytes: Long? = null,
+    val memUsedTotalBytes: Long? = null,
+    val compressionRatio: Double? = null,
+    val usagePercent: Double? = null,
+    val swapTotalBytes: Long? = null,
+    val swapUsedBytes: Long? = null,
+    val swapFreeBytes: Long? = null,
+    val deviceCount: Int = 0,
+    val timestampMs: Long = 0L,
+)
+
+data class GpuSnapshot(
+    val available: Boolean = false,
+    val modelName: String? = null,
+    val usagePercent: Double? = null,
+    val currentFreqMhz: Double? = null,
+    val maxFreqMhz: Double? = null,
+    val temperatureC: Double? = null,
+    val sourceLabel: String = "unavailable",
+    val timestampMs: Long = 0L,
+)
+
+data class StorageSnapshot(
+    val totalDataBytes: Long? = null,
+    val usedDataBytes: Long? = null,
+    val freeDataBytes: Long? = null,
+    val usagePercent: Double? = null,
+    val readBytesPerSec: Double? = null,
+    val writeBytesPerSec: Double? = null,
+    val activePercent: Double? = null,
+    val diskDeviceLabel: String? = null,
+    val ioAvailable: Boolean = false,
+    val timestampMs: Long = 0L,
+)
+
+data class NetworkSnapshot(
+    val transport: NetworkTransportType = NetworkTransportType.NONE,
+    val isVpnActive: Boolean = false,
+    val downloadBytesPerSec: Double? = null,
+    val uploadBytesPerSec: Double? = null,
+    val sessionDownloadBytes: Long = 0L,
+    val sessionUploadBytes: Long = 0L,
+    val sourceLabel: String = "TrafficStats",
     val timestampMs: Long = 0L,
 )
 
@@ -157,6 +246,7 @@ data class DeviceBatterySnapshot(
     val flowState: PowerFlowState = PowerFlowState.UNKNOWN,
     val plugged: Boolean? = null,
     val currentUnitAssumedMa: Boolean = false,
+    val currentMethod: BatteryPowerMethod = BatteryPowerMethod.NONE,
     val timestampMs: Long = 0L,
 ) {
     /**
@@ -290,6 +380,10 @@ data class TelemetryCapabilities(
     val dumpsysMeminfoReadable: Boolean = false,
     val dumpsysBatteryStatsReadable: Boolean = false,
     val psReadable: Boolean = false,
+    val zramReadable: Boolean = false,
+    val gpuReadable: Boolean = false,
+    val diskstatsReadable: Boolean = false,
+    val netDevReadable: Boolean = false,
     val userCount: Int = 1,
     val error: String = "",
 )
@@ -312,6 +406,9 @@ data class StageDiagnostics(
     val pssCount: Int = 0,
     val pssTruncated: Boolean = false,
     val pssError: String = "",
+    val resourceMs: Long = -1L,
+    val resourceBytes: Int = 0,
+    val resourceError: String = "",
     val batteryStatsMs: Long = -1L,
     val batteryStatsBytes: Int = 0,
     val batteryStatsFormat: String = "none",
@@ -332,6 +429,10 @@ data class TaskManagerUiState(
     val diagnostics: StageDiagnostics = StageDiagnostics(),
     val cpu: DeviceCpuSnapshot = DeviceCpuSnapshot(),
     val ram: DeviceRamSnapshot = DeviceRamSnapshot(),
+    val zram: ZramSnapshot = ZramSnapshot(),
+    val gpu: GpuSnapshot = GpuSnapshot(),
+    val storage: StorageSnapshot = StorageSnapshot(),
+    val network: NetworkSnapshot = NetworkSnapshot(),
     val battery: DeviceBatterySnapshot = DeviceBatterySnapshot(),
     val batteryStatsWindowMs: Long? = null,
     val batteryStatsAvailable: Boolean = false,
@@ -341,6 +442,10 @@ data class TaskManagerUiState(
     val apps: List<AppTaskEntry> = emptyList(),
     val cpuHistory: List<TimeSeriesPoint> = emptyList(),
     val ramHistory: List<TimeSeriesPoint> = emptyList(),
+    val zramHistory: List<TimeSeriesPoint> = emptyList(),
+    val gpuHistory: List<TimeSeriesPoint> = emptyList(),
+    val storageIoHistory: List<DualSeriesPoint> = emptyList(),
+    val networkHistory: List<DualSeriesPoint> = emptyList(),
     val powerHistory: List<TimeSeriesPoint> = emptyList(),
     val searchQuery: String = "",
     val sortField: TaskSortField = TaskSortField.CPU,
@@ -369,11 +474,35 @@ object TaskFormat {
     fun bytes(bytes: Long?): String {
         val b = bytes?.takeIf { it >= 0L } ?: return DASH
         val mb = b / (1024.0 * 1024.0)
-        return if (mb >= 1024.0) {
-            String.format(Locale.US, "%.2f GB", mb / 1024.0)
-        } else {
-            String.format(Locale.US, "%.0f MB", mb)
+        return when {
+            mb >= 1024.0 -> String.format(Locale.US, "%.2f GB", mb / 1024.0)
+            mb >= 1.0 -> String.format(Locale.US, "%.0f MB", mb)
+            b >= 1024L -> String.format(Locale.US, "%.0f KB", b / 1024.0)
+            else -> "$b B"
         }
+    }
+
+    fun speedBytesPerSec(bytesPerSec: Double?): String {
+        val v = bytesPerSec?.takeIf { it.isFinite() && it >= 0.0 } ?: return DASH
+        return when {
+            v >= 1_048_576.0 -> String.format(Locale.US, "%.2f MB/s", v / 1_048_576.0)
+            v >= 1024.0 -> String.format(Locale.US, "%.0f KB/s", v / 1024.0)
+            else -> String.format(Locale.US, "%.0f B/s", v)
+        }
+    }
+
+    fun mhz(value: Double?): String {
+        val v = value?.takeIf { it.isFinite() && it > 0.0 } ?: return DASH
+        return if (v >= 1000.0) {
+            String.format(Locale.US, "%.2f GHz", v / 1000.0)
+        } else {
+            String.format(Locale.US, "%.0f MHz", v)
+        }
+    }
+
+    fun ratio(value: Double?): String {
+        val v = value?.takeIf { it.isFinite() && it > 0.0 } ?: return DASH
+        return String.format(Locale.US, "%.2f:1", v)
     }
 
     fun watts(value: Double?, showSign: Boolean = false): String {

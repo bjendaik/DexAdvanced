@@ -11,6 +11,7 @@ import android.graphics.drawable.Drawable
 import android.os.Binder
 import android.os.Build
 import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,32 +21,43 @@ import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 /**
- * Dedicated Shizuku ADB shell (UID 2000) UserService v2 for Task Manager.
+ * Dedicated Shizuku ADB shell (UID 2000) UserService v3 for Task Manager.
  *
- * Key DEV2 invariants:
- * - All shell calls go through BoundedShellRunner (true start-time deadline, bounded buffer, truncation flag).
- * - Heavy dumpsys outputs (meminfo, batterystats) are parsed INSIDE UserService; only compact JSON summaries
- *   cross Binder to eliminate TransactionTooLargeException.
- * - Independent stage methods prevent a stalled or unsupported dumpsys source from blocking CPU or task list.
- * - Strict protection and post-stop verification inside UID 2000: never assumes safe if metadata queries fail
- *   or if verification `ps` returns an empty/unparseable result.
+ * Key DEV3 upgrades:
+ * - Concurrent-safe per-resource locks so slow BatteryStats/meminfo IPC never blocks CPU/GPU/Disk/Net.
+ * - Extended read-only telemetry: CPU per-core + scaling freq, ZRAM/Swap mm_stat, GPU (KGSL/devfreq + thermal),
+ *   Storage diskstats (physical devices only), and Network /proc/net/dev (excluding loopback/virtual dupes).
+ * - Rejects truncated `pm list packages -U` metadata during force-stop protection checks.
  */
 class TaskManagerUserService @JvmOverloads constructor(
     private val context: Context? = null,
 ) : ITaskManagerService.Stub() {
 
     private val ownerUid: Int = context?.applicationInfo?.uid ?: -1
-    private val stateLock = Any()
+    private val cpuLock = Any()
+    private val inventoryLock = Any()
+    private val batteryStatsLock = Any()
+    private val resourceLock = Any()
 
     private var prevTotalStat: ProcStatTicks? = null
+    private var prevCoreStats: Map<Int, ProcStatTicks> = emptyMap()
     private var prevTotalStatTimeMs: Long = 0L
     private var prevPidStats: Map<Int, ProcessStatSample> = emptyMap()
     private var prevBatteryStats: BatteryStatsSnapshot? = null
+    private var prevDiskCounters: List<SystemResourceParsers.DiskIoCounter> = emptyList()
+    private var prevDiskElapsedMs: Long = 0L
+    private var prevNetCounters: List<SystemResourceParsers.NetDevCounter> = emptyList()
+    private var prevNetElapsedMs: Long = 0L
     private var cachedInstalledApps: List<InstalledAppDescriptor> = emptyList()
     private var cachedUsers: List<AndroidUserInfo> = emptyList()
     private var cachedLaunchers: Set<String> = emptySet()
     private var lastInventoryTimeMs: Long = 0L
     private var supportsUserFlagCache: Boolean? = null
+    private var cachedGpuModel: String? = null
+    private var cachedGpuMaxMhz: Double? = null
+    private var cachedGpuThermalPath: String? = null
+    private var gpuThermalScanned = false
+    private var cachedCpuMaxMhz: Double? = null
 
     private fun enforceCaller() {
         val myUid = Process.myUid()
@@ -73,13 +85,16 @@ class TaskManagerUserService @JvmOverloads constructor(
         return runCatching { base.createPackageContext("com.android.shell", 0) }.getOrDefault(base)
     }
 
-    /** Lightweight capability probe — never runs heavy dumpsys commands. */
     override fun probeCapabilities(): String = withShellIdentity {
         val startNs = System.nanoTime()
         val procStatReadable = readProcFile("/proc/stat")?.let { TaskManagerParsers.parseProcStatTotal(it) != null } ?: false
         val procMeminfoReadable = readProcFile("/proc/meminfo")?.let { TaskManagerParsers.parseProcMeminfo(it) != null } ?: false
         val selfPidStatReadable = readProcFile("/proc/${Process.myPid()}/stat")
             ?.let { TaskManagerParsers.parseProcPidStat(Process.myPid(), it) != null } ?: false
+        val zramReadable = findZramDirs().isNotEmpty()
+        val gpuReadable = probeGpuReadable()
+        val diskstatsReadable = readProcFile("/proc/diskstats")?.let { SystemResourceParsers.parseDiskStats(it).isNotEmpty() } ?: false
+        val netDevReadable = readProcFile("/proc/net/dev")?.let { SystemResourceParsers.parseProcNetDev(it).isNotEmpty() } ?: false
         val users = readUsers()
         val coreCount = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
         val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs).coerceAtLeast(0L)
@@ -95,19 +110,22 @@ class TaskManagerUserService @JvmOverloads constructor(
             put("procStatReadable", procStatReadable)
             put("procMeminfoReadable", procMeminfoReadable)
             put("procPidStatReadable", selfPidStatReadable)
+            put("zramReadable", zramReadable)
+            put("gpuReadable", gpuReadable)
+            put("diskstatsReadable", diskstatsReadable)
+            put("netDevReadable", netDevReadable)
             put("userCount", users.size.coerceAtLeast(1))
             put("supportsUserFlag", detectUserFlagSupport())
         }.toString()
     }
 
-    /** Paginated installed apps + user profiles + active launchers (kept well under Binder limit). */
     override fun readInstalledApps(offset: Int, limit: Int): String = withShellIdentity {
         val startNs = System.nanoTime()
         val nowMs = System.currentTimeMillis()
         val safeOffset = offset.coerceAtLeast(0)
         val safeLimit = limit.coerceIn(20, 200)
 
-        val (apps, users, launchers) = synchronized(stateLock) {
+        val (apps, users, launchers) = synchronized(inventoryLock) {
             if (safeOffset == 0 && (cachedInstalledApps.isEmpty() || nowMs - lastInventoryTimeMs > 60_000L)) {
                 val freshUsers = readUsers()
                 val freshLaunchers = queryDefaultLaunchers()
@@ -153,25 +171,23 @@ class TaskManagerUserService @JvmOverloads constructor(
         }.toString()
     }
 
-    /**
-     * Fast stage: device CPU + RAM + optional `ps -A` process snapshot (only runs `ps` when requested!).
-     */
     override fun readCpuAndProcesses(includeProcesses: Boolean): String = withShellIdentity {
         val startNs = System.nanoTime()
         val nowMs = System.currentTimeMillis()
         val coreCount = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
         val bootId = readBootId()
 
-        // 1. Device CPU via /proc/stat delta.
         val procStatRaw = readProcFile("/proc/stat")
         val currentTotalStat = procStatRaw?.let { TaskManagerParsers.parseProcStatTotal(it) }
+        val currentCoreStats = procStatRaw?.let { SystemResourceParsers.parseProcStatCores(it) }.orEmpty()
         var cpuUsagePercent: Double? = null
         var cpuSource = CpuSource.NONE
         var cpuWindowMs: Long? = null
         var totalTickDelta = 0L
+        var perCoreList: List<CpuCoreUsage> = emptyList()
 
         if (currentTotalStat != null) {
-            synchronized(stateLock) {
+            synchronized(cpuLock) {
                 val prev = prevTotalStat
                 val prevTime = prevTotalStatTimeMs
                 if (prev != null && prevTime > 0L) {
@@ -182,14 +198,17 @@ class TaskManagerUserService @JvmOverloads constructor(
                         cpuSource = CpuSource.PROC_STAT_DELTA
                         cpuWindowMs = (nowMs - prevTime).coerceAtLeast(1L)
                         totalTickDelta = delta
+                        perCoreList = SystemResourceParsers.computePerCoreUsage(prevCoreStats, currentCoreStats)
                     }
                 }
                 prevTotalStat = currentTotalStat
+                prevCoreStats = currentCoreStats
                 prevTotalStatTimeMs = nowMs
             }
         }
 
-        // 2. Run `ps -A` ONLY when includeProcesses is true.
+        val (curCpuFreqMhz, maxCpuFreqMhz) = readCpuFrequencies(coreCount)
+
         var psOk = false
         var psRawLines = 0
         var psParsedCount = 0
@@ -211,7 +230,6 @@ class TaskManagerUserService @JvmOverloads constructor(
             }
         }
 
-        // 3. Per-process CPU via /proc/<pid>/stat delta (with PID-reuse protection) when available.
         val cpuByPid = HashMap<Int, Double>()
         val pidStartTimes = HashMap<Int, Long>()
         var perAppCpuSource = CpuSource.NONE
@@ -219,26 +237,21 @@ class TaskManagerUserService @JvmOverloads constructor(
 
         if (includeProcesses && cpuSource == CpuSource.PROC_STAT_DELTA && totalTickDelta > 0L && processes.isNotEmpty()) {
             val currentPidMap = HashMap<Int, ProcessStatSample>(processes.size)
-            val prevMap = synchronized(stateLock) { prevPidStats }
+            val prevMap = synchronized(cpuLock) { prevPidStats }
             for (proc in processes) {
                 val line = readProcFile("/proc/${proc.pid}/stat") ?: continue
                 val sample = TaskManagerParsers.parseProcPidStat(proc.pid, line) ?: continue
                 currentPidMap[proc.pid] = sample
                 pidStartTimes[proc.pid] = sample.startTimeTicks
                 val pct = TaskManagerParsers.computeProcessCpuPercent(prevMap[proc.pid], sample, totalTickDelta)
-                if (pct != null) {
-                    cpuByPid[proc.pid] = pct
-                }
+                if (pct != null) cpuByPid[proc.pid] = pct
             }
             if (currentPidMap.isNotEmpty()) {
-                synchronized(stateLock) { prevPidStats = currentPidMap }
-                if (cpuByPid.isNotEmpty()) {
-                    perAppCpuSource = CpuSource.PROC_STAT_DELTA
-                }
+                synchronized(cpuLock) { prevPidStats = currentPidMap }
+                if (cpuByPid.isNotEmpty()) perAppCpuSource = CpuSource.PROC_STAT_DELTA
             }
         }
 
-        // 4. Fallback `dumpsys cpuinfo` (3s strict timeout) when /proc/stat delta isn't ready/readable.
         if (cpuUsagePercent == null || (includeProcesses && perAppCpuSource == CpuSource.NONE)) {
             val cpuinfoRes = BoundedShellRunner.run(3_000L, 192 * 1024, "/system/bin/dumpsys", "cpuinfo")
             if (cpuinfoRes.exitCode == 0 && !cpuinfoRes.timedOut) {
@@ -258,8 +271,7 @@ class TaskManagerUserService @JvmOverloads constructor(
             }
         }
 
-        // 5. Device RAM via /proc/meminfo.
-        val ramSnapshot = readProcFile("/proc/meminfo")?.let { TaskManagerParsers.parseProcMeminfo(it, nowMs) }
+        val memExt = readProcFile("/proc/meminfo")?.let { SystemResourceParsers.parseMemInfoExtended(it) }
         val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs).coerceAtLeast(0L)
 
         JSONObject().apply {
@@ -274,14 +286,23 @@ class TaskManagerUserService @JvmOverloads constructor(
                 put("source", cpuSource.name)
                 put("windowMs", cpuWindowMs ?: JSONObject.NULL)
                 put("perAppSource", perAppCpuSource.name)
+                put("curFreqMhz", curCpuFreqMhz ?: JSONObject.NULL)
+                put("maxFreqMhz", maxCpuFreqMhz ?: JSONObject.NULL)
+                put("cores", JSONArray().apply {
+                    for (c in perCoreList) {
+                        put(JSONObject().put("i", c.coreIndex).put("p", c.usagePercent))
+                    }
+                })
             })
-            put("ram", ramSnapshot?.let {
+            put("ram", memExt?.takeIf { it.totalBytes != null }?.let {
                 JSONObject()
                     .put("totalBytes", it.totalBytes ?: JSONObject.NULL)
                     .put("usedBytes", it.usedBytes ?: JSONObject.NULL)
                     .put("availableBytes", it.availableBytes ?: JSONObject.NULL)
                     .put("usagePercent", it.usagePercent ?: JSONObject.NULL)
-                    .put("source", it.source.name)
+                    .put("buffersBytes", it.buffersBytes ?: JSONObject.NULL)
+                    .put("cachedBytes", it.cachedBytes ?: JSONObject.NULL)
+                    .put("source", RamSource.PROC_MEMINFO.name)
             } ?: JSONObject.NULL)
             put("includeProcesses", includeProcesses)
             if (includeProcesses) {
@@ -292,8 +313,11 @@ class TaskManagerUserService @JvmOverloads constructor(
                 put("psError", psError)
                 put("runningProcessCount", if (psOk) processes.size else JSONObject.NULL)
                 put("processes", JSONArray().apply {
-                    // Cap returned rows safely well below Binder limit.
-                    for (p in processes.take(450)) {
+                    // Prioritize standard app PIDs cleanly and keep reply safely bounded under Binder limit.
+                    val ordered = processes.sortedByDescending {
+                        (if (TaskManagerSafetyPolicy.isStandardAppUid(it.uid)) 1_000_000L else 0L) + (it.rssKb ?: 0L)
+                    }.take(550)
+                    for (p in ordered) {
                         put(
                             JSONObject()
                                 .put("pid", p.pid)
@@ -312,7 +336,115 @@ class TaskManagerUserService @JvmOverloads constructor(
         }.toString()
     }
 
-    /** Independent throttled PSS stage: parses `dumpsys meminfo` inside UserService. */
+    /**
+     * Read-only extended resources stage: ZRAM/Swap, GPU (KGSL/devfreq), Disk I/O, and Network counters.
+     * Each block fails independently without aborting the others.
+     */
+    override fun readResourceStats(
+        includeZram: Boolean,
+        includeGpu: Boolean,
+        includeDisk: Boolean,
+        includeNet: Boolean,
+    ): String = withShellIdentity {
+        val startNs = System.nanoTime()
+        val nowMs = System.currentTimeMillis()
+        val elapsedMonoMs = SystemClock.elapsedRealtime()
+
+        val root = JSONObject().put("ok", true).put("timestampMs", nowMs)
+
+        if (includeZram) {
+            val memRaw = readProcFile("/proc/meminfo").orEmpty()
+            val memExt = SystemResourceParsers.parseMemInfoExtended(memRaw)
+            val swapsRaw = readProcFile("/proc/swaps")
+            val swapZramCount = SystemResourceParsers.parseZramSwapsCount(swapsRaw)
+            val zramDirs = findZramDirs()
+            val devices = zramDirs.map { dir ->
+                val diskSize = readProcFile("${dir.path}/disksize")?.trim()?.toLongOrNull()
+                val mmStat = SystemResourceParsers.parseZramMmStat(readProcFile("${dir.path}/mm_stat"))
+                diskSize to mmStat
+            }
+            val zram = SystemResourceParsers.buildZramSnapshot(memExt, devices, swapZramCount, nowMs)
+            root.put("zram", JSONObject().apply {
+                put("available", zram.available)
+                put("configuredBytes", zram.configuredBytes ?: JSONObject.NULL)
+                put("origDataBytes", zram.origDataBytes ?: JSONObject.NULL)
+                put("comprDataBytes", zram.comprDataBytes ?: JSONObject.NULL)
+                put("memUsedTotalBytes", zram.memUsedTotalBytes ?: JSONObject.NULL)
+                put("compressionRatio", zram.compressionRatio ?: JSONObject.NULL)
+                put("usagePercent", zram.usagePercent ?: JSONObject.NULL)
+                put("swapTotalBytes", zram.swapTotalBytes ?: JSONObject.NULL)
+                put("swapUsedBytes", zram.swapUsedBytes ?: JSONObject.NULL)
+                put("swapFreeBytes", zram.swapFreeBytes ?: JSONObject.NULL)
+                put("deviceCount", zram.deviceCount)
+            })
+        }
+
+        if (includeGpu) {
+            val gpu = readGpuSnapshot(nowMs)
+            root.put("gpu", JSONObject().apply {
+                put("available", gpu.available)
+                put("modelName", gpu.modelName ?: JSONObject.NULL)
+                put("usagePercent", gpu.usagePercent ?: JSONObject.NULL)
+                put("currentFreqMhz", gpu.currentFreqMhz ?: JSONObject.NULL)
+                put("maxFreqMhz", gpu.maxFreqMhz ?: JSONObject.NULL)
+                put("temperatureC", gpu.temperatureC ?: JSONObject.NULL)
+                put("sourceLabel", gpu.sourceLabel)
+            })
+        }
+
+        if (includeDisk) {
+            val rawDisk = readProcFile("/proc/diskstats")
+            val counters = SystemResourceParsers.parseDiskStats(rawDisk)
+            val rate = synchronized(resourceLock) {
+                val r = if (prevDiskElapsedMs > 0L && elapsedMonoMs > prevDiskElapsedMs) {
+                    SystemResourceParsers.computeDiskRate(prevDiskCounters, counters, elapsedMonoMs - prevDiskElapsedMs)
+                } else {
+                    SystemResourceParsers.DiskRateResult(null, null, null)
+                }
+                if (counters.isNotEmpty()) {
+                    prevDiskCounters = counters
+                    prevDiskElapsedMs = elapsedMonoMs
+                }
+                r
+            }
+            val label = counters.joinToString(", ") { it.deviceName }.ifEmpty { null }
+            root.put("disk", JSONObject().apply {
+                put("ioAvailable", counters.isNotEmpty())
+                put("deviceLabel", label ?: JSONObject.NULL)
+                put("readBps", rate.readBytesPerSec ?: JSONObject.NULL)
+                put("writeBps", rate.writeBytesPerSec ?: JSONObject.NULL)
+                put("activePct", rate.activePercent ?: JSONObject.NULL)
+            })
+        }
+
+        if (includeNet) {
+            val rawNet = readProcFile("/proc/net/dev")
+            val counters = SystemResourceParsers.parseProcNetDev(rawNet)
+            val rate = synchronized(resourceLock) {
+                val r = if (prevNetElapsedMs > 0L && elapsedMonoMs > prevNetElapsedMs) {
+                    SystemResourceParsers.computeNetRateFromCounters(prevNetCounters, counters, elapsedMonoMs - prevNetElapsedMs)
+                } else {
+                    SystemResourceParsers.NetRateResult(null, null, 0L, 0L)
+                }
+                if (counters.isNotEmpty()) {
+                    prevNetCounters = counters
+                    prevNetElapsedMs = elapsedMonoMs
+                }
+                r
+            }
+            root.put("net", JSONObject().apply {
+                put("available", counters.isNotEmpty())
+                put("rxBps", rate.rxBytesPerSec ?: JSONObject.NULL)
+                put("txBps", rate.txBytesPerSec ?: JSONObject.NULL)
+                put("rxDelta", rate.totalRxDelta)
+                put("txDelta", rate.totalTxDelta)
+            })
+        }
+
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs).coerceAtLeast(0L)
+        root.put("elapsedMs", elapsedMs).toString()
+    }
+
     override fun readMeminfoPss(maxEntries: Int): String = withShellIdentity {
         val startNs = System.nanoTime()
         val limit = maxEntries.coerceIn(50, 300)
@@ -344,28 +476,18 @@ class TaskManagerUserService @JvmOverloads constructor(
             put("elapsedMs", elapsedMs)
             put("truncated", memRes.truncated || parsed.pssBytesByPid.size > limit)
             put("error", if (ok) "" else "meminfo_unrecognized")
-            put("byPid", JSONObject().apply {
-                for ((pid, bytes) in topByPid) put(pid.toString(), bytes)
-            })
-            put("byName", JSONObject().apply {
-                for ((name, bytes) in topByName) put(name, bytes)
-            })
+            put("byPid", JSONObject().apply { for ((pid, bytes) in topByPid) put(pid.toString(), bytes) })
+            put("byName", JSONObject().apply { for ((name, bytes) in topByName) put(name, bytes) })
         }.toString()
     }
 
-    /**
-     * Independent BatteryStats stage: parses inside UserService (checkin primary + text fallback),
-     * computes near-real-time delta power when eligible, and sends ONLY compact aggregated UID JSON.
-     * NEVER sends raw `dumpsys batterystats` over Binder.
-     */
     override fun readBatteryStatsSummary(maxEntries: Int): String = withShellIdentity {
         val startNs = System.nanoTime()
         val nowMs = System.currentTimeMillis()
         val limit = maxEntries.coerceIn(20, 200)
         val bootId = readBootId()
 
-        val prev = synchronized(stateLock) { prevBatteryStats }
-        // 1. Try compact `--checkin` format first.
+        val prev = synchronized(batteryStatsLock) { prevBatteryStats }
         val checkinRes = BoundedShellRunner.run(5_000L, 1_536 * 1024, "/system/bin/dumpsys", "batterystats", "--checkin")
         var snapshot = if (!checkinRes.timedOut && checkinRes.exitCode == 0 && checkinRes.output.isNotBlank()) {
             TaskManagerParsers.parseBatteryStatsCheckin(
@@ -387,7 +509,6 @@ class TaskManagerUserService @JvmOverloads constructor(
             )
         }
 
-        // 2. Fallback to human-readable `dumpsys batterystats` Estimated power use section if checkin gave no power data.
         val hasPowerEntries = snapshot.byUid.values.any { it.consumedMah != null || it.avgPowerMw != null }
         if (!snapshot.available || !hasPowerEntries) {
             val textRes = BoundedShellRunner.run(5_000L, 1_024 * 1024, "/system/bin/dumpsys", "batterystats")
@@ -400,14 +521,12 @@ class TaskManagerUserService @JvmOverloads constructor(
                     timestampMs = nowMs,
                     truncated = textRes.truncated,
                 )
-                if (fallback.available && fallback.byUid.isNotEmpty()) {
-                    snapshot = fallback
-                }
+                if (fallback.available && fallback.byUid.isNotEmpty()) snapshot = fallback
             }
         }
 
         if (snapshot.available) {
-            synchronized(stateLock) { prevBatteryStats = snapshot }
+            synchronized(batteryStatsLock) { prevBatteryStats = snapshot }
         }
 
         val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs).coerceAtLeast(0L)
@@ -488,12 +607,6 @@ class TaskManagerUserService @JvmOverloads constructor(
         if (ok) out.toByteArray() else null
     }
 
-    /**
-     * Re-validates package identity, UID, userId, launcher status, Samsung DeX protection,
-     * persistent flags, and shared UID inside UID 2000 right before executing `am force-stop --user`.
-     * Refuses to proceed if protection metadata queries fail.
-     * Verifies post-stop state only against a valid non-empty `ps` output.
-     */
     override fun forceStopPackage(packageName: String?, userId: Int, expectedUid: Int): String = withShellIdentity {
         val pkg = packageName?.trim().orEmpty()
         if (!TaskManagerSafetyPolicy.isValidPackageName(pkg)) {
@@ -509,9 +622,8 @@ class TaskManagerUserService @JvmOverloads constructor(
         val launchers = queryDefaultLaunchers()
 
         val pm = shellContext()?.packageManager
-        val userPkgUidsRes = BoundedShellRunner.run(4_000L, 384 * 1024, "/system/bin/pm", "list", "packages", "-U", "--user", userId.toString())
-        if (userPkgUidsRes.timedOut || userPkgUidsRes.exitCode != 0) {
-            // Never assume a package has no shared UID if querying package UIDs failed.
+        val userPkgUidsRes = BoundedShellRunner.run(4_000L, 512 * 1024, "/system/bin/pm", "list", "packages", "-U", "--user", userId.toString())
+        if (userPkgUidsRes.timedOut || userPkgUidsRes.exitCode != 0 || userPkgUidsRes.truncated) {
             return@withShellIdentity stopReply(
                 pkg,
                 userId,
@@ -519,7 +631,7 @@ class TaskManagerUserService @JvmOverloads constructor(
                 ProtectionReason.METADATA_UNVERIFIED,
                 userPkgUidsRes.exitCode,
                 -1,
-                "pm_list_failed",
+                if (userPkgUidsRes.truncated) "pm_list_truncated" else "pm_list_failed",
             )
         }
         val userPkgUids = TaskManagerParsers.parsePackagesWithUids(userPkgUidsRes.output)
@@ -590,10 +702,9 @@ class TaskManagerUserService @JvmOverloads constructor(
             return@withShellIdentity stopReply(pkg, userId, ForceStopStatus.FAILED, ProtectionReason.NONE, res.exitCode, -1, res.output.trim().take(160))
         }
 
-        // Brief settle before re-reading active processes against a VALID non-empty snapshot.
         runCatching { Thread.sleep(250L) }
         val verifyPs = runPsWithFallback()
-        if (verifyPs.timedOut || verifyPs.exitCode != 0 || verifyPs.parsed.parsedCount == 0) {
+        if (verifyPs.timedOut || verifyPs.exitCode != 0 || verifyPs.truncated || verifyPs.parsed.parsedCount == 0) {
             return@withShellIdentity stopReply(pkg, userId, ForceStopStatus.UNVERIFIED, ProtectionReason.NONE, 0, -1, "verify_ps_invalid")
         }
         val remaining = verifyPs.parsed.processes.count { it.packageName == pkg && it.userId == userId }
@@ -603,6 +714,124 @@ class TaskManagerUserService @JvmOverloads constructor(
 
     override fun destroy() {
         exitProcess(0)
+    }
+
+    private fun readCpuFrequencies(coreCount: Int): Pair<Double?, Double?> {
+        var maxCurMhz: Double? = null
+        var maxCapMhz = cachedCpuMaxMhz
+        val needMax = maxCapMhz == null
+        for (i in 0 until coreCount.coerceAtMost(16)) {
+            val cur = SystemResourceParsers.parseCpuFreqKhzToMhz(
+                readProcFile("/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq"),
+            )
+            if (cur != null && (maxCurMhz == null || cur > maxCurMhz)) maxCurMhz = cur
+            if (needMax) {
+                val cap = SystemResourceParsers.parseCpuFreqKhzToMhz(
+                    readProcFile("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq"),
+                )
+                if (cap != null && (maxCapMhz == null || cap > maxCapMhz)) maxCapMhz = cap
+            }
+        }
+        if (needMax && maxCapMhz != null) cachedCpuMaxMhz = maxCapMhz
+        return maxCurMhz to maxCapMhz
+    }
+
+    private fun findZramDirs(): List<File> = runCatching {
+        val base = File("/sys/block")
+        base.listFiles { f -> f.isDirectory && f.name.startsWith("zram") }
+            ?.sortedBy { it.name }
+            .orEmpty()
+    }.getOrDefault(emptyList())
+
+    private fun probeGpuReadable(): Boolean {
+        val kgsl = File("/sys/class/kgsl/kgsl-3d0")
+        if (kgsl.isDirectory && (
+                File(kgsl, "gpu_busy_percentage").canRead() ||
+                    File(kgsl, "gpubusy").canRead() ||
+                    File(kgsl, "clock_mhz").canRead() ||
+                    File(kgsl, "gpuclk").canRead()
+                )
+        ) {
+            return true
+        }
+        return findGpuDevfreqDir() != null
+    }
+
+    private fun findGpuDevfreqDir(): File? = runCatching {
+        File("/sys/class/devfreq").listFiles { f ->
+            f.isDirectory && (f.name.contains("gpu", ignoreCase = true) || f.name.contains("kgsl", ignoreCase = true))
+        }?.firstOrNull()
+    }.getOrNull()
+
+    private fun readGpuSnapshot(nowMs: Long): GpuSnapshot {
+        val kgsl = File("/sys/class/kgsl/kgsl-3d0")
+        if (kgsl.isDirectory) {
+            val model = cachedGpuModel ?: readProcFile("${kgsl.path}/gpu_model")?.trim()?.takeIf { it.isNotEmpty() }
+                ?.also { cachedGpuModel = it }
+            val busy = SystemResourceParsers.parsePercentNumber(readProcFile("${kgsl.path}/gpu_busy_percentage"))
+                ?: SystemResourceParsers.parseKgslBusyPair(readProcFile("${kgsl.path}/gpubusy"))
+            val curMhz = SystemResourceParsers.parseFrequencyToMhz(readProcFile("${kgsl.path}/clock_mhz"))
+                ?: SystemResourceParsers.parseFrequencyToMhz(readProcFile("${kgsl.path}/gpuclk"))
+            val maxMhz = cachedGpuMaxMhz
+                ?: SystemResourceParsers.parseFrequencyToMhz(readProcFile("${kgsl.path}/max_gpuclk"))
+                    ?.also { cachedGpuMaxMhz = it }
+            val tempC = readGpuThermalTempC()
+            if (model != null || busy != null || curMhz != null) {
+                return GpuSnapshot(
+                    available = true,
+                    modelName = model,
+                    usagePercent = busy,
+                    currentFreqMhz = curMhz,
+                    maxFreqMhz = maxMhz,
+                    temperatureC = tempC,
+                    sourceLabel = "KGSL",
+                    timestampMs = nowMs,
+                )
+            }
+        }
+        val devfreq = findGpuDevfreqDir()
+        if (devfreq != null) {
+            val curMhz = SystemResourceParsers.parseFrequencyToMhz(readProcFile("${devfreq.path}/cur_freq"))
+            val maxMhz = cachedGpuMaxMhz
+                ?: SystemResourceParsers.parseFrequencyToMhz(readProcFile("${devfreq.path}/max_freq"))
+                    ?.also { cachedGpuMaxMhz = it }
+            val busy = SystemResourceParsers.parsePercentNumber(readProcFile("${devfreq.path}/load"))
+            val tempC = readGpuThermalTempC()
+            if (curMhz != null || busy != null) {
+                return GpuSnapshot(
+                    available = true,
+                    modelName = devfreq.name,
+                    usagePercent = busy,
+                    currentFreqMhz = curMhz,
+                    maxFreqMhz = maxMhz,
+                    temperatureC = tempC,
+                    sourceLabel = "devfreq",
+                    timestampMs = nowMs,
+                )
+            }
+        }
+        return GpuSnapshot(available = false, sourceLabel = "unavailable", timestampMs = nowMs)
+    }
+
+    private fun readGpuThermalTempC(): Double? {
+        if (!gpuThermalScanned) {
+            gpuThermalScanned = true
+            runCatching {
+                File("/sys/class/thermal").listFiles { f -> f.isDirectory && f.name.startsWith("thermal_zone") }
+                    ?.forEach { zone ->
+                        val type = readProcFile("${zone.path}/type")?.trim()?.lowercase().orEmpty()
+                        if (type.startsWith("gpuss") || type == "gpu" || type.contains("gpu-thermal")) {
+                            val tempFile = "${zone.path}/temp"
+                            if (SystemResourceParsers.parseThermalTempC(readProcFile(tempFile)) != null) {
+                                cachedGpuThermalPath = tempFile
+                                return@runCatching
+                            }
+                        }
+                    }
+            }
+        }
+        val path = cachedGpuThermalPath ?: return null
+        return SystemResourceParsers.parseThermalTempC(readProcFile(path))
     }
 
     private data class PsCallResult(
@@ -618,7 +847,6 @@ class TaskManagerUserService @JvmOverloads constructor(
         if (primaryParsed.parsedCount > 0) {
             return PsCallResult(primary.exitCode, primary.timedOut, primary.truncated, primaryParsed)
         }
-        // Fallback for Toybox variants where VSZ/ARGS flags differ.
         val fallback = BoundedShellRunner.run(3_500L, 512 * 1024, "/system/bin/ps", "-A", "-o", "PID,PPID,UID,RSS,S,NAME")
         val fbParsed = if (fallback.output.isNotBlank()) TaskManagerParsers.parsePsOutputDetailed(fallback.output) else TaskManagerParsers.PsParseResult()
         return PsCallResult(fallback.exitCode, fallback.timedOut, fallback.truncated, fbParsed)
@@ -732,11 +960,10 @@ class TaskManagerUserService @JvmOverloads constructor(
             }
         }
 
-        // Secondary profiles (Work / Secure Folder / Dual Messenger).
         for (user in users) {
             if (user.userId == 0) continue
-            val res = BoundedShellRunner.run(3_500L, 384 * 1024, "/system/bin/pm", "list", "packages", "-U", "--user", user.userId.toString())
-            if (res.timedOut || res.exitCode != 0) continue
+            val res = BoundedShellRunner.run(3_500L, 512 * 1024, "/system/bin/pm", "list", "packages", "-U", "--user", user.userId.toString())
+            if (res.timedOut || res.exitCode != 0 || res.truncated) continue
             val pkgUids = TaskManagerParsers.parsePackagesWithUids(res.output)
             val uidOwners = HashMap<Int, MutableList<String>>()
             for ((pkg, uids) in pkgUids) {

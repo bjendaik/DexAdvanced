@@ -12,6 +12,7 @@
     <string name="tm_action_force_stop">Buộc đóng</string>
     <string name="tm_action_force_stop_count">Buộc đóng (%1$d)</string>
     <string name="tm_action_select_multiple">Chọn nhiều</string>
+    <string name="tm_action_retry">Thử lại</string>
     <string name="tm_selected_count">Đã chọn %1$d</string>
     <string name="tm_list_count">%1$d ứng dụng</string>
     <string name="tm_running_tasks_count">%1$d ứng dụng · %2$d tiến trình</string>
@@ -20,16 +21,14 @@
     <string name="tm_stage_connecting">Đang kết nối dịch vụ Trình quản lý tác vụ…</string>
     <string name="tm_stage_loading">Đang tải danh sách tiến trình…</string>
     <string name="tm_stage_error">Lỗi đọc dữ liệu (%1$s).</string>
-    <string name="tm_action_retry">Thử lại</string>
-    <string name="tm_protect_metadata_unverified">Được bảo vệ: chưa xác minh được UID dùng chung hoặc thông tin gói.</string>
-    <string name="tm_power_loading">Đang đọc BatteryStats…</string>
-    <string name="tm_power_mode_delta">Khoảng đo: %1$s</string>
-    <string name="tm_power_error">Không đọc được BatteryStats (%1$s).</string>
+    <string name="tm_stage_unsupported">Không được hỗ trợ trên firmware này.</string>
 
     <string name="tm_metric_cpu">CPU</string>
     <string name="tm_metric_ram">RAM</string>
     <string name="tm_metric_power">Công suất</string>
     <string name="tm_metric_unavailable">Không khả dụng</string>
+    <string name="tm_source_label">Nguồn</string>
+    <string name="tm_cores_short">nhân</string>
 
     <string name="tm_tab_tasks">Tác vụ</string>
     <string name="tm_tab_performance">Hiệu năng</string>
@@ -45,8 +44,9 @@
     <string name="tm_col_power">Điện năng</string>
     <string name="tm_col_action">Thao tác</string>
 
-    <string name="tm_empty_need_shizuku">Hãy kết nối Shizuku để xem ứng dụng và tiến trình đang chạy. RAM và công suất pin vẫn hoạt động ở tab Hiệu năng và Điện năng.</string>
-    <string name="tm_empty_no_match">Không tìm thấy ứng dụng phù hợp.</string>
+    <string name="tm_empty_need_shizuku">Hãy kết nối Shizuku để xem ứng dụng và tiến trình. RAM, dung lượng lưu trữ, tốc độ mạng và công suất pin vẫn hoạt động cục bộ.</string>
+    <string name="tm_empty_no_match">Không có ứng dụng phù hợp.</string>
+    <string name="tm_empty_no_data">Chưa có dữ liệu tiến trình.</string>
     <string name="tm_empty_loading">Đang đọc danh sách tiến trình…</string>
 
     <string name="tm_protected_app">Ứng dụng được bảo vệ</string>
@@ -59,6 +59,7 @@
     <string name="tm_protect_persistent">Được bảo vệ: ứng dụng hệ thống thường trú.</string>
     <string name="tm_protect_shared_uid">Được bảo vệ: UID dùng chung với gói khác.</string>
     <string name="tm_protect_multi_user">Được bảo vệ: chưa xác minh phạm vi hồ sơ người dùng.</string>
+    <string name="tm_protect_metadata_unverified">Được bảo vệ: chưa xác minh được UID dùng chung hoặc thông tin gói.</string>
 
     <string name="tm_dialog_stop_title">Buộc đóng ứng dụng?</string>
     <string name="tm_dialog_batch_title">Buộc đóng %1$d ứng dụng?</string>
@@ -91,15 +92,64 @@
     <string name="tm_detail_wakelock">Wake lock</string>
     <string name="tm_estimated_short">ước tính</string>
 
-    <string name="tm_perf_cpu_title">CPU toàn thiết bị</string>
-    <string name="tm_perf_ram_title">RAM toàn thiết bị</string>
+    <string name="tm_perf_cpu_title">CPU</string>
+    <string name="tm_perf_ram_title">RAM</string>
+    <string name="tm_perf_ram_zram_title">RAM &amp; ZRAM</string>
+    <string name="tm_perf_gpu_title">GPU</string>
+    <string name="tm_perf_storage_title">Bộ nhớ</string>
+    <string name="tm_perf_network_title">Mạng</string>
     <string name="tm_perf_temp">Nhiệt độ pin</string>
     <string name="tm_perf_processes">Tiến trình</string>
+    <string name="tm_perf_running_apps">Ứng dụng đang chạy</string>
+
+    <string name="tm_cpu_source_label">Nguồn CPU</string>
+    <string name="tm_cpu_freq_cur">Xung nhịp hiện tại</string>
+    <string name="tm_cpu_freq_max">Xung nhịp tối đa</string>
+    <string name="tm_cpu_cores">Số nhân CPU</string>
+    <string name="tm_cpu_per_core">Mức dùng từng nhân</string>
+    <string name="tm_cpu_src_proc_stat">TB khoảng /proc/stat</string>
+    <string name="tm_cpu_src_dumpsys">TB dumpsys cpuinfo</string>
+
     <string name="tm_ram_total">Tổng RAM</string>
     <string name="tm_ram_used">Đang dùng</string>
     <string name="tm_ram_avail">Khả dụng</string>
-    <string name="tm_cpu_src_proc_stat">TB khoảng /proc/stat</string>
-    <string name="tm_cpu_src_dumpsys">TB dumpsys cpuinfo</string>
+    <string name="tm_ram_cached">Bộ nhớ đệm</string>
+    <string name="tm_ram_buffers">Buffer</string>
+
+    <string name="tm_zram_title">ZRAM &amp; Swap</string>
+    <string name="tm_zram_configured">ZRAM cấu hình</string>
+    <string name="tm_zram_orig">Dữ liệu trước nén</string>
+    <string name="tm_zram_compr">Dữ liệu sau nén</string>
+    <string name="tm_zram_phys_used">RAM thực tế chiếm</string>
+    <string name="tm_zram_ratio">Tỷ lệ nén</string>
+    <string name="tm_zram_unavailable">Không đọc được thống kê ZRAM trên firmware này.</string>
+    <string name="tm_swap_total">Swap tổng</string>
+    <string name="tm_swap_used">Swap đã dùng</string>
+    <string name="tm_swap_free">Swap còn trống</string>
+
+    <string name="tm_gpu_model">Tên GPU</string>
+    <string name="tm_gpu_freq_cur">Xung nhịp hiện tại</string>
+    <string name="tm_gpu_freq_max">Xung nhịp tối đa</string>
+    <string name="tm_gpu_temp">Nhiệt độ GPU</string>
+    <string name="tm_gpu_unavailable">Firmware không cung cấp dữ liệu GPU qua Shizuku UID 2000.</string>
+
+    <string name="tm_storage_total_data">Phân vùng dữ liệu</string>
+    <string name="tm_storage_used_data">Đã dùng</string>
+    <string name="tm_storage_free_data">Còn trống</string>
+    <string name="tm_storage_read">Đọc</string>
+    <string name="tm_storage_write">Ghi</string>
+    <string name="tm_storage_active">Mức hoạt động</string>
+    <string name="tm_storage_device">Thiết bị khối</string>
+
+    <string name="tm_net_type">Kết nối</string>
+    <string name="tm_net_down">Tải xuống</string>
+    <string name="tm_net_up">Tải lên</string>
+    <string name="tm_net_session_down">Tổng tải xuống</string>
+    <string name="tm_net_session_up">Tổng tải lên</string>
+    <string name="tm_net_cellular">Dữ liệu di động</string>
+    <string name="tm_net_other">Khác</string>
+    <string name="tm_net_disconnected">Ngắt kết nối</string>
+
     <string name="tm_chart_window_60s">60 giây gần nhất</string>
     <string name="tm_chart_no_data">Chưa có mẫu dữ liệu thực tế.</string>
 
@@ -107,36 +157,50 @@
     <string name="tm_power_charging">Đang sạc</string>
     <string name="tm_power_discharging">Đang xả</string>
     <string name="tm_power_plugged_idle">Đang cắm sạc · ròng ~0 W</string>
+    <string name="tm_power_idle">Nghỉ</string>
     <string name="tm_power_unknown">Không xác định</string>
-    <string name="tm_power_bypass_note">Đang cắm nguồn với công suất pin ròng ~0 W (đầy pin hoặc sạc nhánh/bypass). Đây chỉ là công suất qua pin, không phải tổng điện năng thiết bị.</string>
+    <string name="tm_power_bypass_note">Đang cắm nguồn với công suất pin ròng ~0 W (đầy pin hoặc sạc nhánh/bypass). Đây chỉ là công suất qua pin, không phải tổng điện năng thiết bị hoặc công suất bộ sạc.</string>
     <string name="tm_power_voltage">Điện áp</string>
     <string name="tm_power_current">Dòng điện</string>
     <string name="tm_power_level">Mức pin</string>
     <string name="tm_power_apps_title">Tiêu thụ pin theo ứng dụng</string>
     <string name="tm_power_window">Khoảng: %1$s</string>
-    <string name="tm_power_estimate_disclaimer">Công suất ứng dụng chỉ mang tính ước tính.</string>
+    <string name="tm_power_mode_delta">Khoảng đo: %1$s</string>
+    <string name="tm_power_loading">Đang đọc BatteryStats…</string>
+    <string name="tm_power_error">Không đọc được BatteryStats (%1$s).</string>
+    <string name="tm_power_estimate_disclaimer">Công suất ứng dụng là giá trị ước tính.</string>
     <string name="tm_power_stats_reset">Phát hiện reset BatteryStats hoặc khởi động lại; đang hiển thị khoảng thống kê mới.</string>
     <string name="tm_power_sort_mw">Công suất TB (mW)</string>
     <string name="tm_power_sort_mah">Tích lũy (mAh)</string>
     <string name="tm_power_unavailable">Dữ liệu BatteryStats không khả dụng trên firmware này hoặc khi chưa kết nối Shizuku.</string>
 
-    <!-- Guided Tour (9 bước) -->
+    <!-- Guided Tour (14 bước: giữ 9 ID DEV1 + thêm 5 bước DEV3) -->
     <string name="tm_tour_intro_title">Giới thiệu Trình quản lý tác vụ</string>
-    <string name="tm_tour_intro_desc">Theo dõi CPU, RAM, công suất pin ròng và tiến trình đang chạy trên Android và Samsung DeX, không cần root hay dịch vụ nền.</string>
+    <string name="tm_tour_intro_desc">Theo dõi CPU, RAM, ZRAM, GPU, lưu trữ, mạng, công suất pin và tiến trình đang chạy trên Android và Samsung DeX không cần root.</string>
     <string name="tm_tour_shizuku_title">Kết nối Shizuku</string>
-    <string name="tm_tour_shizuku_desc">Thẻ này hiển thị trạng thái Shizuku UID 2000, số tác vụ đang chạy, thời điểm cập nhật gần nhất và nút Làm mới.</string>
-    <string name="tm_tour_metrics_title">Đọc nhanh thông số chính</string>
-    <string name="tm_tour_metrics_desc">Ba thông số CPU, RAM và công suất pin ròng (W) nằm trên cùng một hàng. Dấu — cho biết firmware không cung cấp dữ liệu, không thay bằng 0.</string>
+    <string name="tm_tour_shizuku_desc">Hiển thị trạng thái Shizuku UID 2000, giai đoạn kết nối dịch vụ, số tác vụ đang chạy, lần cập nhật cuối và nút Làm mới.</string>
+    <string name="tm_tour_metrics_title">Đọc trạng thái tổng quan</string>
+    <string name="tm_tour_metrics_desc">Ba thông số CPU, RAM và công suất pin ròng (W) nằm cân đối trên cùng hàng. Dấu — cho biết dữ liệu không khả dụng.</string>
     <string name="tm_tour_search_sort_title">Tìm kiếm và sắp xếp</string>
-    <string name="tm_tour_search_sort_desc">Lọc theo tên hoặc package name và sắp xếp theo Tên, CPU, RAM hoặc Pin. Trên Samsung DeX, có thể nhấn tiêu đề cột để sắp xếp.</string>
+    <string name="tm_tour_search_sort_desc">Lọc theo tên hoặc package và sắp xếp theo Tên, CPU, RAM hoặc Pin. Trên DeX có thể nhấn tiêu đề cột.</string>
     <string name="tm_tour_app_detail_title">Xem chi tiết ứng dụng</string>
-    <string name="tm_tour_app_detail_desc">Nhấn vào bất kỳ ứng dụng nào để xem CPU, RAM (ghi rõ PSS hoặc RSS), công suất ước tính, thời gian tiền cảnh/nền, số tiến trình và wake lock nếu khả dụng.</string>
+    <string name="tm_tour_app_detail_desc">Nhấn một dòng để xem CPU, RAM (PSS/RSS), công suất ước tính, thời gian tiền cảnh/nền, số tiến trình và wake lock nếu khả dụng.</string>
     <string name="tm_tour_force_stop_title">Buộc đóng riêng lẻ</string>
-    <string name="tm_tour_force_stop_desc">Nhấn biểu tượng dừng để xác nhận buộc đóng một ứng dụng qua Shizuku. Ứng dụng hệ thống, DexAdvanced, Shizuku, launcher, Samsung DeX và shared UID hiển thị ổ khóa và được bảo vệ.</string>
+    <string name="tm_tour_force_stop_desc">Xác nhận dừng một ứng dụng qua Shizuku. Ứng dụng hệ thống, DexAdvanced, Shizuku, launcher, DeX và shared UID có ổ khóa bảo vệ.</string>
     <string name="tm_tour_batch_stop_title">Buộc đóng hàng loạt</string>
-    <string name="tm_tour_batch_stop_desc">Nhấn Chọn nhiều để tích các ứng dụng đủ điều kiện, xem lại danh sách xác nhận và dừng tuần tự kèm báo cáo kết quả riêng.</string>
-    <string name="tm_tour_performance_title">Hiểu tab Hiệu năng</string>
-    <string name="tm_tour_performance_desc">Hiển thị biểu đồ CPU và RAM 60 giây chỉ từ dữ liệu thực tế, kèm Tổng/Đang dùng/Khả dụng, nhiệt độ pin và số tiến trình.</string>
-    <string name="tm_tour_power_title">Tab Điện năng và giới hạn ước tính</string>
-    <string name="tm_tour_power_desc">Phân biệt công suất pin ròng với tổng công suất thiết bị (khi cắm sạc/bypass). Số mW theo ứng dụng là ước tính từ BatteryStats trong khoảng thống kê.</string>
+    <string name="tm_tour_batch_stop_desc">Nhấn Chọn nhiều để chọn các ứng dụng đủ điều kiện, xem danh sách xác nhận và dừng tuần tự kèm báo cáo kết quả.</string>
+    <string name="tm_tour_performance_title">Theo dõi CPU</string>
+    <string name="tm_tour_performance_desc">Mở tab Hiệu năng để xem % CPU, xung nhịp, số nhân, mức dùng từng nhân nếu có và biểu đồ 60 giây.</string>
+    <string name="tm_tour_zram_title">Theo dõi RAM và ZRAM</string>
+    <string name="tm_tour_zram_desc">Theo dõi RAM vật lý, bộ nhớ đệm/buffer, dung lượng ZRAM trước/sau nén, RAM thực tế bị chiếm, tỷ lệ nén và swap.</string>
+    <string name="tm_tour_gpu_title">Theo dõi GPU</string>
+    <string name="tm_tour_gpu_desc">Xem % GPU, xung nhịp, tên GPU và nhiệt độ khi firmware hỗ trợ KGSL hoặc devfreq.</string>
+    <string name="tm_tour_storage_title">Theo dõi lưu trữ</string>
+    <string name="tm_tour_storage_desc">Xem dung lượng phân vùng dữ liệu cùng tốc độ đọc/ghi MB/s và mức hoạt động từ thiết bị khối vật lý.</string>
+    <string name="tm_tour_network_title">Theo dõi mạng</string>
+    <string name="tm_tour_network_desc">Theo dõi loại kết nối, tốc độ tải xuống/lên và tổng lưu lượng phiên mà không dùng VPN hay bắt gói tin.</string>
+    <string name="tm_tour_power_title">Theo dõi công suất pin</string>
+    <string name="tm_tour_power_desc">Theo dõi công suất sạc/xả ròng của pin theo thời gian thực, tách biệt với tổng công suất thiết bị.</string>
+    <string name="tm_tour_power_apps_title">Điện năng từng ứng dụng</string>
+    <string name="tm_tour_power_apps_desc">Sắp xếp BatteryStats theo mW hoặc mAh trong khoảng thống kê; công suất ứng dụng là giá trị ước tính.</string>
 </resources>

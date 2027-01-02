@@ -6,8 +6,9 @@ interface ITaskManagerService {
     String readCpuAndProcesses(boolean includeProcesses) = 3;
     String readMeminfoPss(int maxEntries) = 4;
     String readBatteryStatsSummary(int maxEntries) = 5;
-    String readAppSnapshot(String packageName, int userId) = 6;
-    byte[] loadAppIconPng(String packageName, int userId, int sizePx) = 7;
-    String forceStopPackage(String packageName, int userId, int expectedUid) = 8;
+    String readResourceStats(boolean includeZram, boolean includeGpu, boolean includeDisk, boolean includeNet) = 6;
+    String readAppSnapshot(String packageName, int userId) = 7;
+    byte[] loadAppIconPng(String packageName, int userId, int sizePx) = 8;
+    String forceStopPackage(String packageName, int userId, int expectedUid) = 9;
     void destroy() = 16777114;
 }

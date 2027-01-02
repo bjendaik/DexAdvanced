@@ -22,6 +22,6 @@ class TaskManagerTutorialTest {
         assertEquals(9, ids.size)
         assertEquals(ids.size, ids.toSet().size)
         assertEquals("taskmanager", TaskManagerTutorial.GUIDE_ID)
-        assertTrue(TaskManagerTutorial.GUIDE_VERSION >= 1)
+        assertTrue(TaskManagerTutorial.GUIDE_VERSION >= 2)
     }
 }

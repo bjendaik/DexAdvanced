@@ -241,7 +241,10 @@ internal fun TaskManagerPanel(
                     activeTab = activeTab,
                     dark = dark,
                     borderColor = cardBorder,
-                    onSelectTab = { activeTab = it },
+                    onSelectTab = {
+                        activeTab = it
+                        TaskManagerController.setActiveTab(it)
+                    },
                 )
 
                 Surface(
@@ -308,7 +311,7 @@ internal fun TaskManagerPanel(
                                 onRequestForceStop = { singleStopTarget = it },
                             )
 
-                            TaskTab.PERFORMANCE -> PerformanceTabContent(
+                            TaskTab.PERFORMANCE -> PerformanceTabHub(
                                 state = state,
                                 isWide = isWide,
                                 dark = dark,
@@ -791,16 +794,39 @@ private fun TasksTabContent(
         }
 
         if (apps.isEmpty()) {
-            Text(
-                text = if (state.searchQuery.isNotBlank()) {
-                    stringResource(R.string.tm_empty_no_match)
-                } else {
-                    stringResource(R.string.tm_empty_loading)
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 20.dp),
-            )
+            val context = LocalContext.current
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val msg = when {
+                    state.hasValidProcessSnapshot && state.searchQuery.isNotBlank() ->
+                        stringResource(R.string.tm_empty_no_match)
+                    state.loadStage == TaskLoadStage.CONNECTING ->
+                        stringResource(R.string.tm_stage_connecting)
+                    state.loadStage == TaskLoadStage.ERROR ->
+                        stringResource(R.string.tm_stage_error, state.loadError ?: "error")
+                    state.loadStage == TaskLoadStage.UNSUPPORTED ->
+                        stringResource(R.string.tm_stage_unsupported)
+                    state.loadStage == TaskLoadStage.STALE ->
+                        stringResource(R.string.tm_data_stale)
+                    state.loadStage == TaskLoadStage.LOADING || !state.hasValidProcessSnapshot ->
+                        stringResource(R.string.tm_stage_loading)
+                    else -> stringResource(R.string.tm_empty_no_data)
+                }
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (state.loadStage == TaskLoadStage.ERROR || state.loadStage == TaskLoadStage.STALE) {
+                    OutlinedButton(onClick = { TaskManagerController.refreshNow(context, forceHeavy = true) }) {
+                        Text(stringResource(R.string.tm_action_retry))
+                    }
+                }
+            }
             return@Column
         }
 
@@ -1257,6 +1283,7 @@ private fun PowerTabContent(
         PowerFlowState.CHARGING -> stringResource(R.string.tm_power_charging)
         PowerFlowState.DISCHARGING -> stringResource(R.string.tm_power_discharging)
         PowerFlowState.PLUGGED_IDLE -> stringResource(R.string.tm_power_plugged_idle)
+        PowerFlowState.IDLE -> stringResource(R.string.tm_power_idle)
         PowerFlowState.UNKNOWN -> stringResource(R.string.tm_power_unknown)
     }
 
@@ -1324,7 +1351,10 @@ private fun PowerTabContent(
         }
 
         // Per-app BatteryStats section
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier.tutorialAnchor(TaskManagerTutorial.ANCHOR_POWER_APPS),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

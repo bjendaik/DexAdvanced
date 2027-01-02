@@ -1,14 +1,25 @@
 package com.dexadvanced.taskmanager
 
+import com.chargingdisplay.data.BatteryCurrentMethod
 import kotlin.math.abs
 
 /**
- * Pure battery power computation and 60-second live history ring buffer helpers.
- * Uses Android BatteryManager standard units (mV -> V, uA -> A, P = U * I) and preserves sign:
- * positive = charging, negative = discharging.
+ * Pure battery power computation aligned 1:1 with the accepted Bypass module algorithm
+ * (`BatteryTelemetryParser.resolvePower`) using shared `charging-data` types without any
+ * direct dependency on the Bypass split.
  *
- * Does NOT blindly multiply small current readings by 1000 unless a firmware-specific exception
- * is explicitly opted in (prevents false 1000x spikes during low draw or bypass charging).
+ * Precedence:
+ * 1) CHARGE_COUNTER fallback when charging and instant current is missing/zero.
+ * 2) CURRENT_NOW (instant).
+ * 3) CURRENT_AVERAGE.
+ * 4) Source-resolved current from DeviceChargingSource.
+ *
+ * Unit safety:
+ * - Accepts mV or uV voltage (1..25 V range).
+ * - Confirms microamps whenever |raw| > 15,000 (sticky across samples).
+ * - Treats small unconfirmed values as mA only when allowed (never for positive trickle at
+ *   FULL or NOT_CHARGING, and never after microamps have been confirmed on the device).
+ * - Preserves sign (+ charging, - discharging) for Task Manager's live chart.
  */
 object TaskPowerTelemetry {
     const val HISTORY_WINDOW_MS = 60_000L
@@ -28,28 +39,177 @@ object TaskPowerTelemetry {
     fun isMicroampMagnitude(rawCurrent: Long?): Boolean =
         rawCurrent != null && abs(rawCurrent) > MAX_ASSUMED_CURRENT_MA
 
-    fun normalizeCurrentUa(
-        rawCurrent: Long?,
-        observedMicroamps: Boolean,
-        isPlugged: Boolean?,
-        isChargingStatus: Boolean,
-        allowMilliampFallback: Boolean = false,
-    ): Pair<Long?, Boolean> {
-        if (rawCurrent == null) return null to false
-        if (rawCurrent == 0L) return 0L to false
-        if (observedMicroamps || isMicroampMagnitude(rawCurrent)) {
-            return rawCurrent to false
+    fun resolvePowerReading(
+        percent: Int?,
+        voltageMv: Int?,
+        rawInstant: Long?,
+        rawAverage: Long?,
+        sourceCurrentUa: Long? = null,
+        sourceCurrentMethod: BatteryCurrentMethod? = null,
+        temperatureTenthsC: Int? = null,
+        plugged: Boolean? = null,
+        statusCharging: Boolean = false,
+        statusDischarging: Boolean = false,
+        statusFull: Boolean = false,
+        statusNotCharging: Boolean = false,
+        observedMicroamps: Boolean = false,
+        assumeMilliamps: Boolean = true,
+        timestampMs: Long = 0L,
+    ): DeviceBatterySnapshot {
+        val safeVoltageMv = normalizeVoltageMv(voltageMv)
+        val tempC = temperatureTenthsC?.let { it / 10.0 }?.takeIf { it.isFinite() && it in -40.0..120.0 }
+        val safePercent = percent?.takeIf { it in 0..100 }
+        if (safeVoltageMv == null) {
+            return DeviceBatterySnapshot(
+                percent = safePercent,
+                voltageMv = null,
+                currentUa = null,
+                signedPowerWatts = null,
+                temperatureC = tempC,
+                flowState = PowerFlowState.UNKNOWN,
+                plugged = plugged,
+                currentMethod = BatteryPowerMethod.NONE,
+                timestampMs = timestampMs,
+            )
         }
-        // Standard Android BatteryManager contract specifies microamperes (uA).
-        // Only apply a 1000x mA exception when explicitly confirmed for a specific legacy kernel.
-        val plausibleMa = abs(rawCurrent) in 1L..MAX_ASSUMED_CURRENT_MA
-        return if (allowMilliampFallback && plausibleMa && (isPlugged != null || isChargingStatus)) {
-            (rawCurrent * 1_000L) to true
-        } else {
-            rawCurrent to false
+
+        val voltageVolts = safeVoltageMv / 1_000.0
+        val microampConfirmed = observedMicroamps ||
+            isMicroampMagnitude(rawInstant) ||
+            isMicroampMagnitude(rawAverage)
+        val allowPositiveMa = !statusFull && !statusNotCharging
+
+        val currentUa: Long
+        val assumedMa: Boolean
+        val method: BatteryPowerMethod
+
+        when {
+            sourceCurrentMethod == BatteryCurrentMethod.CHARGE_COUNTER &&
+                sourceCurrentUa != null &&
+                (rawInstant == null || rawInstant == 0L) -> {
+                currentUa = sourceCurrentUa
+                assumedMa = false
+                method = BatteryPowerMethod.CHARGE_COUNTER
+            }
+            rawInstant != null -> {
+                val (scaled, wasMa) = normalizeCurrentToUaBypass(
+                    raw = rawInstant,
+                    microampConfirmed = microampConfirmed,
+                    assumeMilliamps = assumeMilliamps,
+                    allowPositiveMilliampAssumption = allowPositiveMa,
+                )
+                currentUa = scaled
+                assumedMa = wasMa
+                method = if (wasMa) BatteryPowerMethod.INSTANT_ASSUMED_MA else BatteryPowerMethod.INSTANT
+            }
+            rawAverage != null -> {
+                val (scaled, wasMa) = normalizeCurrentToUaBypass(
+                    raw = rawAverage,
+                    microampConfirmed = microampConfirmed,
+                    assumeMilliamps = assumeMilliamps,
+                    allowPositiveMilliampAssumption = allowPositiveMa,
+                )
+                currentUa = scaled
+                assumedMa = wasMa
+                method = BatteryPowerMethod.AVERAGE
+            }
+            sourceCurrentUa != null -> {
+                if (sourceCurrentMethod == BatteryCurrentMethod.INSTANT_ASSUMED_MA ||
+                    sourceCurrentMethod == BatteryCurrentMethod.CHARGE_COUNTER
+                ) {
+                    currentUa = sourceCurrentUa
+                    assumedMa = sourceCurrentMethod == BatteryCurrentMethod.INSTANT_ASSUMED_MA
+                    method = if (assumedMa) BatteryPowerMethod.INSTANT_ASSUMED_MA else BatteryPowerMethod.CHARGE_COUNTER
+                } else {
+                    val (scaled, wasMa) = normalizeCurrentToUaBypass(
+                        raw = sourceCurrentUa,
+                        microampConfirmed = microampConfirmed,
+                        assumeMilliamps = assumeMilliamps,
+                        allowPositiveMilliampAssumption = allowPositiveMa,
+                    )
+                    currentUa = scaled
+                    assumedMa = wasMa
+                    method = when (sourceCurrentMethod) {
+                        BatteryCurrentMethod.AVERAGE -> BatteryPowerMethod.AVERAGE
+                        else -> if (wasMa) BatteryPowerMethod.INSTANT_ASSUMED_MA else BatteryPowerMethod.INSTANT
+                    }
+                }
+            }
+            else -> {
+                return DeviceBatterySnapshot(
+                    percent = safePercent,
+                    voltageMv = safeVoltageMv,
+                    currentUa = null,
+                    signedPowerWatts = null,
+                    temperatureC = tempC,
+                    flowState = PowerFlowState.UNKNOWN,
+                    plugged = plugged,
+                    currentMethod = BatteryPowerMethod.NONE,
+                    timestampMs = timestampMs,
+                )
+            }
         }
+
+        val absWatts = voltageVolts * (abs(currentUa.toDouble()) / 1_000_000.0)
+        if (!absWatts.isFinite() || absWatts < 0.0 || absWatts > MAX_PLAUSIBLE_WATTS) {
+            return DeviceBatterySnapshot(
+                percent = safePercent,
+                voltageMv = safeVoltageMv,
+                currentUa = null,
+                signedPowerWatts = null,
+                temperatureC = tempC,
+                flowState = PowerFlowState.UNKNOWN,
+                plugged = plugged,
+                currentMethod = BatteryPowerMethod.NONE,
+                timestampMs = timestampMs,
+            )
+        }
+
+        val flowState: PowerFlowState
+        val signedWatts: Double
+        when {
+            currentUa == 0L || absWatts < IDLE_THRESHOLD_WATTS -> {
+                flowState = if (plugged == true) PowerFlowState.PLUGGED_IDLE else PowerFlowState.IDLE
+                signedWatts = 0.0
+            }
+            currentUa > 0L -> {
+                flowState = PowerFlowState.CHARGING
+                signedWatts = absWatts
+            }
+            else -> {
+                flowState = PowerFlowState.DISCHARGING
+                signedWatts = -absWatts
+            }
+        }
+
+        return DeviceBatterySnapshot(
+            percent = safePercent,
+            voltageMv = safeVoltageMv,
+            currentUa = currentUa,
+            signedPowerWatts = signedWatts,
+            temperatureC = tempC,
+            flowState = flowState,
+            plugged = plugged,
+            currentUnitAssumedMa = assumedMa,
+            currentMethod = method,
+            timestampMs = timestampMs,
+        )
     }
 
+    private fun normalizeCurrentToUaBypass(
+        raw: Long,
+        microampConfirmed: Boolean,
+        assumeMilliamps: Boolean,
+        allowPositiveMilliampAssumption: Boolean,
+    ): Pair<Long, Boolean> {
+        if (raw == 0L) return 0L to false
+        if (abs(raw) > MAX_ASSUMED_CURRENT_MA) return raw to false
+        if (microampConfirmed || !assumeMilliamps) return raw to false
+        if (raw > 0L && !allowPositiveMilliampAssumption) return raw to false
+        return (raw * 1_000L) to true
+    }
+
+    /** Backwards-compatible helper used by tests and callers passing a single raw current. */
     fun computeBatterySnapshot(
         percent: Int?,
         rawVoltage: Int?,
@@ -61,48 +221,23 @@ object TaskPowerTelemetry {
         statusFull: Boolean,
         observedMicroamps: Boolean,
         timestampMs: Long,
-        allowMilliampFallback: Boolean = false,
-    ): DeviceBatterySnapshot {
-        val voltageMv = normalizeVoltageMv(rawVoltage)
-        val (currentUa, assumedMa) = normalizeCurrentUa(
-            rawCurrent = rawCurrent,
-            observedMicroamps = observedMicroamps,
-            isPlugged = plugged,
-            isChargingStatus = statusCharging,
-            allowMilliampFallback = allowMilliampFallback,
-        )
-        val tempC = temperatureTenthsC?.let { it / 10.0 }?.takeIf { it in -40.0..120.0 }
-        val safePercent = percent?.takeIf { it in 0..100 }
-
-        val signedWatts = if (voltageMv != null && currentUa != null) {
-            val w = (voltageMv.toDouble() / 1_000.0) * (currentUa.toDouble() / 1_000_000.0)
-            w.takeIf { it.isFinite() && abs(it) <= MAX_PLAUSIBLE_WATTS }
-        } else {
-            null
-        }
-
-        val flowState = when {
-            signedWatts != null && signedWatts > IDLE_THRESHOLD_WATTS -> PowerFlowState.CHARGING
-            signedWatts != null && signedWatts < -IDLE_THRESHOLD_WATTS -> PowerFlowState.DISCHARGING
-            plugged == true && (statusFull || (signedWatts != null && abs(signedWatts) <= IDLE_THRESHOLD_WATTS)) ->
-                PowerFlowState.PLUGGED_IDLE
-            statusCharging -> PowerFlowState.CHARGING
-            statusDischarging -> PowerFlowState.DISCHARGING
-            else -> PowerFlowState.UNKNOWN
-        }
-
-        return DeviceBatterySnapshot(
-            percent = safePercent,
-            voltageMv = voltageMv,
-            currentUa = currentUa,
-            signedPowerWatts = signedWatts,
-            temperatureC = tempC,
-            flowState = flowState,
-            plugged = plugged,
-            currentUnitAssumedMa = assumedMa,
-            timestampMs = timestampMs,
-        )
-    }
+        allowMilliampFallback: Boolean = true,
+        statusNotCharging: Boolean = false,
+    ): DeviceBatterySnapshot = resolvePowerReading(
+        percent = percent,
+        voltageMv = rawVoltage,
+        rawInstant = rawCurrent,
+        rawAverage = null,
+        temperatureTenthsC = temperatureTenthsC,
+        plugged = plugged,
+        statusCharging = statusCharging,
+        statusDischarging = statusDischarging,
+        statusFull = statusFull,
+        statusNotCharging = statusNotCharging,
+        observedMicroamps = observedMicroamps,
+        assumeMilliamps = allowMilliampFallback,
+        timestampMs = timestampMs,
+    )
 
     /**
      * Appends a real sample and trims entries older than [windowMs].
@@ -113,6 +248,23 @@ object TaskPowerTelemetry {
         point: TimeSeriesPoint,
         windowMs: Long = HISTORY_WINDOW_MS,
     ): List<TimeSeriesPoint> {
+        val cutoff = point.timestampMs - windowMs
+        return buildList(existing.size + 1) {
+            for (item in existing) {
+                if (item.timestampMs >= cutoff && item.timestampMs <= point.timestampMs) {
+                    add(item)
+                }
+            }
+            add(point)
+        }
+    }
+
+    /** Same as [appendHistory] for dual-series charts (Disk R/W, Network Down/Up). */
+    fun appendDualHistory(
+        existing: List<DualSeriesPoint>,
+        point: DualSeriesPoint,
+        windowMs: Long = HISTORY_WINDOW_MS,
+    ): List<DualSeriesPoint> {
         val cutoff = point.timestampMs - windowMs
         return buildList(existing.size + 1) {
             for (item in existing) {

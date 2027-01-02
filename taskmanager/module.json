@@ -5,39 +5,41 @@
     "en": "Task Manager",
     "vi": "Trình quản lý tác vụ"
   },
-  "version": "0.1.0-dev.2",
+  "version": "0.1.0-dev.3",
   "releaseNotes": {
-    "version": "0.1.0-dev.2",
+    "version": "0.1.0-dev.3",
     "releaseDate": "2027-01-02",
     "translations": {
       "en": {
         "features": [
-          "Added staged non-blocking telemetry loading (connect -> paginated inventory -> fast CPU/ps -> throttled PSS -> independent BatteryStats summary) with explicit Connecting, Loading, Ready, Stale, Error (+ Retry), and Unsupported states.",
-          "Added human-readable `dumpsys batterystats` fallback parser and near-real-time delta-interval power estimation when consecutive snapshots share the same reset cycle."
+          "Aligned battery power calculation 1:1 with the accepted Bypass module algorithm via shared `charging-data` `DeviceChargingSource` (CURRENT_NOW, CURRENT_AVERAGE, Charge Counter fallback, mA/uA & mV/uV handling, FULL/NOT_CHARGING trickle protection, signed flow).",
+          "Upgraded the Performance tab with CPU (total, clocks, core count, per-core bars), RAM & ZRAM (compressed/original/physical RAM, ratio, swap), GPU (KGSL/devfreq + thermal when exposed), Storage (data partition + physical block R/W MB/s), and Network (transport, download/upload, session totals) with 60s charts.",
+          "Added responsive phone sparkline cards (tap for detail sheet) and a Samsung DeX split-view master-detail Performance layout.",
+          "Expanded Guided Tour to v2 (preserving all 9 DEV1 step IDs plus ZRAM, GPU, Storage, Network, and Per-app Power steps)."
         ],
         "fixes": [
-          "Fixed infinite loading by replacing blocking stdout reads with BoundedShellRunner (real start-time deadline timeout, capped output, truncation detection, and clean stream teardown).",
-          "Eliminated raw BatteryStats Binder transfers by parsing `dumpsys batterystats` and `dumpsys meminfo` inside UserService v2 and paginating installed app inventory to prevent TransactionTooLargeException.",
-          "Decoupled local battery power and ActivityManager RAM polling from Shizuku IPC, gated `ps -A` behind its own 3.5s cadence, and stopped multiplying small Android BatteryManager current readings by 1000x.",
-          "Hardened force-stop safety so failures in `pm list packages -U` or empty verification `ps` outputs never assume safety or falsely report success, and enforced UID alignment during process aggregation."
+          "Fixed Tasks tab empty-state branch that still displayed loading during ERROR/UNSUPPORTED states; added explicit Connecting, Loading, Error (+ Retry), Unsupported, Stale, No data, and No match states.",
+          "Decoupled Shizuku IPC across independent concurrent lanes (`bindMutex` only) so slow BatteryStats/meminfo calls no longer stall CPU, GPU, disk, network, or process updates.",
+          "Hardened force-stop safety to reject truncated `pm list packages -U` metadata and keep `STALE` status instead of reporting `READY` on fresh `ps` failures."
         ],
         "improvements": [
-          "Shortened Power tab disclaimer to 'App power values are estimates only.', avoided displaying 0 apps before a valid snapshot, and expanded redacted TXT diagnostics with per-stage timing, payload byte sizes, truncation flags, and BatteryStats format."
+          "Shortened Power tab note to 'App power values are estimates.', throttled hidden-tab resource polling (1.5s active / 5s hidden), and expanded redacted TXT diagnostics with ZRAM/GPU/disk/net capabilities and battery power method."
         ]
       },
       "vi": {
         "features": [
-          "Tách quy trình tải dữ liệu thành các giai đoạn độc lập (kết nối -> danh sách gói phân trang -> CPU/ps nhanh -> PSS tiết lưu -> BatteryStats độc lập) với trạng thái rõ ràng: Đang kết nối, Đang tải, Sẵn sàng, Dữ liệu cũ, Lỗi (+ Thử lại), Không được hỗ trợ.",
-          "Bổ sung parser dự phòng cho `dumpsys batterystats` dạng văn bản và tính công suất ước tính gần thời gian thực từ chênh lệch giữa hai snapshot cùng chu kỳ."
+          "Đồng bộ 1:1 thuật toán tính công suất pin với module Bypass đã nghiệm thu thông qua `DeviceChargingSource` dùng chung (`CURRENT_NOW`, `CURRENT_AVERAGE`, fallback Charge Counter, nhận diện mA/µA và mV/µV, bảo vệ dòng nhỏ khi đầy/không sạc, giữ dấu sạc/xả).",
+          "Nâng cấp tab Hiệu năng với CPU (tổng, xung nhịp, số nhân, mức dùng từng nhân), RAM & ZRAM (dữ liệu trước/sau nén, RAM thực tế chiếm, tỷ lệ nén, swap), GPU (KGSL/devfreq + nhiệt độ khi hỗ trợ), Bộ nhớ lưu trữ (phân vùng dữ liệu + đọc/ghi MB/s từ thiết bị khối vật lý) và Mạng (loại kết nối, tải xuống/lên, tổng phiên) kèm biểu đồ 60 giây.",
+          "Bổ sung thẻ thu gọn có sparkline trên điện thoại (nhấn để xem chi tiết) và bố cục split-view danh sách trái / biểu đồ phải trên Samsung DeX.",
+          "Mở rộng Guided Tour lên v2 (giữ nguyên 9 ID bước DEV1 và thêm các bước ZRAM, GPU, Lưu trữ, Mạng và Điện năng từng ứng dụng)."
         ],
         "fixes": [
-          "Sửa lỗi treo tải vô hạn bằng BoundedShellRunner (tính timeout ngay khi khởi chạy tiến trình, giới hạn đầu ra, phát hiện cắt dữ liệu và giải phóng tài nguyên an toàn).",
-          "Chấm dứt truyền raw BatteryStats qua Binder bằng cách phân tích `dumpsys batterystats` và `dumpsys meminfo` ngay trong UserService v2 và phân trang danh sách ứng dụng để tránh TransactionTooLargeException.",
-          "Tách vòng cập nhật công suất pin và RAM cục bộ khỏi Shizuku IPC, chỉ chạy `ps -A` theo chu kỳ 3.5 giây và bỏ cơ chế tự nhân 1000 lần cho dòng điện thấp từ Android BatteryManager.",
-          "Siết chặt an toàn buộc đóng: từ chối khi lỗi đọc `pm list packages -U`, không báo thành công nếu kết quả `ps` xác minh rỗng/lỗi và đối chiếu đúng UID khi gộp tiến trình."
+          "Sửa nhánh trạng thái rỗng tab Tác vụ từng hiển thị nhầm thông báo đang tải khi đã lỗi; phân biệt rõ Đang kết nối, Đang tải, Lỗi (+ Thử lại), Không hỗ trợ, Dữ liệu cũ, Chưa có dữ liệu và Không khớp tìm kiếm.",
+          "Tách các luồng IPC Shizuku độc lập (chỉ khóa `bindMutex` khi kết nối) để truy vấn BatteryStats/meminfo chậm không chặn CPU, GPU, lưu trữ, mạng hay danh sách tiến trình.",
+          "Từ chối buộc đóng nếu output `pm list packages -U` bị cắt ngắn và đánh dấu `Dữ liệu cũ` khi lần đọc `ps` mới thất bại thay vì giữ `Sẵn sàng`."
         ],
         "improvements": [
-          "Rút gọn dòng giải thích tab Điện năng thành 'Công suất ứng dụng chỉ mang tính ước tính.', không hiển thị 0 ứng dụng khi chưa có snapshot hợp lệ và bổ sung chẩn đoán TXT ẩn danh cho từng giai đoạn (thời gian, kích thước payload, cờ cắt dữ liệu, định dạng BatteryStats)."
+          "Rút gọn ghi chú tab Điện năng thành 'Công suất ứng dụng là giá trị ước tính.', giảm tần suất đọc tài nguyên khi tab Hiệu năng ẩn (1.5s khi mở / 5s khi ẩn) và mở rộng Báo cáo lỗi TXT ẩn danh với cờ ZRAM/GPU/disk/net cùng phương thức đo công suất."
         ]
       }
     }
@@ -46,10 +48,10 @@
   "distributionApproved": true,
   "category": "other",
   "iconName": "ic_taskmanager",
-  "description": "Monitor device CPU, RAM, battery power, and per-app processes with safe Shizuku force-stop controls.",
+  "description": "Monitor device CPU, RAM, ZRAM, GPU, storage, network, battery power, and per-app processes with safe Shizuku force-stop controls.",
   "descriptionTranslations": {
-    "en": "Monitor device CPU, RAM, battery power, and per-app processes with safe Shizuku force-stop controls.",
-    "vi": "Theo dõi CPU, RAM, công suất pin và tiến trình từng ứng dụng kèm buộc đóng an toàn qua Shizuku."
+    "en": "Monitor device CPU, RAM, ZRAM, GPU, storage, network, battery power, and per-app processes with safe Shizuku force-stop controls.",
+    "vi": "Theo dõi CPU, RAM, ZRAM, GPU, bộ nhớ, mạng, công suất pin và tiến trình ứng dụng kèm buộc đóng an toàn qua Shizuku."
   },
   "minSdk": 31,
   "minCoreApiVersion": 2,

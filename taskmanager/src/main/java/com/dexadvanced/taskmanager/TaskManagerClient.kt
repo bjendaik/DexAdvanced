@@ -22,18 +22,19 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Serialized non-daemon Shizuku UserService v2 client for Task Manager.
- * Splits IPC into small bounded per-stage calls and records exact payload byte sizes and timings.
+ * Concurrent-lane Shizuku UserService v3 client for Task Manager.
+ * Only service binding/unbinding is serialized by [bindMutex], allowing fast CPU/GPU/Disk/Net IPC calls
+ * to execute in parallel with slow BatteryStats/PSS dumps on Binder's thread pool.
  */
 object TaskManagerClient {
     const val MODULE_ID = "taskmanager"
     private const val PROCESS_SUFFIX = "taskmanager"
-    private const val SERVICE_VERSION = 2
+    private const val SERVICE_VERSION = 3
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val MAX_BIND_ATTEMPTS = 2
     private const val RETRY_SETTLE_MS = 250L
 
-    private val sessionMutex = Mutex()
+    private val bindMutex = Mutex()
     private val refLock = Any()
 
     @Volatile private var boundArgs: Shizuku.UserServiceArgs? = null
@@ -56,7 +57,7 @@ object TaskManagerClient {
     fun lastBindElapsedMs(): Long = lastBindMs
 
     suspend fun probeCapabilities(context: Context): Pair<TelemetryCapabilities, IpcCallResult> {
-        val res = callJson(context) { it.probeCapabilities() }
+        val res = callJson(context, timeoutMs = 6_000L) { it.probeCapabilities() }
         val j = res.json
         if (!res.ok || j == null) {
             return TelemetryCapabilities(probed = false, error = res.error) to res
@@ -70,21 +71,35 @@ object TaskManagerClient {
             procStatReadable = j.optBoolean("procStatReadable", false),
             procMeminfoReadable = j.optBoolean("procMeminfoReadable", false),
             procPidStatReadable = j.optBoolean("procPidStatReadable", false),
+            zramReadable = j.optBoolean("zramReadable", false),
+            gpuReadable = j.optBoolean("gpuReadable", false),
+            diskstatsReadable = j.optBoolean("diskstatsReadable", false),
+            netDevReadable = j.optBoolean("netDevReadable", false),
             userCount = j.optInt("userCount", 1),
         ) to res
     }
 
     suspend fun readInstalledAppsPage(context: Context, offset: Int, limit: Int): IpcCallResult =
-        callJson(context) { it.readInstalledApps(offset, limit) }
+        callJson(context, timeoutMs = 8_000L) { it.readInstalledApps(offset, limit) }
 
     suspend fun readCpuAndProcesses(context: Context, includeProcesses: Boolean): IpcCallResult =
-        callJson(context) { it.readCpuAndProcesses(includeProcesses) }
+        callJson(context, timeoutMs = 6_000L) { it.readCpuAndProcesses(includeProcesses) }
+
+    suspend fun readResourceStats(
+        context: Context,
+        includeZram: Boolean,
+        includeGpu: Boolean,
+        includeDisk: Boolean,
+        includeNet: Boolean,
+    ): IpcCallResult = callJson(context, timeoutMs = 5_000L) {
+        it.readResourceStats(includeZram, includeGpu, includeDisk, includeNet)
+    }
 
     suspend fun readMeminfoPss(context: Context, maxEntries: Int = 200): IpcCallResult =
-        callJson(context) { it.readMeminfoPss(maxEntries) }
+        callJson(context, timeoutMs = 7_000L) { it.readMeminfoPss(maxEntries) }
 
     suspend fun readBatteryStatsSummary(context: Context, maxEntries: Int = 150): IpcCallResult =
-        callJson(context) { it.readBatteryStatsSummary(maxEntries) }
+        callJson(context, timeoutMs = 9_000L) { it.readBatteryStatsSummary(maxEntries) }
 
     suspend fun forceStopPackage(
         context: Context,
@@ -100,7 +115,7 @@ object TaskManagerClient {
                 detail = "shizuku_not_ready",
             )
         }
-        val res = callJson(context) { it.forceStopPackage(packageName, userId, expectedUid) }
+        val res = callJson(context, timeoutMs = 10_000L) { it.forceStopPackage(packageName, userId, expectedUid) }
         val j = res.json ?: return ForceStopResult(
             packageName = packageName,
             userId = userId,
@@ -131,22 +146,23 @@ object TaskManagerClient {
         }
     }
 
-    suspend fun loadAppIconPng(context: Context, packageName: String, userId: Int, sizePx: Int = 72): ByteArray? =
-        sessionMutex.withLock {
-            if (ShizukuAccess.status() != ShizukuStatus.READY) return@withLock null
-            val app = context.applicationContext ?: context
-            val connected = ensureConnectedLocked(app) as? BindOutcome.Connected ?: return@withLock null
-            try {
+    suspend fun loadAppIconPng(context: Context, packageName: String, userId: Int, sizePx: Int = 72): ByteArray? {
+        if (ShizukuAccess.status() != ShizukuStatus.READY) return null
+        val app = context.applicationContext ?: context
+        val connected = bindMutex.withLock { ensureConnectedLocked(app) } as? BindOutcome.Connected ?: return null
+        return try {
+            withTimeoutOrNull(3_000L) {
                 withContext(Dispatchers.IO) { connected.service.loadAppIconPng(packageName, userId, sizePx) }
-            } catch (_: DeadObjectException) {
-                clearCachedReferences()
-                null
-            } catch (_: Throwable) {
-                null
             }
+        } catch (_: DeadObjectException) {
+            clearCachedReferences()
+            null
+        } catch (_: Throwable) {
+            null
         }
+    }
 
-    suspend fun disconnect() = sessionMutex.withLock {
+    suspend fun disconnect() = bindMutex.withLock {
         stopLocked()
     }
 
@@ -155,59 +171,59 @@ object TaskManagerClient {
         data class Failed(val reason: String) : BindOutcome
     }
 
-    private suspend fun callJson(context: Context, block: (ITaskManagerService) -> String?): IpcCallResult =
-        sessionMutex.withLock {
-            val startMs = System.currentTimeMillis()
-            if (ShizukuAccess.status() != ShizukuStatus.READY) {
-                lastBindDiag = "shizuku_${ShizukuAccess.status().name.lowercase()}"
-                return@withLock IpcCallResult(ok = false, error = lastBindDiag, elapsedMs = 0L)
-            }
-            val app = context.applicationContext ?: context
-            val connected = ensureConnectedLocked(app) as? BindOutcome.Connected
-                ?: return@withLock IpcCallResult(
-                    ok = false,
-                    error = lastBindDiag,
-                    elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L),
-                )
-            try {
-                val raw = withContext(Dispatchers.IO) { block(connected.service) }
-                val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
-                if (raw.isNullOrBlank()) {
-                    return@withLock IpcCallResult(ok = false, error = "empty_ipc_reply", elapsedMs = elapsed)
-                }
-                val bytes = raw.toByteArray(StandardCharsets.UTF_8).size
-                val parsed = JSONObject(raw)
-                IpcCallResult(
-                    ok = parsed.optBoolean("ok", true),
-                    json = parsed,
-                    payloadBytes = bytes,
-                    elapsedMs = elapsed,
-                    error = parsed.optString("error", ""),
-                )
-            } catch (_: TransactionTooLargeException) {
-                val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
-                lastBindDiag = "transaction_too_large"
-                DiagnosticLog.detail(app, MODULE_ID, "shizuku.ipc", "TransactionTooLarge", "binder_limit")
-                IpcCallResult(ok = false, error = "transaction_too_large", elapsedMs = elapsed)
-            } catch (dead: DeadObjectException) {
-                clearCachedReferences()
-                lastBindDiag = "dead_object"
-                DiagnosticLog.detail(app, MODULE_ID, "shizuku.ipc", "TaskManagerDeadObject", dead.message ?: "dead")
-                IpcCallResult(
-                    ok = false,
-                    error = "dead_object",
-                    elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L),
-                )
-            } catch (t: Throwable) {
-                lastBindDiag = "ipc_error:${t.javaClass.simpleName}"
-                DiagnosticLog.report(app, MODULE_ID, "shizuku.ipc", t)
-                IpcCallResult(
-                    ok = false,
-                    error = lastBindDiag,
-                    elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L),
-                )
-            }
+    private suspend fun callJson(
+        context: Context,
+        timeoutMs: Long,
+        block: (ITaskManagerService) -> String?,
+    ): IpcCallResult {
+        val startMs = System.currentTimeMillis()
+        if (ShizukuAccess.status() != ShizukuStatus.READY) {
+            lastBindDiag = "shizuku_${ShizukuAccess.status().name.lowercase()}"
+            return IpcCallResult(ok = false, error = lastBindDiag, elapsedMs = 0L)
         }
+        val app = context.applicationContext ?: context
+        val connected = bindMutex.withLock { ensureConnectedLocked(app) } as? BindOutcome.Connected
+            ?: return IpcCallResult(
+                ok = false,
+                error = lastBindDiag,
+                elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L),
+            )
+        return try {
+            val raw = withTimeoutOrNull(timeoutMs) {
+                withContext(Dispatchers.IO) { block(connected.service) }
+            }
+            val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+            if (raw == null) {
+                return IpcCallResult(ok = false, error = "ipc_timeout", elapsedMs = elapsed)
+            }
+            if (raw.isBlank()) {
+                return IpcCallResult(ok = false, error = "empty_ipc_reply", elapsedMs = elapsed)
+            }
+            val bytes = raw.toByteArray(StandardCharsets.UTF_8).size
+            val parsed = JSONObject(raw)
+            IpcCallResult(
+                ok = parsed.optBoolean("ok", true),
+                json = parsed,
+                payloadBytes = bytes,
+                elapsedMs = elapsed,
+                error = parsed.optString("error", ""),
+            )
+        } catch (_: TransactionTooLargeException) {
+            val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+            lastBindDiag = "transaction_too_large"
+            DiagnosticLog.detail(app, MODULE_ID, "shizuku.ipc", "TransactionTooLarge", "binder_limit")
+            IpcCallResult(ok = false, error = "transaction_too_large", elapsedMs = elapsed)
+        } catch (dead: DeadObjectException) {
+            clearCachedReferences()
+            lastBindDiag = "dead_object"
+            DiagnosticLog.detail(app, MODULE_ID, "shizuku.ipc", "TaskManagerDeadObject", dead.message ?: "dead")
+            IpcCallResult(ok = false, error = "dead_object", elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L))
+        } catch (t: Throwable) {
+            lastBindDiag = "ipc_error:${t.javaClass.simpleName}"
+            DiagnosticLog.report(app, MODULE_ID, "shizuku.ipc", t)
+            IpcCallResult(ok = false, error = lastBindDiag, elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L))
+        }
+    }
 
     private suspend fun ensureConnectedLocked(app: Context): BindOutcome {
         val currentService = boundService
