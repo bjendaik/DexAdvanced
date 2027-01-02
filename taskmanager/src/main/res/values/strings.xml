@@ -275,4 +275,12 @@
     <string name="tm_tour_alerts_desc">Opt-in alerts with sustained duration, hysteresis, and cooldown. Never kills apps automatically.</string>
     <string name="tm_tour_temp_uptime_title">Temperatures &amp; uptime</string>
     <string name="tm_tour_temp_uptime_desc">Shows monotonic Android uptime and strictly classified thermal sensors (never substitutes battery temp for CPU/GPU).</string>
+
+    <!-- DEV5 connection recovery strings -->
+    <string name="tm_conn_connecting">Connecting…</string>
+    <string name="tm_conn_verifying">Verifying…</string>
+    <string name="tm_conn_reconnecting">Reconnecting…</string>
+    <string name="tm_conn_reconnecting_short">Reconnecting</string>
+    <string name="tm_conn_backoff">Waiting to retry…</string>
+    <string name="tm_conn_error">Unable to connect</string>
 </resources>

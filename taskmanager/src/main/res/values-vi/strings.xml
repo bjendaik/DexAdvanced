@@ -275,4 +275,12 @@
     <string name="tm_tour_alerts_desc">Cảnh báo tùy chọn có thời gian duy trì, hysteresis và cooldown. Không tự đóng ứng dụng.</string>
     <string name="tm_tour_temp_uptime_title">Nhiệt độ &amp; thời gian hoạt động</string>
     <string name="tm_tour_temp_uptime_desc">Hiển thị thời gian hoạt động Android monotonic và cảm biến nhiệt phân loại nghiêm ngặt (không giả lập CPU/GPU bằng nhiệt pin).</string>
+
+    <!-- DEV5 connection recovery strings -->
+    <string name="tm_conn_connecting">Đang kết nối…</string>
+    <string name="tm_conn_verifying">Đang xác minh…</string>
+    <string name="tm_conn_reconnecting">Đang kết nối lại…</string>
+    <string name="tm_conn_reconnecting_short">Kết nối lại</string>
+    <string name="tm_conn_backoff">Đang chờ thử lại…</string>
+    <string name="tm_conn_error">Không thể kết nối</string>
 </resources>

@@ -12,5 +12,6 @@ interface ITaskManagerService {
     byte[] loadAppIconPng(String packageName, int userId, int sizePx) = 9;
     String forceStopPackage(String packageName, int userId, int expectedUid) = 10;
     void resetDeltaBaselines() = 11;
+    String handshake() = 12;
     void destroy() = 16777114;
 }

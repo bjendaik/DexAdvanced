@@ -98,24 +98,53 @@ class TaskManagerUserService @JvmOverloads constructor(
         return runCatching { base.createPackageContext("com.android.shell", 0) }.getOrDefault(base)
     }
 
+    @Volatile private var lastInternalError: String = ""
+
+    private fun recordInternalError(stage: String, t: Throwable) {
+        lastInternalError = "$stage:${t.javaClass.simpleName}".take(120)
+    }
+
+    override fun handshake(): String = withShellIdentity {
+        JSONObject().apply {
+            put("ok", true)
+            put("protocolVersion", TaskManagerProtocol.SERVICE_VERSION)
+            put("moduleId", TaskManagerProtocol.MODULE_ID)
+            put("pid", Process.myPid())
+            put("shellUid", Process.myUid())
+            put("androidSdk", Build.VERSION.SDK_INT)
+            put("oneUiPlatform", readSemPlatformInt())
+            put("bootId", readBootId())
+            put("coreCount", Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
+            put("lastError", lastInternalError)
+        }.toString()
+    }
+
     override fun probeCapabilities(): String = withShellIdentity {
         val startNs = System.nanoTime()
-        val procStatReadable = readProcFile("/proc/stat")?.let { TaskManagerParsers.parseProcStatTotal(it) != null } ?: false
-        val procMeminfoReadable = readProcFile("/proc/meminfo")?.let { TaskManagerParsers.parseProcMeminfo(it) != null } ?: false
-        val selfPidStatReadable = readProcFile("/proc/${Process.myPid()}/stat")
-            ?.let { TaskManagerParsers.parseProcPidStat(Process.myPid(), it) != null } ?: false
-        val zramReadable = findZramDirs().isNotEmpty()
-        val gpuReadable = probeGpuReadable()
-        val diskstatsReadable = readProcFile("/proc/diskstats")?.let { SystemResourceParsers.parseDiskStats(it).isNotEmpty() } ?: false
-        val netDevReadable = readProcFile("/proc/net/dev")?.let { SystemResourceParsers.parseProcNetDev(it).isNotEmpty() } ?: false
-        ensureThermalZonesScanned()
+        val procStatReadable = runCatching {
+            readProcFile("/proc/stat")?.let { TaskManagerParsers.parseProcStatTotal(it) != null } ?: false
+        }.onFailure { recordInternalError("probe_stat", it) }.getOrDefault(false)
+        val procMeminfoReadable = runCatching {
+            readProcFile("/proc/meminfo")?.let { TaskManagerParsers.parseProcMeminfo(it) != null } ?: false
+        }.onFailure { recordInternalError("probe_meminfo", it) }.getOrDefault(false)
+        val selfPidStatReadable = runCatching {
+            readProcFile("/proc/${Process.myPid()}/stat")
+                ?.let { TaskManagerParsers.parseProcPidStat(Process.myPid(), it) != null } ?: false
+        }.onFailure { recordInternalError("probe_pidstat", it) }.getOrDefault(false)
+        val zramReadable = runCatching { findZramDirs().isNotEmpty() }.getOrDefault(false)
+        val gpuReadable = runCatching { probeGpuReadable() }.getOrDefault(false)
+        val diskstatsReadable = runCatching {
+            readProcFile("/proc/diskstats")?.let { SystemResourceParsers.parseDiskStats(it).isNotEmpty() } ?: false
+        }.getOrDefault(false)
+        val netDevReadable = runCatching {
+            readProcFile("/proc/net/dev")?.let { SystemResourceParsers.parseProcNetDev(it).isNotEmpty() } ?: false
+        }.getOrDefault(false)
+        runCatching { ensureThermalZonesScanned() }.onFailure { recordInternalError("probe_thermal", it) }
         val cpuTempReadable = cachedCpuThermalPath != null
         val storageTempReadable = cachedStorageThermalPath != null
-        val appNetstatsReadable = File("/proc/net/xt_qtaguid/stats").canRead() || run {
-            val probe = BoundedShellRunner.run(2_500L, 128 * 1024, "/system/bin/dumpsys", "netstats", "--uid")
-            !probe.timedOut && probe.exitCode == 0 && AppNetworkParsers.parseDumpsysNetstats(probe.output).available
-        }
-        val users = readUsers()
+        // Avoid running heavy `dumpsys netstats --uid` during initial probe; app netstats is detected lazily.
+        val appNetstatsReadable = runCatching { File("/proc/net/xt_qtaguid/stats").canRead() }.getOrDefault(false)
+        val users = runCatching { readUsers() }.getOrDefault(listOf(AndroidUserInfo(0, "Owner", "0", UserProfileBadge.PRIMARY)))
         val coreCount = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
         val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs).coerceAtLeast(0L)
 
@@ -138,7 +167,7 @@ class TaskManagerUserService @JvmOverloads constructor(
             put("cpuTempReadable", cpuTempReadable)
             put("storageTempReadable", storageTempReadable)
             put("userCount", users.size.coerceAtLeast(1))
-            put("supportsUserFlag", detectUserFlagSupport())
+            put("supportsUserFlag", runCatching { detectUserFlagSupport() }.getOrDefault(false))
         }.toString()
     }
 
@@ -351,34 +380,46 @@ class TaskManagerUserService @JvmOverloads constructor(
                 put("psError", psError)
                 put("runningProcessCount", if (psOk) processes.size else JSONObject.NULL)
 
-                // Pre-aggregate ALL processes by (userId, packageName, uid) so zero apps are silently dropped.
+                // Pre-aggregate ALL processes by (userId, packageName, uid) with explicit PayloadGuard budget.
                 val grouped = LinkedHashMap<Triple<Int, String, Int>, MutableList<RawProcessEntry>>()
                 for (p in processes) {
                     grouped.getOrPut(Triple(p.userId, p.packageName, p.uid)) { mutableListOf() }.add(p)
                 }
-                put("groups", JSONArray().apply {
-                    for ((key, list) in grouped) {
-                        val (userId, pkg, uid) = key
-                        val uniquePids = list.distinctBy { it.pid }
-                        val cpuSamples = uniquePids.mapNotNull { cpuByPid[it.pid] }
-                        val cpuSum = if (cpuSamples.isNotEmpty()) cpuSamples.sum().coerceIn(0.0, 100.0) else null
-                        val rssVals = uniquePids.mapNotNull { it.rssKb }
-                        val rssBytes = if (rssVals.isNotEmpty()) rssVals.sum() * 1024L else null
-                        val runState = procStates[uid to pkg] ?: AppRunState.UNKNOWN
-                        put(
-                            JSONObject()
-                                .put("pkg", pkg)
-                                .put("uid", uid)
-                                .put("u", userId)
-                                .put("cnt", uniquePids.size)
-                                .put("names", JSONArray().apply { uniquePids.map { it.processName }.distinct().sorted().forEach { put(it) } })
-                                .put("pids", JSONArray().apply { uniquePids.forEach { put(it.pid) } })
-                                .put("cpu", cpuSum ?: JSONObject.NULL)
-                                .put("rss", rssBytes ?: JSONObject.NULL)
-                                .put("st", runState.name),
-                        )
+                val groupsArr = JSONArray()
+                var usedBytes = 4_096 // Reserve envelope headroom for CPU/RAM/metadata.
+                var groupTruncated = false
+                for ((key, list) in grouped) {
+                    val (userId, pkg, uid) = key
+                    val uniquePids = list.distinctBy { it.pid }
+                    val cpuSamples = uniquePids.mapNotNull { cpuByPid[it.pid] }
+                    val cpuSum = if (cpuSamples.isNotEmpty()) cpuSamples.sum().coerceIn(0.0, 100.0) else null
+                    val rssVals = uniquePids.mapNotNull { it.rssKb }
+                    val rssBytes = if (rssVals.isNotEmpty()) rssVals.sum() * 1024L else null
+                    val runState = procStates[uid to pkg] ?: AppRunState.UNKNOWN
+                    val item = JSONObject()
+                        .put("pkg", pkg)
+                        .put("uid", uid)
+                        .put("u", userId)
+                        .put("cnt", uniquePids.size)
+                        .put("names", JSONArray().apply { uniquePids.map { it.processName }.distinct().sorted().forEach { put(it) } })
+                        .put("pids", JSONArray().apply { uniquePids.forEach { put(it.pid) } })
+                        .put("cpu", cpuSum ?: JSONObject.NULL)
+                        .put("rss", rssBytes ?: JSONObject.NULL)
+                        .put("st", runState.name)
+                    val itemBytes = PayloadGuard.utf8ByteSize(item.toString())
+                    if (!PayloadGuard.canAppend(usedBytes, itemBytes)) {
+                        groupTruncated = true
+                        break
                     }
-                })
+                    usedBytes += itemBytes + 1
+                    groupsArr.put(item)
+                }
+                if (groupTruncated) {
+                    psTruncated = true
+                    put("psTruncated", true)
+                }
+                put("groups", groupsArr)
+                put("payloadBudgetUsed", usedBytes)
             }
         }.toString()
     }

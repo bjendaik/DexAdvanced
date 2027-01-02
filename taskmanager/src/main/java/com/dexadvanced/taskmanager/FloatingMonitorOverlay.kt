@@ -477,7 +477,14 @@ object FloatingMonitorOverlay {
 
     private fun renderState(app: Context, state: TaskManagerUiState) {
         val baseTitle = app.getString(R.string.tm_overlay_title)
-        titleView?.text = if (state.isPaused) "$baseTitle · ${app.getString(R.string.tm_paused_short)}" else baseTitle
+        titleView?.text = when {
+            state.isPaused -> "$baseTitle · ${app.getString(R.string.tm_paused_short)}"
+            state.shizukuReady && (state.connectionState == BinderConnectionState.RECOVERING ||
+                state.connectionState == BinderConnectionState.VERIFYING ||
+                state.connectionState == BinderConnectionState.BACKOFF) ->
+                "$baseTitle · ${app.getString(R.string.tm_conn_reconnecting_short)}"
+            else -> baseTitle
+        }
 
         for ((metric, holder) in metricViews) {
             val (text, pct) = when (metric) {

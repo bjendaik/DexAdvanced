@@ -163,7 +163,7 @@ internal fun TaskManagerPanel(
         val freshApp = state.apps.firstOrNull { it.stableKey == app.stableKey } ?: app
         AppDetailSheet(
             app = freshApp,
-            shizukuReady = state.shizukuReady,
+            shizukuReady = state.shizukuReady && state.connectionState == BinderConnectionState.READY,
             isOperating = state.isOperating,
             onForceStop = {
                 detailApp = null
@@ -462,10 +462,20 @@ private fun StatusSummaryCard(
                     val runningAppsCount = state.runningAppCount
                     val taskText = when {
                         state.isPaused -> stringResource(R.string.tm_stage_paused)
-                        state.loadStage == TaskLoadStage.CONNECTING -> stringResource(R.string.tm_stage_connecting)
+                        ready && state.connectionState == BinderConnectionState.RECOVERING ->
+                            stringResource(R.string.tm_conn_reconnecting)
+                        ready && state.connectionState == BinderConnectionState.VERIFYING ->
+                            stringResource(R.string.tm_conn_verifying)
+                        ready && state.connectionState == BinderConnectionState.BACKOFF ->
+                            stringResource(R.string.tm_conn_backoff)
+                        ready && state.connectionState == BinderConnectionState.CONNECTING ->
+                            stringResource(R.string.tm_conn_connecting)
+                        ready && state.connectionState == BinderConnectionState.ERROR ->
+                            stringResource(R.string.tm_conn_error)
+                        state.loadStage == TaskLoadStage.CONNECTING -> stringResource(R.string.tm_conn_connecting)
                         state.loadStage == TaskLoadStage.LOADING && !state.hasValidProcessSnapshot -> stringResource(R.string.tm_stage_loading)
                         state.loadStage == TaskLoadStage.ERROR && !state.hasValidProcessSnapshot ->
-                            stringResource(R.string.tm_stage_error, state.loadError ?: "error")
+                            stringResource(R.string.tm_conn_error)
                         runningAppsCount != null && state.runningProcessCount != null ->
                             stringResource(R.string.tm_running_tasks_count, runningAppsCount, state.runningProcessCount)
                         else -> stringResource(R.string.tm_running_tasks_unavailable)
@@ -907,6 +917,7 @@ private fun TasksTabContent(
         }
 
         // Batch multi-select action bar.
+        val connReady = state.shizukuReady && state.connectionState == BinderConnectionState.READY
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -917,7 +928,7 @@ private fun TasksTabContent(
             if (!state.multiSelectEnabled) {
                 OutlinedButton(
                     onClick = onToggleMultiSelect,
-                    enabled = state.shizukuReady && apps.any { !it.isProtected && it.processCount > 0 },
+                    enabled = connReady && apps.any { !it.isProtected && it.processCount > 0 },
                 ) {
                     Text(stringResource(R.string.tm_action_select_multiple), maxLines = 1)
                 }
@@ -938,7 +949,7 @@ private fun TasksTabContent(
                     }
                     Button(
                         onClick = onTriggerBatchStop,
-                        enabled = selectedCount > 0 && state.shizukuReady && !state.isOperating,
+                        enabled = selectedCount > 0 && connReady && !state.isOperating,
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     ) {
                         Text(stringResource(R.string.tm_action_force_stop_count, selectedCount), maxLines = 1)
@@ -970,10 +981,20 @@ private fun TasksTabContent(
                         stringResource(R.string.tm_stage_paused)
                     state.hasValidProcessSnapshot && (state.searchQuery.isNotBlank() || state.appFilter != TaskAppFilter.RUNNING) ->
                         stringResource(R.string.tm_empty_no_match)
+                    state.connectionState == BinderConnectionState.RECOVERING ->
+                        stringResource(R.string.tm_conn_reconnecting)
+                    state.connectionState == BinderConnectionState.VERIFYING ->
+                        stringResource(R.string.tm_conn_verifying)
+                    state.connectionState == BinderConnectionState.BACKOFF ->
+                        stringResource(R.string.tm_conn_backoff)
+                    state.connectionState == BinderConnectionState.CONNECTING ->
+                        stringResource(R.string.tm_conn_connecting)
+                    state.connectionState == BinderConnectionState.ERROR ->
+                        stringResource(R.string.tm_conn_error)
                     state.loadStage == TaskLoadStage.CONNECTING ->
-                        stringResource(R.string.tm_stage_connecting)
+                        stringResource(R.string.tm_conn_connecting)
                     state.loadStage == TaskLoadStage.ERROR ->
-                        stringResource(R.string.tm_stage_error, state.loadError ?: "error")
+                        stringResource(R.string.tm_conn_error)
                     state.loadStage == TaskLoadStage.UNSUPPORTED ->
                         stringResource(R.string.tm_stage_unsupported)
                     state.loadStage == TaskLoadStage.STALE ->
@@ -987,7 +1008,10 @@ private fun TasksTabContent(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (state.loadStage == TaskLoadStage.ERROR || state.loadStage == TaskLoadStage.STALE) {
+                if (state.connectionState == BinderConnectionState.ERROR ||
+                    state.loadStage == TaskLoadStage.ERROR ||
+                    state.loadStage == TaskLoadStage.STALE
+                ) {
                     OutlinedButton(onClick = { TaskManagerController.refreshNow(context, forceHeavy = true) }) {
                         Text(stringResource(R.string.tm_action_retry))
                     }
@@ -1031,7 +1055,7 @@ private fun TasksTabContent(
                         app = app,
                         multiSelect = state.multiSelectEnabled,
                         selected = isSelected,
-                        shizukuReady = state.shizukuReady,
+                        shizukuReady = connReady,
                         isOperating = state.isOperating,
                         dark = dark,
                         anchorRow = isFirst,
@@ -1045,7 +1069,7 @@ private fun TasksTabContent(
                         app = app,
                         multiSelect = state.multiSelectEnabled,
                         selected = isSelected,
-                        shizukuReady = state.shizukuReady,
+                        shizukuReady = connReady,
                         isOperating = state.isOperating,
                         dark = dark,
                         anchorRow = isFirst,
@@ -1587,7 +1611,12 @@ private fun PowerTabContent(
             if (!state.batteryStatsAvailable || powerApps.isEmpty()) {
                 val bsText = when {
                     !state.shizukuReady -> stringResource(R.string.tm_empty_need_shizuku)
-                    state.loadStage == TaskLoadStage.CONNECTING -> stringResource(R.string.tm_stage_connecting)
+                    state.connectionState == BinderConnectionState.RECOVERING -> stringResource(R.string.tm_conn_reconnecting)
+                    state.connectionState == BinderConnectionState.VERIFYING -> stringResource(R.string.tm_conn_verifying)
+                    state.connectionState == BinderConnectionState.BACKOFF -> stringResource(R.string.tm_conn_backoff)
+                    state.connectionState == BinderConnectionState.CONNECTING -> stringResource(R.string.tm_conn_connecting)
+                    state.connectionState == BinderConnectionState.ERROR -> stringResource(R.string.tm_conn_error)
+                    state.loadStage == TaskLoadStage.CONNECTING -> stringResource(R.string.tm_conn_connecting)
                     state.batteryStatsStage == TaskLoadStage.IDLE || state.batteryStatsStage == TaskLoadStage.LOADING ->
                         stringResource(R.string.tm_power_loading)
                     state.batteryStatsStage == TaskLoadStage.ERROR ->

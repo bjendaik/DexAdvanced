@@ -75,7 +75,6 @@ object TaskManagerController {
     private const val BATTERY_STATS_RETRY_BACKOFF_MS = 90_000L
     private const val STALE_THRESHOLD_MS = 12_000L
     private const val INVENTORY_PAGE_SIZE = 120
-    private const val MAX_CONSECUTIVE_BIND_FAILURES = 2
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val operationMutex = Mutex()
@@ -91,13 +90,16 @@ object TaskManagerController {
     @Volatile private var overlayVisible = false
     @Volatile private var chargingSource: DeviceChargingSource? = null
     @Volatile private var localJob: Job? = null
+    @Volatile private var connStateJob: Job? = null
     @Volatile private var fastCpuJob: Job? = null
     @Volatile private var resourceJob: Job? = null
     @Volatile private var appNetJob: Job? = null
     @Volatile private var pssJob: Job? = null
     @Volatile private var batteryStatsJob: Job? = null
     @Volatile private var activeTab: TaskTab = TaskTab.TASKS
-    @Volatile private var consecutiveBindFailures = 0
+    @Volatile private var lastObservedConnState: BinderConnectionState = BinderConnectionState.DISCONNECTED
+    @Volatile private var lastHandshakeGenId: Long = 0L
+    private val pendingVerifyForceStops = ConcurrentHashMap<String, String>()
 
     // In-flight guards to prevent duplicate overlapping calls per stage.
     private val fastInFlight = AtomicBoolean(false)
@@ -135,6 +137,36 @@ object TaskManagerController {
     @Volatile private var shizukuNetActive: Boolean = false
 
     private val iconCache = ConcurrentHashMap<String, ImageBitmap>()
+
+    private fun ensureConnectionObserver(app: Context) {
+        if (connStateJob?.isActive == true) return
+        connStateJob = scope.launch {
+            TaskManagerClient.connectionState.collect { next ->
+                val prev = lastObservedConnState
+                lastObservedConnState = next
+                _uiState.update { state ->
+                    val stale = state.hasValidProcessSnapshot && next != BinderConnectionState.READY && !state.isPaused
+                    state.copy(
+                        connectionState = next,
+                        isDataStale = stale || state.isDataStale,
+                    )
+                }
+                if (next == BinderConnectionState.READY && prev != BinderConnectionState.READY) {
+                    val snap = TaskManagerClient.diagnosticsSnapshot()
+                    if (snap.generationId > 0L && snap.generationId != lastHandshakeGenId) {
+                        lastHandshakeGenId = snap.generationId
+                        // Reset monotonic baselines on every new Binder generation so no delta spike occurs.
+                        synchronized(netSessionLock) {
+                            prevTrafficRx = null
+                            prevTrafficTx = null
+                            prevTrafficMonoMs = 0L
+                        }
+                        shizukuNetActive = false
+                    }
+                }
+            }
+        }
+    }
 
     fun setActiveTab(tab: TaskTab) {
         activeTab = tab
@@ -191,6 +223,7 @@ object TaskManagerController {
     }
 
     private fun startLoopsInternal(app: Context) {
+        ensureConnectionObserver(app)
         if (chargingSource == null) {
             chargingSource = DeviceChargingSource(app)
         }
@@ -269,6 +302,7 @@ object TaskManagerController {
 
     private fun startShizukuLanesIfReady(app: Context) {
         if (_uiState.value.isPaused || ShizukuAccess.status() != ShizukuStatus.READY) return
+        ensureConnectionObserver(app)
         if (fastCpuJob?.isActive != true) {
             fastCpuJob = scope.launch { runFastShizukuLoop(app) }
         }
@@ -291,6 +325,7 @@ object TaskManagerController {
         _uiState.update {
             it.copy(
                 shizukuReady = ready,
+                connectionState = if (!ready) BinderConnectionState.DISCONNECTED else it.connectionState,
                 loadStage = when {
                     it.isPaused -> TaskLoadStage.PAUSED
                     !ready -> TaskLoadStage.IDLE
@@ -299,7 +334,7 @@ object TaskManagerController {
             )
         }
         if (!ready) {
-            consecutiveBindFailures = 0
+            lastHandshakeGenId = 0L
             switchNetSourceIfNeeded("")
             shizukuNetActive = false
             fastCpuJob?.cancel(); fastCpuJob = null
@@ -309,7 +344,7 @@ object TaskManagerController {
             batteryStatsJob?.cancel(); batteryStatsJob = null
             scope.launch { TaskManagerClient.disconnect() }
         } else if (!_uiState.value.isPaused && (mainUiVisible || overlayVisible)) {
-            consecutiveBindFailures = 0
+            TaskManagerClient.resetBackoffForManualRetry()
             startShizukuLanesIfReady(context.applicationContext ?: context)
         }
     }
@@ -320,7 +355,7 @@ object TaskManagerController {
             setPaused(app, false)
             return
         }
-        consecutiveBindFailures = 0
+        TaskManagerClient.resetBackoffForManualRetry()
         if (forceHeavy) {
             forceNextHeavy = true
             lastProcessFetchMs = 0L
@@ -330,7 +365,7 @@ object TaskManagerController {
         scope.launch { sampleLocalLoopTick(app) }
         if (ShizukuAccess.status() == ShizukuStatus.READY) {
             startShizukuLanesIfReady(app)
-            if (forceHeavy) {
+            if (forceHeavy && TaskManagerClient.isReady()) {
                 scope.launch { refreshAppNetworkOnce(app) }
                 scope.launch { refreshPssOnce(app) }
                 scope.launch { refreshBatteryStatsOnce(app) }
@@ -436,7 +471,10 @@ object TaskManagerController {
             _uiState.update { it.copy(isOperating = true) }
             try {
                 val res = TaskManagerClient.forceStopPackage(app, appEntry.packageName, appEntry.userId, appEntry.uid)
-                if (!_uiState.value.isPaused) {
+                if (res.status == ForceStopStatus.UNVERIFIED && res.detail == "binder_lost_after_send") {
+                    pendingVerifyForceStops[appEntry.stableKey] = appEntry.label
+                }
+                if (!_uiState.value.isPaused && TaskManagerClient.isReady()) {
                     refreshFastStage(app, includeProcesses = true)
                 }
                 res
@@ -468,10 +506,13 @@ object TaskManagerController {
                         continue
                     }
                     val res = TaskManagerClient.forceStopPackage(app, entry.packageName, entry.userId, entry.uid)
+                    if (res.status == ForceStopStatus.UNVERIFIED && res.detail == "binder_lost_after_send") {
+                        pendingVerifyForceStops[entry.stableKey] = entry.label
+                    }
                     results.add(BatchStopItemResult(app = entry, result = res))
                 }
                 _uiState.update { it.copy(multiSelectEnabled = false, selectedKeys = emptySet()) }
-                if (!_uiState.value.isPaused) {
+                if (!_uiState.value.isPaused && TaskManagerClient.isReady()) {
                     refreshFastStage(app, includeProcesses = true)
                 }
                 BatchStopSummary(results)
@@ -484,8 +525,10 @@ object TaskManagerController {
         FloatingMonitorOverlay.close(context)
         mainUiVisible = false
         overlayVisible = false
+        connStateJob?.cancel(); connStateJob = null
         stopMonitoringInternal()
         TaskManagerClient.disconnect()
+        pendingVerifyForceStops.clear()
         iconCache.clear()
     }
 
@@ -498,12 +541,18 @@ object TaskManagerController {
         val c = s.capabilities
         val d = s.diagnostics
         val f = s.freshness
+        val conn = TaskManagerClient.diagnosticsSnapshot()
         val ageSec = if (s.lastUpdatedMs > 0L) ((System.currentTimeMillis() - s.lastUpdatedMs) / 1000L).coerceAtLeast(0L) else -1L
+        val backoffRemainS = if (conn.backoffUntilMs > 0L) ((conn.backoffUntilMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L) else 0L
         return listOf(
-            "shizuku_ready=${s.shizukuReady}, stage=${s.loadStage.name}, paused=${s.isPaused}, err=${s.loadError.orEmpty()}",
-            "overlay_vis=${s.overlayVisible}, overlay_perm=${s.overlayPermissionGranted}, hist_win=${s.historyWindow.labelShort}, alerts_en=${s.alertConfig.enabled}, active_alerts=${s.activeAlerts.size}",
-            "bind=${TaskManagerClient.lastBindDiagnostic()}, bind_ms=${TaskManagerClient.lastBindElapsedMs()}",
-            "shell_uid=${c.shellUid}, sdk=${c.androidSdk}, oneui=${c.oneUiPlatform}, users=${c.userCount}, uptime_s=${s.uptimeMs / 1000L}",
+            "shizuku_ready=${s.shizukuReady}, conn_state=${conn.state.name}, stage=${s.loadStage.name}, paused=${s.isPaused}, err=${s.loadError.orEmpty()}",
+            "mod_ver=${conn.moduleVersionAtBind}, proto_ver=${conn.protocolVersion}, gen=${conn.generationId}, us_pid=${conn.remotePid}, shell_uid=${if (conn.shellUid > 0) conn.shellUid else c.shellUid}",
+            "handshake=${conn.handshakeStatus}, bind=${TaskManagerClient.lastBindDiagnostic()}, bind_ms=${conn.bindMs}",
+            "dead_cnt_session=${conn.deadCountSession}, dead_at_ms=${conn.lastDeadAtMs}, inv_reason=${conn.invalidationReason}, last_us_err=${conn.lastUserServiceError}",
+            "reconn_try=${conn.reconnectAttempts}, reconn_ok=${conn.reconnectSucceeded}, reconn_fail=${conn.reconnectFailed}, backoff_s=$backoffRemainS",
+            "active_op=${conn.activeOp}, ipc_active=${conn.activeIpcCount}, ipc_waiting=${conn.waitingIpcCount}, last_payload_b=${conn.lastPayloadBytes}, last_timeout_ms=${conn.lastTimeoutMs}",
+            "overlay_vis=${s.overlayVisible}, overlay_perm=${s.overlayPermissionGranted}, hist_win=${s.historyWindow.labelShort}, alerts_en=${s.alertConfig.enabled}, active_alerts=${s.activeAlerts.size}, pending_verify_stop=${pendingVerifyForceStops.size}",
+            "sdk=${c.androidSdk}, oneui=${c.oneUiPlatform}, users=${c.userCount}, uptime_s=${s.uptimeMs / 1000L}",
             "caps=cpu:${c.procStatReadable}/pid:${c.procPidStatReadable}/mem:${c.procMeminfoReadable}/zram:${c.zramReadable}/gpu:${c.gpuReadable}/disk:${c.diskstatsReadable}/net:${c.netDevReadable}/appnet:${c.appNetstatsReadable}/ctemp:${c.cpuTempReadable}/stemp:${c.storageTempReadable}",
             "fresh=cpu:${f.cpuStage.name}/proc:${f.processesStage.name}/zram:${f.zramStage.name}/gpu:${f.gpuStage.name}/disk:${f.storageStage.name}/net:${f.networkStage.name}/appnet:${f.appNetworkStage.name}",
             "inv_ms=${d.inventoryMs}, inv_bytes=${d.inventoryBytes}, inv_cnt=${d.inventoryCount}, inv_err=${d.inventoryError}",
@@ -671,34 +720,76 @@ object TaskManagerController {
     }
 
     private suspend fun runFastShizukuLoop(app: Context) {
+        var lastProbedGenId = 0L
         while (true) {
             if (_uiState.value.isPaused) return
             if (ShizukuAccess.status() != ShizukuStatus.READY) {
-                _uiState.update { it.copy(shizukuReady = false, loadStage = TaskLoadStage.IDLE, isRefreshing = false) }
+                _uiState.update {
+                    it.copy(
+                        shizukuReady = false,
+                        connectionState = BinderConnectionState.DISCONNECTED,
+                        loadStage = TaskLoadStage.IDLE,
+                        isRefreshing = false,
+                    )
+                }
                 return
             }
 
-            if (!_uiState.value.capabilities.probed) {
-                _uiState.update { it.copy(loadStage = TaskLoadStage.CONNECTING, loadError = null, isRefreshing = true) }
-                val (caps, probeRes) = TaskManagerClient.probeCapabilities(app)
-                if (!caps.probed) {
-                    consecutiveBindFailures++
+            if (!TaskManagerClient.isReady()) {
+                _uiState.update { state ->
+                    state.copy(
+                        isRefreshing = true,
+                        loadStage = if (state.hasValidProcessSnapshot) TaskLoadStage.STALE else TaskLoadStage.CONNECTING,
+                    )
+                }
+                val (hs, reason) = TaskManagerClient.ensureReady(app, isManualRetry = false)
+                val snap = TaskManagerClient.diagnosticsSnapshot()
+                if (hs == null) {
+                    val waitMs = if (snap.backoffUntilMs > 0L) {
+                        (snap.backoffUntilMs - System.currentTimeMillis()).coerceIn(800L, 15_000L)
+                    } else 2_500L
                     _uiState.update { state ->
                         state.copy(
                             isRefreshing = false,
-                            loadStage = TaskLoadStage.ERROR,
-                            loadError = probeRes.error.ifEmpty { "bind_failed" },
+                            connectionState = snap.state,
+                            loadStage = when {
+                                state.hasValidProcessSnapshot -> TaskLoadStage.STALE
+                                snap.state == BinderConnectionState.ERROR -> TaskLoadStage.ERROR
+                                else -> TaskLoadStage.CONNECTING
+                            },
+                            loadError = reason,
                             diagnostics = state.diagnostics.copy(
                                 bindStatus = TaskManagerClient.lastBindDiagnostic(),
-                                bindMs = TaskManagerClient.lastBindElapsedMs(),
+                                bindMs = snap.bindMs,
                             ),
                         )
                     }
-                    if (consecutiveBindFailures >= MAX_CONSECUTIVE_BIND_FAILURES) return
+                    if (snap.state == BinderConnectionState.ERROR) {
+                        delay(5_000L)
+                        return
+                    }
+                    delay(waitMs)
+                    continue
+                }
+            }
+
+            val currentGen = TaskManagerClient.diagnosticsSnapshot().generationId
+            if (!_uiState.value.capabilities.probed || currentGen != lastProbedGenId) {
+                val (caps, probeRes) = TaskManagerClient.probeCapabilities(app)
+                if (!caps.probed) {
+                    val snap = TaskManagerClient.diagnosticsSnapshot()
+                    _uiState.update { state ->
+                        state.copy(
+                            isRefreshing = false,
+                            connectionState = snap.state,
+                            loadStage = if (state.hasValidProcessSnapshot) TaskLoadStage.STALE else TaskLoadStage.CONNECTING,
+                            loadError = probeRes.error.ifEmpty { "probe_failed" },
+                        )
+                    }
                     delay(1_500L)
                     continue
                 }
-                consecutiveBindFailures = 0
+                lastProbedGenId = currentGen
                 if (caps.bootId.isNotEmpty() && lastBootId.isNotEmpty() && caps.bootId != lastBootId) {
                     resetCachesForNewBoot()
                 }
@@ -706,7 +797,8 @@ object TaskManagerController {
                 _uiState.update { state ->
                     state.copy(
                         capabilities = caps,
-                        loadStage = TaskLoadStage.LOADING,
+                        loadStage = if (state.hasValidProcessSnapshot) TaskLoadStage.READY else TaskLoadStage.LOADING,
+                        loadError = null,
                         diagnostics = state.diagnostics.copy(
                             bindStatus = TaskManagerClient.lastBindDiagnostic(),
                             bindMs = TaskManagerClient.lastBindElapsedMs(),
@@ -731,10 +823,11 @@ object TaskManagerController {
     }
 
     private suspend fun runResourceLoop(app: Context) {
+        delay(1_000L) // Stagger after initial handshake + fast process read.
         while (true) {
             if (_uiState.value.isPaused || ShizukuAccess.status() != ShizukuStatus.READY) return
-            if (!_uiState.value.capabilities.probed) {
-                delay(600L)
+            if (!TaskManagerClient.isReady() || !_uiState.value.capabilities.probed) {
+                delay(1_000L)
                 continue
             }
             val nowMs = System.currentTimeMillis()
@@ -920,10 +1013,11 @@ object TaskManagerController {
     }
 
     private suspend fun runAppNetworkLoop(app: Context) {
+        delay(6_000L) // Stagger heavy dumpsys netstats after startup & fast CPU/process read.
         while (true) {
             if (_uiState.value.isPaused || ShizukuAccess.status() != ShizukuStatus.READY) return
-            if (!_uiState.value.capabilities.probed) {
-                delay(1_200L)
+            if (!TaskManagerClient.isReady() || !_uiState.value.capabilities.probed) {
+                delay(1_500L)
                 continue
             }
             val shouldPoll = mainUiVisible && (activeTab == TaskTab.TASKS || _uiState.value.sortField == TaskSortField.NETWORK)
@@ -944,6 +1038,9 @@ object TaskManagerController {
         if (!appNetInFlight.compareAndSet(false, true)) return
         try {
             val res = TaskManagerClient.readAppNetworkStats(app, maxEntries = 180)
+            if (res.errorKind == IpcErrorKind.IPC_BUSY || res.errorKind == IpcErrorKind.DEAD_OBJECT || res.errorKind == IpcErrorKind.CANCELLED) {
+                return // Transport busy/recovering — never flip to UNSUPPORTED.
+            }
             val j = res.json
             if (j == null || !j.optBoolean("available", false)) {
                 val err = j?.optString("error", res.error)?.ifEmpty { res.error } ?: res.error
@@ -1010,10 +1107,11 @@ object TaskManagerController {
     }
 
     private suspend fun runPssLoop(app: Context) {
+        delay(3_000L) // Stagger heavy dumpsys meminfo after startup.
         while (true) {
             if (_uiState.value.isPaused || ShizukuAccess.status() != ShizukuStatus.READY) return
-            if (!_uiState.value.hasValidProcessSnapshot) {
-                delay(1_000L)
+            if (!TaskManagerClient.isReady() || !_uiState.value.hasValidProcessSnapshot) {
+                delay(1_500L)
                 continue
             }
             refreshPssOnce(app)
@@ -1026,6 +1124,9 @@ object TaskManagerController {
         if (!pssInFlight.compareAndSet(false, true)) return
         try {
             val res = TaskManagerClient.readMeminfoPss(app, maxEntries = 200)
+            if (res.errorKind == IpcErrorKind.IPC_BUSY || res.errorKind == IpcErrorKind.DEAD_OBJECT || res.errorKind == IpcErrorKind.CANCELLED) {
+                return
+            }
             val j = res.json
             if (!res.ok || j == null) {
                 _uiState.update { state ->
@@ -1077,10 +1178,11 @@ object TaskManagerController {
     }
 
     private suspend fun runBatteryStatsLoop(app: Context) {
+        delay(8_000L) // Stagger heavy dumpsys batterystats last.
         while (true) {
             if (_uiState.value.isPaused || ShizukuAccess.status() != ShizukuStatus.READY) return
-            if (!_uiState.value.capabilities.probed) {
-                delay(1_000L)
+            if (!TaskManagerClient.isReady() || !_uiState.value.capabilities.probed) {
+                delay(1_500L)
                 continue
             }
             refreshBatteryStatsOnce(app)
@@ -1102,6 +1204,9 @@ object TaskManagerController {
                 _uiState.update { it.copy(batteryStatsStage = TaskLoadStage.LOADING) }
             }
             val res = TaskManagerClient.readBatteryStatsSummary(app, maxEntries = 150)
+            if (res.errorKind == IpcErrorKind.IPC_BUSY || res.errorKind == IpcErrorKind.DEAD_OBJECT || res.errorKind == IpcErrorKind.CANCELLED) {
+                return
+            }
             val j = res.json
             if (j == null || !j.optBoolean("ok", false)) {
                 val fmt = j?.optString("format", "none") ?: "ipc_error"
@@ -1392,6 +1497,14 @@ object TaskManagerController {
                     gotFreshPsSuccess = true
                     procCount = j.optNullableLong("runningProcessCount")?.toInt() ?: newGroups.sumOf { it.processCount }
                     updatedApps = reaggregateApps()
+                    if (pendingVerifyForceStops.isNotEmpty()) {
+                        val runningKeys = updatedApps.filter { it.processCount > 0 }.mapTo(HashSet()) { it.stableKey }
+                        val resolvedNotes = pendingVerifyForceStops.entries.map { (key, label) ->
+                            if (key in runningKeys) "$label: still running" else "$label: stopped"
+                        }
+                        pendingVerifyForceStops.clear()
+                        _uiState.update { it.copy(statusMessage = resolvedNotes.joinToString(" · ")) }
+                    }
                 } else {
                     gotFreshPsFailure = true
                 }

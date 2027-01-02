@@ -568,6 +568,7 @@ data class StageDiagnostics(
 
 data class TaskManagerUiState(
     val shizukuReady: Boolean = false,
+    val connectionState: BinderConnectionState = BinderConnectionState.DISCONNECTED,
     val isPaused: Boolean = false,
     val overlayVisible: Boolean = false,
     val overlayPermissionGranted: Boolean = false,
