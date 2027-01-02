@@ -106,8 +106,8 @@ class FirewallStoreTest {
               "bootId": "boot-v1",
               "initialChain3Enabled": false,
               "moduleActivatedChain3": true,
-              "ownedRules": [
-                {
+              "ownedRules": {
+                "10300": {
                   "uid": 10300,
                   "userId": 0,
                   "packageName": "com.example.legacy",
@@ -116,7 +116,7 @@ class FirewallStoreTest {
                   "appliedAtMs": 1700000000000,
                   "verified": true
                 }
-              ],
+              },
               "events": []
             }
         """.trimIndent()
