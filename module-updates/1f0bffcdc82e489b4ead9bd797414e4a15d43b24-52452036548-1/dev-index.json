@@ -379,7 +379,7 @@
       "id": "firewall",
       "title": "Internet Firewall",
       "description": "Block or allow per-app internet access via Android ConnectivityService chain3 and Shizuku without VPN or root.",
-      "version": "0.1.0-dev.8",
+      "version": "0.1.0-dev.9",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -408,42 +408,38 @@
         "vi": "Chặn hoặc cho phép truy cập Internet từng ứng dụng qua chain3 của Android ConnectivityService và Shizuku, không cần VPN hay root."
       },
       "filename": "DexAdvanced-firewall.apk",
-      "size": 681124,
-      "sha256": "41dd5a63124e9039c11cfa962d8539235e241f278861dbe3dd4a69c6ef55c487",
+      "size": 685220,
+      "sha256": "58c5af3ae798ba0fd2be1d83872d5a161b2029e2fbcda6a09474b7beec4908a9",
       "releaseNotes": {
-        "version": "0.1.0-dev.8",
+        "version": "0.1.0-dev.9",
         "releaseDate": "2027-01-02",
         "translations": {
           "en": {
             "features": [
-              "Simplified Samsung Modes & Routines integration to exactly two dynamic shortcut types: Firewall (`fw_firewall`) and per-profile shortcuts (`fw_profile_<id>`) that auto-sync on profile create, rename, and delete.",
-              "Implemented an explicit START/STOP routine state machine with an overlapping lease stack, idempotent duplicate handling, and deferred reconciliation if Shizuku disconnects before restore."
+              "Replaced DEV8 single START-only shortcuts with explicit ON/OFF Dynamic Shortcut pairs: Enable/Disable Firewall (`fw_firewall_on` / `fw_firewall_off`) and Enable/Disable profile (`fw_profile_on_<id>` / `fw_profile_off_<id>`).",
+              "Profile ON/OFF shortcut pairs auto-create, rename, and delete with each profile using stable UUID-based shortcut IDs."
             ],
             "fixes": [
-              "Removed legacy DEV4–DEV7 routine shortcuts (Resume, Pause, Previous profile, Restore all) from Modes & Routines and explicitly rejected outdated action keys so old routines cannot trigger unintended actions.",
-              "Accounted for Android ShortcutManager dynamic shortcut limits after preserving other DexAdvanced modules' shortcuts and surfaced a clear warning if any Firewall shortcuts are truncated.",
-              "Upgraded Recovery Journal to schema v4 with safe v1/v2/v3 migration preserving multi-UID ownedRules, profiles, manual blocks, and temporary timers."
+              "Purged retired DEV8 single shortcut IDs (`fw_firewall` and `fw_profile_<id>`) alongside older DEV4–DEV7 IDs while preserving other DexAdvanced modules' shortcuts and warning when ShortcutManager limits are reached.",
+              "Allowed explicit Disable Firewall and Disable profile shortcuts to cleanly deactivate matching active manual states while keeping overlapping routines, unrelated manual blocks, temporary timers, and foreign/unverified OEM_DENY_3 rules untouched."
             ],
             "improvements": [
-              "Streamlined the Routines tab to master switch, Firewall shortcut toggle, profile shortcuts list, active session status, and an honest note that standard Android Dynamic Shortcuts send START only (never blind-toggling).",
-              "Updated Guided Tour copy for the two shortcut types while preserving all 15 step IDs and completion progress. No new Hover Tooltips added in DEV8.",
-              "Preserved all DEV7 multi-UID BPF diff ownership checks, compact Search, equal-width single-row filters, Chrome-style browser tabs, and icon-only status bar actions."
+              "Updated Routines tab text and Guided Tour instructions to explain using separate Enable and Disable shortcuts with explicit START/STOP phases (no blind toggling) since Samsung Modes & Routines has no public reversible action API for third-party apps.",
+              "Preserved all 15 Guided Tour step IDs, completion progress, and all DEV7/DEV8 UI and safety improvements. No new Hover Tooltips added in DEV9."
             ]
           },
           "vi": {
             "features": [
-              "Tối giản tích hợp Chế độ & Lịch trình Samsung xuống còn đúng 2 loại Dynamic Shortcut: Tường lửa (`fw_firewall`) và từng hồ sơ (`fw_profile_<id>`), tự đồng bộ khi tạo, đổi tên hoặc xóa hồ sơ.",
-              "Bổ sung máy trạng thái START/STOP tường minh kèm ngăn xếp phiên lịch trình chồng chéo, xử lý chống lặp sự kiện và tự chờ đồng bộ nếu Shizuku mất kết nối khi cần khôi phục."
+              "Thay thế shortcut chỉ có START ở DEV8 bằng cặp Dynamic Shortcut Bật/Tắt tường minh: Bật/Tắt tường lửa (`fw_firewall_on` / `fw_firewall_off`) và Bật/Tắt hồ sơ (`fw_profile_on_<id>` / `fw_profile_off_<id>`).",
+              "Cặp shortcut Bật/Tắt hồ sơ tự động tạo, đổi tên và xóa đồng bộ theo từng hồ sơ với ID UUID ổn định."
             ],
             "fixes": [
-              "Loại bỏ 4 shortcut cũ (Tiếp tục, Tạm dừng, Hồ sơ trước đó, Khôi phục toàn bộ) khỏi Chế độ & Lịch trình và từ chối rõ ràng các action key cũ để tránh kích hoạt nhầm sau cập nhật.",
-              "Tính toán giới hạn dynamic shortcut của Android ShortcutManager sau khi giữ nguyên shortcut của các module khác và hiển thị cảnh báo nếu vượt giới hạn.",
-              "Nâng cấp Recovery Journal lên schema v4 và hỗ trợ nâng cấp an toàn từ v1/v2/v3, bảo toàn toàn bộ ownedRules đa UID, hồ sơ, chặn thủ công và hẹn giờ."
+              "Dọn sạch shortcut DEV8 cũ (`fw_firewall` và `fw_profile_<id>`) cùng các ID DEV4–DEV7 cũ, giữ nguyên shortcut của module khác và cảnh báo rõ nếu vượt giới hạn ShortcutManager.",
+              "Cho phép shortcut Tắt tường lửa và Tắt hồ sơ tắt đúng trạng thái đang bật thủ công tương ứng mà không xóa cấu hình chặn, không ảnh hưởng lịch trình chồng chéo, chặn thủ công khác, hẹn giờ tạm thời hay quy tắc OEM_DENY_3 ngoài quyền quản lý."
             ],
             "improvements": [
-              "Tối giản tab Lịch trình chỉ còn công tắc chính, shortcut Tường lửa, danh sách shortcut hồ sơ, trạng thái phiên đang chạy và ghi chú trung thực rằng Dynamic Shortcut chuẩn chỉ gửi START (không toggle mù).",
-              "Cập nhật nội dung Guided Tour theo 2 loại shortcut mới và giữ nguyên toàn bộ 15 ID bước cùng tiến độ cũ. Chưa thêm Hover Tooltip mới ở DEV8.",
-              "Giữ nguyên toàn bộ cải tiến DEV7: đối chiếu BPF đa UID, ô Tìm kiếm gọn, 3 bộ lọc trên một hàng, tab trình duyệt và hai IconButton trạng thái."
+              "Cập nhật nội dung tab Lịch trình và Guided Tour hướng dẫn dùng cặp shortcut Bật/Tắt riêng với sự kiện START/STOP tường minh (không toggle mù) vì Samsung Modes & Routines không có API công khai cho hành động đảo ngược bên thứ ba.",
+              "Giữ nguyên toàn bộ 15 ID bước Guided Tour, tiến độ đã hoàn thành và mọi cải tiến DEV7/DEV8. Chưa thêm Hover Tooltip mới ở DEV9."
             ]
           }
         }
