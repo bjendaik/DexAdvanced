@@ -1,0 +1,71 @@
+{
+  "id": "gamemapper",
+  "title": "Game Mapper",
+  "titleTranslations": {
+    "en": "Game Mapper",
+    "vi": "Ánh xạ phím chơi game"
+  },
+  "version": "0.1.0-dev.5",
+  "releaseNotes": {
+    "version": "0.1.0-dev.5",
+    "releaseDate": "2026-12-30",
+    "translations": {
+      "en": {
+        "features": [],
+        "fixes": [
+          "Added independent Android InputManager/InputDevice discovery alongside Linux sysfs, /proc/bus/input/devices, /dev/input enumeration, and bounded one-time getevent capability inspection so Bluetooth, USB, 2.4 GHz wireless, composite, and compact gaming keyboards/mice are detected even when sysfs metadata is missing or restricted.",
+          "Stopped rejecting physical Bluetooth HID/UHID keyboards and mice whose kernel path or device name contains \"virtual\" while still excluding Android's built-in Virtual keypad, touchscreens, styli, and synthetic uinput injectors.",
+          "Consolidated TXT bug-report diagnostics into 12 compact lines (under 480 characters each) so Base's 12-line limit never drops input discovery, active reader counts, backend selection, or failure details; preserved the last meaningful input failure after session stop.",
+          "Bumped the Shizuku UserService version to 5 so DEV5 never reuses a stale DEV4 service process and added automatic cursor capability refresh when a physical mouse reader becomes operational."
+        ],
+        "improvements": [
+          "Replaced the generic no_physical_keyboard_or_mouse message with granular honest pipeline states (no_hardware_connected, android_found_linux_unclassified, sysfs_caps_denied, event_node_not_found, event_node_access_denied, reader_init_failed, reader_operational, events_received).",
+          "Preserved the approved DEV4 interface, profiles, mapping editor, shortcuts (F8/F9), cursor-lock safety, and resource package ID 0x8a."
+        ]
+      },
+      "vi": {
+        "features": [],
+        "fixes": [
+          "Bổ sung nhận diện thiết bị độc lập qua Android InputManager/InputDevice kết hợp sysfs, /proc/bus/input/devices, quét trực tiếp /dev/input và kiểm tra getevent một lần có giới hạn để nhận diện bàn phím/chuột Bluetooth, USB, đầu thu 2.4 GHz gộp và bàn phím gaming gọn ngay cả khi dữ liệu sysfs bị thiếu hoặc hạn chế.",
+          "Ngừng loại nhầm bàn phím/chuột Bluetooth HID/UHID vật lý có đường dẫn kernel hoặc tên chứa \"virtual\", đồng thời vẫn loại trừ bàn phím ảo hệ thống \"Virtual\", màn hình cảm ứng, bút và thiết bị uinput giả lập.",
+          "Gom gọn báo cáo chẩn đoán TXT xuống tối đa 12 dòng ngắn (mỗi dòng dưới 480 ký tự) để giới hạn 12 dòng của Base không còn cắt mất thông tin nhận diện thiết bị, số reader đang chạy, backend đầu vào và lỗi chi tiết; giữ nguyên lỗi gần nhất sau khi dừng phiên.",
+          "Nâng phiên bản Shizuku UserService lên 5 để DEV5 không dùng lại tiến trình dịch vụ DEV4 cũ và tự động làm mới trạng thái khóa con trỏ ngay khi reader chuột vật lý hoạt động."
+        ],
+        "improvements": [
+          "Thay thông báo chung no_physical_keyboard_or_mouse bằng trạng thái pipeline trung thực, chi tiết (no_hardware_connected, android_found_linux_unclassified, sysfs_caps_denied, event_node_not_found, event_node_access_denied, reader_init_failed, reader_operational, events_received).",
+          "Giữ nguyên giao diện DEV4 đã duyệt, hồ sơ, trình chỉnh sửa ánh xạ, phím tắt (F8/F9), cơ chế an toàn khóa con trỏ và resource package ID 0x8a."
+        ]
+      }
+    }
+  },
+  "releaseState": "dev",
+  "distributionApproved": true,
+  "category": "display",
+  "iconName": "ic_gamemapper",
+  "description": "Map physical keyboard and mouse input to multi-touch game controls on Samsung DeX via Shizuku.",
+  "descriptionTranslations": {
+    "en": "Map physical keyboard and mouse input to multi-touch game controls on Samsung DeX via Shizuku.",
+    "vi": "Ánh xạ bàn phím và chuột vật lý thành thao tác cảm ứng đa điểm cho trò chơi trên Samsung DeX qua Shizuku."
+  },
+  "minSdk": 31,
+  "minCoreApiVersion": 2,
+  "requiredCapabilities": {
+    "shizuku": 1,
+    "display.management": 1,
+    "display.dex_session": 1,
+    "input.injection": 1,
+    "overlay": 1,
+    "diagnostics": 1
+  },
+  "resources": [],
+  "permissions": [
+    "SHIZUKU",
+    "SYSTEM_ALERT_WINDOW"
+  ],
+  "entryClass": "com.dexadvanced.lab.gamemapper.GameMapperFeatureEntry",
+  "capabilities": [
+    "gamemapper.profiles",
+    "gamemapper.overlay_editor",
+    "gamemapper.multitouch_injection"
+  ]
+}

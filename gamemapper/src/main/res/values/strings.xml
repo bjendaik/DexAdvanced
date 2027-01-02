@@ -1,0 +1,117 @@
+<resources>
+    <string name="gm_title">Game Mapper</string>
+    <string name="gm_profiles">Profiles</string>
+    <string name="gm_create_profile">Create profile</string>
+    <string name="gm_rename_profile">Rename profile</string>
+    <string name="gm_delete_profile">Delete profile</string>
+    <string name="gm_delete_profile_confirm">Delete profile \"%1$s\" and all saved mappings?</string>
+    <string name="gm_profile_name">Profile name</string>
+    <string name="gm_profiles_empty">No profiles yet. Create a profile to select a game.</string>
+    <string name="gm_no_game_selected">No game selected</string>
+    <string name="gm_mapping_count">%1$d mappings</string>
+
+    <string name="gm_game">Game</string>
+    <string name="gm_select_game">Select game</string>
+    <string name="gm_search_games">Search installed apps</string>
+    <string name="gm_controls">Controls</string>
+    <string name="gm_target_display">Target display</string>
+    <string name="gm_display_dex_auto">DeX</string>
+    <string name="gm_display_kind_wired">Wired DeX</string>
+    <string name="gm_display_kind_wireless">Wireless DeX</string>
+    <string name="gm_display_kind_virtual">Virtual</string>
+    <string name="gm_display_kind_phone">Phone</string>
+    <string name="gm_start">Start</string>
+    <string name="gm_stop">Stop</string>
+    <string name="gm_edit_mappings">Edit mappings</string>
+
+    <string name="gm_add_control">Add control</string>
+    <string name="gm_edit_control">Edit control</string>
+    <string name="gm_remove_control">Remove control</string>
+    <string name="gm_editor_action_add">Add</string>
+    <string name="gm_editor_action_edit">Edit</string>
+    <string name="gm_editor_action_remove">Remove</string>
+    <string name="gm_type_wasd">WASD movement</string>
+    <string name="gm_type_tap_hold">Tap/Hold</string>
+    <string name="gm_type_look">Look control</string>
+    <string name="gm_type_swipe">Swipe</string>
+    <string name="gm_badge_look">Look</string>
+
+    <string name="gm_settings">Settings</string>
+    <string name="gm_mouse_sensitivity">Mouse sensitivity</string>
+    <string name="gm_show_key_mappings">Show key mappings</string>
+    <string name="gm_lock_cursor">Lock cursor during gameplay</string>
+    <string name="gm_cursor_lock_unsupported">Not supported on this device</string>
+    <string name="gm_cursor_lock_requires_shizuku">Requires Shizuku</string>
+    <string name="gm_cursor_lock_waiting_mouse">Connect a physical mouse to activate</string>
+    <string name="gm_cursor_lock_transient">Temporarily unavailable (retrying)</string>
+    <string name="gm_cursor_lock_conflict">Paused while Samsung Multi Control is active</string>
+    <string name="gm_cursor_lock_hide_only">Cursor hide only (confinement unavailable)</string>
+    <string name="gm_cursor_released_paused">Cursor released (mouse mapping paused)</string>
+
+    <string name="gm_shortcuts">Shortcuts</string>
+    <string name="gm_shortcut_toggle">Toggle</string>
+    <string name="gm_release_cursor">Release cursor</string>
+    <string name="gm_shortcut_conflict_warning">Shortcut conflicts with mapped key: %1$s</string>
+    <string name="gm_shortcut_conflict_inline">Key %1$s conflicts with a profile shortcut.</string>
+
+    <string name="gm_save_layout">Save layout</string>
+    <string name="gm_save">Save</string>
+    <string name="gm_create">Create</string>
+    <string name="gm_delete">Delete</string>
+    <string name="gm_cancel">Cancel</string>
+    <string name="gm_close">Close</string>
+
+    <string name="gm_wasd_up">Up</string>
+    <string name="gm_wasd_down">Down</string>
+    <string name="gm_wasd_left">Left</string>
+    <string name="gm_wasd_right">Right</string>
+    <string name="gm_editor_bind_key">Key / Mouse button</string>
+    <string name="gm_editor_radius">Joystick radius</string>
+    <string name="gm_editor_size">Control size</string>
+    <string name="gm_editor_area_width">Area width</string>
+    <string name="gm_editor_area_height">Area height</string>
+    <string name="gm_editor_look_scale">Look scale</string>
+    <string name="gm_editor_swipe_direction">Swipe direction</string>
+    <string name="gm_editor_swipe_duration">Swipe duration</string>
+    <string name="gm_press_key_prompt">Press key…</string>
+    <string name="gm_press_physical_key_hint">Press a physical key or choose below</string>
+    <string name="gm_editor_hint_tap_to_place">Tap anywhere on the game screen to place control</string>
+    <string name="gm_editor_hint_press_key">Press a physical keyboard key or mouse button…</string>
+
+    <string name="gm_overview_status">Session</string>
+    <string name="gm_overview_open">Open Game Mapper</string>
+    <string name="gm_status_idle">Stopped</string>
+    <string name="gm_status_active">Active</string>
+    <string name="gm_status_paused_user">Paused (shortcut)</string>
+    <string name="gm_status_paused_focus">Waiting for game</string>
+    <string name="gm_status_paused_editing">Editing</string>
+    <string name="gm_status_paused_bounds">Window unavailable</string>
+    <string name="gm_status_paused_input">No input device</string>
+
+    <string name="gm_msg_create_profile_first">Create a profile first.</string>
+    <string name="gm_msg_select_game_first">Select a game for this profile first.</string>
+    <string name="gm_msg_display_unavailable">Selected target display is not connected.</string>
+    <string name="gm_msg_input_unavailable">Physical keyboard/mouse reader unavailable (%1$s).</string>
+    <string name="gm_msg_start_failed">Could not start session (%1$s).</string>
+
+    <string name="gm_shizuku_required_title">Shizuku required</string>
+    <string name="gm_shizuku_required_body">Game Mapper needs Shizuku (ADB shell UID 2000) to receive physical input and inject multi-touch events onto the target display.</string>
+    <string name="gm_open_shizuku">Manage Shizuku</string>
+
+    <string name="gm_overlay_required_title">Overlay permission required</string>
+    <string name="gm_overlay_required_body">Allow DexAdvanced to draw over other apps to display the mapping editor and key indicators on top of your game.</string>
+    <string name="gm_grant_permission">Grant permission</string>
+
+    <string name="gm_tip_start">Start mapping keyboard and mouse to touch on the selected game and display</string>
+    <string name="gm_tip_stop">Stop session and release all active touches and cursor lock</string>
+    <string name="gm_tip_edit_mappings">Open mapping editor directly over the game screen</string>
+    <string name="gm_tip_show_mappings">Show or hide mapped key indicators during gameplay without blocking touch</string>
+    <string name="gm_tip_lock_cursor">Hide and confine cursor inside the game window when supported</string>
+    <string name="gm_tip_rebind_shortcut">Change shortcut key</string>
+    <string name="gm_tip_rebind_key">Press a physical key or mouse button to rebind</string>
+    <string name="gm_tip_editor_add">Add a new control onto the game screen</string>
+    <string name="gm_tip_editor_edit">Edit key binding, size, or parameters of the selected control</string>
+    <string name="gm_tip_editor_remove">Remove only the selected control</string>
+    <string name="gm_tip_editor_save">Save layout changes to the current profile</string>
+    <string name="gm_tip_editor_cancel">Discard unsaved changes and keep the previous layout</string>
+</resources>
