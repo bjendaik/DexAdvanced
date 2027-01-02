@@ -5,39 +5,37 @@
     "en": "Internet Firewall",
     "vi": "Tường lửa ứng dụng"
   },
-  "version": "0.1.0-dev.10",
+  "version": "0.1.0-dev.11",
   "releaseNotes": {
-    "version": "0.1.0-dev.10",
+    "version": "0.1.0-dev.11",
     "releaseDate": "2027-01-02",
     "translations": {
       "en": {
         "features": [
-          "Added System Private DNS management via Shizuku UID 2000 (`private_dns_mode` / `private_dns_specifier`) with Off, Automatic, Cloudflare (`one.one.one.one`), Google DNS (`dns.google`), AdGuard DNS (`dns.adguard-dns.com`), Quad9 (`dns.quad9.net`), personal NextDNS, and Custom DoT hostname options.",
-          "Added a compact Private DNS row inside the status card opening a Material 3 picker with explicit Apply and Restore previous DNS actions (no 4th tab, no auto-apply on selection).",
-          "Added optional per-profile Private DNS configuration (defaulting to “Do not change DNS” for existing and new profiles) and opt-in explicit Enable/Restore DNS Dynamic Shortcut pairs in the Routines tab."
+          "Added event-driven Automatic Private DNS by foreground app via a dedicated Shizuku UID 2000 daemon (`IActivityTaskManager.registerTaskStackListener` with runtime transaction codes, `getFocusedRootTaskInfo`, `getTopFocusedDisplayId`, and screen/keyguard BroadcastReceiver — no VPN, root, AccessibilityService, Usage Access, or shell polling).",
+          "Extended the Private DNS dialog with Default DNS, the Automatic by app switch, searchable + Add app rule picker (keyed strictly by userId + packageName), edit/delete rule rows, and exit-restore note. Added a concise status line beneath the Private DNS row when enabled (no 4th tab or per-app DNS switches in the main Firewall list)."
         ],
         "fixes": [
-          "Added an independent Private DNS Recovery Journal (schema v5) with write-ahead persistence, external-modification protection, pending restore retry on Shizuku reconnect, and automatic rollback on failed hostname resolution without ever downgrading encrypted DNS to unencrypted.",
-          "Bumped FirewallUserService SERVICE_VERSION to 2 so OTA upgrades bind the new Private DNS AIDL methods cleanly."
+          "Added direct App A → App B switching, same-DNS no-op optimization, transient overlay/IME filtering, split-screen/Samsung DeX focus-display handling, immediate restore on screen-off/lock, latest background DNS precedence (profile/routine/manual before static default), and automatic pause on external DNS modification.",
+          "Upgraded storage schema to v6 while migrating DEV10 v5 data cleanly and keeping Firewall Chain3 Recovery Journal untouched."
         ],
         "improvements": [
-          "Extended diagnostics within the 12-line Bug Report cap with privacy-safe DNS verification state while redacting personal NextDNS and custom hostnames and never logging DNS query history.",
-          "Expanded Guided Tour to v5 with 3 new DNS steps while preserving all 15 existing step IDs and completion progress. No new Hover Tooltips added in DEV10."
+          "Added privacy-safe Auto-DNS state summary within the 12-line Bug Report TXT limit without logging opened app history or personal DNS hostnames.",
+          "Expanded Guided Tour to v6 with 3 Auto-DNS steps while preserving all 18 prior step IDs and completion progress. No new Hover Tooltips added in DEV11."
         ]
       },
       "vi": {
         "features": [
-          "Bổ sung quản lý DNS riêng tư hệ thống qua Shizuku UID 2000 (`private_dns_mode` / `private_dns_specifier`) với các lựa chọn: Tắt, Tự động, Cloudflare (`one.one.one.one`), Google DNS (`dns.google`), AdGuard DNS (`dns.adguard-dns.com`), Quad9 (`dns.quad9.net`), NextDNS cá nhân và DNS DoT tùy chỉnh.",
-          "Thêm một dòng DNS riêng tư gọn nhẹ trong thẻ trạng thái để mở hộp thoại Material 3 với nút Áp dụng và Khôi phục DNS trước đó tường minh (không thêm tab thứ tư, không tự đổi khi đang chọn).",
-          "Tích hợp cấu hình DNS tùy chọn vào hồ sơ Firewall (mặc định “Không thay đổi DNS” cho cả hồ sơ cũ và mới) và các cặp shortcut Bật/Khôi phục DNS do người dùng tự chọn bật trong tab Lịch trình."
+          "Bổ sung tự động chuyển Private DNS toàn hệ thống theo ứng dụng đang mở qua tiến trình nền Shizuku UID 2000 hướng sự kiện (`IActivityTaskManager.registerTaskStackListener` đọc transaction code lúc chạy, `getFocusedRootTaskInfo`, `getTopFocusedDisplayId` và BroadcastReceiver màn hình/khóa — không VPN, root, AccessibilityService, Usage Access hay polling shell).",
+          "Mở rộng hộp thoại DNS riêng tư với DNS mặc định, công tắc Tự động theo ứng dụng, nút + Thêm có tìm kiếm (định danh theo userId + packageName), sửa/xóa quy tắc và dòng ghi chú khôi phục. Thêm dòng trạng thái ngắn gọn dưới dòng DNS riêng tư khi bật (không thêm tab thứ tư hay công tắc DNS trên từng dòng Firewall chính)."
         ],
         "fixes": [
-          "Xây dựng nhật ký phục hồi DNS riêng tư độc lập (schema v5) với ghi trước khi áp dụng, bảo vệ khi DNS bị đổi từ bên ngoài, chờ khôi phục khi mất Shizuku và tự hoàn tác khi hostname mới lỗi kết nối mà không hạ cấp DNS mã hóa xuống không mã hóa.",
-          "Tăng SERVICE_VERSION của FirewallUserService lên 2 để Shizuku nạp đúng giao diện AIDL mới sau khi cập nhật OTA."
+          "Hỗ trợ chuyển thẳng ứng dụng A → B, bỏ qua ghi lặp nếu cùng DNS, lọc lớp phủ tạm/bàn phím IME, xử lý cửa sổ focus trên chia đôi màn hình/Samsung DeX, khôi phục ngay khi tắt/khóa màn hình, ưu tiên DNS nền mới nhất (hồ sơ/lịch trình/thủ công) và tự tạm dừng khi phát hiện DNS bị đổi bên ngoài.",
+          "Nâng schema lưu trữ lên v6, di trú an toàn dữ liệu DEV10 v5 và giữ nguyên hoàn toàn Recovery Journal của Firewall Chain3."
         ],
         "improvements": [
-          "Bổ sung trạng thái DNS đã bảo vệ quyền riêng tư trong giới hạn 12 dòng Bug Report TXT (ẩn hostname NextDNS cá nhân và DNS tùy chỉnh, không ghi lịch sử truy vấn).",
-          "Nâng cấp Guided Tour lên v5 với 3 bước DNS mới, giữ nguyên 15 ID bước cũ và tiến độ đã hoàn thành. Chưa thêm Hover Tooltip mới ở DEV10."
+          "Bổ sung tóm tắt trạng thái DNS tự động đã ẩn danh trong giới hạn 12 dòng Bug Report TXT, không ghi lịch sử ứng dụng đã mở hay hostname DNS cá nhân.",
+          "Nâng Guided Tour lên v6 với 3 bước hướng dẫn DNS tự động, giữ nguyên 18 ID bước cũ và tiến độ đã hoàn thành. Chưa thêm Hover Tooltip mới ở DEV11."
         ]
       }
     }

@@ -212,4 +212,28 @@
     <string name="fw_tour_dns_restore_desc">Firewall keeps an independent DNS journal. Use Restore previous DNS inside the picker; if DNS fails connectivity or is changed outside DexAdvanced, the module protects your settings.</string>
     <string name="fw_tour_dns_profile_routine_title">DNS in profiles &amp; routines</string>
     <string name="fw_tour_dns_profile_routine_desc">Profiles default to “Do not change DNS”. Tap DNS on a profile card to link a provider, or enable specific Enable/Restore DNS shortcuts inside the Routines tab.</string>
+
+    <string name="fw_action_close">Close</string>
+    <string name="fw_auto_dns_default_label">Default DNS</string>
+    <string name="fw_auto_dns_toggle_label">Automatic by app</string>
+    <string name="fw_auto_dns_toggle_desc">Switch DNS when opening an app</string>
+    <string name="fw_auto_dns_scope_note">Switches system-wide Private DNS based on the foreground app using Shizuku (no VPN, root, AccessibilityService, or Usage Access). Background apps are not isolated to separate resolvers.</string>
+    <string name="fw_auto_dns_rules_header">App rules</string>
+    <string name="fw_auto_dns_action_add">+ Add</string>
+    <string name="fw_auto_dns_rules_empty">No app rules yet. Tap + Add to assign a DNS provider to an app.</string>
+    <string name="fw_auto_dns_exit_hint">Restores the default DNS when leaving the app.</string>
+    <string name="fw_auto_dns_pick_app_title">Choose an app</string>
+    <string name="fw_auto_dns_rule_dialog_title">DNS for %1$s</string>
+    <string name="fw_auto_dns_status_on">Auto by app — On</string>
+    <string name="fw_auto_dns_status_paused">Auto by app — Paused (external change)</string>
+    <string name="fw_auto_dns_status_unsupported">Auto by app — Unsupported</string>
+    <string name="fw_auto_dns_paused_external">Paused because Private DNS was changed outside DexAdvanced.</string>
+    <string name="fw_auto_dns_action_resume">Resume</string>
+    <string name="fw_auto_dns_unsupported">Automatic app detection is unavailable (%1$s).</string>
+    <string name="fw_tour_auto_dns_toggle_title">Automatic DNS by app</string>
+    <string name="fw_tour_auto_dns_toggle_desc">Inside the Private DNS dialog, set a Default DNS and enable Automatic by app to switch system Private DNS via Shizuku TaskStack events when opening apps.</string>
+    <string name="fw_tour_auto_dns_rules_title">Add app DNS rules</string>
+    <string name="fw_tour_auto_dns_rules_desc">Tap + Add to search installed apps (including Work Profile / Secure Folder by user ID) and assign Cloudflare, Google DNS, AdGuard, Quad9, NextDNS, or a custom DoT host.</string>
+    <string name="fw_tour_auto_dns_scope_title">Background DNS &amp; safety</string>
+    <string name="fw_tour_auto_dns_scope_desc">Auto-DNS changes system-wide DNS only for the focused app—not background apps separately. Leaving an app, going home, or locking the screen restores the latest background DNS automatically.</string>
 </resources>

@@ -167,7 +167,7 @@ class FirewallStoreTest {
 
         val migrated = FirewallStore.decode(v2Json)
         assertFalse(migrated.corrupted)
-        assertEquals(5, migrated.schemaVersion)
+        assertEquals(6, migrated.schemaVersion)
         assertEquals(setOf(10234), migrated.ownedRules[10234]?.allOwnedUids)
         assertEquals(10234, migrated.ownedRules[10234]?.effectiveAppId)
         // Sibling 15010234 from Secure Folder is NOT auto-claimed on migration.
@@ -190,7 +190,7 @@ class FirewallStoreTest {
     }
 
     @Test
-    fun decode_migratesDev7V3ToDev10V5PreservingMultiUidRulesProfilesAndToken() {
+    fun decode_migratesDev7V3ToDev11V6PreservingMultiUidRulesProfilesAndToken() {
         val v3Json = """
             {
               "schemaVersion": 3,
@@ -236,7 +236,7 @@ class FirewallStoreTest {
 
         val migrated = FirewallStore.decode(v3Json)
         assertFalse(migrated.corrupted)
-        assertEquals(5, migrated.schemaVersion)
+        assertEquals(6, migrated.schemaVersion)
         assertEquals(setOf(10234, 15010234), migrated.ownedRules[10234]?.allOwnedUids)
         assertEquals(setOf(10234), migrated.manualBlockedUids)
         assertEquals(1, migrated.profiles.size)
@@ -248,13 +248,15 @@ class FirewallStoreTest {
         assertTrue(migrated.routineConfig.disabledProfileIds.isEmpty())
         assertTrue(migrated.routineConfig.dnsShortcuts.isEmpty())
         assertFalse(migrated.dnsJournal.owned)
+        assertFalse(migrated.autoDnsConfig.enabled)
+        assertTrue(migrated.autoDnsConfig.rules.isEmpty())
         assertFalse(migrated.firewallRoutineActive)
         assertTrue(migrated.activeProfileRoutineStack.isEmpty())
         assertFalse(migrated.routinePendingReconcile)
     }
 
     @Test
-    fun encodeDecode_roundTripsProfileDnsDnsShortcutsAndDnsJournal() {
+    fun encodeDecode_roundTripsProfileDnsDnsShortcutsDnsJournalAndAutoDns() {
         val state = FirewallStoreState(
             profiles = listOf(
                 FirewallProfile(
@@ -289,10 +291,18 @@ class FirewallStoreTest {
                 externalConflictDetected = false,
                 updatedAtMs = 1_700_000_010_000L,
             ),
+            autoDnsConfig = AutoDnsConfig(
+                enabled = true,
+                defaultDnsConfig = PrivateDnsConfig(PrivateDnsPreset.AUTOMATIC),
+                rules = listOf(
+                    AutoDnsRule("org.telegram.messenger", 0, "Telegram", PrivateDnsConfig(PrivateDnsPreset.QUAD9)),
+                    AutoDnsRule("com.android.chrome", 150, "Chrome SF", PrivateDnsConfig(PrivateDnsPreset.ADGUARD)),
+                ),
+            ),
         )
         val decoded = FirewallStore.decode(FirewallStore.encode(state).toString())
         assertFalse(decoded.corrupted)
-        assertEquals(5, decoded.schemaVersion)
+        assertEquals(6, decoded.schemaVersion)
         assertEquals(PrivateDnsPreset.CLOUDFLARE, decoded.profiles[0].dnsConfig?.preset)
         assertNull(decoded.profiles[1].dnsConfig)
         assertEquals(2, decoded.routineConfig.dnsShortcuts.size)
@@ -303,6 +313,10 @@ class FirewallStoreTest {
         assertEquals("one.one.one.one", decoded.dnsJournal.appliedSpecifier)
         assertTrue(decoded.dnsJournal.pendingRestore)
         assertEquals(1, decoded.dnsJournal.ownerStack.size)
+        assertTrue(decoded.autoDnsConfig.enabled)
+        assertEquals(PrivateDnsPreset.AUTOMATIC, decoded.autoDnsConfig.defaultDnsConfig?.preset)
+        assertEquals(2, decoded.autoDnsConfig.rules.size)
+        assertEquals("150:com.android.chrome", decoded.autoDnsConfig.rules[1].id)
     }
 
     @Test

@@ -246,33 +246,69 @@ internal fun FirewallPanel(
         )
     }
 
-    if (showDnsDialog) {
+    var showDefaultDnsPicker by remember { mutableStateOf(false) }
+    var showAutoDnsAppPicker by remember { mutableStateOf(false) }
+    var editingAutoDnsRuleTarget by remember { mutableStateOf<AutoDnsRule?>(null) }
+
+    if (showDnsDialog && !showDefaultDnsPicker && !showAutoDnsAppPicker && editingAutoDnsRuleTarget == null) {
+        SystemPrivateDnsDialog(
+            state = state,
+            onDismiss = { showDnsDialog = false },
+            onSelectDefaultDns = { showDefaultDnsPicker = true },
+            onToggleAuto = { enabled ->
+                scope.launch {
+                    val res = FirewallController.setAutoDnsEnabled(context, enabled)
+                    if (!res.success && enabled) {
+                        host.showMessage(context.getString(R.string.fw_auto_dns_unsupported, res.detail))
+                    }
+                }
+            },
+            onAddRuleClick = { showAutoDnsAppPicker = true },
+            onEditRuleDns = { rule -> editingAutoDnsRuleTarget = rule },
+            onDeleteRule = { rule ->
+                scope.launch {
+                    FirewallController.removeAutoDnsRule(context, rule.id)
+                }
+            },
+            onResumeExternal = {
+                scope.launch {
+                    val res = FirewallController.resumeAutoDnsAfterExternalChange(context)
+                    if (!res.success) {
+                        host.showMessage(context.getString(R.string.fw_msg_action_failed, res.detail))
+                    }
+                }
+            },
+            onRestorePrevious = {
+                scope.launch {
+                    val res = FirewallController.restorePreviousDns(context)
+                    host.showMessage(
+                        if (res.success) context.getString(R.string.fw_dns_msg_restored)
+                        else context.getString(R.string.fw_msg_action_failed, res.detail),
+                    )
+                }
+            },
+        )
+    }
+
+    if (showDefaultDnsPicker) {
         val dns = state.dnsState
-        val statusText = when (dns.verificationState) {
-            PrivateDnsVerificationState.VERIFIED_ACTIVE -> stringResource(R.string.fw_dns_status_verified)
-            PrivateDnsVerificationState.WRITTEN_UNVERIFIED -> stringResource(R.string.fw_dns_status_written_unverified)
-            PrivateDnsVerificationState.FAILED_CONNECTIVITY -> stringResource(R.string.fw_dns_status_failed)
-            PrivateDnsVerificationState.PERMISSION_DENIED -> stringResource(R.string.fw_dns_status_permission_denied)
-            PrivateDnsVerificationState.UNKNOWN -> null
-        }
-        val initialCfg = dns.mode?.let {
+        val initialCfg = state.store.autoDnsConfig.defaultDnsConfig ?: dns.mode?.let {
             PrivateDnsConfig(dns.effectivePreset, if (dns.effectivePreset.requiresCustomHost) dns.specifier.orEmpty() else "")
         }
         PrivateDnsPickerDialog(
-            title = stringResource(R.string.fw_dns_title),
+            title = stringResource(R.string.fw_auto_dns_default_label),
             initialConfig = initialCfg,
             allowUnchanged = false,
-            statusText = statusText,
-            statusIsError = dns.verificationState == PrivateDnsVerificationState.FAILED_CONNECTIVITY ||
-                dns.verificationState == PrivateDnsVerificationState.PERMISSION_DENIED,
-            showRestoreButton = state.store.dnsJournal.canRestorePrevious,
+            statusText = null,
+            statusIsError = false,
+            showRestoreButton = false,
             isBusy = state.dnsBusy,
-            onDismiss = { showDnsDialog = false },
+            onDismiss = { showDefaultDnsPicker = false },
             onApply = { cfg ->
-                showDnsDialog = false
+                showDefaultDnsPicker = false
                 if (cfg != null) {
                     scope.launch {
-                        val res = FirewallController.applyManualDns(context, cfg)
+                        val res = FirewallController.setAutoDnsDefault(context, cfg)
                         val msg = when {
                             res.detail == "dns_rolled_back" -> context.getString(R.string.fw_dns_msg_rolled_back)
                             res.detail == "dns_permission_denied" -> context.getString(R.string.fw_dns_status_permission_denied)
@@ -283,14 +319,46 @@ internal fun FirewallPanel(
                     }
                 }
             },
-            onRestorePrevious = {
-                showDnsDialog = false
-                scope.launch {
-                    val res = FirewallController.restorePreviousDns(context)
-                    host.showMessage(
-                        if (res.success) context.getString(R.string.fw_dns_msg_restored)
-                        else context.getString(R.string.fw_msg_action_failed, res.detail),
-                    )
+        )
+    }
+
+    if (showAutoDnsAppPicker) {
+        AutoDnsAppPickerDialog(
+            apps = state.apps,
+            onDismiss = { showAutoDnsAppPicker = false },
+            onPickApp = { picked ->
+                showAutoDnsAppPicker = false
+                val existing = AutoDnsPolicy.findMatchingRule(state.store.autoDnsConfig.rules, picked.packageName, picked.userId)
+                editingAutoDnsRuleTarget = existing ?: AutoDnsRule(
+                    packageName = picked.packageName,
+                    userId = picked.userId,
+                    label = picked.label,
+                    dnsConfig = PrivateDnsConfig(PrivateDnsPreset.CLOUDFLARE),
+                )
+            },
+        )
+    }
+
+    editingAutoDnsRuleTarget?.let { rule ->
+        PrivateDnsPickerDialog(
+            title = stringResource(R.string.fw_auto_dns_rule_dialog_title, rule.label),
+            initialConfig = rule.dnsConfig,
+            allowUnchanged = false,
+            excludeOff = true,
+            statusText = null,
+            statusIsError = false,
+            showRestoreButton = false,
+            isBusy = state.dnsBusy,
+            onDismiss = { editingAutoDnsRuleTarget = null },
+            onApply = { cfg ->
+                editingAutoDnsRuleTarget = null
+                if (cfg != null) {
+                    scope.launch {
+                        val res = FirewallController.upsertAutoDnsRule(context, rule.copy(dnsConfig = cfg))
+                        if (!res.success) {
+                            host.showMessage(context.getString(R.string.fw_msg_action_failed, res.detail))
+                        }
+                    }
                 }
             },
         )
@@ -687,6 +755,25 @@ private fun CompactStatusCard(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
+                )
+            }
+
+            if (state.store.autoDnsConfig.enabled) {
+                val autoText = when {
+                    state.autoDnsMonitor.pausedByExternalChange -> stringResource(R.string.fw_auto_dns_status_paused)
+                    state.autoDnsMonitor.backend == AutoDnsMonitorState.BACKEND_UNSUPPORTED -> stringResource(R.string.fw_auto_dns_status_unsupported)
+                    else -> stringResource(R.string.fw_auto_dns_status_on)
+                }
+                val autoColor = if (state.autoDnsMonitor.pausedByExternalChange ||
+                    state.autoDnsMonitor.backend == AutoDnsMonitorState.BACKEND_UNSUPPORTED
+                ) warnColor else okColor
+                Text(
+                    text = autoText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = autoColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 32.dp),
                 )
             }
 

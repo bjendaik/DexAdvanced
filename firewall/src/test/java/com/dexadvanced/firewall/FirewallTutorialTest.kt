@@ -28,14 +28,20 @@ class FirewallTutorialTest {
         FirewallTutorial.STEP_MODES_ROUTINES,
     )
 
-    private val allStepIds = v4StepIds + listOf(
+    private val v5StepIds = v4StepIds + listOf(
         FirewallTutorial.STEP_DNS_SELECT,
         FirewallTutorial.STEP_DNS_RESTORE,
         FirewallTutorial.STEP_DNS_PROFILE_ROUTINE,
     )
 
+    private val allStepIds = v5StepIds + listOf(
+        FirewallTutorial.STEP_AUTO_DNS_TOGGLE,
+        FirewallTutorial.STEP_AUTO_DNS_RULES,
+        FirewallTutorial.STEP_AUTO_DNS_SCOPE_RESTORE,
+    )
+
     @Test
-    fun guide_hasExpectedIdentityFifteenAnchorsAndEighteenUniqueSteps() {
+    fun guide_hasExpectedIdentityFifteenAnchorsAndTwentyOneUniqueSteps() {
         val anchors = setOf(
             FirewallTutorial.ANCHOR_HEADING,
             FirewallTutorial.ANCHOR_STATUS,
@@ -55,9 +61,10 @@ class FirewallTutorialTest {
         )
         assertEquals(15, anchors.size)
         assertEquals("firewall", FirewallTutorial.GUIDE_ID)
-        assertEquals(5, FirewallTutorial.GUIDE_VERSION)
+        assertEquals(6, FirewallTutorial.GUIDE_VERSION)
         assertEquals(15, v4StepIds.distinct().size)
-        assertEquals(18, allStepIds.distinct().size)
+        assertEquals(18, v5StepIds.distinct().size)
+        assertEquals(21, allStepIds.distinct().size)
         // Ensure all 9 v2 IDs remain exact so completed steps do not replay across OTA.
         assertEquals(
             setOf(
@@ -69,15 +76,17 @@ class FirewallTutorialTest {
     }
 
     @Test
-    fun isStepApplicable_skipsMutationUnavailableShortcutsAndDeniedDnsCleanly() {
-        assertEquals(18, allStepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.READY, shortcutAvailable = true, dnsPermissionDenied = false) })
-        assertEquals(17, allStepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.READY, shortcutAvailable = false, dnsPermissionDenied = false) })
-        assertEquals(15, allStepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.READY, shortcutAvailable = true, dnsPermissionDenied = true) })
+    fun isStepApplicable_skipsMutationUnavailableShortcutsDeniedDnsAndUnsupportedAutoDnsCleanly() {
+        assertEquals(21, allStepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.READY, shortcutAvailable = true, dnsPermissionDenied = false, autoDnsUnsupported = false) })
+        assertEquals(20, allStepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.READY, shortcutAvailable = false, dnsPermissionDenied = false, autoDnsUnsupported = false) })
+        assertEquals(18, allStepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.READY, shortcutAvailable = true, dnsPermissionDenied = false, autoDnsUnsupported = true) })
+        assertEquals(15, allStepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.READY, shortcutAvailable = true, dnsPermissionDenied = true, autoDnsUnsupported = false) })
         assertFalse(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_MODES_ROUTINES, FirewallSupportState.READY, shortcutAvailable = false))
         assertFalse(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_DNS_SELECT, FirewallSupportState.READY, dnsPermissionDenied = true))
+        assertFalse(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_AUTO_DNS_TOGGLE, FirewallSupportState.READY, autoDnsUnsupported = true))
         assertTrue(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_PROFILE_SWITCH, FirewallSupportState.READY, shortcutAvailable = false))
 
-        assertEquals(18, allStepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.SHIZUKU_DISCONNECTED, shortcutAvailable = true) })
+        assertEquals(21, allStepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.SHIZUKU_DISCONNECTED, shortcutAvailable = true) })
 
         for (unsupported in listOf(
             FirewallSupportState.COMMANDS_UNSUPPORTED,
@@ -89,8 +98,8 @@ class FirewallTutorialTest {
             assertFalse(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_UNBLOCK, unsupported))
             assertFalse(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_TEMP_BLOCK, unsupported))
             assertFalse(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_TEMP_DURATION, unsupported))
-            assertEquals(14, allStepIds.count { FirewallTutorial.isStepApplicable(it, unsupported, shortcutAvailable = true) })
-            assertEquals(13, allStepIds.count { FirewallTutorial.isStepApplicable(it, unsupported, shortcutAvailable = false) })
+            assertEquals(17, allStepIds.count { FirewallTutorial.isStepApplicable(it, unsupported, shortcutAvailable = true) })
+            assertEquals(16, allStepIds.count { FirewallTutorial.isStepApplicable(it, unsupported, shortcutAvailable = false) })
         }
     }
 }

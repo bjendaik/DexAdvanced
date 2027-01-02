@@ -212,4 +212,28 @@
     <string name="fw_tour_dns_restore_desc">Firewall lưu nhật ký DNS độc lập. Dùng Khôi phục DNS trước đó trong hộp thoại; nếu DNS lỗi kết nối hoặc bị đổi bên ngoài DexAdvanced, module sẽ bảo vệ thiết lập của bạn.</string>
     <string name="fw_tour_dns_profile_routine_title">DNS trong hồ sơ &amp; lịch trình</string>
     <string name="fw_tour_dns_profile_routine_desc">Hồ sơ mặc định là “Không thay đổi DNS”. Nhấn nút DNS trên thẻ hồ sơ để gán nhà cung cấp, hoặc bật các cặp shortcut Bật/Khôi phục DNS trong tab Lịch trình.</string>
+
+    <string name="fw_action_close">Đóng</string>
+    <string name="fw_auto_dns_default_label">DNS mặc định</string>
+    <string name="fw_auto_dns_toggle_label">Tự động theo ứng dụng</string>
+    <string name="fw_auto_dns_toggle_desc">Chuyển DNS khi mở ứng dụng</string>
+    <string name="fw_auto_dns_scope_note">Chuyển Private DNS toàn hệ thống dựa trên ứng dụng đang mở qua Shizuku (không VPN, root, AccessibilityService hay Usage Access). Các ứng dụng chạy nền không dùng DNS độc lập.</string>
+    <string name="fw_auto_dns_rules_header">Quy tắc ứng dụng</string>
+    <string name="fw_auto_dns_action_add">+ Thêm</string>
+    <string name="fw_auto_dns_rules_empty">Chưa có quy tắc nào. Nhấn + Thêm để chọn ứng dụng và gán DNS.</string>
+    <string name="fw_auto_dns_exit_hint">Khôi phục DNS mặc định khi thoát ứng dụng.</string>
+    <string name="fw_auto_dns_pick_app_title">Chọn ứng dụng</string>
+    <string name="fw_auto_dns_rule_dialog_title">DNS cho %1$s</string>
+    <string name="fw_auto_dns_status_on">Tự động theo ứng dụng — Đang bật</string>
+    <string name="fw_auto_dns_status_paused">Tự động theo ứng dụng — Tạm dừng (đổi ngoài)</string>
+    <string name="fw_auto_dns_status_unsupported">Tự động theo ứng dụng — Chưa hỗ trợ</string>
+    <string name="fw_auto_dns_paused_external">Đã tạm dừng vì Private DNS bị thay đổi bên ngoài DexAdvanced.</string>
+    <string name="fw_auto_dns_action_resume">Tiếp tục</string>
+    <string name="fw_auto_dns_unsupported">Không khả dụng trên thiết bị này (%1$s).</string>
+    <string name="fw_tour_auto_dns_toggle_title">Tự động chuyển DNS theo ứng dụng</string>
+    <string name="fw_tour_auto_dns_toggle_desc">Trong hộp thoại DNS riêng tư, chọn DNS mặc định và bật Tự động theo ứng dụng để tự chuyển Private DNS qua sự kiện TaskStack của Shizuku khi mở ứng dụng.</string>
+    <string name="fw_tour_auto_dns_rules_title">Thêm quy tắc ứng dụng</string>
+    <string name="fw_tour_auto_dns_rules_desc">Nhấn + Thêm để tìm ứng dụng đã cài (phân biệt theo user/Work Profile/Secure Folder) và gán Cloudflare, Google DNS, AdGuard, Quad9, NextDNS hoặc hostname DoT tùy chỉnh.</string>
+    <string name="fw_tour_auto_dns_scope_title">Khôi phục DNS nền &amp; phạm vi</string>
+    <string name="fw_tour_auto_dns_scope_desc">Tính năng đổi Private DNS toàn hệ thống cho ứng dụng đang mở (không tách DNS ứng dụng chạy nền). Thoát ứng dụng, về màn hình chính hoặc khóa màn hình sẽ tự khôi phục DNS nền mới nhất.</string>
 </resources>

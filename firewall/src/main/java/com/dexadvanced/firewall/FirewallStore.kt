@@ -162,6 +162,30 @@ object FirewallStore {
             .put("externalConflictDetected", dj.externalConflictDetected)
             .put("updatedAtMs", dj.updatedAtMs)
 
+        val ac = state.autoDnsConfig
+        val autoRulesArr = JSONArray()
+        ac.rules.take(AutoDnsConfig.MAX_RULES).forEach { rule ->
+            autoRulesArr.put(
+                JSONObject()
+                    .put("packageName", rule.packageName)
+                    .put("userId", rule.userId)
+                    .put("label", rule.label)
+                    .put("preset", rule.dnsConfig.preset.key)
+                    .put("customHostname", rule.dnsConfig.customHostname),
+            )
+        }
+        val autoDnsObj = JSONObject()
+            .put("enabled", ac.enabled)
+            .put("rules", autoRulesArr)
+        ac.defaultDnsConfig?.let { dc ->
+            autoDnsObj.put(
+                "defaultDnsConfig",
+                JSONObject()
+                    .put("preset", dc.preset.key)
+                    .put("customHostname", dc.customHostname),
+            )
+        }
+
         val eventsArray = JSONArray()
         state.events.take(FirewallStoreState.MAX_EVENTS).forEach { ev ->
             eventsArray.put(
@@ -195,6 +219,7 @@ object FirewallStore {
             .put("routinePendingReconcile", state.routinePendingReconcile)
             .put("routineConfig", routineObj)
             .put("dnsJournal", dnsJournalObj)
+            .put("autoDnsConfig", autoDnsObj)
             .put("events", eventsArray)
     }
 
@@ -437,6 +462,45 @@ object FirewallStore {
                 PrivateDnsJournal()
             }
 
+            val autoDnsObj = root.optJSONObject("autoDnsConfig")
+            val autoDnsConfig = if (autoDnsObj != null) {
+                val defObj = autoDnsObj.optJSONObject("defaultDnsConfig")
+                val defCfg = defObj?.let { d ->
+                    val preset = PrivateDnsPreset.fromKey(d.optString("preset", ""))
+                    val customHost = d.optString("customHostname", "").trim().lowercase()
+                    if (preset != null) {
+                        val candidate = PrivateDnsConfig(preset, customHost)
+                        if (PrivateDnsPolicy.resolveConfig(candidate) != null) candidate else null
+                    } else null
+                }
+                val ruleList = mutableListOf<AutoDnsRule>()
+                val seenIds = HashSet<String>()
+                val rArr = autoDnsObj.optJSONArray("rules")
+                if (rArr != null) {
+                    val limit = minOf(rArr.length(), AutoDnsConfig.MAX_RULES)
+                    for (i in 0 until limit) {
+                        val rObj = rArr.optJSONObject(i) ?: continue
+                        val pkg = rObj.optString("packageName", "").trim()
+                        val uid = rObj.optInt("userId", 0)
+                        val label = rObj.optString("label", pkg).trim().ifBlank { pkg }
+                        val preset = PrivateDnsPreset.fromKey(rObj.optString("preset", "")) ?: continue
+                        val customHost = rObj.optString("customHostname", "").trim().lowercase()
+                        if (!FirewallCommandParser.isValidPackageName(pkg) || uid < 0) continue
+                        val cfg = PrivateDnsConfig(preset, customHost)
+                        if (PrivateDnsPolicy.resolveConfig(cfg) == null) continue
+                        val rule = AutoDnsRule(pkg, uid, label, cfg)
+                        if (seenIds.add(rule.id)) ruleList.add(rule)
+                    }
+                }
+                AutoDnsConfig(
+                    enabled = autoDnsObj.optBoolean("enabled", false),
+                    defaultDnsConfig = defCfg,
+                    rules = ruleList,
+                )
+            } else {
+                AutoDnsConfig()
+            }
+
             val routineStack = mutableListOf<String>()
             val stackArr = root.optJSONArray("activeProfileRoutineStack")
             if (stackArr != null) {
@@ -492,6 +556,7 @@ object FirewallStore {
                 routinePendingReconcile = root.optBoolean("routinePendingReconcile", false),
                 routineConfig = routineConfig,
                 dnsJournal = dnsJournal,
+                autoDnsConfig = autoDnsConfig,
                 events = eventsList,
                 corrupted = false,
             )

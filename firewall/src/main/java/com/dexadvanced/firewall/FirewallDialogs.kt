@@ -351,6 +351,7 @@ internal fun PrivateDnsPickerDialog(
     onDismiss: () -> Unit,
     onApply: (PrivateDnsConfig?) -> Unit,
     onRestorePrevious: (() -> Unit)? = null,
+    excludeOff: Boolean = false,
 ) {
     // null represents "Do not change DNS" (profile mode only).
     var selectedPreset by remember(initialConfig, allowUnchanged) {
@@ -364,7 +365,10 @@ internal fun PrivateDnsPickerDialog(
     }
     var validationError by remember { mutableStateOf(false) }
 
-    val allPresets = remember { PrivateDnsPreset.entries }
+    val allPresets = remember(excludeOff) {
+        if (excludeOff) PrivateDnsPreset.entries.filterNot { it == PrivateDnsPreset.OFF }
+        else PrivateDnsPreset.entries
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -534,4 +538,373 @@ private fun DnsRadioRow(
             }
         }
     }
+}
+
+/**
+ * Extended System Private DNS dialog (DEV11):
+ * - Default DNS row (opens DEV10 8-option picker)
+ * - Automatic by foreground app toggle + short description
+ * - App rules section with "+ Add" button, app icon/label/DNS/delete icon
+ * - Footer restore hint + explicit Restore previous DNS action
+ */
+@Composable
+internal fun SystemPrivateDnsDialog(
+    state: FirewallUiState,
+    onDismiss: () -> Unit,
+    onSelectDefaultDns: () -> Unit,
+    onToggleAuto: (Boolean) -> Unit,
+    onAddRuleClick: () -> Unit,
+    onEditRuleDns: (AutoDnsRule) -> Unit,
+    onDeleteRule: (AutoDnsRule) -> Unit,
+    onResumeExternal: () -> Unit,
+    onRestorePrevious: () -> Unit,
+) {
+    val autoCfg = state.store.autoDnsConfig
+    val monitor = state.autoDnsMonitor
+    val dns = state.dnsState
+    val defaultDnsLabel = autoCfg.defaultDnsConfig?.let { dnsPresetDisplayName(it.preset) }
+        ?: if (dns.mode != null) dnsPresetDisplayName(dns.effectivePreset)
+        else stringResource(R.string.fw_state_unverified)
+
+    val statusText = when (dns.verificationState) {
+        PrivateDnsVerificationState.VERIFIED_ACTIVE -> stringResource(R.string.fw_dns_status_verified)
+        PrivateDnsVerificationState.WRITTEN_UNVERIFIED -> stringResource(R.string.fw_dns_status_written_unverified)
+        PrivateDnsVerificationState.FAILED_CONNECTIVITY -> stringResource(R.string.fw_dns_status_failed)
+        PrivateDnsVerificationState.PERMISSION_DENIED -> stringResource(R.string.fw_dns_status_permission_denied)
+        PrivateDnsVerificationState.UNKNOWN -> null
+    }
+    val statusIsError = dns.verificationState == PrivateDnsVerificationState.FAILED_CONNECTIVITY ||
+        dns.verificationState == PrivateDnsVerificationState.PERMISSION_DENIED
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.fw_dns_title)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.fw_auto_dns_scope_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                if (!statusText.isNullOrBlank()) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+
+                // Default DNS row.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !state.dnsBusy, onClick = onSelectDefaultDns)
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.fw_auto_dns_default_label),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = defaultDnsLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    androidx.compose.material3.Icon(
+                        painter = androidx.compose.ui.res.painterResource(R.drawable.ic_fw_chevron),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                androidx.compose.material3.HorizontalDivider()
+
+                // Auto-by-app toggle.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.fw_auto_dns_toggle_label),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = stringResource(R.string.fw_auto_dns_toggle_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    androidx.compose.material3.Switch(
+                        checked = autoCfg.enabled,
+                        enabled = !state.dnsBusy && dns.verificationState != PrivateDnsVerificationState.PERMISSION_DENIED,
+                        onCheckedChange = onToggleAuto,
+                    )
+                }
+
+                if (autoCfg.enabled && monitor.pausedByExternalChange) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.fw_auto_dns_paused_external),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onResumeExternal, enabled = !state.dnsBusy) {
+                            Text(stringResource(R.string.fw_auto_dns_action_resume))
+                        }
+                    }
+                } else if (autoCfg.enabled && monitor.backend == AutoDnsMonitorState.BACKEND_UNSUPPORTED) {
+                    Text(
+                        text = stringResource(R.string.fw_auto_dns_unsupported, monitor.lastError.ifBlank { "atm_unavailable" }),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
+                if (autoCfg.enabled) {
+                    androidx.compose.material3.HorizontalDivider()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.fw_auto_dns_rules_header),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        TextButton(
+                            onClick = onAddRuleClick,
+                            enabled = !state.dnsBusy && autoCfg.rules.size < AutoDnsConfig.MAX_RULES,
+                        ) {
+                            Text(stringResource(R.string.fw_auto_dns_action_add))
+                        }
+                    }
+
+                    if (autoCfg.rules.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.fw_auto_dns_rules_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        autoCfg.rules.forEach { rule ->
+                            AutoDnsRuleRow(
+                                rule = rule,
+                                enabled = !state.dnsBusy,
+                                onEditDns = { onEditRuleDns(rule) },
+                                onDelete = { onDeleteRule(rule) },
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = stringResource(R.string.fw_auto_dns_exit_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (state.store.dnsJournal.canRestorePrevious) {
+                    TextButton(
+                        enabled = !state.dnsBusy,
+                        onClick = onRestorePrevious,
+                    ) {
+                        Text(stringResource(R.string.fw_dns_action_restore_previous))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text(stringResource(R.string.fw_action_close))
+            }
+        },
+    )
+}
+
+@Composable
+private fun AutoDnsRuleRow(
+    rule: AutoDnsRule,
+    enabled: Boolean,
+    onEditDns: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var icon by remember(rule.packageName, rule.userId) {
+        mutableStateOf(FirewallController.cachedIcon(rule.packageName))
+    }
+    androidx.compose.runtime.LaunchedEffect(rule.packageName, rule.userId) {
+        if (icon == null) {
+            icon = FirewallController.loadIconIfNeeded(ctx, rule.packageName, rule.userId)
+        }
+    }
+    val dnsName = dnsPresetDisplayName(rule.dnsConfig.preset)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onEditDns)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val loaded = icon
+        if (loaded != null) {
+            androidx.compose.foundation.Image(
+                bitmap = loaded,
+                contentDescription = null,
+                modifier = androidx.compose.ui.Modifier
+                    .padding(end = 10.dp)
+                    .then(androidx.compose.ui.Modifier.heightIn(min = 28.dp, max = 28.dp).width(28.dp)),
+            )
+        } else {
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier
+                    .padding(end = 10.dp)
+                    .width(28.dp)
+                    .heightIn(min = 28.dp, max = 28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = rule.label.firstOrNull()?.uppercase() ?: "?",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            val title = if (rule.userId != 0) "${rule.label} (User ${rule.userId})" else rule.label
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = dnsName,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        androidx.compose.material3.IconButton(onClick = onDelete, enabled = enabled) {
+            androidx.compose.material3.Icon(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_fw_close),
+                contentDescription = stringResource(R.string.fw_action_delete),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * Searchable app picker invoked from "+ Add" inside the System Private DNS dialog.
+ */
+@Composable
+internal fun AutoDnsAppPickerDialog(
+    apps: List<FirewallAppEntry>,
+    onDismiss: () -> Unit,
+    onPickApp: (FirewallAppEntry) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(apps, query) {
+        val q = query.trim().lowercase()
+        apps.filter { app ->
+            app.holdsInternetPermission && (q.isEmpty() ||
+                app.label.lowercase().contains(q) ||
+                app.packageName.lowercase().contains(q))
+        }.sortedBy { it.label.lowercase() }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.fw_auto_dns_pick_app_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = { Text(stringResource(R.string.fw_search_hint)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    if (filtered.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.fw_apps_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        filtered.forEach { app ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onPickApp(app) }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    val labelText = when (app.userBadge) {
+                                        UserProfileBadge.SECURE_FOLDER -> "${app.label} (Secure Folder)"
+                                        UserProfileBadge.WORK_PROFILE -> "${app.label} (Work)"
+                                        UserProfileBadge.CLONE_OR_SECONDARY -> "${app.label} (User ${app.userId})"
+                                        UserProfileBadge.PRIMARY -> app.label
+                                    }
+                                    Text(
+                                        text = labelText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = app.packageName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.fw_action_cancel))
+            }
+        },
+    )
 }

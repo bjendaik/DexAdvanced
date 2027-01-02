@@ -240,6 +240,9 @@ object FirewallController {
             val dnsSnapshot = refreshPrivateDnsLocked(app, store)
             store = FirewallStore.load(app)
 
+            // Sync persistent Shizuku Auto-DNS daemon with the latest background DNS and rules.
+            val autoMonitor = syncAutoDnsDaemonLocked(app, store, dnsSnapshot, forceClearExternal = false)
+
             val refreshedApps = apps.map { recomputeAppState(it, latestProbe, store, app.packageName, nowElapsed, nowWall) }
                 .sortedWith(appComparator())
             val shortcutAvail = FirewallShortcuts.isAvailable(app)
@@ -251,6 +254,7 @@ object FirewallController {
                     apps = refreshedApps,
                     store = store,
                     dnsState = dnsSnapshot,
+                    autoDnsMonitor = autoMonitor,
                     bootResetDetected = bootReset,
                     shortcutAvailable = shortcutAvail,
                     publishedShortcutCount = syncStatus.publishedCount,
@@ -1314,6 +1318,7 @@ object FirewallController {
     suspend fun prepareForRemoval(context: Context) = opMutex.withLock {
         val app = context.applicationContext ?: context
         tickerJob?.cancel()
+        runCatching { AutoDnsGuardClient.stopAndRestore(app, restoreBackground = true) }
         val outcome = restoreAllOwnedRulesLocked(app, reason = "module_removal")
         restoreOwnedDnsBeforeRemovalLocked(app)
         FirewallShortcuts.removeAllFirewallShortcuts(app)
@@ -1326,8 +1331,9 @@ object FirewallController {
     suspend fun prepareForPackageChange(context: Context) = opMutex.withLock {
         val app = context.applicationContext ?: context
         tickerJob?.cancel()
+        runCatching { AutoDnsGuardClient.stopAndRestore(app, restoreBackground = false) }
         val outcome = restoreAllOwnedRulesLocked(app, reason = "module_update")
-        // Keep user profiles, Modes & Routines shortcuts, and Private DNS config/journal across OTA updates.
+        // Keep user profiles, Modes & Routines shortcuts, Private DNS journal, and Auto-DNS rules across OTA updates.
         FirewallClient.disconnect()
         if (!outcome.success) {
             throw IllegalStateException("Firewall rules could not be restored before update: ${outcome.message}")
@@ -1522,7 +1528,12 @@ object FirewallController {
                 )
             }
             FirewallStore.save(app, finalStore)
-            _uiState.update { it.copy(store = finalStore, dnsState = after) }
+            val mon = if (finalStore.autoDnsConfig.enabled) {
+                syncAutoDnsDaemonLocked(app, finalStore, after, forceClearExternal = false)
+            } else {
+                _uiState.value.autoDnsMonitor
+            }
+            _uiState.update { it.copy(store = finalStore, dnsState = after, autoDnsMonitor = mon) }
             return ToggleOutcome(writeOk && after.verificationState != PrivateDnsVerificationState.FAILED_CONNECTIVITY, after.verificationState.name)
         } finally {
             _uiState.update { it.copy(dnsBusy = false) }
@@ -1596,7 +1607,12 @@ object FirewallController {
                         ),
                     )
                     FirewallStore.save(app, updated)
-                    _uiState.update { it.copy(store = updated, dnsState = after) }
+                    val mon = if (updated.autoDnsConfig.enabled) {
+                        syncAutoDnsDaemonLocked(app, updated, after, forceClearExternal = false)
+                    } else {
+                        _uiState.value.autoDnsMonitor
+                    }
+                    _uiState.update { it.copy(store = updated, dnsState = after, autoDnsMonitor = mon) }
                     return ToggleOutcome(ok, if (ok) after.verificationState.name else "dns_restore_failed")
                 }
             }
@@ -1610,6 +1626,148 @@ object FirewallController {
         if (store.dnsJournal.owned) {
             releaseDnsLeaseLocked(app, PrivateDnsPolicy.OWNER_MANUAL)
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Automatic Foreground-App Private DNS (DEV11 — event-driven Shizuku daemon)
+    // -------------------------------------------------------------------------
+
+    suspend fun setAutoDnsEnabled(context: Context, enabled: Boolean): ToggleOutcome = opMutex.withLock {
+        val app = context.applicationContext ?: context
+        var store = FirewallStore.load(app)
+        val nextCfg = store.autoDnsConfig.copy(enabled = enabled)
+        store = store.copy(autoDnsConfig = nextCfg).withEvent(
+            FirewallAuditEvent(System.currentTimeMillis(), "AUTO_DNS_TOGGLE", "", -1, "OK", "enabled=$enabled,rules=${nextCfg.rules.size}"),
+        )
+        FirewallStore.save(app, store)
+        val mon = if (enabled) {
+            syncAutoDnsDaemonLocked(app, store, _uiState.value.dnsState, forceClearExternal = true)
+        } else {
+            val stopped = AutoDnsGuardClient.stopAndRestore(app, restoreBackground = true)
+            if (stopped.lastError == "shizuku_not_ready" && _uiState.value.autoDnsMonitor.activeRuleId != null) {
+                store = store.copy(dnsJournal = store.dnsJournal.copy(pendingRestore = true))
+                FirewallStore.save(app, store)
+            }
+            stopped
+        }
+        val liveDns = if (ShizukuAccess.status() == ShizukuStatus.READY) {
+            FirewallClient.readPrivateDnsState(app)
+        } else {
+            _uiState.value.dnsState
+        }
+        _uiState.update { it.copy(store = store, dnsState = liveDns, autoDnsMonitor = mon) }
+        val ok = !enabled || (mon.running && mon.listenerRegistered)
+        ToggleOutcome(ok, if (ok) "ok" else mon.lastError.ifBlank { mon.backend })
+    }
+
+    suspend fun setAutoDnsDefault(context: Context, config: PrivateDnsConfig): ToggleOutcome = opMutex.withLock {
+        val app = context.applicationContext ?: context
+        if (PrivateDnsPolicy.resolveConfig(config) == null) {
+            return@withLock ToggleOutcome(false, "invalid_dns_hostname")
+        }
+        var store = FirewallStore.load(app)
+        store = store.copy(autoDnsConfig = store.autoDnsConfig.copy(defaultDnsConfig = config))
+        FirewallStore.save(app, store)
+        val applyOutcome = if (store.dnsJournal.ownerStack.none { it.ownerKey != AutoDnsPolicy.OWNER_AUTO_APP }) {
+            applyDnsLeaseLocked(app, PrivateDnsPolicy.OWNER_MANUAL, config)
+        } else {
+            ToggleOutcome(true, "saved_default")
+        }
+        val mon = if (store.autoDnsConfig.enabled) {
+            syncAutoDnsDaemonLocked(app, FirewallStore.load(app), _uiState.value.dnsState, forceClearExternal = false)
+        } else {
+            _uiState.value.autoDnsMonitor
+        }
+        _uiState.update { it.copy(store = FirewallStore.load(app), autoDnsMonitor = mon) }
+        applyOutcome
+    }
+
+    suspend fun upsertAutoDnsRule(context: Context, rule: AutoDnsRule): ToggleOutcome = opMutex.withLock {
+        val app = context.applicationContext ?: context
+        if (PrivateDnsPolicy.resolveConfig(rule.dnsConfig) == null) {
+            return@withLock ToggleOutcome(false, "invalid_dns_hostname")
+        }
+        var store = FirewallStore.load(app)
+        val nextRules = AutoDnsPolicy.upsertRule(store.autoDnsConfig.rules, rule)
+        store = store.copy(autoDnsConfig = store.autoDnsConfig.copy(rules = nextRules)).withEvent(
+            FirewallAuditEvent(System.currentTimeMillis(), "AUTO_DNS_RULE_UPSERT", "", -1, "OK", "count=${nextRules.size}"),
+        )
+        FirewallStore.save(app, store)
+        val mon = if (store.autoDnsConfig.enabled) {
+            syncAutoDnsDaemonLocked(app, store, _uiState.value.dnsState, forceClearExternal = false)
+        } else {
+            _uiState.value.autoDnsMonitor
+        }
+        _uiState.update { it.copy(store = store, autoDnsMonitor = mon) }
+        ToggleOutcome(true, "saved")
+    }
+
+    suspend fun removeAutoDnsRule(context: Context, ruleId: String): ToggleOutcome = opMutex.withLock {
+        val app = context.applicationContext ?: context
+        var store = FirewallStore.load(app)
+        val nextRules = AutoDnsPolicy.removeRule(store.autoDnsConfig.rules, ruleId)
+        store = store.copy(autoDnsConfig = store.autoDnsConfig.copy(rules = nextRules)).withEvent(
+            FirewallAuditEvent(System.currentTimeMillis(), "AUTO_DNS_RULE_REMOVE", "", -1, "OK", "count=${nextRules.size}"),
+        )
+        FirewallStore.save(app, store)
+        val mon = if (store.autoDnsConfig.enabled) {
+            syncAutoDnsDaemonLocked(app, store, _uiState.value.dnsState, forceClearExternal = false)
+        } else {
+            _uiState.value.autoDnsMonitor
+        }
+        _uiState.update { it.copy(store = store, autoDnsMonitor = mon) }
+        ToggleOutcome(true, "removed")
+    }
+
+    suspend fun resumeAutoDnsAfterExternalChange(context: Context): ToggleOutcome = opMutex.withLock {
+        val app = context.applicationContext ?: context
+        val store = FirewallStore.load(app)
+        if (!store.autoDnsConfig.enabled) return@withLock ToggleOutcome(false, "disabled")
+        val mon = syncAutoDnsDaemonLocked(app, store, _uiState.value.dnsState, forceClearExternal = true)
+        val liveDns = if (ShizukuAccess.status() == ShizukuStatus.READY) {
+            FirewallClient.readPrivateDnsState(app)
+        } else {
+            _uiState.value.dnsState
+        }
+        _uiState.update { it.copy(dnsState = liveDns, autoDnsMonitor = mon) }
+        ToggleOutcome(mon.running && mon.listenerRegistered, if (mon.running) "resumed" else mon.lastError)
+    }
+
+    private suspend fun syncAutoDnsDaemonLocked(
+        app: Context,
+        store: FirewallStoreState,
+        liveDns: PrivateDnsStateSnapshot,
+        forceClearExternal: Boolean,
+    ): AutoDnsMonitorState {
+        if (!store.autoDnsConfig.enabled) {
+            return AutoDnsMonitorState(running = false, backend = AutoDnsMonitorState.BACKEND_IDLE)
+        }
+        if (ShizukuAccess.status() != ShizukuStatus.READY) {
+            return AutoDnsMonitorState(
+                running = false,
+                backend = AutoDnsMonitorState.BACKEND_SHIZUKU_MISSING,
+                lastError = "shizuku_not_ready",
+                updatedAtMs = System.currentTimeMillis(),
+            )
+        }
+        if (!forceClearExternal) {
+            val current = AutoDnsGuardClient.readStatus(app)
+            if (current.pausedByExternalChange) {
+                return current
+            }
+        }
+        val bgSpec = AutoDnsPolicy.resolveBackgroundDns(
+            autoConfig = store.autoDnsConfig,
+            dnsJournal = store.dnsJournal,
+            fallbackCurrentMode = liveDns.mode,
+            fallbackCurrentSpecifier = liveDns.specifier,
+        )
+        return AutoDnsGuardClient.configureAndStart(
+            context = app,
+            config = store.autoDnsConfig,
+            backgroundSpec = bgSpec,
+            clearExternalPause = forceClearExternal,
+        )
     }
 
     // -------------------------------------------------------------------------
@@ -1633,6 +1791,7 @@ object FirewallController {
         val dnsRedacted = PrivateDnsPolicy.redactForDiagnostics(d.mode, d.specifier)
         val dnsEnabledShortcuts = rc.dnsShortcuts.count { it.enabled }
         val dnsSummary = "$dnsRedacted:${d.verificationState.name}:lp=${d.activeNetworkPrivateDns}:own=${dj.owned}:leases=${dj.ownerStack.size}:pend=${dj.pendingRestore}:ext=${dj.externalConflictDetected}:sc=$dnsEnabledShortcuts"
+        val autoDnsSummary = AutoDnsPolicy.redactForDiagnostics(s.autoDnsConfig, state.autoDnsMonitor)
         val lastErr = s.events.firstOrNull {
             it.result != "VERIFIED" && it.result != "JOURNALED" && it.result != "CLEARED_ON_REBOOT" && it.result != "OK" && it.result != "VERIFIED_ACTIVE"
         }?.let { "${it.action}:${it.packageName}:${it.result}(${it.detail})" }
@@ -1649,7 +1808,7 @@ object FirewallController {
             "fw.profile=${s.activeProfile?.name ?: "default"}; count=${s.profiles.size}; paused=${s.pausedByRoutine}; manual=${s.manualBlockedUids.size}; temp=${s.tempBlocks.size}; pendingRestore=${state.pendingTempRestoreCount}",
             "fw.timerActive=${tickerJob?.isActive == true}; nextExpiryWall=$nextExpiry; users=${p.users.joinToString(",") { "${it.userId}:${it.badge.name}" }.ifBlank { "none" }}; sf=${secureFolderUsers.joinToString(",").ifBlank { "none" }}",
             "fw.routines=enabled=${rc.enabled}; avail=${state.shortcutAvailable}; pub=${state.shortcutStatus.publishedCount}; trunc=${state.shortcutStatus.truncatedCount}; fwAllow=${rc.allowFirewallShortcut}; profOff=${rc.disabledProfileIds.size}; fwActive=${s.firewallRoutineActive}; stack=${s.activeProfileRoutineStack.size}; pend=${s.routinePendingReconcile}; last=${rc.lastActionSummary.ifBlank { "none" }}",
-            "fw.ownedRules=${s.ownedRules.size}; journalV=${s.schemaVersion}; nonOwned=[$nonOwnedSample]; corrupt=${s.corrupted}; apps=${state.apps.size}; uiBlocked=${state.blockedCount}; uiUnv=${state.unverifiedCount}; dns=$dnsSummary",
+            "fw.ownedRules=${s.ownedRules.size}; journalV=${s.schemaVersion}; nonOwned=[$nonOwnedSample]; corrupt=${s.corrupted}; apps=${state.apps.size}; uiBlocked=${state.blockedCount}; uiUnv=${state.unverifiedCount}; dns=$dnsSummary; autoDns=$autoDnsSummary",
             "fw.lastError=${lastErr.replace("\n", " ").take(260)}",
             "fw.recentEvents=${recent.replace("\n", " ").take(260)}",
         )

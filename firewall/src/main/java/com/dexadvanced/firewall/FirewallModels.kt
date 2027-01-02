@@ -275,6 +275,7 @@ data class FirewallStoreState(
     val routinePendingReconcile: Boolean = false,
     val routineConfig: RoutineIntegrationConfig = RoutineIntegrationConfig(),
     val dnsJournal: PrivateDnsJournal = PrivateDnsJournal(),
+    val autoDnsConfig: AutoDnsConfig = AutoDnsConfig(),
     val events: List<FirewallAuditEvent> = emptyList(),
     val corrupted: Boolean = false,
 ) {
@@ -282,7 +283,7 @@ data class FirewallStoreState(
         get() = activeProfileId?.let { id -> profiles.firstOrNull { it.id == id } }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 5
+        const val CURRENT_SCHEMA_VERSION = 6
         const val MAX_EVENTS = 100
         const val MAX_PROFILES = 32
     }
@@ -299,6 +300,7 @@ data class FirewallUiState(
     val apps: List<FirewallAppEntry> = emptyList(),
     val store: FirewallStoreState = FirewallStoreState(),
     val dnsState: PrivateDnsStateSnapshot = PrivateDnsStateSnapshot(),
+    val autoDnsMonitor: AutoDnsMonitorState = AutoDnsMonitorState(),
     val dnsBusy: Boolean = false,
     val searchQuery: String = "",
     val filter: FirewallAppFilter = FirewallAppFilter.ALL,
