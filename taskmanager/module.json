@@ -1,0 +1,75 @@
+{
+  "id": "taskmanager",
+  "title": "Task Manager",
+  "titleTranslations": {
+    "en": "Task Manager",
+    "vi": "Trình quản lý tác vụ"
+  },
+  "version": "0.1.0-dev.5",
+  "releaseNotes": {
+    "version": "0.1.0-dev.5",
+    "releaseDate": "2027-01-02",
+    "translations": {
+      "en": {
+        "features": [
+          "Upgraded Shizuku UserService to protocol v5 with a zero-shell `handshake()` check (protocol version, module ID, shell UID 2000, remote PID, and last UserService error) before dispatching telemetry.",
+          "Added a centralized generation-scoped single-flight connection manager with explicit recovery states (`Connecting`, `Verifying`, `Reconnecting`, `Waiting to retry`, `Unable to connect`) synced across the overview card, all three tabs, and the floating overlay.",
+          "Expanded redacted TXT diagnostics with connection state, generation ID, UserService PID, handshake status, invalidation reason, dead_object session count, reconnect counters, active/waiting IPC counts, payload size, timeout/backoff, and last UserService error."
+        ],
+        "fixes": [
+          "Fixed race conditions where stale Binder callbacks or DeathRecipients from an older generation could clear a newer live connection, and added missing `onBindingDied()` / `onNullBinding()` handling plus proper `unlinkToDeath` and Task Manager-only `unbind` cleanup.",
+          "Removed `dumpsys netstats --uid` from initial `probeCapabilities()`, serialized heavy `dumpsys` calls via `heavyDumpsysMutex`, capped concurrent IPC to 2, and added `PayloadGuard` byte-size enforcement on process-group responses.",
+          "Stopped swallowing coroutine `CancellationException` as Binder errors and prevented double-decrementing `waitingIpcCalls` on cancellation.",
+          "Replaced premature loop shutdown after 2 bind failures with bounded exponential backoff recovery (`1s → 2s → 4s → 8s → 15s`, max 5 attempts) and manual Retry reset.",
+          "Prevented automatic force-stop retries when Binder dies or times out after dispatch (`binder_lost_after_send`), verifying process state after reconnect instead."
+        ],
+        "improvements": [
+          "Preserved all DEV4 features, Bypass-aligned battery power calculation, force-stop safety protections, Guided Tour v3, and zero-disk telemetry policy while keeping local RAM, storage capacity, battery power, and network stats active during Shizuku recovery."
+        ]
+      },
+      "vi": {
+        "features": [
+          "Nâng cấp giao thức Shizuku UserService lên v5 với bước kiểm tra `handshake()` nhẹ không chạy shell (phiên bản giao thức, module ID, shell UID 2000, PID từ xa và lỗi cuối của UserService) trước khi gửi truy vấn telemetry.",
+          "Bổ sung trình quản lý kết nối tập trung single-flight theo generation với các trạng thái phục hồi rõ ràng (`Đang kết nối…`, `Đang xác minh…`, `Đang kết nối lại…`, `Đang chờ thử lại…`, `Không thể kết nối`) đồng bộ giữa thẻ tổng quan, cả ba tab và cửa sổ nổi.",
+          "Mở rộng báo cáo lỗi TXT với trạng thái kết nối, generation ID, PID UserService, trạng thái handshake, lý do vô hiệu hóa, số lần `dead_object` theo phiên, bộ đếm tái kết nối, số IPC hoạt động/chờ, kích thước payload, timeout/backoff và lỗi cuối từ UserService."
+        ],
+        "fixes": [
+          "Khắc phục race condition khiến callback hoặc DeathRecipient cũ xóa mất kết nối mới đang sống; bổ sung `onBindingDied()` / `onNullBinding()`, hủy `unlinkToDeath` đúng Binder và dọn dẹp `unbind` chỉ cho UserService của Task Manager.",
+          "Gỡ `dumpsys netstats --uid` khỏi `probeCapabilities()` ban đầu, tuần tự hóa các lệnh `dumpsys` nặng qua `heavyDumpsysMutex`, giới hạn tối đa 2 IPC đồng thời và áp dụng giới hạn byte `PayloadGuard` cho phản hồi nhóm tiến trình.",
+          "Không còn bắt nhầm `CancellationException` của coroutine thành lỗi Binder và sửa lỗi trừ lặp `waitingIpcCalls` khi bị hủy.",
+          "Thay cơ chế dừng hẳn sau 2 lần bind lỗi bằng tự động phục hồi có giới hạn theo exponential backoff (`1s → 2s → 4s → 8s → 15s`, tối đa 5 lần) và cho phép Thử lại thủ công.",
+          "Không tự động gửi lại lệnh `force-stop` khi mất Binder sau lúc gửi (`binder_lost_after_send`), chỉ xác minh lại trạng thái tiến trình sau khi kết nối phục hồi."
+        ],
+        "improvements": [
+          "Bảo toàn toàn bộ tính năng DEV4, công thức công suất pin đồng bộ Bypass, lớp bảo vệ buộc đóng an toàn, Guided Tour v3 và chính sách không ghi lịch sử telemetry ra đĩa; dữ liệu RAM, dung lượng lưu trữ, công suất pin và mạng cục bộ vẫn hoạt động trong lúc phục hồi Shizuku."
+        ]
+      }
+    }
+  },
+  "releaseState": "dev",
+  "distributionApproved": true,
+  "category": "other",
+  "iconName": "ic_taskmanager",
+  "description": "Monitor device CPU, RAM, ZRAM, GPU, storage, network, temperatures, battery power, and per-app processes with a floating overlay and safe Shizuku force-stop controls.",
+  "descriptionTranslations": {
+    "en": "Monitor device CPU, RAM, ZRAM, GPU, storage, network, temperatures, battery power, and per-app processes with a floating overlay and safe Shizuku force-stop controls.",
+    "vi": "Theo dõi CPU, RAM, ZRAM, GPU, bộ nhớ, mạng, nhiệt độ, công suất pin và tiến trình ứng dụng kèm cửa sổ nổi và buộc đóng an toàn qua Shizuku."
+  },
+  "minSdk": 31,
+  "minCoreApiVersion": 2,
+  "requiredCapabilities": {
+    "shizuku": 1,
+    "battery.telemetry": 1,
+    "diagnostics": 1,
+    "tutorial": 1
+  },
+  "resources": [],
+  "permissions": [
+    "SHIZUKU"
+  ],
+  "entryClass": "com.dexadvanced.lab.taskmanager.TaskManagerFeatureEntry",
+  "capabilities": [
+    "taskmanager.telemetry",
+    "taskmanager.force_stop"
+  ]
+}

@@ -1,0 +1,286 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tm_title">Task Manager</string>
+    <string name="tm_overview_open">Open Task Manager</string>
+    <string name="tm_shizuku_ready">Shizuku connected · UID 2000</string>
+    <string name="tm_shizuku_hint">Connect Shizuku (ADB shell) to read CPU, process list, and use Force Stop.</string>
+    <string name="tm_action_manage_shizuku">Shizuku</string>
+    <string name="tm_action_refresh">Refresh</string>
+    <string name="tm_action_clear">Clear</string>
+    <string name="tm_action_cancel">Cancel</string>
+    <string name="tm_action_close">Close</string>
+    <string name="tm_action_force_stop">Force stop</string>
+    <string name="tm_action_force_stop_count">Force stop (%1$d)</string>
+    <string name="tm_action_select_multiple">Select multiple</string>
+    <string name="tm_action_retry">Retry</string>
+    <string name="tm_selected_count">%1$d selected</string>
+    <string name="tm_list_count">%1$d apps</string>
+    <string name="tm_running_tasks_count">%1$d apps · %2$d processes</string>
+    <string name="tm_running_tasks_unavailable">Running tasks: —</string>
+    <string name="tm_data_stale">Stale</string>
+    <string name="tm_stage_connecting">Connecting Task Manager service…</string>
+    <string name="tm_stage_loading">Loading process list…</string>
+    <string name="tm_stage_error">Failed to read telemetry (%1$s).</string>
+    <string name="tm_stage_unsupported">Not supported on this firmware.</string>
+
+    <string name="tm_metric_cpu">CPU</string>
+    <string name="tm_metric_ram">RAM</string>
+    <string name="tm_metric_power">Power</string>
+    <string name="tm_metric_unavailable">Unavailable</string>
+    <string name="tm_source_label">Source</string>
+    <string name="tm_cores_short">cores</string>
+
+    <string name="tm_tab_tasks">Tasks</string>
+    <string name="tm_tab_performance">Performance</string>
+    <string name="tm_tab_power">Power</string>
+
+    <string name="tm_search_placeholder">Search apps</string>
+    <string name="tm_sort_name">Name</string>
+    <string name="tm_sort_cpu">CPU</string>
+    <string name="tm_sort_ram">RAM</string>
+    <string name="tm_sort_battery">Battery</string>
+
+    <string name="tm_col_app">App</string>
+    <string name="tm_col_power">Power</string>
+    <string name="tm_col_action">Action</string>
+
+    <string name="tm_empty_need_shizuku">Connect Shizuku to view running apps and processes. RAM, storage capacity, network speed, and battery power remain available locally.</string>
+    <string name="tm_empty_no_match">No matching apps found.</string>
+    <string name="tm_empty_no_data">No process data available.</string>
+    <string name="tm_empty_loading">Reading active processes…</string>
+
+    <string name="tm_protected_app">Protected app</string>
+    <string name="tm_protect_self">Protected: DexAdvanced host app.</string>
+    <string name="tm_protect_shizuku">Protected: Shizuku service.</string>
+    <string name="tm_protect_system_uid">Protected: core system UID.</string>
+    <string name="tm_protect_critical">Protected: critical Android/Samsung service.</string>
+    <string name="tm_protect_launcher">Protected: active launcher.</string>
+    <string name="tm_protect_dex">Protected: Samsung DeX component.</string>
+    <string name="tm_protect_persistent">Protected: persistent system app.</string>
+    <string name="tm_protect_shared_uid">Protected: shared UID affecting other packages.</string>
+    <string name="tm_protect_multi_user">Protected: unverified user profile scope.</string>
+    <string name="tm_protect_metadata_unverified">Protected: unable to verify shared UID or package metadata.</string>
+
+    <string name="tm_dialog_stop_title">Force stop app?</string>
+    <string name="tm_dialog_batch_title">Force stop %1$d apps?</string>
+    <string name="tm_dialog_stop_warning">Background activity and notifications from the stopped app may be interrupted. App data and settings are not deleted.</string>
+    <string name="tm_batch_result_title">Batch force-stop results</string>
+    <string name="tm_result_succeeded">Succeeded (verified)</string>
+    <string name="tm_result_failed">Failed</string>
+    <string name="tm_result_skipped">Skipped (protected)</string>
+    <string name="tm_result_unverified">Unverified / still running</string>
+
+    <string name="tm_status_verified">Stopped</string>
+    <string name="tm_status_still_running">Still running</string>
+    <string name="tm_status_unverified">Unverified</string>
+    <string name="tm_status_protected">Protected</string>
+    <string name="tm_status_shizuku_lost">Shizuku disconnected</string>
+    <string name="tm_status_failed">Failed</string>
+
+    <string name="tm_msg_stop_ok">Force-stopped %1$s.</string>
+    <string name="tm_msg_stop_still_running">Command finished, but %1$s is still running.</string>
+    <string name="tm_msg_stop_unverified">Command finished, could not verify %1$s stopped.</string>
+    <string name="tm_msg_stop_protected">%1$s is protected and cannot be force-stopped.</string>
+    <string name="tm_msg_stop_failed">Failed to force-stop %1$s.</string>
+
+    <string name="tm_detail_avg_power">Avg power</string>
+    <string name="tm_detail_energy">Cumulative energy</string>
+    <string name="tm_detail_foreground">Foreground</string>
+    <string name="tm_detail_background">Background</string>
+    <string name="tm_detail_processes">Processes</string>
+    <string name="tm_detail_network">Network</string>
+    <string name="tm_detail_wakelock">Wake locks</string>
+    <string name="tm_estimated_short">est.</string>
+
+    <string name="tm_perf_cpu_title">CPU</string>
+    <string name="tm_perf_ram_title">RAM</string>
+    <string name="tm_perf_ram_zram_title">RAM &amp; ZRAM</string>
+    <string name="tm_perf_gpu_title">GPU</string>
+    <string name="tm_perf_storage_title">Storage</string>
+    <string name="tm_perf_network_title">Network</string>
+    <string name="tm_perf_temp">Battery temp</string>
+    <string name="tm_perf_processes">Processes</string>
+    <string name="tm_perf_running_apps">Running apps</string>
+
+    <string name="tm_cpu_source_label">CPU source</string>
+    <string name="tm_cpu_freq_cur">Current clock</string>
+    <string name="tm_cpu_freq_max">Max clock</string>
+    <string name="tm_cpu_cores">CPU cores</string>
+    <string name="tm_cpu_per_core">Per-core usage</string>
+    <string name="tm_cpu_src_proc_stat">/proc/stat interval avg</string>
+    <string name="tm_cpu_src_dumpsys">dumpsys cpuinfo avg</string>
+
+    <string name="tm_ram_total">Total RAM</string>
+    <string name="tm_ram_used">Used</string>
+    <string name="tm_ram_avail">Available</string>
+    <string name="tm_ram_cached">Cached</string>
+    <string name="tm_ram_buffers">Buffers</string>
+
+    <string name="tm_zram_title">ZRAM &amp; Swap</string>
+    <string name="tm_zram_configured">ZRAM size</string>
+    <string name="tm_zram_orig">Original data</string>
+    <string name="tm_zram_compr">Compressed data</string>
+    <string name="tm_zram_phys_used">Physical RAM used</string>
+    <string name="tm_zram_ratio">Compression ratio</string>
+    <string name="tm_zram_unavailable">ZRAM sysfs counters are unavailable on this firmware.</string>
+    <string name="tm_swap_total">Swap total</string>
+    <string name="tm_swap_used">Swap used</string>
+    <string name="tm_swap_free">Swap free</string>
+
+    <string name="tm_gpu_model">GPU model</string>
+    <string name="tm_gpu_freq_cur">Current clock</string>
+    <string name="tm_gpu_freq_max">Max clock</string>
+    <string name="tm_gpu_temp">GPU temp</string>
+    <string name="tm_gpu_unavailable">GPU telemetry is unavailable on this firmware via Shizuku UID 2000.</string>
+
+    <string name="tm_storage_total_data">Data partition</string>
+    <string name="tm_storage_used_data">Used</string>
+    <string name="tm_storage_free_data">Free</string>
+    <string name="tm_storage_read">Read</string>
+    <string name="tm_storage_write">Write</string>
+    <string name="tm_storage_active">Active time</string>
+    <string name="tm_storage_device">Block device</string>
+
+    <string name="tm_net_type">Connection</string>
+    <string name="tm_net_down">Download</string>
+    <string name="tm_net_up">Upload</string>
+    <string name="tm_net_session_down">Session download</string>
+    <string name="tm_net_session_up">Session upload</string>
+    <string name="tm_net_cellular">Mobile data</string>
+    <string name="tm_net_other">Other</string>
+    <string name="tm_net_disconnected">Disconnected</string>
+
+    <string name="tm_chart_window_60s">60s window</string>
+    <string name="tm_chart_no_data">No samples available yet.</string>
+
+    <string name="tm_power_live_title">Net battery power</string>
+    <string name="tm_power_charging">Charging</string>
+    <string name="tm_power_discharging">Discharging</string>
+    <string name="tm_power_plugged_idle">Plugged · idle</string>
+    <string name="tm_power_idle">Idle</string>
+    <string name="tm_power_unknown">Unknown</string>
+    <string name="tm_power_bypass_note">Plugged in with ~0 W net battery flow (full or bypass charging). This measures battery flow only, not total device draw or charger input.</string>
+    <string name="tm_power_voltage">Voltage</string>
+    <string name="tm_power_current">Current</string>
+    <string name="tm_power_level">Battery</string>
+    <string name="tm_power_apps_title">Per-app battery usage</string>
+    <string name="tm_power_window">Window: %1$s</string>
+    <string name="tm_power_mode_delta">Interval: %1$s</string>
+    <string name="tm_power_loading">Reading BatteryStats…</string>
+    <string name="tm_power_error">Unable to read BatteryStats (%1$s).</string>
+    <string name="tm_power_estimate_disclaimer">App power values are estimates.</string>
+    <string name="tm_power_stats_reset">BatteryStats reset or reboot detected; showing the new window.</string>
+    <string name="tm_power_sort_mw">Avg power (mW)</string>
+    <string name="tm_power_sort_mah">Cumulative (mAh)</string>
+    <string name="tm_power_unavailable">BatteryStats data is unavailable on this firmware or while Shizuku is disconnected.</string>
+
+    <!-- Guided Tour (14 steps: preserved 9 DEV1 IDs + 5 DEV3 steps) -->
+    <string name="tm_tour_intro_title">Welcome to Task Manager</string>
+    <string name="tm_tour_intro_desc">Monitor CPU, RAM, ZRAM, GPU, storage, network, battery power, and running apps on Android and Samsung DeX without root.</string>
+    <string name="tm_tour_shizuku_title">Connect Shizuku</string>
+    <string name="tm_tour_shizuku_desc">Shows Shizuku UID 2000 state, service connection stage, running counts, last update time, and Refresh.</string>
+    <string name="tm_tour_metrics_title">Read overview metrics</string>
+    <string name="tm_tour_metrics_desc">CPU, RAM, and net battery power (W) stay balanced on one row. A dash (—) marks unavailable data—never zero.</string>
+    <string name="tm_tour_search_sort_title">Search and sort apps</string>
+    <string name="tm_tour_search_sort_desc">Filter by name or package and sort by Name, CPU, RAM, or Battery. On DeX, tap column headers to sort.</string>
+    <string name="tm_tour_app_detail_title">Inspect app details</string>
+    <string name="tm_tour_app_detail_desc">Tap an app row for CPU, RAM (PSS/RSS), estimated power, foreground/background time, processes, and wake locks when available.</string>
+    <string name="tm_tour_force_stop_title">Individual force-stop</string>
+    <string name="tm_tour_force_stop_desc">Confirm stopping a single app via Shizuku. Critical system apps, DexAdvanced, Shizuku, launchers, DeX, and shared UIDs are locked and protected.</string>
+    <string name="tm_tour_batch_stop_title">Batch force-stop</string>
+    <string name="tm_tour_batch_stop_desc">Tap Select multiple to pick eligible apps, review the confirmation list, and stop sequentially with verified results.</string>
+    <string name="tm_tour_performance_title">CPU monitoring</string>
+    <string name="tm_tour_performance_desc">Open Performance to view total CPU %, clocks, core count, per-core bars when readable, and a 60-second chart.</string>
+    <string name="tm_tour_zram_title">RAM &amp; ZRAM</string>
+    <string name="tm_tour_zram_desc">Monitor physical RAM, cache/buffers, ZRAM compressed size, physical RAM occupied by ZRAM, compression ratio, and swap.</string>
+    <string name="tm_tour_gpu_title">GPU monitoring</string>
+    <string name="tm_tour_gpu_desc">Track GPU utilization, clock, model, and temperature when exposed by KGSL or devfreq on your firmware.</string>
+    <string name="tm_tour_storage_title">Storage monitoring</string>
+    <string name="tm_tour_storage_desc">View data partition usage alongside real-time read/write throughput and active time from physical block devices.</string>
+    <string name="tm_tour_network_title">Network monitoring</string>
+    <string name="tm_tour_network_desc">Track active connection type, download/upload rates, and session totals without VPN or packet capture.</string>
+    <string name="tm_tour_power_title">Battery power</string>
+    <string name="tm_tour_power_desc">Track real-time net battery charging/discharging power separately from total device power draw.</string>
+    <string name="tm_tour_power_apps_title">Per-app power estimates</string>
+    <string name="tm_tour_power_apps_desc">Sort BatteryStats estimates by mW or mAh over the displayed window; app power values are estimates only.</string>
+
+    <!-- DEV4 strings -->
+    <string name="tm_sort_network">Net</string>
+    <string name="tm_filter_all">All</string>
+    <string name="tm_filter_running">Running</string>
+    <string name="tm_filter_background">Background</string>
+    <string name="tm_filter_system">System</string>
+    <string name="tm_state_foreground">Foreground</string>
+    <string name="tm_state_background">Background</string>
+    <string name="tm_detail_run_state">Process state</string>
+    <string name="tm_detail_net_rate">Network rate</string>
+    <string name="tm_detail_net_session">Session traffic</string>
+    <string name="tm_shared_uid_net_note">Shared UID: network counters reflect all packages sharing this UID.</string>
+    <string name="tm_stage_paused">Monitoring paused</string>
+    <string name="tm_paused_short">Paused</string>
+    <string name="tm_action_pause">Pause monitoring</string>
+    <string name="tm_action_resume">Resume monitoring</string>
+    <string name="tm_uptime_label">Uptime</string>
+    <string name="tm_bat_short">Bat</string>
+    <string name="tm_storage_temp">Storage temp</string>
+
+    <string name="tm_overlay_title">Performance</string>
+    <string name="tm_overlay_settings_title">Floating monitor</string>
+    <string name="tm_overlay_perm_title">Overlay permission required</string>
+    <string name="tm_overlay_perm_desc">Allow DexAdvanced to display over other apps to open the floating performance monitor on phone and Samsung DeX.</string>
+    <string name="tm_overlay_perm_action">Open settings</string>
+    <string name="tm_overlay_show">Show overlay</string>
+    <string name="tm_overlay_hide">Hide overlay</string>
+    <string name="tm_overlay_compact">Compact mode</string>
+    <string name="tm_overlay_pin">Pin position</string>
+    <string name="tm_overlay_opacity">Opacity</string>
+    <string name="tm_overlay_width">Width</string>
+    <string name="tm_overlay_resize">Resize overlay</string>
+    <string name="tm_overlay_open_full">Open Task Manager</string>
+    <string name="tm_overlay_metrics_header">Visible metrics</string>
+    <string name="tm_overlay_m_cpu_freq">CPU freq</string>
+    <string name="tm_overlay_m_power">Battery W</string>
+    <string name="tm_overlay_m_bat_level">Battery %</string>
+    <string name="tm_overlay_notif_channel">Floating monitor</string>
+    <string name="tm_overlay_notif_title">Task Manager monitor active</string>
+    <string name="tm_overlay_notif_body">Tap to reopen Task Manager or close the floating window.</string>
+
+    <string name="tm_alerts_button">Alerts</string>
+    <string name="tm_alerts_title">Resource alerts</string>
+    <string name="tm_alerts_master">Enable alerts</string>
+    <string name="tm_alerts_hint">Off by default. Alerts fire only after sustained threshold crossing with hysteresis and cooldown. Never triggers automatic actions.</string>
+    <string name="tm_alerts_active_banner">%1$d active resource alert(s)</string>
+    <string name="tm_alert_cpu_temp">CPU temp</string>
+    <string name="tm_alert_gpu_temp">GPU temp</string>
+    <string name="tm_alert_bat_temp">Battery temp</string>
+    <string name="tm_alert_discharge">Discharge</string>
+    <string name="tm_alert_channel_name">Resource alerts</string>
+    <string name="tm_alert_notif_title">High %1$s alert</string>
+    <string name="tm_alert_notif_body">Current %1$s (threshold %2$s)</string>
+
+    <!-- DEV4 Guided Tour steps (v3) -->
+    <string name="tm_tour_pause_title">Pause &amp; resume monitoring</string>
+    <string name="tm_tour_pause_desc">Pause stops telemetry polling and freezes charts to save battery. Resume resets delta baselines to prevent spikes.</string>
+    <string name="tm_tour_overlay_title">Floating performance monitor</string>
+    <string name="tm_tour_overlay_desc">Open a draggable floating window over other apps on phone and Samsung DeX using the same telemetry pipeline.</string>
+    <string name="tm_tour_overlay_custom_title">Customize floating window</string>
+    <string name="tm_tour_overlay_custom_desc">Choose visible metrics, compact mode, pin position, opacity, and width.</string>
+    <string name="tm_tour_app_filter_title">App filters</string>
+    <string name="tm_tour_app_filter_desc">Filter between All, Running, verified Background, and System apps without bypassing protection locks.</string>
+    <string name="tm_tour_app_network_title">Per-app network usage</string>
+    <string name="tm_tour_app_network_desc">Sort apps by read-only UID network rates from dumpsys netstats when supported by your firmware.</string>
+    <string name="tm_tour_history_title">Chart history window</string>
+    <string name="tm_tour_history_desc">Switch live charts between 1m, 5m, and 15m bounded ring buffers without writing history to storage.</string>
+    <string name="tm_tour_alerts_title">Resource alerts</string>
+    <string name="tm_tour_alerts_desc">Opt-in alerts with sustained duration, hysteresis, and cooldown. Never kills apps automatically.</string>
+    <string name="tm_tour_temp_uptime_title">Temperatures &amp; uptime</string>
+    <string name="tm_tour_temp_uptime_desc">Shows monotonic Android uptime and strictly classified thermal sensors (never substitutes battery temp for CPU/GPU).</string>
+
+    <!-- DEV5 connection recovery strings -->
+    <string name="tm_conn_connecting">Connecting…</string>
+    <string name="tm_conn_verifying">Verifying…</string>
+    <string name="tm_conn_reconnecting">Reconnecting…</string>
+    <string name="tm_conn_reconnecting_short">Reconnecting</string>
+    <string name="tm_conn_backoff">Waiting to retry…</string>
+    <string name="tm_conn_error">Unable to connect</string>
+</resources>
