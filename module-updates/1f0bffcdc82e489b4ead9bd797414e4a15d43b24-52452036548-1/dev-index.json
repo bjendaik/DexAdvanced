@@ -379,7 +379,7 @@
       "id": "firewall",
       "title": "Internet Firewall",
       "description": "Block or allow per-app internet access via Android ConnectivityService chain3 and Shizuku without VPN or root.",
-      "version": "0.1.0-dev.2",
+      "version": "0.1.0-dev.3",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -408,30 +408,30 @@
         "vi": "Chặn hoặc cho phép truy cập Internet từng ứng dụng qua chain3 của Android ConnectivityService và Shizuku, không cần VPN hay root."
       },
       "filename": "DexAdvanced-firewall.apk",
-      "size": 373698,
-      "sha256": "9380067ecc1b3100c7b430788df6b7efbaaf13294e61bfc6ee53bb65888759b5",
+      "size": 357314,
+      "sha256": "260a21971df9450253513056785ac85b93852812bdad0d07308b8e20aaead417",
       "releaseNotes": {
-        "version": "0.1.0-dev.2",
+        "version": "0.1.0-dev.3",
         "releaseDate": "2027-01-02",
         "translations": {
           "en": {
             "features": [],
-            "fixes": [
-              "Fixed parseChain3Enabled() to accept AOSP chain:enabled and chain:disabled responses (along with chain:true/false and existing variants) while strictly rejecting invalid, conflicting, or permission-denied outputs.",
-              "Fixed parsePackageNetworkingEnabled() to accept <package>:allow and <package>:deny responses while strictly rejecting mismatched package names, conflicting lines, trailing garbage, or permission errors."
-            ],
+            "fixes": [],
             "improvements": [
-              "Compacted Firewall diagnostic output into 12 high-signal lines within Base BugReport.kt limits (supportState, Shizuku/UID, chain3Enabled, chain3Raw + exitCode, supported commands, BPF map status + blocked UID count, owned rules, multi-user/Secure Folder, and latest error) without modifying Base or Core."
+              "Simplified the main screen into a single compact status row (Ready / Unavailable, blocked count, Refresh, and Restore All Rules) while keeping Chain 3, BPF UID, SDK, One UI, and recovery details inside the TXT Bug Report.",
+              "Only displays warnings when an actual error, missing permission, reboot reset, or rule conflict exists.",
+              "Prioritized search, All / Blocked / Allowed filters, and the app list with a responsive 1-column phone / 2-column Samsung DeX layout (Material 3, Dark Mode, VI/EN).",
+              "Updated the multi-step Guided Tour (v2, 9 steps, 8 anchors) to match the minimal layout and removed obsolete steps, anchors, and unused localized strings. No new Hover Tooltips added in DEV3."
             ]
           },
           "vi": {
             "features": [],
-            "fixes": [
-              "Sửa parseChain3Enabled() để nhận đúng định dạng AOSP chain:enabled và chain:disabled (cùng chain:true/false và các biến thể hiện có), đồng thời từ chối chặt chẽ phản hồi không hợp lệ, mâu thuẫn hoặc lỗi quyền truy cập.",
-              "Sửa parsePackageNetworkingEnabled() để nhận đúng phản hồi <package>:allow và <package>:deny, đồng thời từ chối sai tên gói, dòng mâu thuẫn, ký tự thừa hoặc lỗi quyền."
-            ],
+            "fixes": [],
             "improvements": [
-              "Gom gọn thông tin chẩn đoán Firewall vào đúng 12 dòng quan trọng vừa giới hạn của BugReport.kt (supportState, Shizuku/UID, chain3Enabled, chain3Raw + exitCode, các lệnh hỗ trợ, trạng thái BPF + số UID bị chặn, quy tắc quản lý, đa người dùng/Secure Folder và lỗi gần nhất) mà không sửa Base/Core."
+              "Tối giản màn hình chính thành một hàng trạng thái gọn nhẹ (Sẵn sàng / Chưa sẵn sàng, số ứng dụng bị chặn, Làm mới và Khôi phục toàn bộ); vẫn giữ đầy đủ thông tin Chain 3, BPF UID, SDK, One UI và nhật ký phục hồi trong báo cáo chẩn đoán TXT.",
+              "Chỉ hiển thị cảnh báo khi thực sự có lỗi, thiếu quyền Shizuku, khởi động lại thiết bị hoặc xung đột quy tắc.",
+              "Ưu tiên thanh tìm kiếm, bộ lọc Tất cả / Đã chặn / Được phép và danh sách ứng dụng (1 cột điện thoại, 2 cột Samsung DeX, Material 3, Dark Mode, song ngữ VI/EN).",
+              "Cập nhật Guided Tour nhiều bước (v2, 9 bước, 8 anchor) theo bố cục tối giản; xóa các bước, anchor và chuỗi không còn dùng. Chưa bổ sung Hover Tooltip mới ở DEV3."
             ]
           }
         }
