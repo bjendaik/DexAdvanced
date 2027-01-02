@@ -141,7 +141,7 @@
     <string name="fw_tour_intro_title">Internet Firewall</string>
     <string name="fw_tour_intro_desc">Block or allow Wi-Fi and mobile data per app using Shizuku (UID 2000)—no VPN, root, or AccessibilityService required.</string>
     <string name="fw_tour_status_title">Status &amp; rule count</string>
-    <string name="fw_tour_status_desc">Check Ready / Unavailable / Paused status and the blocked rule count here. Warnings only appear if Shizuku permissions are missing or an error occurs. Technical details remain in the TXT Bug Report.</string>
+    <string name="fw_tour_status_desc">Check Ready / Unavailable / Paused status and the blocked rule count on the left, with Refresh and Restore All icon buttons on the right. Warnings only appear on errors or missing permissions. Technical details remain in the TXT Bug Report.</string>
     <string name="fw_tour_profile_switch_title">Switch Firewall profiles</string>
     <string name="fw_tour_profile_switch_desc">Open the Profiles tab to switch between Default and your saved profiles using diff-based updates without flushing unrelated rules.</string>
     <string name="fw_tour_profile_manage_title">Create &amp; manage profiles</string>
@@ -163,9 +163,9 @@
     <string name="fw_tour_state_title">Read network status badges</string>
     <string name="fw_tour_state_desc">Allowed means normal access, Blocked means verified denied, and Unverified means state could not be confirmed safely.</string>
     <string name="fw_tour_refresh_title">Refresh &amp; verify</string>
-    <string name="fw_tour_refresh_desc">Tap Refresh to re-read live Shizuku, firewall, and app status.</string>
+    <string name="fw_tour_refresh_desc">Tap the Refresh icon button on the right of the status bar to re-read live Shizuku, firewall, and app status.</string>
     <string name="fw_tour_unblock_title">Unblock an app</string>
     <string name="fw_tour_unblock_desc">Turn an app’s switch back off to restore its original network access.</string>
     <string name="fw_tour_restore_title">Restore all rules safely</string>
-    <string name="fw_tour_restore_desc">Tap Restore All Rules to revert every rule created by this module without touching external rules. Always restore before uninstalling.</string>
+    <string name="fw_tour_restore_desc">Tap the Restore icon button on the right of the status bar to revert every rule created by this module without touching external rules. Always restore before uninstalling.</string>
 </resources>

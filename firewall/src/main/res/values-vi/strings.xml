@@ -141,7 +141,7 @@
     <string name="fw_tour_intro_title">Tường lửa ứng dụng</string>
     <string name="fw_tour_intro_desc">Chặn hoặc cho phép Wi-Fi và dữ liệu di động riêng từng ứng dụng qua Shizuku (UID 2000)—không dùng VPN, root hay AccessibilityService.</string>
     <string name="fw_tour_status_title">Trạng thái &amp; số quy tắc</string>
-    <string name="fw_tour_status_desc">Xem nhanh Sẵn sàng / Chưa sẵn sàng / Tạm dừng và số quy tắc đang chặn. Cảnh báo chỉ hiện khi thiếu quyền Shizuku hoặc có lỗi. Chi tiết kỹ thuật vẫn lưu trong Báo cáo lỗi TXT.</string>
+    <string name="fw_tour_status_desc">Xem nhanh Sẵn sàng / Chưa sẵn sàng / Tạm dừng và số quy tắc đang chặn bên trái; hai nút biểu tượng Làm mới và Khôi phục toàn bộ nằm bên phải. Cảnh báo chỉ hiện khi có lỗi hoặc thiếu quyền. Chi tiết kỹ thuật vẫn lưu trong Báo cáo lỗi TXT.</string>
     <string name="fw_tour_profile_switch_title">Chuyển đổi hồ sơ Firewall</string>
     <string name="fw_tour_profile_switch_desc">Mở tab Hồ sơ để chuyển nhanh giữa Mặc định và các hồ sơ đã lưu theo khác biệt tối thiểu, không xóa các quy tắc khác.</string>
     <string name="fw_tour_profile_manage_title">Tạo &amp; quản lý hồ sơ</string>
@@ -163,9 +163,9 @@
     <string name="fw_tour_state_title">Hiểu trạng thái mạng</string>
     <string name="fw_tour_state_desc">Được phép là truy cập bình thường, Đã chặn là đã xác minh, và Không xác minh được nghĩa là chưa thể khẳng định an toàn.</string>
     <string name="fw_tour_refresh_title">Làm mới &amp; xác minh</string>
-    <string name="fw_tour_refresh_desc">Nhấn Làm mới để đọc lại trạng thái thực tế của Shizuku, tường lửa và từng ứng dụng.</string>
+    <string name="fw_tour_refresh_desc">Nhấn nút biểu tượng Làm mới bên phải thanh trạng thái để đọc lại trạng thái thực tế của Shizuku, tường lửa và từng ứng dụng.</string>
     <string name="fw_tour_unblock_title">Bỏ chặn ứng dụng</string>
     <string name="fw_tour_unblock_desc">Gạt công tắc về tắt để khôi phục kết nối ban đầu cho ứng dụng.</string>
     <string name="fw_tour_restore_title">Khôi phục toàn bộ quy tắc</string>
-    <string name="fw_tour_restore_desc">Nhấn Khôi phục toàn bộ để hoàn tác mọi quy tắc do module tạo mà không ảnh hưởng quy tắc ngoài. Luôn khôi phục trước khi gỡ module.</string>
+    <string name="fw_tour_restore_desc">Nhấn nút biểu tượng Khôi phục bên phải thanh trạng thái để hoàn tác mọi quy tắc do module tạo mà không ảnh hưởng quy tắc ngoài. Luôn khôi phục trước khi gỡ module.</string>
 </resources>

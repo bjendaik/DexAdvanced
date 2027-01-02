@@ -3,6 +3,7 @@ package com.dexadvanced.firewall
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,10 +11,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,11 +53,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,7 +79,10 @@ import java.util.Locale
 
 private val CARD_BORDER_LIGHT = Color(0xFFCBD5E1)
 private val CARD_BORDER_DARK = Color(0xFF3B4454)
+private val TAB_INACTIVE_LIGHT = Color(0xFFE9EEF5)
+private val TAB_INACTIVE_DARK = Color(0xFF1F2632)
 private val CARD_CORNER = 12.dp
+private val TAB_CORNER = 12.dp
 private val CARD_BORDER_WIDTH = 1.dp
 private val CARD_PADDING = 18.dp
 private val CARD_VERTICAL_SPACING = 14.dp
@@ -259,77 +276,127 @@ internal fun FirewallPanel(
         ) {
             heading()
 
-            // First section: ONLY Ready/Unavailable/Paused status and rule count (+ warnings when needed).
+            // First section: status + blocked count on the left, icon-only Refresh & Restore on the right.
             CompactStatusCard(
                 state = state,
                 shizuku = shizuku,
                 dark = dark,
                 borderColor = cardBorder,
+                onRefresh = { FirewallController.refreshAsync(context) },
+                onRestoreAll = { showRestoreConfirm = true },
                 onManageShizuku = { host.manageShizuku() },
             )
 
-            // Navigation tabs for the 3 separate layouts + always-accessible Refresh / Restore actions.
-            NavigationAndActionsBar(
-                activeTab = activeTab,
-                isWide = isWide,
-                state = state,
-                onSelectTab = { activeTab = it },
-                onRefresh = { FirewallController.refreshAsync(context) },
-                onRestoreAll = { showRestoreConfirm = true },
-            )
-
-            when (activeTab) {
-                FirewallTab.APPS -> AppsSectionCard(
-                    state = state,
-                    filteredApps = filteredApps,
-                    blockedCount = blockedCount,
-                    allowedCount = allowedCount,
-                    isWide = isWide,
+            // Browser-style tab strip seamlessly attached to the content container below (0dp gap).
+            Column(modifier = Modifier.fillMaxWidth()) {
+                BrowserTabStrip(
+                    activeTab = activeTab,
                     dark = dark,
-                    isVietnamese = isVietnamese,
-                    controlsEnabled = controlsEnabled,
                     borderColor = cardBorder,
-                    onQueryChange = FirewallController::updateSearchQuery,
-                    onFilterSelect = FirewallController::updateFilter,
-                    onOpenTimer = { durationTargetApp = it },
-                    onToggle = { app, wantBlocked -> handleToggle(app, wantBlocked) },
+                    onSelectTab = { activeTab = it },
                 )
 
-                FirewallTab.PROFILES -> ProfilesLayout(
-                    store = state.store,
-                    isWide = isWide,
-                    borderColor = cardBorder,
-                    isBusy = state.isBusy,
-                    onCreate = { name ->
-                        val res = FirewallController.createProfile(context, name, emptySet())
-                        res.onSuccess { p ->
-                            host.showMessage(context.getString(R.string.fw_msg_profile_created, p.name))
-                        }.onFailure { err ->
-                            host.showMessage(context.getString(R.string.fw_msg_action_failed, err.message ?: "error"))
-                        }
-                    },
-                    onRename = { id, name -> FirewallController.renameProfile(context, id, name) },
-                    onEditApps = { profile -> editingProfileApps = profile },
-                    onDuplicate = { id -> FirewallController.duplicateProfile(context, id) },
-                    onDelete = { id ->
-                        scope.launch {
-                            val out = FirewallController.deleteProfile(context, id)
-                            host.showMessage(
-                                if (out.success) context.getString(R.string.fw_msg_profile_deleted)
-                                else context.getString(R.string.fw_msg_profile_partial, out.added, out.removed, out.failed),
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .drawBehind {
+                            val strokePx = CARD_BORDER_WIDTH.toPx()
+                            val half = strokePx / 2f
+                            val radius = CARD_CORNER.toPx()
+                            val diameter = radius * 2f
+                            val path = Path().apply {
+                                moveTo(half, 0f)
+                                lineTo(half, size.height - radius)
+                                arcTo(
+                                    rect = Rect(half, size.height - diameter + half, diameter - half, size.height - half),
+                                    startAngleDegrees = 180f,
+                                    sweepAngleDegrees = -90f,
+                                    forceMoveTo = false,
+                                )
+                                lineTo(size.width - radius, size.height - half)
+                                arcTo(
+                                    rect = Rect(
+                                        size.width - diameter + half,
+                                        size.height - diameter + half,
+                                        size.width - half,
+                                        size.height - half,
+                                    ),
+                                    startAngleDegrees = 90f,
+                                    sweepAngleDegrees = -90f,
+                                    forceMoveTo = false,
+                                )
+                                lineTo(size.width - half, 0f)
+                            }
+                            drawPath(path = path, color = cardBorder, style = Stroke(width = strokePx))
+                        },
+                    shape = RoundedCornerShape(
+                        topStart = 0.dp,
+                        topEnd = 0.dp,
+                        bottomStart = CARD_CORNER,
+                        bottomEnd = CARD_CORNER,
+                    ),
+                    color = MaterialTheme.colorScheme.surface,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(CARD_PADDING),
+                    ) {
+                        when (activeTab) {
+                            FirewallTab.APPS -> AppsTabContent(
+                                state = state,
+                                filteredApps = filteredApps,
+                                blockedCount = blockedCount,
+                                allowedCount = allowedCount,
+                                isWide = isWide,
+                                dark = dark,
+                                isVietnamese = isVietnamese,
+                                controlsEnabled = controlsEnabled,
+                                borderColor = cardBorder,
+                                onQueryChange = FirewallController::updateSearchQuery,
+                                onFilterSelect = FirewallController::updateFilter,
+                                onOpenTimer = { durationTargetApp = it },
+                                onToggle = { app, wantBlocked -> handleToggle(app, wantBlocked) },
+                            )
+
+                            FirewallTab.PROFILES -> ProfilesLayout(
+                                store = state.store,
+                                isWide = isWide,
+                                borderColor = cardBorder,
+                                isBusy = state.isBusy,
+                                onCreate = { name ->
+                                    val res = FirewallController.createProfile(context, name, emptySet())
+                                    res.onSuccess { p ->
+                                        host.showMessage(context.getString(R.string.fw_msg_profile_created, p.name))
+                                    }.onFailure { err ->
+                                        host.showMessage(context.getString(R.string.fw_msg_action_failed, err.message ?: "error"))
+                                    }
+                                },
+                                onRename = { id, name -> FirewallController.renameProfile(context, id, name) },
+                                onEditApps = { profile -> editingProfileApps = profile },
+                                onDuplicate = { id -> FirewallController.duplicateProfile(context, id) },
+                                onDelete = { id ->
+                                    scope.launch {
+                                        val out = FirewallController.deleteProfile(context, id)
+                                        host.showMessage(
+                                            if (out.success) context.getString(R.string.fw_msg_profile_deleted)
+                                            else context.getString(R.string.fw_msg_profile_partial, out.added, out.removed, out.failed),
+                                        )
+                                    }
+                                },
+                                onApply = { id -> handleApplyProfile(id) },
+                            )
+
+                            FirewallTab.ROUTINES -> ModesRoutinesLayout(
+                                state = state,
+                                isWide = isWide,
+                                borderColor = cardBorder,
+                                onUpdateConfig = { updater -> FirewallController.updateRoutineConfig(context, updater) },
+                                onGoToProfiles = { activeTab = FirewallTab.PROFILES },
                             )
                         }
-                    },
-                    onApply = { id -> handleApplyProfile(id) },
-                )
-
-                FirewallTab.ROUTINES -> ModesRoutinesLayout(
-                    state = state,
-                    isWide = isWide,
-                    borderColor = cardBorder,
-                    onUpdateConfig = { updater -> FirewallController.updateRoutineConfig(context, updater) },
-                    onGoToProfiles = { activeTab = FirewallTab.PROFILES },
-                )
+                    }
+                }
             }
         }
     }
@@ -342,6 +409,8 @@ private fun CompactStatusCard(
     shizuku: ShizukuStatus,
     dark: Boolean,
     borderColor: Color,
+    onRefresh: () -> Unit,
+    onRestoreAll: () -> Unit,
     onManageShizuku: () -> Unit,
 ) {
     val probe = state.probe
@@ -363,6 +432,13 @@ private fun CompactStatusCard(
         probe.supportState == FirewallSupportState.PROBING -> "…"
         else -> stringResource(R.string.fw_overview_unavailable)
     }
+
+    val restoreEnabled = !state.isBusy && (
+        state.ownedRuleCount > 0 ||
+            state.store.moduleActivatedChain3 ||
+            state.tempBlockCount > 0 ||
+            state.store.activeProfileId != null
+        )
 
     val errorWarningText: String? = when {
         state.store.corrupted -> stringResource(R.string.fw_notice_corrupted_journal)
@@ -402,33 +478,68 @@ private fun CompactStatusCard(
                 .padding(CARD_PADDING),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            FlowRow(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .tutorialAnchor(FirewallTutorial.ANCHOR_STATUS),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                StatePill(
-                    text = statusLabel,
-                    color = statusColor,
-                    background = statusColor.copy(alpha = 0.14f),
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-                Text(
-                    text = stringResource(R.string.fw_status_blocked_summary, state.blockedCount),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-                if (state.isBusy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .size(16.dp)
-                            .align(Alignment.CenterVertically),
-                        strokeWidth = 2.dp,
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    StatePill(
+                        text = statusLabel,
+                        color = statusColor,
+                        background = statusColor.copy(alpha = 0.14f),
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     )
+                    Text(
+                        text = stringResource(R.string.fw_status_blocked_summary, state.blockedCount),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                    )
+                    if (state.isBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .align(Alignment.CenterVertically),
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onRefresh,
+                        enabled = !state.isBusy,
+                        modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_REFRESH),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_fw_refresh),
+                            contentDescription = stringResource(R.string.fw_action_refresh),
+                            tint = if (!state.isBusy) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onRestoreAll,
+                        enabled = restoreEnabled,
+                        modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_RESTORE),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_fw_restore),
+                            contentDescription = stringResource(R.string.fw_action_restore_all),
+                            tint = if (restoreEnabled) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
 
@@ -459,123 +570,135 @@ private fun CompactStatusCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private data class TabSpec(
+    val tab: FirewallTab,
+    val labelRes: Int,
+    val iconRes: Int,
+    val anchorId: String,
+)
+
 @Composable
-private fun NavigationAndActionsBar(
+private fun BrowserTabStrip(
     activeTab: FirewallTab,
-    isWide: Boolean,
-    state: FirewallUiState,
+    dark: Boolean,
+    borderColor: Color,
     onSelectTab: (FirewallTab) -> Unit,
-    onRefresh: () -> Unit,
-    onRestoreAll: () -> Unit,
 ) {
-    val restoreEnabled = !state.isBusy && (
-        state.ownedRuleCount > 0 ||
-            state.store.moduleActivatedChain3 ||
-            state.tempBlockCount > 0 ||
-            state.store.activeProfileId != null
-        )
+    val tabs = listOf(
+        TabSpec(FirewallTab.APPS, R.string.fw_tab_apps, R.drawable.ic_firewall, FirewallTutorial.ANCHOR_TAB_APPS),
+        TabSpec(FirewallTab.PROFILES, R.string.fw_tab_profiles, R.drawable.ic_fw_profile, FirewallTutorial.ANCHOR_TAB_PROFILES),
+        TabSpec(FirewallTab.ROUTINES, R.string.fw_tab_routines, R.drawable.ic_fw_routine, FirewallTutorial.ANCHOR_TAB_ROUTINES),
+    )
+    val activeBg = MaterialTheme.colorScheme.surface
+    val inactiveBg = if (dark) TAB_INACTIVE_DARK else TAB_INACTIVE_LIGHT
+    val activeFg = MaterialTheme.colorScheme.primary
+    val inactiveFg = MaterialTheme.colorScheme.onSurfaceVariant
+    val tabShape = RoundedCornerShape(
+        topStart = TAB_CORNER,
+        topEnd = TAB_CORNER,
+        bottomStart = 0.dp,
+        bottomEnd = 0.dp,
+    )
 
-    val tabsRow: @Composable () -> Unit = {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            FilterChip(
-                selected = activeTab == FirewallTab.APPS,
-                onClick = { onSelectTab(FirewallTab.APPS) },
-                leadingIcon = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_firewall),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = { Text(stringResource(R.string.fw_tab_apps)) },
-                modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_TAB_APPS),
-            )
-            FilterChip(
-                selected = activeTab == FirewallTab.PROFILES,
-                onClick = { onSelectTab(FirewallTab.PROFILES) },
-                leadingIcon = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_fw_profile),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = { Text(stringResource(R.string.fw_tab_profiles)) },
-                modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_TAB_PROFILES),
-            )
-            FilterChip(
-                selected = activeTab == FirewallTab.ROUTINES,
-                onClick = { onSelectTab(FirewallTab.ROUTINES) },
-                leadingIcon = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_fw_routine),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = { Text(stringResource(R.string.fw_tab_routines)) },
-                modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_TAB_ROUTINES),
-            )
-        }
-    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+    ) {
+        tabs.forEachIndexed { index, spec ->
+            val isSelected = activeTab == spec.tab
+            val fgColor = if (isSelected) activeFg else inactiveFg
+            val bgColor = if (isSelected) activeBg else inactiveBg
+            val showDividerAfter = !isSelected && index < tabs.lastIndex && tabs[index + 1].tab != activeTab
 
-    val actionsRow: @Composable () -> Unit = {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OutlinedButton(
-                onClick = onRefresh,
-                enabled = !state.isBusy,
-                modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_REFRESH),
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .heightIn(min = 46.dp)
+                    .clip(tabShape)
+                    .background(bgColor)
+                    .tutorialAnchor(spec.anchorId)
+                    .drawBehind {
+                        val strokePx = CARD_BORDER_WIDTH.toPx()
+                        val half = strokePx / 2f
+                        val radius = TAB_CORNER.toPx()
+                        val diameter = radius * 2f
+                        if (isSelected) {
+                            // Draw seamless Chrome-style top/left/right border; NO bottom border!
+                            val path = Path().apply {
+                                moveTo(half, size.height)
+                                lineTo(half, radius)
+                                arcTo(
+                                    rect = Rect(half, half, diameter - half, diameter - half),
+                                    startAngleDegrees = 180f,
+                                    sweepAngleDegrees = 90f,
+                                    forceMoveTo = false,
+                                )
+                                lineTo(size.width - radius, half)
+                                arcTo(
+                                    rect = Rect(size.width - diameter + half, half, size.width - half, diameter - half),
+                                    startAngleDegrees = 270f,
+                                    sweepAngleDegrees = 90f,
+                                    forceMoveTo = false,
+                                )
+                                lineTo(size.width - half, size.height)
+                            }
+                            drawPath(path = path, color = borderColor, style = Stroke(width = strokePx))
+                        } else {
+                            // Bottom border aligns cleanly with the connected content shell below.
+                            val y = size.height - half
+                            drawLine(
+                                color = borderColor,
+                                start = Offset(0f, y),
+                                end = Offset(size.width, y),
+                                strokeWidth = strokePx,
+                            )
+                            if (showDividerAfter) {
+                                val x = size.width - half
+                                drawLine(
+                                    color = borderColor.copy(alpha = 0.5f),
+                                    start = Offset(x, size.height * 0.25f),
+                                    end = Offset(x, size.height * 0.75f),
+                                    strokeWidth = strokePx,
+                                )
+                            }
+                        }
+                    }
+                    .semantics {
+                        role = Role.Tab
+                        selected = isSelected
+                    }
+                    .clickable(role = Role.Tab) { onSelectTab(spec.tab) }
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_fw_refresh),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.fw_action_refresh))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(spec.iconRes),
+                        contentDescription = null,
+                        tint = fgColor,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Text(
+                        text = stringResource(spec.labelRes),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = fgColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Button(
-                onClick = onRestoreAll,
-                enabled = restoreEnabled,
-                modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_RESTORE),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_fw_restore),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.fw_action_restore_all))
-            }
-        }
-    }
-
-    if (isWide) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            tabsRow()
-            actionsRow()
-        }
-    } else {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            tabsRow()
-            actionsRow()
         }
     }
 }
 
 @Composable
-private fun AppsSectionCard(
+private fun AppsTabContent(
     state: FirewallUiState,
     filteredApps: List<FirewallAppEntry>,
     blockedCount: Int,
@@ -590,46 +713,21 @@ private fun AppsSectionCard(
     onOpenTimer: (FirewallAppEntry) -> Unit,
     onToggle: (FirewallAppEntry, Boolean) -> Unit,
 ) {
-    Card(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(CARD_CORNER),
-        border = BorderStroke(CARD_BORDER_WIDTH, borderColor),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(CARD_PADDING),
-            verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING),
-        ) {
-            if (isWide) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(COLUMN_HORIZONTAL_SPACING),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SearchField(
-                        query = state.searchQuery,
-                        onQueryChange = onQueryChange,
-                        modifier = Modifier
-                            .weight(1f)
-                            .tutorialAnchor(FirewallTutorial.ANCHOR_SEARCH),
-                    )
-                    FilterChipsRow(
-                        activeFilter = state.filter,
-                        totalCount = state.apps.size,
-                        blockedCount = blockedCount,
-                        allowedCount = allowedCount,
-                        onSelect = onFilterSelect,
-                        modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_FILTERS),
-                    )
-                }
-            } else {
+        if (isWide) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(COLUMN_HORIZONTAL_SPACING),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 SearchField(
                     query = state.searchQuery,
                     onQueryChange = onQueryChange,
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .tutorialAnchor(FirewallTutorial.ANCHOR_SEARCH),
                 )
                 FilterChipsRow(
@@ -641,87 +739,103 @@ private fun AppsSectionCard(
                     modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_FILTERS),
                 )
             }
+        } else {
+            SearchField(
+                query = state.searchQuery,
+                onQueryChange = onQueryChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tutorialAnchor(FirewallTutorial.ANCHOR_SEARCH),
+            )
+            FilterChipsRow(
+                activeFilter = state.filter,
+                totalCount = state.apps.size,
+                blockedCount = blockedCount,
+                allowedCount = allowedCount,
+                onSelect = onFilterSelect,
+                modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_FILTERS),
+            )
+        }
 
-            HorizontalDivider(color = borderColor.copy(alpha = 0.6f))
+        HorizontalDivider(color = borderColor.copy(alpha = 0.6f))
 
-            if (state.apps.isEmpty() && state.isBusy) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE)
-                        .tutorialAnchor(FirewallTutorial.ANCHOR_TEMP_BLOCK)
-                        .tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE)
-                        .padding(vertical = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Text(
-                        stringResource(R.string.fw_apps_loading),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else if (filteredApps.isEmpty()) {
+        if (state.apps.isEmpty() && state.isBusy) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE)
+                    .tutorialAnchor(FirewallTutorial.ANCHOR_TEMP_BLOCK)
+                    .tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE)
+                    .padding(vertical = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 Text(
-                    text = stringResource(R.string.fw_apps_empty),
+                    stringResource(R.string.fw_apps_loading),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE)
-                        .tutorialAnchor(FirewallTutorial.ANCHOR_TEMP_BLOCK)
-                        .tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE)
-                        .padding(vertical = 12.dp),
                 )
-            } else if (isWide) {
-                val tourTempTargetPkg = filteredApps.firstOrNull { !it.isProtected }?.packageName
-                Column(verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING)) {
-                    filteredApps.chunked(2).forEachIndexed { rowIdx, pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(COLUMN_HORIZONTAL_SPACING),
-                        ) {
-                            pair.forEachIndexed { colIdx, app ->
-                                val isRowBusy = state.busyPackage == app.packageName
-                                val switchEnabled = controlsEnabled && !app.isProtected && !isRowBusy
-                                Box(Modifier.weight(1f)) {
-                                    AppRuleRow(
-                                        app = app,
-                                        dark = dark,
-                                        borderColor = borderColor,
-                                        isVietnamese = isVietnamese,
-                                        switchEnabled = switchEnabled,
-                                        isBusy = isRowBusy,
-                                        isTourTarget = rowIdx == 0 && colIdx == 0,
-                                        isTempTourTarget = app.packageName == tourTempTargetPkg,
-                                        onOpenTimer = { onOpenTimer(app) },
-                                        onToggle = { wantBlocked -> onToggle(app, wantBlocked) },
-                                    )
-                                }
+            }
+        } else if (filteredApps.isEmpty()) {
+            Text(
+                text = stringResource(R.string.fw_apps_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE)
+                    .tutorialAnchor(FirewallTutorial.ANCHOR_TEMP_BLOCK)
+                    .tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE)
+                    .padding(vertical = 12.dp),
+            )
+        } else if (isWide) {
+            val tourTempTargetPkg = filteredApps.firstOrNull { !it.isProtected }?.packageName
+            Column(verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING)) {
+                filteredApps.chunked(2).forEachIndexed { rowIdx, pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(COLUMN_HORIZONTAL_SPACING),
+                    ) {
+                        pair.forEachIndexed { colIdx, app ->
+                            val isRowBusy = state.busyPackage == app.packageName
+                            val switchEnabled = controlsEnabled && !app.isProtected && !isRowBusy
+                            Box(Modifier.weight(1f)) {
+                                AppRuleRow(
+                                    app = app,
+                                    dark = dark,
+                                    borderColor = borderColor,
+                                    isVietnamese = isVietnamese,
+                                    switchEnabled = switchEnabled,
+                                    isBusy = isRowBusy,
+                                    isTourTarget = rowIdx == 0 && colIdx == 0,
+                                    isTempTourTarget = app.packageName == tourTempTargetPkg,
+                                    onOpenTimer = { onOpenTimer(app) },
+                                    onToggle = { wantBlocked -> onToggle(app, wantBlocked) },
+                                )
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-            } else {
-                val tourTempTargetPkg = filteredApps.firstOrNull { !it.isProtected }?.packageName
-                Column(verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING)) {
-                    filteredApps.forEachIndexed { index, app ->
-                        val isRowBusy = state.busyPackage == app.packageName
-                        val switchEnabled = controlsEnabled && !app.isProtected && !isRowBusy
-                        AppRuleRow(
-                            app = app,
-                            dark = dark,
-                            borderColor = borderColor,
-                            isVietnamese = isVietnamese,
-                            switchEnabled = switchEnabled,
-                            isBusy = isRowBusy,
-                            isTourTarget = index == 0,
-                            isTempTourTarget = app.packageName == tourTempTargetPkg,
-                            onOpenTimer = { onOpenTimer(app) },
-                            onToggle = { wantBlocked -> onToggle(app, wantBlocked) },
-                        )
-                    }
+            }
+        } else {
+            val tourTempTargetPkg = filteredApps.firstOrNull { !it.isProtected }?.packageName
+            Column(verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING)) {
+                filteredApps.forEachIndexed { index, app ->
+                    val isRowBusy = state.busyPackage == app.packageName
+                    val switchEnabled = controlsEnabled && !app.isProtected && !isRowBusy
+                    AppRuleRow(
+                        app = app,
+                        dark = dark,
+                        borderColor = borderColor,
+                        isVietnamese = isVietnamese,
+                        switchEnabled = switchEnabled,
+                        isBusy = isRowBusy,
+                        isTourTarget = index == 0,
+                        isTempTourTarget = app.packageName == tourTempTargetPkg,
+                        onOpenTimer = { onOpenTimer(app) },
+                        onToggle = { wantBlocked -> onToggle(app, wantBlocked) },
+                    )
                 }
             }
         }
