@@ -111,49 +111,87 @@ object FirewallCommandParser {
         )
     }
 
-    /** Parses output of `cmd connectivity get-chain3-enabled`. Returns null when unreadable/unknown. */
+    private val CHAIN3_KEYED_REGEX = Regex(
+        """(?i)^(?:chain|chain\s*3|oem_deny_3|firewall_chain_oem_deny_3)(?:\s+state|\s+enabled)?\s*[:=]\s*(true|false|enabled|disabled|on|off|1|0)$""",
+    )
+    private val CHAIN3_SPACE_KEYED_REGEX = Regex(
+        """(?i)^(?:chain\s*3|oem_deny_3|firewall_chain_oem_deny_3)(?:\s+state|\s+enabled)?\s+(true|false|enabled|disabled|on|off)$""",
+    )
+    private val PKG_KEYED_REGEX = Regex(
+        """(?i)^([A-Za-z][A-Za-z0-9_.]*)\s*[:=]\s*(true|false|enabled|disabled|allowed|denied|blocked|allow|deny)$""",
+    )
+    private val PKG_GENERIC_KEYED_REGEX = Regex(
+        """(?i)^(?:package\s+networking|networking\s+enabled|networking)\s*[:=]\s*(true|false|enabled|disabled|allowed|denied|blocked|allow|deny)$""",
+    )
+
+    /** Parses output of `cmd connectivity get-chain3-enabled`. Returns null when unreadable, invalid, or conflicting. */
     fun parseChain3Enabled(output: String): Boolean? {
         val trimmed = output.trim()
         if (trimmed.isEmpty() || detectShellError(trimmed) != null) return null
-        val lower = trimmed.lowercase(Locale.ROOT)
-        return when {
-            lower == "true" || lower == "enabled" || lower == "on" || lower == "1" -> true
-            lower == "false" || lower == "disabled" || lower == "off" || lower == "0" -> false
-            else -> {
-                // Handle structured single-line responses like `chain3: enabled` or `chain3 enabled: true`.
-                val match = Regex("""(?i)\b(?:chain\s*3|oem_deny_3)(?:\s+state|\s+enabled)?\s*[:=]?\s*(true|false|enabled|disabled)\b""")
-                    .find(trimmed) ?: return null
-                when (match.groupValues[1].lowercase(Locale.ROOT)) {
-                    "true", "enabled" -> true
-                    "false", "disabled" -> false
-                    else -> null
+        val lines = trimmed.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        if (lines.isEmpty()) return null
+
+        var resolved: Boolean? = null
+        for (line in lines) {
+            val lower = line.lowercase(Locale.ROOT)
+            val parsed: Boolean = when (lower) {
+                "true", "enabled", "on", "1" -> true
+                "false", "disabled", "off", "0" -> false
+                else -> {
+                    val match = CHAIN3_KEYED_REGEX.matchEntire(line)
+                        ?: CHAIN3_SPACE_KEYED_REGEX.matchEntire(line)
+                        ?: return null
+                    when (match.groupValues[1].lowercase(Locale.ROOT)) {
+                        "true", "enabled", "on", "1" -> true
+                        "false", "disabled", "off", "0" -> false
+                        else -> return null
+                    }
                 }
             }
+            if (resolved != null && resolved != parsed) return null
+            resolved = parsed
         }
+        return resolved
     }
 
-    /** Parses output of `cmd connectivity get-package-networking-enabled`. Returns null when unreadable/unknown. */
+    /** Parses output of `cmd connectivity get-package-networking-enabled`. Returns null when unreadable, mismatched, invalid, or conflicting. */
     fun parsePackageNetworkingEnabled(output: String, packageName: String = ""): Boolean? {
         val trimmed = output.trim()
         if (trimmed.isEmpty() || detectShellError(trimmed) != null) return null
-        val lower = trimmed.lowercase(Locale.ROOT)
-        return when (lower) {
-            "true", "enabled", "allowed", "allow" -> true
-            "false", "disabled", "denied", "blocked", "deny" -> false
-            else -> {
-                val escapedPkg = if (packageName.isNotEmpty()) Regex.escape(packageName) else """[A-Za-z0-9_.]+"""
-                val pkgLine = Regex("""(?i)^$escapedPkg\s*[:=]\s*(true|false|enabled|disabled|allowed|denied|blocked)\b""")
-                    .find(trimmed)
-                val generic = pkgLine ?: Regex(
-                    """(?i)\b(?:package\s+networking|networking\s+enabled|networking)\s*[:=]\s*(true|false|enabled|disabled|allowed|denied|blocked)\b""",
-                ).find(trimmed) ?: return null
-                when (generic.groupValues[1].lowercase(Locale.ROOT)) {
-                    "true", "enabled", "allowed" -> true
-                    "false", "disabled", "denied", "blocked" -> false
-                    else -> null
+        val lines = trimmed.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        if (lines.isEmpty()) return null
+
+        var resolved: Boolean? = null
+        for (line in lines) {
+            val lower = line.lowercase(Locale.ROOT)
+            val parsed: Boolean = when (lower) {
+                "true", "enabled", "allowed", "allow" -> true
+                "false", "disabled", "denied", "blocked", "deny" -> false
+                else -> {
+                    val genericMatch = PKG_GENERIC_KEYED_REGEX.matchEntire(line)
+                    val token = if (genericMatch != null) {
+                        genericMatch.groupValues[1]
+                    } else {
+                        val pkgMatch = PKG_KEYED_REGEX.matchEntire(line) ?: return null
+                        val actualPkg = pkgMatch.groupValues[1]
+                        if (packageName.isNotEmpty()) {
+                            if (actualPkg != packageName) return null
+                        } else if (!isValidPackageName(actualPkg)) {
+                            return null
+                        }
+                        pkgMatch.groupValues[2]
+                    }
+                    when (token.lowercase(Locale.ROOT)) {
+                        "true", "enabled", "allowed", "allow" -> true
+                        "false", "disabled", "denied", "blocked", "deny" -> false
+                        else -> return null
+                    }
                 }
             }
+            if (resolved != null && resolved != parsed) return null
+            resolved = parsed
         }
+        return resolved
     }
 
     /**

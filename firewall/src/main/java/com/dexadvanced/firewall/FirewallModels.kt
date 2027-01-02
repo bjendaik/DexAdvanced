@@ -91,6 +91,8 @@ data class FirewallProbeResult(
     val users: List<AndroidUserInfo> = emptyList(),
     val foreignBlockedUids: Set<Int> = emptySet(),
     val rawChain3Output: String = "",
+    val chain3ExitCode: Int = -1,
+    val tcExitCode: Int = -1,
     val detail: String = "",
     val probedAtMs: Long = 0L,
 )

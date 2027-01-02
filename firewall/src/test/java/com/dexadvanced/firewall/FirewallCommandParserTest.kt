@@ -54,13 +54,30 @@ class FirewallCommandParserTest {
         assertEquals(true, FirewallCommandParser.parseChain3Enabled("true\n"))
         assertEquals(false, FirewallCommandParser.parseChain3Enabled("disabled"))
         assertEquals(false, FirewallCommandParser.parseChain3Enabled("false"))
+        assertEquals(true, FirewallCommandParser.parseChain3Enabled("chain:enabled"))
+        assertEquals(false, FirewallCommandParser.parseChain3Enabled("chain:disabled"))
+        assertEquals(true, FirewallCommandParser.parseChain3Enabled("chain: enabled\n"))
+        assertEquals(false, FirewallCommandParser.parseChain3Enabled("chain: disabled\n"))
+        assertEquals(true, FirewallCommandParser.parseChain3Enabled("chain:true"))
+        assertEquals(false, FirewallCommandParser.parseChain3Enabled("chain:false"))
         assertEquals(true, FirewallCommandParser.parseChain3Enabled("chain3: enabled"))
         assertEquals(false, FirewallCommandParser.parseChain3Enabled("OEM_DENY_3 enabled: false"))
+        assertEquals(true, FirewallCommandParser.parseChain3Enabled("chain3 enabled"))
+        assertEquals(false, FirewallCommandParser.parseChain3Enabled("FIREWALL_CHAIN_OEM_DENY_3=off"))
 
+        // Duplicate agreeing lines are accepted.
+        assertEquals(true, FirewallCommandParser.parseChain3Enabled("chain:enabled\nchain:enabled"))
+
+        // Empty, errors, permission denials, trailing garbage, and conflicting lines MUST return null.
         assertNull(FirewallCommandParser.parseChain3Enabled(""))
         assertNull(FirewallCommandParser.parseChain3Enabled("Unknown command: get-chain3-enabled"))
         assertNull(FirewallCommandParser.parseChain3Enabled("SecurityException: Permission denied"))
+        assertNull(FirewallCommandParser.parseChain3Enabled("Permission Denial: can't read chain3"))
         assertNull(FirewallCommandParser.parseChain3Enabled("unexpected output"))
+        assertNull(FirewallCommandParser.parseChain3Enabled("chain:enabled\nchain:disabled"))
+        assertNull(FirewallCommandParser.parseChain3Enabled("true\nfalse"))
+        assertNull(FirewallCommandParser.parseChain3Enabled("chain:enabled extra garbage"))
+        assertNull(FirewallCommandParser.parseChain3Enabled("chain:unknown"))
     }
 
     @Test
@@ -69,6 +86,12 @@ class FirewallCommandParserTest {
         assertEquals(false, FirewallCommandParser.parsePackageNetworkingEnabled("false", "com.example.app"))
         assertEquals(true, FirewallCommandParser.parsePackageNetworkingEnabled("enabled", "com.example.app"))
         assertEquals(false, FirewallCommandParser.parsePackageNetworkingEnabled("disabled", "com.example.app"))
+        assertEquals(true, FirewallCommandParser.parsePackageNetworkingEnabled("allow", "com.example.app"))
+        assertEquals(false, FirewallCommandParser.parsePackageNetworkingEnabled("deny", "com.example.app"))
+        assertEquals(true, FirewallCommandParser.parsePackageNetworkingEnabled("com.example.app:allow", "com.example.app"))
+        assertEquals(false, FirewallCommandParser.parsePackageNetworkingEnabled("com.example.app:deny", "com.example.app"))
+        assertEquals(true, FirewallCommandParser.parsePackageNetworkingEnabled("com.example.app: allow\n", "com.example.app"))
+        assertEquals(false, FirewallCommandParser.parsePackageNetworkingEnabled("com.example.app: deny\n", "com.example.app"))
         assertEquals(
             false,
             FirewallCommandParser.parsePackageNetworkingEnabled("com.example.app: false", "com.example.app"),
@@ -77,10 +100,26 @@ class FirewallCommandParserTest {
             true,
             FirewallCommandParser.parsePackageNetworkingEnabled("Package networking enabled: true", "com.example.app"),
         )
+        assertEquals(
+            false,
+            FirewallCommandParser.parsePackageNetworkingEnabled("Package networking: deny", "com.example.app"),
+        )
 
+        // Package name mismatch MUST return null.
+        assertNull(FirewallCommandParser.parsePackageNetworkingEnabled("com.other.app:allow", "com.example.app"))
+        assertNull(FirewallCommandParser.parsePackageNetworkingEnabled("com.other.app:deny", "com.example.app"))
+
+        // Conflicting, empty, permission-denied, unknown, or trailing-garbage outputs MUST return null.
         assertNull(FirewallCommandParser.parsePackageNetworkingEnabled("", "com.example.app"))
         assertNull(FirewallCommandParser.parsePackageNetworkingEnabled("Unknown command", "com.example.app"))
+        assertNull(FirewallCommandParser.parsePackageNetworkingEnabled("SecurityException: Permission denied", "com.example.app"))
+        assertNull(FirewallCommandParser.parsePackageNetworkingEnabled("Permission Denial: requires NETWORK_SETTINGS", "com.example.app"))
         assertNull(FirewallCommandParser.parsePackageNetworkingEnabled("Error: package not found", "com.example.app"))
+        assertNull(FirewallCommandParser.parsePackageNetworkingEnabled("com.example.app:allow\ncom.example.app:deny", "com.example.app"))
+        assertNull(FirewallCommandParser.parsePackageNetworkingEnabled("allow\ndeny", "com.example.app"))
+        assertNull(FirewallCommandParser.parsePackageNetworkingEnabled("com.example.app:default", "com.example.app"))
+        assertNull(FirewallCommandParser.parsePackageNetworkingEnabled("com.example.app:allow error", "com.example.app"))
+        assertNull(FirewallCommandParser.parsePackageNetworkingEnabled("notpkg:allow", ""))
     }
 
     @Test

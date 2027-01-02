@@ -596,40 +596,26 @@ object FirewallController {
         val state = _uiState.value
         val p = state.probe
         val s = state.store
-        return buildList {
-            add("firewall.supportState=${p.supportState.name}")
-            add("firewall.shizuku=${ShizukuAccess.status().name}")
-            add("firewall.shellUid=${p.shellUid}")
-            add("firewall.androidSdk=${p.androidSdk}")
-            add("firewall.oneUiPlatform=${p.oneUiPlatform}")
-            add("firewall.bindDiag=${FirewallClient.lastBindDiagnostic()}")
-            add("firewall.cmSetUidFirewallRule=${p.hasConnectivityManagerSetUidFirewallRule}")
-            add("firewall.helpCommands=${p.help.matchedCommands.joinToString(",")}")
-            add("firewall.supportsUserFlag=${p.help.supportsUserFlag}")
-            add("firewall.chain3Enabled=${p.chain3Enabled}")
-            add("firewall.chain3Raw=${p.rawChain3Output.replace('\n', ' ').take(160)}")
-            add("firewall.tcReadable=${p.trafficController.readable}")
-            add("firewall.tcFormat=${p.trafficController.formatLabel}")
-            add("firewall.tcEntries=${p.trafficController.totalOwnerEntries}")
-            add("firewall.tcBlockedUidCount=${p.trafficController.blockedUids.size}")
-            add("firewall.foreignBlockedUidCount=${p.foreignBlockedUids.size}")
-            add("firewall.ownedRuleCount=${s.ownedRules.size}")
-            add("firewall.moduleActivatedChain3=${s.moduleActivatedChain3}")
-            add("firewall.initialChain3Enabled=${s.initialChain3Enabled}")
-            add("firewall.journalCorrupted=${s.corrupted}")
-            add("firewall.bootResetDetected=${state.bootResetDetected}")
-            add("firewall.users=${p.users.joinToString(",") { "${it.userId}:${it.badge.name}" }}")
-            if (p.help.excerpt.isNotBlank()) {
-                add("firewall.helpExcerpt=${p.help.excerpt.replace("\n", " | ").take(400)}")
-            }
-            if (p.trafficController.summary.isNotBlank()) {
-                add("firewall.tcSummary=${p.trafficController.summary.replace("\n", " | ").take(400)}")
-            }
-            val recent = s.events.take(8).joinToString("; ") {
-                "${it.action}:${it.packageName}:${it.result}"
-            }
-            if (recent.isNotBlank()) add("firewall.recentEvents=$recent")
-        }
+        val secureFolderUsers = p.users.filter { it.badge == UserProfileBadge.SECURE_FOLDER }.map { it.userId }
+        val lastErr = s.events.firstOrNull { it.result != "VERIFIED" && it.result != "JOURNALED" && it.result != "CLEARED_ON_REBOOT" }
+            ?.let { "${it.action}:${it.packageName}:${it.result}(${it.detail})" }
+            ?: state.lastMessage.ifBlank { "none" }
+        val recent = s.events.take(5).joinToString("; ") { "${it.action}:${it.packageName}:${it.result}" }.ifBlank { "none" }
+        val lines = listOf(
+            "fw.supportState=${p.supportState.name}; sdk=${p.androidSdk}; oneUi=${p.oneUiPlatform}; detail=${p.detail}",
+            "fw.shizuku=${ShizukuAccess.status().name}; shellUid=${p.shellUid}; bind=${FirewallClient.lastBindDiagnostic()}; cmApi=${p.hasConnectivityManagerSetUidFirewallRule}",
+            "fw.chain3Enabled=${p.chain3Enabled}; initial=${s.initialChain3Enabled}; activated=${s.moduleActivatedChain3}; bootReset=${state.bootResetDetected}",
+            "fw.chain3Raw=${p.rawChain3Output.replace("\n", " ").take(180)}; exitCode=${p.chain3ExitCode}",
+            "fw.commands=${p.help.matchedCommands.joinToString(",")}; userFlag=${p.help.supportsUserFlag}",
+            "fw.bpfReadable=${p.trafficController.readable}; fmt=${p.trafficController.formatLabel}; entries=${p.trafficController.totalOwnerEntries}; blocked=${p.trafficController.blockedUids.size}; foreign=${p.foreignBlockedUids.size}; tcExit=${p.tcExitCode}",
+            "fw.bpfSummary=${p.trafficController.summary.replace("\n", " | ").take(320)}",
+            "fw.ownedRules=${s.ownedRules.size}; journalCorrupt=${s.corrupted}; apps=${state.apps.size}; uiBlocked=${state.blockedCount}; uiUnverified=${state.unverifiedCount}",
+            "fw.users=${p.users.joinToString(",") { "${it.userId}:${it.badge.name}" }.ifBlank { "none" }}; secureFolder=${secureFolderUsers.joinToString(",").ifBlank { "none" }}",
+            "fw.helpExcerpt=${p.help.excerpt.replace("\n", " | ").take(320)}",
+            "fw.lastError=${lastErr.replace("\n", " ").take(260)}",
+            "fw.recentEvents=${recent.replace("\n", " ").take(260)}",
+        )
+        return lines.take(12)
     }
 
     fun recentActivityLogs(): List<String> =
@@ -744,6 +730,8 @@ object FirewallController {
             users = users,
             foreignBlockedUids = foreign,
             rawChain3Output = j.optString("chain3Raw", ""),
+            chain3ExitCode = j.optInt("chain3ExitCode", -1),
+            tcExitCode = j.optInt("tcExitCode", -1),
             detail = "cmds=${help.matchedCommands.size},tc=${tc.formatLabel},foreign=${foreign.size}",
             probedAtMs = System.currentTimeMillis(),
         )
