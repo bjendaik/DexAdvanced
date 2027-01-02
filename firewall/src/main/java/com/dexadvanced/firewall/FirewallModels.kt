@@ -67,19 +67,36 @@ enum class TempBlockDuration(val minutes: Int?) {
     MANUAL(null),
 }
 
-/** Allowed Samsung Modes and Routines actions exposed via Android Dynamic Shortcuts. */
+/** Allowed Samsung Modes and Routines shortcut types (DEV8+). */
 enum class RoutineActionType(val key: String) {
-    APPLY_PROFILE("apply_profile"),
-    ENABLE_RESUME("enable_resume"),
-    PAUSE("pause"),
-    RESTORE_PREVIOUS_PROFILE("restore_previous_profile"),
-    RESTORE_ALL("restore_all");
+    FIREWALL("firewall"),
+    PROFILE("profile");
 
     companion object {
         fun fromKey(raw: String?): RoutineActionType? =
             entries.firstOrNull { it.key == raw }
     }
 }
+
+/** Explicit lifecycle phase required for every routine event (no blind toggling). */
+enum class RoutineEventPhase(val key: String) {
+    START("start"),
+    STOP("stop");
+
+    companion object {
+        fun fromKey(raw: String?): RoutineEventPhase? =
+            entries.firstOrNull { it.key == raw }
+    }
+}
+
+/** Accurate summary of Android ShortcutManager publication & slot limits. */
+data class ShortcutSyncStatus(
+    val publishedCount: Int = 0,
+    val requestedCount: Int = 0,
+    val maxPerActivity: Int = 0,
+    val otherModuleCount: Int = 0,
+    val truncatedCount: Int = 0,
+)
 
 data class HelpCapabilities(
     val hasGetChain3: Boolean = false,
@@ -166,11 +183,8 @@ data class FirewallProfile(
 
 data class RoutineIntegrationConfig(
     val enabled: Boolean = false,
-    val allowEnableResume: Boolean = false,
-    val allowPause: Boolean = false,
-    val allowRestorePrevious: Boolean = false,
-    val allowRestoreAll: Boolean = false,
-    val enabledProfileIds: Set<String> = emptySet(),
+    val allowFirewallShortcut: Boolean = true,
+    val disabledProfileIds: Set<String> = emptySet(),
     val shortcutToken: String = "",
     val lastActionSummary: String = "",
     val lastActionAtMs: Long = 0L,
@@ -178,6 +192,7 @@ data class RoutineIntegrationConfig(
 
 data class PendingRoutineConfirmation(
     val actionType: RoutineActionType,
+    val phase: RoutineEventPhase,
     val profileId: String? = null,
     val reason: String,
 )
@@ -249,6 +264,11 @@ data class FirewallStoreState(
     val previousProfileId: String? = null,
     val activeProfileAppliedByRoutine: Boolean = false,
     val pausedByRoutine: Boolean = false,
+    val firewallRoutineActive: Boolean = false,
+    val activeProfileRoutineStack: List<String> = emptyList(),
+    val preRoutineProfileId: String? = null,
+    val preRoutinePaused: Boolean = false,
+    val routinePendingReconcile: Boolean = false,
     val routineConfig: RoutineIntegrationConfig = RoutineIntegrationConfig(),
     val events: List<FirewallAuditEvent> = emptyList(),
     val corrupted: Boolean = false,
@@ -257,7 +277,7 @@ data class FirewallStoreState(
         get() = activeProfileId?.let { id -> profiles.firstOrNull { it.id == id } }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 3
+        const val CURRENT_SCHEMA_VERSION = 4
         const val MAX_EVENTS = 100
         const val MAX_PROFILES = 32
     }
@@ -280,6 +300,7 @@ data class FirewallUiState(
     val bootResetDetected: Boolean = false,
     val pendingRoutineConfirmation: PendingRoutineConfirmation? = null,
     val publishedShortcutCount: Int = 0,
+    val shortcutStatus: ShortcutSyncStatus = ShortcutSyncStatus(),
     val shortcutAvailable: Boolean = true,
     val lastMessage: String = "",
     val lastRefreshMs: Long = 0L,

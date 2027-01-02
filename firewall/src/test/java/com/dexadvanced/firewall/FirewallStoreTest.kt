@@ -55,15 +55,17 @@ class FirewallStoreTest {
             pausedByRoutine = true,
             routineConfig = RoutineIntegrationConfig(
                 enabled = true,
+                allowFirewallShortcut = true,
+                disabledProfileIds = setOf("prof-1"),
                 shortcutToken = "tok-abc",
-                allowEnableResume = true,
-                allowPause = true,
-                allowRestorePrevious = false,
-                allowRestoreAll = true,
-                enabledProfileIds = setOf("prof-1"),
-                lastActionSummary = "pause:OK",
+                lastActionSummary = "firewall_stop:paused",
                 lastActionAtMs = 1_700_000_002_000L,
             ),
+            firewallRoutineActive = true,
+            activeProfileRoutineStack = listOf("prof-1"),
+            preRoutineProfileId = "prof-1",
+            preRoutinePaused = true,
+            routinePendingReconcile = true,
             events = listOf(
                 FirewallAuditEvent(
                     timestampMs = 1_700_000_000_000L,
@@ -78,6 +80,7 @@ class FirewallStoreTest {
 
         val decoded = FirewallStore.decode(FirewallStore.encode(initial).toString())
         assertFalse(decoded.corrupted)
+        assertEquals(FirewallStoreState.CURRENT_SCHEMA_VERSION, decoded.schemaVersion)
         assertEquals("boot-xyz", decoded.bootId)
         assertEquals(false, decoded.initialChain3Enabled)
         assertTrue(decoded.moduleActivatedChain3)
@@ -91,9 +94,15 @@ class FirewallStoreTest {
         assertNull(decoded.previousProfileId)
         assertTrue(decoded.activeProfileAppliedByRoutine)
         assertTrue(decoded.pausedByRoutine)
+        assertTrue(decoded.firewallRoutineActive)
+        assertEquals(listOf("prof-1"), decoded.activeProfileRoutineStack)
+        assertEquals("prof-1", decoded.preRoutineProfileId)
+        assertTrue(decoded.preRoutinePaused)
+        assertTrue(decoded.routinePendingReconcile)
         assertEquals("tok-abc", decoded.routineConfig.shortcutToken)
-        assertEquals(setOf("prof-1"), decoded.routineConfig.enabledProfileIds)
-        assertEquals("pause:OK", decoded.routineConfig.lastActionSummary)
+        assertTrue(decoded.routineConfig.allowFirewallShortcut)
+        assertEquals(setOf("prof-1"), decoded.routineConfig.disabledProfileIds)
+        assertEquals("firewall_stop:paused", decoded.routineConfig.lastActionSummary)
         assertEquals(1, decoded.events.size)
         assertEquals("VERIFIED", decoded.events[0].result)
     }
@@ -131,7 +140,7 @@ class FirewallStoreTest {
     }
 
     @Test
-    fun decode_migratesDev6V2WithoutAutoClaimingSiblingUidsAndRoundTripsV3() {
+    fun decode_migratesDev6V2WithoutAutoClaimingSiblingUidsAndRoundTripsMultiUid() {
         val v2Json = """
             {
               "schemaVersion": 2,
@@ -158,7 +167,7 @@ class FirewallStoreTest {
 
         val migrated = FirewallStore.decode(v2Json)
         assertFalse(migrated.corrupted)
-        assertEquals(3, migrated.schemaVersion)
+        assertEquals(4, migrated.schemaVersion)
         assertEquals(setOf(10234), migrated.ownedRules[10234]?.allOwnedUids)
         assertEquals(10234, migrated.ownedRules[10234]?.effectiveAppId)
         // Sibling 15010234 from Secure Folder is NOT auto-claimed on migration.
@@ -178,6 +187,67 @@ class FirewallStoreTest {
         assertTrue(
             FirewallSafetyPolicy.classifyBlockedUids(setOf(10234, 15010234), roundTripped.ownedRules).unverifiedUids.isEmpty(),
         )
+    }
+
+    @Test
+    fun decode_migratesDev7V3ToDev8V4PreservingMultiUidRulesProfilesAndToken() {
+        val v3Json = """
+            {
+              "schemaVersion": 3,
+              "bootId": "boot-dev7",
+              "initialChain3Enabled": false,
+              "moduleActivatedChain3": true,
+              "ownedRules": {
+                "10234": {
+                  "uid": 10234,
+                  "userId": 0,
+                  "packageName": "org.telegram.messenger",
+                  "label": "Telegram",
+                  "initialEnabled": true,
+                  "appliedAtMs": 1700000000000,
+                  "verified": true,
+                  "affectedUids": [10234, 15010234],
+                  "sourceAppId": 10234
+                }
+              },
+              "manualBlockedUids": [10234],
+              "tempBlocks": {},
+              "profiles": [
+                {
+                  "id": "prof-work",
+                  "name": "Work",
+                  "blockedPackages": ["com.game"],
+                  "createdAtMs": 1700000000000,
+                  "updatedAtMs": 1700000000000
+                }
+              ],
+              "routineConfig": {
+                "enabled": true,
+                "shortcutToken": "legacy-tok-99",
+                "allowEnableResume": true,
+                "allowPause": true,
+                "allowRestorePrevious": true,
+                "allowRestoreAll": true,
+                "enabledProfileIds": ["prof-work"]
+              },
+              "events": []
+            }
+        """.trimIndent()
+
+        val migrated = FirewallStore.decode(v3Json)
+        assertFalse(migrated.corrupted)
+        assertEquals(4, migrated.schemaVersion)
+        assertEquals(setOf(10234, 15010234), migrated.ownedRules[10234]?.allOwnedUids)
+        assertEquals(setOf(10234), migrated.manualBlockedUids)
+        assertEquals(1, migrated.profiles.size)
+        assertEquals("prof-work", migrated.profiles[0].id)
+        assertTrue(migrated.routineConfig.enabled)
+        assertEquals("legacy-tok-99", migrated.routineConfig.shortcutToken)
+        assertTrue(migrated.routineConfig.allowFirewallShortcut)
+        assertTrue(migrated.routineConfig.disabledProfileIds.isEmpty())
+        assertFalse(migrated.firewallRoutineActive)
+        assertTrue(migrated.activeProfileRoutineStack.isEmpty())
+        assertFalse(migrated.routinePendingReconcile)
     }
 
     @Test

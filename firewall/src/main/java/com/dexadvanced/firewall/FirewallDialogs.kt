@@ -286,14 +286,17 @@ internal fun RoutineConfirmationDialog(
     onDismiss: () -> Unit,
 ) {
     val actionLabel = when (pending.actionType) {
-        RoutineActionType.APPLY_PROFILE -> {
-            val name = store.profiles.firstOrNull { it.id == pending.profileId }?.name ?: pending.profileId.orEmpty()
-            stringResource(R.string.fw_shortcut_profile_long, name)
+        RoutineActionType.FIREWALL -> when (pending.phase) {
+            RoutineEventPhase.START -> stringResource(R.string.fw_shortcut_firewall_long)
+            RoutineEventPhase.STOP -> stringResource(R.string.fw_shortcut_firewall_stop_long)
         }
-        RoutineActionType.ENABLE_RESUME -> stringResource(R.string.fw_shortcut_enable_long)
-        RoutineActionType.PAUSE -> stringResource(R.string.fw_shortcut_pause_long)
-        RoutineActionType.RESTORE_PREVIOUS_PROFILE -> stringResource(R.string.fw_shortcut_prev_long)
-        RoutineActionType.RESTORE_ALL -> stringResource(R.string.fw_shortcut_restore_long)
+        RoutineActionType.PROFILE -> {
+            val name = store.profiles.firstOrNull { it.id == pending.profileId }?.name ?: pending.profileId.orEmpty()
+            when (pending.phase) {
+                RoutineEventPhase.START -> stringResource(R.string.fw_shortcut_profile_long, name)
+                RoutineEventPhase.STOP -> stringResource(R.string.fw_shortcut_profile_stop_long, name)
+            }
+        }
     }
     AlertDialog(
         onDismissRequest = onDismiss,

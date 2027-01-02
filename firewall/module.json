@@ -5,35 +5,41 @@
     "en": "Internet Firewall",
     "vi": "Tường lửa ứng dụng"
   },
-  "version": "0.1.0-dev.7",
+  "version": "0.1.0-dev.8",
   "releaseNotes": {
-    "version": "0.1.0-dev.7",
+    "version": "0.1.0-dev.8",
     "releaseDate": "2027-01-02",
     "translations": {
       "en": {
-        "features": [],
+        "features": [
+          "Simplified Samsung Modes & Routines integration to exactly two dynamic shortcut types: Firewall (`fw_firewall`) and per-profile shortcuts (`fw_profile_<id>`) that auto-sync on profile create, rename, and delete.",
+          "Implemented an explicit START/STOP routine state machine with an overlapping lease stack, idempotent duplicate handling, and deferred reconciliation if Shizuku disconnects before restore."
+        ],
         "fixes": [
-          "Added strict before/after BPF UID owner map diffing around package-level firewall commands and schema v3 Recovery Journal persistence (`affectedUids` + `sourceAppId`) so sibling multi-user / Samsung Secure Folder UIDs proven to be added by the same command are tracked as module-owned instead of triggering false external OEM_DENY_3 warnings.",
-          "Separated OEM_DENY_3 warnings into truly external rules versus unverified same-appId rules (such as legacy DEV6 entries), never auto-claiming pre-existing rules solely by appId, and added same-appId pre-block and partial sibling unblock safety checks.",
-          "Upgraded compact 12-line TXT diagnostics with owned UIDs, unverified same-appId count, external rule count, journal schema version, and privacy-safe `uid@u<userId>` markers."
+          "Removed legacy DEV4–DEV7 routine shortcuts (Resume, Pause, Previous profile, Restore all) from Modes & Routines and explicitly rejected outdated action keys so old routines cannot trigger unintended actions.",
+          "Accounted for Android ShortcutManager dynamic shortcut limits after preserving other DexAdvanced modules' shortcuts and surfaced a clear warning if any Firewall shortcuts are truncated.",
+          "Upgraded Recovery Journal to schema v4 with safe v1/v2/v3 migration preserving multi-UID ownedRules, profiles, manual blocks, and temporary timers."
         ],
         "improvements": [
-          "Shortened the search placeholder to a single-line 'Search' while continuing to match app names and package names across tab switches.",
-          "Redesigned the three filters (All / Blocked / Allowed) into a single equal-width Material 3 segmented row with label on top and live count below, supporting narrow phones, font scaling, Light/Dark Mode, and Samsung DeX.",
-          "Kept all DEV6 browser tabs, icon-only status actions, Guided Tour v4 (15 preserved step IDs), and existing backend untouched. No new Hover Tooltips added in DEV7."
+          "Streamlined the Routines tab to master switch, Firewall shortcut toggle, profile shortcuts list, active session status, and an honest note that standard Android Dynamic Shortcuts send START only (never blind-toggling).",
+          "Updated Guided Tour copy for the two shortcut types while preserving all 15 step IDs and completion progress. No new Hover Tooltips added in DEV8.",
+          "Preserved all DEV7 multi-UID BPF diff ownership checks, compact Search, equal-width single-row filters, Chrome-style browser tabs, and icon-only status bar actions."
         ]
       },
       "vi": {
-        "features": [],
+        "features": [
+          "Tối giản tích hợp Chế độ & Lịch trình Samsung xuống còn đúng 2 loại Dynamic Shortcut: Tường lửa (`fw_firewall`) và từng hồ sơ (`fw_profile_<id>`), tự đồng bộ khi tạo, đổi tên hoặc xóa hồ sơ.",
+          "Bổ sung máy trạng thái START/STOP tường minh kèm ngăn xếp phiên lịch trình chồng chéo, xử lý chống lặp sự kiện và tự chờ đồng bộ nếu Shizuku mất kết nối khi cần khôi phục."
+        ],
         "fixes": [
-          "Bổ sung đối chiếu BPF UID owner map trước/sau mỗi lệnh chặn và nâng cấp Recovery Journal schema v3 (`affectedUids` + `sourceAppId`) để ghi nhận chính xác các UID phụ (như Samsung Secure Folder / đa người dùng) thực sự do chính lệnh đó tạo ra, tránh cảnh báo nhầm là quy tắc OEM_DENY_3 bên ngoài.",
-          "Tách riêng cảnh báo quy tắc bên ngoài thực sự và quy tắc trùng appId chưa xác minh nguồn gốc (ví dụ dữ liệu cũ từ DEV6); tuyệt đối không tự nhận quyền sở hữu chỉ vì trùng appId và thêm kiểm tra an toàn khi chặn/bỏ chặn nhiều UID.",
-          "Bổ sung vào báo cáo chẩn đoán TXT 12 dòng số UID thuộc module, số quy tắc chưa xác minh, số quy tắc bên ngoài, phiên bản journal và chỉ báo `uid@u<userId>` bảo vệ quyền riêng tư."
+          "Loại bỏ 4 shortcut cũ (Tiếp tục, Tạm dừng, Hồ sơ trước đó, Khôi phục toàn bộ) khỏi Chế độ & Lịch trình và từ chối rõ ràng các action key cũ để tránh kích hoạt nhầm sau cập nhật.",
+          "Tính toán giới hạn dynamic shortcut của Android ShortcutManager sau khi giữ nguyên shortcut của các module khác và hiển thị cảnh báo nếu vượt giới hạn.",
+          "Nâng cấp Recovery Journal lên schema v4 và hỗ trợ nâng cấp an toàn từ v1/v2/v3, bảo toàn toàn bộ ownedRules đa UID, hồ sơ, chặn thủ công và hẹn giờ."
         ],
         "improvements": [
-          "Rút gọn gợi ý thanh tìm kiếm thành 'Tìm kiếm' trên một dòng, vẫn tìm theo cả tên ứng dụng và package name và giữ dữ liệu khi chuyển tab.",
-          "Thiết kế lại ba bộ lọc (Tất cả / Đã chặn / Cho phép) thành 1 hàng đều nhau theo Material 3 với tên ở trên, số lượng thực tế ở dưới; hiển thị gọn trên màn hình nhỏ, hỗ trợ font scale, Light/Dark Mode và Samsung DeX.",
-          "Giữ nguyên bố cục tab trình duyệt, 2 IconButton trạng thái, Guided Tour v4 (15 ID bước cũ) và backend Shizuku UID 2000. Chưa bổ sung Hover Tooltip mới ở DEV7."
+          "Tối giản tab Lịch trình chỉ còn công tắc chính, shortcut Tường lửa, danh sách shortcut hồ sơ, trạng thái phiên đang chạy và ghi chú trung thực rằng Dynamic Shortcut chuẩn chỉ gửi START (không toggle mù).",
+          "Cập nhật nội dung Guided Tour theo 2 loại shortcut mới và giữ nguyên toàn bộ 15 ID bước cùng tiến độ cũ. Chưa thêm Hover Tooltip mới ở DEV8.",
+          "Giữ nguyên toàn bộ cải tiến DEV7: đối chiếu BPF đa UID, ô Tìm kiếm gọn, 3 bộ lọc trên một hàng, tab trình duyệt và hai IconButton trạng thái."
         ]
       }
     }

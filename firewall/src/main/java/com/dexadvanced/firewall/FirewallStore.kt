@@ -117,11 +117,8 @@ object FirewallStore {
         val rc = state.routineConfig
         val routineObj = JSONObject()
             .put("enabled", rc.enabled)
-            .put("allowEnableResume", rc.allowEnableResume)
-            .put("allowPause", rc.allowPause)
-            .put("allowRestorePrevious", rc.allowRestorePrevious)
-            .put("allowRestoreAll", rc.allowRestoreAll)
-            .put("enabledProfileIds", JSONArray().apply { rc.enabledProfileIds.sorted().forEach { put(it) } })
+            .put("allowFirewallShortcut", rc.allowFirewallShortcut)
+            .put("disabledProfileIds", JSONArray().apply { rc.disabledProfileIds.sorted().forEach { put(it) } })
             .put("shortcutToken", rc.shortcutToken)
             .put("lastActionSummary", rc.lastActionSummary)
             .put("lastActionAtMs", rc.lastActionAtMs)
@@ -152,6 +149,11 @@ object FirewallStore {
             .put("previousProfileId", state.previousProfileId ?: JSONObject.NULL)
             .put("activeProfileAppliedByRoutine", state.activeProfileAppliedByRoutine)
             .put("pausedByRoutine", state.pausedByRoutine)
+            .put("firewallRoutineActive", state.firewallRoutineActive)
+            .put("activeProfileRoutineStack", JSONArray().apply { state.activeProfileRoutineStack.forEach { put(it) } })
+            .put("preRoutineProfileId", state.preRoutineProfileId ?: JSONObject.NULL)
+            .put("preRoutinePaused", state.preRoutinePaused)
+            .put("routinePendingReconcile", state.routinePendingReconcile)
             .put("routineConfig", routineObj)
             .put("events", eventsArray)
     }
@@ -296,27 +298,42 @@ object FirewallStore {
 
             val routineObj = root.optJSONObject("routineConfig")
             val routineConfig = if (routineObj != null) {
-                val enabledIds = LinkedHashSet<String>()
-                val eArr = routineObj.optJSONArray("enabledProfileIds")
-                if (eArr != null) {
-                    for (i in 0 until eArr.length()) {
-                        val pid = eArr.optString(i, "").trim()
-                        if (profilesList.any { it.id == pid }) enabledIds.add(pid)
+                val disabledIds = LinkedHashSet<String>()
+                if (routineObj.has("disabledProfileIds")) {
+                    val dArr = routineObj.optJSONArray("disabledProfileIds")
+                    if (dArr != null) {
+                        for (i in 0 until dArr.length()) {
+                            val pid = dArr.optString(i, "").trim()
+                            if (profilesList.any { it.id == pid }) disabledIds.add(pid)
+                        }
                     }
                 }
                 RoutineIntegrationConfig(
                     enabled = routineObj.optBoolean("enabled", false),
-                    allowEnableResume = routineObj.optBoolean("allowEnableResume", false),
-                    allowPause = routineObj.optBoolean("allowPause", false),
-                    allowRestorePrevious = routineObj.optBoolean("allowRestorePrevious", false),
-                    allowRestoreAll = routineObj.optBoolean("allowRestoreAll", false),
-                    enabledProfileIds = enabledIds,
+                    allowFirewallShortcut = routineObj.optBoolean("allowFirewallShortcut", true),
+                    disabledProfileIds = disabledIds,
                     shortcutToken = routineObj.optString("shortcutToken", "").trim(),
                     lastActionSummary = routineObj.optString("lastActionSummary", "").trim(),
                     lastActionAtMs = routineObj.optLong("lastActionAtMs", 0L),
                 )
             } else {
                 RoutineIntegrationConfig()
+            }
+
+            val routineStack = mutableListOf<String>()
+            val stackArr = root.optJSONArray("activeProfileRoutineStack")
+            if (stackArr != null) {
+                for (i in 0 until stackArr.length()) {
+                    val pid = stackArr.optString(i, "").trim()
+                    if (profilesList.any { it.id == pid } && pid !in routineStack) {
+                        routineStack.add(pid)
+                    }
+                }
+            }
+            val preRoutineProfileId = if (!root.has("preRoutineProfileId") || root.isNull("preRoutineProfileId")) {
+                null
+            } else {
+                root.optString("preRoutineProfileId", "").trim().takeIf { id -> profilesList.any { it.id == id } }
             }
 
             val eventsList = mutableListOf<FirewallAuditEvent>()
@@ -351,6 +368,11 @@ object FirewallStore {
                 previousProfileId = previousProfileId,
                 activeProfileAppliedByRoutine = root.optBoolean("activeProfileAppliedByRoutine", false),
                 pausedByRoutine = root.optBoolean("pausedByRoutine", false),
+                firewallRoutineActive = root.optBoolean("firewallRoutineActive", false),
+                activeProfileRoutineStack = routineStack,
+                preRoutineProfileId = preRoutineProfileId,
+                preRoutinePaused = root.optBoolean("preRoutinePaused", false),
+                routinePendingReconcile = root.optBoolean("routinePendingReconcile", false),
                 routineConfig = routineConfig,
                 events = eventsList,
                 corrupted = false,

@@ -349,6 +349,9 @@ internal fun ModesRoutinesLayout(
     onGoToProfiles: () -> Unit,
 ) {
     val cfg = state.store.routineConfig
+    val hasActiveRoutine = state.store.firewallRoutineActive ||
+        state.store.activeProfileRoutineStack.isNotEmpty() ||
+        state.store.routinePendingReconcile
 
     val actionsCard: @Composable (Modifier) -> Unit = { mod ->
         Card(
@@ -394,10 +397,39 @@ internal fun ModesRoutinesLayout(
                     )
                 } else {
                     Text(
-                        text = stringResource(R.string.fw_routines_published_count, state.publishedShortcutCount),
+                        text = stringResource(R.string.fw_routines_published_count, state.shortcutStatus.publishedCount),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
+                    )
+                    if (state.shortcutStatus.truncatedCount > 0) {
+                        Text(
+                            text = stringResource(
+                                R.string.fw_routines_shortcut_limit_warning,
+                                state.shortcutStatus.truncatedCount,
+                                state.shortcutStatus.maxPerActivity,
+                                state.shortcutStatus.otherModuleCount,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+
+                if (hasActiveRoutine) {
+                    val activeNames = state.store.activeProfileRoutineStack.mapNotNull { pid ->
+                        state.store.profiles.firstOrNull { it.id == pid }?.name
+                    }
+                    val detailParts = buildList {
+                        if (state.store.firewallRoutineActive) add(stringResource(R.string.fw_shortcut_firewall_short))
+                        if (activeNames.isNotEmpty()) add(activeNames.joinToString(", "))
+                        if (state.store.routinePendingReconcile) add(stringResource(R.string.fw_routines_pending_sync))
+                    }.joinToString(" • ")
+                    Text(
+                        text = stringResource(R.string.fw_routines_active_state, detailParts),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
 
@@ -411,28 +443,10 @@ internal fun ModesRoutinesLayout(
                 HorizontalDivider(color = borderColor.copy(alpha = 0.6f))
 
                 RoutineSectionToggleRow(
-                    label = stringResource(R.string.fw_shortcut_enable_long),
-                    checked = cfg.allowEnableResume,
+                    label = stringResource(R.string.fw_routines_firewall_toggle),
+                    checked = cfg.allowFirewallShortcut,
                     enabled = cfg.enabled && state.shortcutAvailable,
-                    onCheckedChange = { v -> onUpdateConfig { it.copy(allowEnableResume = v) } },
-                )
-                RoutineSectionToggleRow(
-                    label = stringResource(R.string.fw_shortcut_pause_long),
-                    checked = cfg.allowPause,
-                    enabled = cfg.enabled && state.shortcutAvailable,
-                    onCheckedChange = { v -> onUpdateConfig { it.copy(allowPause = v) } },
-                )
-                RoutineSectionToggleRow(
-                    label = stringResource(R.string.fw_shortcut_prev_long),
-                    checked = cfg.allowRestorePrevious,
-                    enabled = cfg.enabled && state.shortcutAvailable,
-                    onCheckedChange = { v -> onUpdateConfig { it.copy(allowRestorePrevious = v) } },
-                )
-                RoutineSectionToggleRow(
-                    label = stringResource(R.string.fw_shortcut_restore_long),
-                    checked = cfg.allowRestoreAll,
-                    enabled = cfg.enabled && state.shortcutAvailable,
-                    onCheckedChange = { v -> onUpdateConfig { it.copy(allowRestoreAll = v) } },
+                    onCheckedChange = { v -> onUpdateConfig { it.copy(allowFirewallShortcut = v) } },
                 )
             }
         }
@@ -474,7 +488,7 @@ internal fun ModesRoutinesLayout(
                     }
                 } else {
                     state.store.profiles.forEach { profile ->
-                        val enabledForProfile = profile.id in cfg.enabledProfileIds
+                        val enabledForProfile = profile.id !in cfg.disabledProfileIds
                         RoutineSectionToggleRow(
                             label = profile.name,
                             checked = enabledForProfile,
@@ -482,8 +496,8 @@ internal fun ModesRoutinesLayout(
                             onCheckedChange = { v ->
                                 onUpdateConfig { c ->
                                     c.copy(
-                                        enabledProfileIds = if (v) c.enabledProfileIds + profile.id
-                                        else c.enabledProfileIds - profile.id,
+                                        disabledProfileIds = if (v) c.disabledProfileIds - profile.id
+                                        else c.disabledProfileIds + profile.id,
                                     )
                                 }
                             },
@@ -493,7 +507,7 @@ internal fun ModesRoutinesLayout(
 
                 HorizontalDivider(color = borderColor.copy(alpha = 0.6f))
                 Text(
-                    text = stringResource(R.string.fw_routines_end_guide),
+                    text = stringResource(R.string.fw_routines_start_only_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

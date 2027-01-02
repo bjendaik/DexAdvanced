@@ -70,12 +70,13 @@ object FirewallController {
                 FirewallStore.save(app, loaded)
             }
             val shortcutAvail = FirewallShortcuts.isAvailable(app)
-            val published = if (shortcutAvail) FirewallShortcuts.sync(app, loaded) else 0
+            val syncStatus = if (shortcutAvail) FirewallShortcuts.sync(app, loaded) else ShortcutSyncStatus()
             _uiState.update {
                 it.copy(
                     store = loaded,
                     shortcutAvailable = shortcutAvail,
-                    publishedShortcutCount = published,
+                    publishedShortcutCount = syncStatus.publishedCount,
+                    shortcutStatus = syncStatus,
                     nowElapsedMs = SystemClock.elapsedRealtime(),
                 )
             }
@@ -225,10 +226,20 @@ object FirewallController {
                 latestProbe = runProbeLocked(app, store)
             }
 
+            // Retry pending routine transition once Shizuku and Firewall are READY.
+            if (store.routinePendingReconcile && latestProbe.supportState == FirewallSupportState.READY) {
+                val out = reconcileActiveStateLocked(app, store, "ROUTINE_RETRY")
+                if (out.success) {
+                    store = FirewallStore.load(app).copy(routinePendingReconcile = false)
+                    FirewallStore.save(app, store)
+                }
+                latestProbe = runProbeLocked(app, store)
+            }
+
             val refreshedApps = apps.map { recomputeAppState(it, latestProbe, store, app.packageName, nowElapsed, nowWall) }
                 .sortedWith(appComparator())
             val shortcutAvail = FirewallShortcuts.isAvailable(app)
-            val published = if (shortcutAvail) FirewallShortcuts.sync(app, store) else 0
+            val syncStatus = if (shortcutAvail) FirewallShortcuts.sync(app, store) else ShortcutSyncStatus()
 
             _uiState.update {
                 it.copy(
@@ -237,7 +248,8 @@ object FirewallController {
                     store = store,
                     bootResetDetected = bootReset,
                     shortcutAvailable = shortcutAvail,
-                    publishedShortcutCount = published,
+                    publishedShortcutCount = syncStatus.publishedCount,
+                    shortcutStatus = syncStatus,
                     isBusy = false,
                     busyPackage = null,
                     lastRefreshMs = nowWall,
@@ -595,7 +607,16 @@ object FirewallController {
             FirewallAuditEvent(now, "PROFILE_CREATE", profile.name, -1, "OK", "apps=${safePkgs.size}"),
         )
         FirewallStore.save(app, updated)
-        _uiState.update { it.copy(store = updated) }
+        val avail = FirewallShortcuts.isAvailable(app)
+        val syncStatus = if (avail) FirewallShortcuts.sync(app, updated) else ShortcutSyncStatus()
+        _uiState.update {
+            it.copy(
+                store = updated,
+                shortcutAvailable = avail,
+                publishedShortcutCount = syncStatus.publishedCount,
+                shortcutStatus = syncStatus,
+            )
+        }
         return Result.success(profile)
     }
 
@@ -612,8 +633,16 @@ object FirewallController {
             profiles = current.profiles.map { if (it.id == profileId) it.copy(name = name, updatedAtMs = now) else it },
         )
         FirewallStore.save(app, updated)
-        val published = FirewallShortcuts.sync(app, updated)
-        _uiState.update { it.copy(store = updated, publishedShortcutCount = published) }
+        val avail = FirewallShortcuts.isAvailable(app)
+        val syncStatus = if (avail) FirewallShortcuts.sync(app, updated) else ShortcutSyncStatus()
+        _uiState.update {
+            it.copy(
+                store = updated,
+                shortcutAvailable = avail,
+                publishedShortcutCount = syncStatus.publishedCount,
+                shortcutStatus = syncStatus,
+            )
+        }
         return Result.success(Unit)
     }
 
@@ -660,27 +689,44 @@ object FirewallController {
         val wasActive = store.activeProfileId == profileId
         val nextProfiles = store.profiles.filterNot { it.id == profileId }
         val nextRoutine = store.routineConfig.copy(
-            enabledProfileIds = store.routineConfig.enabledProfileIds - profileId,
+            disabledProfileIds = store.routineConfig.disabledProfileIds - profileId,
         )
+        val nextStack = store.activeProfileRoutineStack.filterNot { it == profileId }
         store = store.copy(
             profiles = nextProfiles,
             activeProfileId = if (wasActive) null else store.activeProfileId,
             previousProfileId = if (store.previousProfileId == profileId) null else store.previousProfileId,
             activeProfileAppliedByRoutine = if (wasActive) false else store.activeProfileAppliedByRoutine,
+            activeProfileRoutineStack = nextStack,
+            preRoutineProfileId = if (store.preRoutineProfileId == profileId) null else store.preRoutineProfileId,
             routineConfig = nextRoutine,
         ).withEvent(
             FirewallAuditEvent(System.currentTimeMillis(), "PROFILE_DELETE", target.name, -1, "OK", "wasActive=$wasActive"),
         )
         FirewallShortcuts.removeProfileShortcut(app, profileId)
-        val published = FirewallShortcuts.sync(app, store)
+        val avail = FirewallShortcuts.isAvailable(app)
+        val syncStatus = if (avail) FirewallShortcuts.sync(app, store) else ShortcutSyncStatus()
         FirewallStore.save(app, store)
 
         return@withLock if (wasActive) {
             val outcome = reconcileActiveStateLocked(app, store, "PROFILE_DELETE")
-            _uiState.update { it.copy(publishedShortcutCount = published) }
+            _uiState.update {
+                it.copy(
+                    shortcutAvailable = avail,
+                    publishedShortcutCount = syncStatus.publishedCount,
+                    shortcutStatus = syncStatus,
+                )
+            }
             outcome
         } else {
-            _uiState.update { it.copy(store = store, publishedShortcutCount = published) }
+            _uiState.update {
+                it.copy(
+                    store = store,
+                    shortcutAvailable = avail,
+                    publishedShortcutCount = syncStatus.publishedCount,
+                    shortcutStatus = syncStatus,
+                )
+            }
             DiffApplyOutcome(true, 0, 0, 0, "deleted")
         }
     }
@@ -708,7 +754,10 @@ object FirewallController {
             previousProfileId = prevId,
             activeProfileId = profileId,
             activeProfileAppliedByRoutine = byRoutine && profileId != null,
+            activeProfileRoutineStack = if (!byRoutine) emptyList() else store.activeProfileRoutineStack,
+            preRoutineProfileId = if (!byRoutine) null else store.preRoutineProfileId,
             pausedByRoutine = false,
+            routinePendingReconcile = false,
         )
         FirewallStore.save(app, store)
         val label = if (byRoutine) "ROUTINE_PROFILE" else "PROFILE_APPLY"
@@ -844,8 +893,15 @@ object FirewallController {
         val nextStore = current.copy(routineConfig = nextCfg)
         FirewallStore.save(app, nextStore)
         val avail = FirewallShortcuts.isAvailable(app)
-        val published = if (avail) FirewallShortcuts.sync(app, nextStore) else 0
-        _uiState.update { it.copy(store = nextStore, shortcutAvailable = avail, publishedShortcutCount = published) }
+        val syncStatus = if (avail) FirewallShortcuts.sync(app, nextStore) else ShortcutSyncStatus()
+        _uiState.update {
+            it.copy(
+                store = nextStore,
+                shortcutAvailable = avail,
+                publishedShortcutCount = syncStatus.publishedCount,
+                shortcutStatus = syncStatus,
+            )
+        }
     }
 
     /**
@@ -855,11 +911,13 @@ object FirewallController {
     fun handleIncomingIntent(context: Context, intent: Intent): Boolean {
         if (intent.action != FirewallRoutinePolicy.ACTION_ROUTINE) return false
         val actionKey = intent.getStringExtra(FirewallRoutinePolicy.EXTRA_ROUTINE_ACTION)
+        val phaseKey = intent.getStringExtra(FirewallRoutinePolicy.EXTRA_ROUTINE_PHASE)
         val profileId = intent.getStringExtra(FirewallRoutinePolicy.EXTRA_PROFILE_ID)
         val token = intent.getStringExtra(FirewallRoutinePolicy.EXTRA_TOKEN)
 
         val now = System.currentTimeMillis()
-        val dedupeKey = "${actionKey.orEmpty()}:${profileId.orEmpty()}"
+        // Include phaseKey so an explicit STOP immediately after START is NOT suppressed as a duplicate.
+        val dedupeKey = "${actionKey.orEmpty()}:${phaseKey.orEmpty()}:${profileId.orEmpty()}"
         if (FirewallRoutinePolicy.isDuplicateTrigger(lastRoutineKey, lastRoutineAtMs, dedupeKey, now)) {
             return true
         }
@@ -868,7 +926,7 @@ object FirewallController {
 
         val app = context.applicationContext ?: context
         val store = FirewallStore.load(app)
-        when (val result = FirewallRoutinePolicy.validateRequest(intent.action, actionKey, profileId, token, store)) {
+        when (val result = FirewallRoutinePolicy.validateRequest(intent.action, actionKey, phaseKey, profileId, token, store)) {
             is FirewallRoutinePolicy.ValidationResult.Authorized -> {
                 pendingAuthorizedRoutine = result
                 scope.launch { executePendingRoutineIfAny(app) }
@@ -878,6 +936,7 @@ object FirewallController {
                     it.copy(
                         pendingRoutineConfirmation = PendingRoutineConfirmation(
                             actionType = result.action,
+                            phase = result.phase,
                             profileId = result.profileId,
                             reason = result.reason,
                         ),
@@ -898,7 +957,7 @@ object FirewallController {
     suspend fun confirmPendingRoutine(context: Context): String {
         val pending = _uiState.value.pendingRoutineConfirmation ?: return "none"
         _uiState.update { it.copy(pendingRoutineConfirmation = null) }
-        return executeRoutineAction(context, pending.actionType, pending.profileId)
+        return executeRoutineAction(context, pending.actionType, pending.phase, pending.profileId)
     }
 
     fun dismissPendingRoutine() {
@@ -908,46 +967,51 @@ object FirewallController {
     private suspend fun executePendingRoutineIfAny(app: Context) {
         val pending = pendingAuthorizedRoutine ?: return
         pendingAuthorizedRoutine = null
-        executeRoutineAction(app, pending.action, pending.profileId)
+        executeRoutineAction(app, pending.action, pending.phase, pending.profileId)
     }
 
     private suspend fun executeRoutineAction(
         context: Context,
         action: RoutineActionType,
+        phase: RoutineEventPhase,
         profileId: String?,
-    ): String {
+    ): String = opMutex.withLock {
         val app = context.applicationContext ?: context
-        return when (action) {
-            RoutineActionType.APPLY_PROFILE -> {
-                val out = applyProfile(app, profileId, byRoutine = true)
-                out.detail
-            }
-            RoutineActionType.ENABLE_RESUME -> opMutex.withLock {
-                var store = FirewallStore.load(app).copy(pausedByRoutine = false)
-                FirewallStore.save(app, store)
-                val out = reconcileActiveStateLocked(app, store, "ROUTINE_RESUME")
-                recordLastRoutineSummary(app, "resume:${if (out.success) "OK" else "PARTIAL"}")
-                out.detail
-            }
-            RoutineActionType.PAUSE -> opMutex.withLock {
-                var store = FirewallStore.load(app).copy(pausedByRoutine = true)
-                FirewallStore.save(app, store)
-                val out = reconcileActiveStateLocked(app, store, "ROUTINE_PAUSE")
-                recordLastRoutineSummary(app, "pause:${if (out.success) "OK" else "PARTIAL"}")
-                out.detail
-            }
-            RoutineActionType.RESTORE_PREVIOUS_PROFILE -> {
-                val prevId = FirewallStore.load(app).previousProfileId
-                val out = applyProfile(app, prevId, byRoutine = true)
-                recordLastRoutineSummary(app, "restore_prev:${if (out.success) "OK" else "PARTIAL"}")
-                out.detail
-            }
-            RoutineActionType.RESTORE_ALL -> {
-                val out = restoreAllOwnedRules(app)
-                recordLastRoutineSummary(app, "restore_all:${if (out.success) "OK" else "FAILED"}")
-                out.message
-            }
+        val now = System.currentTimeMillis()
+        val current = FirewallStore.load(app)
+        val transition = FirewallRoutinePolicy.applyRoutineEvent(current, action, phase, profileId)
+        if (!transition.changed) {
+            recordLastRoutineSummary(app, transition.summary)
+            return@withLock transition.summary
         }
+
+        if (!transition.needsReconcile) {
+            val saved = transition.nextStore.withEvent(
+                FirewallAuditEvent(now, "ROUTINE_${action.name}_${phase.name}", profileId.orEmpty(), -1, "OK", transition.summary),
+            )
+            FirewallStore.save(app, saved)
+            recordLastRoutineSummary(app, transition.summary)
+            return@withLock transition.summary
+        }
+
+        if (ShizukuAccess.status() != ShizukuStatus.READY) {
+            val deferred = transition.nextStore.copy(routinePendingReconcile = true).withEvent(
+                FirewallAuditEvent(now, "ROUTINE_PENDING_SHIZUKU", profileId.orEmpty(), -1, "PENDING", transition.summary),
+            )
+            FirewallStore.save(app, deferred)
+            recordLastRoutineSummary(app, "${transition.summary}:pending_shizuku")
+            return@withLock "${transition.summary}:pending_shizuku"
+        }
+
+        val reasonLabel = "ROUTINE_${action.name}_${phase.name}"
+        FirewallStore.save(app, transition.nextStore.copy(routinePendingReconcile = true))
+        val out = reconcileActiveStateLocked(app, transition.nextStore, reasonLabel)
+        val latest = FirewallStore.load(app)
+        val finalStore = latest.copy(routinePendingReconcile = !out.success)
+        FirewallStore.save(app, finalStore)
+        val summary = "${transition.summary}:${if (out.success) "OK" else "PARTIAL"}"
+        recordLastRoutineSummary(app, summary)
+        out.detail
     }
 
     private fun recordLastRoutineSummary(app: Context, summary: String) {
@@ -1009,6 +1073,11 @@ object FirewallController {
                     activeProfileId = null,
                     activeProfileAppliedByRoutine = false,
                     pausedByRoutine = false,
+                    firewallRoutineActive = false,
+                    activeProfileRoutineStack = emptyList(),
+                    preRoutineProfileId = null,
+                    preRoutinePaused = false,
+                    routinePendingReconcile = false,
                 ).withEvent(
                     FirewallAuditEvent(nowWall, "RESTORE_ALL", "", -1, "CLEARED_ON_REBOOT", "reason=$reason,count=$clearedCount"),
                 )
@@ -1087,6 +1156,11 @@ object FirewallController {
                     activeProfileId = null,
                     activeProfileAppliedByRoutine = false,
                     pausedByRoutine = false,
+                    firewallRoutineActive = false,
+                    activeProfileRoutineStack = emptyList(),
+                    preRoutineProfileId = null,
+                    preRoutinePaused = false,
+                    routinePendingReconcile = false,
                 )
                 val postProbeBeforeChain = runProbeLocked(app, store)
                 store = maybeDisableChain3IfEmptyLocked(app, store, postProbeBeforeChain.trafficController.blockedUids, nowWall)
@@ -1151,10 +1225,23 @@ object FirewallController {
                 moduleActivatedChain3 = false,
                 activeProfileAppliedByRoutine = false,
                 pausedByRoutine = false,
+                firewallRoutineActive = false,
+                activeProfileRoutineStack = emptyList(),
+                preRoutineProfileId = null,
+                preRoutinePaused = false,
+                routinePendingReconcile = false,
             )
             FirewallStore.save(app, safe)
-            val published = FirewallShortcuts.sync(app, safe)
-            _uiState.update { it.copy(store = safe, publishedShortcutCount = published) }
+            val avail = FirewallShortcuts.isAvailable(app)
+            val syncStatus = if (avail) FirewallShortcuts.sync(app, safe) else ShortcutSyncStatus()
+            _uiState.update {
+                it.copy(
+                    store = safe,
+                    shortcutAvailable = avail,
+                    publishedShortcutCount = syncStatus.publishedCount,
+                    shortcutStatus = syncStatus,
+                )
+            }
         }
     }
 
@@ -1169,12 +1256,6 @@ object FirewallController {
         val secureFolderUsers = p.users.filter { it.badge == UserProfileBadge.SECURE_FOLDER }.map { it.userId }
         val nextExpiry = s.tempBlocks.values.minOfOrNull { it.expiresAtWallMs } ?: 0L
         val rc = s.routineConfig
-        val enabledActions = buildList {
-            if (rc.allowEnableResume) add("resume")
-            if (rc.allowPause) add("pause")
-            if (rc.allowRestorePrevious) add("prev")
-            if (rc.allowRestoreAll) add("restore")
-        }.joinToString(",").ifBlank { "none" }
         val ownedAllUids = FirewallSafetyPolicy.allOwnedUids(s.ownedRules)
         val nonOwnedSample = buildList {
             for (u in p.unverifiedBlockedUids.sorted().take(4)) add("unv:${u}@u${FirewallSafetyPolicy.userIdOf(u)}")
@@ -1195,7 +1276,7 @@ object FirewallController {
             "fw.bpfReadable=${p.trafficController.readable}; fmt=${p.trafficController.formatLabel}; entries=${p.trafficController.totalOwnerEntries}; blocked=${p.trafficController.blockedUids.size}; ownedUids=${ownedAllUids.size}; unv=${p.unverifiedBlockedUids.size}; foreign=${p.foreignBlockedUids.size}; tcExit=${p.tcExitCode}",
             "fw.profile=${s.activeProfile?.name ?: "default"}; count=${s.profiles.size}; paused=${s.pausedByRoutine}; manual=${s.manualBlockedUids.size}; temp=${s.tempBlocks.size}; pendingRestore=${state.pendingTempRestoreCount}",
             "fw.timerActive=${tickerJob?.isActive == true}; nextExpiryWall=$nextExpiry; users=${p.users.joinToString(",") { "${it.userId}:${it.badge.name}" }.ifBlank { "none" }}; sf=${secureFolderUsers.joinToString(",").ifBlank { "none" }}",
-            "fw.routines=enabled=${rc.enabled}; avail=${state.shortcutAvailable}; published=${state.publishedShortcutCount}; actions=$enabledActions; profs=${rc.enabledProfileIds.size}; last=${rc.lastActionSummary.ifBlank { "none" }}",
+            "fw.routines=enabled=${rc.enabled}; avail=${state.shortcutAvailable}; pub=${state.shortcutStatus.publishedCount}; trunc=${state.shortcutStatus.truncatedCount}; fwAllow=${rc.allowFirewallShortcut}; profOff=${rc.disabledProfileIds.size}; fwActive=${s.firewallRoutineActive}; stack=${s.activeProfileRoutineStack.size}; pend=${s.routinePendingReconcile}; last=${rc.lastActionSummary.ifBlank { "none" }}",
             "fw.ownedRules=${s.ownedRules.size}; journalV=${s.schemaVersion}; nonOwned=[$nonOwnedSample]; corrupt=${s.corrupted}; apps=${state.apps.size}; uiBlocked=${state.blockedCount}; uiUnv=${state.unverifiedCount}",
             "fw.lastError=${lastErr.replace("\n", " ").take(260)}",
             "fw.recentEvents=${recent.replace("\n", " ").take(260)}",
