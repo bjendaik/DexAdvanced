@@ -34,6 +34,11 @@
       "resourcePackage": "com.dexadvanced.app.displaycontrol",
       "source": "base-catalog"
     },
+    "firewall": {
+      "packageId": "0x8b",
+      "resourcePackage": "com.dexadvanced.app.firewall",
+      "source": "ota"
+    },
     "gamemapper": {
       "packageId": "0x8a",
       "resourcePackage": "com.dexadvanced.app.gamemapper",
