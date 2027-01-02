@@ -1,10 +1,10 @@
 # DeX Advanced
 
-**DeX Advanced** (`com.dexadvanced.app`) is a modular Android toolkit for **Samsung DeX** and One UI on non-rooted devices. Customize external displays, manage app workspaces, mirror your phone, stream DeX to a browser, monitor battery health and charging, and personalize your desktop.
+**DeX Advanced** (`com.dexadvanced.app`) is a modular Android toolkit for **Samsung DeX** and One UI on non-rooted devices. Customize external displays, manage app workspaces, control per-app internet access and Private DNS, mirror your phone, stream DeX to a browser, monitor battery health and charging, and personalize your desktop.
 
 Install the Base APK on **Android 12 (API 31) or later** (`arm64-v8a` and `x86_64`), then install or update individual features in **Module Center**. System-level controls use Shizuku in ADB shell mode; root is not required. The app supports English and Vietnamese.
 
-**Current Stable:** Base `0.4.37` (versionCode `122`), Core `1.4.1` (API `2`), **10 Stable modules** via bundled splits and independent OTA updates.
+**Current Stable:** Base `0.4.37` (versionCode `122`), Core `1.4.1` (API `2`), **11 Stable modules** via bundled splits and independent OTA updates.
 
 [Download the latest stable APK from GitHub Releases](https://github.com/bjendaik/DexAdvanced/releases/latest)
 
@@ -39,6 +39,7 @@ The Samsung S Pen Remote SDK is not licensed under GPL-3.0 by this project. The 
 | **DeX Live Wallpaper** (`:dexwallpaper`) | Android 12+, supported Samsung DeX firmware, Shizuku | Set a separate video live wallpaper for DeX using the Samsung-native wallpaper slot; phone wallpaper remains unchanged. |
 | **Cursor Effects** (`:cursorfx`) | Android 12+, Samsung DeX, Shizuku | Customize cursor themes (CUR/ANI/ZIP), pointer size and motion effects. System cursor behavior depends on firmware. |
 | **Workspace Manager** (`:workspace`) | Android 12+, active Samsung DeX, Shizuku | Save up to five apps in a workspace profile with a target display and window layout. Launch manually or automatically when DeX starts; window behavior depends on the app and firmware. |
+| **Internet Firewall** (`:firewall`) | Android 12+, Shizuku (ADB shell UID `2000`) | Blocks/allows per-app Wi-Fi and mobile data via Android ConnectivityService `chain3` (`OEM_DENY_3`) with live BPF verification (no VPN, root, or AccessibilityService). Supports temporary timers, profiles, Samsung Modes & Routines shortcuts, System Private DNS (DoT), and event-driven foreground-app Auto-DNS; requires firmware exposing `chain3` commands and readable `dumpsys connectivity trafficcontroller`. |
 
 ---
 
@@ -57,6 +58,7 @@ You **do not need root** to use DeX Advanced. Instead, privileged system actions
 - **S Pen Air Mouse:** Creates a virtual UHID / `uinput` mouse under shell `UID 2000` (`ShellMouse`).
 - **Battery Protection:** Safely reads and updates Samsung Battery protection settings with a recovery journal that restores original values when unplugging or stopping.
 - **Multi Monitor, DeX Live Wallpaper, Cursor Effects and Workspace Manager:** Use shell-level display, wallpaper, pointer and window-management capabilities as needed.
+- **Internet Firewall:** Applies and verifies per-app ConnectivityService `chain3` (`OEM_DENY_3`) rules against the live BPF map, manages System Private DNS (`Settings.Global`) with an independent recovery journal, and runs an event-driven `IActivityTaskManager` TaskStack daemon under `UID 2000` for Automatic Private DNS by foreground app.
 
 ### Quick Setup on a Non-Rooted Phone
 1. In DeX Advanced, open **Overview → Shizuku → Set up Shizuku**. If Shizuku is missing, the button opens the official download page. Install Shizuku v13 or later. [Official Shizuku downloads](https://shizuku.rikka.app/download)
@@ -86,9 +88,10 @@ Use **Display → Choose display** to switch between the phone, wired screens, a
 | **DeX Web virtual display** | While the session is active, set resolution and aspect ratio. Refresh rate and DPI are read-only. |
 | **Internal Wireless DeX** | View resolution, aspect ratio, DPI, and refresh rate as negotiated by the session. |
 
-### Workspace, Camera, and Phone Controls
+### Workspace, Firewall, Camera, and Phone Controls
 
 - **Workspace Manager:** Create a profile with up to five apps, select the target display and window layout, then launch the workspace. Enable its auto-launch switch to restore it after DeX is ready. Existing windows are minimized to the taskbar rather than closed before launch.
+- **Internet Firewall:** Block or allow per-app internet access without VPN or root, set temporary timers, manage diff-based profiles, publish explicit Enable/Disable shortcut pairs for Samsung Modes & Routines, configure System Private DNS (DoT), and optionally switch Private DNS automatically by foreground app. Use **Restore All Rules** to revert only module-owned rules safely.
 - **Phone Mirroring:** Control the phone with a mouse and keyboard, scroll, rotate, and use the compact navigation controls. The resizable floating window hides controls after two seconds outside the window; click the preview to reveal them. Expand returns to the in-app view; close ends the session.
 - **Camera Viewer:** Choose an available camera and start its preview, or open the floating window. Expand returns to the app without stopping the camera; close ends the session.
 
@@ -104,7 +107,7 @@ If something fails, open **Settings → Report a bug**. Analyze the device, sele
 
 Based on test logs and documentation in this repository:
 
-- **Samsung Galaxy S24 Ultra (`SM-S928B`):** Primary real-device test hardware for **Display Control**, **Multi Monitor** with a wired display and Miracast receiver on Android 17, **Phone Mirroring**, **S Pen Air Mouse**, **Battery Protection**, **DeX Web**, and **Workspace Manager**. The owner has also approved the Camera Viewer interface; external camera models are not universally verified.
+- **Samsung Galaxy S24 Ultra (`SM-S928B`):** Primary real-device test hardware for **Display Control**, **Multi Monitor** with a wired display and Miracast receiver on Android 17, **Phone Mirroring**, **S Pen Air Mouse**, **Battery Protection**, **DeX Web**, **Workspace Manager**, and **Internet Firewall** (phone and Samsung DeX). The owner has also approved the Camera Viewer interface; external camera models are not universally verified.
 - **Variant reference:** Qualcomm `IDisplayConfig` AIDL handling also references research documented for the **Galaxy S24 Ultra (`SM-S928U`)**.
 - **Other Samsung Galaxy / Android devices:** No direct on-device test results are recorded in this repository yet. Other Galaxy devices (One UI 5.1+ / Android 12+) may work partially depending on firmware, SoC, and permissions granted to `UID 2000`.
 
@@ -148,8 +151,9 @@ The latest Stable versions for Base `0.4.37` are listed below, combining the imm
 | DeX Live Wallpaper | [`dexwallpaper/`](dexwallpaper/) | `0.2.3` | Separate DeX video wallpaper without changing the phone wallpaper. |
 | Cursor Effects | [`cursorfx/`](cursorfx/) | `0.1.2` | Cursor themes, sizes and motion effects. |
 | Workspace Manager | [`workspace/`](workspace/) | `0.1.0` | Saved app profiles, target displays, window layouts and auto-launch in DeX. |
+| Internet Firewall | [`firewall/`](firewall/) | `0.1.0` | Per-app `chain3` internet blocking, temp timers, profiles, Modes & Routines shortcuts, System Private DNS, and foreground-app Auto-DNS. |
 
-**In development:** Game Mapper (keyboard/mouse mapping to touch controls for games) is available as a DEV-only preview (`0.1.0-dev.1`); it is not yet Stable. DeX Live Wallpaper also has a newer DEV build, while its Stable release remains `0.2.3`. DEV builds are available separately only with Developer Mode enabled.
+**In development:** Game Mapper (keyboard/mouse mapping to touch controls for games) is available as a DEV-only preview (`0.1.0-dev.5`); it is not yet Stable. DeX Live Wallpaper also has a newer DEV build (`0.2.4-dev.3`), while its Stable release remains `0.2.3`. DEV builds are available separately only with Developer Mode enabled.
 
 Version sources: [latest Base](https://github.com/bjendaik/DexAdvanced/blob/ota-catalog/latest.json) · [bundled Base catalog](https://github.com/bjendaik/DexAdvanced/blob/ota-catalog/catalog/1f0bffcdc82e489b4ead9bd797414e4a15d43b24-52452036548-1/catalog.json) · [Stable module OTA](https://github.com/bjendaik/DexAdvanced/blob/ota-catalog/module-updates/1f0bffcdc82e489b4ead9bd797414e4a15d43b24-52452036548-1/index.json) · [DEV module OTA](https://github.com/bjendaik/DexAdvanced/blob/ota-catalog/module-updates/1f0bffcdc82e489b4ead9bd797414e4a15d43b24-52452036548-1/dev-index.json).
 
@@ -205,4 +209,5 @@ Gradle expects `sdk-v1.0.0.jar` and `spenremote-v1.0.1.jar` in that directory (s
 10. Test Phone Mirroring scrolling, rotation, floating-window resize and controls; close the floating view to end the session.
 11. Check Camera Viewer preview, floating-window expansion without stopping playback, and close-to-stop behavior for supported cameras.
 12. Verify Workspace Manager launches selected apps into their saved positions manually and automatically after DeX is ready, minimizing existing windows first.
-13. Verify both OTA channels in Module Center, including Developer Mode off/on, matching APK versions, and preserving installed module data. These are suggested checks, not claims that every device or hardware combination has been tested.
+13. Verify Internet Firewall per-app blocking, temporary timers, profiles, Samsung Modes & Routines shortcuts, System Private DNS, Automatic DNS by foreground app, Restore All Rules, Hover Tooltips on Samsung DeX, and Guided Tour progress.
+14. Verify both OTA channels in Module Center, including Developer Mode off/on, matching APK versions, and preserving installed module data. These are suggested checks, not claims that every device or hardware combination has been tested.
