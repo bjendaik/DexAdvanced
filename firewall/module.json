@@ -65,9 +65,6 @@
   "entryClass": "com.dexadvanced.lab.firewall.FirewallFeatureEntry",
   "capabilities": [
     "firewall.per_app_chain3",
-    "firewall.recovery_journal",
-    "firewall.temporary_block",
-    "firewall.profiles",
-    "firewall.samsung_routines_shortcuts"
+    "firewall.recovery_journal"
   ]
 }
