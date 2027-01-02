@@ -379,8 +379,8 @@
       "id": "firewall",
       "title": "Internet Firewall",
       "description": "Block or allow per-app internet access via Android ConnectivityService chain3 and Shizuku without VPN or root.",
-      "version": "0.1.0-dev.11",
-      "releaseState": "dev",
+      "version": "0.1.0-rc.1",
+      "releaseState": "rc",
       "minSdk": 31,
       "minCoreApiVersion": 2,
       "requiredCapabilities": {
@@ -408,38 +408,36 @@
         "vi": "Chặn hoặc cho phép truy cập Internet từng ứng dụng qua chain3 của Android ConnectivityService và Shizuku, không cần VPN hay root."
       },
       "filename": "DexAdvanced-firewall.apk",
-      "size": 959800,
-      "sha256": "f2d44fb02311b7e05783b19c07bacb5ed739d722760cf744b06969e787880b2b",
+      "size": 1041720,
+      "sha256": "1dd0c783d57d1417b4fb3d1fcd51ac0a6d236ba7ff1a0c60322dc325d226fb4e",
       "releaseNotes": {
-        "version": "0.1.0-dev.11",
+        "version": "0.1.0-rc.1",
         "releaseDate": "2027-01-02",
         "translations": {
           "en": {
             "features": [
-              "Added event-driven Automatic Private DNS by foreground app via a dedicated Shizuku UID 2000 daemon (`IActivityTaskManager.registerTaskStackListener` with runtime transaction codes, `getFocusedRootTaskInfo`, `getTopFocusedDisplayId`, and screen/keyguard BroadcastReceiver — no VPN, root, AccessibilityService, Usage Access, or shell polling).",
-              "Extended the Private DNS dialog with Default DNS, the Automatic by app switch, searchable + Add app rule picker (keyed strictly by userId + packageName), edit/delete rule rows, and exit-restore note. Added a concise status line beneath the Private DNS row when enabled (no 4th tab or per-app DNS switches in the main Firewall list)."
+              "Added complete Vietnamese and English Hover Tooltips using DexAdvanced's built-in tooltip system across Firewall status, Refresh/Restore All, all three tabs, search and app filters, per-app block switches and status badges, temporary block timers, Profile controls, Samsung Modes & Routines switches, Private DNS, Automatic DNS by app, DNS rule add/edit/delete, and DNS apply/restore actions."
             ],
             "fixes": [
-              "Added direct App A → App B switching, same-DNS no-op optimization, transient overlay/IME filtering, split-screen/Samsung DeX focus-display handling, immediate restore on screen-off/lock, latest background DNS precedence (profile/routine/manual before static default), and automatic pause on external DNS modification.",
-              "Upgraded storage schema to v6 while migrating DEV10 v5 data cleanly and keeping Firewall Chain3 Recovery Journal untouched."
+              "Hardened unblocking, temporary-block expiration, profile/routine reconciliation, and Restore All with a pre-command ownership guard that refuses package-wide mutations whenever an unowned/unverified same-appId OEM_DENY_3 rule exists, preventing accidental deletion of unknown rules and removing post-hoc cleared_legacy_siblings handling.",
+              "Fixed the FOREIGN_RULES_CONFLICT banner count to include all non-owned blocked UIDs and ensured Auto-DNS restores background DNS before stopping during module OTA updates."
             ],
             "improvements": [
-              "Added privacy-safe Auto-DNS state summary within the 12-line Bug Report TXT limit without logging opened app history or personal DNS hostnames.",
-              "Expanded Guided Tour to v6 with 3 Auto-DNS steps while preserving all 18 prior step IDs and completion progress. No new Hover Tooltips added in DEV11."
+              "Preserved Guided Tour v6 with all 21 steps, 15 anchors, VI/EN copy, and completion progress so existing users do not replay completed steps.",
+              "Updated unverified same-appId warning text to accurately reflect pre-command safety refusal."
             ]
           },
           "vi": {
             "features": [
-              "Bổ sung tự động chuyển Private DNS toàn hệ thống theo ứng dụng đang mở qua tiến trình nền Shizuku UID 2000 hướng sự kiện (`IActivityTaskManager.registerTaskStackListener` đọc transaction code lúc chạy, `getFocusedRootTaskInfo`, `getTopFocusedDisplayId` và BroadcastReceiver màn hình/khóa — không VPN, root, AccessibilityService, Usage Access hay polling shell).",
-              "Mở rộng hộp thoại DNS riêng tư với DNS mặc định, công tắc Tự động theo ứng dụng, nút + Thêm có tìm kiếm (định danh theo userId + packageName), sửa/xóa quy tắc và dòng ghi chú khôi phục. Thêm dòng trạng thái ngắn gọn dưới dòng DNS riêng tư khi bật (không thêm tab thứ tư hay công tắc DNS trên từng dòng Firewall chính)."
+              "Hoàn thiện đầy đủ Hover Tooltip song ngữ Việt/Anh bằng cơ chế tooltip sẵn có của DexAdvanced cho trạng thái Firewall, Làm mới/Khôi phục toàn bộ, ba tab, tìm kiếm và bộ lọc ứng dụng, công tắc chặn Internet và nhãn trạng thái, chặn tạm thời, các điều khiển hồ sơ, tích hợp Samsung Modes & Routines, DNS riêng tư, DNS tự động theo ứng dụng, thêm/sửa/xóa quy tắc DNS và áp dụng/khôi phục DNS."
             ],
             "fixes": [
-              "Hỗ trợ chuyển thẳng ứng dụng A → B, bỏ qua ghi lặp nếu cùng DNS, lọc lớp phủ tạm/bàn phím IME, xử lý cửa sổ focus trên chia đôi màn hình/Samsung DeX, khôi phục ngay khi tắt/khóa màn hình, ưu tiên DNS nền mới nhất (hồ sơ/lịch trình/thủ công) và tự tạm dừng khi phát hiện DNS bị đổi bên ngoài.",
-              "Nâng schema lưu trữ lên v6, di trú an toàn dữ liệu DEV10 v5 và giữ nguyên hoàn toàn Recovery Journal của Firewall Chain3."
+              "Tăng cường bảo vệ trước khi thực thi lệnh cho mọi đường bỏ chặn, hết hạn chặn tạm thời, đồng bộ hồ sơ/lịch trình và Khôi phục toàn bộ: từ chối thực thi lệnh cấp gói khi phát hiện quy tắc OEM_DENY_3 trùng appId chưa xác định được quyền sở hữu, ngăn xóa nhầm quy tắc không rõ nguồn gốc và loại bỏ xử lý hậu kiểm cleared_legacy_siblings.",
+              "Sửa số đếm cảnh báo FOREIGN_RULES_CONFLICT để tính đủ toàn bộ UID không thuộc sở hữu và bảo đảm DNS tự động khôi phục DNS nền trước khi dừng tiến trình khi cập nhật OTA."
             ],
             "improvements": [
-              "Bổ sung tóm tắt trạng thái DNS tự động đã ẩn danh trong giới hạn 12 dòng Bug Report TXT, không ghi lịch sử ứng dụng đã mở hay hostname DNS cá nhân.",
-              "Nâng Guided Tour lên v6 với 3 bước hướng dẫn DNS tự động, giữ nguyên 18 ID bước cũ và tiến độ đã hoàn thành. Chưa thêm Hover Tooltip mới ở DEV11."
+              "Giữ nguyên Guided Tour v6 với 21 bước, 15 anchor, nội dung VI/EN và tiến độ đã lưu để người dùng cũ không phải xem lại các bước đã hoàn thành.",
+              "Cập nhật thông báo quy tắc trùng appId chưa xác minh phản ánh đúng cơ chế tạm khóa an toàn trước khi thực thi lệnh."
             ]
           }
         }
