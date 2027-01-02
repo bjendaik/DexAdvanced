@@ -620,10 +620,10 @@ object FirewallController {
             add("firewall.bootResetDetected=${state.bootResetDetected}")
             add("firewall.users=${p.users.joinToString(",") { "${it.userId}:${it.badge.name}" }}")
             if (p.help.excerpt.isNotBlank()) {
-                add("firewall.helpExcerpt=${p.help.excerpt.replace('\n', " | ").take(400)}")
+                add("firewall.helpExcerpt=${p.help.excerpt.replace("\n", " | ").take(400)}")
             }
             if (p.trafficController.summary.isNotBlank()) {
-                add("firewall.tcSummary=${p.trafficController.summary.replace('\n', " | ").take(400)}")
+                add("firewall.tcSummary=${p.trafficController.summary.replace("\n", " | ").take(400)}")
             }
             val recent = s.events.take(8).joinToString("; ") {
                 "${it.action}:${it.packageName}:${it.result}"
