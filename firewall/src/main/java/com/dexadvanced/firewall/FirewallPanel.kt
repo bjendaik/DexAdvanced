@@ -407,23 +407,26 @@ private fun CompactStatusCard(
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f),
                 ) {
                     StatePill(
                         text = statusLabel,
                         color = statusColor,
                         background = statusColor.copy(alpha = 0.14f),
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     )
                     Text(
                         text = stringResource(R.string.fw_status_blocked_summary, state.blockedCount),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     )
                     if (state.isBusy) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier
+                                .size(16.dp)
+                                .align(Alignment.CenterVertically),
                             strokeWidth = 2.dp,
                         )
                     }
