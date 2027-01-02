@@ -121,7 +121,9 @@ class BoundedShellRunnerAndDev2Test {
             allowMilliampFallback = false,
         )
         assertFalse(snap.currentUnitAssumedMa)
-        assertEquals(-0.04884, snap.signedPowerWatts!!, 0.001)
+        // Below Bypass's 0.05 W idle threshold (0.04884 W) reports neutral 0.0 W PLUGGED_IDLE without 1000x scaling.
+        assertEquals(PowerFlowState.PLUGGED_IDLE, snap.flowState)
+        assertEquals(0.0, snap.signedPowerWatts!!, 0.001)
     }
 
     @Test
