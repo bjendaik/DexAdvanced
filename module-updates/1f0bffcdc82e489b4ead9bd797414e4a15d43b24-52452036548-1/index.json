@@ -324,6 +324,82 @@
       }
     },
     {
+      "id": "firewall",
+      "title": "Internet Firewall",
+      "description": "Block or allow per-app internet access via Android ConnectivityService chain3 and Shizuku without VPN or root.",
+      "version": "0.1.0",
+      "releaseState": "stable",
+      "minSdk": 31,
+      "minCoreApiVersion": 2,
+      "requiredCapabilities": {
+        "shizuku": 1,
+        "diagnostics": 1,
+        "recovery": 2
+      },
+      "resources": [],
+      "permissions": [
+        "SHIZUKU"
+      ],
+      "capabilities": [
+        "firewall.per_app_chain3",
+        "firewall.recovery_journal"
+      ],
+      "category": "other",
+      "entryClass": "com.dexadvanced.lab.firewall.FirewallFeatureEntry",
+      "iconName": "ic_firewall",
+      "titleTranslations": {
+        "en": "Internet Firewall",
+        "vi": "Tường lửa ứng dụng"
+      },
+      "descriptionTranslations": {
+        "en": "Block or allow per-app internet access via Android ConnectivityService chain3 and Shizuku without VPN or root.",
+        "vi": "Chặn hoặc cho phép truy cập Internet từng ứng dụng qua chain3 của Android ConnectivityService và Shizuku, không cần VPN hay root."
+      },
+      "filename": "DexAdvanced-firewall.apk",
+      "size": 1041720,
+      "sha256": "bb8539b1481986ea27b5f03fa1e979de18c32c7501dc0bc4ccd759bf388f03ef",
+      "releaseNotes": {
+        "version": "0.1.0",
+        "releaseDate": "2027-01-02",
+        "translations": {
+          "en": {
+            "features": [
+              "Per-app Wi-Fi and mobile data blocking via Android ConnectivityService chain3 (OEM_DENY_3) and Shizuku (ADB shell UID 2000) without VPN, root, AccessibilityService, or force-stopping apps, backed by live BPF map verification.",
+              "Temporary per-app blocking (15m, 30m, 1h, 3h, or custom minutes) with monotonic uptime timers, reboot-safe cleanup, and pending-restore recovery if Shizuku disconnects.",
+              "Diff-based Firewall Profiles (create, rename, duplicate, delete, edit apps, optional profile Private DNS) and Samsung Modes & Routines integration with explicit Enable/Disable dynamic shortcut pairs for Firewall, profiles, and opt-in Private DNS.",
+              "System-wide Android Private DNS (DoT) control (Off, Automatic, Cloudflare, Google DNS, AdGuard, Quad9, personal NextDNS, Custom FQDN) with independent DNS recovery journal, connectivity verification, auto-rollback, and external-edit protection.",
+              "Event-driven Automatic Private DNS by foreground app via a dedicated Shizuku UID 2000 daemon (IActivityTaskManager TaskStack events, Samsung DeX/split-screen focus awareness, overlay/IME filtering, direct App A -> App B switching, and automatic background DNS restore on exit or screen lock)."
+            ],
+            "fixes": [
+              "Protected critical system components, DexAdvanced, Shizuku, persistent apps, shared UIDs, and external OEM_DENY_3 rules from modification, with multi-user/Secure Folder BPF diff ownership tracking.",
+              "Enforced pre-command ownership guards across blocking, unblocking, timer expiration, profile/routine reconciliation, and Restore All so package-wide mutations never delete unowned or unverified same-appId OEM_DENY_3 rules.",
+              "Added an atomic Recovery Journal (schema v6 with CoreServices RecoveryRegistry integration) and clean Auto-DNS background restoration during OTA updates or module removal."
+            ],
+            "improvements": [
+              "Responsive Material 3 UI for phone and Samsung DeX with compact status bar, Apps/Profiles/Routines tabs, search and live filter counters, complete VI/EN Hover Tooltips respecting Settings -> Hover tooltips, 21-step Guided Tour (v6), and privacy-safe 12-line TXT Bug Report diagnostics."
+            ]
+          },
+          "vi": {
+            "features": [
+              "Chặn hoặc cho phép Wi-Fi và dữ liệu di động theo từng ứng dụng qua Android ConnectivityService chain3 (OEM_DENY_3) và Shizuku (ADB shell UID 2000), không cần VPN, root, AccessibilityService hay buộc dừng ứng dụng, kèm xác minh trực tiếp qua bản đồ BPF.",
+              "Chặn tạm thời theo thời hạn (15 phút, 30 phút, 1 giờ, 3 giờ hoặc tùy chỉnh theo phút) dùng bộ đếm thời gian đơn điệu, tự dọn sau khởi động lại và chờ khôi phục an toàn khi mất kết nối Shizuku.",
+              "Hồ sơ Firewall cập nhật theo khác biệt tối thiểu (tạo, đổi tên, nhân bản, xóa, chọn ứng dụng, tùy chọn DNS theo hồ sơ) và tích hợp Samsung Modes & Routines công bố cặp shortcut động Bật/Tắt tường minh cho Tường lửa, hồ sơ và DNS tùy chọn.",
+              "Quản lý DNS riêng tư (DoT) toàn hệ thống qua Shizuku (Tắt, Tự động, Cloudflare, Google DNS, AdGuard, Quad9, NextDNS cá nhân, hostname DoT tùy chỉnh) kèm nhật ký khôi phục DNS độc lập, kiểm tra kết nối, tự hoàn tác khi lỗi và bảo vệ khi bị đổi bên ngoài.",
+              "Tự động chuyển DNS riêng tư theo ứng dụng đang mở qua tiến trình Shizuku UID 2000 hướng sự kiện (IActivityTaskManager TaskStack, nhận diện màn hình focus trên Samsung DeX/chia đôi màn hình, lọc lớp phủ/IME, chuyển thẳng ứng dụng A -> B và tự khôi phục DNS nền khi thoát hoặc khóa màn hình)."
+            ],
+            "fixes": [
+              "Bảo vệ thành phần hệ thống quan trọng, DexAdvanced, Shizuku, ứng dụng thường trú, shared UID và quy tắc OEM_DENY_3 bên ngoài, kết hợp theo dõi quyền sở hữu đa người dùng/Secure Folder qua chênh lệch BPF trước/sau.",
+              "Tăng cường kiểm tra quyền sở hữu trước khi thực thi lệnh trên mọi đường chặn, bỏ chặn, hết hạn hẹn giờ, đồng bộ hồ sơ/lịch trình và Khôi phục toàn bộ để không xóa nhầm quy tắc OEM_DENY_3 trùng appId chưa xác minh.",
+              "Bổ sung Recovery Journal ghi nguyên tử (schema v6 tích hợp CoreServices RecoveryRegistry) và khôi phục sạch DNS nền của Auto-DNS khi cập nhật OTA hoặc gỡ module."
+            ],
+            "improvements": [
+              "Giao diện Material 3 tối ưu cho điện thoại và Samsung DeX với thanh trạng thái gọn, 3 tab Ứng dụng/Hồ sơ/Lịch trình, tìm kiếm và bộ lọc số lượng trực tiếp, đầy đủ Hover Tooltip song ngữ VI/EN tuân thủ Cài đặt -> Hover tooltips, Guided Tour v6 gồm 21 bước và chẩn đoán Báo cáo lỗi TXT ẩn danh trong 12 dòng."
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "phonemirror",
       "title": "Phone Mirroring",
       "description": "Mirror and control your phone on a DeX display.",
