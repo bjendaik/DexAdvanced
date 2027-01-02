@@ -647,7 +647,7 @@
       "id": "taskmanager",
       "title": "Task Manager",
       "description": "Monitor device CPU, RAM, ZRAM, GPU, storage, network, temperatures, battery power, and per-app processes with a floating overlay and safe Shizuku force-stop controls.",
-      "version": "0.1.0-dev.4",
+      "version": "0.1.0-dev.5",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -677,48 +677,44 @@
         "vi": "Theo dõi CPU, RAM, ZRAM, GPU, bộ nhớ, mạng, nhiệt độ, công suất pin và tiến trình ứng dụng kèm cửa sổ nổi và buộc đóng an toàn qua Shizuku."
       },
       "filename": "DexAdvanced-taskmanager.apk",
-      "size": 947583,
-      "sha256": "c4cab8237ffe58e9a7cb1121bf48ca71af82ffd6c925a9ee7e92717922a8ee61",
+      "size": 996735,
+      "sha256": "0e8a6fd3cb29273fbeeff95a76499f16568f291d4edc9ca5129eb18b95f08d25",
       "releaseNotes": {
-        "version": "0.1.0-dev.4",
+        "version": "0.1.0-dev.5",
         "releaseDate": "2027-01-02",
         "translations": {
           "en": {
             "features": [
-              "Added floating performance monitor overlay for phone and Samsung DeX (`WindowManager.TYPE_APPLICATION_OVERLAY`, reusing Base permissions): drag (touch/mouse), resize, opacity, pin, compact mode, customizable metrics, open full app, close, and automatic bounds clamping on display/DeX/rotation changes.",
-              "Added Pause/Resume monitoring in the overview card (stops polling, freezes charts/alerts, syncs with overlay, and resets delta baselines on resume to avoid spikes).",
-              "Added per-UID network stats (`dumpsys netstats` / `xt_qtaguid` read-only fallback) with `Net` sort chip in Tasks tab, DeX table Network column, and Wi-Fi/Mobile/session breakdown in app details.",
-              "Added balanced app filter row (`All`, `Running`, verified `Background`, `System`), strictly classified CPU/GPU/storage thermal zone temperatures + monotonic Android uptime, 1m/5m/15m chart history ring buffers, and opt-in resource alerts with sustained duration, hysteresis, and cooldown.",
-              "Expanded Guided Tour to v3 (preserving all 14 existing DEV1/DEV3 step IDs and adding 8 DEV4 steps)."
+              "Upgraded Shizuku UserService to protocol v5 with a zero-shell `handshake()` check (protocol version, module ID, shell UID 2000, remote PID, and last UserService error) before dispatching telemetry.",
+              "Added a centralized generation-scoped single-flight connection manager with explicit recovery states (`Connecting`, `Verifying`, `Reconnecting`, `Waiting to retry`, `Unable to connect`) synced across the overview card, all three tabs, and the floating overlay.",
+              "Expanded redacted TXT diagnostics with connection state, generation ID, UserService PID, handshake status, invalidation reason, dead_object session count, reconnect counters, active/waiting IPC counts, payload size, timeout/backoff, and last UserService error."
             ],
             "fixes": [
-              "Eliminated silent `take(550)` process truncation by pre-aggregating all processes into compact per-app groups inside UserService v4.",
-              "Synchronized per-PID CPU delta against a dedicated `prevProcTotalStat` tick delta spanning the exact same interval as the process snapshot.",
-              "Introduced per-group `GroupFreshness` so fresh CPU samples never overwrite stale or errored processes, GPU, ZRAM, storage, or network states.",
-              "Moved network session byte deltas outside `StateFlow.update` to eliminate CAS retry double-counting, and added automatic baseline reset when switching between `/proc/net/dev` and `TrafficStats`.",
-              "Bounded concurrent in-flight Binder IPC calls (`MAX_ACTIVE_IPC_CALLS = 4`) with consecutive-timeout backoff recovery."
+              "Fixed race conditions where stale Binder callbacks or DeathRecipients from an older generation could clear a newer live connection, and added missing `onBindingDied()` / `onNullBinding()` handling plus proper `unlinkToDeath` and Task Manager-only `unbind` cleanup.",
+              "Removed `dumpsys netstats --uid` from initial `probeCapabilities()`, serialized heavy `dumpsys` calls via `heavyDumpsysMutex`, capped concurrent IPC to 2, and added `PayloadGuard` byte-size enforcement on process-group responses.",
+              "Stopped swallowing coroutine `CancellationException` as Binder errors and prevented double-decrementing `waitingIpcCalls` on cancellation.",
+              "Replaced premature loop shutdown after 2 bind failures with bounded exponential backoff recovery (`1s → 2s → 4s → 8s → 15s`, max 5 attempts) and manual Retry reset.",
+              "Prevented automatic force-stop retries when Binder dies or times out after dispatch (`binder_lost_after_send`), verifying process state after reconnect instead."
             ],
             "improvements": [
-              "Preserved the exact Bypass-aligned battery power formula, force-stop safety protections, and zero-disk telemetry policy while sharing one telemetry pipeline between the main UI and the floating overlay."
+              "Preserved all DEV4 features, Bypass-aligned battery power calculation, force-stop safety protections, Guided Tour v3, and zero-disk telemetry policy while keeping local RAM, storage capacity, battery power, and network stats active during Shizuku recovery."
             ]
           },
           "vi": {
             "features": [
-              "Bổ sung cửa sổ giám sát hiệu năng nổi cho điện thoại và Samsung DeX (`WindowManager.TYPE_APPLICATION_OVERLAY`, tái sử dụng quyền có sẵn của Base): kéo thả cảm ứng/chuột, đổi kích thước, độ trong suốt, ghim vị trí, chế độ thu gọn, tùy chỉnh thông số, mở giao diện chính, đóng và tự giữ trong màn hình khi đổi DeX/xoay màn hình.",
-              "Bổ sung nút Tạm dừng/Tiếp tục giám sát trên thẻ tổng quan (ngừng polling, đóng băng biểu đồ/cảnh báo, đồng bộ cửa sổ nổi và đặt lại baseline khi tiếp tục để tránh đột biến).",
-              "Bổ sung thống kê mạng theo UID chỉ đọc (`dumpsys netstats` / fallback `xt_qtaguid`) với nút sắp xếp `Mạng`, cột Mạng trên bảng DeX và chi tiết Wi-Fi/Di động/phiên.",
-              "Bổ sung bộ lọc `Tất cả`, `Đang chạy`, `Chạy nền` (đã xác minh), `Hệ thống`; nhiệt độ CPU/GPU/lưu trữ phân loại nghiêm ngặt + thời gian hoạt động Android monotonic; lịch sử biểu đồ 1m/5m/15m; và cảnh báo tài nguyên tùy chọn (mặc định tắt) có thời gian duy trì, hysteresis và cooldown.",
-              "Mở rộng Guided Tour lên v3 (giữ nguyên 14 ID bước DEV1/DEV3 và thêm 8 bước DEV4)."
+              "Nâng cấp giao thức Shizuku UserService lên v5 với bước kiểm tra `handshake()` nhẹ không chạy shell (phiên bản giao thức, module ID, shell UID 2000, PID từ xa và lỗi cuối của UserService) trước khi gửi truy vấn telemetry.",
+              "Bổ sung trình quản lý kết nối tập trung single-flight theo generation với các trạng thái phục hồi rõ ràng (`Đang kết nối…`, `Đang xác minh…`, `Đang kết nối lại…`, `Đang chờ thử lại…`, `Không thể kết nối`) đồng bộ giữa thẻ tổng quan, cả ba tab và cửa sổ nổi.",
+              "Mở rộng báo cáo lỗi TXT với trạng thái kết nối, generation ID, PID UserService, trạng thái handshake, lý do vô hiệu hóa, số lần `dead_object` theo phiên, bộ đếm tái kết nối, số IPC hoạt động/chờ, kích thước payload, timeout/backoff và lỗi cuối từ UserService."
             ],
             "fixes": [
-              "Loại bỏ giới hạn cắt ngầm `take(550)` bằng cách tổng hợp toàn bộ tiến trình theo ứng dụng ngay trong UserService v4.",
-              "Đồng bộ delta CPU từng PID với `prevProcTotalStat` trên cùng khoảng lấy mẫu tiến trình.",
-              "Tách trạng thái `GroupFreshness` theo từng nhóm tài nguyên để CPU mới không ghi đè trạng thái cũ/lỗi của tiến trình, GPU, ZRAM, lưu trữ hoặc mạng.",
-              "Chuyển cộng dồn lưu lượng phiên ra ngoài `StateFlow.update` để tránh cộng lặp khi CAS retry, đồng thời đặt lại baseline khi chuyển giữa `/proc/net/dev` và `TrafficStats`.",
-              "Giới hạn số lời gọi Binder IPC đang chờ (`MAX_ACTIVE_IPC_CALLS = 4`) kèm backoff phục hồi khi timeout liên tiếp."
+              "Khắc phục race condition khiến callback hoặc DeathRecipient cũ xóa mất kết nối mới đang sống; bổ sung `onBindingDied()` / `onNullBinding()`, hủy `unlinkToDeath` đúng Binder và dọn dẹp `unbind` chỉ cho UserService của Task Manager.",
+              "Gỡ `dumpsys netstats --uid` khỏi `probeCapabilities()` ban đầu, tuần tự hóa các lệnh `dumpsys` nặng qua `heavyDumpsysMutex`, giới hạn tối đa 2 IPC đồng thời và áp dụng giới hạn byte `PayloadGuard` cho phản hồi nhóm tiến trình.",
+              "Không còn bắt nhầm `CancellationException` của coroutine thành lỗi Binder và sửa lỗi trừ lặp `waitingIpcCalls` khi bị hủy.",
+              "Thay cơ chế dừng hẳn sau 2 lần bind lỗi bằng tự động phục hồi có giới hạn theo exponential backoff (`1s → 2s → 4s → 8s → 15s`, tối đa 5 lần) và cho phép Thử lại thủ công.",
+              "Không tự động gửi lại lệnh `force-stop` khi mất Binder sau lúc gửi (`binder_lost_after_send`), chỉ xác minh lại trạng thái tiến trình sau khi kết nối phục hồi."
             ],
             "improvements": [
-              "Giữ nguyên công thức công suất pin đồng bộ Bypass, toàn bộ lớp bảo vệ buộc đóng an toàn và không ghi lịch sử telemetry ra đĩa; giao diện chính và cửa sổ nổi dùng chung một pipeline duy nhất."
+              "Bảo toàn toàn bộ tính năng DEV4, công thức công suất pin đồng bộ Bypass, lớp bảo vệ buộc đóng an toàn, Guided Tour v3 và chính sách không ghi lịch sử telemetry ra đĩa; dữ liệu RAM, dung lượng lưu trữ, công suất pin và mạng cục bộ vẫn hoạt động trong lúc phục hồi Shizuku."
             ]
           }
         }
