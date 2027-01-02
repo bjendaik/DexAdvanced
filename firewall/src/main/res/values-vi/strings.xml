@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fw_title">Tường lửa ứng dụng</string>
+    <string name="fw_overview_blocked">Ứng dụng đã chặn</string>
+    <string name="fw_overview_engine">Trạng thái tường lửa</string>
+    <string name="fw_overview_open">Mở tường lửa</string>
+    <string name="fw_overview_ready">Sẵn sàng</string>
+    <string name="fw_overview_unavailable">Chưa sẵn sàng</string>
+
+    <string name="fw_section_status">Trạng thái &amp; Tương thích</string>
+    <string name="fw_section_controls">Quy tắc tường lửa</string>
+    <string name="fw_section_apps">Ứng dụng đã cài đặt</string>
+    <string name="fw_section_journal">Nhật ký phục hồi</string>
+
+    <string name="fw_label_shizuku">Shizuku (UID 2000)</string>
+    <string name="fw_label_engine">Connectivity chain3</string>
+    <string name="fw_label_chain3">Công tắc chain3</string>
+    <string name="fw_label_blocked_count">Ứng dụng đang bị chặn</string>
+    <string name="fw_label_owned_rules">Quy tắc của module</string>
+    <string name="fw_label_bpf_map">Bản đồ UID BPF</string>
+    <string name="fw_label_firmware">Android / One UI</string>
+
+    <string name="fw_state_on">Đang bật</string>
+    <string name="fw_state_off">Đang tắt</string>
+    <string name="fw_state_unknown">Chưa xác minh</string>
+    <string name="fw_state_allowed">Được phép</string>
+    <string name="fw_state_blocked">Đã chặn</string>
+    <string name="fw_state_unverified">Không xác minh được</string>
+    <string name="fw_state_readable">Đọc được (%1$s)</string>
+    <string name="fw_state_unreadable">Không đọc được</string>
+
+    <string name="fw_support_probing">Đang kiểm tra Shizuku và khả năng ConnectivityService…</string>
+    <string name="fw_support_ready">Đã hỗ trợ và xác minh qua Shizuku UID 2000 (không VPN, không root).</string>
+    <string name="fw_support_shizuku_disconnected">Shizuku chưa chạy. Hãy khởi động Shizuku (ADB shell UID 2000) để bật điều khiển.</string>
+    <string name="fw_support_shizuku_permission">Cần cấp quyền Shizuku để tiếp tục.</string>
+    <string name="fw_support_shizuku_version">Yêu cầu Shizuku phiên bản 13 trở lên.</string>
+    <string name="fw_support_shizuku_uid">Shizuku phải chạy ở chế độ ADB shell (UID 2000). Đã khóa điều khiển.</string>
+    <string name="fw_support_shizuku_unavailable">Không xác định được trạng thái Shizuku.</string>
+    <string name="fw_support_bind_failed">Không thể kết nối Firewall Shizuku UserService (%1$s).</string>
+    <string name="fw_support_commands_unsupported">Firmware chưa cung cấp đầy đủ lệnh chain3 (get/set-chain3-enabled, get/set-package-networking-enabled). Đã vô hiệu hóa điều khiển.</string>
+    <string name="fw_support_chain_unreadable">Không thể đọc an toàn trạng thái chain3 hiện tại. Đã vô hiệu hóa điều khiển.</string>
+    <string name="fw_support_tc_unreadable">Không thể đọc an toàn bản đồ UID trong dumpsys connectivity trafficcontroller. Đã khóa điều khiển để tránh ghi đè quy tắc có sẵn hoặc xác minh sai. Hãy xuất báo cáo lỗi TXT để kiểm tra đầu ra firmware.</string>
+    <string name="fw_support_foreign_conflict">Phát hiện %1$d quy tắc OEM_DENY_3 cũ không rõ nguồn gốc khi chain3 đang tắt. Đã chặn kích hoạt để không ghi đè quy tắc bên ngoài.</string>
+
+    <string name="fw_notice_no_boot_reapply">Bản DEV1 không tự động chặn lại ứng dụng sau khi khởi động lại thiết bị. Android sẽ xóa quy tắc chain3 khi reboot.</string>
+    <string name="fw_notice_boot_reset">Phát hiện thiết bị đã khởi động lại: quy tắc cũ của module đã bị Android xóa. Vui lòng kiểm tra hoặc khôi phục nhật ký.</string>
+    <string name="fw_notice_corrupted_journal">Nhật ký phục hồi bị hỏng. Đã khóa điều khiển để đảm bảo an toàn. Hãy xuất báo cáo lỗi TXT.</string>
+    <string name="fw_notice_foreign_active">Lưu ý: có %1$d quy tắc OEM_DENY_3 bên ngoài trên thiết bị. Module sẽ không sửa hoặc xóa các quy tắc này.</string>
+    <string name="fw_notice_privacy">Không dùng VPN, không root, không AccessibilityService, không đọc lưu lượng và không gửi dữ liệu ra ngoài thiết bị.</string>
+
+    <string name="fw_action_refresh">Làm mới</string>
+    <string name="fw_action_restore_all">Khôi phục toàn bộ</string>
+    <string name="fw_action_manage_shizuku">Quản lý Shizuku</string>
+    <string name="fw_action_cancel">Hủy</string>
+    <string name="fw_action_confirm_restore">Khôi phục</string>
+
+    <string name="fw_tip_refresh">Đọc lại trạng thái thực tế của Shizuku, chain3, bản đồ BPF và ứng dụng</string>
+    <string name="fw_tip_restore">Chỉ khôi phục các quy tắc do module tạo về trạng thái ban đầu</string>
+    <string name="fw_tip_manage_shizuku">Mở cài đặt Shizuku trong DexAdvanced</string>
+    <string name="fw_tip_switch_block">Chặn hoặc cho phép toàn bộ Wi-Fi và dữ liệu di động (không buộc dừng ứng dụng)</string>
+
+    <string name="fw_search_hint">Tìm tên ứng dụng hoặc package name</string>
+    <string name="fw_filter_all">Tất cả (%1$d)</string>
+    <string name="fw_filter_blocked">Đã chặn (%1$d)</string>
+    <string name="fw_filter_allowed">Được phép (%1$d)</string>
+    <string name="fw_apps_empty">Không có ứng dụng khớp bộ lọc hiện tại.</string>
+    <string name="fw_apps_loading">Đang tải danh sách ứng dụng…</string>
+
+    <string name="fw_badge_work">Work Profile</string>
+    <string name="fw_badge_secure_folder">Secure Folder</string>
+    <string name="fw_badge_secondary">User %1$d</string>
+    <string name="fw_badge_system">Hệ thống</string>
+    <string name="fw_badge_owned">Do module quản lý</string>
+    <string name="fw_badge_foreign">Quy tắc ngoài</string>
+
+    <string name="fw_protect_self">Được bảo vệ: chính DexAdvanced</string>
+    <string name="fw_protect_shizuku">Được bảo vệ: ứng dụng Shizuku</string>
+    <string name="fw_protect_system_uid">Được bảo vệ: UID hệ thống (%1$d)</string>
+    <string name="fw_protect_critical">Được bảo vệ: thành phần hệ thống quan trọng</string>
+    <string name="fw_protect_persistent">Được bảo vệ: ứng dụng hệ thống thường trú</string>
+    <string name="fw_protect_shared_uid">Được bảo vệ: dùng chung UID với %1$s</string>
+    <string name="fw_protect_multi_user">Được bảo vệ: đa người dùng/profile không rõ do thiếu --user</string>
+    <string name="fw_protect_no_internet">Ứng dụng không yêu cầu quyền INTERNET</string>
+    <string name="fw_protect_foreign">Được bảo vệ: quy tắc hiện có không thuộc module này</string>
+
+    <string name="fw_restore_dialog_title">Khôi phục toàn bộ quy tắc của module?</string>
+    <string name="fw_restore_dialog_body">Thao tác này khôi phục %1$d quy tắc do Tường lửa ứng dụng tạo về trạng thái ban đầu. Quy tắc của hệ thống hoặc ứng dụng khác sẽ không bị chạm tới.</string>
+    <string name="fw_journal_empty">Chưa có sự kiện phục hồi nào được ghi lại.</string>
+    <string name="fw_msg_blocked_ok">Đã chặn và xác minh: %1$s</string>
+    <string name="fw_msg_allowed_ok">Đã cho phép và xác minh: %1$s</string>
+    <string name="fw_msg_action_failed">Không thể xác minh thao tác: %1$s</string>
+    <string name="fw_msg_restore_ok">Đã khôi phục %1$d quy tắc do module tạo.</string>
+    <string name="fw_msg_restore_partial">Khôi phục chưa hoàn tất: thành công %1$d, lỗi %2$d (%3$s).</string>
+    <string name="fw_msg_restore_empty">Không có quy tắc nào của module cần khôi phục.</string>
+</resources>

@@ -1,0 +1,64 @@
+{
+  "id": "firewall",
+  "title": "Internet Firewall",
+  "titleTranslations": {
+    "en": "Internet Firewall",
+    "vi": "Tường lửa ứng dụng"
+  },
+  "version": "0.1.0-dev.1",
+  "releaseNotes": {
+    "version": "0.1.0-dev.1",
+    "releaseDate": "2027-01-02",
+    "translations": {
+      "en": {
+        "features": [
+          "Initial DEV1 release of Internet Firewall using Shizuku (ADB shell UID 2000) without VPN, root, or AccessibilityService.",
+          "Probes AOSP ConnectivityService chain3 commands (get/set-chain3-enabled, get/set-package-networking-enabled) and dumpsys connectivity trafficcontroller BPF UID owner maps before enabling controls.",
+          "Lists installed apps with icons, names, package names, search, All/Blocked/Allowed filters, live blocked count, refresh, and full restore of module-owned rules.",
+          "Protects critical system apps, System UI, Shizuku, DexAdvanced, shared UIDs, and ambiguous multi-user/Work Profile/Secure Folder packages from accidental blocking.",
+          "Detects unknown pre-existing chain3 rules and disables activation to avoid overwriting foreign rules, with recovery journal and TXT diagnostic report export.",
+          "Responsive Material 3 UI with Dark Mode, 1-column phone / 2-column Samsung DeX layout, and full VI/EN localization."
+        ],
+        "fixes": [],
+        "improvements": []
+      },
+      "vi": {
+        "features": [
+          "Phát hành bản DEV1 đầu tiên của Tường lửa ứng dụng sử dụng Shizuku (ADB shell UID 2000), không dùng VPN, root hay AccessibilityService.",
+          "Tự động kiểm tra lệnh chain3 của AOSP ConnectivityService (get/set-chain3-enabled, get/set-package-networking-enabled) và bản đồ UID BPF trong dumpsys connectivity trafficcontroller trước khi mở điều khiển.",
+          "Liệt kê ứng dụng đã cài kèm biểu tượng, tên, package name, tìm kiếm, bộ lọc Tất cả/Đã chặn/Được phép, đếm số ứng dụng bị chặn, làm mới và khôi phục toàn bộ quy tắc do module tạo.",
+          "Bảo vệ ứng dụng hệ thống quan trọng, System UI, Shizuku, DexAdvanced, shared UID và gói đa người dùng/Work Profile/Secure Folder không rõ ràng.",
+          "Phát hiện quy tắc chain3 cũ không rõ nguồn gốc và khóa kích hoạt để tránh ghi đè quy tắc bên ngoài, kèm nhật ký phục hồi và xuất báo cáo chẩn đoán TXT.",
+          "Giao diện Material 3 responsive hỗ trợ Dark Mode, một cột trên điện thoại, hai cột trên Samsung DeX và song ngữ VI/EN đầy đủ."
+        ],
+        "fixes": [],
+        "improvements": []
+      }
+    }
+  },
+  "releaseState": "dev",
+  "distributionApproved": true,
+  "category": "other",
+  "iconName": "ic_firewall",
+  "description": "Block or allow per-app internet access via Android ConnectivityService chain3 and Shizuku without VPN or root.",
+  "descriptionTranslations": {
+    "en": "Block or allow per-app internet access via Android ConnectivityService chain3 and Shizuku without VPN or root.",
+    "vi": "Chặn hoặc cho phép truy cập Internet từng ứng dụng qua chain3 của Android ConnectivityService và Shizuku, không cần VPN hay root."
+  },
+  "minSdk": 31,
+  "minCoreApiVersion": 2,
+  "requiredCapabilities": {
+    "shizuku": 1,
+    "diagnostics": 1,
+    "recovery": 2
+  },
+  "resources": [],
+  "permissions": [
+    "SHIZUKU"
+  ],
+  "entryClass": "com.dexadvanced.lab.firewall.FirewallFeatureEntry",
+  "capabilities": [
+    "firewall.per_app_chain3",
+    "firewall.recovery_journal"
+  ]
+}

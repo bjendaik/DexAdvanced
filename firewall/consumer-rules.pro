@@ -1,0 +1,3 @@
+-keep class com.dexadvanced.lab.firewall.FirewallFeatureEntry { *; }
+-keep class com.dexadvanced.firewall.FirewallUserService { *; }
+-keep class com.dexadvanced.firewall.IFirewallService$Stub { *; }

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fw_title">Internet Firewall</string>
+    <string name="fw_overview_blocked">Blocked apps</string>
+    <string name="fw_overview_engine">Firewall status</string>
+    <string name="fw_overview_open">Open firewall</string>
+    <string name="fw_overview_ready">Ready</string>
+    <string name="fw_overview_unavailable">Unavailable</string>
+
+    <string name="fw_section_status">Status &amp; Compatibility</string>
+    <string name="fw_section_controls">Firewall Rules</string>
+    <string name="fw_section_apps">Installed Apps</string>
+    <string name="fw_section_journal">Recovery Log</string>
+
+    <string name="fw_label_shizuku">Shizuku (UID 2000)</string>
+    <string name="fw_label_engine">Connectivity chain3</string>
+    <string name="fw_label_chain3">Chain3 switch</string>
+    <string name="fw_label_blocked_count">Blocked apps</string>
+    <string name="fw_label_owned_rules">Module-owned rules</string>
+    <string name="fw_label_bpf_map">BPF UID owner map</string>
+    <string name="fw_label_firmware">Android / One UI</string>
+
+    <string name="fw_state_on">Enabled</string>
+    <string name="fw_state_off">Disabled</string>
+    <string name="fw_state_unknown">Unverified</string>
+    <string name="fw_state_allowed">Allowed</string>
+    <string name="fw_state_blocked">Blocked</string>
+    <string name="fw_state_unverified">Unverified</string>
+    <string name="fw_state_readable">Readable (%1$s)</string>
+    <string name="fw_state_unreadable">Unreadable</string>
+
+    <string name="fw_support_probing">Checking Shizuku and ConnectivityService capabilities…</string>
+    <string name="fw_support_ready">Supported and verified via Shizuku UID 2000 (no VPN, no root).</string>
+    <string name="fw_support_shizuku_disconnected">Shizuku is not running. Start Shizuku (ADB shell UID 2000) to enable controls.</string>
+    <string name="fw_support_shizuku_permission">Shizuku permission is required. Grant access to continue.</string>
+    <string name="fw_support_shizuku_version">Shizuku v13 or newer is required.</string>
+    <string name="fw_support_shizuku_uid">Shizuku must run as ADB shell (UID 2000). Controls are disabled.</string>
+    <string name="fw_support_shizuku_unavailable">Unable to determine Shizuku state.</string>
+    <string name="fw_support_bind_failed">Failed to bind Firewall Shizuku UserService (%1$s).</string>
+    <string name="fw_support_commands_unsupported">This firmware does not expose all required chain3 commands (get/set-chain3-enabled, get/set-package-networking-enabled). Controls are disabled.</string>
+    <string name="fw_support_chain_unreadable">Unable to read current chain3 firewall state safely. Controls are disabled.</string>
+    <string name="fw_support_tc_unreadable">Cannot safely read dumpsys connectivity trafficcontroller UID owner map. Controls are disabled so existing rules cannot be overwritten or misverified. Export a Bug Report TXT to inspect firmware output.</string>
+    <string name="fw_support_foreign_conflict">Detected %1$d pre-existing unknown OEM_DENY_3 rule(s) while chain3 is disabled. Activation is blocked so unrelated rules are never overwritten.</string>
+
+    <string name="fw_notice_no_boot_reapply">DEV1 does not automatically re-block apps after reboot. Android clears chain3 rules on restart.</string>
+    <string name="fw_notice_boot_reset">Device reboot detected: previous module rules were cleared by Android. Review or restore the journal manually.</string>
+    <string name="fw_notice_corrupted_journal">Recovery journal is corrupted. Controls are disabled for safety. Export a Bug Report TXT.</string>
+    <string name="fw_notice_foreign_active">Note: %1$d external OEM_DENY_3 rule(s) exist on this device. This module will never modify or clear them.</string>
+    <string name="fw_notice_privacy">No VPN, no root, no AccessibilityService, no packet inspection, and no data leaves your device.</string>
+
+    <string name="fw_action_refresh">Refresh</string>
+    <string name="fw_action_restore_all">Restore All Rules</string>
+    <string name="fw_action_manage_shizuku">Manage Shizuku</string>
+    <string name="fw_action_cancel">Cancel</string>
+    <string name="fw_action_confirm_restore">Restore</string>
+
+    <string name="fw_tip_refresh">Re-read Shizuku, chain3, BPF map, and installed app states</string>
+    <string name="fw_tip_restore">Restore only rules owned by this module to their original states</string>
+    <string name="fw_tip_manage_shizuku">Open Shizuku settings in DexAdvanced</string>
+    <string name="fw_tip_switch_block">Block or allow all Wi-Fi and mobile data for this app (no force-stop)</string>
+
+    <string name="fw_search_hint">Search app name or package</string>
+    <string name="fw_filter_all">All (%1$d)</string>
+    <string name="fw_filter_blocked">Blocked (%1$d)</string>
+    <string name="fw_filter_allowed">Allowed (%1$d)</string>
+    <string name="fw_apps_empty">No apps match the current filter.</string>
+    <string name="fw_apps_loading">Loading installed apps…</string>
+
+    <string name="fw_badge_work">Work Profile</string>
+    <string name="fw_badge_secure_folder">Secure Folder</string>
+    <string name="fw_badge_secondary">User %1$d</string>
+    <string name="fw_badge_system">System</string>
+    <string name="fw_badge_owned">Managed</string>
+    <string name="fw_badge_foreign">External rule</string>
+
+    <string name="fw_protect_self">Protected: DexAdvanced itself</string>
+    <string name="fw_protect_shizuku">Protected: Shizuku manager</string>
+    <string name="fw_protect_system_uid">Protected: system UID (%1$d)</string>
+    <string name="fw_protect_critical">Protected: critical system component</string>
+    <string name="fw_protect_persistent">Protected: persistent system app</string>
+    <string name="fw_protect_shared_uid">Protected: shared UID with %1$s</string>
+    <string name="fw_protect_multi_user">Protected: multi-user / profile ambiguous without --user support</string>
+    <string name="fw_protect_no_internet">Does not request INTERNET permission</string>
+    <string name="fw_protect_foreign">Protected: existing rule not owned by this module</string>
+
+    <string name="fw_restore_dialog_title">Restore module-owned rules?</string>
+    <string name="fw_restore_dialog_body">This restores %1$d rule(s) created by Internet Firewall back to their original state. External rules created by the system or other apps will not be touched.</string>
+    <string name="fw_journal_empty">No recovery events recorded yet.</string>
+    <string name="fw_msg_blocked_ok">Blocked and verified: %1$s</string>
+    <string name="fw_msg_allowed_ok">Allowed and verified: %1$s</string>
+    <string name="fw_msg_action_failed">Action could not be verified: %1$s</string>
+    <string name="fw_msg_restore_ok">Restored %1$d module-owned rule(s).</string>
+    <string name="fw_msg_restore_partial">Restore incomplete: %1$d restored, %2$d failed (%3$s).</string>
+    <string name="fw_msg_restore_empty">No module-owned rules to restore.</string>
+</resources>
