@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 internal fun DurationPickerDialog(
     app: FirewallAppEntry,
     isActiveTempBlock: Boolean,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onDismiss: () -> Unit,
     onApplyDuration: (Int?) -> Unit,
     onUnblockNow: () -> Unit,
@@ -60,35 +61,46 @@ internal fun DurationPickerDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val presetTip = stringResource(R.string.fw_tip_temp_preset)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    FilterChip(
-                        selected = false,
-                        onClick = { onApplyDuration(TempBlockDuration.MIN_15.minutes) },
-                        label = { Text(stringResource(R.string.fw_dur_15m)) },
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = { onApplyDuration(TempBlockDuration.MIN_30.minutes) },
-                        label = { Text(stringResource(R.string.fw_dur_30m)) },
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = { onApplyDuration(TempBlockDuration.HOUR_1.minutes) },
-                        label = { Text(stringResource(R.string.fw_dur_1h)) },
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = { onApplyDuration(TempBlockDuration.HOUR_3.minutes) },
-                        label = { Text(stringResource(R.string.fw_dur_3h)) },
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = { onApplyDuration(null) },
-                        label = { Text(stringResource(R.string.fw_dur_manual)) },
-                    )
+                    tooltip(presetTip) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { onApplyDuration(TempBlockDuration.MIN_15.minutes) },
+                            label = { Text(stringResource(R.string.fw_dur_15m)) },
+                        )
+                    }
+                    tooltip(presetTip) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { onApplyDuration(TempBlockDuration.MIN_30.minutes) },
+                            label = { Text(stringResource(R.string.fw_dur_30m)) },
+                        )
+                    }
+                    tooltip(presetTip) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { onApplyDuration(TempBlockDuration.HOUR_1.minutes) },
+                            label = { Text(stringResource(R.string.fw_dur_1h)) },
+                        )
+                    }
+                    tooltip(presetTip) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { onApplyDuration(TempBlockDuration.HOUR_3.minutes) },
+                            label = { Text(stringResource(R.string.fw_dur_3h)) },
+                        )
+                    }
+                    tooltip(stringResource(R.string.fw_tip_temp_manual)) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { onApplyDuration(null) },
+                            label = { Text(stringResource(R.string.fw_dur_manual)) },
+                        )
+                    }
                 }
 
                 Row(
@@ -108,17 +120,19 @@ internal fun DurationPickerDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
                     )
-                    Button(
-                        onClick = {
-                            val mins = customMinutesText.toIntOrNull()
-                            if (mins == null || !FirewallRulePolicy.isValidCustomDuration(mins)) {
-                                customError = true
-                            } else {
-                                onApplyDuration(mins)
-                            }
-                        },
-                    ) {
-                        Text(stringResource(R.string.fw_action_apply))
+                    tooltip(stringResource(R.string.fw_tip_temp_custom_apply)) {
+                        Button(
+                            onClick = {
+                                val mins = customMinutesText.toIntOrNull()
+                                if (mins == null || !FirewallRulePolicy.isValidCustomDuration(mins)) {
+                                    customError = true
+                                } else {
+                                    onApplyDuration(mins)
+                                }
+                            },
+                        ) {
+                            Text(stringResource(R.string.fw_action_apply))
+                        }
                     }
                 }
                 if (customError) {
@@ -136,8 +150,10 @@ internal fun DurationPickerDialog(
         },
         confirmButton = {
             if (isActiveTempBlock || app.networkState == NetworkAccessState.BLOCKED) {
-                TextButton(onClick = onUnblockNow) {
-                    Text(stringResource(R.string.fw_action_unblock_now))
+                tooltip(stringResource(R.string.fw_tip_temp_unblock_now)) {
+                    TextButton(onClick = onUnblockNow) {
+                        Text(stringResource(R.string.fw_action_unblock_now))
+                    }
                 }
             }
         },
@@ -348,6 +364,7 @@ internal fun PrivateDnsPickerDialog(
     statusIsError: Boolean,
     showRestoreButton: Boolean,
     isBusy: Boolean,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onDismiss: () -> Unit,
     onApply: (PrivateDnsConfig?) -> Unit,
     onRestorePrevious: (() -> Unit)? = null,
@@ -462,34 +479,38 @@ internal fun PrivateDnsPickerDialog(
                 }
 
                 if (showRestoreButton && onRestorePrevious != null) {
-                    TextButton(
-                        enabled = !isBusy,
-                        onClick = onRestorePrevious,
-                        modifier = Modifier.padding(top = 4.dp),
-                    ) {
-                        Text(stringResource(R.string.fw_dns_action_restore_previous))
+                    tooltip(stringResource(R.string.fw_tip_dns_restore)) {
+                        TextButton(
+                            enabled = !isBusy,
+                            onClick = onRestorePrevious,
+                            modifier = Modifier.padding(top = 4.dp),
+                        ) {
+                            Text(stringResource(R.string.fw_dns_action_restore_previous))
+                        }
                     }
                 }
             }
         },
         confirmButton = {
-            Button(
-                enabled = !isBusy,
-                onClick = {
-                    val preset = selectedPreset
-                    if (preset == null) {
-                        onApply(null)
-                        return@Button
-                    }
-                    val cfg = PrivateDnsConfig(preset, customHost.trim().lowercase())
-                    if (PrivateDnsPolicy.resolveConfig(cfg) == null) {
-                        validationError = true
-                    } else {
-                        onApply(cfg)
-                    }
-                },
-            ) {
-                Text(stringResource(if (allowUnchanged) R.string.fw_action_save else R.string.fw_action_apply))
+            tooltip(stringResource(if (allowUnchanged) R.string.fw_tip_dns_save_profile else R.string.fw_tip_dns_apply)) {
+                Button(
+                    enabled = !isBusy,
+                    onClick = {
+                        val preset = selectedPreset
+                        if (preset == null) {
+                            onApply(null)
+                            return@Button
+                        }
+                        val cfg = PrivateDnsConfig(preset, customHost.trim().lowercase())
+                        if (PrivateDnsPolicy.resolveConfig(cfg) == null) {
+                            validationError = true
+                        } else {
+                            onApply(cfg)
+                        }
+                    },
+                ) {
+                    Text(stringResource(if (allowUnchanged) R.string.fw_action_save else R.string.fw_action_apply))
+                }
             }
         },
         dismissButton = {
@@ -550,6 +571,7 @@ private fun DnsRadioRow(
 @Composable
 internal fun SystemPrivateDnsDialog(
     state: FirewallUiState,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onDismiss: () -> Unit,
     onSelectDefaultDns: () -> Unit,
     onToggleAuto: (Boolean) -> Unit,
@@ -602,31 +624,33 @@ internal fun SystemPrivateDnsDialog(
                 }
 
                 // Default DNS row.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !state.dnsBusy, onClick = onSelectDefaultDns)
-                        .padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.fw_auto_dns_default_label),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            text = defaultDnsLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
+                tooltip(stringResource(R.string.fw_tip_dns_default)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !state.dnsBusy, onClick = onSelectDefaultDns)
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.fw_auto_dns_default_label),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = defaultDnsLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        androidx.compose.material3.Icon(
+                            painter = androidx.compose.ui.res.painterResource(R.drawable.ic_fw_chevron),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    androidx.compose.material3.Icon(
-                        painter = androidx.compose.ui.res.painterResource(R.drawable.ic_fw_chevron),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
 
                 androidx.compose.material3.HorizontalDivider()
@@ -650,11 +674,13 @@ internal fun SystemPrivateDnsDialog(
                         )
                     }
                     Spacer(Modifier.width(10.dp))
-                    androidx.compose.material3.Switch(
-                        checked = autoCfg.enabled,
-                        enabled = !state.dnsBusy && dns.verificationState != PrivateDnsVerificationState.PERMISSION_DENIED,
-                        onCheckedChange = onToggleAuto,
-                    )
+                    tooltip(stringResource(R.string.fw_tip_auto_dns_toggle)) {
+                        androidx.compose.material3.Switch(
+                            checked = autoCfg.enabled,
+                            enabled = !state.dnsBusy && dns.verificationState != PrivateDnsVerificationState.PERMISSION_DENIED,
+                            onCheckedChange = onToggleAuto,
+                        )
+                    }
                 }
 
                 if (autoCfg.enabled && monitor.pausedByExternalChange) {
@@ -669,8 +695,10 @@ internal fun SystemPrivateDnsDialog(
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = onResumeExternal, enabled = !state.dnsBusy) {
-                            Text(stringResource(R.string.fw_auto_dns_action_resume))
+                        tooltip(stringResource(R.string.fw_tip_auto_dns_resume)) {
+                            TextButton(onClick = onResumeExternal, enabled = !state.dnsBusy) {
+                                Text(stringResource(R.string.fw_auto_dns_action_resume))
+                            }
                         }
                     }
                 } else if (autoCfg.enabled && monitor.backend == AutoDnsMonitorState.BACKEND_UNSUPPORTED) {
@@ -694,11 +722,13 @@ internal fun SystemPrivateDnsDialog(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        TextButton(
-                            onClick = onAddRuleClick,
-                            enabled = !state.dnsBusy && autoCfg.rules.size < AutoDnsConfig.MAX_RULES,
-                        ) {
-                            Text(stringResource(R.string.fw_auto_dns_action_add))
+                        tooltip(stringResource(R.string.fw_tip_auto_dns_add)) {
+                            TextButton(
+                                onClick = onAddRuleClick,
+                                enabled = !state.dnsBusy && autoCfg.rules.size < AutoDnsConfig.MAX_RULES,
+                            ) {
+                                Text(stringResource(R.string.fw_auto_dns_action_add))
+                            }
                         }
                     }
 
@@ -713,6 +743,7 @@ internal fun SystemPrivateDnsDialog(
                             AutoDnsRuleRow(
                                 rule = rule,
                                 enabled = !state.dnsBusy,
+                                tooltip = tooltip,
                                 onEditDns = { onEditRuleDns(rule) },
                                 onDelete = { onDeleteRule(rule) },
                             )
@@ -727,11 +758,13 @@ internal fun SystemPrivateDnsDialog(
                 }
 
                 if (state.store.dnsJournal.canRestorePrevious) {
-                    TextButton(
-                        enabled = !state.dnsBusy,
-                        onClick = onRestorePrevious,
-                    ) {
-                        Text(stringResource(R.string.fw_dns_action_restore_previous))
+                    tooltip(stringResource(R.string.fw_tip_dns_restore)) {
+                        TextButton(
+                            enabled = !state.dnsBusy,
+                            onClick = onRestorePrevious,
+                        ) {
+                            Text(stringResource(R.string.fw_dns_action_restore_previous))
+                        }
                     }
                 }
             }
@@ -748,6 +781,7 @@ internal fun SystemPrivateDnsDialog(
 private fun AutoDnsRuleRow(
     rule: AutoDnsRule,
     enabled: Boolean,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onEditDns: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -763,60 +797,71 @@ private fun AutoDnsRuleRow(
     val dnsName = dnsPresetDisplayName(rule.dnsConfig.preset)
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onEditDns)
-            .padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val loaded = icon
-        if (loaded != null) {
-            androidx.compose.foundation.Image(
-                bitmap = loaded,
-                contentDescription = null,
-                modifier = androidx.compose.ui.Modifier
-                    .padding(end = 10.dp)
-                    .then(androidx.compose.ui.Modifier.heightIn(min = 28.dp, max = 28.dp).width(28.dp)),
-            )
-        } else {
-            androidx.compose.foundation.layout.Box(
-                modifier = Modifier
-                    .padding(end = 10.dp)
-                    .width(28.dp)
-                    .heightIn(min = 28.dp, max = 28.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = rule.label.firstOrNull()?.uppercase() ?: "?",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                )
+        androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+            tooltip(stringResource(R.string.fw_tip_auto_dns_edit_rule)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = enabled, onClick = onEditDns)
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val loaded = icon
+                    if (loaded != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = loaded,
+                            contentDescription = null,
+                            modifier = androidx.compose.ui.Modifier
+                                .padding(end = 10.dp)
+                                .then(androidx.compose.ui.Modifier.heightIn(min = 28.dp, max = 28.dp).width(28.dp)),
+                        )
+                    } else {
+                        androidx.compose.foundation.layout.Box(
+                            modifier = Modifier
+                                .padding(end = 10.dp)
+                                .width(28.dp)
+                                .heightIn(min = 28.dp, max = 28.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = rule.label.firstOrNull()?.uppercase() ?: "?",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        val title = if (rule.userId != 0) "${rule.label} (User ${rule.userId})" else rule.label
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = dnsName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
-        Column(Modifier.weight(1f)) {
-            val title = if (rule.userId != 0) "${rule.label} (User ${rule.userId})" else rule.label
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = dnsName,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        androidx.compose.material3.IconButton(onClick = onDelete, enabled = enabled) {
-            androidx.compose.material3.Icon(
-                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_fw_close),
-                contentDescription = stringResource(R.string.fw_action_delete),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        tooltip(stringResource(R.string.fw_tip_auto_dns_delete_rule)) {
+            androidx.compose.material3.IconButton(onClick = onDelete, enabled = enabled) {
+                androidx.compose.material3.Icon(
+                    painter = androidx.compose.ui.res.painterResource(R.drawable.ic_fw_close),
+                    contentDescription = stringResource(R.string.fw_action_delete),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

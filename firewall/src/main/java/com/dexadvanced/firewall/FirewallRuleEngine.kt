@@ -19,9 +19,45 @@ object FirewallRuleEngine {
 
     data class RestorePlan(
         val rulesToRestore: List<OwnedRule>,
+        val skippedUnsafeRules: Map<Int, String> = emptyMap(),
         val disableChain3AfterRestore: Boolean,
         val skipDisableReason: String = "",
     )
+
+    /**
+     * Pre-command guard preventing any package-wide `set-package-networking-enabled` mutation
+     * (when `--user` is not passed) from modifying or deleting an unowned/unverified `OEM_DENY_3`
+     * rule on another user profile that shares the same `appId`, and preventing mutations when
+     * the live BPF map is unreadable or the target UID itself is unowned.
+     *
+     * Returns `null` when safe to execute, or a refusal reason BEFORE any command runs.
+     */
+    fun checkPackageMutationGuard(
+        primaryUid: Int,
+        appId: Int,
+        wantBlocked: Boolean,
+        useUserFlag: Boolean,
+        trafficController: TrafficControllerSnapshot,
+        ownedRules: Map<Int, OwnedRule>,
+    ): String? {
+        if (!trafficController.readable) {
+            return "trafficcontroller_unreadable"
+        }
+        val ownedAll = FirewallSafetyPolicy.allOwnedUids(ownedRules)
+        if (primaryUid in trafficController.blockedUids && primaryUid !in ownedAll) {
+            return if (wantBlocked) "foreign_rule_exists" else "foreign_rule_not_owned"
+        }
+        if (!useUserFlag && FirewallSafetyPolicy.hasUnownedSameAppIdBlocked(
+                primaryUid = primaryUid,
+                primaryAppId = appId,
+                bpfBlockedUids = trafficController.blockedUids,
+                ownedRules = ownedRules,
+            )
+        ) {
+            return "same_appid_unverified_rule_exists"
+        }
+        return null
+    }
 
     fun planBlockApp(
         app: FirewallAppEntry,
@@ -41,24 +77,17 @@ object FirewallRuleEngine {
         if (!FirewallCommandParser.isValidPackageName(app.packageName)) {
             return BlockDecision(false, reason = "invalid_package_name")
         }
-        val foreignUids = FirewallSafetyPolicy.findForeignBlockedUids(
-            probe.trafficController.blockedUids,
-            store.ownedRules,
-        )
-        if (wantBlocked && app.uid in foreignUids) {
-            return BlockDecision(false, reason = "foreign_rule_exists")
-        }
-        if (!wantBlocked && app.uid in foreignUids) {
-            // Never overwrite or clear a rule we do not own.
-            return BlockDecision(false, reason = "foreign_rule_not_owned")
-        }
         val useUserFlag = probe.help.supportsUserFlag && app.userId != 0
-        if (wantBlocked && !useUserFlag &&
-            FirewallSafetyPolicy.hasUnownedSameAppIdBlocked(
-                app.uid, app.appId, probe.trafficController.blockedUids, store.ownedRules,
-            )
-        ) {
-            return BlockDecision(false, reason = "same_appid_unverified_rule_exists")
+        val guardFailure = checkPackageMutationGuard(
+            primaryUid = app.uid,
+            appId = app.appId,
+            wantBlocked = wantBlocked,
+            useUserFlag = useUserFlag,
+            trafficController = probe.trafficController,
+            ownedRules = store.ownedRules,
+        )
+        if (guardFailure != null) {
+            return BlockDecision(false, reason = guardFailure)
         }
         if (wantBlocked && probe.chain3Enabled == false) {
             if (!FirewallSafetyPolicy.canActivateChain3(probe, store.ownedRules)) {
@@ -228,33 +257,63 @@ object FirewallRuleEngine {
 
     /**
      * Plans a safe full restore of ONLY module-owned rules.
-     * Never modifies foreign rules, and disables `chain3` ONLY if this module turned it on,
-     * its initial value was `false`, no owned rules remain, and no foreign/unverified rules exist.
+     * Never modifies foreign or unverified rules: skips any rule whose package-wide restore
+     * (without `--user`) would clear an unowned `OEM_DENY_3` rule sharing the same `appId`.
+     * Disables `chain3` ONLY if this module turned it on, its initial value was `false`,
+     * no owned rules remain or were skipped, and no foreign/unverified rules exist.
      */
     fun planRestoreAll(
         store: FirewallStoreState,
         bpfBlockedUids: Set<Int>,
+        supportsUserFlag: Boolean = false,
     ): RestorePlan {
-        val rules = store.ownedRules.values.sortedBy { it.packageName }
+        val safeRules = mutableListOf<OwnedRule>()
+        val skippedUnsafe = LinkedHashMap<Int, String>()
+        for (rule in store.ownedRules.values.sortedBy { it.packageName }) {
+            val needsCommand = rule.allOwnedUids.intersect(bpfBlockedUids).isNotEmpty() || !rule.initialEnabled
+            val useUserFlag = supportsUserFlag && rule.userId != 0
+            if (needsCommand && !useUserFlag &&
+                FirewallSafetyPolicy.hasUnownedSameAppIdBlocked(
+                    primaryUid = rule.uid,
+                    primaryAppId = rule.effectiveAppId,
+                    bpfBlockedUids = bpfBlockedUids,
+                    ownedRules = store.ownedRules,
+                )
+            ) {
+                skippedUnsafe[rule.uid] = "same_appid_unverified_rule_exists"
+            } else {
+                safeRules.add(rule)
+            }
+        }
         val nonOwned = FirewallSafetyPolicy.findForeignBlockedUids(bpfBlockedUids, store.ownedRules)
         return when {
             !store.moduleActivatedChain3 -> RestorePlan(
-                rulesToRestore = rules,
+                rulesToRestore = safeRules,
+                skippedUnsafeRules = skippedUnsafe,
                 disableChain3AfterRestore = false,
                 skipDisableReason = "module_did_not_activate_chain3",
             )
             store.initialChain3Enabled != false -> RestorePlan(
-                rulesToRestore = rules,
+                rulesToRestore = safeRules,
+                skippedUnsafeRules = skippedUnsafe,
                 disableChain3AfterRestore = false,
                 skipDisableReason = "initial_chain3_was_not_false",
             )
+            skippedUnsafe.isNotEmpty() -> RestorePlan(
+                rulesToRestore = safeRules,
+                skippedUnsafeRules = skippedUnsafe,
+                disableChain3AfterRestore = false,
+                skipDisableReason = "unsafe_same_appid_rules_skipped:${skippedUnsafe.size}",
+            )
             nonOwned.isNotEmpty() -> RestorePlan(
-                rulesToRestore = rules,
+                rulesToRestore = safeRules,
+                skippedUnsafeRules = skippedUnsafe,
                 disableChain3AfterRestore = false,
                 skipDisableReason = "non_owned_rules_present:${nonOwned.size}",
             )
             else -> RestorePlan(
-                rulesToRestore = rules,
+                rulesToRestore = safeRules,
+                skippedUnsafeRules = skippedUnsafe,
                 disableChain3AfterRestore = true,
             )
         }

@@ -207,6 +207,7 @@ internal fun FirewallPanel(
         DurationPickerDialog(
             app = target,
             isActiveTempBlock = target.uid in state.store.tempBlocks.keys,
+            tooltip = tooltip,
             onDismiss = { durationTargetApp = null },
             onApplyDuration = { mins ->
                 durationTargetApp = null
@@ -253,6 +254,7 @@ internal fun FirewallPanel(
     if (showDnsDialog && !showDefaultDnsPicker && !showAutoDnsAppPicker && editingAutoDnsRuleTarget == null) {
         SystemPrivateDnsDialog(
             state = state,
+            tooltip = tooltip,
             onDismiss = { showDnsDialog = false },
             onSelectDefaultDns = { showDefaultDnsPicker = true },
             onToggleAuto = { enabled ->
@@ -303,6 +305,7 @@ internal fun FirewallPanel(
             statusIsError = false,
             showRestoreButton = false,
             isBusy = state.dnsBusy,
+            tooltip = tooltip,
             onDismiss = { showDefaultDnsPicker = false },
             onApply = { cfg ->
                 showDefaultDnsPicker = false
@@ -349,6 +352,7 @@ internal fun FirewallPanel(
             statusIsError = false,
             showRestoreButton = false,
             isBusy = state.dnsBusy,
+            tooltip = tooltip,
             onDismiss = { editingAutoDnsRuleTarget = null },
             onApply = { cfg ->
                 editingAutoDnsRuleTarget = null
@@ -373,6 +377,7 @@ internal fun FirewallPanel(
             statusIsError = false,
             showRestoreButton = false,
             isBusy = state.dnsBusy,
+            tooltip = tooltip,
             onDismiss = { editingProfileDns = null },
             onApply = { cfg ->
                 editingProfileDns = null
@@ -425,6 +430,7 @@ internal fun FirewallPanel(
                 shizuku = shizuku,
                 dark = dark,
                 borderColor = cardBorder,
+                tooltip = tooltip,
                 onRefresh = { FirewallController.refreshAsync(context) },
                 onRestoreAll = { showRestoreConfirm = true },
                 onOpenDns = { showDnsDialog = true },
@@ -437,6 +443,7 @@ internal fun FirewallPanel(
                     activeTab = activeTab,
                     dark = dark,
                     borderColor = cardBorder,
+                    tooltip = tooltip,
                     onSelectTab = { activeTab = it },
                 )
 
@@ -497,6 +504,7 @@ internal fun FirewallPanel(
                                 isVietnamese = isVietnamese,
                                 controlsEnabled = controlsEnabled,
                                 borderColor = cardBorder,
+                                tooltip = tooltip,
                                 onQueryChange = FirewallController::updateSearchQuery,
                                 onFilterSelect = FirewallController::updateFilter,
                                 onOpenTimer = { durationTargetApp = it },
@@ -508,6 +516,7 @@ internal fun FirewallPanel(
                                 isWide = isWide,
                                 borderColor = cardBorder,
                                 isBusy = state.isBusy,
+                                tooltip = tooltip,
                                 onCreate = { name ->
                                     val res = FirewallController.createProfile(context, name, emptySet())
                                     res.onSuccess { p ->
@@ -536,6 +545,7 @@ internal fun FirewallPanel(
                                 state = state,
                                 isWide = isWide,
                                 borderColor = cardBorder,
+                                tooltip = tooltip,
                                 onUpdateConfig = { updater -> FirewallController.updateRoutineConfig(context, updater) },
                                 onUpsertDnsShortcut = { preset, customHost, enabled ->
                                     val res = FirewallController.upsertDnsShortcut(context, preset, customHost, enabled)
@@ -560,6 +570,7 @@ private fun CompactStatusCard(
     shizuku: ShizukuStatus,
     dark: Boolean,
     borderColor: Color,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onRefresh: () -> Unit,
     onRestoreAll: () -> Unit,
     onOpenDns: () -> Unit,
@@ -628,7 +639,7 @@ private fun CompactStatusCard(
         probe.supportState == FirewallSupportState.TRAFFIC_CONTROLLER_UNREADABLE ->
             stringResource(R.string.fw_support_tc_unreadable)
         probe.supportState == FirewallSupportState.FOREIGN_RULES_CONFLICT ->
-            stringResource(R.string.fw_support_foreign_conflict, probe.foreignBlockedUids.size)
+            stringResource(R.string.fw_support_foreign_conflict, probe.nonOwnedBlockedUids.size)
         else -> null
     }
 
@@ -656,19 +667,25 @@ private fun CompactStatusCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    StatePill(
-                        text = statusLabel,
-                        color = statusColor,
-                        background = statusColor.copy(alpha = 0.14f),
-                        modifier = Modifier.align(Alignment.CenterVertically),
-                    )
-                    Text(
-                        text = stringResource(R.string.fw_status_blocked_summary, state.blockedCount),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.align(Alignment.CenterVertically),
-                    )
+                    Box(modifier = Modifier.align(Alignment.CenterVertically)) {
+                        tooltip(stringResource(R.string.fw_tip_status)) {
+                            StatePill(
+                                text = statusLabel,
+                                color = statusColor,
+                                background = statusColor.copy(alpha = 0.14f),
+                            )
+                        }
+                    }
+                    Box(modifier = Modifier.align(Alignment.CenterVertically)) {
+                        tooltip(stringResource(R.string.fw_tip_blocked_count)) {
+                            Text(
+                                text = stringResource(R.string.fw_status_blocked_summary, state.blockedCount),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
                     if (state.isBusy) {
                         CircularProgressIndicator(
                             modifier = Modifier
@@ -680,82 +697,88 @@ private fun CompactStatusCard(
                 }
                 Spacer(Modifier.width(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onRefresh,
-                        enabled = !state.isBusy,
-                        modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_REFRESH),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_fw_refresh),
-                            contentDescription = stringResource(R.string.fw_action_refresh),
-                            tint = if (!state.isBusy) MaterialTheme.colorScheme.onSurface
-                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                            modifier = Modifier.size(22.dp),
-                        )
+                    tooltip(stringResource(R.string.fw_tip_refresh)) {
+                        IconButton(
+                            onClick = onRefresh,
+                            enabled = !state.isBusy,
+                            modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_REFRESH),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_fw_refresh),
+                                contentDescription = stringResource(R.string.fw_action_refresh),
+                                tint = if (!state.isBusy) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
-                    IconButton(
-                        onClick = onRestoreAll,
-                        enabled = restoreEnabled,
-                        modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_RESTORE),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_fw_restore),
-                            contentDescription = stringResource(R.string.fw_action_restore_all),
-                            tint = if (restoreEnabled) MaterialTheme.colorScheme.onSurface
-                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                            modifier = Modifier.size(22.dp),
-                        )
+                    tooltip(stringResource(R.string.fw_tip_restore_all)) {
+                        IconButton(
+                            onClick = onRestoreAll,
+                            enabled = restoreEnabled,
+                            modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_RESTORE),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_fw_restore),
+                                contentDescription = stringResource(R.string.fw_action_restore_all),
+                                tint = if (restoreEnabled) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 }
             }
 
             HorizontalDivider(color = borderColor.copy(alpha = 0.55f))
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(enabled = !state.dnsBusy, onClick = onOpenDns)
-                    .tutorialAnchor(FirewallTutorial.ANCHOR_DNS_ROW)
-                    .padding(vertical = 4.dp, horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_fw_dns),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = stringResource(R.string.fw_dns_title),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.width(8.dp))
-                if (state.dnsBusy) {
-                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                } else {
+            tooltip(stringResource(R.string.fw_tip_dns_row)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = !state.dnsBusy, onClick = onOpenDns)
+                        .tutorialAnchor(FirewallTutorial.ANCHOR_DNS_ROW)
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_fw_dns),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
                     Text(
-                        text = dnsLabelValue,
+                        text = stringResource(R.string.fw_dns_title),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
-                        color = dnsValueColor,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Spacer(Modifier.width(8.dp))
+                    if (state.dnsBusy) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text(
+                            text = dnsLabelValue,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = dnsValueColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        painter = painterResource(R.drawable.ic_fw_chevron),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
-                Spacer(Modifier.width(4.dp))
-                Icon(
-                    painter = painterResource(R.drawable.ic_fw_chevron),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
             }
 
             if (state.store.autoDnsConfig.enabled) {
@@ -767,14 +790,16 @@ private fun CompactStatusCard(
                 val autoColor = if (state.autoDnsMonitor.pausedByExternalChange ||
                     state.autoDnsMonitor.backend == AutoDnsMonitorState.BACKEND_UNSUPPORTED
                 ) warnColor else okColor
-                Text(
-                    text = autoText,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = autoColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 32.dp),
-                )
+                tooltip(stringResource(R.string.fw_tip_auto_dns_status)) {
+                    Text(
+                        text = autoText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = autoColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 32.dp),
+                    )
+                }
             }
 
             if (errorWarningText != null) {
@@ -782,6 +807,8 @@ private fun CompactStatusCard(
                     text = errorWarningText,
                     color = if (state.store.corrupted) errColor else warnColor,
                     actionLabel = if (shizuku != ShizukuStatus.READY) stringResource(R.string.fw_action_manage_shizuku) else null,
+                    actionTooltip = if (shizuku != ShizukuStatus.READY) stringResource(R.string.fw_tip_manage_shizuku) else null,
+                    tooltip = tooltip,
                     onAction = if (shizuku != ShizukuStatus.READY) onManageShizuku else null,
                 )
             }
@@ -821,6 +848,7 @@ private data class TabSpec(
     val labelRes: Int,
     val iconRes: Int,
     val anchorId: String,
+    val tipRes: Int,
 )
 
 @Composable
@@ -828,12 +856,13 @@ private fun BrowserTabStrip(
     activeTab: FirewallTab,
     dark: Boolean,
     borderColor: Color,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onSelectTab: (FirewallTab) -> Unit,
 ) {
     val tabs = listOf(
-        TabSpec(FirewallTab.APPS, R.string.fw_tab_apps, R.drawable.ic_firewall, FirewallTutorial.ANCHOR_TAB_APPS),
-        TabSpec(FirewallTab.PROFILES, R.string.fw_tab_profiles, R.drawable.ic_fw_profile, FirewallTutorial.ANCHOR_TAB_PROFILES),
-        TabSpec(FirewallTab.ROUTINES, R.string.fw_tab_routines, R.drawable.ic_fw_routine, FirewallTutorial.ANCHOR_TAB_ROUTINES),
+        TabSpec(FirewallTab.APPS, R.string.fw_tab_apps, R.drawable.ic_firewall, FirewallTutorial.ANCHOR_TAB_APPS, R.string.fw_tip_tab_apps),
+        TabSpec(FirewallTab.PROFILES, R.string.fw_tab_profiles, R.drawable.ic_fw_profile, FirewallTutorial.ANCHOR_TAB_PROFILES, R.string.fw_tip_tab_profiles),
+        TabSpec(FirewallTab.ROUTINES, R.string.fw_tab_routines, R.drawable.ic_fw_routine, FirewallTutorial.ANCHOR_TAB_ROUTINES, R.string.fw_tip_tab_routines),
     )
     val activeBg = MaterialTheme.colorScheme.surface
     val inactiveBg = if (dark) TAB_INACTIVE_DARK else TAB_INACTIVE_LIGHT
@@ -860,83 +889,91 @@ private fun BrowserTabStrip(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight()
-                    .heightIn(min = 46.dp)
-                    .clip(tabShape)
-                    .background(bgColor)
-                    .tutorialAnchor(spec.anchorId)
-                    .drawBehind {
-                        val strokePx = CARD_BORDER_WIDTH.toPx()
-                        val half = strokePx / 2f
-                        val radius = TAB_CORNER.toPx()
-                        val diameter = radius * 2f
-                        if (isSelected) {
-                            // Draw seamless Chrome-style top/left/right border; NO bottom border!
-                            val path = Path().apply {
-                                moveTo(half, size.height)
-                                lineTo(half, radius)
-                                arcTo(
-                                    rect = Rect(half, half, diameter - half, diameter - half),
-                                    startAngleDegrees = 180f,
-                                    sweepAngleDegrees = 90f,
-                                    forceMoveTo = false,
-                                )
-                                lineTo(size.width - radius, half)
-                                arcTo(
-                                    rect = Rect(size.width - diameter + half, half, size.width - half, diameter - half),
-                                    startAngleDegrees = 270f,
-                                    sweepAngleDegrees = 90f,
-                                    forceMoveTo = false,
-                                )
-                                lineTo(size.width - half, size.height)
+                    .fillMaxHeight(),
+            ) {
+                tooltip(stringResource(spec.tipRes)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight()
+                            .heightIn(min = 46.dp)
+                            .clip(tabShape)
+                            .background(bgColor)
+                            .tutorialAnchor(spec.anchorId)
+                            .drawBehind {
+                                val strokePx = CARD_BORDER_WIDTH.toPx()
+                                val half = strokePx / 2f
+                                val radius = TAB_CORNER.toPx()
+                                val diameter = radius * 2f
+                                if (isSelected) {
+                                    // Draw seamless Chrome-style top/left/right border; NO bottom border!
+                                    val path = Path().apply {
+                                        moveTo(half, size.height)
+                                        lineTo(half, radius)
+                                        arcTo(
+                                            rect = Rect(half, half, diameter - half, diameter - half),
+                                            startAngleDegrees = 180f,
+                                            sweepAngleDegrees = 90f,
+                                            forceMoveTo = false,
+                                        )
+                                        lineTo(size.width - radius, half)
+                                        arcTo(
+                                            rect = Rect(size.width - diameter + half, half, size.width - half, diameter - half),
+                                            startAngleDegrees = 270f,
+                                            sweepAngleDegrees = 90f,
+                                            forceMoveTo = false,
+                                        )
+                                        lineTo(size.width - half, size.height)
+                                    }
+                                    drawPath(path = path, color = borderColor, style = Stroke(width = strokePx))
+                                } else {
+                                    // Bottom border aligns cleanly with the connected content shell below.
+                                    val y = size.height - half
+                                    drawLine(
+                                        color = borderColor,
+                                        start = Offset(0f, y),
+                                        end = Offset(size.width, y),
+                                        strokeWidth = strokePx,
+                                    )
+                                    if (showDividerAfter) {
+                                        val x = size.width - half
+                                        drawLine(
+                                            color = borderColor.copy(alpha = 0.5f),
+                                            start = Offset(x, size.height * 0.25f),
+                                            end = Offset(x, size.height * 0.75f),
+                                            strokeWidth = strokePx,
+                                        )
+                                    }
+                                }
                             }
-                            drawPath(path = path, color = borderColor, style = Stroke(width = strokePx))
-                        } else {
-                            // Bottom border aligns cleanly with the connected content shell below.
-                            val y = size.height - half
-                            drawLine(
-                                color = borderColor,
-                                start = Offset(0f, y),
-                                end = Offset(size.width, y),
-                                strokeWidth = strokePx,
+                            .semantics {
+                                role = Role.Tab
+                                selected = isSelected
+                            }
+                            .clickable(role = Role.Tab) { onSelectTab(spec.tab) }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(spec.iconRes),
+                                contentDescription = null,
+                                tint = fgColor,
+                                modifier = Modifier.size(17.dp),
                             )
-                            if (showDividerAfter) {
-                                val x = size.width - half
-                                drawLine(
-                                    color = borderColor.copy(alpha = 0.5f),
-                                    start = Offset(x, size.height * 0.25f),
-                                    end = Offset(x, size.height * 0.75f),
-                                    strokeWidth = strokePx,
-                                )
-                            }
+                            Text(
+                                text = stringResource(spec.labelRes),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = fgColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
-                    .semantics {
-                        role = Role.Tab
-                        selected = isSelected
-                    }
-                    .clickable(role = Role.Tab) { onSelectTab(spec.tab) }
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(spec.iconRes),
-                        contentDescription = null,
-                        tint = fgColor,
-                        modifier = Modifier.size(17.dp),
-                    )
-                    Text(
-                        text = stringResource(spec.labelRes),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = fgColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }
@@ -954,6 +991,7 @@ private fun AppsTabContent(
     isVietnamese: Boolean,
     controlsEnabled: Boolean,
     borderColor: Color,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onQueryChange: (String) -> Unit,
     onFilterSelect: (FirewallAppFilter) -> Unit,
     onOpenTimer: (FirewallAppEntry) -> Unit,
@@ -972,6 +1010,7 @@ private fun AppsTabContent(
                 SearchField(
                     query = state.searchQuery,
                     onQueryChange = onQueryChange,
+                    tooltip = tooltip,
                     modifier = Modifier
                         .weight(1f)
                         .tutorialAnchor(FirewallTutorial.ANCHOR_SEARCH),
@@ -983,6 +1022,7 @@ private fun AppsTabContent(
                     allowedCount = allowedCount,
                     dark = dark,
                     borderColor = borderColor,
+                    tooltip = tooltip,
                     onSelect = onFilterSelect,
                     modifier = Modifier
                         .widthIn(min = 276.dp, max = 360.dp)
@@ -994,6 +1034,7 @@ private fun AppsTabContent(
             SearchField(
                 query = state.searchQuery,
                 onQueryChange = onQueryChange,
+                tooltip = tooltip,
                 modifier = Modifier
                     .fillMaxWidth()
                     .tutorialAnchor(FirewallTutorial.ANCHOR_SEARCH),
@@ -1005,6 +1046,7 @@ private fun AppsTabContent(
                 allowedCount = allowedCount,
                 dark = dark,
                 borderColor = borderColor,
+                tooltip = tooltip,
                 onSelect = onFilterSelect,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1064,6 +1106,7 @@ private fun AppsTabContent(
                                     isBusy = isRowBusy,
                                     isTourTarget = rowIdx == 0 && colIdx == 0,
                                     isTempTourTarget = app.packageName == tourTempTargetPkg,
+                                    tooltip = tooltip,
                                     onOpenTimer = { onOpenTimer(app) },
                                     onToggle = { wantBlocked -> onToggle(app, wantBlocked) },
                                 )
@@ -1088,6 +1131,7 @@ private fun AppsTabContent(
                         isBusy = isRowBusy,
                         isTourTarget = index == 0,
                         isTempTourTarget = app.packageName == tourTempTargetPkg,
+                        tooltip = tooltip,
                         onOpenTimer = { onOpenTimer(app) },
                         onToggle = { wantBlocked -> onToggle(app, wantBlocked) },
                     )
@@ -1101,39 +1145,46 @@ private fun AppsTabContent(
 private fun SearchField(
     query: String,
     onQueryChange: (String) -> Unit,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     modifier: Modifier = Modifier,
 ) {
-    OutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        modifier = modifier,
-        singleLine = true,
-        placeholder = {
-            Text(
-                text = stringResource(R.string.fw_search_hint),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        leadingIcon = {
-            Icon(
-                painter = painterResource(R.drawable.ic_fw_search),
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-        },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_fw_close),
-                        contentDescription = stringResource(R.string.fw_cd_clear_search),
-                        modifier = Modifier.size(18.dp),
+    Box(modifier = modifier) {
+        tooltip(stringResource(R.string.fw_tip_search)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.fw_search_hint),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                }
-            }
-        },
-    )
+                },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_fw_search),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        tooltip(stringResource(R.string.fw_tip_clear_search)) {
+                            IconButton(onClick = { onQueryChange("") }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_fw_close),
+                                    contentDescription = stringResource(R.string.fw_cd_clear_search),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+        }
+    }
 }
 
 @Composable
@@ -1144,6 +1195,7 @@ private fun FilterChipsRow(
     allowedCount: Int,
     dark: Boolean,
     borderColor: Color,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onSelect: (FirewallAppFilter) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1168,43 +1220,56 @@ private fun FilterChipsRow(
             val segBorder = if (isSelected) MaterialTheme.colorScheme.primary else borderColor.copy(alpha = 0.7f)
             val labelColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             val countColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-            Surface(
+            val tipRes = when (filter) {
+                FirewallAppFilter.ALL -> R.string.fw_tip_filter_all
+                FirewallAppFilter.BLOCKED -> R.string.fw_tip_filter_blocked
+                FirewallAppFilter.ALLOWED -> R.string.fw_tip_filter_allowed
+            }
+            Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight()
-                    .heightIn(min = 52.dp)
-                    .clip(segShape)
-                    .semantics {
-                        role = Role.Tab
-                        selected = isSelected
-                    }
-                    .clickable(role = Role.Tab) { onSelect(filter) },
-                shape = segShape,
-                color = bgColor,
-                border = BorderStroke(1.dp, segBorder),
+                    .fillMaxHeight(),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = labelColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = count.toString(),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = countColor,
-                        maxLines = 1,
-                    )
+                tooltip(stringResource(tipRes)) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight()
+                            .heightIn(min = 52.dp)
+                            .clip(segShape)
+                            .semantics {
+                                role = Role.Tab
+                                selected = isSelected
+                            }
+                            .clickable(role = Role.Tab) { onSelect(filter) },
+                        shape = segShape,
+                        color = bgColor,
+                        border = BorderStroke(1.dp, segBorder),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = labelColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = count.toString(),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = countColor,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1221,6 +1286,7 @@ private fun AppRuleRow(
     isBusy: Boolean,
     isTourTarget: Boolean,
     isTempTourTarget: Boolean,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onOpenTimer: () -> Unit,
     onToggle: (Boolean) -> Unit,
 ) {
@@ -1344,12 +1410,14 @@ private fun AppRuleRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    StatePill(
-                        text = stateText,
-                        color = stateColor,
-                        background = stateColor.copy(alpha = 0.14f),
-                        modifier = if (isTourTarget) Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE) else Modifier,
-                    )
+                    tooltip(stringResource(R.string.fw_tip_app_state)) {
+                        StatePill(
+                            text = stateText,
+                            color = stateColor,
+                            background = stateColor.copy(alpha = 0.14f),
+                            modifier = if (isTourTarget) Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE) else Modifier,
+                        )
+                    }
                     if (RuleSource.TEMPORARY in app.sources) {
                         StatePill(
                             text = stringResource(R.string.fw_source_temp),
@@ -1431,27 +1499,31 @@ private fun AppRuleRow(
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!app.isProtected) {
-                        IconButton(
-                            onClick = onOpenTimer,
-                            enabled = switchEnabled,
-                            modifier = (if (isTempTourTarget) Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_TEMP_BLOCK) else Modifier)
-                                .size(36.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_fw_timer),
-                                contentDescription = stringResource(R.string.fw_cd_temp_block),
-                                tint = if (RuleSource.TEMPORARY in app.sources) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
+                        tooltip(stringResource(R.string.fw_tip_temp_block)) {
+                            IconButton(
+                                onClick = onOpenTimer,
+                                enabled = switchEnabled,
+                                modifier = (if (isTempTourTarget) Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_TEMP_BLOCK) else Modifier)
+                                    .size(36.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_fw_timer),
+                                    contentDescription = stringResource(R.string.fw_cd_temp_block),
+                                    tint = if (RuleSource.TEMPORARY in app.sources) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                     }
-                    Switch(
-                        checked = app.networkState == NetworkAccessState.BLOCKED,
-                        onCheckedChange = onToggle,
-                        enabled = switchEnabled,
-                        modifier = if (isTourTarget) Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE) else Modifier,
-                    )
+                    tooltip(protectionLabel ?: stringResource(R.string.fw_tip_app_toggle)) {
+                        Switch(
+                            checked = app.networkState == NetworkAccessState.BLOCKED,
+                            onCheckedChange = onToggle,
+                            enabled = switchEnabled,
+                            modifier = if (isTourTarget) Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE) else Modifier,
+                        )
+                    }
                 }
             }
         }
@@ -1463,6 +1535,8 @@ private fun WarningBanner(
     text: String,
     color: Color,
     actionLabel: String? = null,
+    actionTooltip: String? = null,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onAction: (() -> Unit)? = null,
 ) {
     Surface(
@@ -1489,8 +1563,16 @@ private fun WarningBanner(
                 modifier = Modifier.weight(1f),
             )
             if (actionLabel != null && onAction != null) {
-                OutlinedButton(onClick = onAction) {
-                    Text(actionLabel)
+                if (!actionTooltip.isNullOrEmpty()) {
+                    tooltip(actionTooltip) {
+                        OutlinedButton(onClick = onAction) {
+                            Text(actionLabel)
+                        }
+                    }
+                } else {
+                    OutlinedButton(onClick = onAction) {
+                        Text(actionLabel)
+                    }
                 }
             }
         }

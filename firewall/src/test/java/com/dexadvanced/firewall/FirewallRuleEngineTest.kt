@@ -204,4 +204,95 @@ class FirewallRuleEngineTest {
         assertEquals(setOf(15010200), partial.ownedRules[10200]?.affectedUids)
         assertFalse(partial.ownedRules[10200]!!.verified)
     }
+
+    @Test
+    fun planBlockApp_refusesUnblockWhenUnownedSameAppIdSiblingBlockedWithoutUserFlag() {
+        val noUserFlagHelp = fullHelp.copy(supportsUserFlag = false)
+        // Primary UID 10200 is owned, but Secure Folder sibling 15010200 is NOT proven owned!
+        val legacyOwned = mapOf(
+            10200 to OwnedRule(10200, 0, "org.telegram.messenger", "Telegram", true, 100L, true, setOf(10200), 10200),
+        )
+        val store = FirewallStoreState(ownedRules = legacyOwned)
+        val probe = FirewallProbeResult(
+            supportState = FirewallSupportState.READY,
+            shellUid = 2000,
+            help = noUserFlagHelp,
+            chain3Enabled = true,
+            trafficController = TrafficControllerSnapshot(
+                readable = true,
+                hasUidOwnerMap = true,
+                blockedUids = setOf(10200, 15010200),
+            ),
+        )
+
+        val unblockDecision = FirewallRuleEngine.planBlockApp(
+            normalApp("org.telegram.messenger", 10200), probe, store, wantBlocked = false,
+        )
+        assertFalse(unblockDecision.allowed)
+        assertEquals("same_appid_unverified_rule_exists", unblockDecision.reason)
+
+        // When BOTH 10200 and 15010200 are proven owned in affectedUids, unblocking IS allowed.
+        val provenOwned = mapOf(
+            10200 to OwnedRule(10200, 0, "org.telegram.messenger", "Telegram", true, 100L, true, setOf(10200, 15010200), 10200),
+        )
+        val provenDecision = FirewallRuleEngine.planBlockApp(
+            normalApp("org.telegram.messenger", 10200), probe, FirewallStoreState(ownedRules = provenOwned), wantBlocked = false,
+        )
+        assertTrue(provenDecision.allowed)
+    }
+
+    @Test
+    fun planRestoreAll_skipsOwnedRuleWhenUnownedSameAppIdSiblingExistsWithoutUserFlag() {
+        val owned = mapOf(
+            10200 to OwnedRule(10200, 0, "org.telegram.messenger", "Telegram", true, 100L, true, setOf(10200), 10200),
+            10201 to OwnedRule(10201, 0, "com.example.safe", "Safe", true, 100L, true, setOf(10201), 10201),
+        )
+        val store = FirewallStoreState(
+            bootId = "boot-1",
+            initialChain3Enabled = false,
+            moduleActivatedChain3 = true,
+            ownedRules = owned,
+        )
+        // 15010200 shares appId 10200 with Telegram, NOT proven owned.
+        val plan = FirewallRuleEngine.planRestoreAll(
+            store = store,
+            bpfBlockedUids = setOf(10200, 15010200, 10201),
+            supportsUserFlag = false,
+        )
+        assertEquals(listOf(10201), plan.rulesToRestore.map { it.uid })
+        assertEquals(mapOf(10200 to "same_appid_unverified_rule_exists"), plan.skippedUnsafeRules)
+        assertFalse(plan.disableChain3AfterRestore)
+    }
+
+    @Test
+    fun checkPackageMutationGuard_rejectsUnreadableBpfAndUnownedRulesBeforeExecution() {
+        val unreadable = TrafficControllerSnapshot(readable = false)
+        assertEquals(
+            "trafficcontroller_unreadable",
+            FirewallRuleEngine.checkPackageMutationGuard(10200, 10200, wantBlocked = false, useUserFlag = false, unreadable, emptyMap()),
+        )
+
+        val tcWithUnownedSibling = TrafficControllerSnapshot(
+            readable = true,
+            hasUidOwnerMap = true,
+            blockedUids = setOf(10200, 15010200),
+        )
+        val ownedOnlyPrimary = mapOf(
+            10200 to OwnedRule(10200, 0, "org.telegram.messenger", "Telegram", true, 100L, true, setOf(10200), 10200),
+        )
+        assertEquals(
+            "same_appid_unverified_rule_exists",
+            FirewallRuleEngine.checkPackageMutationGuard(10200, 10200, wantBlocked = false, useUserFlag = false, tcWithUnownedSibling, ownedOnlyPrimary),
+        )
+        // Passing --user flag scopes mutation to single user, so sibling in another user is unaffected.
+        assertEquals(
+            null,
+            FirewallRuleEngine.checkPackageMutationGuard(10200, 10200, wantBlocked = false, useUserFlag = true, tcWithUnownedSibling, ownedOnlyPrimary),
+        )
+        // Unowned primary UID cannot be unblocked even with --user flag.
+        assertEquals(
+            "foreign_rule_not_owned",
+            FirewallRuleEngine.checkPackageMutationGuard(10200, 10200, wantBlocked = false, useUserFlag = true, tcWithUnownedSibling, emptyMap()),
+        )
+    }
 }

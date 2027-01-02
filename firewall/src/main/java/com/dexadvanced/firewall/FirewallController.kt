@@ -59,6 +59,12 @@ object FirewallController {
     data class ToggleOutcome(val success: Boolean, val detail: String)
     data class DiffApplyOutcome(val success: Boolean, val added: Int, val removed: Int, val failed: Int, val detail: String)
     data class RestoreOutcome(val success: Boolean, val restoredCount: Int, val failedCount: Int, val message: String)
+    private data class MutationOutcome(
+        val ok: Boolean,
+        val store: FirewallStoreState,
+        val detail: String,
+        val latestTc: TrafficControllerSnapshot,
+    )
 
     fun ensureInitialized(context: Context) {
         val app = context.applicationContext ?: context
@@ -339,12 +345,12 @@ object FirewallController {
             val applyResult = if (!wasAlreadyBlockedInBpf) {
                 applySingleUidBlockLocked(app, preApp, preProbe, store, decision.needsEnableChain3)
             } else {
-                Pair(true, store to "already_blocked")
+                MutationOutcome(true, store, "already_blocked", preProbe.trafficController)
             }
 
-            val (ok, updatedAndDetail) = applyResult
-            store = updatedAndDetail.first
-            val detail = updatedAndDetail.second
+            store = applyResult.store
+            val ok = applyResult.ok
+            val detail = applyResult.detail
             if (!ok) {
                 val postProbe = runProbeLocked(app, store)
                 updateUiAfterMutation(app, postProbe, store, nowElapsed, nowWall, packageName, detail)
@@ -430,9 +436,10 @@ object FirewallController {
                 return@withLock finishWithMessage(false, "kept_by_profile:$keptProfileName")
             }
 
-            val (ok, updatedAndDetail) = applySingleUidUnblockLocked(app, preApp, preProbe, store)
-            store = updatedAndDetail.first
-            val detail = updatedAndDetail.second
+            val unblockResult = applySingleUidUnblockLocked(app, preApp, preProbe, store)
+            store = unblockResult.store
+            val ok = unblockResult.ok
+            val detail = unblockResult.detail
             if (ok && store.ownedRules.isEmpty()) {
                 val midProbe = runProbeLocked(app, store)
                 store = maybeDisableChain3IfEmptyLocked(app, store, midProbe.trafficController.blockedUids, nowWall)
@@ -547,6 +554,7 @@ object FirewallController {
         var store = initialStore
         val appsByUid = apps.associateBy { it.uid }
         var didUnblock = false
+        var liveTc = probe.trafficController
 
         for (rule in expiredRules) {
             val canUnblock = FirewallRulePolicy.canUnblockAfterRemovingSource(
@@ -569,16 +577,17 @@ object FirewallController {
                 userId = rule.userId,
                 appId = FirewallSafetyPolicy.appIdOf(rule.uid),
             )
-            val (ok, res) = applySingleUidUnblockLocked(app, entry, probe, store)
-            store = res.first
-            if (ok) {
+            val res = applySingleUidUnblockLocked(app, entry, probe, store, liveTc)
+            store = res.store
+            liveTc = res.latestTc
+            if (res.ok) {
                 didUnblock = true
                 store = store.copy(tempBlocks = store.tempBlocks - rule.uid).withEvent(
                     FirewallAuditEvent(nowWall, "TEMP_EXPIRED", rule.packageName, rule.uid, "VERIFIED", "auto_unblocked"),
                 )
             } else {
                 store = store.copy(tempBlocks = store.tempBlocks + (rule.uid to rule.copy(pendingRestore = true))).withEvent(
-                    FirewallAuditEvent(nowWall, "TEMP_EXPIRED", rule.packageName, rule.uid, "PENDING_RESTORE", res.second),
+                    FirewallAuditEvent(nowWall, "TEMP_EXPIRED", rule.packageName, rule.uid, "PENDING_RESTORE", res.detail),
                 )
             }
         }
@@ -874,22 +883,16 @@ object FirewallController {
             var added = 0
             var removed = 0
             var failed = 0
+            var liveTc = probe.trafficController
 
             for (uid in diff.toBlock) {
                 val entry = appsByUid[uid] ?: continue
                 if (entry.isProtected || entry.foreignRule) continue
-                val useUserFlag = probe.help.supportsUserFlag && entry.userId != 0
-                if (!useUserFlag && FirewallSafetyPolicy.hasUnownedSameAppIdBlocked(
-                        entry.uid, entry.appId, probe.trafficController.blockedUids, store.ownedRules,
-                    )
-                ) {
-                    failed++
-                    continue
-                }
                 val needsEnable = !chain3Active
-                val (ok, res) = applySingleUidBlockLocked(app, entry, probe, store, needsEnable)
-                store = res.first
-                if (ok) {
+                val res = applySingleUidBlockLocked(app, entry, probe, store, needsEnable, liveTc)
+                store = res.store
+                liveTc = res.latestTc
+                if (res.ok) {
                     added++
                     chain3Active = true
                 } else {
@@ -907,9 +910,10 @@ object FirewallController {
                         appId = FirewallSafetyPolicy.appIdOf(it.uid),
                     )
                 } ?: continue
-                val (ok, res) = applySingleUidUnblockLocked(app, entry, probe, store)
-                store = res.first
-                if (ok) removed++ else failed++
+                val res = applySingleUidUnblockLocked(app, entry, probe, store, liveTc)
+                store = res.store
+                liveTc = res.latestTc
+                if (res.ok) removed++ else failed++
             }
 
             val midProbe = runProbeLocked(app, store)
@@ -1224,18 +1228,47 @@ object FirewallController {
                 return RestoreOutcome(true, clearedCount, 0, "cleared_on_reboot")
             }
 
-            val plan = FirewallRuleEngine.planRestoreAll(store, probe.trafficController.blockedUids)
+            val plan = FirewallRuleEngine.planRestoreAll(
+                store = store,
+                bpfBlockedUids = probe.trafficController.blockedUids,
+                supportsUserFlag = probe.help.supportsUserFlag,
+            )
             var restored = 0
             var failed = 0
+            for ((uid, skipReason) in plan.skippedUnsafeRules) {
+                val skippedRule = store.ownedRules[uid]
+                store = store.withEvent(
+                    FirewallAuditEvent(
+                        nowWall, "RESTORE_REFUSED", skippedRule?.packageName.orEmpty(), uid, "DENIED", skipReason,
+                    ),
+                )
+                failed++
+            }
+            var liveTc = probe.trafficController
             for (rule in plan.rulesToRestore) {
                 val ownedSet = rule.allOwnedUids
                 val useUserFlag = probe.help.supportsUserFlag && rule.userId != 0
-                val stillBlockedSet = ownedSet.intersect(probe.trafficController.blockedUids)
+                val stillBlockedSet = ownedSet.intersect(liveTc.blockedUids)
                 if (stillBlockedSet.isEmpty() && rule.initialEnabled) {
                     store = FirewallRuleEngine.recordRuleRemoved(
                         store, rule.uid, rule.packageName, nowWall, "RESTORE", "already_allowed,uids=${ownedSet.size}",
                     )
                     restored++
+                    continue
+                }
+                val guardFailure = FirewallRuleEngine.checkPackageMutationGuard(
+                    primaryUid = rule.uid,
+                    appId = rule.effectiveAppId,
+                    wantBlocked = !rule.initialEnabled,
+                    useUserFlag = useUserFlag,
+                    trafficController = liveTc,
+                    ownedRules = store.ownedRules,
+                )
+                if (guardFailure != null) {
+                    store = store.withEvent(
+                        FirewallAuditEvent(nowWall, "RESTORE_REFUSED", rule.packageName, rule.uid, "DENIED", guardFailure),
+                    )
+                    failed++
                     continue
                 }
                 val reply = FirewallClient.setPackageNetworkingEnabled(
@@ -1245,21 +1278,28 @@ object FirewallController {
                     failed++
                     continue
                 }
+                if (reply.afterTc.readable) {
+                    liveTc = reply.afterTc
+                }
                 val expectedDenied = !rule.initialEnabled
                 val primaryActualDenied = rule.uid in reply.afterTc.blockedUids
                 val remainingOwnedBlocked = ownedSet.intersect(reply.afterTc.blockedUids)
                 val allMatch = if (rule.initialEnabled) remainingOwnedBlocked.isEmpty() else primaryActualDenied == expectedDenied
                 if (reply.afterTc.readable && reply.afterPkgEnabled == rule.initialEnabled && allMatch) {
-                    val clearedLegacy = if (reply.beforeTc.readable) {
-                        (reply.beforeTc.blockedUids - reply.afterTc.blockedUids).count {
-                            it !in ownedSet && FirewallSafetyPolicy.appIdOf(it) == rule.effectiveAppId
-                        }
+                    val allOwnedNow = FirewallSafetyPolicy.allOwnedUids(store.ownedRules)
+                    val unexpectedRemoved = if (reply.beforeTc.readable) {
+                        (reply.beforeTc.blockedUids - reply.afterTc.blockedUids).count { it !in allOwnedNow }
                     } else 0
-                    val detail = buildString {
-                        append("reason=").append(reason).append(",uids=").append(ownedSet.size)
-                        if (clearedLegacy > 0) append(",cleared_legacy_siblings=").append(clearedLegacy)
-                    }
+                    val detail = "reason=$reason,uids=${ownedSet.size}"
                     store = FirewallRuleEngine.recordRuleRemoved(store, rule.uid, rule.packageName, nowWall, "RESTORE", detail)
+                    if (unexpectedRemoved > 0) {
+                        store = store.withEvent(
+                            FirewallAuditEvent(
+                                nowWall, "UNEXPECTED_BPF_REMOVE", rule.packageName, rule.uid, "UNVERIFIED",
+                                "count=$unexpectedRemoved",
+                            ),
+                        )
+                    }
                     restored++
                 } else {
                     failed++
@@ -1331,7 +1371,7 @@ object FirewallController {
     suspend fun prepareForPackageChange(context: Context) = opMutex.withLock {
         val app = context.applicationContext ?: context
         tickerJob?.cancel()
-        runCatching { AutoDnsGuardClient.stopAndRestore(app, restoreBackground = false) }
+        runCatching { AutoDnsGuardClient.stopAndRestore(app, restoreBackground = true) }
         val outcome = restoreAllOwnedRulesLocked(app, reason = "module_update")
         // Keep user profiles, Modes & Routines shortcuts, Private DNS journal, and Auto-DNS rules across OTA updates.
         FirewallClient.disconnect()
@@ -1831,9 +1871,25 @@ object FirewallController {
         preProbe: FirewallProbeResult,
         initialStore: FirewallStoreState,
         needsEnableChain3: Boolean,
-    ): Pair<Boolean, Pair<FirewallStoreState, String>> {
+        liveTc: TrafficControllerSnapshot = preProbe.trafficController,
+    ): MutationOutcome {
         var store = initialStore
         val useUserFlag = preProbe.help.supportsUserFlag && preApp.userId != 0
+        val guardFailure = FirewallRuleEngine.checkPackageMutationGuard(
+            primaryUid = preApp.uid,
+            appId = preApp.appId,
+            wantBlocked = true,
+            useUserFlag = useUserFlag,
+            trafficController = liveTc,
+            ownedRules = store.ownedRules,
+        )
+        if (guardFailure != null) {
+            store = store.withEvent(
+                FirewallAuditEvent(System.currentTimeMillis(), "BLOCK_REFUSED", preApp.packageName, preApp.uid, "DENIED", guardFailure),
+            )
+            FirewallStore.save(app, store)
+            return MutationOutcome(false, store, guardFailure, liveTc)
+        }
         val initialPkgState = FirewallClient.readPackageFirewallState(
             app, preApp.packageName, preApp.userId, preApp.uid, useUserFlag,
         )
@@ -1864,7 +1920,7 @@ object FirewallController {
             FirewallAuditEvent(nowMs, "BLOCK_PENDING", preApp.packageName, preApp.uid, "JOURNALED", "enable_chain3=$needsEnableChain3"),
         )
         if (FirewallStore.save(app, walStore).isFailure) {
-            return false to (store to "journal_write_failed")
+            return MutationOutcome(false, store, "journal_write_failed", liveTc)
         }
         store = walStore
 
@@ -1879,7 +1935,8 @@ object FirewallController {
                     store
                 }.withEvent(FirewallAuditEvent(System.currentTimeMillis(), "ENABLE_CHAIN3", preApp.packageName, preApp.uid, "FAILED", detail))
                 FirewallStore.save(app, store)
-                return false to (store to detail)
+                val nextTc = enableReply?.afterTc?.takeIf { it.readable } ?: liveTc
+                return MutationOutcome(false, store, detail, nextTc)
             }
             activatedChain3Now = true
         }
@@ -1895,8 +1952,9 @@ object FirewallController {
                     FirewallStore.save(app, store)
                 }
             }
-            return false to (store to "service_unavailable")
+            return MutationOutcome(false, store, "service_unavailable", liveTc)
         }
+        val latestTc = if (reply.afterTc.readable) reply.afterTc else liveTc
 
         val verify = FirewallRuleEngine.verifyEffectiveState(
             uid = preApp.uid,
@@ -1906,16 +1964,18 @@ object FirewallController {
         )
         if (!verify.verified || verify.state != NetworkAccessState.BLOCKED) {
             var rollbackClean = false
+            var rollbackTc = latestTc
             if (activatedChain3Now && journalBeforeAction.ownedRules.isEmpty()) {
                 val rb = FirewallClient.setChain3Enabled(app, false)
                 rollbackClean = rb != null && rb.afterChain3 == false && preApp.uid !in rb.afterTc.blockedUids
+                if (rb != null && rb.afterTc.readable) rollbackTc = rb.afterTc
             }
             val base = if (rollbackClean && preApp.uid !in journalBeforeAction.ownedRules) journalBeforeAction else store
             store = base.withEvent(
                 FirewallAuditEvent(System.currentTimeMillis(), "BLOCK", preApp.packageName, preApp.uid, "UNVERIFIED", verify.detail),
             )
             FirewallStore.save(app, store)
-            return false to (store to "verification_failed:${verify.detail}")
+            return MutationOutcome(false, store, "verification_failed:${verify.detail}", rollbackTc)
         }
 
         // Compare readable before/after BPF maps to capture ONLY newly added sibling UIDs with the exact same appId.
@@ -1961,7 +2021,7 @@ object FirewallController {
             )
         }
         FirewallStore.save(app, store)
-        return true to (store to verify.detail)
+        return MutationOutcome(true, store, verify.detail, latestTc)
     }
 
     private suspend fun applySingleUidUnblockLocked(
@@ -1969,14 +2029,31 @@ object FirewallController {
         preApp: FirewallAppEntry,
         preProbe: FirewallProbeResult,
         initialStore: FirewallStoreState,
-    ): Pair<Boolean, Pair<FirewallStoreState, String>> {
+        liveTc: TrafficControllerSnapshot = preProbe.trafficController,
+    ): MutationOutcome {
         var store = initialStore
         val existingRule = store.ownedRules[preApp.uid]
         val ownedSet = existingRule?.allOwnedUids ?: setOf(preApp.uid)
         val useUserFlag = preProbe.help.supportsUserFlag && preApp.userId != 0
+        val guardFailure = FirewallRuleEngine.checkPackageMutationGuard(
+            primaryUid = preApp.uid,
+            appId = preApp.appId,
+            wantBlocked = false,
+            useUserFlag = useUserFlag,
+            trafficController = liveTc,
+            ownedRules = store.ownedRules,
+        )
+        if (guardFailure != null) {
+            store = store.withEvent(
+                FirewallAuditEvent(System.currentTimeMillis(), "ALLOW_REFUSED", preApp.packageName, preApp.uid, "DENIED", guardFailure),
+            )
+            FirewallStore.save(app, store)
+            return MutationOutcome(false, store, guardFailure, liveTc)
+        }
         val reply = FirewallClient.setPackageNetworkingEnabled(
             app, preApp.packageName, preApp.userId, preApp.uid, enabled = true, useUserFlag = useUserFlag,
-        ) ?: return false to (store to "service_unavailable")
+        ) ?: return MutationOutcome(false, store, "service_unavailable", liveTc)
+        val latestTc = if (reply.afterTc.readable) reply.afterTc else liveTc
 
         val verify = FirewallRuleEngine.verifyEffectiveState(
             uid = preApp.uid,
@@ -1989,7 +2066,7 @@ object FirewallController {
                 FirewallAuditEvent(System.currentTimeMillis(), "ALLOW", preApp.packageName, preApp.uid, "UNVERIFIED", verify.detail),
             )
             FirewallStore.save(app, store)
-            return false to (store to "verification_failed:${verify.detail}")
+            return MutationOutcome(false, store, "verification_failed:${verify.detail}", latestTc)
         }
         val stillBlockedOwned = ownedSet.intersect(reply.afterTc.blockedUids)
         if (stillBlockedOwned.isNotEmpty() && existingRule != null) {
@@ -2002,28 +2079,35 @@ object FirewallController {
                 detail = detail,
             )
             FirewallStore.save(app, store)
-            return false to (store to detail)
+            return MutationOutcome(false, store, detail, latestTc)
         }
-        val clearedSameAppUnverified = if (reply.beforeTc.readable && reply.afterTc.readable) {
-            (reply.beforeTc.blockedUids - reply.afterTc.blockedUids).count {
-                it !in ownedSet && FirewallSafetyPolicy.appIdOf(it) == preApp.appId
-            }
+        val allOwnedNow = FirewallSafetyPolicy.allOwnedUids(store.ownedRules)
+        val unexpectedRemoved = if (reply.beforeTc.readable && reply.afterTc.readable) {
+            (reply.beforeTc.blockedUids - reply.afterTc.blockedUids).count { it !in allOwnedNow }
         } else {
             0
-        }
-        val removeDetail = buildString {
-            append("uids=").append(ownedSet.size)
-            if (clearedSameAppUnverified > 0) append(",cleared_legacy_siblings=").append(clearedSameAppUnverified)
         }
         store = FirewallRuleEngine.recordRuleRemoved(
             store = store,
             uid = preApp.uid,
             packageName = preApp.packageName,
             nowMs = System.currentTimeMillis(),
-            detail = removeDetail,
+            detail = "uids=${ownedSet.size}",
         )
+        if (unexpectedRemoved > 0) {
+            store = store.withEvent(
+                FirewallAuditEvent(
+                    System.currentTimeMillis(),
+                    "UNEXPECTED_BPF_REMOVE",
+                    preApp.packageName,
+                    preApp.uid,
+                    "UNVERIFIED",
+                    "count=$unexpectedRemoved",
+                ),
+            )
+        }
         FirewallStore.save(app, store)
-        return true to (store to verify.detail)
+        return MutationOutcome(true, store, verify.detail, latestTc)
     }
 
     private suspend fun maybeDisableChain3IfEmptyLocked(

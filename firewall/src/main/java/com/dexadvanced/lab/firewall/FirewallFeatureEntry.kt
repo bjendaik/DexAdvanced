@@ -107,10 +107,12 @@ class FirewallFeatureEntry : ModularFeature {
                     value = stringResource(
                         if (ready) R.string.fw_overview_ready else R.string.fw_overview_unavailable,
                     ),
+                    tooltip = stringResource(R.string.fw_tip_status),
                 ),
                 OverviewItem(
                     label = stringResource(R.string.fw_overview_blocked),
                     value = state.blockedCount.toString(),
+                    tooltip = stringResource(R.string.fw_tip_blocked_count),
                 ),
             ),
             openPageLabel = stringResource(R.string.fw_overview_open),

@@ -51,6 +51,7 @@ internal fun ProfilesLayout(
     isWide: Boolean,
     borderColor: Color,
     isBusy: Boolean,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onCreate: (String) -> Unit,
     onRename: (String, String) -> Unit,
     onEditApps: (FirewallProfile) -> Unit,
@@ -115,14 +116,16 @@ internal fun ProfilesLayout(
                         label = { Text(stringResource(R.string.fw_profile_name_hint)) },
                         modifier = Modifier.weight(1f),
                     )
-                    Button(
-                        enabled = !isBusy && newName.trim().isNotEmpty(),
-                        onClick = {
-                            onCreate(newName.trim())
-                            newName = ""
-                        },
-                    ) {
-                        Text(stringResource(R.string.fw_action_create))
+                    tooltip(stringResource(R.string.fw_tip_profile_create)) {
+                        Button(
+                            enabled = !isBusy && newName.trim().isNotEmpty(),
+                            onClick = {
+                                onCreate(newName.trim())
+                                newName = ""
+                            },
+                        ) {
+                            Text(stringResource(R.string.fw_action_create))
+                        }
                     }
                 }
             }
@@ -145,6 +148,7 @@ internal fun ProfilesLayout(
                     isActive = store.activeProfileId == null,
                     borderColor = borderColor,
                     enabled = !isBusy,
+                    tooltip = tooltip,
                     onApply = { onApply(null) },
                 )
 
@@ -169,6 +173,7 @@ internal fun ProfilesLayout(
                                             borderColor = borderColor,
                                             enabled = !isBusy,
                                             anchorDnsButton = rowIdx == 0 && colIdx == 0,
+                                            tooltip = tooltip,
                                             onApply = { onApply(profile.id) },
                                             onEditApps = { onEditApps(profile) },
                                             onEditDns = { onEditDns(profile) },
@@ -191,6 +196,7 @@ internal fun ProfilesLayout(
                                 borderColor = borderColor,
                                 enabled = !isBusy,
                                 anchorDnsButton = idx == 0,
+                                tooltip = tooltip,
                                 onApply = { onApply(profile.id) },
                                 onEditApps = { onEditApps(profile) },
                                 onEditDns = { onEditDns(profile) },
@@ -211,6 +217,7 @@ private fun DefaultProfileItemCard(
     isActive: Boolean,
     borderColor: Color,
     enabled: Boolean,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onApply: () -> Unit,
 ) {
     Surface(
@@ -237,10 +244,14 @@ private fun DefaultProfileItemCard(
                 )
             }
             if (isActive) {
-                ActiveProfileBadge()
+                tooltip(stringResource(R.string.fw_tip_profile_active)) {
+                    ActiveProfileBadge()
+                }
             } else {
-                OutlinedButton(onClick = onApply, enabled = enabled) {
-                    Text(stringResource(R.string.fw_action_apply))
+                tooltip(stringResource(R.string.fw_tip_profile_apply_default)) {
+                    OutlinedButton(onClick = onApply, enabled = enabled) {
+                        Text(stringResource(R.string.fw_action_apply))
+                    }
                 }
             }
         }
@@ -255,6 +266,7 @@ private fun ProfileItemCard(
     borderColor: Color,
     enabled: Boolean,
     anchorDnsButton: Boolean,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onApply: () -> Unit,
     onEditApps: () -> Unit,
     onEditDns: () -> Unit,
@@ -306,7 +318,9 @@ private fun ProfileItemCard(
                     )
                 }
                 if (isActive) {
-                    ActiveProfileBadge()
+                    tooltip(stringResource(R.string.fw_tip_profile_active)) {
+                        ActiveProfileBadge()
+                    }
                 }
             }
             FlowRow(
@@ -314,37 +328,49 @@ private fun ProfileItemCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (!isActive) {
-                    Button(onClick = onApply, enabled = enabled) {
-                        Text(stringResource(R.string.fw_action_apply))
+                    tooltip(stringResource(R.string.fw_tip_profile_apply)) {
+                        Button(onClick = onApply, enabled = enabled) {
+                            Text(stringResource(R.string.fw_action_apply))
+                        }
                     }
                 }
-                OutlinedButton(onClick = onEditApps, enabled = enabled) {
-                    Text(stringResource(R.string.fw_action_edit_apps))
+                tooltip(stringResource(R.string.fw_tip_profile_edit_apps)) {
+                    OutlinedButton(onClick = onEditApps, enabled = enabled) {
+                        Text(stringResource(R.string.fw_action_edit_apps))
+                    }
                 }
-                OutlinedButton(
-                    onClick = onEditDns,
-                    enabled = enabled,
-                    modifier = if (anchorDnsButton) Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_PROFILE_DNS) else Modifier,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_fw_dns),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.fw_dns_short_label))
+                tooltip(stringResource(R.string.fw_tip_profile_dns)) {
+                    OutlinedButton(
+                        onClick = onEditDns,
+                        enabled = enabled,
+                        modifier = if (anchorDnsButton) Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_PROFILE_DNS) else Modifier,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_fw_dns),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.fw_dns_short_label))
+                    }
                 }
-                TextButton(onClick = onRename, enabled = enabled) {
-                    Text(stringResource(R.string.fw_action_rename))
+                tooltip(stringResource(R.string.fw_tip_profile_rename)) {
+                    TextButton(onClick = onRename, enabled = enabled) {
+                        Text(stringResource(R.string.fw_action_rename))
+                    }
                 }
-                TextButton(onClick = onDuplicate, enabled = enabled) {
-                    Text(stringResource(R.string.fw_action_duplicate))
+                tooltip(stringResource(R.string.fw_tip_profile_duplicate)) {
+                    TextButton(onClick = onDuplicate, enabled = enabled) {
+                        Text(stringResource(R.string.fw_action_duplicate))
+                    }
                 }
-                TextButton(onClick = onDelete, enabled = enabled) {
-                    Text(
-                        text = stringResource(R.string.fw_action_delete),
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                tooltip(stringResource(R.string.fw_tip_profile_delete)) {
+                    TextButton(onClick = onDelete, enabled = enabled) {
+                        Text(
+                            text = stringResource(R.string.fw_action_delete),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
         }
@@ -376,6 +402,7 @@ internal fun ModesRoutinesLayout(
     state: FirewallUiState,
     isWide: Boolean,
     borderColor: Color,
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onUpdateConfig: ((RoutineIntegrationConfig) -> RoutineIntegrationConfig) -> Unit,
     onUpsertDnsShortcut: (PrivateDnsPreset, String, Boolean) -> Unit,
     onGoToProfiles: () -> Unit,
@@ -469,6 +496,8 @@ internal fun ModesRoutinesLayout(
                     label = stringResource(R.string.fw_routines_master_enable),
                     checked = cfg.enabled,
                     enabled = state.shortcutAvailable,
+                    tooltipText = stringResource(R.string.fw_tip_routines_master),
+                    tooltip = tooltip,
                     onCheckedChange = { enabled -> onUpdateConfig { it.copy(enabled = enabled) } },
                 )
 
@@ -478,6 +507,8 @@ internal fun ModesRoutinesLayout(
                     label = stringResource(R.string.fw_routines_firewall_toggle),
                     checked = cfg.allowFirewallShortcut,
                     enabled = cfg.enabled && state.shortcutAvailable,
+                    tooltipText = stringResource(R.string.fw_tip_routines_firewall),
+                    tooltip = tooltip,
                     onCheckedChange = { v -> onUpdateConfig { it.copy(allowFirewallShortcut = v) } },
                 )
             }
@@ -509,22 +540,27 @@ internal fun ModesRoutinesLayout(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedButton(onClick = onGoToProfiles) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_fw_profile),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.fw_tab_profiles))
+                    tooltip(stringResource(R.string.fw_tip_tab_profiles)) {
+                        OutlinedButton(onClick = onGoToProfiles) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_fw_profile),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.fw_tab_profiles))
+                        }
                     }
                 } else {
+                    val profileRoutineTip = stringResource(R.string.fw_tip_routines_profile)
                     state.store.profiles.forEach { profile ->
                         val enabledForProfile = profile.id !in cfg.disabledProfileIds
                         RoutineSectionToggleRow(
                             label = profile.name,
                             checked = enabledForProfile,
                             enabled = cfg.enabled && state.shortcutAvailable,
+                            tooltipText = profileRoutineTip,
+                            tooltip = tooltip,
                             onCheckedChange = { v ->
                                 onUpdateConfig { c ->
                                     c.copy(
@@ -580,12 +616,15 @@ internal fun ModesRoutinesLayout(
                 }
 
                 val entriesByKey = cfg.dnsShortcuts.associateBy { it.key }
+                val dnsRoutineTip = stringResource(R.string.fw_tip_routines_dns)
                 PrivateDnsPolicy.defaultRoutinePresetKeys().forEach { preset ->
                     val entry = entriesByKey[preset.key]
                     RoutineSectionToggleRow(
                         label = dnsPresetDisplayName(preset),
                         checked = entry?.enabled == true,
                         enabled = cfg.enabled && state.shortcutAvailable,
+                        tooltipText = dnsRoutineTip,
+                        tooltip = tooltip,
                         onCheckedChange = { enabled -> onUpsertDnsShortcut(preset, "", enabled) },
                     )
                 }
@@ -602,6 +641,8 @@ internal fun ModesRoutinesLayout(
                             label = dnsPresetDisplayName(preset),
                             checked = entry?.enabled == true,
                             enabled = cfg.enabled && state.shortcutAvailable,
+                            tooltipText = dnsRoutineTip,
+                            tooltip = tooltip,
                             onCheckedChange = { enabled -> onUpsertDnsShortcut(preset, host, enabled) },
                         )
                     }
@@ -642,6 +683,8 @@ private fun RoutineSectionToggleRow(
     label: String,
     checked: Boolean,
     enabled: Boolean,
+    tooltipText: String = "",
+    tooltip: @Composable (String, @Composable () -> Unit) -> Unit = { _, content -> content() },
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -657,6 +700,8 @@ private fun RoutineSectionToggleRow(
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+        tooltip(tooltipText) {
+            Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+        }
     }
 }
