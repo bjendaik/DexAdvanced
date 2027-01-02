@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,8 +61,6 @@ import com.dexadvanced.bridge.HostContext
 import com.dexadvanced.bridge.tutorialAnchor
 import com.dexadvanced.shizuku.ShizukuStatus
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 private val CARD_BORDER_LIGHT = Color(0xFFCBD5E1)
@@ -157,12 +154,25 @@ internal fun FirewallPanel(
         )
     }
 
+    fun handleToggle(app: FirewallAppEntry, wantBlocked: Boolean) {
+        scope.launch {
+            val res = FirewallController.toggleApp(context, app.packageName, wantBlocked)
+            val msg = when {
+                res.success && wantBlocked -> context.getString(R.string.fw_msg_blocked_ok, app.label)
+                res.success && !wantBlocked -> context.getString(R.string.fw_msg_allowed_ok, app.label)
+                else -> context.getString(R.string.fw_msg_action_failed, res.detail)
+            }
+            host.showMessage(msg)
+        }
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
         contentAlignment = Alignment.TopCenter,
     ) {
+        val isWide = maxWidth >= TWO_COLUMN_BREAKPOINT
         val horizontalPadding = if (maxWidth >= 680.dp) 32.dp else 18.dp
         Column(
             modifier = Modifier
@@ -173,187 +183,144 @@ internal fun FirewallPanel(
         ) {
             heading()
 
-            // Top responsive two-column area on DeX / wide windows, single column on phone.
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                if (maxWidth >= TWO_COLUMN_BREAKPOINT) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(COLUMN_HORIZONTAL_SPACING),
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING),
-                        ) {
-                            StatusSummaryCard(
-                                state = state,
-                                shizuku = shizuku,
-                                dark = dark,
-                                borderColor = cardBorder,
-                                onRefresh = { FirewallController.refreshAsync(context) },
-                                onRestoreAll = { showRestoreConfirm = true },
-                                onManageShizuku = { host.manageShizuku() },
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING),
-                        ) {
-                            RecoveryJournalCard(
-                                state = state,
-                                dark = dark,
-                                borderColor = cardBorder,
-                            )
-                        }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING),
-                    ) {
-                        StatusSummaryCard(
-                            state = state,
-                            shizuku = shizuku,
-                            dark = dark,
-                            borderColor = cardBorder,
-                            onRefresh = { FirewallController.refreshAsync(context) },
-                            onRestoreAll = { showRestoreConfirm = true },
-                            onManageShizuku = { host.manageShizuku() },
-                        )
-                        RecoveryJournalCard(
-                            state = state,
-                            dark = dark,
-                            borderColor = cardBorder,
-                        )
-                    }
-                }
-            }
-
-            // Apps list card (spans full width for comfortable reading on phone and DeX).
-            FirewallCard(
-                title = stringResource(R.string.fw_section_apps),
+            // Compact single-row status card; shows warnings ONLY on actual errors or missing permissions.
+            CompactStatusCard(
+                state = state,
+                shizuku = shizuku,
+                dark = dark,
                 borderColor = cardBorder,
-                trailing = {
-                    if (state.isBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        StatePill(
-                            text = "${filteredApps.size} / ${state.apps.size}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            background = MaterialTheme.colorScheme.surfaceVariant,
-                        )
-                    }
-                },
+                onRefresh = { FirewallController.refreshAsync(context) },
+                onRestoreAll = { showRestoreConfirm = true },
+                onManageShizuku = { host.manageShizuku() },
+            )
+
+            // Primary apps card: search, filters, and per-app switches.
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(CARD_CORNER),
+                border = BorderStroke(CARD_BORDER_WIDTH, cardBorder),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             ) {
-                OutlinedTextField(
-                    value = state.searchQuery,
-                    onValueChange = FirewallController::updateSearchQuery,
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .tutorialAnchor(FirewallTutorial.ANCHOR_SEARCH),
-                    singleLine = true,
-                    placeholder = { Text(stringResource(R.string.fw_search_hint)) },
-                    leadingIcon = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_fw_search),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    trailingIcon = {
-                        if (state.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { FirewallController.updateSearchQuery("") }) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_fw_close),
-                                    contentDescription = stringResource(R.string.fw_cd_clear_search),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    },
-                )
-
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(
-                    modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_FILTERS),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(CARD_PADDING),
+                    verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING),
                 ) {
-                    FilterChip(
-                        selected = state.filter == FirewallAppFilter.ALL,
-                        onClick = { FirewallController.updateFilter(FirewallAppFilter.ALL) },
-                        label = { Text(stringResource(R.string.fw_filter_all, state.apps.size)) },
-                    )
-                    FilterChip(
-                        selected = state.filter == FirewallAppFilter.BLOCKED,
-                        onClick = { FirewallController.updateFilter(FirewallAppFilter.BLOCKED) },
-                        label = { Text(stringResource(R.string.fw_filter_blocked, blockedCount)) },
-                    )
-                    FilterChip(
-                        selected = state.filter == FirewallAppFilter.ALLOWED,
-                        onClick = { FirewallController.updateFilter(FirewallAppFilter.ALLOWED) },
-                        label = { Text(stringResource(R.string.fw_filter_allowed, allowedCount)) },
-                    )
-                }
-
-                HorizontalDivider(color = cardBorder.copy(alpha = 0.6f))
-
-                if (state.apps.isEmpty() && state.isBusy) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE)
-                            .tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE)
-                            .padding(vertical = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text(
-                            stringResource(R.string.fw_apps_loading),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (isWide) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(COLUMN_HORIZONTAL_SPACING),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SearchField(
+                                query = state.searchQuery,
+                                onQueryChange = FirewallController::updateSearchQuery,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .tutorialAnchor(FirewallTutorial.ANCHOR_SEARCH),
+                            )
+                            FilterChipsRow(
+                                activeFilter = state.filter,
+                                totalCount = state.apps.size,
+                                blockedCount = blockedCount,
+                                allowedCount = allowedCount,
+                                onSelect = FirewallController::updateFilter,
+                                modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_FILTERS),
+                            )
+                        }
+                    } else {
+                        SearchField(
+                            query = state.searchQuery,
+                            onQueryChange = FirewallController::updateSearchQuery,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tutorialAnchor(FirewallTutorial.ANCHOR_SEARCH),
+                        )
+                        FilterChipsRow(
+                            activeFilter = state.filter,
+                            totalCount = state.apps.size,
+                            blockedCount = blockedCount,
+                            allowedCount = allowedCount,
+                            onSelect = FirewallController::updateFilter,
+                            modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_FILTERS),
                         )
                     }
-                } else if (filteredApps.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.fw_apps_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE)
-                            .tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE)
-                            .padding(vertical = 12.dp),
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        filteredApps.forEachIndexed { index, app ->
-                            val isRowBusy = state.busyPackage == app.packageName
-                            val switchEnabled = controlsEnabled && !app.isProtected && !isRowBusy
-                            AppRuleRow(
-                                app = app,
-                                dark = dark,
-                                borderColor = cardBorder,
-                                switchEnabled = switchEnabled,
-                                isBusy = isRowBusy,
-                                isTourTarget = index == 0,
-                                onToggle = { wantBlocked ->
-                                    scope.launch {
-                                        val res = FirewallController.toggleApp(context, app.packageName, wantBlocked)
-                                        val msg = when {
-                                            res.success && wantBlocked ->
-                                                context.getString(R.string.fw_msg_blocked_ok, app.label)
-                                            res.success && !wantBlocked ->
-                                                context.getString(R.string.fw_msg_allowed_ok, app.label)
-                                            else ->
-                                                context.getString(R.string.fw_msg_action_failed, res.detail)
-                                        }
-                                        host.showMessage(msg)
-                                    }
-                                },
+
+                    HorizontalDivider(color = cardBorder.copy(alpha = 0.6f))
+
+                    if (state.apps.isEmpty() && state.isBusy) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE)
+                                .tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE)
+                                .padding(vertical = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Text(
+                                stringResource(R.string.fw_apps_loading),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                    } else if (filteredApps.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.fw_apps_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE)
+                                .tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE)
+                                .padding(vertical = 12.dp),
+                        )
+                    } else if (isWide) {
+                        // Two-column responsive app grid on Samsung DeX / wide windows.
+                        Column(verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING)) {
+                            filteredApps.chunked(2).forEachIndexed { rowIdx, pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(COLUMN_HORIZONTAL_SPACING),
+                                ) {
+                                    pair.forEachIndexed { colIdx, app ->
+                                        val isRowBusy = state.busyPackage == app.packageName
+                                        val switchEnabled = controlsEnabled && !app.isProtected && !isRowBusy
+                                        Box(Modifier.weight(1f)) {
+                                            AppRuleRow(
+                                                app = app,
+                                                dark = dark,
+                                                borderColor = cardBorder,
+                                                switchEnabled = switchEnabled,
+                                                isBusy = isRowBusy,
+                                                isTourTarget = rowIdx == 0 && colIdx == 0,
+                                                onToggle = { wantBlocked -> handleToggle(app, wantBlocked) },
+                                            )
+                                        }
+                                    }
+                                    if (pair.size == 1) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        // Single-column layout on phone.
+                        Column(verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING)) {
+                            filteredApps.forEachIndexed { index, app ->
+                                val isRowBusy = state.busyPackage == app.packageName
+                                val switchEnabled = controlsEnabled && !app.isProtected && !isRowBusy
+                                AppRuleRow(
+                                    app = app,
+                                    dark = dark,
+                                    borderColor = cardBorder,
+                                    switchEnabled = switchEnabled,
+                                    isBusy = isRowBusy,
+                                    isTourTarget = index == 0,
+                                    onToggle = { wantBlocked -> handleToggle(app, wantBlocked) },
+                                )
+                            }
                         }
                     }
                 }
@@ -362,8 +329,9 @@ internal fun FirewallPanel(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StatusSummaryCard(
+private fun CompactStatusCard(
     state: FirewallUiState,
     shizuku: ShizukuStatus,
     dark: Boolean,
@@ -377,265 +345,208 @@ private fun StatusSummaryCard(
     val errColor = if (dark) COLOR_BLOCKED_DARK else COLOR_BLOCKED_LIGHT
     val warnColor = if (dark) COLOR_WARN_DARK else COLOR_WARN_LIGHT
 
-    val supportBannerColor = when {
-        probe.supportState == FirewallSupportState.READY && !state.store.corrupted -> okColor
+    val isReady = probe.supportState == FirewallSupportState.READY && !state.store.corrupted
+    val statusColor = when {
+        isReady -> okColor
         probe.supportState == FirewallSupportState.PROBING -> MaterialTheme.colorScheme.primary
         else -> warnColor
     }
-
-    val supportMessage = when (probe.supportState) {
-        FirewallSupportState.PROBING -> stringResource(R.string.fw_support_probing)
-        FirewallSupportState.READY -> stringResource(R.string.fw_support_ready)
-        FirewallSupportState.SHIZUKU_DISCONNECTED -> stringResource(R.string.fw_support_shizuku_disconnected)
-        FirewallSupportState.SHIZUKU_PERMISSION_NEEDED -> stringResource(R.string.fw_support_shizuku_permission)
-        FirewallSupportState.SHIZUKU_UNSUPPORTED_VERSION -> stringResource(R.string.fw_support_shizuku_version)
-        FirewallSupportState.SHIZUKU_UNSUPPORTED_UID -> stringResource(R.string.fw_support_shizuku_uid)
-        FirewallSupportState.SHIZUKU_UNAVAILABLE -> stringResource(R.string.fw_support_shizuku_unavailable)
-        FirewallSupportState.SERVICE_BIND_FAILED -> stringResource(R.string.fw_support_bind_failed, probe.detail)
-        FirewallSupportState.COMMANDS_UNSUPPORTED -> stringResource(R.string.fw_support_commands_unsupported)
-        FirewallSupportState.CHAIN_STATE_UNREADABLE -> stringResource(R.string.fw_support_chain_unreadable)
-        FirewallSupportState.TRAFFIC_CONTROLLER_UNREADABLE -> stringResource(R.string.fw_support_tc_unreadable)
-        FirewallSupportState.FOREIGN_RULES_CONFLICT ->
-            stringResource(R.string.fw_support_foreign_conflict, probe.foreignBlockedUids.size)
+    val statusLabel = when {
+        state.store.corrupted -> stringResource(R.string.fw_overview_unavailable)
+        probe.supportState == FirewallSupportState.READY -> stringResource(R.string.fw_overview_ready)
+        probe.supportState == FirewallSupportState.PROBING -> "…"
+        else -> stringResource(R.string.fw_overview_unavailable)
     }
 
-    FirewallCard(
-        title = stringResource(R.string.fw_section_status),
-        borderColor = borderColor,
-        trailing = {
-            val pillLabel = when (probe.supportState) {
-                FirewallSupportState.READY -> stringResource(R.string.fw_overview_ready)
-                FirewallSupportState.PROBING -> "…"
-                else -> stringResource(R.string.fw_overview_unavailable)
-            }
-            StatePill(
-                text = pillLabel,
-                color = supportBannerColor,
-                background = supportBannerColor.copy(alpha = 0.14f),
-            )
-        },
+    val errorWarningText: String? = when {
+        state.store.corrupted -> stringResource(R.string.fw_notice_corrupted_journal)
+        probe.supportState == FirewallSupportState.READY || probe.supportState == FirewallSupportState.PROBING -> null
+        probe.supportState == FirewallSupportState.SHIZUKU_DISCONNECTED ->
+            stringResource(R.string.fw_support_shizuku_disconnected)
+        probe.supportState == FirewallSupportState.SHIZUKU_PERMISSION_NEEDED ->
+            stringResource(R.string.fw_support_shizuku_permission)
+        probe.supportState == FirewallSupportState.SHIZUKU_UNSUPPORTED_VERSION ->
+            stringResource(R.string.fw_support_shizuku_version)
+        probe.supportState == FirewallSupportState.SHIZUKU_UNSUPPORTED_UID ->
+            stringResource(R.string.fw_support_shizuku_uid)
+        probe.supportState == FirewallSupportState.SHIZUKU_UNAVAILABLE ->
+            stringResource(R.string.fw_support_shizuku_unavailable)
+        probe.supportState == FirewallSupportState.SERVICE_BIND_FAILED ->
+            stringResource(R.string.fw_support_bind_failed, probe.detail)
+        probe.supportState == FirewallSupportState.COMMANDS_UNSUPPORTED ->
+            stringResource(R.string.fw_support_commands_unsupported)
+        probe.supportState == FirewallSupportState.CHAIN_STATE_UNREADABLE ->
+            stringResource(R.string.fw_support_chain_unreadable)
+        probe.supportState == FirewallSupportState.TRAFFIC_CONTROLLER_UNREADABLE ->
+            stringResource(R.string.fw_support_tc_unreadable)
+        probe.supportState == FirewallSupportState.FOREIGN_RULES_CONFLICT ->
+            stringResource(R.string.fw_support_foreign_conflict, probe.foreignBlockedUids.size)
+        else -> null
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(CARD_CORNER),
+        border = BorderStroke(CARD_BORDER_WIDTH, borderColor),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
-        // Support banner
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = supportBannerColor.copy(alpha = 0.10f),
-            border = BorderStroke(1.dp, supportBannerColor.copy(alpha = 0.35f)),
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .tutorialAnchor(FirewallTutorial.ANCHOR_STATUS),
+                .padding(CARD_PADDING),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Single compact status + actions row.
             Row(
-                modifier = Modifier.padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Top,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tutorialAnchor(FirewallTutorial.ANCHOR_STATUS),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    painter = painterResource(
-                        if (probe.supportState == FirewallSupportState.READY) R.drawable.ic_fw_check
-                        else R.drawable.ic_fw_warning,
-                    ),
-                    contentDescription = null,
-                    tint = supportBannerColor,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = supportMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-
-        if (state.store.corrupted) {
-            NoticeBanner(stringResource(R.string.fw_notice_corrupted_journal), errColor)
-        }
-        if (state.bootResetDetected) {
-            NoticeBanner(stringResource(R.string.fw_notice_boot_reset), warnColor)
-        }
-        if (probe.foreignBlockedUids.isNotEmpty() && probe.chain3Enabled == true) {
-            NoticeBanner(
-                stringResource(R.string.fw_notice_foreign_active, probe.foreignBlockedUids.size),
-                warnColor,
-            )
-        }
-
-        KeyValueRow(
-            label = stringResource(R.string.fw_label_shizuku),
-            value = shizuku.getLabel(LocalContext.current),
-            modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_SHIZUKU),
-        )
-        KeyValueRow(
-            label = stringResource(R.string.fw_label_chain3),
-            value = when (probe.chain3Enabled) {
-                true -> stringResource(R.string.fw_state_on)
-                false -> stringResource(R.string.fw_state_off)
-                null -> stringResource(R.string.fw_state_unknown)
-            },
-        )
-        KeyValueRow(
-            label = stringResource(R.string.fw_label_bpf_map),
-            value = if (probe.trafficController.readable) {
-                stringResource(R.string.fw_state_readable, probe.trafficController.formatLabel)
-            } else {
-                stringResource(R.string.fw_state_unreadable)
-            },
-        )
-        KeyValueRow(
-            label = stringResource(R.string.fw_label_blocked_count),
-            value = state.blockedCount.toString(),
-        )
-        KeyValueRow(
-            label = stringResource(R.string.fw_label_owned_rules),
-            value = state.ownedRuleCount.toString(),
-        )
-        if (probe.androidSdk > 0) {
-            KeyValueRow(
-                label = stringResource(R.string.fw_label_firmware),
-                value = if (probe.oneUiPlatform > 0) {
-                    "SDK ${probe.androidSdk} · One UI ${probe.oneUiPlatform}"
-                } else {
-                    "SDK ${probe.androidSdk}"
-                },
-            )
-        }
-
-        Text(
-            text = stringResource(R.string.fw_notice_no_boot_reapply),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = stringResource(R.string.fw_notice_privacy),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        @OptIn(ExperimentalLayoutApi::class)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedButton(
-                onClick = onRefresh,
-                enabled = !state.isBusy,
-                modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_REFRESH),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_fw_refresh),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.fw_action_refresh))
-            }
-            Button(
-                onClick = onRestoreAll,
-                enabled = !state.isBusy && (state.ownedRuleCount > 0 || state.store.moduleActivatedChain3),
-                modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_RESTORE),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_fw_restore),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.fw_action_restore_all))
-            }
-            if (shizuku != ShizukuStatus.READY) {
-                OutlinedButton(onClick = onManageShizuku) {
-                    Text(stringResource(R.string.fw_action_manage_shizuku))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    StatePill(
+                        text = statusLabel,
+                        color = statusColor,
+                        background = statusColor.copy(alpha = 0.14f),
+                    )
+                    Text(
+                        text = stringResource(R.string.fw_status_blocked_summary, state.blockedCount),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (state.isBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    }
                 }
+                Spacer(Modifier.width(12.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onRefresh,
+                        enabled = !state.isBusy,
+                        modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_REFRESH),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_fw_refresh),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.fw_action_refresh))
+                    }
+                    Button(
+                        onClick = onRestoreAll,
+                        enabled = !state.isBusy && (state.ownedRuleCount > 0 || state.store.moduleActivatedChain3),
+                        modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_RESTORE),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_fw_restore),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.fw_action_restore_all))
+                    }
+                }
+            }
+
+            // Show warnings strictly when an actual error, permission issue, reboot reset, or conflict exists.
+            if (errorWarningText != null) {
+                WarningBanner(
+                    text = errorWarningText,
+                    color = if (state.store.corrupted) errColor else warnColor,
+                    actionLabel = if (shizuku != ShizukuStatus.READY) stringResource(R.string.fw_action_manage_shizuku) else null,
+                    onAction = if (shizuku != ShizukuStatus.READY) onManageShizuku else null,
+                )
+            }
+            if (state.bootResetDetected) {
+                WarningBanner(text = stringResource(R.string.fw_notice_boot_reset), color = warnColor)
+            }
+            if (probe.foreignBlockedUids.isNotEmpty() && probe.chain3Enabled == true) {
+                WarningBanner(
+                    text = stringResource(R.string.fw_notice_foreign_active, probe.foreignBlockedUids.size),
+                    color = warnColor,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun RecoveryJournalCard(
-    state: FirewallUiState,
-    dark: Boolean,
-    borderColor: Color,
+private fun SearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val formatter = remember { SimpleDateFormat("HH:mm:ss dd/MM", Locale.getDefault()) }
-    val okColor = if (dark) COLOR_ALLOWED_DARK else COLOR_ALLOWED_LIGHT
-    val warnColor = if (dark) COLOR_WARN_DARK else COLOR_WARN_LIGHT
-    val errColor = if (dark) COLOR_BLOCKED_DARK else COLOR_BLOCKED_LIGHT
-
-    FirewallCard(
-        title = stringResource(R.string.fw_section_journal),
-        borderColor = borderColor,
-        trailing = {
-            StatePill(
-                text = state.store.events.size.toString(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                background = MaterialTheme.colorScheme.surfaceVariant,
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = modifier,
+        singleLine = true,
+        placeholder = { Text(stringResource(R.string.fw_search_hint)) },
+        leadingIcon = {
+            Icon(
+                painter = painterResource(R.drawable.ic_fw_search),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
             )
         },
-    ) {
-        if (state.store.events.isEmpty()) {
-            Text(
-                text = stringResource(R.string.fw_journal_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                state.store.events.take(8).forEach { ev ->
-                    val statusColor = when (ev.result) {
-                        "VERIFIED", "CLEARED_ON_REBOOT" -> okColor
-                        "SAFE_KEEP" -> warnColor
-                        else -> errColor
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = ev.action,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    text = ev.result,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = statusColor,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                            if (ev.packageName.isNotEmpty()) {
-                                Text(
-                                    text = ev.packageName,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            val ts = if (ev.timestampMs > 0L) formatter.format(Date(ev.timestampMs)) else ""
-                            val footer = listOf(ts, ev.detail).filter { it.isNotBlank() }.joinToString(" · ")
-                            if (footer.isNotEmpty()) {
-                                Text(
-                                    text = footer,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_fw_close),
+                        contentDescription = stringResource(R.string.fw_cd_clear_search),
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
-        }
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterChipsRow(
+    activeFilter: FirewallAppFilter,
+    totalCount: Int,
+    blockedCount: Int,
+    allowedCount: Int,
+    onSelect: (FirewallAppFilter) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        FilterChip(
+            selected = activeFilter == FirewallAppFilter.ALL,
+            onClick = { onSelect(FirewallAppFilter.ALL) },
+            label = { Text(stringResource(R.string.fw_filter_all, totalCount)) },
+        )
+        FilterChip(
+            selected = activeFilter == FirewallAppFilter.BLOCKED,
+            onClick = { onSelect(FirewallAppFilter.BLOCKED) },
+            label = { Text(stringResource(R.string.fw_filter_blocked, blockedCount)) },
+        )
+        FilterChip(
+            selected = activeFilter == FirewallAppFilter.ALLOWED,
+            onClick = { onSelect(FirewallAppFilter.ALLOWED) },
+            label = { Text(stringResource(R.string.fw_filter_allowed, allowedCount)) },
+        )
     }
 }
 
@@ -738,7 +649,7 @@ private fun AppRuleRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${app.packageName} · UID ${app.uid}",
+                    text = app.packageName,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -802,6 +713,8 @@ private fun AppRuleRow(
                         text = protectionLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (app.lastError.isNotEmpty()) {
@@ -828,78 +741,41 @@ private fun AppRuleRow(
 }
 
 @Composable
-private fun FirewallCard(
-    title: String,
-    borderColor: Color,
-    trailing: (@Composable () -> Unit)? = null,
-    content: @Composable () -> Unit,
+private fun WarningBanner(
+    text: String,
+    color: Color,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(CARD_CORNER),
-        border = BorderStroke(CARD_BORDER_WIDTH, borderColor),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(CARD_PADDING),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (trailing != null) trailing()
-            }
-            content()
-        }
-    }
-}
-
-@Composable
-private fun KeyValueRow(label: String, value: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun NoticeBanner(text: String, color: Color) {
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = color.copy(alpha = 0.10f),
         border = BorderStroke(1.dp, color.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
+        Row(
             modifier = Modifier.padding(10.dp),
-        )
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_fw_warning),
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            if (actionLabel != null && onAction != null) {
+                OutlinedButton(onClick = onAction) {
+                    Text(actionLabel)
+                }
+            }
+        }
     }
 }
 

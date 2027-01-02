@@ -7,46 +7,26 @@
     <string name="fw_overview_ready">Sẵn sàng</string>
     <string name="fw_overview_unavailable">Chưa sẵn sàng</string>
 
-    <string name="fw_section_status">Trạng thái &amp; Tương thích</string>
-    <string name="fw_section_controls">Quy tắc tường lửa</string>
-    <string name="fw_section_apps">Ứng dụng đã cài đặt</string>
-    <string name="fw_section_journal">Nhật ký phục hồi</string>
+    <string name="fw_status_blocked_summary">Đã chặn: %1$d</string>
 
-    <string name="fw_label_shizuku">Shizuku (UID 2000)</string>
-    <string name="fw_label_engine">Connectivity chain3</string>
-    <string name="fw_label_chain3">Công tắc chain3</string>
-    <string name="fw_label_blocked_count">Ứng dụng đang bị chặn</string>
-    <string name="fw_label_owned_rules">Quy tắc của module</string>
-    <string name="fw_label_bpf_map">Bản đồ UID BPF</string>
-    <string name="fw_label_firmware">Android / One UI</string>
-
-    <string name="fw_state_on">Đang bật</string>
-    <string name="fw_state_off">Đang tắt</string>
-    <string name="fw_state_unknown">Chưa xác minh</string>
     <string name="fw_state_allowed">Được phép</string>
     <string name="fw_state_blocked">Đã chặn</string>
     <string name="fw_state_unverified">Không xác minh được</string>
-    <string name="fw_state_readable">Đọc được (%1$s)</string>
-    <string name="fw_state_unreadable">Không đọc được</string>
 
-    <string name="fw_support_probing">Đang kiểm tra Shizuku và khả năng ConnectivityService…</string>
-    <string name="fw_support_ready">Đã hỗ trợ và xác minh qua Shizuku UID 2000 (không VPN, không root).</string>
     <string name="fw_support_shizuku_disconnected">Shizuku chưa chạy. Hãy khởi động Shizuku (ADB shell UID 2000) để bật điều khiển.</string>
     <string name="fw_support_shizuku_permission">Cần cấp quyền Shizuku để tiếp tục.</string>
     <string name="fw_support_shizuku_version">Yêu cầu Shizuku phiên bản 13 trở lên.</string>
     <string name="fw_support_shizuku_uid">Shizuku phải chạy ở chế độ ADB shell (UID 2000). Đã khóa điều khiển.</string>
     <string name="fw_support_shizuku_unavailable">Không xác định được trạng thái Shizuku.</string>
     <string name="fw_support_bind_failed">Không thể kết nối Firewall Shizuku UserService (%1$s).</string>
-    <string name="fw_support_commands_unsupported">Firmware chưa cung cấp đầy đủ lệnh chain3 (get/set-chain3-enabled, get/set-package-networking-enabled). Đã vô hiệu hóa điều khiển.</string>
-    <string name="fw_support_chain_unreadable">Không thể đọc an toàn trạng thái chain3 hiện tại. Đã vô hiệu hóa điều khiển.</string>
-    <string name="fw_support_tc_unreadable">Không thể đọc an toàn bản đồ UID trong dumpsys connectivity trafficcontroller. Đã khóa điều khiển để tránh ghi đè quy tắc có sẵn hoặc xác minh sai. Hãy xuất báo cáo lỗi TXT để kiểm tra đầu ra firmware.</string>
-    <string name="fw_support_foreign_conflict">Phát hiện %1$d quy tắc OEM_DENY_3 cũ không rõ nguồn gốc khi chain3 đang tắt. Đã chặn kích hoạt để không ghi đè quy tắc bên ngoài.</string>
+    <string name="fw_support_commands_unsupported">Firmware chưa cung cấp đầy đủ lệnh chain3. Đã khóa điều khiển.</string>
+    <string name="fw_support_chain_unreadable">Không thể đọc an toàn trạng thái chain3 hiện tại. Đã khóa điều khiển.</string>
+    <string name="fw_support_tc_unreadable">Không thể đọc an toàn dumpsys connectivity trafficcontroller. Đã khóa điều khiển.</string>
+    <string name="fw_support_foreign_conflict">Phát hiện %1$d quy tắc OEM_DENY_3 cũ không rõ nguồn gốc khi chain3 đang tắt. Đã chặn kích hoạt.</string>
 
-    <string name="fw_notice_no_boot_reapply">Bản DEV1 không tự động chặn lại ứng dụng sau khi khởi động lại thiết bị. Android sẽ xóa quy tắc chain3 khi reboot.</string>
-    <string name="fw_notice_boot_reset">Phát hiện thiết bị đã khởi động lại: quy tắc cũ của module đã bị Android xóa. Vui lòng kiểm tra hoặc khôi phục nhật ký.</string>
-    <string name="fw_notice_corrupted_journal">Nhật ký phục hồi bị hỏng. Đã khóa điều khiển để đảm bảo an toàn. Hãy xuất báo cáo lỗi TXT.</string>
-    <string name="fw_notice_foreign_active">Lưu ý: có %1$d quy tắc OEM_DENY_3 bên ngoài trên thiết bị. Module sẽ không sửa hoặc xóa các quy tắc này.</string>
-    <string name="fw_notice_privacy">Không dùng VPN, không root, không AccessibilityService, không đọc lưu lượng và không gửi dữ liệu ra ngoài thiết bị.</string>
+    <string name="fw_notice_boot_reset">Phát hiện thiết bị đã khởi động lại: quy tắc cũ đã bị Android xóa.</string>
+    <string name="fw_notice_corrupted_journal">Nhật ký phục hồi bị hỏng. Đã khóa điều khiển. Hãy xuất Báo cáo lỗi TXT.</string>
+    <string name="fw_notice_foreign_active">Có %1$d quy tắc OEM_DENY_3 bên ngoài và module sẽ không chạm tới.</string>
 
     <string name="fw_action_refresh">Làm mới</string>
     <string name="fw_action_restore_all">Khôi phục toàn bộ</string>
@@ -81,7 +61,6 @@
 
     <string name="fw_restore_dialog_title">Khôi phục toàn bộ quy tắc của module?</string>
     <string name="fw_restore_dialog_body">Thao tác này khôi phục %1$d quy tắc do Tường lửa ứng dụng tạo về trạng thái ban đầu. Quy tắc của hệ thống hoặc ứng dụng khác sẽ không bị chạm tới.</string>
-    <string name="fw_journal_empty">Chưa có sự kiện phục hồi nào được ghi lại.</string>
     <string name="fw_msg_blocked_ok">Đã chặn và xác minh: %1$s</string>
     <string name="fw_msg_allowed_ok">Đã cho phép và xác minh: %1$s</string>
     <string name="fw_msg_action_failed">Không thể xác minh thao tác: %1$s</string>
@@ -90,23 +69,21 @@
     <string name="fw_msg_restore_empty">Không có quy tắc nào của module cần khôi phục.</string>
 
     <string name="fw_tour_intro_title">Tường lửa ứng dụng</string>
-    <string name="fw_tour_intro_desc">Chặn hoặc cho phép Wi-Fi và dữ liệu di động riêng từng ứng dụng qua chain3 của Android ConnectivityService và Shizuku—không dùng VPN, root hay AccessibilityService.</string>
-    <string name="fw_tour_shizuku_title">Kết nối Shizuku (UID 2000)</string>
-    <string name="fw_tour_shizuku_desc">Khởi động Shizuku v13+ ở chế độ ADB shell (UID 2000) và cấp quyền cho DexAdvanced trước khi thay đổi bất kỳ quy tắc tường lửa nào.</string>
-    <string name="fw_tour_support_title">Kiểm tra tương thích thiết bị</string>
-    <string name="fw_tour_support_desc">Khung này xác minh lệnh chain3, bản đồ UID BPF và các quy tắc cũ bên ngoài. Nếu firmware không hỗ trợ hoặc chưa xác minh được, điều khiển sẽ tự khóa an toàn—bạn có thể xuất Báo cáo lỗi TXT để kiểm tra.</string>
+    <string name="fw_tour_intro_desc">Chặn hoặc cho phép Wi-Fi và dữ liệu di động riêng từng ứng dụng qua Shizuku (UID 2000)—không dùng VPN, root hay AccessibilityService.</string>
+    <string name="fw_tour_status_title">Trạng thái &amp; thao tác</string>
+    <string name="fw_tour_status_desc">Xem nhanh Sẵn sàng / Chưa sẵn sàng và số ứng dụng bị chặn. Cảnh báo chỉ hiện khi thiếu quyền Shizuku hoặc có lỗi. Chi tiết kỹ thuật vẫn lưu trong Báo cáo lỗi TXT.</string>
     <string name="fw_tour_search_title">Tìm kiếm ứng dụng</string>
-    <string name="fw_tour_search_desc">Lọc nhanh danh sách theo tên ứng dụng hoặc package name để tìm ứng dụng cần kiểm soát hoặc kiểm tra.</string>
-    <string name="fw_tour_block_title">Chặn Internet của ứng dụng</string>
-    <string name="fw_tour_block_desc">Bật công tắc để chặn cả Wi-Fi và dữ liệu di động khi ứng dụng ở tiền cảnh lẫn nền mà không buộc dừng ứng dụng. Các ứng dụng được bảo vệ (DexAdvanced, Shizuku, System UI, shared UID) luôn bị khóa.</string>
-    <string name="fw_tour_state_title">Hiểu trạng thái mạng</string>
-    <string name="fw_tour_state_desc">Được phép là truy cập mạng bình thường, Đã chặn là đã xác minh trên cả chain3 lẫn bản đồ BPF, và Không xác minh được nghĩa là chưa thể khẳng định an toàn.</string>
+    <string name="fw_tour_search_desc">Lọc nhanh danh sách theo tên ứng dụng hoặc package name.</string>
     <string name="fw_tour_filters_title">Bộ lọc trạng thái</string>
-    <string name="fw_tour_filters_desc">Chuyển nhanh giữa Tất cả, Đã chặn và Được phép để xem số lượng ứng dụng đang bị chặn và rà soát quy tắc.</string>
-    <string name="fw_tour_refresh_title">Làm mới &amp; xác minh thực tế</string>
-    <string name="fw_tour_refresh_desc">Nhấn Làm mới để đọc lại trạng thái thực tế của Shizuku, chain3, bản đồ UID BPF và từng ứng dụng.</string>
+    <string name="fw_tour_filters_desc">Chuyển nhanh giữa Tất cả, Đã chặn và Được phép để rà soát quy tắc.</string>
+    <string name="fw_tour_block_title">Chặn Internet của ứng dụng</string>
+    <string name="fw_tour_block_desc">Bật công tắc để chặn cả Wi-Fi và dữ liệu di động ở tiền cảnh lẫn nền mà không buộc dừng ứng dụng. Hệ thống, Shizuku, DexAdvanced và shared UID luôn được bảo vệ.</string>
+    <string name="fw_tour_state_title">Hiểu trạng thái mạng</string>
+    <string name="fw_tour_state_desc">Được phép là truy cập bình thường, Đã chặn là đã xác minh, và Không xác minh được nghĩa là chưa thể khẳng định an toàn.</string>
+    <string name="fw_tour_refresh_title">Làm mới &amp; xác minh</string>
+    <string name="fw_tour_refresh_desc">Nhấn Làm mới để đọc lại trạng thái thực tế của Shizuku, tường lửa và từng ứng dụng.</string>
     <string name="fw_tour_unblock_title">Bỏ chặn ứng dụng</string>
-    <string name="fw_tour_unblock_desc">Gạt công tắc về tắt để khôi phục kết nối ban đầu cho ứng dụng. Module xác minh lại trên cả cmd connectivity lẫn bản đồ BPF, và tự tắt chain3 khi không còn quy tắc của module.</string>
+    <string name="fw_tour_unblock_desc">Gạt công tắc về tắt để khôi phục kết nối ban đầu cho ứng dụng.</string>
     <string name="fw_tour_restore_title">Khôi phục toàn bộ quy tắc</string>
-    <string name="fw_tour_restore_desc">Dùng Khôi phục toàn bộ để hoàn tác mọi quy tắc do module tạo mà không ảnh hưởng quy tắc của hệ thống hay ứng dụng khác. Luôn khôi phục trước khi gỡ module. DEV1 không tự áp dụng lại sau khi khởi động lại.</string>
+    <string name="fw_tour_restore_desc">Nhấn Khôi phục toàn bộ để hoàn tác mọi quy tắc do module tạo mà không ảnh hưởng quy tắc ngoài. Luôn khôi phục trước khi gỡ module.</string>
 </resources>

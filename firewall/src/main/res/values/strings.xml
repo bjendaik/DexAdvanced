@@ -7,46 +7,26 @@
     <string name="fw_overview_ready">Ready</string>
     <string name="fw_overview_unavailable">Unavailable</string>
 
-    <string name="fw_section_status">Status &amp; Compatibility</string>
-    <string name="fw_section_controls">Firewall Rules</string>
-    <string name="fw_section_apps">Installed Apps</string>
-    <string name="fw_section_journal">Recovery Log</string>
+    <string name="fw_status_blocked_summary">Blocked: %1$d</string>
 
-    <string name="fw_label_shizuku">Shizuku (UID 2000)</string>
-    <string name="fw_label_engine">Connectivity chain3</string>
-    <string name="fw_label_chain3">Chain3 switch</string>
-    <string name="fw_label_blocked_count">Blocked apps</string>
-    <string name="fw_label_owned_rules">Module-owned rules</string>
-    <string name="fw_label_bpf_map">BPF UID owner map</string>
-    <string name="fw_label_firmware">Android / One UI</string>
-
-    <string name="fw_state_on">Enabled</string>
-    <string name="fw_state_off">Disabled</string>
-    <string name="fw_state_unknown">Unverified</string>
     <string name="fw_state_allowed">Allowed</string>
     <string name="fw_state_blocked">Blocked</string>
     <string name="fw_state_unverified">Unverified</string>
-    <string name="fw_state_readable">Readable (%1$s)</string>
-    <string name="fw_state_unreadable">Unreadable</string>
 
-    <string name="fw_support_probing">Checking Shizuku and ConnectivityService capabilities…</string>
-    <string name="fw_support_ready">Supported and verified via Shizuku UID 2000 (no VPN, no root).</string>
     <string name="fw_support_shizuku_disconnected">Shizuku is not running. Start Shizuku (ADB shell UID 2000) to enable controls.</string>
     <string name="fw_support_shizuku_permission">Shizuku permission is required. Grant access to continue.</string>
     <string name="fw_support_shizuku_version">Shizuku v13 or newer is required.</string>
     <string name="fw_support_shizuku_uid">Shizuku must run as ADB shell (UID 2000). Controls are disabled.</string>
     <string name="fw_support_shizuku_unavailable">Unable to determine Shizuku state.</string>
     <string name="fw_support_bind_failed">Failed to bind Firewall Shizuku UserService (%1$s).</string>
-    <string name="fw_support_commands_unsupported">This firmware does not expose all required chain3 commands (get/set-chain3-enabled, get/set-package-networking-enabled). Controls are disabled.</string>
+    <string name="fw_support_commands_unsupported">This firmware does not expose all required chain3 commands. Controls are disabled.</string>
     <string name="fw_support_chain_unreadable">Unable to read current chain3 firewall state safely. Controls are disabled.</string>
-    <string name="fw_support_tc_unreadable">Cannot safely read dumpsys connectivity trafficcontroller UID owner map. Controls are disabled so existing rules cannot be overwritten or misverified. Export a Bug Report TXT to inspect firmware output.</string>
-    <string name="fw_support_foreign_conflict">Detected %1$d pre-existing unknown OEM_DENY_3 rule(s) while chain3 is disabled. Activation is blocked so unrelated rules are never overwritten.</string>
+    <string name="fw_support_tc_unreadable">Cannot safely read dumpsys connectivity trafficcontroller. Controls are disabled.</string>
+    <string name="fw_support_foreign_conflict">Detected %1$d pre-existing unknown OEM_DENY_3 rule(s) while chain3 is disabled. Activation is blocked.</string>
 
-    <string name="fw_notice_no_boot_reapply">DEV1 does not automatically re-block apps after reboot. Android clears chain3 rules on restart.</string>
-    <string name="fw_notice_boot_reset">Device reboot detected: previous module rules were cleared by Android. Review or restore the journal manually.</string>
-    <string name="fw_notice_corrupted_journal">Recovery journal is corrupted. Controls are disabled for safety. Export a Bug Report TXT.</string>
-    <string name="fw_notice_foreign_active">Note: %1$d external OEM_DENY_3 rule(s) exist on this device. This module will never modify or clear them.</string>
-    <string name="fw_notice_privacy">No VPN, no root, no AccessibilityService, no packet inspection, and no data leaves your device.</string>
+    <string name="fw_notice_boot_reset">Device reboot detected: previous rules were cleared by Android.</string>
+    <string name="fw_notice_corrupted_journal">Recovery journal is corrupted. Controls are disabled. Export a Bug Report TXT.</string>
+    <string name="fw_notice_foreign_active">%1$d external OEM_DENY_3 rule(s) exist and will not be modified by this module.</string>
 
     <string name="fw_action_refresh">Refresh</string>
     <string name="fw_action_restore_all">Restore All Rules</string>
@@ -81,7 +61,6 @@
 
     <string name="fw_restore_dialog_title">Restore module-owned rules?</string>
     <string name="fw_restore_dialog_body">This restores %1$d rule(s) created by Internet Firewall back to their original state. External rules created by the system or other apps will not be touched.</string>
-    <string name="fw_journal_empty">No recovery events recorded yet.</string>
     <string name="fw_msg_blocked_ok">Blocked and verified: %1$s</string>
     <string name="fw_msg_allowed_ok">Allowed and verified: %1$s</string>
     <string name="fw_msg_action_failed">Action could not be verified: %1$s</string>
@@ -90,23 +69,21 @@
     <string name="fw_msg_restore_empty">No module-owned rules to restore.</string>
 
     <string name="fw_tour_intro_title">Internet Firewall</string>
-    <string name="fw_tour_intro_desc">Block or allow Wi-Fi and mobile data per app using Android ConnectivityService chain3 and Shizuku—no VPN, root, or AccessibilityService required.</string>
-    <string name="fw_tour_shizuku_title">Connect Shizuku (UID 2000)</string>
-    <string name="fw_tour_shizuku_desc">Start Shizuku v13+ in ADB shell (UID 2000) mode and grant permission to DexAdvanced before changing any firewall rules.</string>
-    <string name="fw_tour_support_title">Device compatibility check</string>
-    <string name="fw_tour_support_desc">This banner verifies chain3 commands, the BPF UID owner map, and any pre-existing external rules. If firmware is unsupported or unverified, controls remain safely locked—export a Bug Report TXT to inspect.</string>
+    <string name="fw_tour_intro_desc">Block or allow Wi-Fi and mobile data per app using Shizuku (UID 2000)—no VPN, root, or AccessibilityService required.</string>
+    <string name="fw_tour_status_title">Status &amp; actions</string>
+    <string name="fw_tour_status_desc">Check Ready / Unavailable status and the blocked app count here. Warnings only appear if Shizuku permissions are missing or an error occurs. Technical details remain in the TXT Bug Report.</string>
     <string name="fw_tour_search_title">Search apps</string>
-    <string name="fw_tour_search_desc">Filter the list quickly by app name or package name to find any app you want to control or inspect.</string>
-    <string name="fw_tour_block_title">Block an app’s internet</string>
-    <string name="fw_tour_block_desc">Turn on an app’s switch to block both Wi-Fi and mobile data in the foreground and background without force-stopping it. Protected apps (DexAdvanced, Shizuku, System UI, shared UIDs) stay locked.</string>
-    <string name="fw_tour_state_title">Read network status badges</string>
-    <string name="fw_tour_state_desc">Allowed means normal access, Blocked means verified in chain3 and the BPF map, and Unverified means state could not be confirmed safely.</string>
+    <string name="fw_tour_search_desc">Filter the list quickly by app name or package name.</string>
     <string name="fw_tour_filters_title">Filter by rule status</string>
-    <string name="fw_tour_filters_desc">Switch between All, Blocked, and Allowed chips to review blocked app counts and audit active rules.</string>
-    <string name="fw_tour_refresh_title">Refresh &amp; verify live state</string>
-    <string name="fw_tour_refresh_desc">Tap Refresh to re-read Shizuku, chain3, the BPF UID owner map, and every app’s live status.</string>
+    <string name="fw_tour_filters_desc">Switch between All, Blocked, and Allowed to review active rules.</string>
+    <string name="fw_tour_block_title">Block an app’s internet</string>
+    <string name="fw_tour_block_desc">Turn on an app’s switch to block Wi-Fi and mobile data in both foreground and background without force-stopping it. Critical system apps, Shizuku, DexAdvanced, and shared UIDs stay locked.</string>
+    <string name="fw_tour_state_title">Read network status badges</string>
+    <string name="fw_tour_state_desc">Allowed means normal access, Blocked means verified denied, and Unverified means state could not be confirmed safely.</string>
+    <string name="fw_tour_refresh_title">Refresh &amp; verify</string>
+    <string name="fw_tour_refresh_desc">Tap Refresh to re-read live Shizuku, firewall, and app status.</string>
     <string name="fw_tour_unblock_title">Unblock an app</string>
-    <string name="fw_tour_unblock_desc">Turn an app’s switch back off to restore its original network access. The module re-verifies both cmd connectivity and the BPF map, and turns chain3 back off when no module-owned rules remain.</string>
+    <string name="fw_tour_unblock_desc">Turn an app’s switch back off to restore its original network access.</string>
     <string name="fw_tour_restore_title">Restore all rules safely</string>
-    <string name="fw_tour_restore_desc">Use Restore All Rules to revert every rule created by this module without touching external system rules. Always restore before uninstalling. Rules are not auto-reapplied after reboot in DEV1.</string>
+    <string name="fw_tour_restore_desc">Tap Restore All Rules to revert every rule created by this module without touching external rules. Always restore before uninstalling.</string>
 </resources>

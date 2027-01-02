@@ -5,16 +5,15 @@ import com.dexadvanced.bridge.TutorialGuide
 import com.dexadvanced.bridge.TutorialStep
 
 /**
- * Multi-step first-install Guided Tour for Internet Firewall.
+ * Multi-step first-install Guided Tour for Internet Firewall (minimal layout v2).
  * Uses DexAdvanced's shared Core/Host Guided Tour contract (`TutorialGuide` / `TutorialStep`).
  * Never executes commands, toggles rules, or requests permissions during walkthrough.
  */
 object FirewallTutorial {
     const val GUIDE_ID = FirewallController.MODULE_ID
-    const val GUIDE_VERSION = 1
+    const val GUIDE_VERSION = 2
 
     const val ANCHOR_HEADING = "firewall:heading"
-    const val ANCHOR_SHIZUKU = "firewall:shizuku"
     const val ANCHOR_STATUS = "firewall:status"
     const val ANCHOR_SEARCH = "firewall:search"
     const val ANCHOR_APP_TOGGLE = "firewall:app_toggle"
@@ -24,12 +23,11 @@ object FirewallTutorial {
     const val ANCHOR_RESTORE = "firewall:restore"
 
     const val STEP_INTRO = "fw_intro"
-    const val STEP_SHIZUKU = "fw_shizuku"
-    const val STEP_SUPPORT = "fw_support"
+    const val STEP_STATUS = "fw_status"
     const val STEP_SEARCH = "fw_search"
+    const val STEP_FILTERS = "fw_filters"
     const val STEP_BLOCK_SWITCH = "fw_block_switch"
     const val STEP_STATE_BADGE = "fw_state_badge"
-    const val STEP_FILTERS = "fw_filters"
     const val STEP_REFRESH = "fw_refresh"
     const val STEP_UNBLOCK = "fw_unblock"
     const val STEP_RESTORE = "fw_restore"
@@ -64,18 +62,11 @@ object FirewallTutorial {
                 applicable = { isStepApplicable(STEP_INTRO, supportStateProvider()) },
             ),
             TutorialStep(
-                id = STEP_SHIZUKU,
-                title = R.string.fw_tour_shizuku_title,
-                description = R.string.fw_tour_shizuku_desc,
-                anchor = ANCHOR_SHIZUKU,
-                applicable = { isStepApplicable(STEP_SHIZUKU, supportStateProvider()) },
-            ),
-            TutorialStep(
-                id = STEP_SUPPORT,
-                title = R.string.fw_tour_support_title,
-                description = R.string.fw_tour_support_desc,
+                id = STEP_STATUS,
+                title = R.string.fw_tour_status_title,
+                description = R.string.fw_tour_status_desc,
                 anchor = ANCHOR_STATUS,
-                applicable = { isStepApplicable(STEP_SUPPORT, supportStateProvider()) },
+                applicable = { isStepApplicable(STEP_STATUS, supportStateProvider()) },
             ),
             TutorialStep(
                 id = STEP_SEARCH,
@@ -83,6 +74,13 @@ object FirewallTutorial {
                 description = R.string.fw_tour_search_desc,
                 anchor = ANCHOR_SEARCH,
                 applicable = { isStepApplicable(STEP_SEARCH, supportStateProvider()) },
+            ),
+            TutorialStep(
+                id = STEP_FILTERS,
+                title = R.string.fw_tour_filters_title,
+                description = R.string.fw_tour_filters_desc,
+                anchor = ANCHOR_FILTERS,
+                applicable = { isStepApplicable(STEP_FILTERS, supportStateProvider()) },
             ),
             TutorialStep(
                 id = STEP_BLOCK_SWITCH,
@@ -97,13 +95,6 @@ object FirewallTutorial {
                 description = R.string.fw_tour_state_desc,
                 anchor = ANCHOR_APP_STATE,
                 applicable = { isStepApplicable(STEP_STATE_BADGE, supportStateProvider()) },
-            ),
-            TutorialStep(
-                id = STEP_FILTERS,
-                title = R.string.fw_tour_filters_title,
-                description = R.string.fw_tour_filters_desc,
-                anchor = ANCHOR_FILTERS,
-                applicable = { isStepApplicable(STEP_FILTERS, supportStateProvider()) },
             ),
             TutorialStep(
                 id = STEP_REFRESH,
