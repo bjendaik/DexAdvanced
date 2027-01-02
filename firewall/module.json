@@ -5,40 +5,48 @@
     "en": "Internet Firewall",
     "vi": "Tường lửa ứng dụng"
   },
-  "version": "0.1.0-rc.1",
+  "version": "0.1.0",
   "releaseNotes": {
-    "version": "0.1.0-rc.1",
+    "version": "0.1.0",
     "releaseDate": "2027-01-02",
     "translations": {
       "en": {
         "features": [
-          "Added complete Vietnamese and English Hover Tooltips using DexAdvanced's built-in tooltip system across Firewall status, Refresh/Restore All, all three tabs, search and app filters, per-app block switches and status badges, temporary block timers, Profile controls, Samsung Modes & Routines switches, Private DNS, Automatic DNS by app, DNS rule add/edit/delete, and DNS apply/restore actions."
+          "Per-app Wi-Fi and mobile data blocking via Android ConnectivityService chain3 (OEM_DENY_3) and Shizuku (ADB shell UID 2000) without VPN, root, AccessibilityService, or force-stopping apps, backed by live BPF map verification.",
+          "Temporary per-app blocking (15m, 30m, 1h, 3h, or custom minutes) with monotonic uptime timers, reboot-safe cleanup, and pending-restore recovery if Shizuku disconnects.",
+          "Diff-based Firewall Profiles (create, rename, duplicate, delete, edit apps, optional profile Private DNS) and Samsung Modes & Routines integration with explicit Enable/Disable dynamic shortcut pairs for Firewall, profiles, and opt-in Private DNS.",
+          "System-wide Android Private DNS (DoT) control (Off, Automatic, Cloudflare, Google DNS, AdGuard, Quad9, personal NextDNS, Custom FQDN) with independent DNS recovery journal, connectivity verification, auto-rollback, and external-edit protection.",
+          "Event-driven Automatic Private DNS by foreground app via a dedicated Shizuku UID 2000 daemon (IActivityTaskManager TaskStack events, Samsung DeX/split-screen focus awareness, overlay/IME filtering, direct App A -> App B switching, and automatic background DNS restore on exit or screen lock)."
         ],
         "fixes": [
-          "Hardened unblocking, temporary-block expiration, profile/routine reconciliation, and Restore All with a pre-command ownership guard that refuses package-wide mutations whenever an unowned/unverified same-appId OEM_DENY_3 rule exists, preventing accidental deletion of unknown rules and removing post-hoc cleared_legacy_siblings handling.",
-          "Fixed the FOREIGN_RULES_CONFLICT banner count to include all non-owned blocked UIDs and ensured Auto-DNS restores background DNS before stopping during module OTA updates."
+          "Protected critical system components, DexAdvanced, Shizuku, persistent apps, shared UIDs, and external OEM_DENY_3 rules from modification, with multi-user/Secure Folder BPF diff ownership tracking.",
+          "Enforced pre-command ownership guards across blocking, unblocking, timer expiration, profile/routine reconciliation, and Restore All so package-wide mutations never delete unowned or unverified same-appId OEM_DENY_3 rules.",
+          "Added an atomic Recovery Journal (schema v6 with CoreServices RecoveryRegistry integration) and clean Auto-DNS background restoration during OTA updates or module removal."
         ],
         "improvements": [
-          "Preserved Guided Tour v6 with all 21 steps, 15 anchors, VI/EN copy, and completion progress so existing users do not replay completed steps.",
-          "Updated unverified same-appId warning text to accurately reflect pre-command safety refusal."
+          "Responsive Material 3 UI for phone and Samsung DeX with compact status bar, Apps/Profiles/Routines tabs, search and live filter counters, complete VI/EN Hover Tooltips respecting Settings -> Hover tooltips, 21-step Guided Tour (v6), and privacy-safe 12-line TXT Bug Report diagnostics."
         ]
       },
       "vi": {
         "features": [
-          "Hoàn thiện đầy đủ Hover Tooltip song ngữ Việt/Anh bằng cơ chế tooltip sẵn có của DexAdvanced cho trạng thái Firewall, Làm mới/Khôi phục toàn bộ, ba tab, tìm kiếm và bộ lọc ứng dụng, công tắc chặn Internet và nhãn trạng thái, chặn tạm thời, các điều khiển hồ sơ, tích hợp Samsung Modes & Routines, DNS riêng tư, DNS tự động theo ứng dụng, thêm/sửa/xóa quy tắc DNS và áp dụng/khôi phục DNS."
+          "Chặn hoặc cho phép Wi-Fi và dữ liệu di động theo từng ứng dụng qua Android ConnectivityService chain3 (OEM_DENY_3) và Shizuku (ADB shell UID 2000), không cần VPN, root, AccessibilityService hay buộc dừng ứng dụng, kèm xác minh trực tiếp qua bản đồ BPF.",
+          "Chặn tạm thời theo thời hạn (15 phút, 30 phút, 1 giờ, 3 giờ hoặc tùy chỉnh theo phút) dùng bộ đếm thời gian đơn điệu, tự dọn sau khởi động lại và chờ khôi phục an toàn khi mất kết nối Shizuku.",
+          "Hồ sơ Firewall cập nhật theo khác biệt tối thiểu (tạo, đổi tên, nhân bản, xóa, chọn ứng dụng, tùy chọn DNS theo hồ sơ) và tích hợp Samsung Modes & Routines công bố cặp shortcut động Bật/Tắt tường minh cho Tường lửa, hồ sơ và DNS tùy chọn.",
+          "Quản lý DNS riêng tư (DoT) toàn hệ thống qua Shizuku (Tắt, Tự động, Cloudflare, Google DNS, AdGuard, Quad9, NextDNS cá nhân, hostname DoT tùy chỉnh) kèm nhật ký khôi phục DNS độc lập, kiểm tra kết nối, tự hoàn tác khi lỗi và bảo vệ khi bị đổi bên ngoài.",
+          "Tự động chuyển DNS riêng tư theo ứng dụng đang mở qua tiến trình Shizuku UID 2000 hướng sự kiện (IActivityTaskManager TaskStack, nhận diện màn hình focus trên Samsung DeX/chia đôi màn hình, lọc lớp phủ/IME, chuyển thẳng ứng dụng A -> B và tự khôi phục DNS nền khi thoát hoặc khóa màn hình)."
         ],
         "fixes": [
-          "Tăng cường bảo vệ trước khi thực thi lệnh cho mọi đường bỏ chặn, hết hạn chặn tạm thời, đồng bộ hồ sơ/lịch trình và Khôi phục toàn bộ: từ chối thực thi lệnh cấp gói khi phát hiện quy tắc OEM_DENY_3 trùng appId chưa xác định được quyền sở hữu, ngăn xóa nhầm quy tắc không rõ nguồn gốc và loại bỏ xử lý hậu kiểm cleared_legacy_siblings.",
-          "Sửa số đếm cảnh báo FOREIGN_RULES_CONFLICT để tính đủ toàn bộ UID không thuộc sở hữu và bảo đảm DNS tự động khôi phục DNS nền trước khi dừng tiến trình khi cập nhật OTA."
+          "Bảo vệ thành phần hệ thống quan trọng, DexAdvanced, Shizuku, ứng dụng thường trú, shared UID và quy tắc OEM_DENY_3 bên ngoài, kết hợp theo dõi quyền sở hữu đa người dùng/Secure Folder qua chênh lệch BPF trước/sau.",
+          "Tăng cường kiểm tra quyền sở hữu trước khi thực thi lệnh trên mọi đường chặn, bỏ chặn, hết hạn hẹn giờ, đồng bộ hồ sơ/lịch trình và Khôi phục toàn bộ để không xóa nhầm quy tắc OEM_DENY_3 trùng appId chưa xác minh.",
+          "Bổ sung Recovery Journal ghi nguyên tử (schema v6 tích hợp CoreServices RecoveryRegistry) và khôi phục sạch DNS nền của Auto-DNS khi cập nhật OTA hoặc gỡ module."
         ],
         "improvements": [
-          "Giữ nguyên Guided Tour v6 với 21 bước, 15 anchor, nội dung VI/EN và tiến độ đã lưu để người dùng cũ không phải xem lại các bước đã hoàn thành.",
-          "Cập nhật thông báo quy tắc trùng appId chưa xác minh phản ánh đúng cơ chế tạm khóa an toàn trước khi thực thi lệnh."
+          "Giao diện Material 3 tối ưu cho điện thoại và Samsung DeX với thanh trạng thái gọn, 3 tab Ứng dụng/Hồ sơ/Lịch trình, tìm kiếm và bộ lọc số lượng trực tiếp, đầy đủ Hover Tooltip song ngữ VI/EN tuân thủ Cài đặt -> Hover tooltips, Guided Tour v6 gồm 21 bước và chẩn đoán Báo cáo lỗi TXT ẩn danh trong 12 dòng."
         ]
       }
     }
   },
-  "releaseState": "rc",
+  "releaseState": "stable",
   "distributionApproved": true,
   "category": "other",
   "iconName": "ic_firewall",
