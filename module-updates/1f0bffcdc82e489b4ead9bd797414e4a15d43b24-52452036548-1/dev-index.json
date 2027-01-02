@@ -379,7 +379,7 @@
       "id": "firewall",
       "title": "Internet Firewall",
       "description": "Block or allow per-app internet access via Android ConnectivityService chain3 and Shizuku without VPN or root.",
-      "version": "0.1.0-dev.3",
+      "version": "0.1.0-dev.4",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -408,30 +408,40 @@
         "vi": "Chặn hoặc cho phép truy cập Internet từng ứng dụng qua chain3 của Android ConnectivityService và Shizuku, không cần VPN hay root."
       },
       "filename": "DexAdvanced-firewall.apk",
-      "size": 357314,
-      "sha256": "260a21971df9450253513056785ac85b93852812bdad0d07308b8e20aaead417",
+      "size": 623704,
+      "sha256": "70b9631487165cf43f889cf5b2f41fb01ba159bfb5808e05491b41d84026ab23",
       "releaseNotes": {
-        "version": "0.1.0-dev.3",
+        "version": "0.1.0-dev.4",
         "releaseDate": "2027-01-02",
         "translations": {
           "en": {
-            "features": [],
-            "fixes": [],
+            "features": [
+              "Added Temporary Block per app with 15m, 30m, 1h, 3h, custom minutes (1–10080), and manual options, live countdown under the app name, extend/edit/unblock early, monotonic + bootId clock handling, and pending-restore state when Shizuku is unavailable.",
+              "Added Firewall Profiles with stable IDs (create, rename, edit apps, duplicate, delete, switch, and return to Default), diff-based switching without flushing unrelated rules, and unified rule-source conflict resolution preserving manual and temporary blocks.",
+              "Added optional Samsung Modes & Routines integration via Android Dynamic Shortcuts (apply profile, resume, pause, restore previous profile, restore all) with per-install token validation, explicit user opt-in, duplicate-trigger debounce, and confirmation dialogs for unverified intents. Real-device discovery and execution require testing on One UI 180000."
+            ],
+            "fixes": [
+              "Ensured expired temporary blocks and manual unblocks never drop an app while another active rule source (such as an active profile) still applies.",
+              "Compacted diagnostics into 12 lines covering Shizuku, Chain 3, BPF, active profile, temporary timers, Modes & Routines status, recovery journal, and latest error."
+            ],
             "improvements": [
-              "Simplified the main screen into a single compact status row (Ready / Unavailable, blocked count, Refresh, and Restore All Rules) while keeping Chain 3, BPF UID, SDK, One UI, and recovery details inside the TXT Bug Report.",
-              "Only displays warnings when an actual error, missing permission, reboot reset, or rule conflict exists.",
-              "Prioritized search, All / Blocked / Allowed filters, and the app list with a responsive 1-column phone / 2-column Samsung DeX layout (Material 3, Dark Mode, VI/EN).",
-              "Updated the multi-step Guided Tour (v2, 9 steps, 8 anchors) to match the minimal layout and removed obsolete steps, anchors, and unused localized strings. No new Hover Tooltips added in DEV3."
+              "Kept the minimal DEV3 main layout with a compact profile dropdown, per-app timer icon, countdown line, and source pills while keeping management inside focused dialogs.",
+              "Upgraded Guided Tour to v3 (15 steps, 10 anchors), preserving all 9 v2 step IDs and adding 6 steps for Temporary Block, Profiles, and conditional Modes & Routines. No new Hover Tooltips added in DEV4."
             ]
           },
           "vi": {
-            "features": [],
-            "fixes": [],
+            "features": [
+              "Bổ sung Chặn tạm thời theo từng ứng dụng (15 phút, 30 phút, 1 giờ, 3 giờ, tùy chỉnh 1–10080 phút và đến khi bỏ chặn), hiển thị thời gian còn lại dưới tên ứng dụng, sửa/gia hạn/bỏ chặn sớm, theo dõi thời gian đơn điệu + bootId và trạng thái chờ khôi phục khi mất Shizuku.",
+              "Bổ sung Hồ sơ Firewall với ID ổn định (tạo, đổi tên, chọn ứng dụng, nhân bản, xóa, chuyển đổi và về Mặc định), áp dụng theo khác biệt tối thiểu không xóa quy tắc ngoài và hợp nhất nguồn quy tắc để giữ nguyên chặn thủ công và chặn tạm thời.",
+              "Bổ sung tích hợp tùy chọn Chế độ & Lịch trình Samsung qua Android Dynamic Shortcuts (áp dụng hồ sơ, tiếp tục, tạm dừng, khôi phục hồ sơ trước đó, khôi phục toàn bộ) với token ngẫu nhiên theo lần cài, bật rõ ràng từng hành động, chống kích hoạt lặp và hộp thoại xác nhận cho Intent không xác minh được. Cần kiểm thử thực tế trên One UI 180000."
+            ],
+            "fixes": [
+              "Đảm bảo hết hạn chặn tạm thời hoặc thao tác bỏ chặn thủ công không mở mạng nếu ứng dụng vẫn thuộc một nguồn quy tắc khác đang có hiệu lực (ví dụ hồ sơ đang áp dụng).",
+              "Gom báo cáo chẩn đoán còn 12 dòng gọn gồm Shizuku, Chain 3, BPF, hồ sơ đang dùng, bộ hẹn giờ tạm thời, trạng thái Chế độ & Lịch trình, nhật ký phục hồi và lỗi gần nhất."
+            ],
             "improvements": [
-              "Tối giản màn hình chính thành một hàng trạng thái gọn nhẹ (Sẵn sàng / Chưa sẵn sàng, số ứng dụng bị chặn, Làm mới và Khôi phục toàn bộ); vẫn giữ đầy đủ thông tin Chain 3, BPF UID, SDK, One UI và nhật ký phục hồi trong báo cáo chẩn đoán TXT.",
-              "Chỉ hiển thị cảnh báo khi thực sự có lỗi, thiếu quyền Shizuku, khởi động lại thiết bị hoặc xung đột quy tắc.",
-              "Ưu tiên thanh tìm kiếm, bộ lọc Tất cả / Đã chặn / Được phép và danh sách ứng dụng (1 cột điện thoại, 2 cột Samsung DeX, Material 3, Dark Mode, song ngữ VI/EN).",
-              "Cập nhật Guided Tour nhiều bước (v2, 9 bước, 8 anchor) theo bố cục tối giản; xóa các bước, anchor và chuỗi không còn dùng. Chưa bổ sung Hover Tooltip mới ở DEV3."
+              "Giữ nguyên bố cục tối giản DEV3 với danh sách thả xuống hồ sơ nhỏ gọn, nút đồng hồ hẹn giờ, dòng đếm ngược và nhãn nguồn; phần quản lý nằm trong hộp thoại phụ.",
+              "Nâng cấp Guided Tour lên v3 (15 bước, 10 anchor), giữ nguyên 9 ID bước v2 và thêm 6 bước cho Chặn tạm thời, Hồ sơ và Chế độ & Lịch trình (ẩn nếu thiết bị không hỗ trợ). Chưa bổ sung Hover Tooltip mới ở DEV4."
             ]
           }
         }
