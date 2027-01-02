@@ -194,13 +194,53 @@ object FirewallController {
             )
             val initialPkgEnabled = initialPkgState?.afterPkgEnabled ?: true
             val initialChain3 = preProbe.chain3Enabled ?: false
+            val journalBeforeAction = store
             var activatedChain3Now = false
+
+            // Write-ahead recovery journal BEFORE mutating any system firewall rule.
+            if (wantBlocked) {
+                val pendingNowMs = System.currentTimeMillis()
+                val existingRule = store.ownedRules[preApp.uid]
+                val pendingRule = OwnedRule(
+                    uid = preApp.uid,
+                    userId = preApp.userId,
+                    packageName = preApp.packageName,
+                    label = preApp.label,
+                    initialEnabled = existingRule?.initialEnabled ?: initialPkgEnabled,
+                    appliedAtMs = pendingNowMs,
+                    verified = false,
+                )
+                val walStore = store.copy(
+                    bootId = preProbe.bootId.ifBlank { store.bootId },
+                    initialChain3Enabled = store.initialChain3Enabled ?: initialChain3,
+                    moduleActivatedChain3 = store.moduleActivatedChain3 || decision.needsEnableChain3,
+                    ownedRules = store.ownedRules + (preApp.uid to pendingRule),
+                ).withEvent(
+                    FirewallAuditEvent(
+                        timestampMs = pendingNowMs,
+                        action = "BLOCK_PENDING",
+                        packageName = preApp.packageName,
+                        uid = preApp.uid,
+                        result = "JOURNALED",
+                        detail = "enable_chain3=${decision.needsEnableChain3}",
+                    ),
+                )
+                if (FirewallStore.save(app, walStore).isFailure) {
+                    return@withLock finishWithMessage(app, false, "journal_write_failed")
+                }
+                store = walStore
+            }
 
             if (decision.needsEnableChain3) {
                 val enableReply = FirewallClient.setChain3Enabled(app, true)
                 if (enableReply == null || enableReply.exitCode != 0 || enableReply.afterChain3 != true) {
                     val detail = "chain3_enable_failed:${enableReply?.output ?: "no_reply"}"
-                    store = store.withEvent(
+                    // Roll back pending journal only if chain3 is confirmed still disabled and no prior owned rule existed.
+                    store = if (enableReply?.afterChain3 == false && preApp.uid !in journalBeforeAction.ownedRules) {
+                        journalBeforeAction
+                    } else {
+                        store
+                    }.withEvent(
                         FirewallAuditEvent(
                             timestampMs = System.currentTimeMillis(),
                             action = "ENABLE_CHAIN3",
@@ -228,8 +268,12 @@ object FirewallController {
             )
             if (reply == null) {
                 // Roll back chain3 if we just enabled it and nothing else was added.
-                if (activatedChain3Now && store.ownedRules.isEmpty()) {
-                    FirewallClient.setChain3Enabled(app, false)
+                if (activatedChain3Now && journalBeforeAction.ownedRules.isEmpty()) {
+                    val rb = FirewallClient.setChain3Enabled(app, false)
+                    if (rb != null && rb.afterChain3 == false) {
+                        store = journalBeforeAction
+                        FirewallStore.save(app, store)
+                    }
                 }
                 return@withLock finishWithMessage(app, false, "service_unavailable")
             }
@@ -245,10 +289,17 @@ object FirewallController {
 
             if (!verify.verified || verify.state != expectedState) {
                 // Never claim success if post-state verification fails or mismatches!
-                if (activatedChain3Now && store.ownedRules.isEmpty()) {
-                    FirewallClient.setChain3Enabled(app, false)
+                var rollbackClean = false
+                if (activatedChain3Now && journalBeforeAction.ownedRules.isEmpty()) {
+                    val rb = FirewallClient.setChain3Enabled(app, false)
+                    rollbackClean = rb != null && rb.afterChain3 == false && preApp.uid !in rb.afterTc.blockedUids
                 }
-                store = store.withEvent(
+                val baseAfterFailure = if (wantBlocked && rollbackClean && preApp.uid !in journalBeforeAction.ownedRules) {
+                    journalBeforeAction
+                } else {
+                    store
+                }
+                store = baseAfterFailure.withEvent(
                     FirewallAuditEvent(
                         timestampMs = nowMs,
                         action = if (wantBlocked) "BLOCK" else "ALLOW",

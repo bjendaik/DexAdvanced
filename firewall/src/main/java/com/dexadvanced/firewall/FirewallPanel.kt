@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dexadvanced.bridge.HostContext
+import com.dexadvanced.bridge.tutorialAnchor
 import com.dexadvanced.shizuku.ShizukuStatus
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -188,7 +189,6 @@ internal fun FirewallPanel(
                                 shizuku = shizuku,
                                 dark = dark,
                                 borderColor = cardBorder,
-                                tooltip = tooltip,
                                 onRefresh = { FirewallController.refreshAsync(context) },
                                 onRestoreAll = { showRestoreConfirm = true },
                                 onManageShizuku = { host.manageShizuku() },
@@ -215,7 +215,6 @@ internal fun FirewallPanel(
                             shizuku = shizuku,
                             dark = dark,
                             borderColor = cardBorder,
-                            tooltip = tooltip,
                             onRefresh = { FirewallController.refreshAsync(context) },
                             onRestoreAll = { showRestoreConfirm = true },
                             onManageShizuku = { host.manageShizuku() },
@@ -251,7 +250,9 @@ internal fun FirewallPanel(
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = FirewallController::updateSearchQuery,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tutorialAnchor(FirewallTutorial.ANCHOR_SEARCH),
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.fw_search_hint)) },
                     leadingIcon = {
@@ -266,7 +267,7 @@ internal fun FirewallPanel(
                             IconButton(onClick = { FirewallController.updateSearchQuery("") }) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_fw_close),
-                                    contentDescription = null,
+                                    contentDescription = stringResource(R.string.fw_cd_clear_search),
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
@@ -276,6 +277,7 @@ internal fun FirewallPanel(
 
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(
+                    modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_FILTERS),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -302,6 +304,8 @@ internal fun FirewallPanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE)
+                            .tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE)
                             .padding(vertical = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -318,11 +322,14 @@ internal fun FirewallPanel(
                         text = stringResource(R.string.fw_apps_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 12.dp),
+                        modifier = Modifier
+                            .tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE)
+                            .tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE)
+                            .padding(vertical = 12.dp),
                     )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        filteredApps.forEach { app ->
+                        filteredApps.forEachIndexed { index, app ->
                             val isRowBusy = state.busyPackage == app.packageName
                             val switchEnabled = controlsEnabled && !app.isProtected && !isRowBusy
                             AppRuleRow(
@@ -331,7 +338,7 @@ internal fun FirewallPanel(
                                 borderColor = cardBorder,
                                 switchEnabled = switchEnabled,
                                 isBusy = isRowBusy,
-                                tooltip = tooltip,
+                                isTourTarget = index == 0,
                                 onToggle = { wantBlocked ->
                                     scope.launch {
                                         val res = FirewallController.toggleApp(context, app.packageName, wantBlocked)
@@ -361,7 +368,6 @@ private fun StatusSummaryCard(
     shizuku: ShizukuStatus,
     dark: Boolean,
     borderColor: Color,
-    tooltip: @Composable (String, @Composable () -> Unit) -> Unit,
     onRefresh: () -> Unit,
     onRestoreAll: () -> Unit,
     onManageShizuku: () -> Unit,
@@ -414,7 +420,9 @@ private fun StatusSummaryCard(
             shape = RoundedCornerShape(8.dp),
             color = supportBannerColor.copy(alpha = 0.10f),
             border = BorderStroke(1.dp, supportBannerColor.copy(alpha = 0.35f)),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .tutorialAnchor(FirewallTutorial.ANCHOR_STATUS),
         ) {
             Row(
                 modifier = Modifier.padding(12.dp),
@@ -454,6 +462,7 @@ private fun StatusSummaryCard(
         KeyValueRow(
             label = stringResource(R.string.fw_label_shizuku),
             value = shizuku.getLabel(LocalContext.current),
+            modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_SHIZUKU),
         )
         KeyValueRow(
             label = stringResource(R.string.fw_label_chain3),
@@ -506,39 +515,35 @@ private fun StatusSummaryCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            tooltip(stringResource(R.string.fw_tip_refresh)) {
-                OutlinedButton(
-                    onClick = onRefresh,
-                    enabled = !state.isBusy,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_fw_refresh),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.fw_action_refresh))
-                }
+            OutlinedButton(
+                onClick = onRefresh,
+                enabled = !state.isBusy,
+                modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_REFRESH),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_fw_refresh),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.fw_action_refresh))
             }
-            tooltip(stringResource(R.string.fw_tip_restore)) {
-                Button(
-                    onClick = onRestoreAll,
-                    enabled = !state.isBusy && (state.ownedRuleCount > 0 || state.store.moduleActivatedChain3),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_fw_restore),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.fw_action_restore_all))
-                }
+            Button(
+                onClick = onRestoreAll,
+                enabled = !state.isBusy && (state.ownedRuleCount > 0 || state.store.moduleActivatedChain3),
+                modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_RESTORE),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_fw_restore),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.fw_action_restore_all))
             }
             if (shizuku != ShizukuStatus.READY) {
-                tooltip(stringResource(R.string.fw_tip_manage_shizuku)) {
-                    OutlinedButton(onClick = onManageShizuku) {
-                        Text(stringResource(R.string.fw_action_manage_shizuku))
-                    }
+                OutlinedButton(onClick = onManageShizuku) {
+                    Text(stringResource(R.string.fw_action_manage_shizuku))
                 }
             }
         }
@@ -641,7 +646,7 @@ private fun AppRuleRow(
     borderColor: Color,
     switchEnabled: Boolean,
     isBusy: Boolean,
-    tooltip: @Composable (String, @Composable () -> Unit) -> Unit,
+    isTourTarget: Boolean,
     onToggle: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -749,6 +754,7 @@ private fun AppRuleRow(
                         text = stateText,
                         color = stateColor,
                         background = stateColor.copy(alpha = 0.14f),
+                        modifier = if (isTourTarget) Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE) else Modifier,
                     )
                     if (app.managedByModule) {
                         StatePill(
@@ -810,13 +816,12 @@ private fun AppRuleRow(
             if (isBusy) {
                 CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
             } else {
-                tooltip(protectionLabel ?: stringResource(R.string.fw_tip_switch_block)) {
-                    Switch(
-                        checked = app.networkState == NetworkAccessState.BLOCKED,
-                        onCheckedChange = onToggle,
-                        enabled = switchEnabled,
-                    )
-                }
+                Switch(
+                    checked = app.networkState == NetworkAccessState.BLOCKED,
+                    onCheckedChange = onToggle,
+                    enabled = switchEnabled,
+                    modifier = if (isTourTarget) Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE) else Modifier,
+                )
             }
         }
     }
@@ -859,9 +864,9 @@ private fun FirewallCard(
 }
 
 @Composable
-private fun KeyValueRow(label: String, value: String) {
+private fun KeyValueRow(label: String, value: String, modifier: Modifier = Modifier) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -899,10 +904,11 @@ private fun NoticeBanner(text: String, color: Color) {
 }
 
 @Composable
-private fun StatePill(text: String, color: Color, background: Color) {
+private fun StatePill(text: String, color: Color, background: Color, modifier: Modifier = Modifier) {
     Surface(
         shape = CircleShape,
         color = background,
+        modifier = modifier,
     ) {
         Text(
             text = text,

@@ -108,4 +108,52 @@ class FirewallRuleEngineTest {
         assertTrue(FirewallRuleEngine.isPostRebootReset(store, "boot-bbb", false, emptySet()))
         assertTrue(FirewallRuleEngine.isPostRebootReset(store, "boot-bbb", true, emptySet()))
     }
+
+    @Test
+    fun planBlockApp_rejectsWhenShizukuDisconnectedOrJournalCorrupted() {
+        val disconnected = FirewallProbeResult(
+            supportState = FirewallSupportState.SHIZUKU_DISCONNECTED,
+            help = fullHelp,
+        )
+        val resDisconnected = FirewallRuleEngine.planBlockApp(normalApp(), disconnected, FirewallStoreState(), true)
+        assertFalse(resDisconnected.allowed)
+
+        val ready = FirewallProbeResult(
+            supportState = FirewallSupportState.READY,
+            shellUid = 2000,
+            help = fullHelp,
+            chain3Enabled = false,
+            trafficController = TrafficControllerSnapshot(readable = true, hasUidOwnerMap = true),
+        )
+        val resCorrupt = FirewallRuleEngine.planBlockApp(
+            normalApp(), ready, FirewallStoreState(corrupted = true), true,
+        )
+        assertFalse(resCorrupt.allowed)
+        assertEquals("journal_corrupted", resCorrupt.reason)
+    }
+
+    @Test
+    fun recordRuleAppliedAndRemoved_preservesInitialChain3AcrossMultipleApps() {
+        val app1 = normalApp("com.example.one", 10201)
+        val app2 = normalApp("com.example.two", 10202)
+        val s1 = FirewallRuleEngine.recordRuleApplied(
+            FirewallStoreState(), "boot-1", initialChain3BeforeAction = false,
+            moduleJustActivatedChain3 = true, app = app1, initialPackageEnabled = true, nowMs = 10L,
+        )
+        assertEquals(false, s1.initialChain3Enabled)
+        assertTrue(s1.moduleActivatedChain3)
+
+        val s2 = FirewallRuleEngine.recordRuleApplied(
+            s1, "boot-1", initialChain3BeforeAction = true,
+            moduleJustActivatedChain3 = false, app = app2, initialPackageEnabled = true, nowMs = 20L,
+        )
+        assertEquals(false, s2.initialChain3Enabled)
+        assertTrue(s2.moduleActivatedChain3)
+        assertEquals(2, s2.ownedRules.size)
+
+        val s3 = FirewallRuleEngine.recordRuleRemoved(s2, 10201, app1.packageName, 30L)
+        assertEquals(1, s3.ownedRules.size)
+        assertFalse(s3.ownedRules.containsKey(10201))
+        assertTrue(s3.ownedRules.containsKey(10202))
+    }
 }

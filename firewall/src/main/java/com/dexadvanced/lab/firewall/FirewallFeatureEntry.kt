@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dexadvanced.bridge.tutorialAnchor
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dexadvanced.bridge.HostContext
 import com.dexadvanced.bridge.ModularFeature
@@ -30,12 +31,17 @@ import com.dexadvanced.bridge.OverviewItem
 import com.dexadvanced.firewall.FirewallController
 import com.dexadvanced.firewall.FirewallPanel
 import com.dexadvanced.firewall.FirewallSupportState
+import com.dexadvanced.firewall.FirewallTutorial
 import com.dexadvanced.firewall.R
+import com.dexadvanced.bridge.TutorialGuide
 import com.dexadvanced.shizuku.ShizukuStatus
 import org.json.JSONObject
 
 class FirewallFeatureEntry : ModularFeature {
     override val id: String = FirewallController.MODULE_ID
+
+    override fun tutorial(context: Context): TutorialGuide =
+        FirewallTutorial.buildGuide(context)
 
     override fun onHostCreate(host: HostContext, savedInstanceState: Bundle?) {
         FirewallController.ensureInitialized(host.activity)
@@ -124,6 +130,7 @@ class FirewallFeatureEntry : ModularFeature {
 @Composable
 private fun FirewallPageHeading(title: String, @DrawableRes icon: Int) {
     Row(
+        modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_HEADING),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

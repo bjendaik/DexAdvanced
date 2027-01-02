@@ -16,8 +16,9 @@
           "Probes AOSP ConnectivityService chain3 commands (get/set-chain3-enabled, get/set-package-networking-enabled) and dumpsys connectivity trafficcontroller BPF UID owner maps before enabling controls.",
           "Lists installed apps with icons, names, package names, search, All/Blocked/Allowed filters, live blocked count, refresh, and full restore of module-owned rules.",
           "Protects critical system apps, System UI, Shizuku, DexAdvanced, shared UIDs, and ambiguous multi-user/Work Profile/Secure Folder packages from accidental blocking.",
-          "Detects unknown pre-existing chain3 rules and disables activation to avoid overwriting foreign rules, with recovery journal and TXT diagnostic report export.",
-          "Responsive Material 3 UI with Dark Mode, 1-column phone / 2-column Samsung DeX layout, and full VI/EN localization."
+          "Uses write-ahead recovery journaling, detects unknown pre-existing chain3 rules to avoid overwriting external rules, verifies live UID/BPF state after mutations, and supports TXT Bug Report export.",
+          "Includes a 10-step first-install Guided Tour (VI/EN) integrated with DexAdvanced's shared tutorial system, with conditional skipping for unsupported firmware states.",
+          "Responsive Material 3 UI with Dark Mode, 1-column phone / 2-column Samsung DeX layout, and full VI/EN localization (Hover Tooltips deferred until Stable per project policy)."
         ],
         "fixes": [],
         "improvements": []
@@ -28,8 +29,9 @@
           "Tự động kiểm tra lệnh chain3 của AOSP ConnectivityService (get/set-chain3-enabled, get/set-package-networking-enabled) và bản đồ UID BPF trong dumpsys connectivity trafficcontroller trước khi mở điều khiển.",
           "Liệt kê ứng dụng đã cài kèm biểu tượng, tên, package name, tìm kiếm, bộ lọc Tất cả/Đã chặn/Được phép, đếm số ứng dụng bị chặn, làm mới và khôi phục toàn bộ quy tắc do module tạo.",
           "Bảo vệ ứng dụng hệ thống quan trọng, System UI, Shizuku, DexAdvanced, shared UID và gói đa người dùng/Work Profile/Secure Folder không rõ ràng.",
-          "Phát hiện quy tắc chain3 cũ không rõ nguồn gốc và khóa kích hoạt để tránh ghi đè quy tắc bên ngoài, kèm nhật ký phục hồi và xuất báo cáo chẩn đoán TXT.",
-          "Giao diện Material 3 responsive hỗ trợ Dark Mode, một cột trên điện thoại, hai cột trên Samsung DeX và song ngữ VI/EN đầy đủ."
+          "Ghi nhật ký phục hồi trước khi thay đổi, phát hiện quy tắc chain3 cũ không rõ nguồn gốc để tránh ghi đè quy tắc bên ngoài, xác minh lại trạng thái thực tế UID/BPF sau mỗi thao tác và hỗ trợ xuất báo cáo chẩn đoán TXT.",
+          "Tích hợp Guided Tour 10 bước tự động khi cài mới (VI/EN) qua hệ thống hướng dẫn chung của DexAdvanced, tự bỏ qua bước không phù hợp khi thiết bị không hỗ trợ.",
+          "Giao diện Material 3 responsive hỗ trợ Dark Mode, một cột trên điện thoại, hai cột trên Samsung DeX và song ngữ VI/EN đầy đủ (chưa thêm Hover Tooltip mới ở DEV theo quy định dự án)."
         ],
         "fixes": [],
         "improvements": []

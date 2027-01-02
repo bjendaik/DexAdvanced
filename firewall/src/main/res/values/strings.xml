@@ -54,17 +54,13 @@
     <string name="fw_action_cancel">Cancel</string>
     <string name="fw_action_confirm_restore">Restore</string>
 
-    <string name="fw_tip_refresh">Re-read Shizuku, chain3, BPF map, and installed app states</string>
-    <string name="fw_tip_restore">Restore only rules owned by this module to their original states</string>
-    <string name="fw_tip_manage_shizuku">Open Shizuku settings in DexAdvanced</string>
-    <string name="fw_tip_switch_block">Block or allow all Wi-Fi and mobile data for this app (no force-stop)</string>
-
     <string name="fw_search_hint">Search app name or package</string>
     <string name="fw_filter_all">All (%1$d)</string>
     <string name="fw_filter_blocked">Blocked (%1$d)</string>
     <string name="fw_filter_allowed">Allowed (%1$d)</string>
     <string name="fw_apps_empty">No apps match the current filter.</string>
     <string name="fw_apps_loading">Loading installed apps…</string>
+    <string name="fw_cd_clear_search">Clear search</string>
 
     <string name="fw_badge_work">Work Profile</string>
     <string name="fw_badge_secure_folder">Secure Folder</string>
@@ -92,4 +88,25 @@
     <string name="fw_msg_restore_ok">Restored %1$d module-owned rule(s).</string>
     <string name="fw_msg_restore_partial">Restore incomplete: %1$d restored, %2$d failed (%3$s).</string>
     <string name="fw_msg_restore_empty">No module-owned rules to restore.</string>
+
+    <string name="fw_tour_intro_title">Internet Firewall</string>
+    <string name="fw_tour_intro_desc">Block or allow Wi-Fi and mobile data per app using Android ConnectivityService chain3 and Shizuku—no VPN, root, or AccessibilityService required.</string>
+    <string name="fw_tour_shizuku_title">Connect Shizuku (UID 2000)</string>
+    <string name="fw_tour_shizuku_desc">Start Shizuku v13+ in ADB shell (UID 2000) mode and grant permission to DexAdvanced before changing any firewall rules.</string>
+    <string name="fw_tour_support_title">Device compatibility check</string>
+    <string name="fw_tour_support_desc">This banner verifies chain3 commands, the BPF UID owner map, and any pre-existing external rules. If firmware is unsupported or unverified, controls remain safely locked—export a Bug Report TXT to inspect.</string>
+    <string name="fw_tour_search_title">Search apps</string>
+    <string name="fw_tour_search_desc">Filter the list quickly by app name or package name to find any app you want to control or inspect.</string>
+    <string name="fw_tour_block_title">Block an app’s internet</string>
+    <string name="fw_tour_block_desc">Turn on an app’s switch to block both Wi-Fi and mobile data in the foreground and background without force-stopping it. Protected apps (DexAdvanced, Shizuku, System UI, shared UIDs) stay locked.</string>
+    <string name="fw_tour_state_title">Read network status badges</string>
+    <string name="fw_tour_state_desc">Allowed means normal access, Blocked means verified in chain3 and the BPF map, and Unverified means state could not be confirmed safely.</string>
+    <string name="fw_tour_filters_title">Filter by rule status</string>
+    <string name="fw_tour_filters_desc">Switch between All, Blocked, and Allowed chips to review blocked app counts and audit active rules.</string>
+    <string name="fw_tour_refresh_title">Refresh &amp; verify live state</string>
+    <string name="fw_tour_refresh_desc">Tap Refresh to re-read Shizuku, chain3, the BPF UID owner map, and every app’s live status.</string>
+    <string name="fw_tour_unblock_title">Unblock an app</string>
+    <string name="fw_tour_unblock_desc">Turn an app’s switch back off to restore its original network access. The module re-verifies both cmd connectivity and the BPF map, and turns chain3 back off when no module-owned rules remain.</string>
+    <string name="fw_tour_restore_title">Restore all rules safely</string>
+    <string name="fw_tour_restore_desc">Use Restore All Rules to revert every rule created by this module without touching external system rules. Always restore before uninstalling. Rules are not auto-reapplied after reboot in DEV1.</string>
 </resources>

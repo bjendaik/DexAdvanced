@@ -281,6 +281,21 @@ class FirewallUserService @JvmOverloads constructor(
             return@withShellIdentity errorReply("invalid_uid")
         }
 
+        val pm = shellContext()?.packageManager
+        if (pm != null && userId == 0) {
+            val liveUid = runCatching {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0)).uid
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getApplicationInfo(pkg, 0).uid
+                }
+            }.getOrNull()
+            if (liveUid != null && liveUid != expectedUid) {
+                return@withShellIdentity errorReply("uid_changed:$expectedUid->$liveUid")
+            }
+        }
+
         val beforeChain3 = readChain3State()
         val beforePkg = readPkgNetworking(pkg, userId, useUserFlag)
         val beforeTc = readTrafficController()

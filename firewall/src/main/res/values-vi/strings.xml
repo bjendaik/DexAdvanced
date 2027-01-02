@@ -54,17 +54,13 @@
     <string name="fw_action_cancel">Hủy</string>
     <string name="fw_action_confirm_restore">Khôi phục</string>
 
-    <string name="fw_tip_refresh">Đọc lại trạng thái thực tế của Shizuku, chain3, bản đồ BPF và ứng dụng</string>
-    <string name="fw_tip_restore">Chỉ khôi phục các quy tắc do module tạo về trạng thái ban đầu</string>
-    <string name="fw_tip_manage_shizuku">Mở cài đặt Shizuku trong DexAdvanced</string>
-    <string name="fw_tip_switch_block">Chặn hoặc cho phép toàn bộ Wi-Fi và dữ liệu di động (không buộc dừng ứng dụng)</string>
-
     <string name="fw_search_hint">Tìm tên ứng dụng hoặc package name</string>
     <string name="fw_filter_all">Tất cả (%1$d)</string>
     <string name="fw_filter_blocked">Đã chặn (%1$d)</string>
     <string name="fw_filter_allowed">Được phép (%1$d)</string>
     <string name="fw_apps_empty">Không có ứng dụng khớp bộ lọc hiện tại.</string>
     <string name="fw_apps_loading">Đang tải danh sách ứng dụng…</string>
+    <string name="fw_cd_clear_search">Xóa tìm kiếm</string>
 
     <string name="fw_badge_work">Work Profile</string>
     <string name="fw_badge_secure_folder">Secure Folder</string>
@@ -92,4 +88,25 @@
     <string name="fw_msg_restore_ok">Đã khôi phục %1$d quy tắc do module tạo.</string>
     <string name="fw_msg_restore_partial">Khôi phục chưa hoàn tất: thành công %1$d, lỗi %2$d (%3$s).</string>
     <string name="fw_msg_restore_empty">Không có quy tắc nào của module cần khôi phục.</string>
+
+    <string name="fw_tour_intro_title">Tường lửa ứng dụng</string>
+    <string name="fw_tour_intro_desc">Chặn hoặc cho phép Wi-Fi và dữ liệu di động riêng từng ứng dụng qua chain3 của Android ConnectivityService và Shizuku—không dùng VPN, root hay AccessibilityService.</string>
+    <string name="fw_tour_shizuku_title">Kết nối Shizuku (UID 2000)</string>
+    <string name="fw_tour_shizuku_desc">Khởi động Shizuku v13+ ở chế độ ADB shell (UID 2000) và cấp quyền cho DexAdvanced trước khi thay đổi bất kỳ quy tắc tường lửa nào.</string>
+    <string name="fw_tour_support_title">Kiểm tra tương thích thiết bị</string>
+    <string name="fw_tour_support_desc">Khung này xác minh lệnh chain3, bản đồ UID BPF và các quy tắc cũ bên ngoài. Nếu firmware không hỗ trợ hoặc chưa xác minh được, điều khiển sẽ tự khóa an toàn—bạn có thể xuất Báo cáo lỗi TXT để kiểm tra.</string>
+    <string name="fw_tour_search_title">Tìm kiếm ứng dụng</string>
+    <string name="fw_tour_search_desc">Lọc nhanh danh sách theo tên ứng dụng hoặc package name để tìm ứng dụng cần kiểm soát hoặc kiểm tra.</string>
+    <string name="fw_tour_block_title">Chặn Internet của ứng dụng</string>
+    <string name="fw_tour_block_desc">Bật công tắc để chặn cả Wi-Fi và dữ liệu di động khi ứng dụng ở tiền cảnh lẫn nền mà không buộc dừng ứng dụng. Các ứng dụng được bảo vệ (DexAdvanced, Shizuku, System UI, shared UID) luôn bị khóa.</string>
+    <string name="fw_tour_state_title">Hiểu trạng thái mạng</string>
+    <string name="fw_tour_state_desc">Được phép là truy cập mạng bình thường, Đã chặn là đã xác minh trên cả chain3 lẫn bản đồ BPF, và Không xác minh được nghĩa là chưa thể khẳng định an toàn.</string>
+    <string name="fw_tour_filters_title">Bộ lọc trạng thái</string>
+    <string name="fw_tour_filters_desc">Chuyển nhanh giữa Tất cả, Đã chặn và Được phép để xem số lượng ứng dụng đang bị chặn và rà soát quy tắc.</string>
+    <string name="fw_tour_refresh_title">Làm mới &amp; xác minh thực tế</string>
+    <string name="fw_tour_refresh_desc">Nhấn Làm mới để đọc lại trạng thái thực tế của Shizuku, chain3, bản đồ UID BPF và từng ứng dụng.</string>
+    <string name="fw_tour_unblock_title">Bỏ chặn ứng dụng</string>
+    <string name="fw_tour_unblock_desc">Gạt công tắc về tắt để khôi phục kết nối ban đầu cho ứng dụng. Module xác minh lại trên cả cmd connectivity lẫn bản đồ BPF, và tự tắt chain3 khi không còn quy tắc của module.</string>
+    <string name="fw_tour_restore_title">Khôi phục toàn bộ quy tắc</string>
+    <string name="fw_tour_restore_desc">Dùng Khôi phục toàn bộ để hoàn tác mọi quy tắc do module tạo mà không ảnh hưởng quy tắc của hệ thống hay ứng dụng khác. Luôn khôi phục trước khi gỡ module. DEV1 không tự áp dụng lại sau khi khởi động lại.</string>
 </resources>

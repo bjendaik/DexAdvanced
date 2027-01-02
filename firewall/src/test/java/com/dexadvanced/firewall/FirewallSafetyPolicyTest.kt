@@ -169,5 +169,63 @@ class FirewallSafetyPolicyTest {
             FirewallSupportState.READY,
             FirewallSafetyPolicy.classifySupportState(2000, fullHelp, false, tcWithForeign, owned, false),
         )
+
+        // Non-2000 shell UID must be rejected.
+        assertEquals(
+            FirewallSupportState.SHIZUKU_UNSUPPORTED_UID,
+            FirewallSafetyPolicy.classifySupportState(10234, fullHelp, false, tcWithForeign, owned, false),
+        )
+
+        // Missing chain3 commands must disable controls.
+        assertEquals(
+            FirewallSupportState.COMMANDS_UNSUPPORTED,
+            FirewallSafetyPolicy.classifySupportState(2000, HelpCapabilities(hasGetChain3 = true), false, tcWithForeign, emptyMap(), false),
+        )
+
+        // Unreadable chain3 state must disable controls.
+        assertEquals(
+            FirewallSupportState.CHAIN_STATE_UNREADABLE,
+            FirewallSafetyPolicy.classifySupportState(2000, fullHelp, null, tcWithForeign, emptyMap(), false),
+        )
+
+        // Shizuku disconnected / unsupported states lock controls.
+        assertFalse(FirewallSupportState.SHIZUKU_DISCONNECTED.controlsEnabled)
+        assertFalse(FirewallSupportState.SERVICE_BIND_FAILED.controlsEnabled)
+        assertFalse(FirewallSupportState.COMMANDS_UNSUPPORTED.controlsEnabled)
+        assertFalse(FirewallSupportState.TRAFFIC_CONTROLLER_UNREADABLE.controlsEnabled)
+        assertFalse(FirewallSupportState.FOREIGN_RULES_CONFLICT.controlsEnabled)
+        assertTrue(FirewallSupportState.READY.controlsEnabled)
+    }
+
+    @Test
+    fun evaluateProtection_protectsPersistentAndNoInternetApps() {
+        assertEquals(
+            ProtectionReason.PERSISTENT_APP,
+            FirewallSafetyPolicy.evaluateProtection(
+                packageName = "com.vendor.daemon",
+                uid = 10450,
+                userId = 0,
+                isPersistent = true,
+                holdsInternetPermission = true,
+                sharedUidPackages = listOf("com.vendor.daemon"),
+                installedUserIds = listOf(0),
+                supportsUserFlag = true,
+                isForeignRule = false,
+            ),
+        )
+        assertEquals(
+            ProtectionReason.NO_INTERNET_PERMISSION,
+            FirewallSafetyPolicy.evaluateProtection(
+                packageName = "com.example.offlinecalc",
+                uid = 10451,
+                userId = 0,
+                isPersistent = false,
+                holdsInternetPermission = false,
+                sharedUidPackages = listOf("com.example.offlinecalc"),
+                installedUserIds = listOf(0),
+                supportsUserFlag = true,
+                isForeignRule = false,
+            ),
+        )
     }
 }
