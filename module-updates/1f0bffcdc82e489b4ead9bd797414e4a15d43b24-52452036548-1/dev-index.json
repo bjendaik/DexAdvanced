@@ -647,7 +647,7 @@
       "id": "taskmanager",
       "title": "Task Manager",
       "description": "Monitor device CPU, RAM, battery power, and per-app processes with safe Shizuku force-stop controls.",
-      "version": "0.1.0-dev.1",
+      "version": "0.1.0-dev.2",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -677,34 +677,40 @@
         "vi": "Theo dõi CPU, RAM, công suất pin và tiến trình từng ứng dụng kèm buộc đóng an toàn qua Shizuku."
       },
       "filename": "DexAdvanced-taskmanager.apk",
-      "size": 496503,
-      "sha256": "39a26e85f32f5378d087da7ecc1ea0e90829cc3e2fbaa1f0f55add998a9fed36",
+      "size": 553847,
+      "sha256": "b4932e95959622059400a460217fec76b60aa9e5d091b704f5e972a1dd93e0bf",
       "releaseNotes": {
-        "version": "0.1.0-dev.1",
+        "version": "0.1.0-dev.2",
         "releaseDate": "2027-01-02",
         "translations": {
           "en": {
             "features": [
-              "Real-time Task Manager monitoring device CPU, RAM, and net battery charging/discharging power with 60-second live charts for Android and Samsung DeX.",
-              "Per-app process list with real icons, multi-process CPU/RAM aggregation (PSS preferred with RSS fallback label), estimated BatteryStats power (mW/mAh), search, and sorting.",
-              "Safe individual and sequential batch force-stop via Shizuku UID 2000 (am force-stop --user <userId>) with confirmation dialogs, post-command verification, and protection layers for critical system apps, DexAdvanced, Shizuku, launchers, Samsung DeX, and shared UIDs.",
-              "Responsive Material 3 UI with Tasks, Performance, and Power tabs, phone row list and Samsung DeX sortable table, app detail sheet, 9-step VI/EN Guided Tour, and redacted TXT Bug Report diagnostics."
+              "Added staged non-blocking telemetry loading (connect -> paginated inventory -> fast CPU/ps -> throttled PSS -> independent BatteryStats summary) with explicit Connecting, Loading, Ready, Stale, Error (+ Retry), and Unsupported states.",
+              "Added human-readable `dumpsys batterystats` fallback parser and near-real-time delta-interval power estimation when consecutive snapshots share the same reset cycle."
             ],
-            "fixes": [],
+            "fixes": [
+              "Fixed infinite loading by replacing blocking stdout reads with BoundedShellRunner (real start-time deadline timeout, capped output, truncation detection, and clean stream teardown).",
+              "Eliminated raw BatteryStats Binder transfers by parsing `dumpsys batterystats` and `dumpsys meminfo` inside UserService v2 and paginating installed app inventory to prevent TransactionTooLargeException.",
+              "Decoupled local battery power and ActivityManager RAM polling from Shizuku IPC, gated `ps -A` behind its own 3.5s cadence, and stopped multiplying small Android BatteryManager current readings by 1000x.",
+              "Hardened force-stop safety so failures in `pm list packages -U` or empty verification `ps` outputs never assume safety or falsely report success, and enforced UID alignment during process aggregation."
+            ],
             "improvements": [
-              "Adaptive sampling intervals without background services: cancels monitoring when leaving the module or turning off the screen, and displays '—' when firmware does not expose a metric."
+              "Shortened Power tab disclaimer to 'App power values are estimates only.', avoided displaying 0 apps before a valid snapshot, and expanded redacted TXT diagnostics with per-stage timing, payload byte sizes, truncation flags, and BatteryStats format."
             ]
           },
           "vi": {
             "features": [
-              "Trình quản lý tác vụ thời gian thực theo dõi CPU, RAM và công suất sạc/xả pin ròng toàn thiết bị kèm biểu đồ trực tiếp 60 giây cho Android và Samsung DeX.",
-              "Danh sách tiến trình và ứng dụng có icon thật, tổng hợp đa tiến trình CPU/RAM (ưu tiên PSS, ghi rõ khi dùng RSS), thống kê điện năng ước tính từ BatteryStats (mW/mAh), tìm kiếm và sắp xếp.",
-              "Buộc đóng riêng lẻ và hàng loạt an toàn qua Shizuku UID 2000 (am force-stop --user <userId>) với hộp thoại xác nhận, xác minh sau khi thực hiện và lớp bảo vệ trong UserService cho ứng dụng hệ thống quan trọng, DexAdvanced, Shizuku, launcher, Samsung DeX và shared UID.",
-              "Giao diện Material 3 responsive gồm 3 tab Tác vụ, Hiệu năng, Điện năng; danh sách điện thoại và bảng ngang có sắp xếp trên DeX; chi tiết ứng dụng; Guided Tour 9 bước VI/EN và chẩn đoán Báo cáo lỗi TXT đã ẩn danh."
+              "Tách quy trình tải dữ liệu thành các giai đoạn độc lập (kết nối -> danh sách gói phân trang -> CPU/ps nhanh -> PSS tiết lưu -> BatteryStats độc lập) với trạng thái rõ ràng: Đang kết nối, Đang tải, Sẵn sàng, Dữ liệu cũ, Lỗi (+ Thử lại), Không được hỗ trợ.",
+              "Bổ sung parser dự phòng cho `dumpsys batterystats` dạng văn bản và tính công suất ước tính gần thời gian thực từ chênh lệch giữa hai snapshot cùng chu kỳ."
             ],
-            "fixes": [],
+            "fixes": [
+              "Sửa lỗi treo tải vô hạn bằng BoundedShellRunner (tính timeout ngay khi khởi chạy tiến trình, giới hạn đầu ra, phát hiện cắt dữ liệu và giải phóng tài nguyên an toàn).",
+              "Chấm dứt truyền raw BatteryStats qua Binder bằng cách phân tích `dumpsys batterystats` và `dumpsys meminfo` ngay trong UserService v2 và phân trang danh sách ứng dụng để tránh TransactionTooLargeException.",
+              "Tách vòng cập nhật công suất pin và RAM cục bộ khỏi Shizuku IPC, chỉ chạy `ps -A` theo chu kỳ 3.5 giây và bỏ cơ chế tự nhân 1000 lần cho dòng điện thấp từ Android BatteryManager.",
+              "Siết chặt an toàn buộc đóng: từ chối khi lỗi đọc `pm list packages -U`, không báo thành công nếu kết quả `ps` xác minh rỗng/lỗi và đối chiếu đúng UID khi gộp tiến trình."
+            ],
             "improvements": [
-              "Tối ưu tần suất lấy mẫu không chạy service nền: tự hủy giám sát khi rời module hoặc tắt màn hình, và hiển thị '—' khi firmware không cung cấp dữ liệu thay vì 0."
+              "Rút gọn dòng giải thích tab Điện năng thành 'Công suất ứng dụng chỉ mang tính ước tính.', không hiển thị 0 ứng dụng khi chưa có snapshot hợp lệ và bổ sung chẩn đoán TXT ẩn danh cho từng giai đoạn (thời gian, kích thước payload, cờ cắt dữ liệu, định dạng BatteryStats)."
             ]
           }
         }
