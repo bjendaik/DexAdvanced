@@ -412,8 +412,9 @@ object FirewallController {
             val (ok, updatedAndDetail) = applySingleUidUnblockLocked(app, preApp, preProbe, store)
             store = updatedAndDetail.first
             val detail = updatedAndDetail.second
-            if (ok) {
-                store = maybeDisableChain3IfEmptyLocked(app, store, preProbe.trafficController.blockedUids - preApp.uid, nowWall)
+            if (ok && store.ownedRules.isEmpty()) {
+                val midProbe = runProbeLocked(app, store)
+                store = maybeDisableChain3IfEmptyLocked(app, store, midProbe.trafficController.blockedUids, nowWall)
             }
             FirewallStore.save(app, store)
             val postProbe = runProbeLocked(app, store)
@@ -765,6 +766,14 @@ object FirewallController {
             for (uid in diff.toBlock) {
                 val entry = appsByUid[uid] ?: continue
                 if (entry.isProtected || entry.foreignRule) continue
+                val useUserFlag = probe.help.supportsUserFlag && entry.userId != 0
+                if (!useUserFlag && FirewallSafetyPolicy.hasUnownedSameAppIdBlocked(
+                        entry.uid, entry.appId, probe.trafficController.blockedUids, store.ownedRules,
+                    )
+                ) {
+                    failed++
+                    continue
+                }
                 val needsEnable = !chain3Active
                 val (ok, res) = applySingleUidBlockLocked(app, entry, probe, store, needsEnable)
                 store = res.first
@@ -1020,10 +1029,13 @@ object FirewallController {
             var restored = 0
             var failed = 0
             for (rule in plan.rulesToRestore) {
+                val ownedSet = rule.allOwnedUids
                 val useUserFlag = probe.help.supportsUserFlag && rule.userId != 0
-                val stillBlocked = rule.uid in probe.trafficController.blockedUids
-                if (!stillBlocked && rule.initialEnabled) {
-                    store = FirewallRuleEngine.recordRuleRemoved(store, rule.uid, rule.packageName, nowWall, "RESTORE", "already_allowed")
+                val stillBlockedSet = ownedSet.intersect(probe.trafficController.blockedUids)
+                if (stillBlockedSet.isEmpty() && rule.initialEnabled) {
+                    store = FirewallRuleEngine.recordRuleRemoved(
+                        store, rule.uid, rule.packageName, nowWall, "RESTORE", "already_allowed,uids=${ownedSet.size}",
+                    )
                     restored++
                     continue
                 }
@@ -1035,15 +1047,36 @@ object FirewallController {
                     continue
                 }
                 val expectedDenied = !rule.initialEnabled
-                val actualDenied = rule.uid in reply.afterTc.blockedUids
-                if (reply.afterTc.readable && reply.afterPkgEnabled == rule.initialEnabled && actualDenied == expectedDenied) {
-                    store = FirewallRuleEngine.recordRuleRemoved(store, rule.uid, rule.packageName, nowWall, "RESTORE", "reason=$reason")
+                val primaryActualDenied = rule.uid in reply.afterTc.blockedUids
+                val remainingOwnedBlocked = ownedSet.intersect(reply.afterTc.blockedUids)
+                val allMatch = if (rule.initialEnabled) remainingOwnedBlocked.isEmpty() else primaryActualDenied == expectedDenied
+                if (reply.afterTc.readable && reply.afterPkgEnabled == rule.initialEnabled && allMatch) {
+                    val clearedLegacy = if (reply.beforeTc.readable) {
+                        (reply.beforeTc.blockedUids - reply.afterTc.blockedUids).count {
+                            it !in ownedSet && FirewallSafetyPolicy.appIdOf(it) == rule.effectiveAppId
+                        }
+                    } else 0
+                    val detail = buildString {
+                        append("reason=").append(reason).append(",uids=").append(ownedSet.size)
+                        if (clearedLegacy > 0) append(",cleared_legacy_siblings=").append(clearedLegacy)
+                    }
+                    store = FirewallRuleEngine.recordRuleRemoved(store, rule.uid, rule.packageName, nowWall, "RESTORE", detail)
                     restored++
                 } else {
                     failed++
-                    store = store.withEvent(
-                        FirewallAuditEvent(nowWall, "RESTORE", rule.packageName, rule.uid, "FAILED", "pkg=${reply.afterPkgEnabled},bpfDenied=$actualDenied"),
-                    )
+                    if (rule.initialEnabled && !primaryActualDenied && remainingOwnedBlocked.isNotEmpty()) {
+                        store = FirewallRuleEngine.recordRulePartialRemaining(
+                            store, rule, remainingOwnedBlocked, nowWall,
+                            "restore_sibling_blocked:${remainingOwnedBlocked.size}",
+                        )
+                    } else {
+                        store = store.withEvent(
+                            FirewallAuditEvent(
+                                nowWall, "RESTORE", rule.packageName, rule.uid, "FAILED",
+                                "pkg=${reply.afterPkgEnabled},bpfDenied=$primaryActualDenied,rem=${remainingOwnedBlocked.size}",
+                            ),
+                        )
+                    }
                 }
             }
 
@@ -1142,6 +1175,11 @@ object FirewallController {
             if (rc.allowRestorePrevious) add("prev")
             if (rc.allowRestoreAll) add("restore")
         }.joinToString(",").ifBlank { "none" }
+        val ownedAllUids = FirewallSafetyPolicy.allOwnedUids(s.ownedRules)
+        val nonOwnedSample = buildList {
+            for (u in p.unverifiedBlockedUids.sorted().take(4)) add("unv:${u}@u${FirewallSafetyPolicy.userIdOf(u)}")
+            for (u in p.foreignBlockedUids.sorted().take(4)) add("ext:${u}@u${FirewallSafetyPolicy.userIdOf(u)}")
+        }.joinToString(",").ifBlank { "none" }
         val lastErr = s.events.firstOrNull {
             it.result != "VERIFIED" && it.result != "JOURNALED" && it.result != "CLEARED_ON_REBOOT" && it.result != "OK"
         }?.let { "${it.action}:${it.packageName}:${it.result}(${it.detail})" }
@@ -1154,11 +1192,11 @@ object FirewallController {
             "fw.chain3Enabled=${p.chain3Enabled}; initial=${s.initialChain3Enabled}; activated=${s.moduleActivatedChain3}; bootReset=${state.bootResetDetected}",
             "fw.chain3Raw=${p.rawChain3Output.replace("\n", " ").take(180)}; exitCode=${p.chain3ExitCode}",
             "fw.commands=${p.help.matchedCommands.joinToString(",")}; userFlag=${p.help.supportsUserFlag}",
-            "fw.bpfReadable=${p.trafficController.readable}; fmt=${p.trafficController.formatLabel}; entries=${p.trafficController.totalOwnerEntries}; blocked=${p.trafficController.blockedUids.size}; foreign=${p.foreignBlockedUids.size}; tcExit=${p.tcExitCode}",
+            "fw.bpfReadable=${p.trafficController.readable}; fmt=${p.trafficController.formatLabel}; entries=${p.trafficController.totalOwnerEntries}; blocked=${p.trafficController.blockedUids.size}; ownedUids=${ownedAllUids.size}; unv=${p.unverifiedBlockedUids.size}; foreign=${p.foreignBlockedUids.size}; tcExit=${p.tcExitCode}",
             "fw.profile=${s.activeProfile?.name ?: "default"}; count=${s.profiles.size}; paused=${s.pausedByRoutine}; manual=${s.manualBlockedUids.size}; temp=${s.tempBlocks.size}; pendingRestore=${state.pendingTempRestoreCount}",
             "fw.timerActive=${tickerJob?.isActive == true}; nextExpiryWall=$nextExpiry; users=${p.users.joinToString(",") { "${it.userId}:${it.badge.name}" }.ifBlank { "none" }}; sf=${secureFolderUsers.joinToString(",").ifBlank { "none" }}",
             "fw.routines=enabled=${rc.enabled}; avail=${state.shortcutAvailable}; published=${state.publishedShortcutCount}; actions=$enabledActions; profs=${rc.enabledProfileIds.size}; last=${rc.lastActionSummary.ifBlank { "none" }}",
-            "fw.ownedRules=${s.ownedRules.size}; journalCorrupt=${s.corrupted}; apps=${state.apps.size}; uiBlocked=${state.blockedCount}; uiUnverified=${state.unverifiedCount}",
+            "fw.ownedRules=${s.ownedRules.size}; journalV=${s.schemaVersion}; nonOwned=[$nonOwnedSample]; corrupt=${s.corrupted}; apps=${state.apps.size}; uiBlocked=${state.blockedCount}; uiUnv=${state.unverifiedCount}",
             "fw.lastError=${lastErr.replace("\n", " ").take(260)}",
             "fw.recentEvents=${recent.replace("\n", " ").take(260)}",
         )
@@ -1202,6 +1240,8 @@ object FirewallController {
             initialEnabled = existingRule?.initialEnabled ?: initialPkgEnabled,
             appliedAtMs = nowMs,
             verified = false,
+            affectedUids = existingRule?.allOwnedUids ?: setOf(preApp.uid),
+            sourceAppId = preApp.appId,
         )
         val walStore = store.copy(
             bootId = preProbe.bootId.ifBlank { store.bootId },
@@ -1266,6 +1306,25 @@ object FirewallController {
             return false to (store to "verification_failed:${verify.detail}")
         }
 
+        // Compare readable before/after BPF maps to capture ONLY newly added sibling UIDs with the exact same appId.
+        val diffOwnership = FirewallSafetyPolicy.extractProvenAffectedUids(
+            primaryUid = preApp.uid,
+            primaryAppId = preApp.appId,
+            beforeTc = reply.beforeTc,
+            afterTc = reply.afterTc,
+        )
+        val mergedAffected = (existingRule?.allOwnedUids.orEmpty() + diffOwnership.provenUids + preApp.uid)
+            .filterTo(LinkedHashSet()) { it in reply.afterTc.blockedUids && FirewallSafetyPolicy.appIdOf(it) == preApp.appId }
+        val extraAudit = buildString {
+            if (mergedAffected.size > 1) {
+                val users = mergedAffected.map { FirewallSafetyPolicy.userIdOf(it) }.sorted().joinToString("+")
+                append("users=").append(users)
+            }
+            if (diffOwnership.unexpectedOtherAppIdUids.isNotEmpty()) {
+                if (isNotEmpty()) append(',')
+                append("unexpected_uids=").append(diffOwnership.unexpectedOtherAppIdUids.size)
+            }
+        }
         store = FirewallRuleEngine.recordRuleApplied(
             store = store,
             bootId = preProbe.bootId,
@@ -1274,7 +1333,21 @@ object FirewallController {
             app = preApp,
             initialPackageEnabled = initialPkgEnabled,
             nowMs = System.currentTimeMillis(),
+            affectedUids = mergedAffected,
+            extraDetail = extraAudit,
         )
+        if (diffOwnership.unexpectedOtherAppIdUids.isNotEmpty()) {
+            store = store.withEvent(
+                FirewallAuditEvent(
+                    System.currentTimeMillis(),
+                    "UNEXPECTED_BPF_ADD",
+                    preApp.packageName,
+                    preApp.uid,
+                    "UNVERIFIED",
+                    "count=${diffOwnership.unexpectedOtherAppIdUids.size}",
+                ),
+            )
+        }
         FirewallStore.save(app, store)
         return true to (store to verify.detail)
     }
@@ -1286,6 +1359,8 @@ object FirewallController {
         initialStore: FirewallStoreState,
     ): Pair<Boolean, Pair<FirewallStoreState, String>> {
         var store = initialStore
+        val existingRule = store.ownedRules[preApp.uid]
+        val ownedSet = existingRule?.allOwnedUids ?: setOf(preApp.uid)
         val useUserFlag = preProbe.help.supportsUserFlag && preApp.userId != 0
         val reply = FirewallClient.setPackageNetworkingEnabled(
             app, preApp.packageName, preApp.userId, preApp.uid, enabled = true, useUserFlag = useUserFlag,
@@ -1304,7 +1379,37 @@ object FirewallController {
             FirewallStore.save(app, store)
             return false to (store to "verification_failed:${verify.detail}")
         }
-        store = FirewallRuleEngine.recordRuleRemoved(store, preApp.uid, preApp.packageName, System.currentTimeMillis())
+        val stillBlockedOwned = ownedSet.intersect(reply.afterTc.blockedUids)
+        if (stillBlockedOwned.isNotEmpty() && existingRule != null) {
+            val detail = "sibling_still_blocked:${stillBlockedOwned.map { "${it}@u${FirewallSafetyPolicy.userIdOf(it)}" }.joinToString(",")}"
+            store = FirewallRuleEngine.recordRulePartialRemaining(
+                store = store,
+                rule = existingRule,
+                remainingBlockedUids = stillBlockedOwned,
+                nowMs = System.currentTimeMillis(),
+                detail = detail,
+            )
+            FirewallStore.save(app, store)
+            return false to (store to detail)
+        }
+        val clearedSameAppUnverified = if (reply.beforeTc.readable && reply.afterTc.readable) {
+            (reply.beforeTc.blockedUids - reply.afterTc.blockedUids).count {
+                it !in ownedSet && FirewallSafetyPolicy.appIdOf(it) == preApp.appId
+            }
+        } else {
+            0
+        }
+        val removeDetail = buildString {
+            append("uids=").append(ownedSet.size)
+            if (clearedSameAppUnverified > 0) append(",cleared_legacy_siblings=").append(clearedSameAppUnverified)
+        }
+        store = FirewallRuleEngine.recordRuleRemoved(
+            store = store,
+            uid = preApp.uid,
+            packageName = preApp.packageName,
+            nowMs = System.currentTimeMillis(),
+            detail = removeDetail,
+        )
         FirewallStore.save(app, store)
         return true to (store to verify.detail)
     }
@@ -1432,7 +1537,7 @@ object FirewallController {
         )
         val users = parseUsersArray(j.optJSONArray("users"))
         val shellUid = j.optInt("shellUid", -1)
-        val foreign = FirewallSafetyPolicy.findForeignBlockedUids(tc.blockedUids, store.ownedRules)
+        val classification = FirewallSafetyPolicy.classifyBlockedUids(tc.blockedUids, store.ownedRules)
         val supportState = FirewallSafetyPolicy.classifySupportState(
             shellUid = shellUid,
             help = help,
@@ -1452,11 +1557,12 @@ object FirewallController {
             chain3Enabled = chain3,
             trafficController = tc,
             users = users,
-            foreignBlockedUids = foreign,
+            foreignBlockedUids = classification.foreignUids,
+            unverifiedBlockedUids = classification.unverifiedUids,
             rawChain3Output = j.optString("chain3Raw", ""),
             chain3ExitCode = j.optInt("chain3ExitCode", -1),
             tcExitCode = j.optInt("tcExitCode", -1),
-            detail = "cmds=${help.matchedCommands.size},tc=${tc.formatLabel},foreign=${foreign.size}",
+            detail = "cmds=${help.matchedCommands.size},tc=${tc.formatLabel},unv=${classification.unverifiedUids.size},foreign=${classification.foreignUids.size}",
             probedAtMs = System.currentTimeMillis(),
         )
     }
@@ -1492,6 +1598,7 @@ object FirewallController {
                 holdsInternetPermission = o.optBoolean("holdsInternetPermission", true),
                 sharedUidPackages = parseStringList(o.optJSONArray("sharedUidPackages")),
                 installedUserIds = parseIntList(o.optJSONArray("installedUserIds")),
+                allUserUids = parseIntList(o.optJSONArray("allUserUids")),
             )
             result.add(recomputeAppState(rawEntry, probe, store, selfPkg, nowElapsed, nowWall))
         }
@@ -1507,7 +1614,7 @@ object FirewallController {
         nowWall: Long,
     ): FirewallAppEntry {
         val managed = entry.uid in store.ownedRules.keys
-        val foreign = entry.uid in probe.foreignBlockedUids
+        val foreign = entry.uid in probe.nonOwnedBlockedUids
         val protection = FirewallSafetyPolicy.evaluateProtection(
             packageName = entry.packageName,
             uid = entry.uid,

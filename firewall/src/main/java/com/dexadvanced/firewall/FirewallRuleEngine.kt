@@ -52,6 +52,14 @@ object FirewallRuleEngine {
             // Never overwrite or clear a rule we do not own.
             return BlockDecision(false, reason = "foreign_rule_not_owned")
         }
+        val useUserFlag = probe.help.supportsUserFlag && app.userId != 0
+        if (wantBlocked && !useUserFlag &&
+            FirewallSafetyPolicy.hasUnownedSameAppIdBlocked(
+                app.uid, app.appId, probe.trafficController.blockedUids, store.ownedRules,
+            )
+        ) {
+            return BlockDecision(false, reason = "same_appid_unverified_rule_exists")
+        }
         if (wantBlocked && probe.chain3Enabled == false) {
             if (!FirewallSafetyPolicy.canActivateChain3(probe, store.ownedRules)) {
                 return BlockDecision(false, reason = "preexisting_foreign_rules_block_activation")
@@ -126,8 +134,16 @@ object FirewallRuleEngine {
         app: FirewallAppEntry,
         initialPackageEnabled: Boolean,
         nowMs: Long,
+        affectedUids: Set<Int> = setOf(app.uid),
+        extraDetail: String = "",
     ): FirewallStoreState {
         val existing = store.ownedRules[app.uid]
+        val safeAffected = LinkedHashSet<Int>().apply {
+            add(app.uid)
+            for (u in affectedUids) {
+                if (u >= 0 && FirewallSafetyPolicy.appIdOf(u) == app.appId) add(u)
+            }
+        }
         val rule = OwnedRule(
             uid = app.uid,
             userId = app.userId,
@@ -136,9 +152,16 @@ object FirewallRuleEngine {
             initialEnabled = existing?.initialEnabled ?: initialPackageEnabled,
             appliedAtMs = nowMs,
             verified = true,
+            affectedUids = safeAffected,
+            sourceAppId = app.appId,
         )
         val nextInitialChain3 = store.initialChain3Enabled ?: initialChain3BeforeAction
         val nextActivated = store.moduleActivatedChain3 || moduleJustActivatedChain3
+        val detail = buildString {
+            append("chain3_activated=").append(moduleJustActivatedChain3)
+            append(",uids=").append(safeAffected.size)
+            if (extraDetail.isNotEmpty()) append(',').append(extraDetail)
+        }
         return store.copy(
             bootId = bootId.ifBlank { store.bootId },
             initialChain3Enabled = nextInitialChain3,
@@ -151,7 +174,30 @@ object FirewallRuleEngine {
                 packageName = app.packageName,
                 uid = app.uid,
                 result = "VERIFIED",
-                detail = "chain3_activated=$moduleJustActivatedChain3",
+                detail = detail,
+            ),
+        )
+    }
+
+    /** Keeps an owned rule in the journal when only a subset of its proven UIDs cleared. */
+    fun recordRulePartialRemaining(
+        store: FirewallStoreState,
+        rule: OwnedRule,
+        remainingBlockedUids: Set<Int>,
+        nowMs: Long,
+        detail: String,
+    ): FirewallStoreState {
+        val updated = rule.copy(affectedUids = remainingBlockedUids, verified = false)
+        return store.copy(
+            ownedRules = store.ownedRules + (rule.uid to updated),
+        ).withEvent(
+            FirewallAuditEvent(
+                timestampMs = nowMs,
+                action = "ALLOW",
+                packageName = rule.packageName,
+                uid = rule.uid,
+                result = "PARTIAL",
+                detail = detail,
             ),
         )
     }
@@ -183,14 +229,14 @@ object FirewallRuleEngine {
     /**
      * Plans a safe full restore of ONLY module-owned rules.
      * Never modifies foreign rules, and disables `chain3` ONLY if this module turned it on,
-     * its initial value was `false`, no owned rules remain, and no foreign rules exist.
+     * its initial value was `false`, no owned rules remain, and no foreign/unverified rules exist.
      */
     fun planRestoreAll(
         store: FirewallStoreState,
         bpfBlockedUids: Set<Int>,
     ): RestorePlan {
         val rules = store.ownedRules.values.sortedBy { it.packageName }
-        val foreign = FirewallSafetyPolicy.findForeignBlockedUids(bpfBlockedUids, store.ownedRules)
+        val nonOwned = FirewallSafetyPolicy.findForeignBlockedUids(bpfBlockedUids, store.ownedRules)
         return when {
             !store.moduleActivatedChain3 -> RestorePlan(
                 rulesToRestore = rules,
@@ -202,10 +248,10 @@ object FirewallRuleEngine {
                 disableChain3AfterRestore = false,
                 skipDisableReason = "initial_chain3_was_not_false",
             )
-            foreign.isNotEmpty() -> RestorePlan(
+            nonOwned.isNotEmpty() -> RestorePlan(
                 rulesToRestore = rules,
                 disableChain3AfterRestore = false,
-                skipDisableReason = "foreign_rules_present:${foreign.size}",
+                skipDisableReason = "non_owned_rules_present:${nonOwned.size}",
             )
             else -> RestorePlan(
                 rulesToRestore = rules,
@@ -216,7 +262,7 @@ object FirewallRuleEngine {
 
     /**
      * Detects when Android cleared chain3 rules across a reboot while the journal still holds rules
-     * from a previous boot. DEV1 intentionally does NOT auto-reblock on boot.
+     * from a previous boot. Does NOT auto-reblock on boot.
      */
     fun isPostRebootReset(
         store: FirewallStoreState,
@@ -229,7 +275,8 @@ object FirewallRuleEngine {
             currentBootId.isNotBlank() &&
             store.bootId != currentBootId
         if (!bootChanged) return false
-        val anyOwnedStillBlocked = store.ownedRules.keys.any { it in bpfBlockedUids }
+        val allOwned = FirewallSafetyPolicy.allOwnedUids(store.ownedRules)
+        val anyOwnedStillBlocked = allOwned.any { it in bpfBlockedUids }
         return chain3Enabled == false || !anyOwnedStillBlocked
     }
 

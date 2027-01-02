@@ -28,6 +28,7 @@
     <string name="fw_notice_boot_reset">Phát hiện thiết bị đã khởi động lại: quy tắc cũ đã bị Android xóa.</string>
     <string name="fw_notice_corrupted_journal">Nhật ký phục hồi bị hỏng. Đã khóa điều khiển. Hãy xuất Báo cáo lỗi TXT.</string>
     <string name="fw_notice_foreign_active">Có %1$d quy tắc OEM_DENY_3 bên ngoài và module sẽ không chạm tới.</string>
+    <string name="fw_notice_unverified_same_appid">Có %1$d quy tắc OEM_DENY_3 trùng appId chưa xác định được nguồn gốc (có thể từ bản cũ hoặc Secure Folder/đa người dùng). Hãy bỏ chặn rồi chặn lại để xác minh đầy đủ.</string>
     <string name="fw_notice_temp_pending_restore">Có %1$d quy tắc chặn tạm thời đã hết hạn và đang chờ khôi phục khi Shizuku sẵn sàng.</string>
 
     <string name="fw_action_refresh">Làm mới</string>
@@ -49,10 +50,10 @@
     <string name="fw_tab_profiles">Hồ sơ</string>
     <string name="fw_tab_routines">Lịch trình</string>
 
-    <string name="fw_search_hint">Tìm tên ứng dụng hoặc package name</string>
-    <string name="fw_filter_all">Tất cả (%1$d)</string>
-    <string name="fw_filter_blocked">Đã chặn (%1$d)</string>
-    <string name="fw_filter_allowed">Được phép (%1$d)</string>
+    <string name="fw_search_hint">Tìm kiếm</string>
+    <string name="fw_filter_all">Tất cả</string>
+    <string name="fw_filter_blocked">Đã chặn</string>
+    <string name="fw_filter_allowed">Cho phép</string>
     <string name="fw_apps_empty">Không có ứng dụng khớp bộ lọc hiện tại.</string>
     <string name="fw_apps_loading">Đang tải danh sách ứng dụng…</string>
     <string name="fw_cd_clear_search">Xóa tìm kiếm</string>
@@ -151,9 +152,9 @@
     <string name="fw_tour_routines_title">Chế độ &amp; Lịch trình Samsung</string>
     <string name="fw_tour_routines_desc">Mở tab Lịch trình để bật rõ ràng các shortcut hồ sơ, tạm dừng, tiếp tục hoặc khôi phục. Intent không xác minh được luôn yêu cầu xác nhận.</string>
     <string name="fw_tour_search_title">Tìm kiếm ứng dụng</string>
-    <string name="fw_tour_search_desc">Lọc nhanh danh sách theo tên ứng dụng hoặc package name.</string>
+    <string name="fw_tour_search_desc">Lọc nhanh danh sách theo tên ứng dụng hoặc package name từ ô Tìm kiếm.</string>
     <string name="fw_tour_filters_title">Bộ lọc trạng thái</string>
-    <string name="fw_tour_filters_desc">Chuyển nhanh giữa Tất cả, Đã chặn và Được phép để rà soát quy tắc.</string>
+    <string name="fw_tour_filters_desc">Chuyển nhanh giữa Tất cả, Đã chặn và Cho phép trên một hàng để xem số lượng và rà soát quy tắc.</string>
     <string name="fw_tour_block_title">Chặn Internet của ứng dụng</string>
     <string name="fw_tour_block_desc">Bật công tắc để chặn cả Wi-Fi và dữ liệu di động ở tiền cảnh lẫn nền mà không buộc dừng ứng dụng. Hệ thống, Shizuku, DexAdvanced và shared UID luôn được bảo vệ.</string>
     <string name="fw_tour_temp_block_title">Chặn tạm thời có hẹn giờ</string>

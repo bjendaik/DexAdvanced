@@ -206,6 +206,7 @@ class FirewallUserService @JvmOverloads constructor(
                 ?.takeIf { it.isNotEmpty() } ?: pkg
             val shared = uidOwners[ai.uid]?.distinct()?.sorted().orEmpty()
             val installedUsers = packageUsersMap[pkg]?.sorted().orEmpty().ifEmpty { listOf(FirewallSafetyPolicy.userIdOf(ai.uid)) }
+            val allUserUids = userPkgUidMaps.values.flatMap { it[pkg].orEmpty() }.plus(ai.uid).distinct().sorted()
             val userId = FirewallSafetyPolicy.userIdOf(ai.uid)
             val userInfo = userById[userId]
 
@@ -222,7 +223,8 @@ class FirewallUserService @JvmOverloads constructor(
                     .put("isPersistent", isPersistent)
                     .put("holdsInternetPermission", hasInternet)
                     .put("sharedUidPackages", JSONArray().apply { shared.forEach { put(it) } })
-                    .put("installedUserIds", JSONArray().apply { installedUsers.forEach { put(it) } }),
+                    .put("installedUserIds", JSONArray().apply { installedUsers.forEach { put(it) } })
+                    .put("allUserUids", JSONArray().apply { allUserUids.forEach { put(it) } }),
             )
         }
 
@@ -324,11 +326,15 @@ class FirewallUserService @JvmOverloads constructor(
             put("beforeChain3", beforeChain3.parsed ?: JSONObject.NULL)
             put("beforePkgEnabled", beforePkg.parsed ?: JSONObject.NULL)
             put("beforeTcReadable", beforeTc.readable)
+            put("beforeTcFormat", beforeTc.formatLabel)
+            put("beforeTcTotalEntries", beforeTc.totalOwnerEntries)
+            put("beforeTcBlockedUids", JSONArray().apply { beforeTc.blockedUids.forEach { put(it) } })
             put("afterChain3", afterChain3.parsed ?: JSONObject.NULL)
             put("afterPkgEnabled", afterPkg.parsed ?: JSONObject.NULL)
             put("afterPkgRaw", afterPkg.raw.take(200))
             put("afterTcReadable", afterTc.readable)
             put("afterTcFormat", afterTc.formatLabel)
+            put("afterTcTotalEntries", afterTc.totalOwnerEntries)
             put("afterTcBlockedUids", JSONArray().apply { afterTc.blockedUids.forEach { put(it) } })
             put("afterTcSummary", afterTc.summary)
             put("afterUidDeniedInBpf", expectedUid in afterTc.blockedUids)

@@ -70,7 +70,11 @@ object FirewallStore {
                     .put("label", rule.label)
                     .put("initialEnabled", rule.initialEnabled)
                     .put("appliedAtMs", rule.appliedAtMs)
-                    .put("verified", rule.verified),
+                    .put("verified", rule.verified)
+                    .put("sourceAppId", rule.effectiveAppId)
+                    .put("affectedUids", JSONArray().apply {
+                        rule.allOwnedUids.sorted().forEach { put(it) }
+                    }),
             )
         }
 
@@ -183,6 +187,19 @@ object FirewallStore {
                     val uid = item.optInt("uid", key.toIntOrNull() ?: -1)
                     val pkg = item.optString("packageName", "").trim()
                     if (uid < 0 || !FirewallCommandParser.isValidPackageName(pkg)) continue
+                    val sourceAppId = item.optInt("sourceAppId", FirewallSafetyPolicy.appIdOf(uid))
+                    val affectedSet = LinkedHashSet<Int>()
+                    val affArr = item.optJSONArray("affectedUids")
+                    if (affArr != null) {
+                        for (j in 0 until affArr.length()) {
+                            val a = affArr.optInt(j, -1)
+                            if (a >= 0 && FirewallSafetyPolicy.appIdOf(a) == sourceAppId) {
+                                affectedSet.add(a)
+                            }
+                        }
+                    }
+                    // Migration from schema v1/v2 (DEV6): never auto-claim sibling UIDs!
+                    affectedSet.add(uid)
                     rulesMap[uid] = OwnedRule(
                         uid = uid,
                         userId = item.optInt("userId", FirewallSafetyPolicy.userIdOf(uid)),
@@ -191,6 +208,8 @@ object FirewallStore {
                         initialEnabled = item.optBoolean("initialEnabled", true),
                         appliedAtMs = item.optLong("appliedAtMs", 0L),
                         verified = item.optBoolean("verified", true),
+                        affectedUids = affectedSet,
+                        sourceAppId = sourceAppId,
                     )
                 }
             }

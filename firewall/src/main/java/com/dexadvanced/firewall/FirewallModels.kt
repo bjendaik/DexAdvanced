@@ -111,6 +111,15 @@ data class AndroidUserInfo(
     val badge: UserProfileBadge = UserProfileBadge.PRIMARY,
 )
 
+data class BlockedUidClassification(
+    val ownedUids: Set<Int> = emptySet(),
+    val unverifiedUids: Set<Int> = emptySet(),
+    val foreignUids: Set<Int> = emptySet(),
+) {
+    val nonOwnedUids: Set<Int>
+        get() = if (unverifiedUids.isEmpty()) foreignUids else foreignUids + unverifiedUids
+}
+
 data class FirewallProbeResult(
     val supportState: FirewallSupportState = FirewallSupportState.PROBING,
     val androidSdk: Int = 0,
@@ -123,12 +132,16 @@ data class FirewallProbeResult(
     val trafficController: TrafficControllerSnapshot = TrafficControllerSnapshot(),
     val users: List<AndroidUserInfo> = emptyList(),
     val foreignBlockedUids: Set<Int> = emptySet(),
+    val unverifiedBlockedUids: Set<Int> = emptySet(),
     val rawChain3Output: String = "",
     val chain3ExitCode: Int = -1,
     val tcExitCode: Int = -1,
     val detail: String = "",
     val probedAtMs: Long = 0L,
-)
+) {
+    val nonOwnedBlockedUids: Set<Int>
+        get() = if (unverifiedBlockedUids.isEmpty()) foreignBlockedUids else foreignBlockedUids + unverifiedBlockedUids
+}
 
 data class TempBlockRule(
     val uid: Int,
@@ -182,6 +195,7 @@ data class FirewallAppEntry(
     val holdsInternetPermission: Boolean = true,
     val sharedUidPackages: List<String> = emptyList(),
     val installedUserIds: List<Int> = emptyList(),
+    val allUserUids: List<Int> = emptyList(),
     val protectionReason: ProtectionReason = ProtectionReason.NONE,
     val networkState: NetworkAccessState = NetworkAccessState.UNVERIFIED,
     val managedByModule: Boolean = false,
@@ -203,7 +217,15 @@ data class OwnedRule(
     val initialEnabled: Boolean,
     val appliedAtMs: Long,
     val verified: Boolean = true,
-)
+    val affectedUids: Set<Int> = emptySet(),
+    val sourceAppId: Int = -1,
+) {
+    val allOwnedUids: Set<Int>
+        get() = if (affectedUids.isEmpty()) setOf(uid) else affectedUids + uid
+
+    val effectiveAppId: Int
+        get() = if (sourceAppId >= 0) sourceAppId else FirewallSafetyPolicy.appIdOf(uid)
+}
 
 data class FirewallAuditEvent(
     val timestampMs: Long,
@@ -235,7 +257,7 @@ data class FirewallStoreState(
         get() = activeProfileId?.let { id -> profiles.firstOrNull { it.id == id } }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 2
+        const val CURRENT_SCHEMA_VERSION = 3
         const val MAX_EVENTS = 100
         const val MAX_PROFILES = 32
     }

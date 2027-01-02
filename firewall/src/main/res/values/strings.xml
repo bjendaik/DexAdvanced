@@ -28,6 +28,7 @@
     <string name="fw_notice_boot_reset">Device reboot detected: previous rules were cleared by Android.</string>
     <string name="fw_notice_corrupted_journal">Recovery journal is corrupted. Controls are disabled. Export a Bug Report TXT.</string>
     <string name="fw_notice_foreign_active">%1$d external OEM_DENY_3 rule(s) exist and will not be modified by this module.</string>
+    <string name="fw_notice_unverified_same_appid">%1$d OEM_DENY_3 rule(s) share an appId with a managed app but have unverified origin (e.g., older version or Secure Folder). Unblock and re-block to verify full ownership.</string>
     <string name="fw_notice_temp_pending_restore">%1$d temporary block(s) expired and are waiting to restore when Shizuku is ready.</string>
 
     <string name="fw_action_refresh">Refresh</string>
@@ -49,10 +50,10 @@
     <string name="fw_tab_profiles">Profiles</string>
     <string name="fw_tab_routines">Routines</string>
 
-    <string name="fw_search_hint">Search app name or package</string>
-    <string name="fw_filter_all">All (%1$d)</string>
-    <string name="fw_filter_blocked">Blocked (%1$d)</string>
-    <string name="fw_filter_allowed">Allowed (%1$d)</string>
+    <string name="fw_search_hint">Search</string>
+    <string name="fw_filter_all">All</string>
+    <string name="fw_filter_blocked">Blocked</string>
+    <string name="fw_filter_allowed">Allowed</string>
     <string name="fw_apps_empty">No apps match the current filter.</string>
     <string name="fw_apps_loading">Loading installed apps…</string>
     <string name="fw_cd_clear_search">Clear search</string>
@@ -151,9 +152,9 @@
     <string name="fw_tour_routines_title">Samsung Modes &amp; Routines</string>
     <string name="fw_tour_routines_desc">Open the Routines tab to explicitly opt in dynamic shortcuts for profiles, pause, resume, or restore. Unverified intents always ask for confirmation.</string>
     <string name="fw_tour_search_title">Search apps</string>
-    <string name="fw_tour_search_desc">Filter the list quickly by app name or package name.</string>
+    <string name="fw_tour_search_desc">Filter the list quickly by app name or package name from the Search box.</string>
     <string name="fw_tour_filters_title">Filter by rule status</string>
-    <string name="fw_tour_filters_desc">Switch between All, Blocked, and Allowed to review active rules.</string>
+    <string name="fw_tour_filters_desc">Switch between All, Blocked, and Allowed on a single row to view live counts and review active rules.</string>
     <string name="fw_tour_block_title">Block an app’s internet</string>
     <string name="fw_tour_block_desc">Turn on an app’s switch to block Wi-Fi and mobile data in both foreground and background without force-stopping it. Critical system apps, Shizuku, DexAdvanced, and shared UIDs stay locked.</string>
     <string name="fw_tour_temp_block_title">Temporary block timer</string>

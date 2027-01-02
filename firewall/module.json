@@ -5,27 +5,35 @@
     "en": "Internet Firewall",
     "vi": "Tường lửa ứng dụng"
   },
-  "version": "0.1.0-dev.6",
+  "version": "0.1.0-dev.7",
   "releaseNotes": {
-    "version": "0.1.0-dev.6",
+    "version": "0.1.0-dev.7",
     "releaseDate": "2027-01-02",
     "translations": {
       "en": {
         "features": [],
-        "fixes": [],
+        "fixes": [
+          "Added strict before/after BPF UID owner map diffing around package-level firewall commands and schema v3 Recovery Journal persistence (`affectedUids` + `sourceAppId`) so sibling multi-user / Samsung Secure Folder UIDs proven to be added by the same command are tracked as module-owned instead of triggering false external OEM_DENY_3 warnings.",
+          "Separated OEM_DENY_3 warnings into truly external rules versus unverified same-appId rules (such as legacy DEV6 entries), never auto-claiming pre-existing rules solely by appId, and added same-appId pre-block and partial sibling unblock safety checks.",
+          "Upgraded compact 12-line TXT diagnostics with owned UIDs, unverified same-appId count, external rule count, journal schema version, and privacy-safe `uid@u<userId>` markers."
+        ],
         "improvements": [
-          "Moved Refresh and Restore All into the top status card as right-aligned icon-only Material 3 IconButtons with localized contentDescription, removing the extra action row below the tab strip.",
-          "Redesigned navigation into a Chrome-style Material 3 single-row browser tab strip (Apps, Profiles, Routines) with balanced widths, rounded top corners, subtle inactive tint, and a seamless zero-gap connection into the content container below.",
-          "Preserved search, filter, state, and all existing Firewall, Temporary Block, Profiles, Samsung Modes & Routines, Recovery Journal, and Shizuku UID 2000 logic. Updated Guided Tour descriptions while keeping all 15 step IDs intact. No new Hover Tooltips added in DEV6."
+          "Shortened the search placeholder to a single-line 'Search' while continuing to match app names and package names across tab switches.",
+          "Redesigned the three filters (All / Blocked / Allowed) into a single equal-width Material 3 segmented row with label on top and live count below, supporting narrow phones, font scaling, Light/Dark Mode, and Samsung DeX.",
+          "Kept all DEV6 browser tabs, icon-only status actions, Guided Tour v4 (15 preserved step IDs), and existing backend untouched. No new Hover Tooltips added in DEV7."
         ]
       },
       "vi": {
         "features": [],
-        "fixes": [],
+        "fixes": [
+          "Bổ sung đối chiếu BPF UID owner map trước/sau mỗi lệnh chặn và nâng cấp Recovery Journal schema v3 (`affectedUids` + `sourceAppId`) để ghi nhận chính xác các UID phụ (như Samsung Secure Folder / đa người dùng) thực sự do chính lệnh đó tạo ra, tránh cảnh báo nhầm là quy tắc OEM_DENY_3 bên ngoài.",
+          "Tách riêng cảnh báo quy tắc bên ngoài thực sự và quy tắc trùng appId chưa xác minh nguồn gốc (ví dụ dữ liệu cũ từ DEV6); tuyệt đối không tự nhận quyền sở hữu chỉ vì trùng appId và thêm kiểm tra an toàn khi chặn/bỏ chặn nhiều UID.",
+          "Bổ sung vào báo cáo chẩn đoán TXT 12 dòng số UID thuộc module, số quy tắc chưa xác minh, số quy tắc bên ngoài, phiên bản journal và chỉ báo `uid@u<userId>` bảo vệ quyền riêng tư."
+        ],
         "improvements": [
-          "Chuyển Làm mới và Khôi phục toàn bộ lên góc phải của thanh trạng thái đầu tiên dưới dạng Material 3 IconButton chỉ hiện biểu tượng (có contentDescription song ngữ VI/EN) và bỏ hàng nút cũ bên dưới thanh tab.",
-          "Thiết kế lại thanh điều hướng thành thanh tab dạng trình duyệt phong cách Google Chrome trên nền Material 3 (Ứng dụng, Hồ sơ, Lịch trình): 3 tab trên 1 hàng cân đối, bo tròn hai góc trên, màu nền phân biệt nhẹ cho tab không chọn và liền mạch không khe hở với nội dung bên dưới.",
-          "Giữ nguyên tìm kiếm, bộ lọc, dữ liệu khi chuyển tab và toàn bộ cơ chế Firewall Chain 3, Shizuku UID 2000, Chặn tạm thời, Hồ sơ, Samsung Modes & Routines, Recovery Journal. Cập nhật mô tả Guided Tour nhưng giữ nguyên 15 ID bước cũ. Chưa bổ sung Hover Tooltip mới ở DEV6."
+          "Rút gọn gợi ý thanh tìm kiếm thành 'Tìm kiếm' trên một dòng, vẫn tìm theo cả tên ứng dụng và package name và giữ dữ liệu khi chuyển tab.",
+          "Thiết kế lại ba bộ lọc (Tất cả / Đã chặn / Cho phép) thành 1 hàng đều nhau theo Material 3 với tên ở trên, số lượng thực tế ở dưới; hiển thị gọn trên màn hình nhỏ, hỗ trợ font scale, Light/Dark Mode và Samsung DeX.",
+          "Giữ nguyên bố cục tab trình duyệt, 2 IconButton trạng thái, Guided Tour v4 (15 ID bước cũ) và backend Shizuku UID 2000. Chưa bổ sung Hover Tooltip mới ở DEV7."
         ]
       }
     }

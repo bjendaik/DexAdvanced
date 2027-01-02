@@ -228,4 +228,71 @@ class FirewallSafetyPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun classifyBlockedUids_separatesOwnedUnverifiedSameAppIdAndForeign() {
+        val owned = mapOf(
+            10234 to OwnedRule(10234, 0, "org.telegram.messenger", "Telegram", true, 1L, true, setOf(10234, 15010234), 10234),
+            10235 to OwnedRule(10235, 0, "com.zing.zalo", "Zalo", true, 1L, true, setOf(10235), 10235),
+        )
+        val bpf = setOf(10234, 15010234, 10235, 15010235, 10999)
+        val result = FirewallSafetyPolicy.classifyBlockedUids(bpf, owned)
+
+        assertEquals(setOf(10234, 15010234, 10235), result.ownedUids)
+        assertEquals(setOf(15010235), result.unverifiedUids)
+        assertEquals(setOf(10999), result.foreignUids)
+        assertEquals(setOf(15010235, 10999), FirewallSafetyPolicy.findForeignBlockedUids(bpf, owned))
+    }
+
+    @Test
+    fun classifyBlockedUids_singleUserAndVerifiedMultiUserHaveNoWarnings() {
+        val singleOwned = mapOf(10200 to OwnedRule(10200, 0, "com.example.a", "A", true, 1L))
+        val single = FirewallSafetyPolicy.classifyBlockedUids(setOf(10200), singleOwned)
+        assertEquals(setOf(10200), single.ownedUids)
+        assertTrue(single.unverifiedUids.isEmpty())
+        assertTrue(single.foreignUids.isEmpty())
+
+        val multiOwned = mapOf(
+            10201 to OwnedRule(10201, 0, "org.telegram.messenger", "Telegram", true, 1L, true, setOf(10201, 15010201), 10201),
+            10202 to OwnedRule(10202, 0, "com.zing.zalo", "Zalo", true, 1L, true, setOf(10202, 15010202), 10202),
+        )
+        val multi = FirewallSafetyPolicy.classifyBlockedUids(setOf(10201, 15010201, 10202, 15010202), multiOwned)
+        assertEquals(4, multi.ownedUids.size)
+        assertTrue(multi.unverifiedUids.isEmpty())
+        assertTrue(multi.foreignUids.isEmpty())
+    }
+
+    @Test
+    fun extractProvenAffectedUids_onlyClaimsNewlyAddedSameAppIdUidsWhenReadable() {
+        val beforeClean = TrafficControllerSnapshot(readable = true, hasUidOwnerMap = true, blockedUids = emptySet())
+        val afterBoth = TrafficControllerSnapshot(readable = true, hasUidOwnerMap = true, blockedUids = setOf(10234, 15010234))
+        val both = FirewallSafetyPolicy.extractProvenAffectedUids(10234, 10234, beforeClean, afterBoth)
+        assertEquals(setOf(10234, 15010234), both.provenUids)
+        assertTrue(both.unexpectedOtherAppIdUids.isEmpty())
+
+        val beforeWithSibling = TrafficControllerSnapshot(readable = true, hasUidOwnerMap = true, blockedUids = setOf(15010234))
+        val notClaimed = FirewallSafetyPolicy.extractProvenAffectedUids(10234, 10234, beforeWithSibling, afterBoth)
+        assertEquals(setOf(10234), notClaimed.provenUids)
+        assertTrue(notClaimed.unexpectedOtherAppIdUids.isEmpty())
+
+        val afterUnexpected = TrafficControllerSnapshot(readable = true, hasUidOwnerMap = true, blockedUids = setOf(10234, 10999))
+        val unexpected = FirewallSafetyPolicy.extractProvenAffectedUids(10234, 10234, beforeClean, afterUnexpected)
+        assertEquals(setOf(10234), unexpected.provenUids)
+        assertEquals(setOf(10999), unexpected.unexpectedOtherAppIdUids)
+
+        val unreadableBefore = TrafficControllerSnapshot(readable = false)
+        val safeFallback = FirewallSafetyPolicy.extractProvenAffectedUids(10234, 10234, unreadableBefore, afterBoth)
+        assertEquals(setOf(10234), safeFallback.provenUids)
+
+        val unreadableAfter = TrafficControllerSnapshot(readable = false)
+        assertTrue(FirewallSafetyPolicy.extractProvenAffectedUids(10234, 10234, beforeClean, unreadableAfter).provenUids.isEmpty())
+    }
+
+    @Test
+    fun hasUnownedSameAppIdBlocked_detectsUnverifiedSiblingAndIgnoresOwned() {
+        assertTrue(FirewallSafetyPolicy.hasUnownedSameAppIdBlocked(10234, 10234, setOf(15010234), emptyMap()))
+        val owned = mapOf(10234 to OwnedRule(10234, 0, "org.telegram.messenger", "Telegram", true, 1L, true, setOf(10234, 15010234), 10234))
+        assertFalse(FirewallSafetyPolicy.hasUnownedSameAppIdBlocked(10234, 10234, setOf(10234, 15010234), owned))
+        assertFalse(FirewallSafetyPolicy.hasUnownedSameAppIdBlocked(10234, 10234, setOf(10999), emptyMap()))
+    }
 }

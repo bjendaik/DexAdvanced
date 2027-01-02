@@ -156,4 +156,52 @@ class FirewallRuleEngineTest {
         assertFalse(s3.ownedRules.containsKey(10201))
         assertTrue(s3.ownedRules.containsKey(10202))
     }
+
+    @Test
+    fun planBlockApp_rejectsWhenUnownedSameAppIdBlockedWithoutUserFlag() {
+        val noUserFlagHelp = fullHelp.copy(supportsUserFlag = false)
+        val probe = FirewallProbeResult(
+            supportState = FirewallSupportState.READY,
+            shellUid = 2000,
+            help = noUserFlagHelp,
+            chain3Enabled = true,
+            trafficController = TrafficControllerSnapshot(readable = true, hasUidOwnerMap = true, blockedUids = setOf(15010200)),
+        )
+        val res = FirewallRuleEngine.planBlockApp(normalApp("org.telegram.messenger", 10200), probe, FirewallStoreState(), true)
+        assertFalse(res.allowed)
+        assertEquals("same_appid_unverified_rule_exists", res.reason)
+    }
+
+    @Test
+    fun recordRuleAppliedAndRestore_handlesSecureFolderMultiUidAndPartialRemaining() {
+        val tg = normalApp("org.telegram.messenger", 10200)
+        val applied = FirewallRuleEngine.recordRuleApplied(
+            store = FirewallStoreState(),
+            bootId = "boot-1",
+            initialChain3BeforeAction = false,
+            moduleJustActivatedChain3 = true,
+            app = tg,
+            initialPackageEnabled = true,
+            nowMs = 100L,
+            affectedUids = setOf(10200, 15010200, 10999), // 10999 has wrong appId and MUST be ignored
+        )
+        val storedRule = applied.ownedRules[10200]!!
+        assertEquals(setOf(10200, 15010200), storedRule.allOwnedUids)
+
+        // All blocked UIDs belong to module => chain3 CAN be disabled on full restore.
+        assertTrue(FirewallRuleEngine.planRestoreAll(applied, setOf(10200, 15010200)).disableChain3AfterRestore)
+        // If an unverified sibling for ANOTHER app remains => chain3 must NOT be disabled.
+        assertFalse(FirewallRuleEngine.planRestoreAll(applied, setOf(10200, 15010200, 15010555)).disableChain3AfterRestore)
+
+        // Reboot reset checks ALL owned UIDs, not only primary.
+        assertFalse(FirewallRuleEngine.isPostRebootReset(applied, "boot-2", true, setOf(15010200)))
+        assertTrue(FirewallRuleEngine.isPostRebootReset(applied, "boot-2", false, emptySet()))
+
+        // Partial unblock keeps the still-blocked sibling UID in affectedUids and marks unverified.
+        val partial = FirewallRuleEngine.recordRulePartialRemaining(
+            applied, storedRule, setOf(15010200), 200L, "sibling_still_blocked:15010200@u150",
+        )
+        assertEquals(setOf(15010200), partial.ownedRules[10200]?.affectedUids)
+        assertFalse(partial.ownedRules[10200]!!.verified)
+    }
 }

@@ -32,7 +32,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -560,6 +559,12 @@ private fun CompactStatusCard(
             if (state.bootResetDetected) {
                 WarningBanner(text = stringResource(R.string.fw_notice_boot_reset), color = warnColor)
             }
+            if (probe.unverifiedBlockedUids.isNotEmpty() && probe.chain3Enabled == true) {
+                WarningBanner(
+                    text = stringResource(R.string.fw_notice_unverified_same_appid, probe.unverifiedBlockedUids.size),
+                    color = warnColor,
+                )
+            }
             if (probe.foreignBlockedUids.isNotEmpty() && probe.chain3Enabled == true) {
                 WarningBanner(
                     text = stringResource(R.string.fw_notice_foreign_active, probe.foreignBlockedUids.size),
@@ -735,8 +740,13 @@ private fun AppsTabContent(
                     totalCount = state.apps.size,
                     blockedCount = blockedCount,
                     allowedCount = allowedCount,
+                    dark = dark,
+                    borderColor = borderColor,
                     onSelect = onFilterSelect,
-                    modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_FILTERS),
+                    modifier = Modifier
+                        .widthIn(min = 276.dp, max = 360.dp)
+                        .weight(0.85f)
+                        .tutorialAnchor(FirewallTutorial.ANCHOR_FILTERS),
                 )
             }
         } else {
@@ -752,8 +762,12 @@ private fun AppsTabContent(
                 totalCount = state.apps.size,
                 blockedCount = blockedCount,
                 allowedCount = allowedCount,
+                dark = dark,
+                borderColor = borderColor,
                 onSelect = onFilterSelect,
-                modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_FILTERS),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tutorialAnchor(FirewallTutorial.ANCHOR_FILTERS),
             )
         }
 
@@ -853,7 +867,13 @@ private fun SearchField(
         onValueChange = onQueryChange,
         modifier = modifier,
         singleLine = true,
-        placeholder = { Text(stringResource(R.string.fw_search_hint)) },
+        placeholder = {
+            Text(
+                text = stringResource(R.string.fw_search_hint),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         leadingIcon = {
             Icon(
                 painter = painterResource(R.drawable.ic_fw_search),
@@ -875,36 +895,78 @@ private fun SearchField(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilterChipsRow(
     activeFilter: FirewallAppFilter,
     totalCount: Int,
     blockedCount: Int,
     allowedCount: Int,
+    dark: Boolean,
+    borderColor: Color,
     onSelect: (FirewallAppFilter) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    FlowRow(
-        modifier = modifier,
+    val segShape = RoundedCornerShape(10.dp)
+    val items = listOf(
+        Triple(FirewallAppFilter.ALL, stringResource(R.string.fw_filter_all), totalCount),
+        Triple(FirewallAppFilter.BLOCKED, stringResource(R.string.fw_filter_blocked), blockedCount),
+        Triple(FirewallAppFilter.ALLOWED, stringResource(R.string.fw_filter_allowed), allowedCount),
+    )
+    Row(
+        modifier = modifier
+            .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        FilterChip(
-            selected = activeFilter == FirewallAppFilter.ALL,
-            onClick = { onSelect(FirewallAppFilter.ALL) },
-            label = { Text(stringResource(R.string.fw_filter_all, totalCount)) },
-        )
-        FilterChip(
-            selected = activeFilter == FirewallAppFilter.BLOCKED,
-            onClick = { onSelect(FirewallAppFilter.BLOCKED) },
-            label = { Text(stringResource(R.string.fw_filter_blocked, blockedCount)) },
-        )
-        FilterChip(
-            selected = activeFilter == FirewallAppFilter.ALLOWED,
-            onClick = { onSelect(FirewallAppFilter.ALLOWED) },
-            label = { Text(stringResource(R.string.fw_filter_allowed, allowedCount)) },
-        )
+        items.forEach { (filter, label, count) ->
+            val isSelected = activeFilter == filter
+            val bgColor = if (isSelected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = if (dark) 0.22f else 0.14f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (dark) 0.40f else 0.50f)
+            }
+            val segBorder = if (isSelected) MaterialTheme.colorScheme.primary else borderColor.copy(alpha = 0.7f)
+            val labelColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            val countColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .heightIn(min = 52.dp)
+                    .clip(segShape)
+                    .semantics {
+                        role = Role.Tab
+                        selected = isSelected
+                    }
+                    .clickable(role = Role.Tab) { onSelect(filter) },
+                shape = segShape,
+                color = bgColor,
+                border = BorderStroke(1.dp, segBorder),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = labelColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = count.toString(),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = countColor,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 

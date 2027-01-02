@@ -142,15 +142,118 @@ object FirewallSafetyPolicy {
         return ProtectionReason.NONE
     }
 
+    data class ProvenAffectedUids(
+        val provenUids: Set<Int>,
+        val unexpectedOtherAppIdUids: Set<Int>,
+    )
+
+    /** Returns the union of all UIDs strictly proven to be owned by this module's journal. */
+    fun allOwnedUids(ownedRules: Map<Int, OwnedRule>): Set<Int> {
+        if (ownedRules.isEmpty()) return emptySet()
+        val result = LinkedHashSet<Int>(ownedRules.size)
+        for (rule in ownedRules.values) {
+            result.addAll(rule.allOwnedUids)
+        }
+        return result
+    }
+
     /**
-     * Identifies UIDs currently blocked in `OEM_DENY_3` that are NOT owned by this module's journal.
+     * Classifies every UID blocked in `OEM_DENY_3` into three distinct groups:
+     * - `ownedUids`: explicitly recorded in `ownedRules` (primary UID or before/after BPF diff-proven sibling).
+     * - `unverifiedUids`: NOT proven owned, yet shares an `appId` with an owned rule (e.g., DEV6 legacy multi-user rule).
+     *   Never auto-claimed as owned, and still blocks unsafe chain3 activation/disable.
+     * - `foreignUids`: NOT proven owned and does NOT share an `appId` with any owned rule (truly external).
+     */
+    fun classifyBlockedUids(
+        bpfBlockedUids: Set<Int>,
+        ownedRules: Map<Int, OwnedRule>,
+    ): BlockedUidClassification {
+        if (bpfBlockedUids.isEmpty()) return BlockedUidClassification()
+        val ownedAll = allOwnedUids(ownedRules)
+        val ownedAppIds = ownedRules.values.mapTo(HashSet()) { it.effectiveAppId }
+
+        val owned = LinkedHashSet<Int>()
+        val unverified = LinkedHashSet<Int>()
+        val foreign = LinkedHashSet<Int>()
+        for (uid in bpfBlockedUids) {
+            when {
+                uid in ownedAll -> owned.add(uid)
+                appIdOf(uid) in ownedAppIds -> unverified.add(uid)
+                else -> foreign.add(uid)
+            }
+        }
+        return BlockedUidClassification(
+            ownedUids = owned,
+            unverifiedUids = unverified,
+            foreignUids = foreign,
+        )
+    }
+
+    /**
+     * Identifies ALL UIDs currently blocked in `OEM_DENY_3` that are NOT strictly proven owned
+     * by this module's journal (both `unverifiedUids` and `foreignUids`).
+     * Keeps safety gates conservative: never treats an unverified sibling UID as owned.
      */
     fun findForeignBlockedUids(
         bpfBlockedUids: Set<Int>,
         ownedRules: Map<Int, OwnedRule>,
     ): Set<Int> {
         if (bpfBlockedUids.isEmpty()) return emptySet()
-        return bpfBlockedUids.filterTo(LinkedHashSet()) { it !in ownedRules.keys }
+        val ownedAll = allOwnedUids(ownedRules)
+        return bpfBlockedUids.filterTo(LinkedHashSet()) { it !in ownedAll }
+    }
+
+    /**
+     * Extracts UIDs strictly proven to have been added by the exact package-level block command
+     * by comparing readable before/after BPF snapshots.
+     * - Only claims newly added UIDs (`after - before`) whose `appId` equals [primaryAppId].
+     * - Never claims pre-existing UIDs that were already blocked before the command ran.
+     * - Reports any added UID with a different `appId` as unexpected (never claimed).
+     */
+    fun extractProvenAffectedUids(
+        primaryUid: Int,
+        primaryAppId: Int,
+        beforeTc: TrafficControllerSnapshot,
+        afterTc: TrafficControllerSnapshot,
+    ): ProvenAffectedUids {
+        if (!afterTc.readable) {
+            return ProvenAffectedUids(emptySet(), emptySet())
+        }
+        if (!beforeTc.readable) {
+            val onlyPrimary = if (primaryUid in afterTc.blockedUids) setOf(primaryUid) else emptySet()
+            return ProvenAffectedUids(onlyPrimary, emptySet())
+        }
+        val added = afterTc.blockedUids - beforeTc.blockedUids
+        val proven = LinkedHashSet<Int>()
+        val unexpected = LinkedHashSet<Int>()
+        if (primaryUid in afterTc.blockedUids && appIdOf(primaryUid) == primaryAppId) {
+            proven.add(primaryUid)
+        }
+        for (uid in added) {
+            if (appIdOf(uid) == primaryAppId) {
+                proven.add(uid)
+            } else {
+                unexpected.add(uid)
+            }
+        }
+        return ProvenAffectedUids(provenUids = proven, unexpectedOtherAppIdUids = unexpected)
+    }
+
+    /**
+     * Returns true if another user profile already has a blocked rule with the same `appId`
+     * that is NOT proven owned by this module (prevents risky package-wide mutations).
+     */
+    fun hasUnownedSameAppIdBlocked(
+        primaryUid: Int,
+        primaryAppId: Int,
+        bpfBlockedUids: Set<Int>,
+        ownedRules: Map<Int, OwnedRule>,
+    ): Boolean {
+        if (bpfBlockedUids.isEmpty()) return false
+        val ownedAll = allOwnedUids(ownedRules)
+        return bpfBlockedUids.any { uid ->
+            uid != primaryUid && uid !in ownedAll && appIdOf(uid) == primaryAppId
+        }
     }
 
     /**
@@ -168,8 +271,8 @@ object FirewallSafetyPolicy {
         if (!help.allRequiredCommandsPresent) return FirewallSupportState.COMMANDS_UNSUPPORTED
         if (chain3Enabled == null) return FirewallSupportState.CHAIN_STATE_UNREADABLE
         if (!trafficController.readable) return FirewallSupportState.TRAFFIC_CONTROLLER_UNREADABLE
-        val foreign = findForeignBlockedUids(trafficController.blockedUids, ownedRules)
-        if (foreign.isNotEmpty() && !chain3Enabled) {
+        val nonOwned = findForeignBlockedUids(trafficController.blockedUids, ownedRules)
+        if (nonOwned.isNotEmpty() && !chain3Enabled) {
             // Do not activate chain3 when unknown pre-existing rules are sitting in OEM_DENY_3.
             return FirewallSupportState.FOREIGN_RULES_CONFLICT
         }
@@ -187,7 +290,7 @@ object FirewallSafetyPolicy {
         if (probe.supportState != FirewallSupportState.READY) return false
         if (!probe.help.allRequiredCommandsPresent) return false
         if (!probe.trafficController.readable) return false
-        val foreign = findForeignBlockedUids(probe.trafficController.blockedUids, ownedRules)
-        return foreign.isEmpty()
+        val nonOwned = findForeignBlockedUids(probe.trafficController.blockedUids, ownedRules)
+        return nonOwned.isEmpty()
     }
 }

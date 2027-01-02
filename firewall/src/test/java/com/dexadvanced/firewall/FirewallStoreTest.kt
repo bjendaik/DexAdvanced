@@ -131,6 +131,56 @@ class FirewallStoreTest {
     }
 
     @Test
+    fun decode_migratesDev6V2WithoutAutoClaimingSiblingUidsAndRoundTripsV3() {
+        val v2Json = """
+            {
+              "schemaVersion": 2,
+              "bootId": "boot-dev6",
+              "initialChain3Enabled": false,
+              "moduleActivatedChain3": true,
+              "ownedRules": {
+                "10234": {
+                  "uid": 10234,
+                  "userId": 0,
+                  "packageName": "org.telegram.messenger",
+                  "label": "Telegram",
+                  "initialEnabled": true,
+                  "appliedAtMs": 1700000000000,
+                  "verified": true
+                }
+              },
+              "manualBlockedUids": [10234],
+              "tempBlocks": {},
+              "profiles": [],
+              "events": []
+            }
+        """.trimIndent()
+
+        val migrated = FirewallStore.decode(v2Json)
+        assertFalse(migrated.corrupted)
+        assertEquals(3, migrated.schemaVersion)
+        assertEquals(setOf(10234), migrated.ownedRules[10234]?.allOwnedUids)
+        assertEquals(10234, migrated.ownedRules[10234]?.effectiveAppId)
+        // Sibling 15010234 from Secure Folder is NOT auto-claimed on migration.
+        assertEquals(
+            setOf(15010234),
+            FirewallSafetyPolicy.classifyBlockedUids(setOf(10234, 15010234), migrated.ownedRules).unverifiedUids,
+        )
+
+        // Once explicitly recorded by DEV7 diff, affectedUids persists across save/load.
+        val withMulti = migrated.copy(
+            ownedRules = mapOf(
+                10234 to migrated.ownedRules[10234]!!.copy(affectedUids = setOf(10234, 15010234), sourceAppId = 10234),
+            ),
+        )
+        val roundTripped = FirewallStore.decode(FirewallStore.encode(withMulti).toString())
+        assertEquals(setOf(10234, 15010234), roundTripped.ownedRules[10234]?.allOwnedUids)
+        assertTrue(
+            FirewallSafetyPolicy.classifyBlockedUids(setOf(10234, 15010234), roundTripped.ownedRules).unverifiedUids.isEmpty(),
+        )
+    }
+
+    @Test
     fun decode_flagsCorruptJsonInsteadOfSilentlyDiscarding() {
         val corrupt = FirewallStore.decode("{not-valid-json")
         assertTrue(corrupt.corrupted)

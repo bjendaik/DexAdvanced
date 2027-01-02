@@ -53,6 +53,7 @@ object FirewallClient {
         val beforePkgEnabled: Boolean?,
         val beforeChain3: Boolean?,
         val afterTc: TrafficControllerSnapshot,
+        val beforeTc: TrafficControllerSnapshot = TrafficControllerSnapshot(),
     )
 
     suspend fun probeFirewall(context: Context): RawProbeReply {
@@ -123,6 +124,7 @@ object FirewallClient {
         } ?: return null
         return runCatching {
             val json = JSONObject(raw)
+            val beforeBlockedUids = parseIntSet(json.optJSONArray("beforeTcBlockedUids"))
             val blockedUids = parseIntSet(json.optJSONArray("afterTcBlockedUids"))
             RawMutationReply(
                 exitCode = json.optInt("exitCode", -1),
@@ -136,7 +138,15 @@ object FirewallClient {
                     hasUidOwnerMap = json.optBoolean("afterTcReadable", false),
                     blockedUids = blockedUids,
                     formatLabel = json.optString("afterTcFormat", "unreadable"),
+                    totalOwnerEntries = json.optInt("afterTcTotalEntries", 0),
                     summary = json.optString("afterTcSummary", ""),
+                ),
+                beforeTc = TrafficControllerSnapshot(
+                    readable = json.optBoolean("beforeTcReadable", false),
+                    hasUidOwnerMap = json.optBoolean("beforeTcReadable", false),
+                    blockedUids = beforeBlockedUids,
+                    formatLabel = json.optString("beforeTcFormat", "unreadable"),
+                    totalOwnerEntries = json.optInt("beforeTcTotalEntries", 0),
                 ),
             )
         }.getOrNull()
