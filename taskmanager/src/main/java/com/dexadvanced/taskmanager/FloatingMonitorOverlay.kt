@@ -324,7 +324,7 @@ object FloatingMonitorOverlay {
             var initialWidthPx = 0
             setOnTouchListener { _, ev ->
                 if (currentPrefs.pinned) return@setOnTouchListener false
-                val lp = layoutParams ?: return@setOnTouchListener false
+                val lp = this@FloatingMonitorOverlay.layoutParams ?: return@setOnTouchListener false
                 val r = rootView ?: return@setOnTouchListener false
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
